@@ -770,6 +770,15 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     options?: { readonly includeShownByLiveFork?: boolean },
   ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
+  /**
+   * Which of a thread's `html_render` pages no turn item names, in it or in a thread that may show
+   * its history or run for it. None when the pages may be another thread's: ids hold a shortened
+   * thread id.
+   */
+  readonly filterUnnamedHtmlRenderIds: (
+    threadId: ThreadId,
+    attachmentIds: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyArray<string>, ProjectionStoreV2Error>;
   readonly getThreadHistoryPage: (
     threadId: ThreadId,
     cursor: string,
@@ -8052,11 +8061,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       "ProjectionStore.findThread",
     )(selectThread);
 
-    const findAttachmentThread: ProjectionStoreV2Shape["findAttachmentThread"] = Effect.fn(
-      "ProjectionStore.findAttachmentThread",
-    )(function* (attachmentId) {
-      const segment = parseThreadSegmentFromAttachmentId(attachmentId);
-      if (segment === null) return null;
+    const findSegmentThreads = Effect.fnUntraced(function* (segment: string) {
       // Every run of characters the segment replaced is a `-` in it, or was cut off its ends.
       const rows = yield* sql<{ readonly thread_id: string }>`
         SELECT thread_id FROM orchestration_v2_projection_threads
@@ -8066,9 +8071,45 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           (cause) => new ProjectionStoreReadError({ threadId: ThreadId.make(segment), cause }),
         ),
       );
-      const owners = rows.filter((row) => toSafeThreadAttachmentSegment(row.thread_id) === segment);
-      return owners.length === 1 ? yield* selectThread(ThreadId.make(owners[0]!.thread_id)) : null;
+      return rows.flatMap((row) =>
+        toSafeThreadAttachmentSegment(row.thread_id) === segment
+          ? [ThreadId.make(row.thread_id)]
+          : [],
+      );
     });
+
+    const findAttachmentThread: ProjectionStoreV2Shape["findAttachmentThread"] = Effect.fn(
+      "ProjectionStore.findAttachmentThread",
+    )(function* (attachmentId) {
+      const segment = parseThreadSegmentFromAttachmentId(attachmentId);
+      const owners = segment === null ? [] : yield* findSegmentThreads(segment);
+      return owners.length === 1 ? yield* selectThread(owners[0]!) : null;
+    });
+
+    const filterUnnamedHtmlRenderIds: ProjectionStoreV2Shape["filterUnnamedHtmlRenderIds"] =
+      Effect.fn("ProjectionStore.filterUnnamedHtmlRenderIds")(function* (threadId, attachmentIds) {
+        const segment = toSafeThreadAttachmentSegment(threadId);
+        if (segment === null) return [];
+        const owners = yield* findSegmentThreads(segment);
+        if (owners.length !== 1 || owners[0] !== threadId) return [];
+        // Any mention keeps a page. Forks and subagents share the thread's root.
+        const rows = yield* sql<{ readonly payload_json: string }>`
+          SELECT item.payload_json
+          FROM orchestration_v2_projection_threads AS own
+          JOIN orchestration_v2_projection_threads AS related
+            ON json_extract(related.payload_json, '$.lineage.rootThreadId')
+              = json_extract(own.payload_json, '$.lineage.rootThreadId')
+          CROSS JOIN orchestration_v2_projection_turn_items AS item
+            ON item.thread_id = related.thread_id
+          WHERE own.thread_id = ${threadId}
+            AND item.payload_json LIKE ${`%${segment}-%-html%`}
+        `.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+        return attachmentIds.filter(
+          (id) =>
+            parseThreadSegmentFromAttachmentId(id) === segment &&
+            !rows.some((row) => row.payload_json.includes(id)),
+        );
+      });
 
     const hasProviderThread: ProjectionStoreV2Shape["hasProviderThread"] = Effect.fn(
       "ProjectionStore.hasProviderThread",
@@ -13580,6 +13621,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),
       findAttachmentThread: readOnReader(findAttachmentThread),
+      filterUnnamedHtmlRenderIds: readOnReader(filterUnnamedHtmlRenderIds),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),

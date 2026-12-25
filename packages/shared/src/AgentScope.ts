@@ -27,6 +27,8 @@ export interface AgentScopeShape {
      * Falls back to ordinary scope behavior on older systemd.
      */
     readonly shared?: boolean | undefined;
+    /** Ends the command and everything it started past this much memory. Needs a systemd scope. */
+    readonly memoryMaxBytes?: number | undefined;
   }) => Effect.Effect<AgentScopeCommand>;
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
   /**

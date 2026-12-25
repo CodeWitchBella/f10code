@@ -624,7 +624,12 @@ the guest agent starts.
   allowlist means no network. In the Flatpak, headless Chrome has no sandbox to start, so the desktop
   app draws every thread's pages ([Remote](./05_remote.md#the-desktop-draws-agents-html-in-the-flatpak)),
   and without it nobody does. Stored pages are counted on disk against a per-thread limit, because a
-  guest can call the tool without its agent, and then no turn names the page.
+  guest can call the tool without its agent, and then no turn names the page. Deleting the thread
+  deletes such pages once its VM is gone. The browser is hostile input's to fill, so it runs in a
+  systemd scope with a memory limit and VM threads share one drawing slot. Without systemd scopes
+  (no user manager, macOS) and in the desktop app's window nothing limits its memory. Everything
+  read of a page on the server's one thread, its HTML and its console output, must stay linear in
+  its length: a pattern that backtracks lets a guest stop the server for minutes.
   [`scripts/vm-prove.ts`](../../scripts/vm-prove.ts) checks from the guest that only these are listed.
 - **The guest never holds a T3 token.** The guest's MCP config names `mcp.t3.internal` with no
   headers. For each request the proxy reads the thread's current MCP session and injects its token

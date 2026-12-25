@@ -690,7 +690,15 @@ export const layerExecutor: Layer.Layer<
               ),
             );
           case "vm.delete":
-            return resourceCleanup.cleanupVm(effect.threadId).pipe(
+            return Effect.gen(function* () {
+              yield* resourceCleanup.cleanupVm(effect.threadId);
+              // A guest can store pages past its agent, so no turn names them for the cleanup below.
+              const pages = yield* resourceCleanup.listHtmlRenderIds(effect.threadId);
+              if (pages.length === 0) return;
+              yield* resourceCleanup.cleanupAttachments(
+                yield* projectionStore.filterUnnamedHtmlRenderIds(effect.threadId, pages),
+              );
+            }).pipe(
               Effect.mapError(
                 (cause) =>
                   new OrchestrationEffectExecutionError({

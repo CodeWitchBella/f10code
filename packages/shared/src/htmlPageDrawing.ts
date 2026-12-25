@@ -38,6 +38,8 @@ export interface ConsoleMessage {
 
 const MAX_CONSOLE_MESSAGES = 20;
 const MAX_CONSOLE_TEXT_CHARS = 500;
+// What is read of each text the page wrote, before anything searches or joins it.
+const MAX_READ_TEXT_CHARS = 2_000;
 export const VIEWPORT_HEIGHT = 800;
 const MAX_CAPTURE_HEIGHT = 4_000;
 // Chrome blocks file access; images arrive inlined. Browser-only .localhost permits secure contexts and HTTP resources.
@@ -96,11 +98,17 @@ const decodeLogEntryAdded = Schema.decodeUnknownOption(
 
 /** The host a NO_NETWORK_ERROR is about, `http://<host>` where HTTP was the reason. */
 const refusedHost = (text: string) => {
-  const address = /^[^']*'([^']*)'/.exec(text)?.[1] ?? /\S+$/.exec(text)?.[0];
-  const url = address === undefined ? null : URL.parse(address);
+  const address = /^[^']*'([^']*)'/.exec(text)?.[1] ?? text.slice(text.lastIndexOf(" ") + 1);
+  const url = URL.parse(address);
   if (url === null || !/^(?:https?|wss?):$/.test(url.protocol)) return undefined;
   return url.protocol === "http:" ? `http://${url.hostname}` : url.hostname;
 };
+
+// Copied, since a slice keeps the page's whole string in memory.
+const readText = (text: string) =>
+  text.length <= MAX_READ_TEXT_CHARS
+    ? text
+    : Buffer.from(text.slice(0, MAX_READ_TEXT_CHARS), "utf16le").toString("utf16le");
 
 const clipConsoleText = (text: string) => {
   if (text.length <= MAX_CONSOLE_TEXT_CHARS) return text;
@@ -112,9 +120,11 @@ const clipConsoleText = (text: string) => {
 };
 
 const remoteObjectText = (value: typeof RemoteObject.Type) =>
-  typeof value.value === "string"
-    ? value.value
-    : (value.description ?? (value.value === undefined ? value.type : String(value.value)));
+  readText(
+    typeof value.value === "string"
+      ? value.value
+      : (value.description ?? (value.value === undefined ? value.type : String(value.value))),
+  );
 
 const CONSOLE_LEVELS: Readonly<Record<string, ConsoleMessage["level"]>> = {
   log: "log",
@@ -133,18 +143,23 @@ const consoleMessageFromEvent = (method: string, params: unknown): ConsoleMessag
   if (method === "Runtime.consoleAPICalled") {
     const event = Option.getOrUndefined(decodeConsoleApiCalled(params));
     const level = event === undefined ? undefined : CONSOLE_LEVELS[event.type];
-    return event && level ? { level, text: event.args.map(remoteObjectText).join(" ") } : undefined;
+    return event && level
+      ? { level, text: event.args.slice(0, MAX_CONSOLE_TEXT_CHARS).map(remoteObjectText).join(" ") }
+      : undefined;
   }
   if (method === "Runtime.exceptionThrown") {
     const details = Option.getOrUndefined(decodeExceptionThrown(params))?.exceptionDetails;
     return details
-      ? { level: "error", text: details.exception?.description ?? details.text }
+      ? { level: "error", text: readText(details.exception?.description ?? details.text) }
       : undefined;
   }
   if (method === "Log.entryAdded") {
     const entry = Option.getOrUndefined(decodeLogEntryAdded(params))?.entry;
     return entry && (entry.level === "error" || entry.level === "warning")
-      ? { level: entry.level, text: entry.url ? `${entry.text} ${entry.url}` : entry.text }
+      ? {
+          level: entry.level,
+          text: entry.url ? `${readText(entry.text)} ${readText(entry.url)}` : readText(entry.text),
+        }
       : undefined;
   }
   return undefined;

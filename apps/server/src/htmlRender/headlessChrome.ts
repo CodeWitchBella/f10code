@@ -8,6 +8,7 @@ import {
   type PageProxy,
   unexpectedResult,
 } from "@t3tools/shared/htmlPageDrawing";
+import type { AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -45,6 +46,17 @@ const proxiedNetworkArgs = (port: number) => [
   "--disable-background-networking",
 ];
 
+// Read before anything is parsed, or a page that logs 500 MB takes the server to 2 GB. A reply gets
+// room for the largest screenshot; what a page writes into an event does not.
+const MAX_EVENT_CHARS = 1024 * 1024;
+const MAX_REPLY_CHARS = 64 * 1024 * 1024;
+const CONSOLE_EVENT_START = /^\{"method":"(?:Runtime|Log)\./;
+const OVERSIZED_CONSOLE_NOTE = {
+  level: "warning",
+  text: "The page logged a message that is too long to read.",
+};
+const REPLY_START = /^\{"id":(\d+)[,}]/;
+
 const textEncoder = new TextEncoder();
 
 const CdpMessage = Schema.fromJsonString(
@@ -67,44 +79,62 @@ const EXIT_SIGNAL = /signal: '(SIG[A-Z0-9]+)'/;
 
 type BrowserFailure = HtmlRenderBrowserError;
 
+/** Holds the browser and all it starts to `memoryMaxBytes`, where systemd scopes exist. */
+export interface BrowserLimit {
+  readonly agentScope: AgentScopeShape;
+  readonly memoryMaxBytes: number;
+}
+
 // CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
 const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly proxy?: PageProxy | undefined;
+  readonly limit?: BrowserLimit | undefined;
   readonly profileDirectory: string;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const chromeArgs = [
+    "--headless=new",
+    "--remote-debugging-pipe",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-gpu",
+    "--hide-scrollbars",
+    "--mute-audio",
+    "--block-new-web-contents",
+    ...(input.proxy === undefined ? NO_NETWORK_ARGS : proxiedNetworkArgs(input.proxy.port)),
+    ...(input.noSandbox ? ["--no-sandbox"] : []),
+    `--user-data-dir=${input.profileDirectory}`,
+    "about:blank",
+  ];
+  const { command, args, unit } =
+    input.limit === undefined
+      ? { command: input.executable, args: chromeArgs, unit: undefined }
+      : yield* input.limit.agentScope.wrap({
+          command: input.executable,
+          args: chromeArgs,
+          name: "vm-page",
+          memoryMaxBytes: input.limit.memoryMaxBytes,
+        });
+  if (input.limit !== undefined && unit !== undefined) {
+    const { agentScope } = input.limit;
+    // Runs after the browser's own release, for whatever that left.
+    yield* Effect.addFinalizer(() => agentScope.stop(unit));
+  }
   const outgoing = yield* Queue.unbounded<Uint8Array>();
   const child = yield* spawner
     .spawn(
-      ChildProcess.make(
-        input.executable,
-        [
-          "--headless=new",
-          "--remote-debugging-pipe",
-          "--no-first-run",
-          "--no-default-browser-check",
-          "--disable-gpu",
-          "--hide-scrollbars",
-          "--mute-audio",
-          "--block-new-web-contents",
-          ...(input.proxy === undefined ? NO_NETWORK_ARGS : proxiedNetworkArgs(input.proxy.port)),
-          ...(input.noSandbox ? ["--no-sandbox"] : []),
-          `--user-data-dir=${input.profileDirectory}`,
-          "about:blank",
-        ],
-        {
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "pipe",
-          forceKillAfter: "2 seconds",
-          additionalFds: {
-            fd3: { type: "input", stream: Stream.fromQueue(outgoing) },
-            fd4: { type: "output" },
-          },
+      ChildProcess.make(command, args, {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "pipe",
+        forceKillAfter: "2 seconds",
+        additionalFds: {
+          fd3: { type: "input", stream: Stream.fromQueue(outgoing) },
+          fd4: { type: "output" },
         },
-      ),
+      }),
     )
     .pipe(
       Effect.mapError(
@@ -196,7 +226,10 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Effect.timeoutOption("1 second"),
     );
     const error = new HtmlRenderBrowserError({
-      reason: "the browser exited unexpectedly",
+      reason:
+        input.limit === undefined || unit === undefined
+          ? "the browser exited unexpectedly"
+          : `the browser exited unexpectedly, which it does when the page uses more than ${input.limit.memoryMaxBytes / 1024 ** 3} GiB of memory`,
       output: stderrTail,
       ...Option.getOrElse(exit, () => ({})),
     });
@@ -207,21 +240,69 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     yield* Deferred.fail(disconnection, error);
   });
 
+  // Never parsed: a reply fails its call, and a console event leaves the page's author a note.
+  const receiveOversized = (start: string) => {
+    const id = Number(REPLY_START.exec(start)?.[1]);
+    const waiter = pending.get(id);
+    if (waiter !== undefined) {
+      pending.delete(id);
+      return Deferred.fail(
+        waiter.reply,
+        new HtmlRenderBrowserError({ reason: `${waiter.method} returned too much` }),
+      );
+    }
+    if (!CONSOLE_EVENT_START.test(start)) return Effect.void;
+    return Effect.forEach(
+      pages.values(),
+      (onEvent) => onEvent("Log.entryAdded", { entry: OVERSIZED_CONSOLE_NOTE }),
+      { discard: true },
+    );
+  };
+
   // Chunks may split messages; screenshot replies span many chunks.
   let partial: Array<string> = [];
+  let partialChars = 0;
+  let maxChars = MAX_EVENT_CHARS;
+  let oversized: string | undefined;
+  const append = (text: string) => {
+    if (oversized !== undefined) return;
+    partial.push(text);
+    partialChars += text.length;
+    if (partialChars <= maxChars) return;
+    const start = partial.join("").slice(0, 64);
+    if (maxChars === MAX_EVENT_CHARS && REPLY_START.test(start)) {
+      maxChars = MAX_REPLY_CHARS;
+      if (partialChars <= maxChars) return;
+    }
+    oversized = start;
+    partial = [];
+  };
+  const endMessage = () => {
+    const message =
+      oversized === undefined ? { raw: partial.join("") } : { oversizedStart: oversized };
+    partial = [];
+    partialChars = 0;
+    maxChars = MAX_EVENT_CHARS;
+    oversized = undefined;
+    return message;
+  };
   yield* child.getOutputFd(4).pipe(
     Stream.decodeText(),
     Stream.runForEach((text) => {
-      const complete: Array<string> = [];
+      const complete: Array<ReturnType<typeof endMessage>> = [];
       let start = 0;
       for (let end = text.indexOf("\0"); end !== -1; end = text.indexOf("\0", start)) {
-        partial.push(text.slice(start, end));
-        complete.push(partial.join(""));
-        partial = [];
+        append(text.slice(start, end));
+        complete.push(endMessage());
         start = end + 1;
       }
-      if (start < text.length) partial.push(text.slice(start));
-      return Effect.forEach(complete, receive, { discard: true });
+      if (start < text.length) append(text.slice(start));
+      return Effect.forEach(
+        complete,
+        ({ raw, oversizedStart }) =>
+          raw === undefined ? receiveOversized(oversizedStart) : receive(raw),
+        { discard: true },
+      );
     }),
     Effect.ignore,
     Effect.andThen(disconnect),
@@ -317,6 +398,7 @@ interface BrowserLaunch {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly proxy?: PageProxy | undefined;
+  readonly limit?: BrowserLimit | undefined;
 }
 
 const launchScratchBrowser = Effect.fnUntraced(function* (input: BrowserLaunch) {
@@ -326,6 +408,7 @@ const launchScratchBrowser = Effect.fnUntraced(function* (input: BrowserLaunch) 
     executable: input.executable,
     noSandbox: input.noSandbox,
     proxy: input.proxy,
+    limit: input.limit,
     profileDirectory: path.join(directory, "profile"),
   });
 });

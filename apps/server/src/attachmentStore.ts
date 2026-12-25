@@ -112,6 +112,20 @@ export const isHtmlRenderAttachmentId = (attachmentId: string): boolean =>
   parseAttachmentFileExtension(attachmentId) === "html" &&
   parseAttachmentUuid(attachmentId)?.[14] === "8";
 
+/** The `html_render` pages named for a thread among the attachment folder's file names. */
+export function storedHtmlRenderIds(
+  threadId: string,
+  fileNames: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const segment = toSafeThreadAttachmentSegment(threadId);
+  return fileNames.flatMap((name) => {
+    const id = name.endsWith(".html") ? name.slice(0, -".html".length) : "";
+    return isHtmlRenderAttachmentId(id) && parseThreadSegmentFromAttachmentId(id) === segment
+      ? [id]
+      : [];
+  });
+}
+
 export function createDeterministicAttachmentId(
   threadId: string,
   stableKey: string,

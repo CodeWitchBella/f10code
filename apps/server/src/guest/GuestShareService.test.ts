@@ -91,6 +91,7 @@ const layerCleanup = Layer.effect(
       cleanupPreviews: () => Effect.void,
       cleanupDevices: () => Effect.void,
       cleanupVm: () => Effect.void,
+      listHtmlRenderIds: () => Effect.succeed([]),
       cleanupAttachments: (attachmentIds) =>
         Effect.forEach(
           attachmentIds,

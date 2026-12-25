@@ -3,15 +3,19 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as VmProxy from "@t3tools/vm-firecracker/proxy";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
@@ -23,6 +27,7 @@ import * as ServerConfig from "../config.ts";
 import { NO_NETWORK_ARGS } from "./headlessChrome.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
+import * as DesktopBrowserChannel from "../preview/DesktopBrowserChannel.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as VmNetworkProxy from "../vm/VmNetworkProxy.ts";
 import * as VmWorkspaceFiles from "../vm/VmWorkspaceFiles.ts";
@@ -576,6 +581,96 @@ describe("HtmlRender", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("scans a hostile 25 MiB page in linear time", () =>
+    Effect.gen(function* () {
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      // Took two minutes while one pattern both found a reference and judged its path.
+      const block = `"/'/\`/${".svg#".repeat(408)}${"x".repeat(2_060)}`;
+      const html = block.repeat(Math.floor((25 * 1024 * 1024) / block.length));
+      const prepared = yield* htmlRender.prepare(html, false);
+      expect(prepared.endsWith(block)).toBe(true);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("judges a page by the images a guest sent, not by the sizes it claimed", () =>
+    Effect.gen(function* () {
+      const image = new Uint8Array(9 * 1024 * 1024);
+      image.set(PNG_BYTES);
+      const layerLyingGuest = Layer.succeed(VmWorkspaceFiles.VmWorkspaceFiles, {
+        ...VmWorkspaceFiles.VmWorkspaceFiles.defaultValue(),
+        readAgentFile: (_, { maxBytes }) =>
+          Effect.succeed({ bytes: image.subarray(0, maxBytes), size: 8 }),
+      });
+      const error = yield* HtmlRender.HtmlRender.pipe(
+        Effect.flatMap((htmlRender) =>
+          htmlRender.publish({
+            threadId: vmThreadId,
+            vm: true,
+            localImages: true,
+            // Past the longest string there can be.
+            html: '<img src="/tmp/a.png">'.repeat(60),
+            title: "X",
+            height: 200,
+          }),
+        ),
+        Effect.flip,
+        Effect.provide(layerTest.pipe(Layer.provide(layerLyingGuest))),
+      );
+      expect(error._tag).toBe("HtmlRenderPageTooLargeError");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("VM threads draw one page at a time, so other threads always can", () =>
+    Effect.gen(function* () {
+      const started = yield* Queue.unbounded<string>();
+      const finish = yield* Deferred.make<void>();
+      const layerDesktop = Layer.effect(
+        DesktopBrowserChannel.DesktopBrowserChannel,
+        Effect.map(DesktopBrowserChannel.DesktopBrowserChannel, (desktop) => ({
+          ...desktop,
+          drawPage: ({ threadId }: { readonly threadId: string }) =>
+            Queue.offer(started, threadId).pipe(
+              Effect.andThen(Deferred.await(finish)),
+              Effect.as({ png: "", contentHeight: 1, capturedHeight: 1, consoleMessages: [] }),
+            ),
+        })),
+      ).pipe(
+        Layer.provide(DesktopBrowserChannel.layer),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-html-slots-" })),
+        Layer.provide(NodeServices.layer),
+      );
+      yield* Effect.gen(function* () {
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const draw = (threadId: string, vm: boolean) =>
+          htmlRender
+            .preview({
+              html: "<p>hi</p>",
+              threadId: ThreadId.make(threadId),
+              localImages: true,
+              vm,
+            })
+            .pipe(Effect.forkChild({ startImmediately: true }));
+        const fibers = [
+          yield* draw("vm-1", true),
+          yield* draw("vm-2", true),
+          yield* draw("host-thread", false),
+        ];
+        expect([yield* Queue.take(started), yield* Queue.take(started)]).toEqual(["vm-1", "host"]);
+        expect(yield* Queue.size(started)).toBe(0);
+        yield* Deferred.succeed(finish, undefined);
+        yield* Effect.forEach(fibers, Fiber.join);
+        expect(yield* Queue.take(started)).toBe("vm-2");
+      }).pipe(
+        Effect.provide(
+          layerTest.pipe(
+            Layer.provide(layerDesktop),
+            Layer.provide(Layer.succeed(HostProcess.InFlatpak, true)),
+          ),
+        ),
+      );
+    }),
+  );
+
   it.effect("limits what one VM thread stores, counting its own pages only", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -617,6 +712,8 @@ describe("HtmlRender", () => {
       const log = path.join(directory, "args");
       yield* fileSystem.writeFileString(chrome, `#!/bin/sh\nprintf '%s\\n' "$*" >>'${log}'\n`);
       yield* fileSystem.chmod(chrome, 0o755);
+      const limits: Array<number | undefined> = [];
+      const agentScope = AgentScope.defaultValue();
       const draw = Effect.gen(function* () {
         const htmlRender = yield* HtmlRender.HtmlRender;
         for (const vm of [false, true]) {
@@ -634,6 +731,15 @@ describe("HtmlRender", () => {
                 Layer.succeed(HostProcess.Environment, { T3CODE_SERVER_BROWSER_SANDBOX: "0" }),
               ),
               Layer.provide(Layer.succeed(HostProcess.InFlatpak, inFlatpak)),
+              Layer.provide(
+                Layer.succeed(AgentScope, {
+                  ...agentScope,
+                  wrap: (command) => {
+                    limits.push(command.memoryMaxBytes);
+                    return agentScope.wrap(command);
+                  },
+                }),
+              ),
             ),
           ),
         );
@@ -648,6 +754,7 @@ describe("HtmlRender", () => {
         false,
         false,
       ]);
+      expect(limits).toEqual([2 * 1024 ** 3, 2 * 1024 ** 3]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -718,6 +825,39 @@ describe("HtmlRender", () => {
       }
       expect(text).not.toContain("html_preview has no network");
       expect(yield* render("<p>hi</p>")).toBe("");
+    }),
+  );
+
+  it.live("drops a console message too long to read, but not a large screenshot", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      const preview = yield* HtmlRender.HtmlRender.pipe(
+        Effect.flatMap((htmlRender) =>
+          htmlRender.preview({
+            localImages: false,
+            vm: false,
+            html: `<canvas id="c" width="700" height="1000"></canvas><script>
+              const context = c.getContext("2d"), image = context.createImageData(700, 1000);
+              for (let at = 0; at < image.data.length; at += 65536)
+                crypto.getRandomValues(image.data.subarray(at, at + 65536));
+              for (let at = 3; at < image.data.length; at += 4) image.data[at] = 255;
+              context.putImageData(image, 0, 0);
+              console.log("x".repeat(5e6));
+              console.log("net::ERR_PROXY_CONNECTION_FAILED " + "x".repeat(9e5) + " ");
+              console.log("short");
+            </script>`,
+          }),
+        ),
+        Effect.provide(layerHtmlRender(executable)),
+      );
+      expect(preview.png.length).toBeGreaterThan(1024 * 1024);
+      expect(preview.consoleMessages.map(({ text }) => text.slice(0, 40))).toEqual([
+        "The page logged a message that is too lo",
+        "net::ERR_PROXY_CONNECTION_FAILED xxxxxxx",
+        "short",
+        "html_preview has no network, so remote f",
+      ]);
     }),
   );
 

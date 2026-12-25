@@ -266,6 +266,18 @@ describe("AgentScope service", () => {
       ),
   );
 
+  it.effect("limits one command's memory only when asked", () =>
+    withFakeSystemd(({ scope }) =>
+      Effect.gen(function* () {
+        const page = { command: "agent", args: [], name: "vm-page" };
+        const limited = yield* scope.wrap({ ...page, memoryMaxBytes: 2 * GiB });
+        expect(limited.args).toContain(`--property=MemoryMax=${2 * GiB}`);
+        expect(limited.args).toContain("--property=MemorySwapMax=0");
+        expect((yield* scope.wrap(page)).args.join(" ")).not.toContain("Memory");
+      }),
+    ),
+  );
+
   it.effect("follows a live memory or swap change at the next launch", () =>
     withFakeSystemd(({ scope, calls, failingVerbs, memory }) =>
       Effect.gen(function* () {

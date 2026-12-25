@@ -1,5 +1,6 @@
 import type { ThreadId } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
@@ -41,11 +42,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { openMediaFile } from "../assets/MediaFile.ts";
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import {
-  createHtmlRenderAttachmentId,
-  parseThreadSegmentFromAttachmentId,
-  toSafeThreadAttachmentSegment,
-} from "../attachmentStore.ts";
+import { createHtmlRenderAttachmentId, storedHtmlRenderIds } from "../attachmentStore.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
@@ -356,11 +353,55 @@ const IMAGE_MIME_TYPES: Record<string, string> = {
 };
 const IMAGE_EXTENSIONS = Object.keys(IMAGE_MIME_TYPES).join("|");
 const ABSOLUTE_PATH = String.raw`(?:file:\/\/(?=\/(?![\\/]))|file:\/\/\/(?=[a-z]:[\\/]))?(?:/(?![\\/])|[a-z]:[\\/])`;
-const LOCAL_IMAGE_PATTERN = new RegExp(
-  String.raw`(["'\x60])(${ABSOLUTE_PATH}(?:(?!\1)[^\r\n]){0,2048}?\.(?:${IMAGE_EXTENSIONS}))(?:(?<=\.svg)#(?:(?!\1)[^\r\n]){0,2048})?\1` +
-    String.raw`|url\(\s*(${ABSOLUTE_PATH}[^\r\n"'\x60()]{0,2048}?\.(?:${IMAGE_EXTENSIONS}))(?:(?<=\.svg)#[^\s"'\x60()]{0,2048})?\s*\)`,
-  "gid",
+const MAX_IMAGE_REFERENCE_LENGTH = 2_048;
+// One quoted string or `url()` that holds an absolute path, up to its end. What the path names is
+// checked in `imagePathLength`: with that in the pattern, a hostile page backtracks for minutes.
+// A string ends at the next quote like its own, so each stretch of a page is read a few times at most.
+const LOCAL_PATH_TOKEN = new RegExp(
+  String.raw`"(?=${ABSOLUTE_PATH})([^"\r\n]*)"|'(?=${ABSOLUTE_PATH})([^'\r\n]*)'|\x60(?=${ABSOLUTE_PATH})([^\x60\r\n]*)\x60` +
+    String.raw`|url\(\s*(?=${ABSOLUTE_PATH})([^\r\n"'\x60()]*)(?:[\r\n]\s*)?\)`,
+  "gi",
 );
+const IMAGE_PATH_END = new RegExp(String.raw`\.(?:${IMAGE_EXTENSIONS})$`, "i");
+const SVG_FRAGMENT = /\.svg#/gi;
+
+/** How much of a token's text is an image's path, without an SVG's `#fragment`; 0 for none. */
+const imagePathLength = (text: string, inUrl: boolean) => {
+  if (text.length > 2 * MAX_IMAGE_REFERENCE_LENGTH) return 0;
+  // Unlike a string's, a fragment in `url()` has no spaces.
+  const fragmentFrom = Math.max(
+    text.length - MAX_IMAGE_REFERENCE_LENGTH,
+    inUrl ? (/^[\s\S]*\s/.exec(text)?.[0].length ?? 0) : 0,
+  );
+  for (const { index } of text.matchAll(SVG_FRAGMENT)) {
+    const end = index + ".svg".length;
+    if (end >= fragmentFrom && end <= MAX_IMAGE_REFERENCE_LENGTH) return end;
+  }
+  return text.length <= MAX_IMAGE_REFERENCE_LENGTH && IMAGE_PATH_END.test(text) ? text.length : 0;
+};
+
+const localImageSpans = function* (html: string) {
+  LOCAL_PATH_TOKEN.lastIndex = 0;
+  for (
+    let match = LOCAL_PATH_TOKEN.exec(html);
+    match !== null;
+    match = LOCAL_PATH_TOKEN.exec(html)
+  ) {
+    const [token, double, single, backtick, url] = match;
+    const next = LOCAL_PATH_TOKEN.lastIndex;
+    const text = url?.trimEnd() ?? double ?? single ?? backtick ?? "";
+    const length = imagePathLength(text, url !== undefined);
+    if (length === 0) {
+      // Text that is no image may hold one, or end with the quote that starts one.
+      LOCAL_PATH_TOKEN.lastIndex = match.index + 1;
+      continue;
+    }
+    const start =
+      match.index + (url === undefined ? 1 : "url(".length + token.slice(4).search(/\S/));
+    yield [start, start + length] as const;
+    LOCAL_PATH_TOKEN.lastIndex = next;
+  }
+};
 const HTML_TAG_END = String.raw`(?:[^"'<>]|"[^"]*(?:"|$)|'[^']*(?:'|$))*(?:>|$)`;
 const HTML_COMMENT_CONTEXT = new RegExp(
   String.raw`<!--(?:-?>|[\s\S]*?(?:--!?>|$))|(<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)(?=[\s/>])${HTML_TAG_END})[\s\S]*?(?:</\2(?=[\s/>])${HTML_TAG_END}|$)|<plaintext(?=[\s/>])[\s\S]*$|<[a-z!/]${HTML_TAG_END}`,
@@ -379,23 +420,17 @@ const blankPlainTextAttrs = (tag: string) =>
 const findLocalImages = (html: string) => {
   const contexts = html.matchAll(HTML_COMMENT_CONTEXT);
   let context = contexts.next().value;
-  return Array.from(
-    // Blank comments and text attribute values without shifting offsets; keep everything else.
-    html
-      .replace(HTML_COMMENT_CONTEXT, (source, openTag: string | undefined) =>
-        source.startsWith("<!--")
-          ? blank(source)
-          : openTag
-            ? blankPlainTextAttrs(openTag) + source.slice(openTag.length)
-            : isStartTag(source)
-              ? blankPlainTextAttrs(source)
-              : source,
-      )
-      .matchAll(LOCAL_IMAGE_PATTERN),
-  ).flatMap((match) => {
-    const span = match.indices?.[2] ?? match.indices?.[3];
-    if (!span) return [];
-    const [start, end] = span;
+  // Blank comments and text attribute values without shifting offsets; keep everything else.
+  const searched = html.replace(HTML_COMMENT_CONTEXT, (source, openTag: string | undefined) =>
+    source.startsWith("<!--")
+      ? blank(source)
+      : openTag
+        ? blankPlainTextAttrs(openTag) + source.slice(openTag.length)
+        : isStartTag(source)
+          ? blankPlainTextAttrs(source)
+          : source,
+  );
+  return Array.from(localImageSpans(searched)).flatMap(([start, end]) => {
     const rawPath = html.slice(start, end);
     while (context && context.index + context[0].length <= start) context = contexts.next().value;
     if (!context || start < context.index) return [];
@@ -586,6 +621,17 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
         ] as const,
     ),
   );
+  // The sizes above are what the guest or the disk said; these are what the page would hold, once
+  // for each reference.
+  const inlinedBytes = references.reduce((total, { path, start, end }) => {
+    const dataUri = dataUris.get(path);
+    return dataUri === undefined
+      ? total
+      : total + dataUri.length - Buffer.byteLength(html.slice(start, end));
+  }, Buffer.byteLength(html));
+  if (inlinedBytes > MAX_PAGE_BYTES) {
+    return yield* new HtmlRenderPageTooLargeError({ sizeBytes: inlinedBytes });
+  }
   const parts: Array<string> = [];
   let cursor = 0;
   for (const reference of references) {
@@ -595,13 +641,8 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
     cursor = reference.end;
   }
   parts.push(html.slice(cursor));
-  const inlined = parts.join("");
-  const inlinedBytes = Buffer.byteLength(inlined);
-  if (inlinedBytes > MAX_PAGE_BYTES) {
-    return yield* new HtmlRenderPageTooLargeError({ sizeBytes: inlinedBytes });
-  }
   return {
-    html: inlined,
+    html: parts.join(""),
     missing: files.filter((file) => !dataUris.has(file.path)).map((file) => file.path),
   };
 });
@@ -610,6 +651,8 @@ const MIN_PREVIEW_WIDTH = 240;
 const MAX_PREVIEW_WIDTH = 1_600;
 const MAX_CONCURRENT_BROWSERS = 2;
 const MEASURE_TIMEOUT = "6 seconds";
+// Far more than a 25 MiB page needs, and it ends one that fills the host's memory.
+const VM_PAGE_MEMORY_BYTES = 2 * 1024 * MIB;
 
 const MEASURE_FRAGMENT = htmlRenderThemeFragment(
   htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark", HTML_RENDER_MEASURE_FONTS),
@@ -632,6 +675,15 @@ const make = Effect.gen(function* () {
   // memory at once, take every browser, or store pages past its limit.
   const vmThreads = yield* KeyedLock.make<ThreadId>();
   const browsers = yield* Semaphore.make(MAX_CONCURRENT_BROWSERS);
+  // VM threads share one of them, so hostile guests can't keep other threads from drawing.
+  const vmBrowsers = yield* Semaphore.make(1);
+  const withBrowser =
+    (vmThreadId: ThreadId | undefined) =>
+    <A, E, R>(draw: Effect.Effect<A, E, R>) =>
+      vmThreadId === undefined
+        ? browsers.withPermits(1)(draw)
+        : vmBrowsers.withPermits(1)(browsers.withPermits(1)(draw));
+  const agentScope = yield* AgentScope;
   // Keep Chrome sandboxed unless explicitly disabled; root must opt out to run.
   const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
   const { command: setupCommand } = yield* resolveHostCliCommand(
@@ -658,13 +710,20 @@ const make = Effect.gen(function* () {
     run: (browser: {
       readonly noSandbox: boolean;
       readonly proxy: PageProxy | undefined;
+      readonly limit?: HeadlessChrome.BrowserLimit | undefined;
     }) => Effect.Effect<A, HtmlRenderBrowserError>,
   ) =>
-    browsers.withPermits(1)(
+    withBrowser(vmThreadId)(
       (vmThreadId === undefined
         ? run({ noSandbox, proxy: undefined })
         : pageProxy(vmThreadId).pipe(
-            Effect.flatMap((proxy) => run({ noSandbox: false, proxy })),
+            Effect.flatMap((proxy) =>
+              run({
+                noSandbox: false,
+                proxy,
+                limit: { agentScope, memoryMaxBytes: VM_PAGE_MEMORY_BYTES },
+              }),
+            ),
             Effect.scoped,
           )
       ).pipe(
@@ -716,7 +775,7 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.mapError(({ reason }) => new HtmlRenderBrowserError({ reason })));
     },
     Effect.scoped,
-    browsers.withPermits(1),
+    (draw, vmThreadId) => withBrowser(vmThreadId)(draw),
   );
 
   const measureHeadless = Effect.fnUntraced(function* (
@@ -923,26 +982,24 @@ const make = Effect.gen(function* () {
   // Counted on disk: a guest can call html_render past its agent, so no turn may name the page.
   const checkVmThreadStore = Effect.fn("HtmlRender.checkVmThreadStore")(
     function* (vmThreadId: ThreadId, html: string) {
-      const segment = toSafeThreadAttachmentSegment(vmThreadId);
-      const names = (yield* fileSystem.readDirectory(config.attachmentsDir)).filter(
-        (name) =>
-          name.endsWith("-html.html") &&
-          parseThreadSegmentFromAttachmentId(name.slice(0, -".html".length)) === segment,
+      const pages = storedHtmlRenderIds(
+        vmThreadId,
+        yield* fileSystem.readDirectory(config.attachmentsDir),
       );
       const sizes = yield* Effect.forEach(
-        names,
-        (name) =>
+        pages,
+        (page) =>
           fileSystem
-            .stat(path.join(config.attachmentsDir, name))
+            .stat(path.join(config.attachmentsDir, `${page}.html`))
             .pipe(Effect.map((info) => Number(info.size))),
         { concurrency: 8 },
       );
       const sizeBytes = sizes.reduce((total, size) => total + size, 0);
       if (
-        names.length >= MAX_VM_THREAD_PAGES ||
+        pages.length >= MAX_VM_THREAD_PAGES ||
         sizeBytes + Buffer.byteLength(html) > MAX_VM_THREAD_PAGE_BYTES
       ) {
-        return yield* new HtmlRenderStoreFullError({ pages: names.length, sizeBytes });
+        return yield* new HtmlRenderStoreFullError({ pages: pages.length, sizeBytes });
       }
     },
     Effect.catchTags({

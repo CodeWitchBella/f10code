@@ -541,6 +541,7 @@ export const make = Effect.gen(function* () {
       env,
       survivesRestart,
       shared,
+      memoryMaxBytes,
     }) {
       const resolved = yield* resolve(command, env ?? hostEnvironment);
       if (resolved === null) return { command, args };
@@ -567,6 +568,9 @@ export const make = Effect.gen(function* () {
             ? [`--property=OOMPolicy=${continuing ? "continue" : "stop"}`]
             : []),
           ...(owned ? [] : ["--collect"]),
+          ...(memoryMaxBytes === undefined
+            ? []
+            : [`--property=MemoryMax=${memoryMaxBytes}`, "--property=MemorySwapMax=0"]),
         ],
       };
       return {

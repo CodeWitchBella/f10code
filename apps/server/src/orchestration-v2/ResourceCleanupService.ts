@@ -12,6 +12,7 @@ import {
   parseAttachmentFileExtension,
   removeAttachmentFiles,
   resolveAttachmentPathById,
+  storedHtmlRenderIds,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -45,6 +46,10 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupAttachments: (
     attachmentIds: ReadonlyArray<string>,
   ) => Effect.Effect<void, ResourceCleanupError>;
+  /** The `html_render` pages on disk that are named for the thread. */
+  readonly listHtmlRenderIds: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<string>, ResourceCleanupError>;
   /** Deletes the thread's VM and its transcript mirror. */
   readonly cleanupVm: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
@@ -54,6 +59,7 @@ export class ResourceCleanupService extends Context.Reference<{
     cleanupPreviews: () => Effect.void,
     cleanupDevices: () => Effect.void,
     cleanupAttachments: () => Effect.void,
+    listHtmlRenderIds: () => Effect.succeed([]),
     cleanupVm: () => Effect.void,
   }),
 }) {}
@@ -85,6 +91,20 @@ export const layer = Layer.effect(
             ),
           ),
       ),
+      listHtmlRenderIds: Effect.fn("ResourceCleanupService.listHtmlRenderIds")(function (
+        threadId: ThreadId,
+      ) {
+        return fileSystem.readDirectory(config.attachmentsDir).pipe(
+          Effect.map((names) => storedHtmlRenderIds(threadId, names)),
+          Effect.catchIf(
+            (cause) => cause.reason._tag === "NotFound",
+            () => Effect.succeed([]),
+          ),
+          Effect.mapError(
+            (cause) => new ResourceCleanupError({ operation: "attachment", threadId, cause }),
+          ),
+        );
+      }),
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
       ) {
