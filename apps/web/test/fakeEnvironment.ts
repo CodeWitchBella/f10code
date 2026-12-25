@@ -259,6 +259,8 @@ export interface FakeThread {
   /** Makes this a thread a linked environment's agent started, delegated from that thread. */
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
+  /** Defaults to "web", or "provider" for a subagent. */
+  readonly creationSource?: OrchestrationV2ThreadShell["creationSource"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
@@ -320,7 +322,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     },
     forkedFrom: null,
     createdBy: thread.providerSubagentOf ? "agent" : "user",
-    creationSource: thread.providerSubagentOf ? "provider" : "web",
+    creationSource: thread.creationSource ?? (thread.providerSubagentOf ? "provider" : "web"),
     latestRunId: latest?.id ?? null,
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.

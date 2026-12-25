@@ -44,6 +44,7 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import { projectFileThreadEnvMode } from "./project/projectFileThreadEnvMode.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import { VcsAutomaticFetchInterval } from "./vcs/VcsAutomaticFetchInterval.ts";
@@ -336,22 +337,30 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
     if (existingThreadId === null) {
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const settings = yield* serverSettings.getSettings;
+      const projectSettings = resolveProjectSettings(settings, project.id, project).settings;
+      const envMode =
+        projectSettings.defaultThreadEnvMode ??
+        (yield* projectFileThreadEnvMode(project.workspaceRoot));
+      const commandId = CommandId.make(yield* randomUUID);
       const launched = yield* threadLaunch
-        .launch({
-          commandId: CommandId.make(yield* randomUUID),
+        .resolveClientWorkspaceStrategy({
           projectId: project.id,
-          title: "New thread",
-          modelSelection:
-            resolveProjectSettings(settings, project.id, project).settings.defaultModelSelection ??
-            threadModelSelection,
-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-          runtimeMode: resolveProjectSettings(settings, project.id, project).settings
-            .defaultRuntimeMode,
-          workspaceStrategy: { type: "root" },
-          createdBy: "system",
-          creationSource: "server",
+          workspaceStrategy: { type: envMode === "worktree" ? "worktree" : "root" },
         })
         .pipe(
+          Effect.flatMap((workspaceStrategy) =>
+            threadLaunch.launch({
+              commandId,
+              projectId: project.id,
+              title: "New thread",
+              modelSelection: projectSettings.defaultModelSelection ?? threadModelSelection,
+              interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+              runtimeMode: projectSettings.defaultRuntimeMode,
+              workspaceStrategy,
+              createdBy: "system",
+              creationSource: "server",
+            }),
+          ),
           // The bootstrap thread is optional; its launch must not prevent opening the app.
           Effect.catchTags({
             ThreadManagementProviderInstanceDisabledError: (error) =>

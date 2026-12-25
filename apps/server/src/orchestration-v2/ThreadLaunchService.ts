@@ -1882,7 +1882,16 @@ const make = Effect.gen(function* () {
         )("Reusing an existing thread requires a thread id.");
       }
 
-      const launchReceipt = yield* readReceipt(input, input.commandId);
+      let launchReceipt = yield* readReceipt(input, input.commandId);
+      if (
+        input.reuseExistingThread === true &&
+        Option.isNone(launchReceipt) &&
+        (yield* setupTracker.workspaceIsHeld(input.threadId!))
+      ) {
+        // The empty thread's own launch still has to record its branch, which must not come last.
+        yield* Effect.interruptible(setupTracker.awaitWorkspaceRelease(input.threadId!));
+        launchReceipt = yield* readReceipt(input, input.commandId);
+      }
       yield* threads.assertProviderInstanceEnabled({
         projectId: input.projectId,
         commandId: input.commandId,

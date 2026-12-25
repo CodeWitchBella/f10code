@@ -33,13 +33,29 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
 
-async function openBootstrapThread(codex: Record<string, unknown>) {
+async function openBootstrapThread(codex: Record<string, unknown>, name = "thread-bootstrap") {
   await page.viewport(1280, 900);
-  const thread = { ...threadWithHistory("thread-bootstrap", 0), title: "New thread" };
+  const thread = {
+    ...threadWithHistory(name, 0),
+    title: "New thread",
+    creationSource: "server" as const,
+  };
   const environment = installFakeEnvironment([thread], {
     providers: [codex, CLAUDE_PROVIDER],
     acceptCommands: true,
   });
+  const branches = answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: [
+        { name: "main", current: false, isDefault: true, worktreePath: null },
+        { name: "feature", current: false, isDefault: false, worktreePath: null },
+      ],
+      isRepo: true,
+      hasPrimaryRemote: true,
+      nextCursor: null,
+      totalCount: 2,
+    }),
+  );
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -52,6 +68,7 @@ async function openBootstrapThread(codex: Record<string, unknown>) {
   return {
     [Symbol.asyncDispose]: async () => {
       await app[Symbol.asyncDispose]();
+      branches[Symbol.dispose]();
       environment[Symbol.dispose]();
     },
   };
@@ -59,6 +76,7 @@ async function openBootstrapThread(codex: Record<string, unknown>) {
 
 // `t3` in a folder makes one empty thread there on Codex, whether or not Codex is installed.
 it("the empty thread the server made on Codex uses the agent that is set up", async () => {
+  const launches: unknown[] = [];
   await using _app = await openBootstrapThread({
     ...CODEX_PROVIDER,
     installed: false,
@@ -75,20 +93,25 @@ it("the empty thread the server made on Codex uses the agent that is set up", as
     .not.toBeInTheDocument();
   await expect.element(page.getByText(/Codex is not set up/)).not.toBeInTheDocument();
 
+  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, (input) => {
+    launches.push(input);
+    return Effect.never;
+  });
   // The first message goes to the agent the composer shows.
   const editor = page.getByTestId("composer-editor");
   // The send needs the project, which arrives with the shell snapshot.
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await expect.element(page.getByRole("combobox", { name: "Branch: From main" })).toBeVisible();
   await userEvent.click(editor);
   await userEvent.keyboard("hello{Enter}");
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({
-        type: "message.dispatch",
-        modelSelection: expect.objectContaining({ instanceId: CLAUDE_PROVIDER.instanceId }),
-      }),
-    ),
-  );
+  await vi.waitFor(() => expect(launches).toHaveLength(1));
+  expect(launches[0]).toMatchObject({
+    modelSelection: { instanceId: CLAUDE_PROVIDER.instanceId },
+    // Nobody chose a workspace, so it's the default one and not the branch the thread records.
+    threadId: "thread-bootstrap",
+    reuseExistingThread: true,
+    workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
+  });
 });
 
 it("keeps Codex while it is still being checked", async () => {
@@ -105,24 +128,14 @@ it("keeps Codex while it is still being checked", async () => {
 });
 
 it("the first message puts the empty thread's VM on the branch picked for it", async () => {
-  await using _app = await openBootstrapThread(CODEX_PROVIDER);
-  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
-    Effect.succeed({
-      refs: [
-        { name: "main", current: false, isDefault: true, worktreePath: null },
-        { name: "feature", current: false, isDefault: false, worktreePath: null },
-      ],
-      isRepo: true,
-      hasPrimaryRemote: true,
-      nextCursor: null,
-      totalCount: 2,
-    }),
-  );
+  await using _app = await openBootstrapThread(CODEX_PROVIDER, "thread-picked-branch");
   const launches: unknown[] = [];
   using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, (input) => {
     launches.push(input);
     return Effect.never;
   });
+  await page.getByRole("button", { name: "Run context: New branch" }).click();
+  await page.getByRole("menuitemradio", { name: "Existing branch" }).click();
   await page.getByRole("combobox", { name: "Branch: main" }).click();
   await page.getByRole("option", { name: "feature" }).click();
   await expect.element(page.getByRole("combobox", { name: "Branch: feature" })).toBeVisible();
@@ -130,7 +143,7 @@ it("the first message puts the empty thread's VM on the branch picked for it", a
   await userEvent.keyboard("hello{Enter}");
   await vi.waitFor(() => expect(launches).toHaveLength(1));
   expect(launches[0]).toMatchObject({
-    threadId: "thread-bootstrap",
+    threadId: "thread-picked-branch",
     reuseExistingThread: true,
     workspaceStrategy: { type: "root", branch: "feature", isolation: "vm" },
   });

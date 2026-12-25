@@ -402,7 +402,12 @@ const layerStartupDependencies = (options: {
         isNonGitProject: () => Effect.succeed(false),
         childWorktreeRepositories: () => Effect.undefined,
         resolveWorkspaceIsolation: ({ workspaceStrategy }) => Effect.succeed(workspaceStrategy),
-        resolveClientWorkspaceStrategy: () => Effect.succeed({ type: "root" }),
+        resolveClientWorkspaceStrategy: ({ workspaceStrategy }) =>
+          Effect.succeed(
+            workspaceStrategy.type === "worktree"
+              ? { type: "worktree", baseRef: "origin/main" }
+              : workspaceStrategy,
+          ),
         retryPreparation: () =>
           Effect.fail(
             new ThreadManagement.ThreadManagementProviderInstanceDisabledError({
@@ -502,6 +507,8 @@ it.effect.each([
         ),
       launchThread: (input) => {
         assert.equal(input.modelSelection.instanceId, instanceId);
+        // With no setting for it, a new thread works on a new branch.
+        assert.deepEqual(input.workspaceStrategy, { type: "worktree", baseRef: "origin/main" });
         if (scenario === "vm-unavailable") {
           return Effect.fail(
             new ThreadLaunchVmErrors.ThreadLaunchVmUnavailableError({

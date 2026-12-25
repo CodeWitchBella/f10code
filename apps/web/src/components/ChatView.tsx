@@ -214,6 +214,7 @@ import { useWorkspaceRevision } from "../hooks/useWorkspaceRevision";
 import { DEFAULT_INTERACTION_MODE, type ChatMessage } from "../types";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
+import { useT3ProjectFileState } from "../hooks/useT3ProjectFileScripts";
 import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
@@ -2842,15 +2843,35 @@ export default function ChatView(props: ChatViewProps) {
       setPendingServerThreadBranchEntry({ threadId: pendingBranchThreadId, branch });
     }
   };
+  // A VM thread nobody has written to can still be put on another branch by its first send.
+  const unstartedVmThread = vmThread && canOverrideServerThreadEnvMode;
+  // The server made this one for an opened folder, so nobody chose its workspace yet: like a
+  // draft, it takes the default, and its first send launches it there.
+  const unchosenWorkspace =
+    unstartedVmThread && serverProjection?.thread.creationSource === "server";
+  const workspaceDefaultFile = useT3ProjectFileState(
+    environmentId,
+    unchosenWorkspace && activeProjectSettings.settings.defaultThreadEnvMode === null
+      ? (activeProject?.workspaceRoot ?? null)
+      : null,
+  ).file;
+  const defaultEnvMode = unchosenWorkspace
+    ? resolveProjectSettings(
+        settings,
+        activeProject?.id ?? null,
+        activeProject ?? undefined,
+        workspaceDefaultFile,
+      ).settings.defaultThreadEnvMode
+    : derivedEnvMode;
   const envMode: DraftThreadEnvMode = canOverrideServerThreadEnvMode
-    ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? derivedEnvMode)
+    ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? defaultEnvMode)
     : derivedEnvMode;
   const activeThreadBranch =
     canOverrideServerThreadEnvMode && pendingServerThreadBranchEntryForThread !== null
       ? pendingServerThreadBranchEntryForThread.branch
-      : (activeThread?.branch ?? null);
-  // A VM thread nobody has written to can still be put on another branch by its first send.
-  const unstartedVmThread = vmThread && canOverrideServerThreadEnvMode;
+      : unchosenWorkspace
+        ? null
+        : (activeThread?.branch ?? null);
   const workspaceModesOffered =
     unstartedVmThread ||
     offersWorkspaceModes({ isScratchProject: activeProjectIsScratch, isGitRepo });
@@ -2861,7 +2882,9 @@ export default function ChatView(props: ChatViewProps) {
   // A new thread, which its first turn starts in a VM.
   const vmRequested = vmThread
     ? unstartedVmThread &&
-      (sendEnvMode === "worktree" || activeThreadBranch !== (activeThread?.branch ?? null))
+      (unchosenWorkspace ||
+        sendEnvMode === "worktree" ||
+        activeThreadBranch !== (activeThread?.branch ?? null))
     : canOverrideServerThreadEnvMode || isLocalDraftThread;
   // The Files panel reads a VM thread's guest through the file RPCs, which this key routes there.
   // A thread whose VM hasn't started has no guest, and the host folder is not its workspace.

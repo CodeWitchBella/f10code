@@ -272,6 +272,7 @@ export function BranchToolbarBranchSelector({
     !hostThread &&
     !envLocked &&
     !threadStarted &&
+    canUpdateThreadBranch &&
     (!activeThreadBranch || (!hasServerThread && draftThread?.branchIsDefault === true));
   const shouldLoadBranches = isBranchMenuOpen || needsDefaultBranch;
 

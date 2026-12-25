@@ -670,6 +670,50 @@ it.effect("a launch into an empty thread puts it on the chosen branch at once", 
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect(
+  "an empty thread whose own new branch failed still works on a branch picked later",
+  () => {
+    const harness = vmHarness({ vmOnly: true, defaultBranch: "main", online: () => false });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const thread = "thread:launch:empty-new-branch";
+      const { threadId } = yield* launches.launch(
+        launchInput({
+          command: "command:empty-new-branch",
+          thread,
+          workspace: { type: "worktree", baseRef: "main" },
+        }),
+      );
+      yield* launches.launch({
+        ...launchInput({
+          command: "command:relaunch",
+          thread,
+          message: "On feature",
+          workspace: { type: "root", branch: "feature" },
+        }),
+        reuseExistingThread: true,
+      });
+      yield* preparationSettled(threadId);
+      yield* threads.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("command:relaunch:next"),
+        threadId,
+        messageId: MessageId.make("message:relaunch:next"),
+        text: "Go on",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const { thread: current, runs } = yield* threads.getThreadProjection(threadId);
+      assert.equal(current.branch, "feature");
+      assert.equal(runs.length, 2);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
 // The launches above go through thread.create with isolation "vm" and are let through.
 it.effect("a client's own thread.create of a host thread is refused", () => {
   const harness = vmHarness({ vmOnly: true });
