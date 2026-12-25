@@ -56,11 +56,11 @@ jobs:
           # The landing page goes last, after everything it shows and links to.
           rclone copy --checksum --header-upload "$cache" img r2:f10code/img
           # Each key is the URL's path, such as /legal, which has no extension to tell the type from.
-          for page in legal differences; do
+          for page in legal differences isolation; do
             rclone copyto --ignore-times --header-upload "$cache" \
               --header-upload "Content-Type: text/html; charset=utf-8" "$page.html" "r2:f10code/$page"
           done
           rclone copyto --ignore-times --header-upload "$cache" index.html r2:f10code/index.html
-          for path in "" legal differences img/*; do
+          for path in "" legal differences isolation img/*; do
             curl -fsSI --retry 3 -o /dev/null "https://f10code.app/$path"
           done
