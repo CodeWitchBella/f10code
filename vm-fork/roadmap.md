@@ -5,10 +5,7 @@ commit records how.
 
 ## Next, in order
 
-1. **Ready to announce**: licence notices and release trust, pairing fixes, file links in VM threads,
-   machine linking and direct connections off, and small fixes. The items below that it settles go as
-   each part lands.
-2. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
+1. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
    same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
    forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
 
@@ -110,6 +107,13 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   paired devices use the encrypted connection, which doesn't carry MCP apps, and agents in VM threads
   have no tool for visuals. To work out: carrying apps over that connection, and drawing visuals in a
   secondary, temporary VM so the VM network allowlist applies to them too. Asked for on 2026-12-24.
+
+- **Leftovers of the ready-to-announce cut** (2026-12-25):
+  - After removing an environment, Android stays on a nearly empty "no longer saved" page.
+  - A refused pairing link on the web also shows the hint "If the environment already accepted this
+    link…", which doesn't apply.
+  - File links in a VM thread's side chat are copy-only, since the Files panel belongs to its parent.
+  - `mobile:metrics` and `mobile-behavior` with a release build can't pair, as those pair directly.
 
 ## Speed, last
 
