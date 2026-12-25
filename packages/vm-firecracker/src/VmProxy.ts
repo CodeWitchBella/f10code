@@ -76,14 +76,20 @@ export interface VmNetworkPolicy {
    * The thread's project and its settings' VM setup. Not a network rule: it is read with the
    * thread's other project settings, from the server's settings only.
    */
-  readonly setup?: { readonly projectId: string; readonly script: string };
+  readonly setup?: {
+    readonly projectId: string;
+    readonly script: string;
+    /** The thread's network or credentials differ from its project's settings. */
+    readonly ownAccess?: boolean;
+  };
 }
 
 /** A header the proxy adds to a host's requests; its value never reaches the guest. */
 export interface VmHostCredential {
   /** An exact host name, or `*.example.com` for the names below it. */
   readonly host: string;
-  readonly header: { readonly name: string; readonly value: string };
+  /** Absent: the thread goes without one here, also where a wider entry has one. */
+  readonly header?: { readonly name: string; readonly value: string };
 }
 
 /** The `Authorization` of the thread's T3 MCP session. It never reaches the guest. */
@@ -273,6 +279,16 @@ const credentialFor = (credentials: ReadonlyArray<VmHostCredential>, hostname: s
           : best,
       undefined,
     );
+
+/** All a project's setup can reach under `policy`, credentials' values included; compared, never kept. */
+const setupAccessOf = ({ allowlist, credentials }: VmNetworkPolicy) =>
+  JSON.stringify([
+    [...new Set(allowlist)].sort(),
+    credentials
+      .filter(({ header }) => header !== undefined)
+      .map(({ host, header }) => [host, header!.name, header!.value])
+      .sort(([left], [right]) => (left! < right! ? -1 : 1)),
+  ]);
 
 /** `host:port` from a CONNECT request line, IPv6 hosts in brackets. */
 const connectTarget = (authority: string) => {
@@ -483,6 +499,7 @@ class CheckedAgent extends NodeHttps.Agent {
 
 interface InterceptedTunnel {
   readonly threadId: ThreadId;
+  readonly setup: boolean;
   readonly hostname: string;
   readonly agent: CheckedAgent;
 }
@@ -542,6 +559,19 @@ export const make = Effect.fnUntraced(function* (
   const blockedEvents = yield* PubSub.sliding<VmBlockedRequest>(BLOCKED_EVENT_BUFFER);
   const run = yield* FiberSet.makeRuntime<never>();
   const threads = new WeakMap<object, Pick<VmProxyConnection, "threadId" | "holdsVm" | "setup">>();
+
+  // Per thread, each access its setup VM made requests under, and when it last did.
+  const setupAccess = new Map<ThreadId, Map<string, number>>();
+  let setupRequests = 0;
+  const policyFor = (threadId: ThreadId, setup: boolean) =>
+    setup
+      ? Effect.tap(options.policy(threadId), (policy) =>
+          Effect.sync(() => {
+            const used = setupAccess.get(threadId) ?? new Map<string, number>();
+            setupAccess.set(threadId, used.set(setupAccessOf(policy), ++setupRequests));
+          }),
+        )
+      : options.policy(threadId);
 
   const report = (threadId: ThreadId, hostname: string, method: string) =>
     PubSub.publish(blockedEvents, { threadId, hostname, method });
@@ -769,14 +799,14 @@ export const make = Effect.fnUntraced(function* (
       request: NodeHttp.IncomingMessage,
       response: NodeHttp.ServerResponse,
     ) {
-      const { threadId, hostname } = tunnel;
+      const { threadId, hostname, setup } = tunnel;
       const method = request.method ?? "";
       const path = request.url ?? "";
       // The credential is for the CONNECT's host; a request naming another (a shared CDN or
       // virtual host) must not carry it there.
       const host = request.headers.host ?? "";
       const named = URL.canParse(`https://${host}`) ? new URL(`https://${host}`) : undefined;
-      const policy = yield* options.policy(threadId);
+      const policy = yield* policyFor(threadId, setup);
       if (
         !path.startsWith("/") ||
         named === undefined ||
@@ -786,12 +816,12 @@ export const make = Effect.fnUntraced(function* (
       ) {
         return yield* deny({ threadId, hostname, method, response });
       }
-      const credential = credentialFor(policy.credentials, hostname);
+      const credential = credentialFor(policy.credentials, hostname)?.header;
       const headers = withoutHopByHop(request.headers, [
         "host",
-        ...(credential === undefined ? [] : [credential.header.name.toLowerCase()]),
+        ...(credential === undefined ? [] : [credential.name.toLowerCase()]),
       ]);
-      if (credential !== undefined) headers[credential.header.name] = credential.header.value;
+      if (credential !== undefined) headers[credential.name] = credential.value;
       const answer = yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>(
         (resume) => {
           const upstream = NodeHttps.request(
@@ -830,6 +860,7 @@ export const make = Effect.fnUntraced(function* (
 
   const intercept = Effect.fn("VmProxy.intercept")(function* (input: {
     readonly threadId: ThreadId;
+    readonly setup: boolean;
     readonly hostname: string;
     readonly addresses: ReadonlyArray<VmResolvedAddress>;
     readonly socket: NodeStream.Duplex;
@@ -854,7 +885,7 @@ export const make = Effect.fnUntraced(function* (
       secureContext: leafContext(hostname, now),
       ALPNProtocols: ["http/1.1"],
     });
-    tunnels.set(tls, { threadId: input.threadId, hostname, agent });
+    tunnels.set(tls, { threadId: input.threadId, setup: input.setup, hostname, agent });
     tls.on("error", () => tls.destroy());
     tls.once("close", () => {
       agent.destroy();
@@ -883,13 +914,14 @@ export const make = Effect.fnUntraced(function* (
 
   const onConnect = Effect.fn("VmProxy.onConnect")(function* (
     threadId: ThreadId,
+    setup: boolean,
     request: NodeHttp.IncomingMessage,
     socket: NodeStream.Duplex,
     head: Buffer,
   ) {
     const checked = yield* checkConnect({
       authority: request.url ?? "",
-      policy: options.policy(threadId),
+      policy: policyFor(threadId, setup),
       lookup,
     });
     const { hostname } = checked;
@@ -901,8 +933,8 @@ export const make = Effect.fnUntraced(function* (
       return void socket.end(rawResponse("502 Bad Gateway", unresolvedBody(hostname)));
     }
     const { addresses, policy } = checked;
-    if (credentialFor(policy.credentials, hostname) !== undefined) {
-      return yield* intercept({ threadId, hostname, addresses, socket, head });
+    if (credentialFor(policy.credentials, hostname)?.header !== undefined) {
+      return yield* intercept({ threadId, setup, hostname, addresses, socket, head });
     }
     const upstream = dial({ hostname, port: TUNNEL_PORT, addresses });
     joinTunnel({ hostname, upstream, socket, head });
@@ -924,7 +956,7 @@ export const make = Effect.fnUntraced(function* (
     const connection = threads.get(socket);
     if (connection === undefined) return void socket.destroy();
     connection.holdsVm(true);
-    run(onConnect(connection.threadId, request, socket, head));
+    run(onConnect(connection.threadId, connection.setup === true, request, socket, head));
   });
 
   const maxConnections = options.maxConnectionsPerVm ?? MAX_CONNECTIONS_PER_VM;
@@ -967,13 +999,16 @@ export const make = Effect.fnUntraced(function* (
   });
 
   const repository = Effect.fn("VmProxy.repository")(function* (threadId: ThreadId) {
-    const { git, setup } = yield* options.policy(threadId);
+    const policy = yield* options.policy(threadId);
+    const { git, setup } = policy;
     if (git === undefined || git.branch === null) return undefined;
     const gitDirectory = yield* servedGitDirectory(git.workspaceRoot, hostEnv);
     if (gitDirectory === undefined) return undefined;
     yield* gitRoute.refresh(threadId, git, gitDirectory);
     const served = gitRoute.serveOnDisk(threadId, git, gitDirectory);
     if (setup === undefined) return { gitDirectory, branch: git.branch, served };
+    const access = setupAccessOf(policy);
+    const askedAt = setupRequests;
     return {
       gitDirectory,
       branch: git.branch,
@@ -982,6 +1017,13 @@ export const make = Effect.fnUntraced(function* (
         projectId: setup.projectId,
         commits: gitRoute.setupCommits(threadId, git, gitDirectory),
         ...(setup.script ? { script: setup.script } : {}),
+        access,
+        ...(setup.ownAccess === true ? { ownAccess: true as const } : {}),
+        keptAccess: Effect.sync(() => {
+          const used = [...(setupAccess.get(threadId) ?? [])];
+          setupAccess.delete(threadId);
+          return used.every(([other, at]) => other === access || at <= askedAt);
+        }),
       },
     };
   });

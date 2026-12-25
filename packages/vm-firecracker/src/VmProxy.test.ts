@@ -264,11 +264,17 @@ describe("VmProxy", () => {
       const plain = yield* guestTunnel(socketPath, "plain.example.net:443", "allowed.example");
       assert.include(plain.tunneled, "saw /through");
       assert.isUndefined((yield* Queue.take(upstream.requests)).headers["x-wildcard"]);
+      // Turned off for a host, no wider entry stands in for it.
+      yield* Ref.set(credentials, [wildcard, { host: "allowed.example" }]);
+      const without = yield* guestTunnel(socketPath, "allowed.example:443", "allowed.example");
+      assert.include(without.tunneled, "saw /through");
+      assert.isUndefined((yield* Queue.take(upstream.requests)).headers["x-wildcard"]);
       assert.deepEqual(dialed, [
         "allowed.example",
         "other.example",
         "allowed.example",
         "plain.example.net",
+        "allowed.example",
       ]);
       assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -1108,11 +1114,13 @@ const gitFixture = Effect.gen(function* () {
   yield* fs.chmod(path.join(routeBin, "git"), 0o755);
 
   const branch = yield* Ref.make<string | null>(THREAD_BRANCH);
+  const allowlist = yield* Ref.make<ReadonlyArray<string>>([]);
   const proxy = yield* VmProxy.make({
     policy: () =>
-      Ref.get(branch).pipe(
-        Effect.map((current) => ({
+      Effect.all([Ref.get(branch), Ref.get(allowlist)]).pipe(
+        Effect.map(([current, allowed]) => ({
           ...denyAll,
+          allowlist: allowed,
           git: {
             workspaceRoot: project,
             branch: current,
@@ -1143,6 +1151,7 @@ const gitFixture = Effect.gen(function* () {
     project,
     proxy,
     branch,
+    allowlist,
     routeGitLog,
     blocked,
     socketPath: yield* serveProxy(proxy, threadId),
@@ -1927,7 +1936,7 @@ describe("VmProxy git route", () => {
 
   it.live("takes the shared setup from the project's own default branch, never a fork's", () =>
     Effect.gen(function* () {
-      const { root, project, proxy, git, branch } = yield* gitFixture;
+      const { root, project, proxy, git, branch, allowlist } = yield* gitFixture;
       for (const remote of ["origin", "fork"]) {
         yield* git(root, "init", "-q", "--bare", "-b", "main", `${root}/${remote}.git`);
         yield* git(project, "remote", "add", remote, `${root}/${remote}.git`);
@@ -1944,6 +1953,20 @@ describe("VmProxy git route", () => {
       yield* git(project, "push", "-q", `${root}/fork.git`, `${theirs}:refs/heads/main`);
       const repository = yield* proxy.repository(threadId);
       assert.deepEqual(yield* repository!.setup!.commits, { start: theirs, defaultBranch: ours });
+
+      // Its image is for threads with the same network, so only if the setup kept to that.
+      const setupSocket = yield* serveProxy(proxy, threadId, () => {}, true);
+      const connect = guestRequest(setupSocket, "CONNECT npm.example:443 HTTP/1.1\r\n\r\n");
+      yield* connect;
+      assert.isTrue(yield* repository!.setup!.keptAccess);
+      yield* Ref.set(allowlist, ["pypi.example"]);
+      yield* connect;
+      yield* Ref.set(allowlist, []);
+      assert.isFalse(yield* repository!.setup!.keptAccess);
+      const access = Effect.map(proxy.repository(threadId), (found) => found!.setup!.access);
+      assert.equal(yield* access, repository!.setup!.access);
+      yield* Ref.set(allowlist, ["pypi.example"]);
+      assert.notEqual(yield* access, repository!.setup!.access);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

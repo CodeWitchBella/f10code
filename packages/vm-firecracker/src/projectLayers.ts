@@ -366,9 +366,16 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       (yield* committedScript(repository, tools, defaultBranch)) === script;
     return {
       commit: shared ? defaultBranch : start,
-      suffix: shared ? ".setup" : BRANCH_SETUP_SUFFIX,
+      suffix: shared && setup.ownAccess !== true ? ".setup" : BRANCH_SETUP_SUFFIX,
       key: sha256(
-        [setup.projectId, image, script ?? "", setup.script ?? "", shared ? "" : start].join("\0"),
+        [
+          setup.projectId,
+          image,
+          script ?? "",
+          setup.script ?? "",
+          shared ? "" : start,
+          setup.access,
+        ].join("\0"),
       ),
     };
   });
@@ -389,6 +396,8 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     yield* fs
       .link(output, target)
       .pipe(Effect.mapError((cause) => new ProjectLayerError({ step: "link", cause })));
+    // Its key names the access it started with. Built partly with other access, it stays this thread's.
+    if (repository.setup !== undefined && !(yield* repository.setup.keptAccess)) return;
     const stored = path.join(store, yield* newName(`-${sha256(setup.image)}-${key}${suffix}`));
     yield* fs.rename(output, stored).pipe(Effect.mapError(storeError));
   }, Effect.scoped);

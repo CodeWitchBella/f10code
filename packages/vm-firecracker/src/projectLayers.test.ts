@@ -294,6 +294,8 @@ describe("project layers", () => {
           readonly script?: string;
           readonly image?: string;
           readonly projectId?: string;
+          readonly access?: string;
+          readonly accessChanged?: boolean;
           readonly target?: string;
           readonly existingDisk?: boolean;
         }) =>
@@ -311,6 +313,8 @@ describe("project layers", () => {
                   defaultBranch: "defaultBranch" in input ? input.defaultBranch : bare,
                 }),
                 ...(input.script === undefined ? {} : { script: input.script }),
+                access: input.access ?? "npm",
+                keptAccess: Effect.succeed(input.accessChanged !== true),
               },
             };
             yield* layers.linkSetup({
@@ -342,7 +346,16 @@ describe("project layers", () => {
         // Another project on the same repository, under its own network policy.
         const other = yield* link({ start: bare, script, projectId: "project-2" });
         assert.notEqual(other?.ino, configured?.ino);
-        assert.lengthOf(runs, 2);
+        // Nor do threads that may reach other hosts, either way.
+        const wider = { start: bare, script, access: "npm and pypi" };
+        const widerFirst = yield* link({ ...wider, accessChanged: true });
+        assert.notEqual(widerFirst?.ino, configured?.ino);
+        // The access changed while that one was made, so only its own thread has it.
+        const widerNext = yield* link(wider);
+        assert.notEqual(widerNext?.ino, widerFirst?.ino);
+        assert.equal((yield* link(wider))?.ino, widerNext?.ino);
+        assert.equal((yield* link({ start: bare, script }))?.ino, configured?.ino);
+        assert.lengthOf(runs, 4);
 
         // A branch with the default branch's script can change only what no image shows.
         const main = yield* commitSetup("run tool", "good");
@@ -366,7 +379,7 @@ describe("project layers", () => {
         const newImage = yield* link({ start: main, defaultBranch, image: "image-2" });
         assert.notEqual(newImage?.ino, shared?.ino);
         assert.isTrue(yield* newImage!.madeOver("image-2"));
-        assert.lengthOf(runs, 4);
+        assert.lengthOf(runs, 6);
 
         // Two branches with one changed script but other files: each has its own image.
         const [first, second] = [
@@ -386,7 +399,7 @@ describe("project layers", () => {
         const unknown = yield* link({ start: helper, defaultBranch: undefined });
         assert.equal(unknown?.content, "image-1 run tool|evil|");
         assert.equal((yield* link({ start: main, defaultBranch }))?.ino, shared?.ino);
-        assert.lengthOf(runs, 7);
+        assert.lengthOf(runs, 9);
 
         // A branch's image goes with its last thread; the default branch's stays for the next.
         const store = layers.storeOf({
