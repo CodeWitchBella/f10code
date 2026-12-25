@@ -96,7 +96,7 @@ export const layer = Layer.effect(
             if (thread === null) return;
             const project = yield* projects.get(thread.projectId, { includeDeleted: true });
             if (Option.isNone(project)) return;
-            const { branch, projectId } = thread;
+            const { branch } = thread;
             const others = yield* projections.listVmThreadIds().pipe(
               Effect.flatMap((ids) =>
                 Effect.forEach(
@@ -105,9 +105,8 @@ export const layer = Layer.effect(
                 ),
               ),
             );
-            const shared = others.some(
-              (other) => other?.projectId === projectId && other.branch === branch,
-            );
+            // Of any project, since several can be in one repository. A ref kept too long is harmless.
+            const shared = others.some((other) => other?.branch === branch);
             yield* vmBranches.forget({
               threadId,
               cwd: project.value.workspaceRoot,

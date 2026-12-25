@@ -309,7 +309,10 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       const { config, commits } = yield* readRepository(cwd);
       const project = projectRemote(config);
       if (project.kind !== "remote") {
-        return { remote: project.kind, served: servedBranches(config, commits).has(branch) };
+        return {
+          remote: project.kind,
+          served: servedBranches(config, commits, { branch }).own !== undefined,
+        };
       }
       const asked = yield* askBranches(cwd, project.remote, false);
       if (asked?.includes(branch)) return { remote: project.kind, served: true };
@@ -324,7 +327,9 @@ const make = Effect.gen(function* (): Effect.fn.Return<
                   !ref.startsWith(prefix) && !ref.startsWith(`refs/remotes/${project.remote}/`),
               ),
             );
-      if (servedBranches(config, known).has(branch)) return { remote: project.kind, served: true };
+      if (servedBranches(config, known, { branch }).own !== undefined) {
+        return { remote: project.kind, served: true };
+      }
       const target = branchTarget(config, branch);
       const there =
         target.kind === "remote" && pushesElsewhere(config, target.remote)

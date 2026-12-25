@@ -399,13 +399,18 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   depend on config the project controls, and could not rename a mirrored ref to a branch.
   It serves smart HTTP only (the dumb protocol would serve the object store as files) and speaks
   protocol v0 on purpose: v2 lets a client fetch a hidden checkpoint commit by id. T3's own refs of
-  the thread are in it too, but a clone doesn't ask for them.
+  the thread are in it too, but a clone doesn't ask for them. Its branches come from several
+  repositories, and a pair such as `dev` and `dev/x` would fail the guest's whole fetch, so only one of
+  them is served: the thread's own while its remote can take it, else the project's remote's.
 - **Git must delete nothing through that repository.** The objects in it are the user's and nearly all
   the refs that need them are missing, so to `git gc` the user's unpushed branches, stashes and
   reflogs are garbage. Receive-pack starts maintenance after a push by default; the route turns that
   off. Maintenance runs in the project's repository instead, where every ref is, after the mirror's
   fetch and apart from the guest's request. It deletes no objects (`gc.pruneExpire=never`): a guest
-  may be fetching, or building a push on, what the mirror just dropped.
+  may be fetching, or building a push on, what the mirror just dropped. It starts once an hour at most,
+  since objects it may not delete would make Git ask for it after every fetch. When the server stops, it
+  ends all of the maintenance's processes and waits for them to remove their locks: systemd kills what
+  outlives the server, and a lock left behind blocks the user's own Git.
 - **A push must bring what it publishes.** Git accepts a push of any commit the object store has, and
   lets a pack build on any object there. A guest that knows a hidden commit's id could so have it
   published, or quoted in a commit of its own. The pre-receive hook therefore takes only packs that

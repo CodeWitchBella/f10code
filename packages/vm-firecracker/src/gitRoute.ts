@@ -33,6 +33,7 @@ import type * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
 
 import {
+  branchesClash,
   branchesUnder,
   type BranchTarget,
   branchTarget,
@@ -246,6 +247,8 @@ const REFRESH_WAIT = Duration.seconds(20);
 const REFRESH_TIMEOUT_SECONDS = 600;
 const ASK_TIMEOUT_SECONDS = 20;
 const REFRESH_INTERVAL = Duration.seconds(10);
+const MAINTENANCE_INTERVAL = Duration.hours(1);
+const MAINTENANCE_STOP_WAIT = Duration.seconds(2);
 
 // Runs once Git has taken the push's objects in, which no ref on the host may name before, and
 // before the guest hears that the push succeeded.
@@ -513,6 +516,37 @@ const runOutput = (
     return Effect.sync(() => void child.kill());
   });
 
+/**
+ * Git's maintenance, which leaves the work to programs of its own. Stopping it signals them all and
+ * waits, so that each removes its locks before whatever stops the server kills what is left: a lock
+ * that stays blocks the user's own Git.
+ */
+const runMaintenance = (options: RunOptions) =>
+  Effect.callback<void>((resume) => {
+    const child = NodeChildProcess.spawn("git", ["maintenance", "run", "--auto", "--quiet"], {
+      ...options,
+      detached: true,
+      // Closed once the last of them is gone.
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    child.stdout.resume();
+    const ended = Effect.callback<void>((done) => {
+      child.once("close", () => done(Effect.void));
+    });
+    child.once("error", () => resume(Effect.void));
+    child.once("close", () => resume(Effect.void));
+    return Effect.suspend(() => {
+      const { pid } = child;
+      if (pid === undefined) return Effect.void;
+      try {
+        process.kill(-pid, "SIGTERM");
+      } catch {
+        return Effect.void;
+      }
+      return ended.pipe(Effect.timeoutOption(MAINTENANCE_STOP_WAIT), Effect.asVoid);
+    });
+  });
+
 const inspectGit = (location: HostGitLocation) =>
   Effect.promise(() =>
     inspectHostGit(location).catch(() => refusedInspection({ reason: "config-check-failed" })),
@@ -647,24 +681,18 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
       });
     }
   }
-  const branches = new Map(servedBranches(config, commits));
+  const pushed = branch === null ? undefined : commits.get(vmPushedRef(threadId, branch));
+  const { branches, own } = servedBranches(
+    config,
+    commits,
+    branch === null ? undefined : { branch, pushed },
+  );
   const head =
     project.kind === "remote"
       ? remoteDefaultBranch(refs, project.remote)
       : (yield* runGitOutput(["symbolic-ref", "--quiet", "HEAD"], inRepository)).stdout
           .trim()
           .replace(HEADS, "");
-  const pushed = branch === null ? undefined : commits.get(vmPushedRef(threadId, branch));
-  if (branch !== null && pushed !== undefined) {
-    // The branch is where the thread pushed it, or that push once it is gone there, but never
-    // another of its name, nor the pull request's head the thread began with.
-    const target = branchTarget(config, branch);
-    if (target.kind !== "local") {
-      const there =
-        target.kind === "remote" ? commits.get(targetMirrorRef(config, target)) : undefined;
-      branches.set(branch, there ?? pushed);
-    }
-  }
   return {
     branches,
     defaultBranch: head !== undefined && branches.has(head) ? head : undefined,
@@ -675,7 +703,7 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
             threadId,
             branch,
             commits,
-            onServed: branches.get(branch),
+            onServed: own,
             pushed,
             isAncestor: (ancestor, commit) =>
               runGitOutput(["merge-base", "--is-ancestor", ancestor, commit], inRepository).pipe(
@@ -803,7 +831,7 @@ const pushedBranch = Effect.fn("VmProxy.gitRoute.pushedBranch")(function* (
     return refuse(`${branch} changed meanwhile. Run git fetch origin, then push again.`);
   }
   for (const name of branches.keys()) {
-    if (name.startsWith(`${branch}/`) || branch.startsWith(`${name}/`)) {
+    if (branchesClash(name, branch)) {
       return refuse(`there is a branch ${name}, so Git can't have one of this name.`);
     }
   }
@@ -1110,21 +1138,30 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     }
   });
 
+  const maintainedAt = new Map<string, number>();
+
   /**
    * The maintenance `git fetch` would start, without which every push leaves a pack behind. It runs
    * in the project's repository, which has all the refs of its objects. Yet it deletes none: a guest
-   * may be fetching, or building a push on, what the mirror just dropped.
+   * may be fetching, or building a push on, what the mirror just dropped. So there can be more than
+   * Git wants for good, and only the interval keeps it from starting after every fetch.
    */
   const maintain = Effect.fn("VmProxy.gitRoute.maintain")(function* (
+    repository: string,
     options: RunOptions & { readonly cwd: string },
   ) {
-    const wanted = yield* runOutput(
-      "git",
-      ["config", "--type=bool", "--get", "maintenance.auto"],
-      options,
-    );
-    if (wanted.stdout.trim() === "false") return;
-    yield* runOutput("git", ["maintenance", "run", "--auto", "--quiet"], {
+    const now = yield* Clock.currentTimeMillis;
+    const last = maintainedAt.get(repository) ?? -Infinity;
+    if (now - last < Duration.toMillis(MAINTENANCE_INTERVAL)) return;
+    const setting = (type: string, key: string) =>
+      runOutput("git", ["config", `--type=${type}`, "--get", key], options).pipe(
+        Effect.map(({ stdout }) => stdout.trim()),
+      );
+    const wanted =
+      (yield* setting("bool", "maintenance.auto")) || (yield* setting("int", "gc.auto"));
+    if (wanted === "false" || wanted === "0" || wanted.startsWith("-")) return;
+    maintainedAt.set(repository, now);
+    yield* runMaintenance({
       ...options,
       env: {
         ...options.env,
@@ -1132,7 +1169,9 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           options.env,
           [
             ["gc.pruneExpire", "never"],
-            // Ours to stop with the server.
+            // In the app's sandbox, a work tree the user has elsewhere looks deleted.
+            ["gc.worktreePruneExpire", "never"],
+            // Detached, it would outlive the server, or be killed with it and leave its locks.
             ["maintenance.autoDetach", "false"],
             ["gc.autoDetach", "false"],
           ],
@@ -1169,7 +1208,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           ),
           // No request waits for this.
           Effect.flatMap((fetched) =>
-            fetched === undefined ? Effect.void : restore(maintain(fetched)),
+            fetched === undefined ? Effect.void : restore(maintain(repository, fetched)),
           ),
           Effect.forkIn(scope),
         );

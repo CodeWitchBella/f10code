@@ -1857,6 +1857,62 @@ describe("VmProxy git route", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.live("serves no two branches one repository couldn't have, and the thread's own first", () =>
+    Effect.gen(function* () {
+      const { root, project, git, guest, branch } = yield* gitFixture;
+      const [origin, fork] = [`${root}/origin.git`, `${root}/fork.git`];
+      for (const repository of [origin, fork]) {
+        yield* git(root, "init", "-q", "--bare", "-b", "main", repository);
+      }
+      yield* git(project, "remote", "add", "origin", origin);
+      yield* git(project, "remote", "add", "fork", fork);
+      yield* git(project, "config", "remote.pushDefault", "fork");
+      yield* git(project, "push", "-q", "origin", "main", "main:dev/x", "main:fix/a");
+      yield* git(project, "push", "-q", "fork", "main", "main:dev");
+      yield* git(project, "update-ref", pullRequestHeadRef("fix"), "main");
+      yield* git(project, "update-ref", vmStartRef(threadId, THREAD_BRANCH), "main");
+      let clones = 0;
+      // As a new VM does.
+      const fetched = Effect.gen(function* () {
+        const clone = `${root}/clone-${++clones}`;
+        yield* git(root, "init", "-q", clone);
+        const { exitCode, stderr } = yield* guest(
+          clone,
+          "fetch",
+          "-q",
+          VmProxy.VM_GIT_REMOTE_URL,
+          "+refs/heads/*:refs/*",
+          "+refs/t3/start:refs/t3/start",
+        );
+        assert.equal(exitCode, 0, stderr);
+        return (yield* git(clone, "for-each-ref", "--format=%(refname)")).split("\n");
+      });
+      assert.deepEqual(yield* fetched, ["refs/dev/x", "refs/fix/a", "refs/main", "refs/t3/start"]);
+
+      yield* Ref.set(branch, "dev");
+      assert.deepEqual(yield* fetched, ["refs/dev", "refs/fix/a", "refs/main", "refs/t3/start"]);
+      yield* git(root, "clone", "-q", fork, "guest");
+      yield* git(`${root}/guest`, "commit", "-q", "--allow-empty", "-m", "work");
+      const work = yield* git(`${root}/guest`, "rev-parse", "HEAD");
+      const push = guest(`${root}/guest`, "push", VmProxy.VM_GIT_REMOTE_URL, "HEAD:refs/heads/dev");
+      const pushed = yield* push;
+      assert.equal(pushed.exitCode, 0, pushed.stderr);
+
+      // Gone there, with another in its way: the work is where the VM starts, and nowhere else.
+      yield* git(fork, "branch", "-D", "dev");
+      yield* git(fork, "branch", "dev/y", "main");
+      assert.deepEqual(yield* fetched, [
+        "refs/dev/x",
+        "refs/dev/y",
+        "refs/fix/a",
+        "refs/main",
+        "refs/t3/start",
+      ]);
+      assert.equal(yield* git(`${root}/clone-${clones}`, "rev-parse", "refs/t3/start"), work);
+      assert.include((yield* push).stderr, "there is a branch dev/");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("goes by the repository pushes go to where that is another than the one it fetches", () =>
     Effect.gen(function* () {
       for (const setting of ["pushurl", "pushInsteadOf", "pushDefault"] as const) {

@@ -66,6 +66,7 @@ import { collapseBinaryFormatPatches, isBinaryFormat } from "./binaryFormatDiff.
 import {
   ADDED_REMOTE_KEY,
   GIT_CONFIG_ARGS,
+  hasRemote,
   parseGitConfig,
   projectRemote,
 } from "@t3tools/vm-firecracker/git-refs";
@@ -10451,9 +10452,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
   const resolveWorktreeBaseRemote: GitVcsDriver.GitVcsDriver["Service"]["resolveWorktreeBaseRemote"] =
     Effect.fn("resolveWorktreeBaseRemote")(function* (input) {
-      const remoteNames = (yield* listRemoteNames(input.cwd)).toSorted(
-        (left, right) => right.length - left.length,
-      );
+      const listed = yield* listRemoteNames(input.cwd);
+      const config =
+        listed.length === 0
+          ? new Map<string, string>()
+          : yield* executeGit(
+              "GitVcsDriver.resolveWorktreeBaseRemote.config",
+              input.cwd,
+              GIT_CONFIG_ARGS,
+              { allowNonZeroExit: true },
+            ).pipe(Effect.map(({ stdout }) => parseGitConfig(stdout)));
+      // Any setting for a remote, such as a global `remote.origin.prune`, makes Git list it.
+      const remoteNames = listed
+        .filter((name) => hasRemote(config, name))
+        .toSorted((left, right) => right.length - left.length);
       // Upstream atoms read config even before the tracking ref has been fetched.
       // Match the exact local ref: for-each-ref also returns its descendants.
       const localBranch = yield* runGitStdout("GitVcsDriver.resolveWorktreeBaseRemote", input.cwd, [
@@ -10480,15 +10492,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         target = parseRemoteRefWithRemoteNames(input.refName, remoteNames);
       }
       if (target === null && remoteNames.length > 0) {
-        const project = projectRemote(
-          parseGitConfig(
-            yield* runGitStdout(
-              "GitVcsDriver.resolveWorktreeBaseRemote.config",
-              input.cwd,
-              GIT_CONFIG_ARGS,
-            ),
-          ),
-        );
+        const project = projectRemote(config);
         if (project.kind === "remote") {
           target = { remoteName: project.remote, branchName: input.refName };
         }

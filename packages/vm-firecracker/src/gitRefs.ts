@@ -246,9 +246,12 @@ export const pushesElsewhere = (config: GitConfig, remote: string) => {
   );
 };
 
+const targetMirrorPrefix = (config: GitConfig, remote: string) =>
+  pushesElsewhere(config, remote) ? pushMirrorPrefix(remote) : mirrorPrefix(remote);
+
 /** The mirror's ref of what a push updates. */
 export const targetMirrorRef = (config: GitConfig, { remote, head }: RemoteTarget) =>
-  `${pushesElsewhere(config, remote) ? pushMirrorPrefix(remote) : mirrorPrefix(remote)}${head}`;
+  `${targetMirrorPrefix(config, remote)}${head}`;
 
 /** The user's remote-tracking ref that a `git push` there would update too. */
 export const trackingRef = ({ remote, head }: RemoteTarget) => `${trackingPrefix(remote)}${head}`;
@@ -267,14 +270,49 @@ export const branchesUnder = (commits: GitRefs["commits"], prefix: string) =>
     }),
   );
 
+const foldersOf = (name: string) =>
+  name
+    .split("/")
+    .slice(0, -1)
+    .map((_, index, parts) => parts.slice(0, index + 1).join("/"));
+
+/** Whether Git can't hold both, since a branch `a` rules out `a/b`. */
+export const branchesClash = (left: string, right: string) =>
+  left.startsWith(`${right}/`) || right.startsWith(`${left}/`);
+
+/**
+ * Of branches that clash, the first. One repository never has such a pair, but a guest gets those of
+ * several, and its Git fails the whole fetch over one.
+ */
+const withoutClashes = (branches: ReadonlyMap<string, string>) => {
+  const kept = new Map<string, string>();
+  const folders = new Set<string>();
+  for (const [name, commit] of branches) {
+    const above = foldersOf(name);
+    if (folders.has(name) || above.some((folder) => kept.has(folder))) continue;
+    kept.set(name, commit);
+    for (const folder of above) folders.add(folder);
+  }
+  return kept;
+};
+
 /** The branches a guest gets: never the user's own when the project has a remote. */
 export const servedBranches = (
   config: GitConfig,
   commits: GitRefs["commits"],
-): ReadonlyMap<string, string> => {
+  /** The thread's branch, and what its last push of it left. */
+  thread: { readonly branch: string; readonly pushed?: string | undefined } | undefined,
+): {
+  readonly branches: ReadonlyMap<string, string>;
+  /** The commit of the thread's branch, which it has even where another's name rules it out. */
+  readonly own: string | undefined;
+} => {
   const project = projectRemote(config);
-  if (project.kind === "none") return branchesUnder(commits, HEADS);
-  if (project.kind === "several") return new Map();
+  if (project.kind === "none") {
+    const branches = branchesUnder(commits, HEADS);
+    return { branches, own: thread && branches.get(thread.branch) };
+  }
+  if (project.kind === "several") return { branches: new Map(), own: thread?.pushed };
   const branches = new Map(mirroredBranches(commits, project.remote));
   // Pushed to another repository, a branch is that one's; one the project's remote has too stays
   // the project's.
@@ -293,7 +331,28 @@ export const servedBranches = (
   for (const [name, commit] of namedBranches(commits, PULL_REQUEST_HEADS)) {
     if (!branches.has(name)) branches.set(name, commit);
   }
-  return branches;
+  if (thread === undefined) return { branches: withoutClashes(branches), own: undefined };
+  const { branch, pushed } = thread;
+  const target = branchTarget(config, branch);
+  if (pushed !== undefined) {
+    // The branch is where the thread pushed it, or that push once it is gone there, but never
+    // another of its name, nor the pull request's head the thread began with.
+    const there =
+      target.kind === "remote" ? commits.get(targetMirrorRef(config, target)) : undefined;
+    branches.delete(branch);
+    branches.set(branch, there ?? pushed);
+  }
+  const own = branches.get(branch);
+  // Where its pushes can land, the thread's branch goes before any other repository's.
+  if (
+    target.kind === "remote" &&
+    !Array.from(branchesUnder(commits, targetMirrorPrefix(config, target.remote)).keys()).some(
+      (name) => branchesClash(name, target.head),
+    )
+  ) {
+    for (const name of branches.keys()) if (branchesClash(name, branch)) branches.delete(name);
+  }
+  return { branches: withoutClashes(branches), own };
 };
 
 /** The remote's default branch, by the user's remote-tracking refs. */
