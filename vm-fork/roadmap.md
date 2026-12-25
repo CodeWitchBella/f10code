@@ -5,10 +5,15 @@ commit records how.
 
 ## Next, in order
 
-1. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
-   same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
-   forge tools through a policy, `request_secret`, `t3_feedback`.
-2. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
+1. **The local repository as a mirror.** A thread works on a new or an existing branch of `origin`; "VM
+   on current checkout" goes. Pushes reach `origin` and the local copy of it, never the user's own
+   branches or folder, and any branch may be pushed.
+2. **Access per project and thread.** One menu for forge access, readable threads, network,
+   credentials and MCP servers.
+3. **Several threads in one VM**, then agents delegating: to the same VM by default, or to a new one.
+4. **More MCP for VM threads**: `request_secret` as a proxy credential, forge tools for the project's
+   own repository, and reading handed-over threads and listed projects.
+5. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
    per VM. The site's isolation page says they're coming soon.
 
 ## Later
@@ -25,14 +30,9 @@ commit records how.
   opens, and the X11 refusal.
 - **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge
   brought in (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
-- **Let VM threads push to other branches.** A push from the VM can only update the thread's own
-  branch; drop that limit. Settle first what a push to the project folder's branch may do, since that
-  branch decides the VM setup script, and what may reach `origin` and its CI. `SECURITY.md` and the
-  user docs promise the limit today, and `vm:prove` checks it.
 - **Previews and dev-server detection** for VM threads, through the exec seam.
 - **A VM thread's Files panel** is read-only and text-only; images, PDFs and video don't preview.
-- **Starting a VM thread from uncommitted local changes.** **VM on current checkout** covers
-  committed work only.
+- **Starting a VM thread from uncommitted local changes.**
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **CI.** `vm:prove` in CI on KVM-capable runners.
@@ -109,6 +109,9 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
     link…", which doesn't apply.
   - File links in a VM thread's side chat are copy-only, since the Files panel belongs to its parent.
   - `mobile:metrics` and `mobile-behavior` with a release build can't pair, as those pair directly.
+
+- **Named access presets** for VM threads, like the environments in Claude Code's cloud, on top of
+  project defaults and per-thread changes.
 
 ## Speed, last
 
