@@ -163,6 +163,7 @@ function curatedCauseMessages(cause: unknown): {
         case "VmNotRunningError":
         case "VmThreadNoBranchError":
         case "VmThreadCloneError":
+        case "VmThreadUncommittedError":
         case "VmThreadTranscriptsError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "CodexAppServerRequestError": {

@@ -145,6 +145,10 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
       message: "T3 Code could not clone the thread's branch into its VM.",
     },
     {
+      _tag: "VmThreadUncommittedError",
+      message: "This thread's VM has changes that aren't committed. Commit or stash them.",
+    },
+    {
       _tag: "VmInUseError",
       message: "The VM for thread thread:vm is running under another T3 server.",
     },
