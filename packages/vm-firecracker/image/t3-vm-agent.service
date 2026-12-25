@@ -15,6 +15,9 @@ Restart=always
 RestartSec=1
 # A restarted agent can't reattach to the sessions it held, so a restart ends everything it started.
 TasksMax=infinity
+# The kernel ends one process when memory runs out. The default, `stop`, would then end the unit, and
+# with it Claude and every command it runs.
+OOMPolicy=continue
 
 [Install]
 WantedBy=multi-user.target
