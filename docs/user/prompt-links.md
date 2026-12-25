@@ -31,7 +31,7 @@ Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the
 - **No `repo`**: Opens a no-project draft on your last-used machine.
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).
 - **`provider` / `model`**: Applied if configured; otherwise falls back to your default with a notice.
-- **`pr`**: Opens the thread linked to that PR, or prepares a new worktree draft on the PR branch after you confirm checkout.
+- **`pr`**: Opens the thread linked to that PR, or starts a new draft on the PR branch after you confirm.
 - **Thread prompt link** (`https://app.t3.codes/<environment>/<thread>?prompt=…`): Prefills that thread's composer (asks before overwriting an existing draft).
 
 `repo` and `pr` URLs work on any source control host T3 Code supports, such as GitLab or Bitbucket Cloud. Links to other hosts are refused, and a repository off GitHub is always shown with its host.
