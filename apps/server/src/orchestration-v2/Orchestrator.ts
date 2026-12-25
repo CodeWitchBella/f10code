@@ -4147,7 +4147,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return yield* new OrchestratorCommandRejectedError({
       commandId: command.commandId,
       commandType: command.type,
-      cause: `This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again. ${failure}`,
+      cause:
+        thread.isolation === "vm"
+          ? `This thread's branch could not be prepared, so its VM did not start. Launch a new thread to try again. ${failure}`
+          : `This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again. ${failure}`,
     });
   });
 
