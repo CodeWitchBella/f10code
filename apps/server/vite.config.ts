@@ -233,9 +233,11 @@ export default mergeConfig(
       },
     },
     test: {
-      // Parallel sqlite/git/worktree/orchestration tests introduce load-sensitive flakes.
-      fileParallelism: false,
-      sequence: { sequencer: WeightedShardSequencer },
+      // Parallel sqlite/git/worktree/orchestration tests introduce load-sensitive flakes on CI.
+      fileParallelism: !process.env.CI,
+      // Vitest refuses projects with different worker counts in one group.
+      sequence: { sequencer: WeightedShardSequencer, groupOrder: process.env.CI ? 0 : 1 },
+      maxWorkers: 6,
       setupFiles: [
         "./src/testUtils/gitConfig.setup.ts",
         "./src/testUtils/managedServiceEnv.setup.ts",
