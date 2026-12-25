@@ -119,7 +119,7 @@ describe("holdIssuePages", () => {
     expect(held.entries.map((issue) => issue.key)).toContain("2");
   });
 
-  it("keeps a continuation that answers after a refresh replaced its first page", () => {
+  it("reads a continuation again when a refresh replaced its first page before it answered", async () => {
     const cursors = { "github.com acme/api": "page-2" };
     const first = answer({ entries: [entry({ key: "3" })], nextCursors: cursors });
     const page = hold(first);
@@ -132,8 +132,12 @@ describe("holdIssuePages", () => {
       { environmentId, page, result: answer({ entries: [entry({ key: "2" })] }), cursors },
     ]);
     const held = holdIssuePages([[environmentId, refreshed]], continued).get(environmentId)!;
-    expect(held.entries.map((issue) => issue.key)).toEqual(["3", "2"]);
+    expect(held.entries.map((issue) => issue.key)).toEqual(["4", "3"]);
     expect(held.rereading).toBe(refreshed);
+    const reread = await rereadIssuePage({ ...held, rereading: refreshed }, async () =>
+      answer({ entries: [entry({ key: "2" })] }),
+    );
+    expect(reread.entries.map((issue) => issue.key)).toEqual(["4", "3", "2"]);
   });
 
   it("starts over when the list's filters change", () => {

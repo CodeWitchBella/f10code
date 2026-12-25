@@ -126,10 +126,11 @@ export function applyIssueContinuations(
       current.rereading === null &&
       !("failure" in result)
     ) {
-      // A refresh replaced the first page before "Load more" answered: keep the page under the
-      // first page it continued, so `holdIssuePages` reads as deep again under the new one.
+      // A refresh replaced the first page before "Load more" answered: keep showing the new rows,
+      // but under the old first page, so `holdIssuePages` reads as deep again under the new one.
+      const { depth } = continueIssuePage(page, result, cursors);
       updated ??= new Map(pages);
-      updated.set(environmentId, continueIssuePage(page, result, cursors));
+      updated.set(environmentId, { ...current, answer: page.answer, depth });
     }
   }
   return updated ?? pages;
