@@ -38,12 +38,12 @@ export interface ConsoleMessage {
 
 const MAX_CONSOLE_MESSAGES = 20;
 const MAX_CONSOLE_TEXT_CHARS = 500;
-const VIEWPORT_HEIGHT = 800;
+export const VIEWPORT_HEIGHT = 800;
 const MAX_CAPTURE_HEIGHT = 4_000;
 // Chrome blocks file access; images arrive inlined. Browser-only .localhost permits secure contexts and HTTP resources.
 // Pinning the main frame and forbidding popups keeps captures on the page.
 const PAGE_ORIGIN = "http://t3-page.localhost";
-const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
+export const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
 const PAGE_NAME = "page.html";
 // What Chrome reports for a request that headless Chrome's dead proxy, or the headers the desktop app
 // gives a page, stopped. All but the first name the address first, in quotes or alone at the end.
@@ -151,10 +151,10 @@ const consoleMessageFromEvent = (method: string, params: unknown): ConsoleMessag
 };
 
 // Wait for fonts and two paint frames to capture late layout.
-const SETTLE_EXPRESSION =
+export const SETTLE_EXPRESSION =
   "document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))";
 // scrollHeight is at least viewport height; use the root box for shorter pages.
-const MEASURE_EXPRESSION =
+export const MEASURE_EXPRESSION =
   "(() => { const root = document.documentElement; return root.scrollHeight > root.clientHeight ? root.scrollHeight : root.getBoundingClientRect().height; })()";
 
 const Navigation = Schema.Struct({ errorText: Schema.optional(Schema.String) });
@@ -193,19 +193,79 @@ export interface PageProxy {
   readonly blocked: ReadonlySet<string>;
 }
 
-/** Sets up an open page to show T3's page and nothing else in its main frame. */
-const preparePage = Effect.fnUntraced(function* (
-  open: OpenCdpPage,
-  width: number,
-  appearance: ThemeAppearance,
-  proxy: PageProxy | undefined,
-) {
-  let body: Uint8Array | undefined;
-  let loaded: Deferred.Deferred<void> | undefined;
+/** What an author is told of a page's console, and of the network it was refused. */
+export const pageConsole = (proxy: PageProxy | undefined) => {
   const consoleMessages: Array<ConsoleMessage> = [];
   let omittedConsoleMessages = 0;
   let triedNetwork = false;
   const refusedHosts = new Set<string>();
+  return {
+    add: (message: ConsoleMessage) => {
+      if (NO_NETWORK_ERROR.test(message.text)) {
+        triedNetwork = true;
+        const host = refusedHost(message.text);
+        if (host !== undefined && refusedHosts.size < MAX_REFUSED_HOSTS) refusedHosts.add(host);
+      }
+      if (consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
+        omittedConsoleMessages += 1;
+        return;
+      }
+      consoleMessages.push({
+        level: message.level,
+        text: clipConsoleText(message.text.replaceAll(PAGE_URL, PAGE_NAME)),
+      });
+    },
+    omit: (count: number) => {
+      omittedConsoleMessages += count;
+    },
+    messages: (): ReadonlyArray<ConsoleMessage> => {
+      const blocked = new Set([...(proxy?.blocked ?? []), ...refusedHosts]);
+      return [
+        ...consoleMessages,
+        ...(omittedConsoleMessages === 0
+          ? []
+          : [
+              {
+                level: "warning" as const,
+                text: `${omittedConsoleMessages} more console messages were omitted.`,
+              },
+            ]),
+        ...(proxy === undefined && triedNetwork
+          ? [{ level: "warning" as const, text: NO_NETWORK_NOTE }]
+          : []),
+        ...(proxy !== undefined && blocked.size > 0
+          ? [{ level: "warning" as const, text: blockedHostsNote(blocked) }]
+          : []),
+      ];
+    },
+  };
+};
+
+/** An open page, ready to load. */
+export interface PreparedPage {
+  /** Its height, once loaded and settled. */
+  readonly load: (urlFragment: string) => Effect.Effect<number, HtmlRenderBrowserError>;
+  /** A PNG in base64. */
+  readonly screenshot: (height: number) => Effect.Effect<string, HtmlRenderBrowserError>;
+  readonly consoleMessages: () => ReadonlyArray<ConsoleMessage>;
+}
+
+export type PreparePage = (
+  width: number,
+  appearance: ThemeAppearance,
+  proxy: PageProxy | undefined,
+) => Effect.Effect<PreparedPage, HtmlRenderBrowserError, Scope.Scope>;
+
+/** Sets up an open page to show T3's page and nothing else in its main frame. */
+const preparePage = Effect.fnUntraced(function* (
+  open: OpenCdpPage,
+  body: Uint8Array,
+  width: number,
+  appearance: ThemeAppearance,
+  proxy: PageProxy | undefined,
+): Effect.fn.Return<PreparedPage, HtmlRenderBrowserError, Scope.Scope> {
+  let loaded: Deferred.Deferred<void> | undefined;
+  const pageLog = pageConsole(proxy);
 
   const onEvent = Effect.fnUntraced(function* (method: string, params: unknown) {
     if (method === "Page.loadEventFired") {
@@ -215,7 +275,7 @@ const preparePage = Effect.fnUntraced(function* (
       const paused = Option.getOrUndefined(decodeRequestPaused(params));
       if (!paused) return yield* Effect.void;
       const url = paused.request.url.split("#", 1)[0]!;
-      if (url === PAGE_URL && body !== undefined) {
+      if (url === PAGE_URL) {
         return yield* page.fulfill(paused.requestId, body);
       }
       // Subframes may show data: pages; the main frame stays on T3's page.
@@ -231,20 +291,7 @@ const preparePage = Effect.fnUntraced(function* (
           });
     }
     const message = consoleMessageFromEvent(method, params);
-    if (!message) return yield* Effect.void;
-    if (NO_NETWORK_ERROR.test(message.text)) {
-      triedNetwork = true;
-      const host = refusedHost(message.text);
-      if (host !== undefined && refusedHosts.size < MAX_REFUSED_HOSTS) refusedHosts.add(host);
-    }
-    if (consoleMessages.length >= MAX_CONSOLE_MESSAGES) {
-      omittedConsoleMessages += 1;
-      return yield* Effect.void;
-    }
-    consoleMessages.push({
-      level: message.level,
-      text: clipConsoleText(message.text.replaceAll(PAGE_URL, PAGE_NAME)),
-    });
+    if (message) pageLog.add(message);
     return yield* Effect.void;
   });
   // No event comes before `page` is set: they start with the `enable` calls below.
@@ -286,8 +333,7 @@ const preparePage = Effect.fnUntraced(function* (
   });
 
   return {
-    load: Effect.fnUntraced(function* (pageBody: Uint8Array, urlFragment: string) {
-      body = pageBody;
+    load: Effect.fnUntraced(function* (urlFragment: string) {
       loaded = yield* Deferred.make<void>();
       const navigation = yield* call(
         "Page.navigate",
@@ -316,26 +362,7 @@ const preparePage = Effect.fnUntraced(function* (
         },
         Schema.Struct({ data: Schema.String }),
       ).pipe(Effect.map(({ data }) => data)),
-    consoleMessages: (): ReadonlyArray<ConsoleMessage> => {
-      const blocked = new Set([...(proxy?.blocked ?? []), ...refusedHosts]);
-      return [
-        ...consoleMessages,
-        ...(omittedConsoleMessages === 0
-          ? []
-          : [
-              {
-                level: "warning" as const,
-                text: `${omittedConsoleMessages} more console messages were omitted.`,
-              },
-            ]),
-        ...(proxy === undefined && triedNetwork
-          ? [{ level: "warning" as const, text: NO_NETWORK_NOTE }]
-          : []),
-        ...(proxy !== undefined && blocked.size > 0
-          ? [{ level: "warning" as const, text: blockedHostsNote(blocked) }]
-          : []),
-      ];
-    },
+    consoleMessages: pageLog.messages,
   };
 });
 
@@ -349,12 +376,17 @@ export interface CaptureInput {
 }
 
 /** Draws the page with an open browser. The caller limits how long it may take. */
-export const captureWith = Effect.fn("headlessChrome.captureWith")(function* (
-  open: OpenCdpPage,
-  input: CaptureInput,
+export const captureWith = (open: OpenCdpPage, { html, ...input }: CaptureInput) => {
+  const body = pageBody(html);
+  return capturePrepared((...page) => preparePage(open, body, ...page), input);
+};
+
+export const capturePrepared = Effect.fn("htmlPageDrawing.capture")(function* (
+  prepare: PreparePage,
+  input: Omit<CaptureInput, "html">,
 ) {
-  const page = yield* preparePage(open, input.width, input.appearance, input.proxy);
-  const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
+  const page = yield* prepare(input.width, input.appearance, input.proxy);
+  const contentHeight = yield* page.load(input.urlFragment);
   const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
   const png = yield* page.screenshot(capturedHeight);
   return { png, contentHeight, capturedHeight, consoleMessages: page.consoleMessages() };
@@ -367,16 +399,20 @@ export interface MeasureInput {
 }
 
 /** Fresh load per width, since pages may lay out only at load. */
-export const measureWith = Effect.fn("headlessChrome.measureWith")(function* (
-  open: OpenCdpPage,
-  input: MeasureInput,
+export const measureWith = (open: OpenCdpPage, { html, ...input }: MeasureInput) => {
+  const body = pageBody(html);
+  return measurePrepared((...page) => preparePage(open, body, ...page), input);
+};
+
+export const measurePrepared = Effect.fn("htmlPageDrawing.measure")(function* (
+  prepare: PreparePage,
+  input: Omit<MeasureInput, "html">,
 ) {
-  const body = pageBody(input.html);
   return yield* Effect.forEach(
     input.widths,
     (width) =>
-      preparePage(open, width, "dark", undefined).pipe(
-        Effect.flatMap((page) => page.load(body, input.urlFragment)),
+      prepare(width, "dark", undefined).pipe(
+        Effect.flatMap((page) => page.load(input.urlFragment)),
         Effect.scoped,
         Effect.map((height) => [width, height] as const),
       ),

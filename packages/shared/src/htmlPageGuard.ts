@@ -167,11 +167,11 @@ const BEFORE_FIRST_TAG =
   /^(?:\u00EF\u00BB\u00BF)?(?:[\t\n\f\r ]|<!--(?!-?>)(?:(?!--!?>)[\s\S])*--!?>)*<!doctype[^>]*>/i;
 
 /** A page's first bytes with the guard before anything of the page's own. */
-export function guardHtmlPage(start: Uint8Array): Uint8Array<ArrayBuffer> {
+export function guardHtmlPage(start: Uint8Array, nextScript = ""): Uint8Array<ArrayBuffer> {
   const at =
     BEFORE_FIRST_TAG.exec(new TextDecoder("latin1").decode(start.subarray(0, 4096)))?.[0].length ??
     0;
-  const script = new TextEncoder().encode(HTML_PAGE_GUARD_SCRIPT);
+  const script = new TextEncoder().encode(HTML_PAGE_GUARD_SCRIPT + nextScript);
   const page = new Uint8Array(start.byteLength + script.byteLength);
   page.set(start.subarray(0, at));
   page.set(script, at);

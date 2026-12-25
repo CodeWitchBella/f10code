@@ -512,8 +512,15 @@ back to headless Chrome.
   refuses those. Remove one of the three and a page can leak through name lookups.
 - **`offscreen: true` is load-bearing**: a view that isn't shown never answers a screenshot without it.
   So is `about:blank`: a view that never loaded anything never answers the debugger.
-- **One in-memory session per thread, emptied before each page.** Electron never frees a session, and
-  one publish draws nine widths.
+- **Two in-memory sessions, whichever thread asks, each emptied before every page.** Electron never
+  frees a session, so one per thread would let the server grow main without limit.
+- **No CDP domain is enabled, and nothing is evaluated in the page's world.** CDP events and answers
+  reach main whole: one 500 MB `console.log` took it to 2.5 GB and froze the app's window for 4
+  seconds. The page keeps its own console instead, and a world it can't touch reads that back with
+  limits ([`agentPageConsole.ts`](../../apps/desktop/src/preview/agentPageConsole.ts)). This isn't
+  a limit on a page that means harm: Chromium itself sends its browser process a frame's console, a
+  huge `location.hash`, history state or frame name whole, and that still costs main gigabytes and up
+  to 5 seconds. A page shown in a thread can send the same.
 - **CSP `sandbox` without modals.** A dialog or print preview would open on the user's screen. The
   opaque origin is also what the reader gives the page, so `localStorage` throws in both.
 

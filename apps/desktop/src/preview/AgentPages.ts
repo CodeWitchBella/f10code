@@ -5,22 +5,28 @@
  */
 import type { DesktopBrowserCommand, DesktopBrowserEvent } from "@t3tools/contracts";
 import {
-  captureWith,
+  capturePrepared,
   HtmlRenderBrowserError,
-  measureWith,
-  type OpenCdpPage,
+  MEASURE_EXPRESSION,
+  measurePrepared,
+  PAGE_URL,
+  pageConsole,
+  type PreparePage,
+  SETTLE_EXPRESSION,
+  VIEWPORT_HEIGHT,
 } from "@t3tools/shared/htmlPageDrawing";
 import { guardHtmlPage } from "@t3tools/shared/htmlPageGuard";
 import { pageNetworkHeaders } from "@t3tools/shared/pageNetwork";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Electron from "electron";
 
 import { installConnectionAllowlistCrashGuard } from "../electron/ConnectionAllowlistCrash.ts";
+import { addPageConsole, PAGE_CONSOLE_SCRIPT, READ_PAGE_CONSOLE } from "./agentPageConsole.ts";
 
 type PageRequest = Extract<DesktopBrowserCommand, { readonly type: "drawPage" | "measurePage" }>;
 type PageAnswer = Extract<
@@ -38,9 +44,16 @@ const NO_PROXY = "socks5://no-network.invalid:1";
 /** As served to the reader, less the windows and downloads. Dialogs would show on the user's screen. */
 const PAGE_SANDBOX = "sandbox allow-scripts allow-forms";
 
+/** The page's only policy without network. A refusal in the page costs main nothing. */
+const OFFLINE_POLICY =
+  "default-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data:; object-src 'none'; form-action 'none'";
+const ERR_ABORTED = -3;
+/** Any world but the page's and Electron's own. */
+const READER_WORLD = 1_000;
+
 interface PageNetwork {
   readonly proxyRules: string;
-  readonly headers: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+  readonly headers: Headers;
 }
 
 const pageNetwork = (network: PageRequest["network"]): PageNetwork => {
@@ -48,36 +61,52 @@ const pageNetwork = (network: PageRequest["network"]): PageNetwork => {
   const online = network !== undefined && allowed !== null;
   return {
     proxyRules: online ? `http://127.0.0.1:${network.port}` : NO_PROXY,
-    headers: [
-      { name: "Content-Type", value: "text/html; charset=utf-8" },
-      { name: "Content-Security-Policy", value: PAGE_SANDBOX },
-      ...(online ? [{ name: "Content-Security-Policy", value: allowed.contentPolicy }] : []),
+    headers: new Headers([
+      ["Content-Type", "text/html; charset=utf-8"],
+      ["Content-Security-Policy", PAGE_SANDBOX],
+      ["Content-Security-Policy", online ? allowed.contentPolicy : OFFLINE_POLICY],
       // Stops the name lookups that no proxy sees. It needs the page guard.
-      {
-        name: "Connection-Allowlist",
-        value: online ? allowed.connectionAllowlist : "(response-origin)",
-      },
-    ],
+      ["Connection-Allowlist", online ? allowed.connectionAllowlist : "(response-origin)"],
+    ]),
   };
 };
 
 const failed = (reason: string) => (cause: unknown) =>
   new HtmlRenderBrowserError({ reason, cause });
 
-const makeSession = (threadId: string) => {
-  const session = Electron.session.fromPartition(`agent-page:${threadId}`, { cache: false });
+interface PageSession {
+  readonly session: Electron.Session;
+  /** What it serves as the page. */
+  page: (() => Response) | undefined;
+}
+
+const makeSession = (index: number): PageSession => {
+  const session = Electron.session.fromPartition(`agent-page:${index}`, { cache: false });
+  const pageSession: PageSession = { session, page: undefined };
   session.setPermissionRequestHandler((_contents, _permission, answer) => answer(false));
   session.setPermissionCheckHandler(() => false);
   session.setDevicePermissionHandler(() => false);
   session.on("will-download", (event) => event.preventDefault());
   installConnectionAllowlistCrashGuard(session);
-  return session;
+  // Every plain HTTP address, so none reaches the network.
+  session.protocol.handle("http", ({ url, method }) =>
+    url.split("#", 1)[0] === PAGE_URL && method === "GET" && pageSession.page !== undefined
+      ? pageSession.page()
+      : new Response(null, { status: 403 }),
+  );
+  return pageSession;
 };
 
-const openView = (session: Electron.Session, network: PageNetwork): OpenCdpPage =>
-  Effect.fnUntraced(function* (onEvent) {
+const decodeScreenshot = Schema.decodeUnknownEffect(Schema.Struct({ data: Schema.String }));
+
+/**
+ * Opens a hidden view. Its page's text must not reach main unbounded: an event with 500 MB takes main
+ * to 2.5 GB and freezes the app's window. So no CDP domain is enabled, not even `Page`, whose events
+ * carry addresses and frame names, and nothing is evaluated in the page's own world.
+ */
+const prepareView = (session: Electron.Session): PreparePage =>
+  Effect.fnUntraced(function* (width, appearance, proxy) {
     const lost = yield* Deferred.make<never, HtmlRenderBrowserError>();
-    const events = yield* Queue.unbounded<readonly [method: string, params: unknown]>();
     // A view without a window: the app's window handling never sees it. Without `offscreen`,
     // `Page.captureScreenshot` never answers.
     const view = yield* Effect.acquireRelease(
@@ -116,57 +145,77 @@ const openView = (session: Electron.Session, network: PageNetwork): OpenCdpPage 
     contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
     contents.setAudioMuted(true);
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
-    // The page's own navigations; the driver's go through the debugger and don't fire this.
+    // The page's own navigations: `loadURL` doesn't fire this.
     contents.on("will-frame-navigate", (event) => {
       if (event.isMainFrame) event.preventDefault();
     });
 
-    const cdp = contents.debugger;
-    const send = (method: string, params: Record<string, unknown>) =>
+    const ask = <A>(reason: string, run: () => Promise<A>) =>
       Effect.raceFirst(
-        Effect.tryPromise({
-          try: () => cdp.sendCommand(method, params) as Promise<unknown>,
-          catch: failed(`${method} failed`),
-        }),
+        Effect.tryPromise({ try: run, catch: failed(reason) }).pipe(
+          // A crash can end the call before its event says so.
+          Effect.catch((error) => Effect.delay(Effect.fail(error), "200 millis")),
+        ),
         Deferred.await(lost),
       );
-    const scope = yield* Effect.scope;
-    const post = (method: string, params: Record<string, unknown>) =>
-      send(method, params).pipe(Effect.ignore, Effect.forkIn(scope), Effect.asVoid);
+    const cdp = contents.debugger;
+    const send = (method: string, params: Record<string, unknown>) =>
+      ask(`${method} failed`, () => cdp.sendCommand(method, params) as Promise<unknown>);
+    const evaluate = (code: string) =>
+      ask(
+        "the page could not be read",
+        () =>
+          contents.executeJavaScriptInIsolatedWorld(READER_WORLD, [{ code }]) as Promise<unknown>,
+      );
 
     // The debugger answers nothing on a view that never had a page.
-    yield* Effect.tryPromise({
-      try: () => contents.loadURL("about:blank"),
-      catch: failed("the hidden view could not be opened"),
-    });
+    yield* ask("the hidden view could not be opened", () => contents.loadURL("about:blank"));
     yield* Effect.try({
       try: () => cdp.attach("1.3"),
       catch: failed("the hidden view could not be driven"),
     });
     cdp.once("detach", () => lose("the hidden view's debugger detached"));
-    cdp.on("message", (_event, method, params, sessionId) => {
-      if (!sessionId) Queue.offerUnsafe(events, [method, params]);
+    yield* send("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-color-scheme", value: appearance }],
     });
-    yield* Queue.take(events).pipe(
-      Effect.flatMap(([method, params]) => onEvent(method, params)),
-      Effect.forever,
-      Effect.forkScoped,
-    );
-    const { frameTree } = (yield* send("Page.getFrameTree", {})) as {
-      readonly frameTree: { readonly frame: { readonly id: string } };
-    };
+    yield* send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: VIEWPORT_HEIGHT,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+
+    const pageLog = pageConsole(proxy);
     return {
-      mainFrameId: frameTree.frame.id,
-      send,
-      post,
-      fulfill: (requestId, body) =>
-        post("Fetch.fulfillRequest", {
-          requestId,
-          responseCode: 200,
-          responseHeaders: network.headers,
-          body: Buffer.from(body).toString("latin1"),
-        }),
-      lost: Deferred.await(lost),
+      load: Effect.fnUntraced(function* (urlFragment) {
+        yield* ask("the page could not be opened", () =>
+          contents.loadURL(`${PAGE_URL}${urlFragment}`).catch((cause) => {
+            // The page tried to leave while it loaded. It is still there.
+            if (cause?.errno !== ERR_ABORTED) throw cause;
+          }),
+        );
+        const height = yield* evaluate(`${SETTLE_EXPRESSION}.then(() => +${MEASURE_EXPRESSION})`);
+        if (typeof height !== "number" || !Number.isFinite(height)) {
+          return yield* new HtmlRenderBrowserError({ reason: "the page has no height" });
+        }
+        return Math.max(0, Math.ceil(height));
+      }),
+      screenshot: Effect.fnUntraced(function* (height) {
+        const image = yield* send("Page.captureScreenshot", {
+          format: "png",
+          captureBeyondViewport: true,
+          clip: { x: 0, y: 0, width, height, scale: 1 },
+        }).pipe(
+          Effect.flatMap((result) =>
+            decodeScreenshot(result).pipe(
+              Effect.mapError(failed("the page could not be captured")),
+            ),
+          ),
+        );
+        addPageConsole(yield* evaluate(READ_PAGE_CONSOLE), pageLog);
+        return image.data;
+      }),
+      consoleMessages: pageLog.messages,
     };
   });
 
@@ -175,23 +224,15 @@ export const makeAgentPages = Effect.fn("AgentPages.make")(function* (
 ) {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const pages = yield* Semaphore.make(MAX_CONCURRENT_PAGES);
-  // Electron never frees a session, about 0.6 MB each, so a thread keeps one, emptied for every page.
-  const threads = new Map<
-    string,
-    { readonly session: Electron.Session; readonly turn: Semaphore.Semaphore }
-  >();
+  // Electron never frees a session, about 0.6 MB each, so there is one per page drawn at a time,
+  // whichever thread it is for. Each is emptied before every page.
+  let made = 0;
+  const free: Array<PageSession> = [];
+  const takeSession = Effect.sync(() => free.pop() ?? makeSession(made++));
   const known = new Map<string, Fiber.Fiber<void>>();
 
-  const threadOf = (threadId: string) => {
-    const thread = threads.get(threadId) ?? {
-      session: makeSession(threadId),
-      turn: Semaphore.makeUnsafe(1),
-    };
-    threads.set(threadId, thread);
-    return thread;
-  };
-
-  const draw = Effect.fnUntraced(function* (request: PageRequest, session: Electron.Session) {
+  const draw = Effect.fnUntraced(function* (request: PageRequest, pageSession: PageSession) {
+    const { session } = pageSession;
     const network = pageNetwork(request.network);
     yield* Effect.tryPromise({
       try: async () => {
@@ -207,16 +248,16 @@ export const makeAgentPages = Effect.fn("AgentPages.make")(function* (
       },
       catch: failed("the hidden view's session could not be prepared"),
     });
-    const open = openView(session, network);
-    const html = new TextDecoder().decode(guardHtmlPage(new TextEncoder().encode(request.html)));
+    const html = guardHtmlPage(new TextEncoder().encode(request.html), PAGE_CONSOLE_SCRIPT);
+    pageSession.page = () => new Response(html, { headers: network.headers });
+    const prepare = prepareView(session);
     const { requestId, urlFragment } = request;
     if (request.type === "measurePage") {
       const { widths } = request;
-      const heights = yield* measureWith(open, { html, widths, urlFragment });
+      const heights = yield* measurePrepared(prepare, { widths, urlFragment });
       return { type: "pageMeasured", requestId, heights } as const;
     }
-    const drawn = yield* captureWith(open, {
-      html,
+    const drawn = yield* capturePrepared(prepare, {
       width: request.width,
       appearance: request.appearance,
       urlFragment,
@@ -229,28 +270,29 @@ export const makeAgentPages = Effect.fn("AgentPages.make")(function* (
   });
 
   const start = (request: PageRequest) => {
-    const { requestId, threadId } = request;
+    const { requestId } = request;
     if (known.has(requestId)) return;
     if (known.size >= MAX_KNOWN_PAGES) {
       answer({ type: "pageFailed", requestId, reason: "too many pages are being drawn" });
       return;
     }
-    const drawing = Effect.suspend(() => {
-      const thread = threadOf(threadId);
-      return draw(request, thread.session).pipe(
-        Effect.timeoutOrElse({
-          duration: PAGE_TIMEOUT,
-          orElse: () =>
-            Effect.fail(
-              new HtmlRenderBrowserError({
-                reason: `the page did not finish loading within ${PAGE_TIMEOUT}`,
-              }),
-            ),
-        }),
-        pages.withPermits(1),
-        thread.turn.withPermits(1),
-      );
-    }).pipe(
+    const drawing = Effect.acquireUseRelease(
+      takeSession,
+      (session) =>
+        draw(request, session).pipe(
+          Effect.timeoutOrElse({
+            duration: PAGE_TIMEOUT,
+            orElse: () =>
+              Effect.fail(
+                new HtmlRenderBrowserError({
+                  reason: `the page did not finish loading within ${PAGE_TIMEOUT}`,
+                }),
+              ),
+          }),
+        ),
+      (session) => Effect.sync(() => free.push(session)),
+    ).pipe(
+      pages.withPermits(1),
       Effect.catchTags({
         HtmlRenderBrowserError: ({ reason }) =>
           Effect.succeed({ type: "pageFailed", requestId, reason } as const),
