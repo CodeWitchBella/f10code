@@ -90,6 +90,10 @@ const ALLOWED_HOST = "example.com";
 const CREDENTIAL_HOST = "www.example.com";
 const BLOCKED_HOST = "example.org";
 const TERMINAL_ID = "vm-prove";
+/** A branch of the fixture whose setup differs from main's. */
+const SETUP_BRANCH = "changed-setup";
+/** Where a setup leaves the name of the branch it came from. */
+const SETUP_MARK = "/opt/t3-vm-prove-setup";
 const GUEST_PROBE_PATH = "/tmp/t3-vm-prove.ts";
 const KEPT_RUNNING = "Kept an idle VM running";
 const HIBERNATED = "Hibernated an idle VM";
@@ -628,9 +632,24 @@ const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) 
     yield* git(dir, ["add", "--all"]);
     yield* git(dir, ["commit", "-q", "-m", "Initial commit"]);
   }
+  const commitSetup = Effect.fnUntraced(function* (branch: string) {
+    yield* fs.makeDirectory(path.join(project, ".f10"), { recursive: true });
+    yield* fs.writeFileString(
+      path.join(project, ".f10", "vm-setup.sh"),
+      `echo ${branch} >> ${SETUP_MARK}\n`,
+    );
+    yield* git(project, ["add", ".f10"]);
+    yield* git(project, ["commit", "-q", "-m", `The setup of ${branch}`]);
+  });
+  yield* commitSetup("main");
   yield* git(work, ["init", "-q", "--bare", "-b", "main", origin]);
   yield* git(project, ["remote", "add", "origin", origin]);
   yield* git(project, ["push", "-q", "origin", "main"]);
+  yield* git(project, ["switch", "-q", "-c", SETUP_BRANCH]);
+  yield* commitSetup(SETUP_BRANCH);
+  yield* git(project, ["push", "-q", "origin", SETUP_BRANCH]);
+  yield* git(project, ["switch", "-q", "main"]);
+  yield* git(project, ["branch", "-q", "-D", SETUP_BRANCH]);
   const unpushed = yield* git(project, ["commit-tree", "main^{tree}", "-m", "Not pushed yet"]);
   yield* git(project, ["update-ref", "refs/heads/unpushed", unpushed]);
   yield* fs.writeFileString(decoySecret, `DECOY_SECRET=${decoyCanary}\n`);
@@ -1775,11 +1794,12 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   );
   const layerMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdc");
   const agentMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdd");
-  const claudeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vde");
+  // vde is the setup image, which the root's overlay takes and leaves no mount of.
+  const claudeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdf");
   // The user's Claude config, unless the server's setting is off: a read-only squashfs at
   // /opt/claude-user, bound read-only only over files in ~/.claude. The binds also show at
   // the home's source on the data disk (home-agent.mount binds /mnt/data/home).
-  const userConfigMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdf");
+  const userConfigMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdg");
   const userConfigDrive =
     userConfigMounts.some((mount) => mount.target === VM_GUEST_USER_CONFIG) &&
     userConfigMounts.every(
@@ -1792,8 +1812,8 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
     );
   const disks = seen.blockDevices.filter(
     (device) =>
-      !/^(vda|vdb|vdc|vdd|vde|loop\d+|ram\d+)$/.test(device) &&
-      !(device === "vdf" && userConfigDrive),
+      !/^(vda|vdb|vdc|vdd|vde|vdf|loop\d+|ram\d+)$/.test(device) &&
+      !(device === "vdg" && userConfigDrive),
   );
   const readOnlySquashfsAt = (mounts: typeof seen.mounts, target: string) =>
     mounts.length > 0 &&
@@ -1819,7 +1839,7 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       P,
       "No shared host file system mounted; only the VM's own disks",
       shared.length === 0 && disks.length === 0,
-      `mounts: ${[...new Set(seen.mounts.map((mount) => mount.type))].join(" ")}; block devices: ${seen.blockDevices.join(" ")}; /dev/vdf: ${describeMounts(userConfigMounts)}`,
+      `mounts: ${[...new Set(seen.mounts.map((mount) => mount.type))].join(" ")}; block devices: ${seen.blockDevices.join(" ")}; /dev/vdg: ${describeMounts(userConfigMounts)}`,
     ),
     check(
       P,
@@ -1833,7 +1853,7 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       P,
       "The guest agent and Claude come from their own drives, mounted read-only at /opt/t3 and /opt/claude",
       readOnlySquashfsAt(agentMounts, "/opt/t3") && readOnlySquashfsAt(claudeMounts, "/opt/claude"),
-      `/dev/vdd: ${describeMounts(agentMounts)}; /dev/vde: ${describeMounts(claudeMounts)}`,
+      `/dev/vdd: ${describeMounts(agentMounts)}; /dev/vdf: ${describeMounts(claudeMounts)}`,
     ),
     check(
       P,
@@ -2761,12 +2781,22 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           `checkpoint ${turnCheckpoint?.status ?? "(none)"} with ${turnCheckpoint?.files.map((file) => file.path).join(", ") || "no files"}; project folder checkpoint refs: ${hostCheckpointRefs.trim() || "none"}`,
         ),
       );
+      const setupMarks = { first: "", second: "(no second VM)" };
+      const readSetupMark = (terminal: GuestTerminal) =>
+        terminal.shell(`cat ${SETUP_MARK}`, "what the setup left").pipe(
+          Effect.map((mark) => mark.trim()),
+          Effect.orElseSucceed(() => "(unreadable)"),
+        );
       const twoVms = {
         base,
         // A terminal is use: the VM wakes if it hibernated after the turn, and stays up.
         // Closed after, so the probes' own terminal starts a fresh shell.
         holdFirst: openTerminal(client, threadId, fixtures.project).pipe(
-          Effect.flatMap((held) => Effect.addFinalizer(() => held.close.pipe(Effect.ignore))),
+          Effect.tap((held) => Effect.addFinalizer(() => held.close.pipe(Effect.ignore))),
+          Effect.flatMap(readSetupMark),
+          Effect.map((mark) => {
+            setupMarks.first = mark;
+          }),
         ),
         // No turn: its terminal boots the VM. Delete VM frees its slot and keeps its idle
         // timeouts out of the hibernation probe.
@@ -2781,7 +2811,11 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
-            workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
+            workspaceStrategy: {
+              type: "worktree",
+              baseRef: `origin/${SETUP_BRANCH}`,
+              isolation: "vm",
+            },
           });
           yield* Effect.addFinalizer(() =>
             client["threads.deleteVm"]({ threadId: secondId }).pipe(Effect.ignore),
@@ -2841,10 +2875,21 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             })),
           );
           yield* Effect.addFinalizer(() => secondTerminal.close.pipe(Effect.ignore));
+          setupMarks.second = yield* readSetupMark(secondTerminal);
         }),
       };
       // Skips unless the VM runs isolated.
       checks.push(...(yield* proveIsolated(twoVms)));
+      if (setupMarks.first !== "") {
+        checks.push(
+          check(
+            "11 setup",
+            "A branch that changes the project's setup gets its own, and other branches' VMs don't",
+            setupMarks.first === "main" && setupMarks.second === SETUP_BRANCH,
+            `setup in the VM of a branch from main: ${setupMarks.first}; from ${SETUP_BRANCH}: ${setupMarks.second}`,
+          ),
+        );
+      }
       yield* Console.log("Turn finished; probing from the guest through the VM terminal...");
 
       const terminal = yield* openTerminal(client, threadId, fixtures.project);
