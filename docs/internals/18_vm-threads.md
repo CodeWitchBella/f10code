@@ -525,13 +525,19 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   fork too, and a setup runs as root. The script can run other files of its commit, so an equal script
   alone doesn't make two setups equal. Hence one rule: with the default branch's script, a thread
   shares the image made from the default branch's commit; with any other, it gets one made from its
-  starting commit, for threads that start at exactly that commit. A commit names all of its content,
+  starting commit, for threads whose branch was at that commit when it was linked. The guest fetches
+  only after that, so its branch can have moved on by then. A commit names all of its content,
   which a branch's name doesn't: names repeat across forks, move with a force-push and are used again.
   The price is a new build for each new VM once such a branch has moved on.
 - **What a setup is made from comes from the mirror, never the project folder.** Both commits are read
-  as the git route has them for the thread, after a fetch, or offline from the last one. The default branch is
-  the project's remote's own, not a branch served under its name, which can be a fork's; without a
-  remote it is the repository's `HEAD`. Where nothing says which it is, no image is shared. The build's
+  as the git route has them for the thread, after a fetch, or offline from the last one. The default branch
+  is the commit the remote's own `HEAD` named, which the mirror's fetch keeps in
+  `refs/t3/remote-head` by the remote's address, so that another remote under the same name starts
+  without an answer. Never take it from the user's `origin/HEAD`, which goes stale when the branch is
+  renamed, or from a usual name: anyone who can push, a guest included, could then push a `main` that
+  every thread's setup is made from. Until the remote has said, no image is shared. Without a remote it
+  is the branch checked out in the project folder, so there checking out an agent's branch is what
+  trusts it. The build's
   `/workspace` has one commit and its history, and no other branch, since the thread that happens to
   build a shared image must leave nothing in it.
 - **A setup image is untrusted guest output, for its project's guests only.** The host never mounts
@@ -553,13 +559,16 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   is removed with the last disk that links it, however fresh.
 - **A setup image is only booted over the image it was made over.** Unlike `/workspace`, the
   root's overlay keeps nothing, so a disk is not bound to its setup image: a cold boot over an
-  updated image first links the thread's setup image for it, made then if needed. The image a
+  updated image first links the thread's setup image for it, made then if needed, from the default
+  branch when the thread's own is gone. The image a
   thread's link was made over is found from its name in the store, so a thread whose project is
   gone still boots while the image is unchanged. Otherwise a disk keeps the setup it was made
   with, and `/home/agent`, seeded from it on its first boot.
-- **A failed setup replaces nothing.** A nonzero exit or the timeout stores nothing, and the start
-  fails with the end of the setup's output; a disk never boots without the setup its project asks
-  for, or with one made over another image.
+- **A failed setup fails only a new disk's start.** A nonzero exit or the timeout stores nothing, and
+  the start fails with the end of the setup's output, so no disk is created without the setup its
+  project asks for. An existing disk has work on it that nothing else does, so it must boot whatever
+  became of Git, the remote or the setup: when its setup can't be made over an updated image, it boots
+  without one, only the server log says so, and the next cold boot tries again.
 
 ## The VM image
 

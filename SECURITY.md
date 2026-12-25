@@ -201,10 +201,14 @@ what a full-scope session can do once issued.
   server's settings and the commit the thread's branch starts from, and can
   change anything in the VMs it is for, T3 Code's units included, since guest
   root is in the VM. A branch whose script differs from the default branch's, a
-  fork's pull request included, gets an image that only threads starting at that
-  same commit use; every other thread's is made from the default branch's
-  commit. So whoever can push the default branch, an agent in a VM included,
-  decides the setup of the project's later VMs. It is a finding when anything
+  fork's pull request included, gets an image that is only for threads whose
+  branch is at that same commit when their VM is made; every other thread's is
+  made from the default branch's commit, by what the remote itself says its
+  default branch is. So whoever can push the default branch, an agent in a VM
+  included, decides the setup of the project's later VMs. Without a remote the
+  default branch is the one checked out in the project folder, so a user who
+  checks out an agent's branch there lets it decide that setup. It is a finding
+  when any other branch supplies the shared image, whatever its name, when anything
   else changes an image another commit's threads use, or when a setup build
   reaches more than its thread's allowlisted hosts. The host never boots a
   thread's VM as a setup build: only the host sets `t3.setup=build`.
