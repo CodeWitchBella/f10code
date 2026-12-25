@@ -12,7 +12,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="F10 Code" />
     <meta property="og:url" content="https://f10code.app/isolation" />
-    <meta property="og:title" content="F10 Code: the VM is the easy part" />
+    <meta property="og:title" content="F10 Code: how the isolation works" />
     <meta
       property="og:description"
       content="What we build around Firecracker so agents can work without reaching your files, logins or network."
@@ -146,6 +146,7 @@
       }
       h1 span {
         display: block;
+        white-space: nowrap;
       }
       h1 em {
         font-style: normal;
@@ -285,6 +286,7 @@
         --ink: var(--vm-ink);
         --accent: var(--vm-ink);
       }
+      #box,
       #try,
       #compare {
         --band: var(--grey);
@@ -302,6 +304,7 @@
           --band: var(--blue);
           --shadow: #00004a;
         }
+        #box,
         #try,
         #compare {
           --band: #262626;
@@ -335,9 +338,14 @@
         box-shadow: 10px 10px 0 var(--shadow);
         color: var(--grey);
       }
+      .origin .screen {
+        container-type: inline-size;
+      }
+      /* Sized so the name's 11 characters always fit on one line of the box. */
       .name {
-        font-size: clamp(22px, 6.4vw, 32px);
+        font-size: min(14.5cqi, 32px);
         line-height: 1.3;
+        white-space: pre;
       }
       .name b {
         color: var(--yellow);
@@ -355,9 +363,17 @@
         gap: 40px 56px;
         margin-top: 40px;
       }
+      #box h3,
       .two h3,
       .text h3 {
         color: var(--accent);
+      }
+      .two p + h3 {
+        margin-top: 40px;
+      }
+      .lede + details,
+      .proof {
+        margin-top: 40px;
       }
       .text {
         max-width: 80ch;
@@ -426,7 +442,17 @@
         content: "$ ";
         color: #55ffff;
       }
+      summary i {
+        color: #9a9a9a;
+        font-style: normal;
+        font-weight: 400;
+      }
+      .works,
+      .works::before {
+        color: var(--yellow);
+      }
       summary:hover,
+      summary:hover i,
       summary:hover::before {
         background: var(--yellow);
         color: var(--black);
@@ -501,13 +527,95 @@
         top: 4px;
         left: 72px;
       }
-      .plain li {
+      .why + h2 {
+        color: var(--accent);
+      }
+      .sealed {
         display: grid;
-        grid-template-columns: 48px minmax(0, 1fr);
-        gap: 20px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 40px 56px;
         align-items: center;
-        min-height: 48px;
-        margin-bottom: 20px;
+      }
+      .why {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 40px;
+        margin: 40px 0 56px;
+      }
+      .sealed .lede,
+      .why p {
+        margin-bottom: 0;
+      }
+      /* The same box twice: sealed, then with pipes through the wall around it. */
+      .sealed .vm,
+      .opened .vm {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        place-items: center;
+        width: 208px;
+        height: 208px;
+      }
+      .sealed .vm {
+        box-shadow: 10px 10px 0 var(--shadow);
+      }
+      .opened {
+        --wall: 32px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        margin-top: 40px;
+      }
+      .wall {
+        grid-area: 1 / 2;
+        padding: var(--wall);
+      }
+      .holes {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-evenly;
+        margin: 0;
+        padding: var(--wall) 0;
+        list-style: none;
+      }
+      .holes.in {
+        grid-area: 1 / 1;
+        text-align: right;
+      }
+      .holes.out {
+        grid-area: 1 / 3;
+      }
+      .holes li {
+        display: flex;
+        gap: 16px;
+        align-items: center;
+      }
+      .holes.in li {
+        flex-direction: row-reverse;
+      }
+      .holes li::before {
+        content: "";
+        position: relative;
+        flex: none;
+        width: calc(var(--wall) + 48px);
+        height: 20px;
+        border-block: 4px solid var(--black);
+        background: var(--yellow);
+      }
+      .holes.in li::before {
+        margin-right: calc(-1 * var(--wall));
+      }
+      .holes.out li::before {
+        margin-left: calc(-1 * var(--wall));
+      }
+      .opened a {
+        font-weight: 700;
+      }
+      .opened span {
+        display: block;
+      }
+      .wall-note {
+        grid-area: 2 / 1 / auto / -1;
+        margin: 16px 0 0;
+        text-align: center;
       }
       .way {
         display: grid;
@@ -572,25 +680,127 @@
         color: #ff9c9c;
       }
       .swap {
-        display: flex;
-        align-items: stretch;
+        display: grid;
+        grid-template-columns:
+          minmax(0, 320px) minmax(24px, 1fr) auto minmax(24px, 1fr)
+          minmax(0, 320px);
+        gap: 16px 0;
+        align-items: center;
         margin-top: 32px;
+        isolation: isolate;
+        --start: translateX(-48px);
+        --middle: translateX(calc(50% - 24px));
+        --stop: translateX(100%);
       }
-      .swap .wire {
-        flex: 1;
-        align-self: center;
-        min-width: 24px;
+      .swap .a {
+        grid-row: 1;
+      }
+      .swap .b {
+        grid-row: 2;
+      }
+      .swap .from,
+      .swap .gate {
+        grid-row: 1 / span 2;
+        align-self: stretch;
+      }
+      .swap .from {
+        grid-column: 1;
+      }
+      .swap .in {
+        grid-column: 2;
+      }
+      .swap .gate {
+        grid-column: 3;
+        gap: 4px;
+      }
+      .swap .out {
+        grid-column: 4;
+      }
+      .swap .right {
+        grid-column: 5;
+      }
+      .swap .fake {
+        border-color: var(--grey);
+      }
+      .swap .end,
+      .swap .gate,
+      .swap .lane {
+        position: relative;
+        z-index: 1;
+      }
+      .swap .lane {
+        grid-column: 2 / 5;
+        height: 27px;
+        visibility: hidden;
+      }
+      .swap .end {
+        z-index: 2;
+      }
+      .swap .lane i {
+        position: absolute;
+        inset: 0;
+      }
+      .swap .solid,
+      .swap .solid svg {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 48px;
+        height: 27px;
+      }
+      .swap .solid {
+        transform-style: preserve-3d;
+      }
+      .swap .solid svg {
+        transform: translateZ(calc(var(--layer) * 1px));
+      }
+      .swap .solid .core {
+        --edge: #555;
+      }
+      .swap .solid + .solid .core {
+        --edge: #b87a00;
       }
       .swap .end {
         display: grid;
-        flex: 0 1 270px;
-        justify-items: center;
-        align-content: center;
-        gap: 4px;
-        padding: 20px;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0 16px;
+        align-items: center;
+        padding: 20px 16px;
         background: var(--terminal);
         color: var(--grey);
-        text-align: center;
+      }
+      .swap .end svg {
+        grid-row: 1 / span 2;
+      }
+      .swap .end b {
+        align-self: end;
+        color: var(--white);
+      }
+      .swap .end span {
+        align-self: start;
+      }
+      .swap .from {
+        align-content: center;
+        border: 0;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .swap .from .again {
+        grid-column: 2;
+        justify-self: start;
+        margin-top: 8px;
+        color: var(--yellow);
+      }
+      .swap .from:hover .again {
+        background: var(--yellow);
+        color: #000;
+      }
+      .swap .from:disabled {
+        cursor: auto;
+      }
+      .swap .from:disabled .again {
+        display: none;
       }
       .stack li {
         display: grid;
@@ -752,11 +962,102 @@
         outline-offset: -3px;
       }
       @media (prefers-reduced-motion: no-preference) {
+        .swap .lane.go {
+          visibility: visible;
+        }
+        .swap .go i,
+        .swap .go .solid {
+          animation: key-travel 4s 0.3s ease-in-out 3 both;
+        }
+        .swap .go.a .solid {
+          animation-name: key-turn-away;
+        }
+        .swap .go.a .solid + .solid {
+          animation-name: key-turn-gold;
+        }
+        .swap .once i,
+        .swap .once .solid {
+          animation-delay: 0s;
+          animation-iteration-count: 1;
+        }
+        .swap .go.b .solid {
+          animation-name: key-wiggle;
+        }
         html {
           scroll-behavior: smooth;
         }
         .spark {
           animation: spark 0.4s steps(1) 12;
+        }
+      }
+      @keyframes key-travel {
+        from {
+          transform: var(--start);
+        }
+        30%,
+        62% {
+          transform: var(--middle);
+        }
+        92%,
+        to {
+          transform: var(--stop);
+        }
+      }
+      /* scaleZ squashes the key flat, so it only has depth while it turns. */
+      @keyframes key-turn-away {
+        from,
+        31% {
+          transform: perspective(240px) translateZ(0) rotateX(0deg) rotateY(0deg) scaleZ(0.01);
+          animation-timing-function: ease-in;
+        }
+        39% {
+          transform: perspective(240px) translateZ(40px) rotateX(18deg) rotateY(90deg) scaleZ(1);
+          visibility: visible;
+        }
+        39.1%,
+        to {
+          transform: perspective(240px) translateZ(40px) rotateX(18deg) rotateY(90deg) scaleZ(1);
+          visibility: hidden;
+        }
+      }
+      @keyframes key-turn-gold {
+        from,
+        39% {
+          transform: perspective(240px) translateZ(40px) rotateX(18deg) rotateY(-90deg) scaleZ(1);
+          visibility: hidden;
+        }
+        39.1% {
+          transform: perspective(240px) translateZ(40px) rotateX(18deg) rotateY(-90deg) scaleZ(1);
+          visibility: visible;
+          animation-timing-function: linear;
+        }
+        52% {
+          transform: perspective(240px) translateZ(40px) rotateX(18deg) rotateY(270deg) scaleZ(1);
+          animation-timing-function: ease-out;
+        }
+        61%,
+        to {
+          transform: perspective(240px) translateZ(0) rotateX(0deg) rotateY(360deg) scaleZ(0.01);
+        }
+      }
+      @keyframes key-wiggle {
+        from,
+        31% {
+          transform: perspective(240px) translateZ(0) rotateX(0deg) rotateY(0deg) scaleZ(0.01);
+        }
+        36%,
+        44%,
+        52% {
+          transform: perspective(240px) translateZ(40px) rotateX(18deg) rotateY(-45deg) scaleZ(1);
+        }
+        40%,
+        48%,
+        56% {
+          transform: perspective(240px) translateZ(40px) rotateX(18deg) rotateY(45deg) scaleZ(1);
+        }
+        61%,
+        to {
+          transform: perspective(240px) translateZ(0) rotateX(0deg) rotateY(0deg) scaleZ(0.01);
         }
       }
       @keyframes spark {
@@ -766,10 +1067,43 @@
       }
       @media (max-width: 1000px) {
         .hero {
-          grid-template-columns: minmax(0, 1fr);
+          grid-template-columns: repeat(2, minmax(0, 1fr));
         }
         .way {
           grid-template-columns: 180px 32px 110px minmax(0, 1fr);
+        }
+        .opened {
+          grid-template-columns: auto minmax(0, 1fr);
+        }
+        .wall {
+          grid-area: 1 / 1 / span 2;
+        }
+        .opened .vm {
+          height: 100%;
+          min-height: 208px;
+        }
+        .holes.in,
+        .holes.out {
+          grid-column: 2;
+          padding: 16px 0;
+          text-align: left;
+        }
+        .holes.in {
+          grid-row: 1;
+        }
+        .holes.out {
+          grid-row: 2;
+          gap: 32px;
+        }
+        .holes.in li {
+          flex-direction: row;
+        }
+        .holes.in li::before {
+          margin: 0 0 0 calc(-1 * var(--wall));
+        }
+        .wall-note {
+          grid-row: 3;
+          text-align: left;
         }
         .steps {
           grid-template-columns: minmax(0, 1fr);
@@ -792,6 +1126,11 @@
           left: 0;
         }
       }
+      @media (max-width: 860px) {
+        .hero {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
       @media (max-width: 760px) {
         section {
           padding: 48px 0 72px;
@@ -799,8 +1138,30 @@
         .intro {
           padding: 40px 0 72px;
         }
-        .two {
+        .two,
+        .why,
+        .sealed {
           grid-template-columns: minmax(0, 1fr);
+        }
+        .opened {
+          --wall: 20px;
+        }
+        .opened .vm {
+          width: 84px;
+          padding: 32px 0;
+        }
+        .opened .vm svg {
+          width: 48px;
+          height: 48px;
+        }
+        .holes li {
+          gap: 12px;
+        }
+        .holes li::before {
+          width: calc(var(--wall) + 16px);
+        }
+        .holes svg {
+          display: none;
         }
         .origin {
           gap: 16px;
@@ -822,9 +1183,6 @@
         }
         .origin .screen {
           padding: 16px;
-        }
-        .name {
-          font-size: clamp(18px, 5.6vw, 26px);
         }
         .frame {
           padding-inline: 24px;
@@ -861,19 +1219,69 @@
           border-left: 10px double var(--yellow);
         }
         .swap {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 0 12px;
+          align-items: stretch;
+          --start: translateY(-27px);
+          --middle: translateY(calc(50% - 14px));
+          --stop: translateY(100%);
+        }
+        .swap .a {
+          grid-column: 1;
+        }
+        .swap .b {
+          grid-column: 2;
+        }
+        .swap .from,
+        .swap .gate {
+          grid-column: 1 / -1;
+        }
+        .swap .from {
+          grid-row: 1;
+        }
+        .swap .in {
+          grid-row: 2;
+        }
+        .swap .gate {
+          grid-row: 3;
           flex-direction: column;
         }
-        .swap .end {
-          flex: none;
+        .swap .out {
+          grid-row: 4;
+        }
+        .swap .right {
+          grid-row: 5;
         }
         .swap .wire {
-          flex: none;
-          align-self: center;
+          justify-self: center;
           width: 0;
-          min-width: 0;
           height: 28px;
           border-top: 0;
           border-left: 10px double var(--yellow);
+        }
+        .swap .fake {
+          border-color: var(--grey);
+        }
+        .swap .lane {
+          grid-row: 2 / 5;
+          justify-self: center;
+          width: 48px;
+          height: auto;
+        }
+        .swap .end:not(.from) {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 4px;
+          align-content: start;
+          justify-items: center;
+          padding: 16px 8px;
+          text-align: center;
+        }
+        .swap .end:not(.from) svg {
+          grid-row: auto;
+        }
+        .swap .from {
+          grid-template-columns: auto auto;
+          justify-content: center;
         }
         .stack li {
           grid-template-columns: 48px minmax(0, 1fr);
@@ -984,7 +1392,7 @@
       </symbol>
       <symbol id="p-key" viewBox="0 0 16 9">
         <path
-          fill="#000"
+          fill="var(--edge, #000)"
           d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v5h-1zM8 2h1v1h-1zM4 3h2v3h-2zM8 3h8v1h-8zM15 4h1v2h-1zM8 6h3v1h-3zM12 6h1v2h-1zM14 6h2v1h-2zM2 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM3 8h4v1h-4zM10 8h5v1h-5z"
         />
         <path
@@ -994,12 +1402,12 @@
       </symbol>
       <symbol id="p-fakekey" viewBox="0 0 16 9">
         <path
-          fill="#000"
-          d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v5h-1zM8 2h1v1h-1zM4 3h2v3h-2zM8 3h8v1h-8zM15 4h1v2h-1zM8 6h3v1h-3zM12 6h1v2h-1zM14 6h2v1h-2zM2 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM3 8h4v1h-4zM10 8h5v1h-5z"
+          fill="var(--edge, #000)"
+          d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v1h-1zM8 2h1v1h-1zM1 3h1v1h-1zM4 3h2v1h-2zM8 3h3v1h-3zM1 4h1v1h-1zM4 4h2v1h-2zM10 4h1v1h-1zM12 4h3v1h-3zM1 5h1v1h-1zM4 5h2v1h-2zM9 5h1v1h-1zM11 5h1v1h-1zM15 5h1v1h-1zM1 6h1v1h-1zM8 6h2v1h-2zM11 6h1v1h-1zM15 6h1v1h-1zM2 7h1v1h-1zM7 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM15 7h1v1h-1zM3 8h4v1h-4zM12 8h1v1h-1zM14 8h1v1h-1z"
         />
         <path
           fill="#808080"
-          d="M3 1h4v1h-4zM2 2h6v1h-6zM2 3h2v3h-2zM6 3h2v1h-2zM6 4h9v2h-9zM2 6h6v1h-6zM11 6h1v2h-1zM13 6h1v2h-1zM3 7h4v1h-4z"
+          d="M3 1h4v1h-4zM2 2h6v1h-6zM2 3h2v1h-2zM6 3h2v1h-2zM2 4h2v1h-2zM6 4h4v1h-4zM2 5h2v1h-2zM6 5h3v1h-3zM12 5h3v1h-3zM2 6h6v1h-6zM12 6h3v1h-3zM3 7h4v1h-4zM12 7h1v1h-1zM14 7h1v1h-1z"
         />
       </symbol>
       <symbol id="p-disk" viewBox="0 0 16 15">
@@ -1156,24 +1564,6 @@
         <path fill="#00aa00" d="M7 6h2v1h-2zM6 7h4v1h-4zM7 8h2v4h-2z" />
         <path fill="#c3c3c3" d="M1 7h1v1h-1zM14 7h1v1h-1zM2 8h2v1h-2zM12 8h2v1h-2z" />
       </symbol>
-      <symbol id="p-chip" viewBox="0 0 16 16">
-        <path
-          fill="#000"
-          d="M3 0h1v2h-1zM6 0h1v2h-1zM9 0h1v2h-1zM12 0h1v2h-1zM2 2h12v1h-12zM0 3h3v1h-3zM13 3h3v1h-3zM2 4h1v2h-1zM4 4h8v1h-8zM13 4h1v2h-1zM4 5h1v6h-1zM11 5h1v6h-1zM0 6h3v1h-3zM13 6h3v1h-3zM2 7h1v2h-1zM13 7h1v2h-1zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v2h-1zM13 10h1v2h-1zM4 11h8v1h-8zM0 12h3v1h-3zM13 12h3v1h-3zM2 13h12v1h-12zM3 14h1v2h-1zM6 14h1v2h-1zM9 14h1v2h-1zM12 14h1v2h-1z"
-        />
-        <path fill="#0000aa" d="M3 3h10v1h-10zM3 4h1v8h-1zM12 4h1v8h-1zM3 12h10v1h-10z" />
-        <path fill="#55ffff" d="M5 5h6v1h-6zM5 6h1v5h-1z" />
-        <path fill="#00aaaa" d="M6 6h5v5h-5z" />
-      </symbol>
-      <symbol id="p-plug" viewBox="0 0 16 16">
-        <path
-          fill="#000"
-          d="M4 0h2v1h-2zM10 0h2v1h-2zM3 1h1v3h-1zM6 1h1v3h-1zM9 1h1v3h-1zM12 1h1v3h-1zM2 4h12v1h-12zM2 5h1v4h-1zM13 5h1v4h-1zM3 9h1v1h-1zM12 9h1v1h-1zM4 10h8v1h-8zM7 11h3v1h-3zM7 12h1v3h-1zM9 12h1v1h-1zM9 13h4v1h-4zM12 14h1v1h-1zM7 15h6v1h-6z"
-        />
-        <path fill="#c3c3c3" d="M4 1h2v3h-2zM10 1h2v3h-2zM4 6h8v3h-8zM5 9h6v1h-6z" />
-        <path fill="#fff" d="M3 5h10v1h-10zM3 6h1v3h-1zM12 6h1v3h-1zM4 9h1v1h-1zM11 9h1v1h-1z" />
-        <path fill="#808080" d="M8 12h1v2h-1zM8 14h4v1h-4z" />
-      </symbol>
       <symbol id="p-shield" viewBox="0 0 16 15">
         <path
           fill="#000"
@@ -1187,17 +1577,6 @@
           fill="#00aa00"
           d="M8 2h2v1h-2zM8 3h6v4h-6zM2 7h6v2h-6zM3 9h5v2h-5zM4 11h4v1h-4zM5 12h3v1h-3zM6 13h2v1h-2z"
         />
-      </symbol>
-      <symbol id="p-moon" viewBox="0 0 16 15">
-        <path
-          fill="#000"
-          d="M5 0h5v1h-5zM3 1h2v1h-2zM9 1h2v1h-2zM2 2h1v1h-1zM7 2h2v1h-2zM11 2h5v1h-5zM1 3h1v2h-1zM6 3h1v1h-1zM11 3h1v1h-1zM15 3h1v1h-1zM5 4h1v4h-1zM11 4h2v1h-2zM14 4h2v1h-2zM0 5h1v5h-1zM11 5h1v2h-1zM13 5h2v1h-2zM15 6h1v1h-1zM11 7h5v1h-5zM6 8h1v1h-1zM7 9h1v1h-1zM14 9h1v1h-1zM1 10h1v2h-1zM8 10h2v1h-2zM12 10h3v1h-3zM10 11h2v1h-2zM14 11h1v1h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h2v1h-2zM11 13h2v1h-2zM5 14h6v1h-6z"
-        />
-        <path
-          fill="#ffff55"
-          d="M5 1h4v1h-4zM3 2h4v1h-4zM2 3h4v1h-4zM2 4h3v1h-3zM1 5h4v3h-4zM1 8h5v1h-5zM1 9h6v1h-6zM2 10h6v1h-6zM2 11h8v1h-8zM12 11h2v1h-2zM3 12h10v1h-10zM5 13h6v1h-6z"
-        />
-        <path fill="#fff" d="M12 3h3v1h-3zM13 4h1v1h-1zM12 5h1v1h-1zM12 6h3v1h-3z" />
       </symbol>
       <symbol id="p-wall" viewBox="0 0 16 16">
         <path
@@ -1245,13 +1624,13 @@
         <div class="wrap hero">
           <div>
             <h1>
-              <span>The VM</span> <span>is the</span> <span><em>easy part.</em></span>
+              <span>How the</span> <span><em>isolation</em></span> <span>works</span>
             </h1>
             <p class="lede">
-              F10 Code runs every agent in a
-              <a href="https://firecracker-microvm.github.io/">Firecracker</a> microVM. But a sealed
-              VM is no use: the agent needs Claude, your code and some of the internet. This page
-              shows how we let those in, and keep the rest out.
+              Full isolation is safest, but to get work done, an agent needs access to the outside
+              world. So ours run in
+              <a href="https://firecracker-microvm.github.io/">Firecracker</a> microVMs, with a few
+              carefully guarded ways out.
             </p>
           </div>
           <div class="origin">
@@ -1274,74 +1653,97 @@
 
       <section id="box">
         <div class="wrap">
-          <h2>What Firecracker does, and what it leaves to us</h2>
-          <p class="lede">
-            Amazon made Firecracker to run many customers' code on the same servers. It's small,
-            open source and very good at running sealed VMs.
-          </p>
-          <div class="two">
+          <div class="sealed">
             <div>
-              <h3>Firecracker gives us</h3>
-              <ul class="plain">
-                <li>
-                  <svg class="px" width="48" height="48" aria-hidden="true">
-                    <use href="#p-chip" /></svg
-                  ><span>A separate Linux for the agent, walled off by your processor.</span>
-                </li>
-                <li>
-                  <svg class="px" width="48" height="48" aria-hidden="true">
-                    <use href="#p-plug" /></svg
-                  ><span>Very few virtual devices, so there's little to attack.</span>
-                </li>
-                <li>
-                  <svg class="px" width="33" height="33" aria-hidden="true">
-                    <use href="#p-lock" /></svg
-                  ><span>Limits on what Firecracker itself can do on your computer.</span>
-                </li>
-                <li>
-                  <svg class="px" width="48" height="45" aria-hidden="true">
-                    <use href="#p-moon" /></svg
-                  ><span>A way to save an idle VM to disk and wake it up later.</span>
-                </li>
-              </ul>
+              <h2>Firecracker gives us a sealed box</h2>
+              <p class="lede">
+                It's the open source technology that runs the VMs behind AWS Lambda, where code from
+                many customers shares the same servers.
+              </p>
+            </div>
+            <div class="frame vm">
+              <p class="title">VM</p>
+              <svg class="px" width="112" height="112" aria-hidden="true">
+                <use href="#p-agent" />
+              </svg>
+            </div>
+          </div>
+          <div class="why">
+            <div>
+              <h3>A Linux of its own</h3>
+              <p>
+                A container shares your computer's Linux. Here the agent gets a separate one, walled
+                off by your processor.
+              </p>
             </div>
             <div>
-              <h3>We build</h3>
-              <ul class="plain">
-                <li>
-                  <svg class="px" width="48" height="45" aria-hidden="true">
-                    <use href="#p-globe" /></svg
-                  ><span>Access to Claude and the internet, without a network card.</span>
-                </li>
-                <li>
-                  <svg class="px" width="48" height="27" aria-hidden="true">
-                    <use href="#p-key" /></svg
-                  ><span>Use of your logins, without handing them over.</span>
-                </li>
-                <li>
-                  <svg class="px" width="48" height="48" aria-hidden="true">
-                    <use href="#p-branch" /></svg
-                  ><span>A way for your code to get in, and the agent's work to get out.</span>
-                </li>
-                <li>
-                  <svg class="px" width="48" height="48" aria-hidden="true">
-                    <use href="#p-wall" /></svg
-                  ><span>A second wall around Firecracker, without root.</span>
-                </li>
-              </ul>
+              <h3>Little to attack</h3>
+              <p>
+                No screen, no sound, no USB. Firecracker has only the few virtual devices a server
+                needs.
+              </p>
             </div>
+            <div>
+              <h3>Closed by default</h3>
+              <p>The agent can't reach your files or the network unless something lets it.</p>
+            </div>
+          </div>
+          <h2>You decide what gets through</h2>
+          <p class="lede">We build the openings, and a second wall in case the first one breaks.</p>
+          <div class="opened">
+            <div class="wall bricks">
+              <div class="frame vm">
+                <p class="title">VM</p>
+                <svg class="px" width="112" height="112" aria-hidden="true">
+                  <use href="#p-agent" />
+                </svg>
+              </div>
+            </div>
+            <ul class="holes in">
+              <li>
+                <svg class="px" width="48" height="42" aria-hidden="true">
+                  <use href="#p-repo" />
+                </svg>
+                <div>
+                  <a href="#files">Your code goes in</a
+                  ><span>On a read-only disk, not a shared folder.</span>
+                </div>
+              </li>
+            </ul>
+            <ul class="holes out">
+              <li>
+                <svg class="px" width="48" height="45" aria-hidden="true">
+                  <use href="#p-globe" />
+                </svg>
+                <div>
+                  <a href="#network">Claude and the internet</a
+                  ><span>Through a proxy that keeps your logins to itself.</span>
+                </div>
+              </li>
+              <li>
+                <svg class="px" width="48" height="48" aria-hidden="true">
+                  <use href="#p-branch" />
+                </svg>
+                <div>
+                  <a href="#git">The agent's work comes out</a><span>Through git push.</span>
+                </div>
+              </li>
+            </ul>
+            <p class="wall-note">
+              <a href="#escape">The second wall</a
+              ><span>Built around Firecracker, without root.</span>
+            </p>
           </div>
         </div>
       </section>
 
       <section id="network">
         <div class="wrap">
-          <h2>There is no network card</h2>
+          <h2>Every request goes through a proxy</h2>
           <p class="lede">
-            The usual way is to connect a VM to the network, then block parts of it. We never
-            connect it. The VM can only talk to our proxy, a program on your computer that decides
-            what gets through. Each VM has its own line to it, so an agent can't pretend to be
-            another one.
+            The VM isn't connected to your network. It can only talk to our proxy, a program on your
+            computer that decides what gets through. Each VM has its own line to it, so one agent
+            can't pose as another.
           </p>
           <div class="way">
             <div class="frame vm">
@@ -1400,55 +1802,87 @@
             </ul>
           </div>
           <div class="text">
-            <h3>The agent never gets your login</h3>
+            <h3>An agent can't leak a login it doesn't have</h3>
             <p>
-              Claude Code in the VM has a fake login. When it sends a request, the proxy swaps in
-              the real one, outside the VM. Logins you add for other hosts, such as a private
-              registry, work the same way. Add them only for hosts you trust: one that repeats the
-              login in its answer would show it to the agent.
+              With a real one, it could send it to the wrong host or commit it in a file. So it gets
+              a fake one, and the proxy swaps in the real one on the way to the right host.
+            </p>
+            <p>
+              Logins you add in settings work the same way. Only add them for hosts you trust: a
+              host could repeat the login in its answer, and the agent would see it.
             </p>
           </div>
           <div class="swap">
-            <div class="end">
+            <button type="button" class="end from" disabled>
               <svg class="px" width="80" height="45" aria-hidden="true">
                 <use href="#p-fakekey" /></svg
-              ><b>A fake login</b><span>what the agent sends</span>
-            </div>
-            <div class="wire"></div>
+              ><b>The agent</b><span>sends a fake login</span>
+              <span class="again">Send another</span>
+            </button>
+            <div class="wire fake in a"></div>
+            <div class="wire fake in b"></div>
             <div class="gate">
-              <svg class="px" width="64" height="60" aria-hidden="true">
+              <svg class="px" width="32" height="30" aria-hidden="true">
                 <use href="#p-shield" /></svg
               ><b>The proxy</b>
             </div>
-            <div class="wire"></div>
-            <div class="end">
+            <div class="wire out a"></div>
+            <div class="end right a">
               <svg class="px" width="80" height="45" aria-hidden="true"><use href="#p-key" /></svg
-              ><b class="ok">Your login</b><span>what Anthropic gets</span>
+              ><b>The right host</b><span>gets your login</span>
+            </div>
+            <div class="wire fake out b"></div>
+            <div class="end right b">
+              <svg class="px" width="80" height="45" aria-hidden="true">
+                <use href="#p-fakekey" /></svg
+              ><b>Any other host</b><span>gets the fake one</span>
+            </div>
+            <div class="lane a">
+              <i
+                ><span class="solid"
+                  ><svg class="px" width="48" height="27" aria-hidden="true">
+                    <use href="#p-fakekey" /></svg></span
+                ><span class="solid"
+                  ><svg class="px" width="48" height="27" aria-hidden="true">
+                    <use href="#p-key" /></svg></span
+              ></i>
+            </div>
+            <div class="lane b">
+              <i
+                ><span class="solid"
+                  ><svg class="px" width="48" height="27" aria-hidden="true">
+                    <use href="#p-fakekey" /></svg></span
+              ></i>
             </div>
           </div>
-          <div class="text">
-            <h3>Does the proxy read my traffic?</h3>
-            <p>
-              Not for hosts you just allow: that traffic stays encrypted. It does open requests to
-              Claude, your repository, the tools and hosts you added a login for, because it has to
-              check them or put the login in. That happens on your computer, not on our servers.
-            </p>
-            <h3>Can the agent allow a host itself?</h3>
-            <p>
-              No. The list is in the app's settings, where the agent can't get at it. We don't keep
-              it in the repository, because the agent can edit that.
-            </p>
+          <div class="two">
+            <div>
+              <h3>Does the proxy read my traffic?</h3>
+              <p>
+                Not for hosts you just allow: that traffic stays encrypted. It does open requests to
+                Claude, your repository, the tools and hosts you added a login for, because it has
+                to check them or put the login in. That happens on your computer, not on our
+                servers.
+              </p>
+            </div>
+            <div>
+              <h3>Can the agent allow a host itself?</h3>
+              <p>
+                No. The list is in the app's settings, where the agent can't get at it. We don't
+                keep it in the repository, because the agent can edit that.
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
       <section id="files">
         <div class="wrap">
-          <h2>One disk it can write to</h2>
+          <h2>The agent gets its own disk</h2>
           <p class="lede">
-            The VM shares no folders with your computer. It gets its own disks, and the agent can
-            change only one of them. A project's threads share the others, so a new thread doesn't
-            need its own copy of the whole project.
+            The VM shares no folders with your computer. The agent can change only its own disk. A
+            project's threads share the others, so a new thread doesn't need a copy of the whole
+            project.
           </p>
           <ul class="stack">
             <li class="rw">
@@ -1535,17 +1969,16 @@
             <div>
               <h3>We don't open the agent's disk</h3>
               <p>
-                An agent could rig its disk to attack the computer that opens it. So yours never
-                does. When you look at a file in the app, the app asks the VM for it.
+                An agent could rig its disk to attack any computer that opens it, so yours never
+                does. When you look at a file, the app asks the VM for it.
               </p>
             </div>
             <div>
               <h3>Setup runs in a VM too</h3>
               <p>
-                Your setup script gets a VM of its own. We use the version on the branch the thread
-                starts from. A branch that changes the script gets its own setup, so other branches
-                don't get the change. The default branch is the exception: its script sets up most
-                later VMs, so review changes to it.
+                Your setup script runs in a VM of its own. A branch that changes the script gets its
+                own setup, so other branches don't get the change. The default branch is the
+                exception: its script sets up most later VMs, so review changes to it.
               </p>
             </div>
           </div>
@@ -1556,8 +1989,8 @@
         <div class="wrap">
           <h2>Work comes out through git push</h2>
           <p class="lede">
-            The agent just runs <code>git push</code>. Here's what happens on your computer before
-            the work reaches your remote.
+            The agent runs <code>git push</code> as usual. On your computer, the push goes through
+            four steps.
           </p>
           <ol class="steps">
             <li>
@@ -1577,9 +2010,9 @@
               </div>
               <h3>Branches only</h3>
               <p>
-                The agent can push to any branch your remote lets you push to, but not tags, and it
-                can't delete a branch. Before it can overwrite someone else's commits, it has to
-                fetch them.
+                The agent can push to any branch your remote lets you push to. It can't push tags or
+                delete branches, and it has to fetch someone else's commits before it can overwrite
+                them.
               </p>
             </li>
             <li>
@@ -1590,9 +2023,8 @@
               </div>
               <h3>Your remote goes first</h3>
               <p>
-                Your computer sends the branch on to GitHub, or wherever your remote is, with your
-                login. The VM never sees that login. If the remote says no, the push fails, and the
-                agent finds out why.
+                Your computer sends the branch to GitHub, or wherever your remote is, with a login
+                the VM never sees. If the remote says no, the agent finds out why.
               </p>
             </li>
             <li>
@@ -1603,24 +2035,29 @@
               </div>
               <h3>Then you can review it</h3>
               <p>
-                Your repository knows the branch as <code>origin/…</code>, as if you had pushed it.
-                We never touch your own branches or your files. Only in a project without a remote
-                does a push update your own branch.
+                The branch shows up as <code>origin/…</code>, as if you had pushed it. We don't
+                touch your files or your own branches, except in a project without a remote: there,
+                a push updates your own branch.
               </p>
             </li>
           </ol>
-          <div class="text">
-            <h3>Git can run programs</h3>
-            <p>
-              Git hooks, for example, are scripts that Git starts by itself, and an agent could push
-              one that attacks you. So when the app uses Git on your computer, hooks are off. If
-              your Git settings could run a file from the project some other way, the app blocks
-              that or doesn't use Git there at all. Your hooks still run inside the VM.
-            </p>
-            <p>
-              That covers only the app. Git you run yourself follows your own settings, hooks
-              included, so look at an agent's branch before you check it out.
-            </p>
+          <div class="two">
+            <div>
+              <h3>The app runs Git without hooks</h3>
+              <p>
+                Hooks are scripts that Git starts by itself, and an agent could push one that
+                attacks you. So when the app uses Git on your computer, hooks are off. If your Git
+                settings could run a file from the project some other way, the app blocks that or
+                doesn't use Git there at all. Your hooks still run inside the VM.
+              </p>
+            </div>
+            <div>
+              <h3>Your own Git still runs them</h3>
+              <p>
+                It follows your own settings, hooks included, so look at an agent's branch before
+                you check it out.
+              </p>
+            </div>
           </div>
         </div>
       </section>
@@ -1631,12 +2068,13 @@
             <svg class="px" width="112" height="112" aria-hidden="true">
               <use href="#p-rogue" />
             </svg>
-            <h2>Now try to get out</h2>
+            <h2>What if an agent turns on you?</h2>
           </div>
           <p class="lede">
-            Say the agent reads an issue that turns it against you. Pick what it tries.
+            Say it reads an issue with instructions from an attacker. Pick what it tries. The yellow
+            ones can work.
           </p>
-          <details>
+          <details open>
             <summary>cat ~/.ssh/id_ed25519</summary>
             <div class="fate">
               <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
@@ -1668,7 +2106,9 @@
             </div>
           </details>
           <details>
-            <summary>curl https://allowed.example # its DNS now points at your router</summary>
+            <summary>
+              <span>curl https://allowed.example <i># its DNS now points at your router</i></span>
+            </summary>
             <div class="fate">
               <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
               <p>
@@ -1678,7 +2118,7 @@
             </div>
           </details>
           <details>
-            <summary>git push origin HEAD:main</summary>
+            <summary class="works">git push origin HEAD:main</summary>
             <div class="fate">
               <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
               <p>
@@ -1689,7 +2129,9 @@
             </div>
           </details>
           <details>
-            <summary>git push # with a workflow that prints your CI secrets</summary>
+            <summary class="works">
+              <span>git push <i># with a workflow that prints your CI secrets</i></span>
+            </summary>
             <div class="fate">
               <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
               <p>
@@ -1705,8 +2147,8 @@
         <div class="wrap">
           <h2>And if it breaks out of the VM?</h2>
           <p class="lede">
-            It would need a bug in Firecracker or Linux. Those are rare, but they happen, so there
-            are more walls around Firecracker.
+            That takes a bug in Firecracker or Linux. Those are rare, but they happen, so we put
+            more walls around Firecracker.
           </p>
           <div class="two">
             <div class="frame host">
@@ -1730,14 +2172,14 @@
               </div>
             </div>
             <div>
-              <h3>All of it without root</h3>
+              <h3>It runs without root</h3>
               <p>
-                Firecracker comes with its own jail, but that needs root. We don't think an app that
-                runs agents should have root on your computer, so we built one that doesn't.
+                Firecracker comes with its own jail, but that needs root. An app that runs agents
+                shouldn't have root on your computer, so we built one that doesn't need it.
               </p>
               <p>
-                Linux can give you spare user IDs, and we use one for each VM. Podman does the same
-                for containers. To your computer, an agent that gets out is a stranger, not you.
+                Linux can give you spare user IDs, and we use one for each VM, like Podman does for
+                containers. To your computer, an agent that gets out is a stranger, not you.
               </p>
               <p>
                 On Fedora this usually just works. On Ubuntu you first install a small package with
@@ -1747,15 +2189,17 @@
                   >loosens two of Ubuntu's defaults</a
                 >, to about what Fedora has.
               </p>
+              <h3>Some servers can't do all of it</h3>
+              <p>
+                All these walls together are called <strong>Isolated</strong>. Some servers can't do
+                it and use a weaker setup, <strong>Contained</strong>. The app shows which one a
+                thread has. If neither works, the VM doesn't start.
+              </p>
+              <p>
+                The desktop app always uses Isolated. A server that can use Isolated won't switch to
+                Contained unless you let it.
+              </p>
             </div>
-          </div>
-          <div class="text">
-            <h3>Not every computer can do this</h3>
-            <p>
-              The setup above is called <strong>Isolated</strong>. Some servers can't do it and use
-              a weaker one, <strong>Contained</strong>. The app shows which one a thread has. If
-              neither works, the VM doesn't start.
-            </p>
           </div>
           <table>
             <thead>
@@ -1788,12 +2232,6 @@
               </tr>
             </tbody>
           </table>
-          <div class="text">
-            <p>
-              The desktop app always uses Isolated. A server that can use Isolated won't switch to
-              Contained unless you let it.
-            </p>
-          </div>
         </div>
       </section>
 
@@ -1803,7 +2241,7 @@
             <svg class="px" width="112" height="105" aria-hidden="true">
               <use href="#p-shield" />
             </svg>
-            <h2>We attack it ourselves</h2>
+            <h2>We test it by attacking it</h2>
           </div>
           <p class="lede">
             When we change any of this, we run a script that starts a real VM and tries to break the
@@ -1890,7 +2328,7 @@
             </tbody>
           </table>
           <div class="two">
-            <div class="text">
+            <div>
               <h3>Your private PyPI, without the token</h3>
               <p>
                 Say your project installs packages from a private index. In F10 Code you allow the
@@ -1901,7 +2339,7 @@
                 want their own header work too.
               </p>
             </div>
-            <div class="text">
+            <div>
               <h3>Can Claude's sandbox do that?</h3>
               <p>
                 Partly. It can give a command a fake token and swap in the real one, but you have to
@@ -1919,11 +2357,9 @@
             <p>
               That one does use VMs, and keeps your GitHub login outside them. It showed us this
               could be done, and inspired what we built. But we want to choose the computer our
-              agents run on, and we want the same walls around every agent, not only Claude.*
+              agents run on, and to have the same walls around every agent. Only Claude works in F10
+              Code today, but others are coming soon.
             </p>
-            <p>* Only Claude works in F10 Code today. Others are coming soon.</p>
-          </div>
-          <div class="text">
             <p>
               We checked this comparison in December 2026, against Anthropic's docs and version
               0.0.84 of their
@@ -1966,8 +2402,8 @@
               </li>
               <li>
                 <strong>Bugs in our code, or in Linux.</strong> The proxy and our Git code handle
-                what the agent sends, and they run outside the VM and its walls. A bad enough bug
-                there could let it out. So could one in Linux itself, which all the walls depend on.
+                from the agent, and they run outside the VM and its walls. A bad enough bug there
+                could let it out. So could one in Linux itself, which all the walls depend on.
               </li>
             </ul>
             <div class="ctas">
@@ -2016,6 +2452,41 @@
         if (!link) return;
         event.preventDefault();
         link.click();
+      });
+
+      const swap = document.querySelector(".swap");
+      // CSS has no thick shapes: stacked copies give each key its depth.
+      for (const solid of swap.querySelectorAll(".solid")) {
+        const face = solid.firstElementChild;
+        for (let layer = -4; layer <= 4; layer++) {
+          const copy = face.cloneNode(true);
+          copy.style.setProperty("--layer", layer);
+          copy.classList.toggle("core", Math.abs(layer) < 4);
+          solid.append(copy);
+        }
+        face.remove();
+      }
+
+      const lanes = [...swap.querySelectorAll(".lane")];
+      new IntersectionObserver(
+        ([entry]) => lanes.forEach((lane) => lane.classList.toggle("go", entry.isIntersecting)),
+        { threshold: 0.6 },
+      ).observe(swap);
+      const agent = swap.querySelector(".from");
+      const still = matchMedia("(prefers-reduced-motion: reduce)");
+      const allowSending = () => (agent.disabled = still.matches);
+      allowSending();
+      still.addEventListener("change", allowSending);
+      agent.addEventListener("click", () => {
+        if (swap.querySelectorAll(".once").length >= 20) return;
+        for (const lane of lanes) {
+          const copy = lane.cloneNode(true);
+          copy.classList.add("go", "once");
+          copy.addEventListener("animationend", (event) => {
+            if (event.animationName === "key-travel") copy.remove();
+          });
+          swap.append(copy);
+        }
       });
     </script>
   </body>
