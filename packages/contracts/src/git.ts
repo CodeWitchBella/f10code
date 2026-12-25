@@ -91,6 +91,11 @@ export const VcsRef = Schema.Struct({
   current: Schema.Boolean,
   isDefault: Schema.Boolean,
   worktreePath: NonBlankString.pipe(Schema.NullOr),
+  /**
+   * Commits of the project folder's branch of this name that a VM would not have. Only on a
+   * `refKind: "vm"` ref that the query names exactly.
+   */
+  unpushedCommits: Schema.optional(NonNegativeInt),
 });
 export type VcsRef = typeof VcsRef.Type;
 
@@ -153,7 +158,13 @@ export const VcsListRefsInput = Schema.Struct({
   query: Schema.optional(GitRefName.check(Schema.isMaxLength(4_096))),
   cursor: Schema.optional(NonNegativeInt),
   includeMatchingRemoteRefs: Schema.optional(Schema.Boolean),
-  refKind: Schema.optional(Schema.Literals(["all", "local", "remote"])),
+  /**
+   * `vm` lists the branches a VM thread can start from or work on: the remote's by their plain
+   * names, or the repository's own when it has no remote.
+   */
+  refKind: Schema.optional(Schema.Literals(["all", "local", "remote", "vm"])),
+  /** With `refKind: "vm"`, fetches the remote's branches first, which can take a while. */
+  fetch: Schema.optional(Schema.Boolean),
   refresh: Schema.optional(Schema.Boolean),
   limit: Schema.optional(
     PositiveInt.check(Schema.isLessThanOrEqualTo(GIT_LIST_BRANCHES_MAX_LIMIT)),

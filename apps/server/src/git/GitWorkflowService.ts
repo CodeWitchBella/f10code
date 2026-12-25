@@ -34,6 +34,7 @@ import * as GitManager from "./GitManager.ts";
 import { hostGitRefusal } from "../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VmBranches from "../vm/VmBranches.ts";
 import { withGitActionLease, withGitCheckoutLease } from "../workspace/workspaceLease.ts";
 
 export class GitWorkflowService extends Context.Service<
@@ -228,6 +229,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
 ) {
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const vmBranches = yield* VmBranches.VmBranches;
   const fileSystem = yield* FileSystem.FileSystem;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
@@ -527,7 +529,11 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     listRefs: Effect.fn("GitWorkflowService.listRefs")(function (input) {
       return detectGitRepositoryForCommand("GitWorkflowService.listRefs", input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
-          isGitRepository ? git.listRefs(input) : Effect.succeed(nonRepositoryListRefs()),
+          !isGitRepository
+            ? Effect.succeed(nonRepositoryListRefs())
+            : input.refKind === "vm"
+              ? vmBranches.list(input)
+              : git.listRefs(input),
         ),
       );
     }),

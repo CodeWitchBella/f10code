@@ -45,7 +45,7 @@ const clientLaunchHarness = (input: {
   readonly pullRequests?: boolean;
   readonly linked?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
-  /** Defaults to local: F10's built-in worktree default needs a real repository. */
+  /** Defaults to local, for tests that don't look at the branch. */
   readonly defaultThreadEnvMode?: "local" | "worktree" | null;
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
@@ -160,6 +160,12 @@ const clientLaunchHarness = (input: {
       ThreadLaunch.ThreadLaunchService.of({
         ...real,
         checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
+        resolveClientWorkspaceStrategy: ({ workspaceStrategy }) =>
+          Effect.succeed(
+            workspaceStrategy.type === "worktree"
+              ? { ...workspaceStrategy, baseRef: workspaceStrategy.baseRef ?? "trunk" }
+              : workspaceStrategy,
+          ),
         launch: (launch) => {
           input.launched.push(launch);
           if (input.refusedByCeiling) {
@@ -835,7 +841,7 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
       expect(refused).toMatchObject({
         code: "invalid_request",
         message: expect.stringContaining(
-          'Base ref "t3/renamed" does not resolve to a commit in project "Client target" (/projects/client-target). No thread was created. Pass a branch, tag, or commit that exists there',
+          'Base ref "t3/renamed" does not resolve to a commit in project "Client target" (/projects/client-target). No thread was created. Pass a branch, tag, or commit that is on the project\'s Git remote',
         ),
       });
       expect((yield* launchFrom("main", "feature/taken")).at(-1)?.result).toMatchObject({
@@ -851,97 +857,29 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
   ),
 );
 
-it.effect("a launch that omits its workspace follows the new-threads-in-a-worktree default", () =>
+it.effect("a launch that omits its workspace follows the new-thread default", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     for (const source of ["setting", "t3.json"] as const) {
       const repo = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-env-mode-" });
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, built, call } = yield* clientLaunchHarness({
+      const { projectId, call } = yield* clientLaunchHarness({
         runtimeModeCeiling: "auto",
         launched,
         workspaceRoot: repo,
-        defaultThreadEnvMode: source === "setting" ? "worktree" : null,
+        defaultThreadEnvMode: source === "setting" ? "local" : null,
       });
-      const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provideContext(built));
-      for (const args of [
-        ["init", "-b", "main"],
-        ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "init"],
-      ]) {
-        yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
-      }
       if (source === "t3.json")
         yield* fileSystem.writeFileString(
           `${repo}/t3.json`,
           JSON.stringify({ defaultThreadEnvMode: "worktree" }),
         );
-      for (const workspaceStrategy of [undefined, { type: "root" as const }]) {
-        yield* call("t3_thread_launch", {
-          title: "Fix",
-          projectId,
-          ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-        });
-      }
+      yield* call("t3_thread_launch", { title: "Fix", projectId });
 
       expect(
-        launched.map((launch) => launch.workspaceStrategy.type),
+        launched.map((launch) => launch.workspaceStrategy),
         source,
-      ).toEqual(["worktree", "root"]);
-    }
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.effect("a defaulted worktree launch stays shared only when Git says HEAD has no commit", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const commitArgs = ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty"];
-    for (const [checkout, expected] of [
-      ["not a repository", "root"],
-      ["no commit yet", "root"],
-      ["branch tip object missing", "worktree"],
-      ["git refuses the repository", "refused"],
-    ] as const) {
-      const repo = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-head-" });
-      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, built, call } = yield* clientLaunchHarness({
-        runtimeModeCeiling: "auto",
-        launched,
-        workspaceRoot: repo,
-        defaultThreadEnvMode: "worktree",
-      });
-      const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provideContext(built));
-      if (checkout !== "not a repository")
-        yield* git.execute({
-          operation: "test.setupRepo",
-          cwd: repo,
-          args: ["init", "-b", "main"],
-        });
-      if (checkout === "branch tip object missing")
-        yield* fileSystem.writeFileString(`${repo}/.git/refs/heads/main`, `${"1".repeat(40)}\n`);
-      if (checkout === "git refuses the repository") {
-        yield* git.execute({
-          operation: "test.setupRepo",
-          cwd: repo,
-          args: [...commitArgs, "-m", "init"],
-        });
-        // Git quotes the broken file's path in its refusal; that path must not read as "not a repository".
-        yield* fileSystem.writeFileString(`${repo}/not a git repository`, "[core\n");
-        yield* fileSystem.writeFileString(
-          `${repo}/.git/config`,
-          `[include]\n\tpath = ${repo}/not a git repository\n`,
-        );
-      }
-      const result = (yield* call("t3_thread_launch", { title: "Fix", projectId })).at(-1)?.result;
-
-      if (expected === "refused") {
-        expect(result, checkout).toMatchObject({ code: "orchestration_error" });
-        expect(launched, checkout).toHaveLength(0);
-      } else {
-        expect(
-          launched.map((launch) => launch.workspaceStrategy.type),
-          checkout,
-        ).toEqual([expected]);
-      }
+      ).toEqual([source === "setting" ? { type: "root" } : { type: "worktree", baseRef: "trunk" }]);
     }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -2,7 +2,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
-import { pullRequestHeadRef, vmLocalOnlyRef, vmStartRef } from "@t3tools/vm-firecracker/git-refs";
+import {
+  mirrorPrefix,
+  pullRequestHeadRef,
+  remoteHeadRef,
+  vmLocalOnlyRef,
+  vmStartRef,
+} from "@t3tools/vm-firecracker/git-refs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -129,5 +135,56 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     // A setting for a remote, which a user can have for all repositories, makes none.
     yield* git(project, "config", "remote.origin.prune", "true");
     assert.isNull(yield* driver.resolveWorktreeBaseRemote({ cwd: project, refName: "main" }));
+  }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(layerNode)))),
+);
+
+it.live("lists the remote's branches for a VM, and what the folder's branch has beyond them", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-branch-list-" });
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const branches = yield* VmBranches.VmBranches;
+    const git = (...args: ReadonlyArray<string>) =>
+      driver
+        .execute({
+          operation: "test",
+          cwd: root,
+          args: ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+        })
+        .pipe(Effect.map(({ stdout }) => stdout.trim()));
+    const list = (input: { query?: string } = {}) =>
+      branches.list({ cwd: root, refKind: "vm", ...input }).pipe(Effect.map(({ refs }) => refs));
+    const listed = Effect.map(list(), (refs) =>
+      refs.map(({ name, isDefault }) => (isDefault ? `${name}*` : name)),
+    );
+    yield* git("init", "-q", "-b", "main");
+    yield* git("commit", "-q", "--allow-empty", "-m", "init");
+    yield* git("switch", "-q", "-c", "local-only");
+    yield* git("commit", "-q", "--allow-empty", "-m", "unpushed");
+    assert.deepEqual((yield* listed).toSorted(), ["local-only*", "main"]);
+    assert.equal(yield* branches.defaultBranch(root), "local-only");
+
+    // Before the mirror's first fetch, what the user's own fetches left.
+    yield* git("remote", "add", "origin", "https://user:token@example.com/app.git");
+    yield* git("update-ref", "refs/remotes/origin/main", "main");
+    assert.deepEqual(yield* listed, ["main*"]);
+
+    const trunk = yield* git("commit-tree", "-m", "trunk", "-p", "main", "main^{tree}");
+    yield* git("update-ref", `${mirrorPrefix("origin")}main`, "main");
+    yield* git("update-ref", `${mirrorPrefix("origin")}trunk`, trunk);
+    yield* git("update-ref", `${mirrorPrefix("origin")}maintenance`, "main");
+    const address = new Map([["remote.origin.url", "https://example.com/app.git"]]);
+    yield* git("update-ref", remoteHeadRef(address, "origin") ?? "", trunk);
+    assert.deepEqual((yield* listed)[0], "trunk*");
+    assert.equal(yield* branches.defaultBranch(root), "trunk");
+
+    yield* git("branch", "-f", "main", "local-only");
+    const [main, ...others] = yield* list({ query: "main" });
+    assert.deepInclude(main, { name: "main", unpushedCommits: 1 });
+    assert.deepEqual(
+      others.map(({ name }) => name),
+      ["maintenance"],
+    );
+    assert.isEmpty(yield* list({ query: "local-only" }));
   }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(layerNode)))),
 );

@@ -156,7 +156,7 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("worktree"),
-    baseRef: Schema.optional(GitRefName),
+    baseRef: Schema.optionalKey(GitRefName),
     branch: Schema.optional(GitRefName),
     startFromOrigin: Schema.optional(Schema.Boolean),
     repositories: Schema.optional(
@@ -202,7 +202,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. root (default): project checkout, not yours. Uncommitted edits not copied. isolation vm: run sandboxed in its own VM, here only.",
+          "Each thread runs in its own VM from the project's Git remote; push commits it needs first. worktree (usual default): new branch from baseRef, else the remote's default branch. root: work on `branch`, which must exist there, else the default branch.",
       }),
     ),
     message: Schema.optional(

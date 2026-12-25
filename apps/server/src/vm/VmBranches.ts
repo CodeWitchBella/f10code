@@ -4,17 +4,26 @@
  * So the host keeps just where it starts, in a ref of the thread (`refs/t3/vm/...`), and never
  * makes a branch in the user's repository.
  */
-import { GitCommandError, ThreadId } from "@t3tools/contracts";
+import {
+  GitCommandError,
+  ThreadId,
+  type VcsListRefsInput,
+  type VcsListRefsResult,
+  type VcsRef,
+} from "@t3tools/contracts";
 import {
   branchesUnder,
   branchTarget,
   GIT_CONFIG_ARGS,
   type GitConfig,
   gitRefsArgs,
+  type GitRefs,
+  mirroredBranches,
   mirrorPrefix,
   NON_INTERACTIVE_GIT_ENV,
   parseGitConfig,
   parseGitRefs,
+  projectDefaultBranch,
   type ProjectRemote,
   projectRemote,
   pullRequestHeadRef,
@@ -39,7 +48,9 @@ import * as Semaphore from "effect/Semaphore";
 
 import { availableBranchName } from "../vcs/gitRefs.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { filterBranchesForListQuery, paginateBranches } from "../vcs/GitVcsDriverCore.ts";
 
+const HEADS = "refs/heads/";
 const MAX_REFS_BYTES = 64 * 1024 * 1024;
 // A launch waits for it, so an unreachable remote must not hold it long.
 const ASK_TIMEOUT_MS = 10_000;
@@ -74,6 +85,15 @@ export class VmBranchStartError extends Schema.TaggedError<VmBranchStartError>()
   }
 }
 
+/**
+ * Brings the mirror of a project's remote up to date, as a VM's own fetch would. A failure or a
+ * slow remote leaves the last fetch.
+ */
+export class VmMirrorFetch extends Context.Reference<(cwd: string) => Effect.Effect<void>>(
+  "t3/vm/VmMirrorFetch",
+  { defaultValue: () => () => Effect.void },
+) {}
+
 export interface VmBranchServed {
   /** With a remote, a branch only in the project's repository doesn't count. */
   readonly remote: ProjectRemote["kind"];
@@ -86,6 +106,10 @@ export class VmBranches extends Context.Reference<{
     readonly cwd: string;
     readonly branch: string;
   }) => Effect.Effect<VmBranchServed, GitCommandError>;
+  /** Lists what a VM thread can start from or work on, from what was fetched last. */
+  readonly list: (input: VcsListRefsInput) => Effect.Effect<VcsListRefsResult, GitCommandError>;
+  /** The branch new work starts from: the remote's default, or the checked-out one without a remote. */
+  readonly defaultBranch: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
   /** The newest commit fetched of a remote's branch, for when the remote can't be reached. */
   readonly lastFetched: (input: {
     readonly cwd: string;
@@ -125,6 +149,15 @@ export class VmBranches extends Context.Reference<{
       Effect.fail(new VmBranchStartError({ startPoint, branch, reason: "not-provided" }));
     return {
       find: () => Effect.succeed({ remote: "none", served: false }),
+      list: () =>
+        Effect.succeed({
+          refs: [],
+          isRepo: true,
+          hasPrimaryRemote: false,
+          nextCursor: null,
+          totalCount: 0,
+        }),
+      defaultBranch: () => Effect.succeed(null),
       lastFetched: () => Effect.succeed(null),
       start: ({ startPoint, branch }) => notProvided(startPoint, branch),
       rename: ({ oldBranch, newBranch }) => notProvided(oldBranch, newBranch),
@@ -139,6 +172,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
   GitVcsDriver.GitVcsDriver
 > {
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const fetchMirror = yield* VmMirrorFetch;
   // Two launches often generate one name; the second must see that the first took it.
   const naming = yield* Semaphore.make(1);
   const environment = yield* HostProcess.Environment;
@@ -179,8 +213,46 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         project.kind === "remote"
           ? withAddresses(parsed, project.remote, yield* readAddresses(cwd, project.remote))
           : parsed,
-      commits: parseGitRefs(refs).commits,
+      ...parseGitRefs(refs),
     };
+  });
+
+  const defaultBranchOf = Effect.fnUntraced(function* (
+    cwd: string,
+    { config, ...refs }: GitRefs & { readonly config: GitConfig },
+  ) {
+    const project = projectRemote(config);
+    if (project.kind === "remote") return projectDefaultBranch(config, refs, project.remote);
+    if (project.kind === "several") return undefined;
+    const branches = branchesUnder(refs.commits, HEADS);
+    const checkedOut = (yield* read(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim();
+    return [checkedOut, "main", "master"].find((name) => branches.has(name));
+  });
+
+  /** The commits of the user's own branch that are not in the one a VM gets. */
+  const countUnpushed = Effect.fn("VmBranches.countUnpushed")(function* (
+    cwd: string,
+    { config, commits }: GitRefs & { readonly config: GitConfig },
+    remote: string,
+    branch: string,
+  ) {
+    const local = commits.get(`${HEADS}${branch}`);
+    const { own } = servedBranches(config, commits, { branch });
+    if (local === undefined || own === undefined) return undefined;
+    // The user's own push or fetch can be newer than the mirror.
+    const tracked = commits.get(`refs/remotes/${remote}/${branch}`);
+    const count = Number.parseInt(
+      yield* read(cwd, [
+        "rev-list",
+        "--count",
+        local,
+        "--not",
+        own,
+        ...(tracked === undefined ? [] : [tracked]),
+      ]),
+      10,
+    );
+    return Number.isNaN(count) ? undefined : count;
   });
 
   /** The branches on a remote, or on where its pushes go; undefined when it doesn't answer. */
@@ -339,6 +411,63 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         remote: project.kind,
         served: target.kind === "remote" && there?.includes(target.head) === true,
       };
+    }),
+
+    list: Effect.fn("VmBranches.list")(function* (input) {
+      const { cwd, query } = input;
+      if (input.fetch === true) yield* fetchMirror(cwd);
+      const repository = yield* readRepository(cwd);
+      const project = projectRemote(repository.config);
+      const remote = project.kind === "remote" ? project.remote : undefined;
+      const branches =
+        remote !== undefined
+          ? mirroredBranches(repository.commits, remote)
+          : project.kind === "none"
+            ? branchesUnder(repository.commits, HEADS)
+            : new Map<string, string>();
+      const byDate = yield* read(cwd, [
+        "for-each-ref",
+        "--sort=-committerdate",
+        "--format=%(objectname)",
+        ...(remote === undefined
+          ? [HEADS.slice(0, -1)]
+          : [mirrorPrefix(remote).slice(0, -1), `refs/remotes/${remote}`]),
+      ]);
+      const age = new Map(byDate.split("\n").map((commit, index) => [commit, index]));
+      const defaultBranch = yield* defaultBranchOf(cwd, repository);
+      const rank = (ref: VcsRef) => (ref.name === query ? 0 : ref.isDefault ? 1 : 2);
+      const refs = filterBranchesForListQuery(
+        Array.from(branches, ([name, commit]) => ({ name, age: age.get(commit) ?? age.size }))
+          .toSorted((left, right) => left.age - right.age)
+          .map(({ name }) => ({
+            name,
+            current: false,
+            isDefault: name === defaultBranch,
+            worktreePath: null,
+          })),
+        query,
+      ).toSorted((left, right) => rank(left) - rank(right));
+      const page = paginateBranches({ refs, cursor: input.cursor, limit: input.limit });
+      const unpushedCommits =
+        remote !== undefined && page.refs[0] !== undefined && page.refs[0].name === query
+          ? yield* countUnpushed(cwd, repository, remote, query)
+          : undefined;
+      return {
+        refs: page.refs.map((ref) =>
+          ref.name === query && unpushedCommits !== undefined ? { ...ref, unpushedCommits } : ref,
+        ),
+        isRepo: true,
+        hasPrimaryRemote: project.kind !== "none",
+        nextCursor: page.nextCursor,
+        totalCount: page.totalCount,
+      };
+    }),
+
+    defaultBranch: Effect.fn("VmBranches.defaultBranch")(function* (cwd) {
+      const known = yield* defaultBranchOf(cwd, yield* readRepository(cwd));
+      if (known !== undefined) return known;
+      yield* fetchMirror(cwd);
+      return (yield* defaultBranchOf(cwd, yield* readRepository(cwd))) ?? null;
     }),
 
     lastFetched: Effect.fn("VmBranches.lastFetched")(function* ({ cwd, remote, branch }) {

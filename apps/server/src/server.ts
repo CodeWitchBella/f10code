@@ -165,6 +165,7 @@ import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
 import * as VmHost from "@t3tools/vm-firecracker/host";
 import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as VmBranches from "./vm/VmBranches.ts";
 import * as VmClaude from "./vm/VmClaude.ts";
 import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
@@ -314,7 +315,12 @@ const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerConfig),
 );
 
-const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracker.layer).pipe(
+const layerVmRuntime = Layer.mergeAll(
+  VmThreadWorkspace.layer,
+  VmAvailabilityTracker.layer,
+  // Out to every `VmBranches`: it is a reference, so without it they would quietly not fetch.
+  VmNetworkProxy.layerMirrorFetch,
+).pipe(
   Layer.provideMerge(FirecrackerVmRuntime.layer.pipe(Layer.provide(VmHost.layer))),
   Layer.provide(
     Layer.mergeAll(
@@ -575,6 +581,7 @@ const layerGit = Layer.empty.pipe(
 );
 
 const layerGitWorkflow = GitWorkflowService.layer.pipe(
+  Layer.provide(VmBranches.layer),
   Layer.provideMerge(layerVcsDriverRegistry),
   Layer.provideMerge(layerGit),
 );

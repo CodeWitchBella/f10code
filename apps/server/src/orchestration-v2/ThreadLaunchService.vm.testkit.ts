@@ -75,7 +75,7 @@ interface HarnessOptions {
   readonly firstCheck?: ServerProvider;
   /** As every F10 server is; the rest ask for a VM on a server that also runs host threads. */
   readonly vmOnly?: boolean;
-  readonly currentBranch?: Git["currentBranch"];
+  readonly defaultBranch?: string;
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
   readonly scratch?: boolean;
 }
@@ -122,6 +122,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     }),
     Layer.succeed(VmBranches, {
       ...VmBranches.defaultValue(),
+      defaultBranch: () => Effect.succeed(options.defaultBranch ?? null),
       find: ({ branch }) => Effect.succeed({ remote: "remote", served: branch !== "unpushed" }),
       start: (input) =>
         Effect.sync(() => {
@@ -168,7 +169,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
           fetchWorktreeBaseCommit: () =>
             Effect.succeed({ commitSha: "remote-main-sha", remoteRefName: "origin/main" }),
           hasCommit: () => Effect.succeed(false),
-          currentBranch: options.currentBranch ?? (() => Effect.succeed(null)),
+          currentBranch: () => Effect.die("a VM launch read the project folder's checkout"),
           resolveWorktreeBaseRemote: () =>
             Effect.succeed({ remoteName: "origin", branchName: "main" }),
           resolvePrimaryRemoteName: () => Effect.succeed("origin"),
@@ -318,10 +319,10 @@ it.effect(
 );
 
 it.effect(
-  "launches a VM thread on the project folder's checkout, keeping its branch's name",
+  "launches a VM thread on the default branch when none is chosen, keeping its name",
   () => {
     // A temporary-looking name: a new VM's branch would be renamed, the user's must not be.
-    const harness = vmHarness({ currentBranch: () => Effect.succeed("t3code/0a1b2c3d") });
+    const harness = vmHarness({ defaultBranch: "t3code/0a1b2c3d" });
     return Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const launched = yield* launches.launch(
@@ -415,15 +416,15 @@ it.effect.each([
       'Git cannot use the repository of project "Project", so it cannot start a VM thread. Check the repository\'s Git configuration, such as a core.worktree that points outside the project folder.',
   },
   {
-    name: "the project folder has no branch checked out",
+    name: "the project has no default branch",
     options: {},
     workspace: { type: "root", isolation: "vm" },
     message:
-      'The folder of project "Project" has no branch checked out, so there is no branch for a VM to work on. Switch the folder to a branch, or start a new VM.',
+      'The repository of project "Project" has no default branch to start a VM thread from. Choose a branch.',
   },
   {
-    name: "the project folder's branch isn't on origin",
-    options: { currentBranch: () => Effect.succeed("unpushed") },
+    name: "the branch isn't on origin",
+    options: { defaultBranch: "unpushed" },
     workspace: { type: "root", isolation: "vm" },
     message:
       "Branch \"unpushed\" isn't on the project's Git remote, so a VM can't work on it. Push it first, or start a new branch.",
@@ -516,7 +517,7 @@ it.effect.each([
 ] as const)("a $workspace.type launch from $entry starts a VM thread", ({ entry, workspace }) => {
   const harness = vmHarness({
     vmOnly: true,
-    currentBranch: () => Effect.succeed("main"),
+    defaultBranch: "main",
   });
   return Effect.gen(function* () {
     const launches = yield* ThreadLaunch.ThreadLaunchService;
@@ -564,6 +565,7 @@ it.effect.each([
     assert.equal(projection.thread.worktreePath, null);
     assert.deepEqual(projection.runs.at(-1)?.workspacePreparation, {
       ...workspace,
+      ...(workspace.type === "root" ? { branch: "main" } : {}),
       isolation: "vm",
     });
     assert.equal(harness.createdWorktrees.length, 0);

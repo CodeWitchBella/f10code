@@ -20,7 +20,6 @@ import {
   type WorktreeCleanupRules,
 } from "@t3tools/contracts";
 import { readCustomModelEntries } from "./model.ts";
-import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";
 
 export type ProjectSettingSource = "environment" | "project" | "t3.json";
@@ -238,34 +237,6 @@ export function mergeProjectDisabledSkills(
     else disabled.delete(name.toLowerCase());
   }
   return [...disabled.values()].sort();
-}
-
-/** New name-only projects use their checkout until the first thread, even when the default is worktree. */
-export function resolveNewThreadEnvMode(input: {
-  readonly projectSettings: ResolvedProjectSettings<ResolvedServerSettings>;
-  readonly workspaceRoot: string | null;
-  readonly newProjectsRoot: string | null | undefined;
-  readonly projectHasThreads: boolean;
-}): ThreadEnvMode {
-  const configured = input.projectSettings.settings.defaultThreadEnvMode;
-  if (
-    configured === "local" ||
-    input.projectHasThreads ||
-    input.projectSettings.sources.defaultThreadEnvMode !== "environment" ||
-    input.workspaceRoot === null ||
-    input.newProjectsRoot == null
-  ) {
-    return configured;
-  }
-  const root = normalizeProjectPathForComparison(input.newProjectsRoot);
-  const folder = normalizeProjectPathForComparison(input.workspaceRoot);
-  const separator = isWindowsAbsolutePath(root) ? "\\" : "/";
-  const prefix = root.endsWith(separator) ? root : `${root}${separator}`;
-  const isNewProjectFolder =
-    folder.startsWith(prefix) &&
-    folder.length > prefix.length &&
-    !folder.slice(prefix.length).includes(separator);
-  return isNewProjectFolder ? "local" : configured;
 }
 
 /** Worktree mode needs a repository: the project folder, or a folder the project tracks. */

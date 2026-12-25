@@ -487,7 +487,7 @@ function parsePorcelainPath(record: string): string | null {
   return filePath.length > 0 ? filePath : null;
 }
 
-function filterBranchesForListQuery(
+export function filterBranchesForListQuery(
   refs: ReadonlyArray<VcsRef>,
   query?: string,
 ): ReadonlyArray<VcsRef> {
@@ -506,7 +506,7 @@ function filterBranchesForListQuery(
   return refs.filter((refName) => refSearchMatches(refName.name, query));
 }
 
-function paginateBranches(input: {
+export function paginateBranches(input: {
   refs: ReadonlyArray<VcsRef>;
   cursor?: number | undefined;
   limit?: number | undefined;

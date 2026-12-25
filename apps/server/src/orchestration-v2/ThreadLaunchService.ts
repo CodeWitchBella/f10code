@@ -86,7 +86,7 @@ import {
   ThreadLaunchHostThreadRefusedError,
   type ThreadLaunchVmError,
   ThreadLaunchVmBranchMissingError,
-  ThreadLaunchVmNoCheckoutBranchError,
+  ThreadLaunchVmNoDefaultBranchError,
   ThreadLaunchVmNoProjectError,
   ThreadLaunchVmNotRepositoryError,
   ThreadLaunchVmProviderNotReadyError,
@@ -256,7 +256,7 @@ export class ThreadLaunchBaseRefRequiredError extends Schema.TaggedError<ThreadL
   {},
 ) {
   override get message(): string {
-    return "Select a base branch before sending in New worktree mode.";
+    return "The project has no default branch to start from. Select a base branch.";
   }
 }
 
@@ -419,10 +419,14 @@ const make = Effect.gen(function* () {
   const vmRuntime = yield* VmRuntime;
   const vmBranches = yield* VmBranches;
   const hostThreads = yield* HostThreads;
-  // A project-folder launch that names no branch records the folder's checkout, as the composer does.
+  // A launch on an existing branch that names none gets the default one in a VM, and records the
+  // folder's checkout outside of one.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
-      ? git.currentBranch(workspaceRoot).pipe(Effect.orElseSucceed(() => null))
+      ? (isVmWorkspaceStrategy(strategy)
+          ? vmBranches.defaultBranch(workspaceRoot)
+          : git.currentBranch(workspaceRoot)
+        ).pipe(Effect.orElseSucceed(() => null))
       : Effect.succeed(strategy.branch ?? null);
   const preparationScope = yield* Scope.make("sequential");
   const scheduledLaunches = yield* Ref.make<ReadonlySet<CommandId>>(new Set());
@@ -756,7 +760,7 @@ const make = Effect.gen(function* () {
       if (strategy.type === "root" && project !== undefined) {
         const branch = yield* launchBranch(strategy, project.workspaceRoot);
         if (branch === null) {
-          return yield* new ThreadLaunchVmNoCheckoutBranchError({
+          return yield* new ThreadLaunchVmNoDefaultBranchError({
             projectId,
             projectTitle: project.title,
           });
@@ -774,6 +778,8 @@ const make = Effect.gen(function* () {
             remote: found.remote,
           });
         }
+        // The default branch can be another by the time the launch is prepared.
+        return { ...strategy, branch };
       }
       return strategy;
     });
@@ -2309,7 +2315,17 @@ const make = Effect.gen(function* () {
           return { ...worktree, baseRef: plainProjectBaseRef ?? "HEAD" };
         }
       }
-      return yield* new ThreadLaunchBaseRefRequiredError();
+      const project = Option.getOrUndefined(
+        yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+      );
+      const defaultBranch =
+        project === undefined
+          ? null
+          : yield* vmBranches
+              .defaultBranch(project.workspaceRoot)
+              .pipe(Effect.orElseSucceed(() => null));
+      if (defaultBranch === null) return yield* new ThreadLaunchBaseRefRequiredError();
+      return { ...worktree, baseRef: defaultBranch };
     });
 
   const childWorktreeRepositories: ThreadLaunchService["Service"]["childWorktreeRepositories"] =

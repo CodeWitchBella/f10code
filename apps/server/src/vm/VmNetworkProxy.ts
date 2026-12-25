@@ -41,6 +41,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import { forkParked } from "../serverActivation.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { VmMirrorFetch } from "./VmBranches.ts";
 import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 import * as VmUserMcp from "./VmUserMcp.ts";
 
@@ -65,6 +66,7 @@ export class VmNetworkProxy extends Context.Service<
     readonly caMadeAt: number;
     readonly blocked: VmProxy.VmProxy["blocked"];
     readonly repository: VmProxy.VmProxy["repository"];
+    readonly refreshBranches: VmProxy.VmProxy["refreshBranches"];
     /**
      * A proxy to the thread's allowlist, as it is for each connection, for one page the host draws
      * for it; None when the thread may reach nothing.
@@ -135,6 +137,14 @@ export const layerRepositorySource = Layer.effect(
   VmRepositorySource,
   Effect.gen(function* () {
     return (yield* VmNetworkProxy).repository;
+  }),
+);
+
+/** Lets the branch list fetch a project's mirror as its VMs do, without fetching twice. */
+export const layerMirrorFetch = Layer.effect(
+  VmMirrorFetch,
+  Effect.gen(function* () {
+    return (yield* VmNetworkProxy).refreshBranches;
   }),
 );
 

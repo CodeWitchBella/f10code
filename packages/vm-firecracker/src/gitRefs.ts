@@ -388,6 +388,20 @@ export const guessDefaultBranch = ({ commits, symrefs }: GitRefs, remote: string
   return ["main", "master"].find((name) => branches.has(name));
 };
 
+/**
+ * The branch to offer as the remote's default: the guess, unless the remote's last answer names the
+ * commit of another.
+ */
+export const projectDefaultBranch = (config: GitConfig, refs: GitRefs, remote: string) => {
+  const branches = mirroredBranches(refs.commits, remote);
+  const guess = guessDefaultBranch(refs, remote);
+  const head = refs.commits.get(remoteHeadRef(config, remote) ?? "");
+  const known = guess !== undefined && branches.has(guess) ? guess : undefined;
+  if (head === undefined || (known !== undefined && branches.get(known) === head)) return known;
+  const there = Array.from(branches).flatMap(([name, commit]) => (commit === head ? [name] : []));
+  return ["main", "master"].find((name) => there.includes(name)) ?? there[0] ?? known;
+};
+
 const PUSH_REMOTE = "t3-push";
 
 /** The remote that names the repository a remote's pushes go to, and the config that defines it. */

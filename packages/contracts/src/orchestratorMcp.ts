@@ -928,7 +928,7 @@ export type OrchestratorMcpCapabilitiesResult = typeof OrchestratorMcpCapabiliti
 
 const ScheduledTaskIsolation = Schema.Literals(["worktree", "vm"]).annotate({
   description:
-    "New-thread runs only. 'worktree' (default): a new checkout per run. 'vm': the same, sandboxed in its own VM. Updates keep it.",
+    "New-thread runs only. Each run gets its own VM on a new branch, whichever value. Updates keep it.",
 });
 
 export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
