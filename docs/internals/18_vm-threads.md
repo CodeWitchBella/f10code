@@ -221,9 +221,9 @@ hibernated VM still restores.
 
 A VM launch is the existing `worktree` workspace strategy plus `isolation: "vm"` for a new branch, or
 `root` plus it for a branch that exists (`isVmWorkspaceStrategy`), and a VM thread carries
-`isolation?: "vm"` on its app thread and shell. A `root` VM launch means the folder's branch as
-the remote has it, never the folder's files, and is refused when the remote lacks the branch. The launch
-never creates, renames, or deletes that branch.
+`isolation?: "vm"` on its app thread and shell. A `root` VM launch works on the
+branch it names, or the remote's default one, as the remote has it: never the project folder's branch
+or files. It is refused when the remote lacks the branch, and never creates, renames, or deletes it.
 Never add a `vm` member to `workspaceStrategy`, `workspacePreparation`, `ThreadEnvMode`, or any
 other existing union. Older clients skip unknown event and turn-item types and ignore unknown
 struct keys, but fail on a known event whose payload holds an unknown union member. A
@@ -245,9 +245,7 @@ refused.
   user's host checkout, the data the VM keeps out. Clients resolve a thread's host folder with
   `threadHostCheckout` (client-runtime). `refuseInVmThread` in the orchestrator is the
   pattern, and host Git actions, previews, asset URLs, devices, handoff and fork follow it. When
-  the thread can't be read, treat it as a VM thread. The one exception is **Open in** on the project folder while it
-  has a branch of the same name checked out: the user opens their own folder,
-  and nothing reaches the guest.
+  the thread can't be read, treat it as a VM thread.
 - **A VM thread's checkpoints live in its guest.** Capture, diff, and restore run Git in
   `/workspace` through the VM handle
   ([`VmCheckpointStore`](../../apps/server/src/vm/VmCheckpointStore.ts)). Callers pass
