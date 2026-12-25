@@ -967,18 +967,13 @@
         }
         .swap .go i,
         .swap .go .solid {
-          animation: key-travel 4s 0.3s ease-in-out 3 both;
+          animation: key-travel 4s ease-in-out both;
         }
         .swap .go.a .solid {
           animation-name: key-turn-away;
         }
         .swap .go.a .solid + .solid {
           animation-name: key-turn-gold;
-        }
-        .swap .once i,
-        .swap .once .solid {
-          animation-delay: 0s;
-          animation-iteration-count: 1;
         }
         .swap .go.b .solid {
           animation-name: key-wiggle;
@@ -2468,26 +2463,31 @@
       }
 
       const lanes = [...swap.querySelectorAll(".lane")];
-      new IntersectionObserver(
-        ([entry]) => lanes.forEach((lane) => lane.classList.toggle("go", entry.isIntersecting)),
-        { threshold: 0.6 },
-      ).observe(swap);
       const agent = swap.querySelector(".from");
       const still = matchMedia("(prefers-reduced-motion: reduce)");
       const allowSending = () => (agent.disabled = still.matches);
       allowSending();
       still.addEventListener("change", allowSending);
-      agent.addEventListener("click", () => {
-        if (swap.querySelectorAll(".once").length >= 20) return;
+      const send = () => {
+        if (still.matches || swap.querySelectorAll(".go").length >= 20) return;
         for (const lane of lanes) {
           const copy = lane.cloneNode(true);
-          copy.classList.add("go", "once");
+          copy.classList.add("go");
           copy.addEventListener("animationend", (event) => {
             if (event.animationName === "key-travel") copy.remove();
           });
           swap.append(copy);
         }
-      });
+      };
+      agent.addEventListener("click", send);
+      let timers = [];
+      new IntersectionObserver(
+        ([entry]) => {
+          timers.forEach(clearTimeout);
+          timers = entry.isIntersecting ? [300, 8300].map((delay) => setTimeout(send, delay)) : [];
+        },
+        { threshold: 0.6 },
+      ).observe(swap);
     </script>
   </body>
 </html>
