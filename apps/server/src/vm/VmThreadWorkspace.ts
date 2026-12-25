@@ -100,7 +100,7 @@ const PROVISION_SCRIPT = [
   'elif [ -n "$provisioned" ] && [ "$provisioned" != "$1" ]; then',
   '  take_branch "$1" --',
   "fi",
-  '[ "$provisioned" = "$1" ] || git config t3.branch "$1"',
+  '[ "$provisioned" = "$1" ] || git config --replace-all t3.branch "$1"',
   '[ -z "$2" ] || git config --global user.name "$2"',
   '[ -z "$3" ] || git config --global user.email "$3"',
   `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
