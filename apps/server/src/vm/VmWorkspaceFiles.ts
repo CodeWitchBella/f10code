@@ -63,6 +63,17 @@ export class VmWorkspaceFileError extends Schema.TaggedError<VmWorkspaceFileErro
   },
 ) {}
 
+export class VmAgentFileError extends Schema.TaggedError<VmAgentFileError>()("VmAgentFileError", {
+  path: Schema.String,
+  reason: Schema.Literals(["not-found", "refused", "unavailable"]),
+  detail: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return `${this.path} can't be read from this thread's VM: ${this.detail}`;
+  }
+}
+
 const entriesError = (failure: ProjectEntriesFailure, message: string, cause?: unknown) =>
   new VmWorkspaceEntriesError({ failure, message, ...(cause === undefined ? {} : { cause }) });
 const fileError = (failure: ProjectFileFailure, message: string, cause?: unknown) =>
@@ -88,6 +99,14 @@ export interface VmWorkspaceFilesShape {
     threadId: ThreadId,
     input: ProjectReadFileInput,
   ) => Effect.Effect<ProjectReadFileResult, VmWorkspaceFileError>;
+  /**
+   * The first `maxBytes` of a regular guest file the thread's own agent names by absolute path,
+   * and the size the guest gave. Its real path must be in `/workspace` or `/tmp`.
+   */
+  readonly readAgentFile: (
+    threadId: ThreadId,
+    input: { readonly path: string; readonly maxBytes: number },
+  ) => Effect.Effect<{ readonly bytes: Uint8Array; readonly size: number }, VmAgentFileError>;
 }
 
 export class VmWorkspaceFiles extends Context.Reference<VmWorkspaceFilesShape>(
@@ -99,6 +118,8 @@ export class VmWorkspaceFiles extends Context.Reference<VmWorkspaceFilesShape>(
       search: () => Effect.fail(entriesError("search_index_search_failed", notProvided)),
       searchContents: () => Effect.fail(entriesError("search_index_search_failed", notProvided)),
       readFile: () => Effect.fail(fileError("operation_failed", notProvided)),
+      readAgentFile: (_threadId, { path }) =>
+        Effect.fail(new VmAgentFileError({ path, reason: "unavailable", detail: notProvided })),
     }),
   },
 ) {}
@@ -110,6 +131,8 @@ const LIST_MAX_ENTRIES = 5_000;
 const SEARCH_MAX_FILES = 25_000;
 /** What the host reads of a file for its preview. */
 const READ_MAX_BYTES = 1024 * 1024;
+/** Room for `splitSizedFile`'s first line. */
+const SIZE_HEADER_BYTES = 32;
 const OUTPUT_MAX_BYTES = 4 * 1024 * 1024;
 // No watcher sees into the guest, so a name search reuses its file list this long: typing a
 // query asks the guest once, and a file the agent just made shows up a few seconds later.
@@ -148,6 +171,18 @@ case "$file" in "$root"/*) ;; *) exit 4 ;; esac
 [ -f "$file" ] || exit 5
 stat -L -c %s -- "$file" || exit 2
 exec head -c "$2" -- "$file"
+`;
+
+// Judges the file it opened, not the path, so a link swapped in meanwhile changes nothing.
+const READ_AGENT_FILE_SCRIPT = `[ -e "$1" ] || exit 3
+[ -f "$1" ] || exit 5
+[ -r "$1" ] || exit 3
+exec 3<"$1" || exit 3
+file=$(readlink /proc/self/fd/3) || exit 2
+case "$file" in /workspace/*|/tmp/*) ;; *) exit 4 ;; esac
+[ -f /proc/self/fd/3 ] || exit 5
+stat -L -c %s /proc/self/fd/3 || exit 2
+exec head -c "$2" <&3
 `;
 
 const FILES_SCRIPT = `if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -191,6 +226,15 @@ const guestWorkspacePath = (requested: string): string | undefined => {
     segments.push(segment);
   }
   return segments.join("/");
+};
+
+/** What the read scripts print: the file's size on a line, then its first bytes. */
+const splitSizedFile = (stdout: Uint8Array) => {
+  const header = stdout.subarray(0, SIZE_HEADER_BYTES).indexOf(0x0a);
+  const size = header === -1 ? "" : decodeGuestText(stdout.subarray(0, header));
+  return /^\d{1,15}$/.test(size)
+    ? { size: Number(size), bytes: stdout.subarray(header + 1) }
+    : undefined;
 };
 
 const fatalDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -513,7 +557,7 @@ export const make = Effect.gen(function* () {
       const result = yield* run(
         handle,
         script(READ_SCRIPT, path, String(READ_MAX_BYTES)),
-        READ_MAX_BYTES + 32,
+        READ_MAX_BYTES + SIZE_HEADER_BYTES,
         readFailure,
       );
       const absent = {
@@ -539,13 +583,10 @@ export const make = Effect.gen(function* () {
         default:
           return yield* readFailure("The VM couldn't read that file.");
       }
-      const header = result.stdout.subarray(0, 32).indexOf(0x0a);
-      const size = header === -1 ? "" : decodeGuestText(result.stdout.subarray(0, header));
-      if (!/^\d{1,15}$/.test(size)) {
-        return yield* readFailure("The VM's answer couldn't be read.");
-      }
-      const byteLength = Number(size);
-      const bytes = result.stdout.subarray(header + 1, header + 1 + READ_MAX_BYTES);
+      const read = splitSizedFile(result.stdout);
+      if (read === undefined) return yield* readFailure("The VM's answer couldn't be read.");
+      const byteLength = read.size;
+      const bytes = read.bytes.subarray(0, READ_MAX_BYTES);
       const truncated = byteLength > bytes.length;
       const binary = () =>
         fileError("binary_file", "That file is binary and can't be shown as text.");
@@ -565,7 +606,46 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  return { list, search, searchContents, readFile } satisfies VmWorkspaceFilesShape;
+  const readAgentFile: VmWorkspaceFilesShape["readAgentFile"] = Effect.fn(
+    "VmWorkspaceFiles.readAgentFile",
+  )(function* (threadId, { path, maxBytes }) {
+    const failure = (reason: VmAgentFileError["reason"]) => (detail: string, cause?: unknown) =>
+      new VmAgentFileError({
+        path,
+        reason,
+        detail,
+        ...(cause === undefined ? {} : { cause }),
+      });
+    const refused = failure("refused");
+    const unavailable = failure("unavailable");
+    if (!path.startsWith("/") || /[\u0000-\u001f\u007f]/.test(path)) {
+      return yield* refused("Pass an absolute path.");
+    }
+    const handle = yield* guest(threadId, unavailable);
+    const result = yield* run(
+      handle,
+      script(READ_AGENT_FILE_SCRIPT, path, String(maxBytes)),
+      maxBytes + SIZE_HEADER_BYTES,
+      unavailable,
+    );
+    switch (result.exitCode) {
+      case 0:
+        break;
+      case 3:
+        return yield* failure("not-found")("It doesn't exist or can't be opened.");
+      case 4:
+        return yield* refused("Only files in /workspace and /tmp can be used.");
+      case 5:
+        return yield* refused("It isn't a regular file.");
+      default:
+        return yield* unavailable("The VM couldn't read it.");
+    }
+    const read = splitSizedFile(result.stdout);
+    if (read === undefined) return yield* unavailable("The VM's answer couldn't be read.");
+    return { size: read.size, bytes: read.bytes.subarray(0, maxBytes) };
+  });
+
+  return { list, search, searchContents, readFile, readAgentFile } satisfies VmWorkspaceFilesShape;
 });
 
 export const layer = Layer.effect(VmWorkspaceFiles, make);

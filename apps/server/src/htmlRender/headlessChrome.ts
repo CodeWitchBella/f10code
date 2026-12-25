@@ -62,10 +62,23 @@ export const NO_NETWORK_ARGS = [
   // WebRTC would otherwise look up `.local` names by multicast, past the proxy and the rule.
   "--disable-features=WebRtcHideLocalIpsWithMdns",
 ];
+/**
+ * NO_NETWORK_ARGS with a working proxy on 127.0.0.1 in place of the dead one. Still no name is
+ * looked up here, and nothing goes around the proxy: it decides what the page reaches.
+ */
+export const proxiedNetworkArgs = (port: number) => [
+  "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+  `--proxy-server=http://127.0.0.1:${port}`,
+  ...NO_NETWORK_ARGS.slice(2),
+  // Chrome's own requests would otherwise reach the proxy too.
+  "--disable-background-networking",
+];
 // What Chrome reports for a connection NO_NETWORK_ARGS stopped, and nothing else.
 const NO_NETWORK_ERROR = "net::ERR_PROXY_CONNECTION_FAILED";
 const NO_NETWORK_NOTE =
   "html_preview has no network, so remote fonts, images, styles, and scripts did not load. Inline them.";
+const blockedHostsNote = (hosts: ReadonlySet<string>) =>
+  `html_preview reaches only HTTPS hosts on the project's VM network allowlist, so these were blocked: ${[...hosts].join(", ")}. Inline what they provide, or ask the user to allow them.`;
 const MEASURE_CONCURRENCY = 3;
 
 const textEncoder = new TextEncoder();
@@ -208,10 +221,18 @@ export type OpenCdpPage = (
   onEvent: (method: string, params: unknown) => Effect.Effect<void>,
 ) => Effect.Effect<CdpPage, HtmlRenderBrowserError, Scope.Scope>;
 
+/** The page's only way out, if it has one. Without one it has no network. */
+export interface PageProxy {
+  readonly port: number;
+  /** Hosts it refused so far. */
+  readonly blocked: ReadonlySet<string>;
+}
+
 // CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
 const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
+  readonly proxy?: PageProxy | undefined;
   readonly profileDirectory: string;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -229,7 +250,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           "--hide-scrollbars",
           "--mute-audio",
           "--block-new-web-contents",
-          ...NO_NETWORK_ARGS,
+          ...(input.proxy === undefined ? NO_NETWORK_ARGS : proxiedNetworkArgs(input.proxy.port)),
           ...(input.noSandbox ? ["--no-sandbox"] : []),
           `--user-data-dir=${input.profileDirectory}`,
           "about:blank",
@@ -445,6 +466,7 @@ const preparePage = Effect.fnUntraced(function* (
   open: OpenCdpPage,
   width: number,
   appearance: ThemeAppearance,
+  proxy: PageProxy | undefined,
 ) {
   let body: Uint8Array | undefined;
   let loaded: Deferred.Deferred<void> | undefined;
@@ -568,6 +590,9 @@ const preparePage = Effect.fnUntraced(function* (
             },
           ]),
       ...(triedNetwork ? [{ level: "warning" as const, text: NO_NETWORK_NOTE }] : []),
+      ...(proxy !== undefined && proxy.blocked.size > 0
+        ? [{ level: "warning" as const, text: blockedHostsNote(proxy.blocked) }]
+        : []),
     ],
   };
 });
@@ -577,6 +602,8 @@ export interface CaptureInput {
   readonly width: number;
   readonly urlFragment: string;
   readonly appearance: ThemeAppearance;
+  /** The proxy the browser was started with. */
+  readonly proxy?: PageProxy | undefined;
 }
 
 /** Draws the page with an open browser. The caller limits how long it may take. */
@@ -584,7 +611,7 @@ export const captureWith = Effect.fn("headlessChrome.captureWith")(function* (
   open: OpenCdpPage,
   input: CaptureInput,
 ) {
-  const page = yield* preparePage(open, input.width, input.appearance);
+  const page = yield* preparePage(open, input.width, input.appearance, input.proxy);
   const contentHeight = yield* page.load(pageBody(input.html), input.urlFragment);
   const capturedHeight = Math.max(1, Math.min(contentHeight, MAX_CAPTURE_HEIGHT));
   const png = yield* page.screenshot(capturedHeight);
@@ -606,7 +633,7 @@ export const measureWith = Effect.fn("headlessChrome.measureWith")(function* (
   return yield* Effect.forEach(
     input.widths,
     (width) =>
-      preparePage(open, width, "dark").pipe(
+      preparePage(open, width, "dark", undefined).pipe(
         Effect.flatMap((page) => page.load(body, input.urlFragment)),
         Effect.scoped,
         Effect.map((height) => [width, height] as const),
@@ -631,6 +658,7 @@ const scratchDirectory = Effect.gen(function* () {
 interface BrowserLaunch {
   readonly executable: string;
   readonly noSandbox: boolean;
+  readonly proxy?: PageProxy | undefined;
 }
 
 const launchScratchBrowser = Effect.fnUntraced(function* (input: BrowserLaunch) {
@@ -639,6 +667,7 @@ const launchScratchBrowser = Effect.fnUntraced(function* (input: BrowserLaunch) 
   return yield* launchBrowser({
     executable: input.executable,
     noSandbox: input.noSandbox,
+    proxy: input.proxy,
     profileDirectory: path.join(directory, "profile"),
   });
 });

@@ -1,6 +1,7 @@
 import type { ThreadId } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { isNetworkPath } from "@t3tools/shared/path";
 import {
@@ -33,7 +34,11 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { openMediaFile } from "../assets/MediaFile.ts";
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
-import { createAttachmentId } from "../attachmentStore.ts";
+import {
+  createAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+  toSafeThreadAttachmentSegment,
+} from "../attachmentStore.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
@@ -42,10 +47,16 @@ import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as PreviewBrowserHost from "../preview/PreviewBrowserHost.ts";
+import * as VmNetworkProxy from "../vm/VmNetworkProxy.ts";
+import * as VmWorkspaceFiles from "../vm/VmWorkspaceFiles.ts";
 
 const MIB = 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * MIB;
 const MAX_PAGE_BYTES = 25 * MIB;
+// What one VM thread may keep on the host, whose disk its guest must not fill.
+const MAX_VM_THREAD_PAGES = 200;
+const MAX_VM_THREAD_PAGE_BYTES = 250 * MIB;
+const GUEST_IMAGES_TIMEOUT = "30 seconds";
 const HTML_FILE_EXTENSION = /\.html?$/i;
 // Like the image check, judge the bytes: a renamed .env or key does not start like a page.
 const HTML_DOCUMENT_START = /^\s*<(?:!doctype\s+html|html)[\s>]/i;
@@ -58,6 +69,21 @@ export class HtmlRenderFileError extends Schema.TaggedError<HtmlRenderFileError>
 ) {
   override get message(): string {
     return `${this.path} is not a readable HTML document. Pass an absolute path to a regular .html file that starts with <!doctype html> or <html>, or pass html instead.`;
+  }
+}
+
+export class HtmlRenderGuestFileError extends Schema.TaggedError<HtmlRenderGuestFileError>()(
+  "HtmlRenderGuestFileError",
+  {
+    path: Schema.String,
+    /** Says why, when the VM and not the file is the reason. */
+    unavailable: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    if (this.unavailable !== undefined) return this.unavailable;
+    return `${this.path} is not a readable HTML document in this thread's VM. Pass an absolute path under /workspace or /tmp to a regular .html file that starts with <!doctype html> or <html>, or pass html instead.`;
   }
 }
 
@@ -85,6 +111,15 @@ export class HtmlRenderImagesNotFoundError extends Schema.TaggedError<HtmlRender
 ) {
   override get message(): string {
     return `These local images could not be read: ${this.paths.join(", ")}. Use absolute paths to existing image files, or remove them.`;
+  }
+}
+
+export class HtmlRenderGuestImagesTimeoutError extends Schema.TaggedError<HtmlRenderGuestImagesTimeoutError>()(
+  "HtmlRenderGuestImagesTimeoutError",
+  {},
+) {
+  override get message(): string {
+    return `Reading the page's local images from the VM took longer than ${GUEST_IMAGES_TIMEOUT}. Use fewer or smaller images.`;
   }
 }
 
@@ -194,6 +229,25 @@ const rejectViewportHeight = (html: string) => {
   return Effect.void;
 };
 
+export class HtmlRenderStoreFullError extends Schema.TaggedError<HtmlRenderStoreFullError>()(
+  "HtmlRenderStoreFullError",
+  { pages: Schema.Number, sizeBytes: Schema.Number },
+) {
+  override get message(): string {
+    return `This thread already stores ${this.pages} HTML pages (${formatMib(this.sizeBytes)}); a VM thread may store ${MAX_VM_THREAD_PAGES} pages and ${formatMib(MAX_VM_THREAD_PAGE_BYTES)}, and stored pages are deleted only with the thread. Answer without html_render, or ask the user to continue in a new thread.`;
+  }
+}
+
+/** Unlike a host thread's page, a VM thread's is never drawn without Chrome's sandbox. */
+export class HtmlRenderSandboxRequiredError extends Schema.TaggedError<HtmlRenderSandboxRequiredError>()(
+  "HtmlRenderSandboxRequiredError",
+  {},
+) {
+  override get message(): string {
+    return "The T3 server runs as root, where Chrome's sandbox cannot start, and a VM thread's page is never drawn without it. Run the server as a nonroot user. `T3CODE_SERVER_BROWSER_SANDBOX=0` does not apply to VM threads. html_render still works.";
+  }
+}
+
 export class HtmlRenderStoreError extends Schema.TaggedError<HtmlRenderStoreError>()(
   "HtmlRenderStoreError",
   { cause: Schema.Defect() },
@@ -204,6 +258,7 @@ export class HtmlRenderStoreError extends Schema.TaggedError<HtmlRenderStoreErro
 }
 
 export type HtmlRenderPrepareError =
+  | HtmlRenderGuestImagesTimeoutError
   | HtmlRenderImagesNotFoundError
   | HtmlRenderLocalImagesDeniedError
   | HtmlRenderImageTooLargeError
@@ -211,6 +266,22 @@ export type HtmlRenderPrepareError =
   | HtmlRenderViewportHeightError;
 
 export type HtmlRenderSource = { readonly html: string } | { readonly path: string };
+
+type HtmlRenderFileErrors =
+  | HtmlRenderFileError
+  | HtmlRenderGuestFileError
+  | HtmlRenderFileNotFoundError
+  | HtmlRenderFileTooLargeError;
+
+interface HtmlRenderCaller {
+  /** Whether the caller may have local image files read for it. */
+  readonly localImages: boolean;
+  /**
+   * A VM thread's page: its files are read in the guest, never here, it reaches the thread's
+   * network allowlist, and the browser that draws it always has its sandbox.
+   */
+  readonly vm: boolean;
+}
 
 export interface HtmlPreview {
   readonly png: string;
@@ -230,32 +301,30 @@ export class HtmlRender extends Context.Service<
       localImages: boolean,
     ) => Effect.Effect<string, HtmlRenderPrepareError>;
     readonly publish: (
-      input: HtmlRenderSource & {
-        readonly threadId: ThreadId;
-        readonly title: string;
-        readonly height: number;
-        readonly localImages: boolean;
-      },
+      input: HtmlRenderSource &
+        HtmlRenderCaller & {
+          readonly threadId: ThreadId;
+          readonly title: string;
+          readonly height: number;
+        },
     ) => Effect.Effect<
       HtmlRenderReference,
-      | HtmlRenderFileError
-      | HtmlRenderFileNotFoundError
-      | HtmlRenderFileTooLargeError
+      | HtmlRenderFileErrors
       | HtmlRenderPrepareError
       | HtmlRenderStoreError
+      | HtmlRenderStoreFullError
     >;
     readonly preview: (
-      input: HtmlRenderSource & {
-        readonly threadId?: ThreadId | undefined;
-        readonly width?: number | undefined;
-        readonly appearance?: ThemeAppearance | undefined;
-        readonly localImages: boolean;
-      },
+      input: HtmlRenderSource &
+        HtmlRenderCaller & {
+          readonly threadId?: ThreadId | undefined;
+          readonly width?: number | undefined;
+          readonly appearance?: ThemeAppearance | undefined;
+        },
     ) => Effect.Effect<
       HtmlPreview,
-      | HtmlRenderFileError
-      | HtmlRenderFileNotFoundError
-      | HtmlRenderFileTooLargeError
+      | HtmlRenderFileErrors
+      | HtmlRenderSandboxRequiredError
       | Exclude<HtmlRenderPrepareError, HtmlRenderImagesNotFoundError>
       | PreviewBrowser.PreviewBrowserInstallError
       | PreviewBrowser.PreviewBrowserInstallingError
@@ -410,14 +479,36 @@ const afterDoctype = (text: string, from: number) => {
   return -1;
 };
 
+/** Reads local images for a page, from the host or from a thread's guest. */
+interface ImageFiles {
+  /** None unless `path` is a regular file. */
+  readonly size: (path: string) => Effect.Effect<Option.Option<number>>;
+  /** At most `maxBytes`. */
+  readonly read: (path: string, maxBytes: number) => Effect.Effect<Option.Option<Uint8Array>>;
+}
+
+const hostImages = (fileSystem: FileSystem.FileSystem): ImageFiles => ({
+  size: (path) =>
+    fileSystem
+      .stat(path)
+      .pipe(
+        Effect.option,
+        Effect.map(Option.filter((info) => info.type === "File")),
+        Effect.map(Option.map((info) => Number(info.size))),
+      ),
+  read: (path, maxBytes) =>
+    fileSystem.stream(path, { bytesToRead: maxBytes }).pipe(Stream.mkUint8Array, Effect.option),
+});
+
+/** `images`: where to read local images, undefined for a caller who may not have them read. */
 const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
   html: string,
-  localImages: boolean,
+  images: ImageFiles | undefined,
 ) {
-  const fileSystem = yield* FileSystem.FileSystem;
   const references = findLocalImages(html);
+  if (references.length === 0) return { html, missing: [] };
   // Decided on the exact references read below, before any file is touched.
-  if (!localImages && references.length > 0) {
+  if (images === undefined) {
     return yield* new HtmlRenderLocalImagesDeniedError({
       paths: [...new Set(references.map((reference) => reference.path))],
     });
@@ -427,10 +518,8 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
     (path) =>
       Effect.gen(function* () {
         for (const candidate of filePathCandidatesFor(path)) {
-          const info = yield* fileSystem.stat(candidate).pipe(Effect.option);
-          if (Option.isSome(info) && info.value.type === "File") {
-            return { path, filePath: candidate, size: Number(info.value.size) };
-          }
+          const size = yield* images.size(candidate);
+          if (Option.isSome(size)) return { path, filePath: candidate, size: size.value };
         }
         return { path, filePath: undefined, size: undefined };
       }),
@@ -458,14 +547,12 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
   }
   // Files can grow after stat; bound each read and stop when accumulated images cannot fit.
   let readBytes = 0;
-  const images = yield* Effect.forEach(
+  const inlinable = yield* Effect.forEach(
     files.filter((file) => file.size !== undefined),
     (file) =>
       Effect.gen(function* () {
         if (file.filePath === undefined) return [];
-        const read = yield* fileSystem
-          .stream(file.filePath, { bytesToRead: MAX_IMAGE_BYTES + 1 })
-          .pipe(Stream.mkUint8Array, Effect.option);
+        const read = yield* images.read(file.filePath, MAX_IMAGE_BYTES + 1);
         if (Option.isNone(read) || !isImageBytes(read.value)) return [];
         const bytes = read.value;
         if (bytes.byteLength > MAX_IMAGE_BYTES) {
@@ -483,7 +570,7 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
     { concurrency: 4 },
   ).pipe(Effect.map((entries) => entries.flat()));
   const dataUris = new Map(
-    images.map(
+    inlinable.map(
       (image) =>
         [
           image.path,
@@ -531,6 +618,11 @@ const make = Effect.gen(function* () {
   const services = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >();
+  const vmFiles = yield* VmWorkspaceFiles.VmWorkspaceFiles;
+  const vmNetwork = yield* Effect.serviceOption(VmNetworkProxy.VmNetworkProxy);
+  // One page at a time per VM thread: a hostile guest could otherwise have many large pages in
+  // memory at once, take every browser, or store pages past its limit.
+  const vmThreads = yield* KeyedLock.make<ThreadId>();
   const browsers = yield* Semaphore.make(MAX_CONCURRENT_BROWSERS);
   // Keep Chrome sandboxed unless explicitly disabled; root must opt out to run.
   const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
@@ -539,12 +631,35 @@ const make = Effect.gen(function* () {
     ["--base-dir", config.baseDir],
   );
 
+  // No network when anything about the thread's allowlist fails.
+  const pageProxy = (vmThreadId: ThreadId) =>
+    Option.isNone(vmNetwork)
+      ? Effect.undefined
+      : vmNetwork.value.servePage(vmThreadId).pipe(
+          Effect.map(Option.getOrUndefined),
+          Effect.catch((cause) =>
+            Effect.logWarning("Drawing a VM thread's page without network.", { cause }).pipe(
+              Effect.as(undefined),
+            ),
+          ),
+        );
+
   const launching = <A>(
     executable: string,
-    run: (noSandbox: boolean) => Effect.Effect<A, HeadlessChrome.HtmlRenderBrowserError>,
+    vmThreadId: ThreadId | undefined,
+    run: (browser: {
+      readonly noSandbox: boolean;
+      readonly proxy: HeadlessChrome.PageProxy | undefined;
+    }) => Effect.Effect<A, HeadlessChrome.HtmlRenderBrowserError>,
   ) =>
     browsers.withPermits(1)(
-      run(noSandbox).pipe(
+      (vmThreadId === undefined
+        ? run({ noSandbox, proxy: undefined })
+        : pageProxy(vmThreadId).pipe(
+            Effect.flatMap((proxy) => run({ noSandbox: false, proxy })),
+            Effect.scoped,
+          )
+      ).pipe(
         Effect.catchTags({
           HtmlRenderBrowserError: (error) =>
             error.output === undefined
@@ -555,20 +670,26 @@ const make = Effect.gen(function* () {
                   output: error.output,
                 }).pipe(
                   Effect.provideContext(services),
-                  Effect.flatMap((hostError) => Effect.fail(hostError ?? error)),
+                  Effect.flatMap((hostError) =>
+                    Effect.fail(
+                      vmThreadId !== undefined && hostError?._tag === "PreviewBrowserRootError"
+                        ? new HtmlRenderSandboxRequiredError()
+                        : (hostError ?? error),
+                    ),
+                  ),
                 ),
         }),
       ),
     );
 
   const measure = Effect.fn("HtmlRender.measure")(
-    function* (html: string) {
+    function* (html: string, vmThreadId: ThreadId | undefined) {
       const executable = yield* previewBrowser.installed;
       if (Option.isNone(executable)) return undefined;
-      const heights = yield* launching(executable.value, (noSandbox) =>
+      const heights = yield* launching(executable.value, vmThreadId, (browser) =>
         HeadlessChrome.measureHtmlHeights({
+          ...browser,
           executable: executable.value,
-          noSandbox,
           html,
           widths: HTML_RENDER_MEASURE_WIDTHS,
           urlFragment: MEASURE_FRAGMENT,
@@ -653,34 +774,127 @@ const make = Effect.gen(function* () {
     return HTML_DOCUMENT_START.test(html) ? html : yield* unreadable;
   });
 
-  const readSource = (input: HtmlRenderSource) =>
-    "path" in input ? readPageFile(input.path) : Effect.succeed(input.html);
+  const readGuestPageFile = Effect.fn("HtmlRender.readGuestPageFile")(function* (
+    vmThreadId: ThreadId,
+    path: string,
+  ) {
+    const unreadable = new HtmlRenderGuestFileError({ path });
+    const [primary, fallback] = filePathCandidatesFor(path).filter((candidate) =>
+      HTML_FILE_EXTENSION.test(candidate),
+    );
+    if (primary === undefined) return yield* unreadable;
+    const read = (file: string) =>
+      vmFiles.readAgentFile(vmThreadId, { path: file, maxBytes: MAX_PAGE_BYTES + 1 });
+    const { bytes, size } = yield* read(primary).pipe(
+      Effect.catchIf(
+        (cause) => fallback !== undefined && cause.reason === "not-found",
+        () => read(fallback!),
+      ),
+      Effect.mapError((cause) =>
+        cause.reason === "not-found"
+          ? new HtmlRenderFileNotFoundError({ path, cause })
+          : new HtmlRenderGuestFileError({
+              path,
+              cause,
+              ...(cause.reason === "unavailable" ? { unavailable: cause.message } : {}),
+            }),
+      ),
+    );
+    if (bytes.byteLength > MAX_PAGE_BYTES) {
+      return yield* new HtmlRenderFileTooLargeError({
+        path,
+        sizeBytes: Math.max(size, bytes.byteLength),
+      });
+    }
+    const html = new TextDecoder().decode(bytes);
+    return HTML_DOCUMENT_START.test(html) ? html : yield* unreadable;
+  });
+
+  const guestImages = (vmThreadId: ThreadId): ImageFiles => ({
+    size: (path) =>
+      vmFiles.readAgentFile(vmThreadId, { path, maxBytes: 0 }).pipe(
+        Effect.map((file) => file.size),
+        Effect.option,
+      ),
+    read: (path, maxBytes) =>
+      vmFiles.readAgentFile(vmThreadId, { path, maxBytes }).pipe(
+        Effect.map((file) => file.bytes),
+        Effect.option,
+      ),
+  });
+
+  const readSource = (input: HtmlRenderSource, vmThreadId: ThreadId | undefined) =>
+    "html" in input
+      ? Effect.succeed(input.html)
+      : vmThreadId === undefined
+        ? readPageFile(input.path)
+        : readGuestPageFile(vmThreadId, input.path);
 
   // The bootstrap goes in first so its head scan never runs over inlined image data.
-  const inline = (html: string, localImages: boolean) =>
-    inlineLocalImages(injectHtmlRenderBootstrap(html), localImages).pipe(
-      Effect.provideContext(services),
+  const inline = (html: string, localImages: boolean, vmThreadId: ThreadId | undefined) => {
+    const page = injectHtmlRenderBootstrap(html);
+    if (vmThreadId === undefined) {
+      return inlineLocalImages(page, localImages ? hostImages(fileSystem) : undefined);
+    }
+    // The page can name any number of files, and each is a command in the guest.
+    return inlineLocalImages(page, localImages ? guestImages(vmThreadId) : undefined).pipe(
+      Effect.timeoutOrElse({
+        duration: GUEST_IMAGES_TIMEOUT,
+        orElse: () => Effect.fail(new HtmlRenderGuestImagesTimeoutError()),
+      }),
     );
+  };
 
-  const prepare = Effect.fn("HtmlRender.prepare")(function* (html: string, localImages: boolean) {
+  const prepareFor = Effect.fn("HtmlRender.prepareFor")(function* (
+    html: string,
+    localImages: boolean,
+    vmThreadId: ThreadId | undefined,
+  ) {
     yield* rejectViewportHeight(html);
-    const inlined = yield* inline(html, localImages);
+    const inlined = yield* inline(html, localImages, vmThreadId);
     if (inlined.missing.length > 0) {
       return yield* new HtmlRenderImagesNotFoundError({ paths: inlined.missing });
     }
     return inlined.html;
   });
 
-  const publish = Effect.fn("HtmlRender.publish")(function* (
-    input: HtmlRenderSource & {
-      readonly threadId: ThreadId;
-      readonly title: string;
-      readonly height: number;
-      readonly localImages: boolean;
+  // Counted on disk: a guest can call html_render past its agent, so no turn may name the page.
+  const checkVmThreadStore = Effect.fn("HtmlRender.checkVmThreadStore")(
+    function* (vmThreadId: ThreadId, html: string) {
+      const segment = toSafeThreadAttachmentSegment(vmThreadId);
+      const names = (yield* fileSystem.readDirectory(config.attachmentsDir)).filter(
+        (name) =>
+          name.endsWith("-html.html") &&
+          parseThreadSegmentFromAttachmentId(name.slice(0, -".html".length)) === segment,
+      );
+      const sizes = yield* Effect.forEach(
+        names,
+        (name) =>
+          fileSystem
+            .stat(path.join(config.attachmentsDir, name))
+            .pipe(Effect.map((info) => Number(info.size))),
+        { concurrency: 8 },
+      );
+      const sizeBytes = sizes.reduce((total, size) => total + size, 0);
+      if (
+        names.length >= MAX_VM_THREAD_PAGES ||
+        sizeBytes + Buffer.byteLength(html) > MAX_VM_THREAD_PAGE_BYTES
+      ) {
+        return yield* new HtmlRenderStoreFullError({ pages: names.length, sizeBytes });
+      }
     },
+    Effect.catchTags({
+      PlatformError: (cause) => Effect.fail(new HtmlRenderStoreError({ cause })),
+    }),
+  );
+
+  const publish = Effect.fn("HtmlRender.publish")(function* (
+    input: Parameters<HtmlRender["Service"]["publish"]>[0],
   ) {
-    const source = yield* readSource(input);
-    const html = yield* prepare(source, input.localImages);
+    const vmThreadId = input.vm ? input.threadId : undefined;
+    const source = yield* readSource(input, vmThreadId);
+    const html = yield* prepareFor(source, input.localImages, vmThreadId);
+    if (vmThreadId !== undefined) yield* checkVmThreadStore(vmThreadId, html);
     // The `-html` id suffix makes the asset route serve it as a sandboxed text/html document.
     const attachmentId = createAttachmentId(input.threadId, "html");
     const filePath =
@@ -701,7 +915,7 @@ const make = Effect.gen(function* () {
     return yield* fileSystem.writeFileString(filePath, html).pipe(
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
       Effect.uninterruptible,
-      Effect.andThen(measure(html)),
+      Effect.andThen(measure(html, vmThreadId)),
       Effect.andThen((heights) => {
         const reference: HtmlRenderReference = {
           ...baseReference,
@@ -734,13 +948,13 @@ const make = Effect.gen(function* () {
   });
 
   const preview = Effect.fn("HtmlRender.preview")(function* (
-    input: HtmlRenderSource & {
-      readonly threadId?: ThreadId | undefined;
-      readonly width?: number | undefined;
-      readonly appearance?: ThemeAppearance | undefined;
-      readonly localImages: boolean;
-    },
+    input: Parameters<HtmlRender["Service"]["preview"]>[0],
   ) {
+    // Its files and its network are the thread's, so a VM page without one is a bug, not a host page.
+    if (input.vm && input.threadId === undefined) {
+      return yield* Effect.die(new Error("A VM thread's page needs its thread."));
+    }
+    const vmThreadId = input.vm ? input.threadId : undefined;
     const width = Math.min(
       MAX_PREVIEW_WIDTH,
       Math.max(MIN_PREVIEW_WIDTH, Math.round(input.width ?? HTML_RENDER_COLUMN_WIDTH)),
@@ -748,9 +962,9 @@ const make = Effect.gen(function* () {
     const viewerTheme =
       input.threadId === undefined ? undefined : threadViewers.previewTheme(input.threadId);
     const appearance = input.appearance ?? viewerTheme?.appearance ?? "dark";
-    const source = yield* readSource(input);
+    const source = yield* readSource(input, vmThreadId);
     yield* rejectViewportHeight(source);
-    const inlined = yield* inline(source, input.localImages);
+    const inlined = yield* inline(source, input.localImages, vmThreadId);
     const executable = yield* previewBrowser.executable;
     const baseTheme = htmlRenderTheme(
       appearance === "light" ? T3_CODE_LIGHT_THEME_COLORS : T3_CODE_DARK_THEME_COLORS,
@@ -771,10 +985,10 @@ const make = Effect.gen(function* () {
             ),
           }
         : baseTheme;
-    const screenshot = yield* launching(executable, (noSandbox) =>
+    const screenshot = yield* launching(executable, vmThreadId, (browser) =>
       HeadlessChrome.captureHtmlScreenshot({
+        ...browser,
         executable,
-        noSandbox,
         html: inlined.html,
         width,
         urlFragment: htmlRenderThemeFragment(theme),
@@ -788,7 +1002,22 @@ const make = Effect.gen(function* () {
     } satisfies HtmlPreview;
   });
 
-  return HtmlRender.of({ prepare, publish, preview });
+  const onePerVmThread =
+    <Input extends HtmlRenderCaller & { readonly threadId?: ThreadId | undefined }, A, E>(
+      run: (input: Input) => Effect.Effect<A, E>,
+    ) =>
+    (input: Input) =>
+      input.vm && input.threadId !== undefined
+        ? vmThreads.withLock(input.threadId, run(input))
+        : run(input);
+
+  return HtmlRender.of({
+    prepare: Effect.fn("HtmlRender.prepare")((html, localImages) =>
+      prepareFor(html, localImages, undefined),
+    ),
+    publish: onePerVmThread(publish),
+    preview: onePerVmThread(preview),
+  });
 });
 
 export const layer = Layer.effect(HtmlRender, make);

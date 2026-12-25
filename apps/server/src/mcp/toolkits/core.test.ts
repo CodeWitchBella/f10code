@@ -331,6 +331,9 @@ it.effect("returns an HTML render reference that Codex and Claude tool rows both
     for (const name of ["html_preview", "html_render"]) {
       expect(yield* byPath(name, scope), name).toContain("only full-access threads");
       expect(yield* byPath(name, fullAccess), name).toContain("does not exist");
+      // A VM thread's path is never looked up here, where this server has no guest to ask.
+      const vm = { ...fullAccess, thread: { ...fullAccess.thread, vm: true } };
+      expect(yield* byPath(name, vm), name).toContain("from this thread's VM");
     }
     // Inlining a local image is a read the server does for the caller as well, however the
     // reference is spelled.

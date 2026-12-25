@@ -5,6 +5,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import * as VmProxy from "@t3tools/vm-firecracker/proxy";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
@@ -13,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as NodeDgram from "node:dgram";
 import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import * as NodeURL from "node:url";
 import { chromium } from "playwright-core";
 
@@ -22,6 +24,29 @@ import { NO_NETWORK_ARGS } from "./headlessChrome.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
+import * as VmNetworkProxy from "../vm/VmNetworkProxy.ts";
+import * as VmWorkspaceFiles from "../vm/VmWorkspaceFiles.ts";
+
+const vmThreadId = ThreadId.make("thread-html-vm");
+
+/** The guest's files by path, for the VM thread only, as `readAgentFile` answers. */
+const layerGuestFiles = (files: Readonly<Record<string, string | Uint8Array>>) =>
+  Layer.succeed(VmWorkspaceFiles.VmWorkspaceFiles, {
+    ...VmWorkspaceFiles.VmWorkspaceFiles.defaultValue(),
+    readAgentFile: (threadId, { path, maxBytes }) => {
+      const file = threadId === vmThreadId ? files[path] : undefined;
+      const bytes = typeof file === "string" ? new TextEncoder().encode(file) : file;
+      return bytes === undefined
+        ? Effect.fail(
+            new VmWorkspaceFiles.VmAgentFileError({
+              path,
+              reason: "not-found",
+              detail: "Missing.",
+            }),
+          )
+        : Effect.succeed({ bytes: bytes.subarray(0, maxBytes), size: bytes.length });
+    },
+  });
 
 const TEST_BROWSER_ENV = "T3CODE_TEST_HEADLESS_SHELL";
 
@@ -285,6 +310,7 @@ describe("HtmlRender", () => {
 
       const reference = yield* htmlRender.publish({
         localImages: true,
+        vm: false,
         threadId,
         html: `<p>Quarterly revenue</p>${" ".repeat(8_000)}`,
         title: "  Revenue  ",
@@ -319,27 +345,32 @@ describe("HtmlRender", () => {
       ).toBe(undefined);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(reference);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
-      const reused = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const reused = yield* htmlRender.publish({ localImages: true, vm: false, threadId, ...page });
       yield* mcpSessions.set({ ...session, browserToolsAvailable: true });
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(reused);
-      const first = yield* htmlRender.publish({ localImages: true, threadId, ...page });
-      const second = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const first = yield* htmlRender.publish({ localImages: true, vm: false, threadId, ...page });
+      const second = yield* htmlRender.publish({ localImages: true, vm: false, threadId, ...page });
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(first);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(second);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
 
-      yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      yield* htmlRender.publish({ localImages: true, vm: false, threadId, ...page });
       yield* mcpSessions.set({
         ...session,
         providerSessionId: "replacement-credential",
         providerInstanceId: ProviderInstanceId.make("antigravity"),
         authorizationHeader: "Bearer replacement-token",
       });
-      const replacement = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const replacement = yield* htmlRender.publish({
+        localImages: true,
+        vm: false,
+        threadId,
+        ...page,
+      });
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toEqual(replacement);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
       // Clearing the thread's MCP session drops the pages it kept.
-      yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      yield* htmlRender.publish({ localImages: true, vm: false, threadId, ...page });
       yield* mcpSessions.clear(threadId);
       expect(yield* mcpSessions.takeHtmlRender(threadId, page)).toBe(undefined);
     }).pipe(Effect.provide(layerTest)),
@@ -358,11 +389,16 @@ describe("HtmlRender", () => {
       yield* fileSystem.writeFileString(file, "<!doctype html><p>First draft</p>");
       const page = { path: file, title: "Report", height: 300 };
 
-      const first = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const first = yield* htmlRender.publish({ localImages: true, vm: false, threadId, ...page });
       yield* fileSystem.writeFileString(file, "<!doctype html><p>Second draft</p>");
-      const second = yield* htmlRender.publish({ localImages: true, threadId, ...page });
+      const second = yield* htmlRender.publish({ localImages: true, vm: false, threadId, ...page });
       const inline = { html: "<!doctype html><p>First draft</p>", title: "Report", height: 300 };
-      const inlineReference = yield* htmlRender.publish({ localImages: true, threadId, ...inline });
+      const inlineReference = yield* htmlRender.publish({
+        localImages: true,
+        vm: false,
+        threadId,
+        ...inline,
+      });
 
       const stored = yield* fileSystem.readFileString(
         resolveAttachmentPathById({
@@ -419,7 +455,7 @@ describe("HtmlRender", () => {
         internal,
       ]) {
         const error = yield* htmlRender
-          .publish({ localImages: true, threadId, path: file, title: "X", height: 200 })
+          .publish({ localImages: true, vm: false, threadId, path: file, title: "X", height: 200 })
           .pipe(Effect.flip);
         expect(error, file).toBeInstanceOf(HtmlRender.HtmlRenderFileError);
       }
@@ -427,7 +463,7 @@ describe("HtmlRender", () => {
       yield* fileSystem.writeFileString(huge, "");
       yield* fileSystem.truncate(huge, 25 * 1024 * 1024 + 1);
       const tooLarge = yield* htmlRender
-        .publish({ localImages: true, threadId, path: huge, title: "X", height: 200 })
+        .publish({ localImages: true, vm: false, threadId, path: huge, title: "X", height: 200 })
         .pipe(Effect.flip);
       expect(tooLarge).toBeInstanceOf(HtmlRender.HtmlRenderFileTooLargeError);
       expect(tooLarge.message).toBe(`${huge} is 25.1 MiB; a page must be at most 25.0 MiB.`);
@@ -447,7 +483,7 @@ describe("HtmlRender", () => {
 
       const publish = (file: string) =>
         htmlRender
-          .publish({ localImages: true, threadId, path: file, title: "X", height: 200 })
+          .publish({ localImages: true, vm: false, threadId, path: file, title: "X", height: 200 })
           .pipe(Effect.flip);
       const missingError = yield* publish(missing);
       const fragmentError = yield* publish(fragment);
@@ -471,6 +507,7 @@ describe("HtmlRender", () => {
       const error = yield* htmlRender
         .publish({
           localImages: true,
+          vm: false,
           threadId: ThreadId.make("thread-html-path-link"),
           path: symlinked,
           title: "X",
@@ -480,6 +517,203 @@ describe("HtmlRender", () => {
 
       expect(error).toBeInstanceOf(HtmlRender.HtmlRenderFileError);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("reads a VM thread's page and images in its guest, never on the host", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-host-" });
+      const hostPage = path.join(directory, "page.html");
+      const hostImage = path.join(directory, "shot.png");
+      yield* fileSystem.writeFileString(hostPage, "<!doctype html><p>host</p>");
+      yield* fileSystem.writeFile(hostImage, PNG_BYTES);
+      const page = { threadId: vmThreadId, vm: true, localImages: true, title: "X", height: 200 };
+
+      yield* Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const reference = yield* htmlRender.publish({ ...page, path: "/workspace/page.html" });
+        const stored = yield* fileSystem.readFileString(
+          path.join(config.attachmentsDir, `${reference.attachmentId}.html`),
+        );
+        expect(stored).toContain(`<img src="data:image/png;base64,${Base64.encode(PNG_BYTES)}">`);
+
+        for (const [source, error] of [
+          [{ path: hostPage }, "HtmlRenderFileNotFoundError"],
+          [{ html: `<img src="${hostImage}">` }, "HtmlRenderImagesNotFoundError"],
+          [{ html: `<img src="/workspace/key.png">` }, "HtmlRenderImagesNotFoundError"],
+          [{ html: `<img src="/workspace/big.png">` }, "HtmlRenderImageTooLargeError"],
+          [{ path: "/workspace/big.html" }, "HtmlRenderFileTooLargeError"],
+          [{ path: "/workspace/env.html" }, "HtmlRenderGuestFileError"],
+        ] as const) {
+          const refused = yield* Effect.flip(htmlRender.publish({ ...page, ...source }));
+          expect(refused._tag).toBe(error);
+        }
+      }).pipe(
+        Effect.provide(
+          layerHtmlRender().pipe(
+            Layer.provide(
+              layerGuestFiles({
+                "/workspace/page.html": '<!doctype html><img src="/workspace/shot.png">',
+                "/workspace/shot.png": PNG_BYTES,
+                "/workspace/key.png": "PRIVATE KEY",
+                "/workspace/big.png": new Uint8Array(10 * 1024 * 1024 + 1),
+                "/workspace/big.html": new Uint8Array(25 * 1024 * 1024 + 1),
+                "/workspace/env.html": "API_KEY=abc123",
+              }),
+            ),
+          ),
+        ),
+      );
+      // A server that has no way into guests reads nothing, rather than the host's file.
+      const refused = yield* HtmlRender.HtmlRender.pipe(
+        Effect.flatMap((htmlRender) => htmlRender.publish({ ...page, path: hostPage })),
+        Effect.flip,
+        Effect.provide(layerTest),
+      );
+      expect(refused._tag).toBe("HtmlRenderGuestFileError");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("limits what one VM thread stores, counting its own pages only", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const htmlRender = yield* HtmlRender.HtmlRender;
+      const publish = (threadId: ThreadId, vm: boolean) =>
+        htmlRender.publish({
+          threadId,
+          vm,
+          localImages: true,
+          html: "<p>hi</p>",
+          title: "X",
+          height: 200,
+        });
+      const other = ThreadId.make(`${vmThreadId}-2`);
+      const { attachmentId } = yield* publish(other, true);
+      yield* fileSystem.truncate(
+        path.join(attachmentsDir, `${attachmentId}.html`),
+        250 * 1024 * 1024,
+      );
+      const own = yield* publish(vmThreadId, true);
+      expect((yield* Effect.flip(publish(other, true))).message).toContain("250.0 MiB");
+      yield* publish(other, false);
+
+      for (let page = 1; page < 200; page += 1) yield* publish(vmThreadId, true);
+      expect((yield* Effect.flip(publish(vmThreadId, true)))._tag).toBe("HtmlRenderStoreFullError");
+      yield* fileSystem.remove(path.join(attachmentsDir, `${own.attachmentId}.html`));
+      yield* publish(vmThreadId, true);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("starts Chrome sandboxed for a VM thread, even where the host turned that off", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-html-chrome-" });
+      const chrome = path.join(directory, "chrome");
+      const log = path.join(directory, "args");
+      yield* fileSystem.writeFileString(chrome, `#!/bin/sh\nprintf '%s\\n' "$*" >>'${log}'\n`);
+      yield* fileSystem.chmod(chrome, 0o755);
+      yield* Effect.gen(function* () {
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        for (const vm of [false, true]) {
+          const page = { html: "<p>hi</p>", threadId: vmThreadId, localImages: true, vm };
+          yield* Effect.flip(htmlRender.preview(page));
+          // Measures its heights, and does without when that fails.
+          yield* htmlRender.publish({ ...page, title: "X", height: 200 });
+        }
+      }).pipe(
+        Effect.provide(
+          layerHtmlRender(chrome).pipe(
+            Layer.provide(
+              Layer.succeed(HostProcess.Environment, { T3CODE_SERVER_BROWSER_SANDBOX: "0" }),
+            ),
+          ),
+        ),
+      );
+      const starts = (yield* fileSystem.readFileString(log))
+        .split("\n")
+        .filter((args) => args.includes("--headless"));
+      expect(starts.map((args) => args.includes("--no-sandbox"))).toEqual([
+        true,
+        true,
+        false,
+        false,
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("gives a VM thread's page its allowlist and nothing else", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      let connections = 0;
+      const local = yield* Effect.acquireRelease(
+        Effect.callback<NodeNet.Server>((resume) => {
+          const server = NodeNet.createServer((socket) => {
+            connections += 1;
+            socket.destroy();
+          });
+          server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
+        }),
+        (server) => Effect.callback<void>((resume) => void server.close(() => resume(Effect.void))),
+      );
+      const address = local.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      const dialed: Array<string> = [];
+      const servePage = () =>
+        VmProxy.servePage({
+          allowlist: Effect.succeed(["allowed.example"]),
+          lookup: () => Effect.succeed([{ address: "93.184.215.14", family: 4 }]),
+          dial: ({ hostname }) => {
+            dialed.push(hostname);
+            return NodeNet.connect(1, "127.0.0.1");
+          },
+        }).pipe(Effect.asSome);
+      const layerNetwork = Layer.effect(
+        VmNetworkProxy.VmNetworkProxy,
+        Effect.map(VmNetworkProxy.VmNetworkProxy, (proxy) => ({ ...proxy, servePage })),
+      ).pipe(
+        Layer.provide(VmNetworkProxy.layer),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-html-vm-" })),
+        Layer.provide(NodeServices.layer),
+      );
+      const urls = [
+        "https://allowed.example/a.js",
+        "https://blocked.example/b.js",
+        "http://mcp.t3.internal/mcp",
+        `http://127.0.0.1:${port}/`,
+        `http://localhost:${port}/`,
+        `https://[::1]:${port}/`,
+      ];
+      const render = (html: string) =>
+        HtmlRender.HtmlRender.pipe(
+          Effect.flatMap((htmlRender) =>
+            htmlRender.preview({ html, threadId: vmThreadId, localImages: true, vm: true }),
+          ),
+          Effect.provide(layerHtmlRender(executable).pipe(Layer.provide(layerNetwork))),
+          Effect.map((preview) =>
+            preview.consoleMessages.map((message) => message.text).join("\n"),
+          ),
+        );
+
+      const text = yield* render(
+        urls.map((url) => `<script src="${url}"></script><img src="${url}">`).join("") +
+          `<script>new WebSocket("ws://127.0.0.1:${port}/");</script>`,
+      );
+
+      expect(connections).toBe(0);
+      expect(new Set(dialed)).toEqual(new Set(["allowed.example"]));
+      expect(text).toContain("network allowlist, so these were blocked: ");
+      for (const host of ["blocked.example", "mcp.t3.internal", "127.0.0.1", "localhost", "::1"]) {
+        expect(text.split("were blocked: ")[1]).toContain(host);
+      }
+      expect(text).not.toContain("html_preview has no network");
+      expect(yield* render("<p>hi</p>")).toBe("");
+    }),
   );
 
   it.live("keeps every local file but the page itself out of the browser", (ctx) =>
@@ -497,6 +731,7 @@ describe("HtmlRender", () => {
 
         const preview = yield* htmlRender.preview({
           localImages: true,
+          vm: false,
           html: [
             `<script src="${secretUrl}"></script>`,
             `<iframe src="${secretUrl}" onload="console.log('frame loaded')"></iframe>`,
@@ -548,6 +783,7 @@ describe("HtmlRender", () => {
         const htmlRender = yield* HtmlRender.HtmlRender;
         return yield* htmlRender.preview({
           localImages: true,
+          vm: false,
           html: [
             `<img src="${origin}/x.png"><iframe src="${origin}/"></iframe>`,
             `<script type="speculationrules">{"prefetch":[{"source":"list","urls":["${origin}/prefetch"]}]}</script>`,
@@ -591,6 +827,7 @@ describe("HtmlRender", () => {
       for (const pageRef of [page, pageFileUrl, NodeURL.pathToFileURL(longUnicodePage).href]) {
         const published = yield* htmlRender.publish({
           localImages: true,
+          vm: false,
           threadId,
           path: pageRef,
           title: "Spaced Report",

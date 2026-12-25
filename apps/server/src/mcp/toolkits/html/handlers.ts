@@ -11,9 +11,12 @@ const INVALID_PAGE_ERRORS = new Set([
   "HtmlRenderFileError",
   "HtmlRenderFileNotFoundError",
   "HtmlRenderFileTooLargeError",
+  "HtmlRenderGuestFileError",
+  "HtmlRenderGuestImagesTimeoutError",
   "HtmlRenderImagesNotFoundError",
   "HtmlRenderImageTooLargeError",
   "HtmlRenderPageTooLargeError",
+  "HtmlRenderStoreFullError",
   "HtmlRenderViewportHeightError",
 ]);
 
@@ -30,15 +33,17 @@ const toFailure = (error: { readonly _tag: string; readonly message: string }) =
 
 // The server reads the file, and each local image the page names, for the caller, so only a thread
 // that reads files without asking may pass a path or name a local image; a supervised thread
-// passes the HTML and image data its provider already let it read.
+// passes the HTML and image data its provider already let it read. A VM thread's files are its
+// guest's: either sign that the caller is one keeps its paths off the host.
 const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* (input: {
   readonly html?: string | undefined;
   readonly path?: string | undefined;
 }) {
-  const { limits } = yield* loadCaller();
+  const { scope, caller, limits } = yield* loadCaller();
   const localImages = limits.runtimeMode === "full-access";
+  const vm = scope.thread?.vm === true || caller?.isolation === "vm";
   if (input.html !== undefined && input.path === undefined) {
-    return { html: input.html, localImages };
+    return { html: input.html, localImages, vm };
   }
   if (input.path === undefined || input.html !== undefined) {
     return yield* new OrchestratorMcpFailure({
@@ -52,7 +57,7 @@ const pageSource = Effect.fn("HtmlToolkit.pageSource")(function* (input: {
       message: "Pass html instead of path: only full-access threads may pass a path.",
     });
   }
-  return { path: input.path, localImages };
+  return { path: input.path, localImages, vm };
 });
 
 const handlers = {

@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -63,6 +64,13 @@ export class VmNetworkProxy extends Context.Service<
     readonly caMadeAt: number;
     readonly blocked: VmProxy.VmProxy["blocked"];
     readonly repository: VmProxy.VmProxy["repository"];
+    /**
+     * A proxy to the thread's allowlist, as it is for each connection, for one page the host draws
+     * for it; None when the thread may reach nothing.
+     */
+    readonly servePage: (
+      threadId: ThreadId,
+    ) => Effect.Effect<Option.Option<VmProxy.VmPageProxy>, VmProxy.VmPageProxyError, Scope.Scope>;
     readonly bindPolicy: (policy: PolicyFor, replay: ReplayFor) => Effect.Effect<void>;
     readonly bindMcp: (serve: VmProxy.VmMcpServe) => Effect.Effect<void>;
   }
@@ -79,9 +87,10 @@ export const layer = Layer.effect(
     const { baseDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
     const ca = yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem"));
+    const policy: PolicyFor = (threadId) =>
+      Deferred.await(bound).pipe(Effect.flatMap(({ policyFor }) => policyFor(threadId)));
     const proxy = yield* VmProxy.make({
-      policy: (threadId) =>
-        Deferred.await(bound).pipe(Effect.flatMap(({ policyFor }) => policyFor(threadId))),
+      policy,
       replay: (threadId) =>
         Deferred.await(bound).pipe(Effect.flatMap(({ replayFor }) => replayFor(threadId))),
       serveMcp: (input) =>
@@ -91,6 +100,12 @@ export const layer = Layer.effect(
     return {
       ...proxy,
       caMadeAt: ca.madeAt,
+      servePage: Effect.fn("VmNetworkProxy.servePage")(function* (threadId: ThreadId) {
+        const allowlist = policy(threadId).pipe(Effect.map((current) => current.allowlist));
+        return (yield* allowlist).length === 0
+          ? Option.none()
+          : Option.some(yield* VmProxy.servePage({ allowlist }));
+      }),
       bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (
         policyFor: PolicyFor,
         replayFor: ReplayFor,

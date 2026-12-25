@@ -201,6 +201,14 @@ class VmProxyUpstreamError extends Schema.TaggedError<VmProxyUpstreamError>()(
   }
 }
 
+export class VmPageProxyError extends Schema.TaggedError<VmPageProxyError>()("VmPageProxyError", {
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return "The proxy for a VM thread's page could not start.";
+  }
+}
+
 // Bounded so a guest that floods denials cannot grow host memory; the oldest events go first.
 const BLOCKED_EVENT_BUFFER = 1024;
 
@@ -292,7 +300,66 @@ const systemDial = (input: {
     },
   });
 
+/**
+ * The checks every `CONNECT` passes before anything is dialed. The name is resolved once and only
+ * the returned addresses may be dialed, so a rebinding answer can't slip in.
+ */
+const checkConnect = Effect.fn("VmProxy.checkConnect")(function* <
+  Policy extends Pick<VmNetworkPolicy, "allowlist">,
+>(input: {
+  readonly authority: string;
+  readonly policy: Effect.Effect<Policy>;
+  readonly lookup: NonNullable<VmProxyOptions["lookup"]>;
+}) {
+  const target = connectTarget(input.authority);
+  const hostname = target === undefined ? "(invalid host)" : normalizeHostname(target.hostname);
+  if (
+    target === undefined ||
+    target.port !== TUNNEL_PORT ||
+    NodeNet.isIP(hostname) !== 0 ||
+    isVmInternalHostName(hostname)
+  ) {
+    return { result: "forbidden", hostname } as const;
+  }
+  const policy = yield* input.policy;
+  if (!isAllowlisted(policy.allowlist, hostname)) return { result: "forbidden", hostname } as const;
+  const addresses = yield* input.lookup(hostname);
+  if (addresses.length === 0) return { result: "unresolved", hostname } as const;
+  if (addresses.some(({ address, family }) => isLocalAddress(address, family))) {
+    return { result: "forbidden", hostname } as const;
+  }
+  return { result: "allowed", hostname, addresses, policy } as const;
+});
+
+/** Joins a client's `CONNECT` to `upstream`, a dial to the addresses `checkConnect` returned. */
+const joinTunnel = (input: {
+  readonly hostname: string;
+  readonly upstream: NodeNet.Socket;
+  readonly socket: NodeStream.Duplex;
+  readonly head: Buffer;
+}) => {
+  const { upstream, socket } = input;
+  let established = false;
+  upstream.once("connect", () => {
+    established = true;
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    if (input.head.length > 0) upstream.write(input.head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+  upstream.on("error", () => {
+    if (established) return void socket.destroy();
+    socket.end(rawResponse("502 Bad Gateway", `T3 Code could not connect to ${input.hostname}.\n`));
+  });
+  upstream.once("close", () => {
+    if (established) socket.destroy();
+  });
+  socket.once("close", () => upstream.destroy());
+  socket.on("error", () => upstream.destroy());
+};
+
 const forbiddenBody = (refused: string) => `Blocked by T3 Code's VM network policy: ${refused}.\n`;
+const unresolvedBody = (hostname: string) => `T3 Code could not resolve ${hostname}.\n`;
 const unreachable = (hostname: string) => `${hostname} is not reachable from this VM thread`;
 
 const rawResponse = (status: string, text: string) =>
@@ -817,52 +884,25 @@ export const make = Effect.fnUntraced(function* (
     socket: NodeStream.Duplex,
     head: Buffer,
   ) {
-    const target = connectTarget(request.url ?? "");
-    const hostname = target === undefined ? "(invalid host)" : normalizeHostname(target.hostname);
-    const refuse = (status: string, text: string) =>
-      Effect.sync(() => void socket.end(rawResponse(status, text)));
-    const forbid = report(threadId, hostname, "CONNECT").pipe(
-      Effect.andThen(refuse("403 Forbidden", forbiddenBody(unreachable(hostname)))),
-    );
-    if (
-      target === undefined ||
-      target.port !== TUNNEL_PORT ||
-      NodeNet.isIP(hostname) !== 0 ||
-      isVmInternalHostName(hostname)
-    ) {
-      return yield* forbid;
+    const checked = yield* checkConnect({
+      authority: request.url ?? "",
+      policy: options.policy(threadId),
+      lookup,
+    });
+    const { hostname } = checked;
+    if (checked.result === "forbidden") {
+      yield* report(threadId, hostname, "CONNECT");
+      return void socket.end(rawResponse("403 Forbidden", forbiddenBody(unreachable(hostname))));
     }
-    const policy = yield* options.policy(threadId);
-    if (!isAllowlisted(policy.allowlist, hostname)) return yield* forbid;
-    // Resolve once and dial only what passed the check, so a rebinding answer can't slip in.
-    const addresses = yield* lookup(hostname);
-    if (addresses.length === 0) {
-      return yield* refuse("502 Bad Gateway", `T3 Code could not resolve ${hostname}.\n`);
+    if (checked.result === "unresolved") {
+      return void socket.end(rawResponse("502 Bad Gateway", unresolvedBody(hostname)));
     }
-    if (addresses.some(({ address, family }) => isLocalAddress(address, family))) {
-      return yield* forbid;
-    }
+    const { addresses, policy } = checked;
     if (credentialFor(policy.credentials, hostname) !== undefined) {
       return yield* intercept({ threadId, hostname, addresses, socket, head });
     }
     const upstream = dial({ hostname, port: TUNNEL_PORT, addresses });
-    let established = false;
-    upstream.once("connect", () => {
-      established = true;
-      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      if (head.length > 0) upstream.write(head);
-      upstream.pipe(socket);
-      socket.pipe(upstream);
-    });
-    upstream.on("error", () => {
-      if (established) return void socket.destroy();
-      socket.end(rawResponse("502 Bad Gateway", `T3 Code could not connect to ${hostname}.\n`));
-    });
-    upstream.once("close", () => {
-      if (established) socket.destroy();
-    });
-    socket.once("close", () => upstream.destroy());
-    socket.on("error", () => upstream.destroy());
+    joinTunnel({ hostname, upstream, socket, head });
   });
 
   const server = NodeHttp.createServer();
@@ -945,4 +985,82 @@ export const make = Effect.fnUntraced(function* (
     blocked: Stream.fromPubSub(blockedEvents),
     repository,
   };
+});
+
+/** A proxy on 127.0.0.1 for one page that the host's browser draws for a thread. */
+export interface VmPageProxy {
+  readonly port: number;
+  /** The first hosts it refused, for telling the page's author. */
+  readonly blocked: ReadonlySet<string>;
+}
+
+const MAX_BLOCKED_PAGE_HOSTS = 10;
+
+/**
+ * Serves a page drawn on the host the network of its thread's guest, minus what only the guest
+ * may have: a `CONNECT` passes the same checks, but there are no `*.t3.internal` routes and no
+ * credential is ever read or added. Closes, with its tunnels, with the scope.
+ */
+export const servePage = Effect.fn("VmProxy.servePage")(function* (
+  options: {
+    /** Read for every `CONNECT`. */
+    readonly allowlist: Effect.Effect<ReadonlyArray<string>>;
+  } & Pick<VmProxyOptions, "lookup" | "dial">,
+): Effect.fn.Return<VmPageProxy, VmPageProxyError, Scope.Scope> {
+  const lookup = options.lookup ?? systemLookup;
+  const dial = options.dial ?? systemDial;
+  const policy = Effect.map(options.allowlist, (allowlist) => ({ allowlist }));
+  const blocked = new Set<string>();
+  const block = (hostname: string) => {
+    if (blocked.size < MAX_BLOCKED_PAGE_HOSTS) blocked.add(hostname);
+    return forbiddenBody(unreachable(hostname));
+  };
+  const run = yield* FiberSet.makeRuntime<never>();
+  const server = NodeHttp.createServer((request, response) => {
+    const target = requestTarget(request);
+    const text = block(
+      target === undefined ? "(invalid host)" : normalizeHostname(target.hostname),
+    );
+    response.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+    response.end(text);
+  });
+  server.on("connect", (request: NodeHttp.IncomingMessage, socket: NodeStream.Duplex, head) => {
+    socket.on("error", () => socket.destroy());
+    run(
+      Effect.map(
+        checkConnect({ authority: request.url ?? "", policy, lookup }),
+        ({ hostname, ...checked }) => {
+          if (checked.result === "forbidden") {
+            return void socket.end(rawResponse("403 Forbidden", block(hostname)));
+          }
+          if (checked.result === "unresolved") {
+            return void socket.end(rawResponse("502 Bad Gateway", unresolvedBody(hostname)));
+          }
+          if (socket.destroyed) return;
+          const upstream = dial({ hostname, port: TUNNEL_PORT, addresses: checked.addresses });
+          joinTunnel({ hostname, upstream, socket, head });
+        },
+      ),
+    );
+  });
+  const connections = new Set<NodeStream.Duplex>();
+  server.on("connection", (socket) => {
+    connections.add(socket);
+    socket.once("close", () => connections.delete(socket));
+  });
+  yield* Effect.addFinalizer(() =>
+    Effect.callback<void>((resume) => {
+      server.close(() => resume(Effect.void));
+      for (const socket of connections) socket.destroy();
+    }),
+  );
+  yield* Effect.callback<void, VmPageProxyError>((resume) => {
+    server.once("error", (cause) => resume(Effect.fail(new VmPageProxyError({ cause }))));
+    server.listen(0, "127.0.0.1", () => resume(Effect.void));
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    return yield* new VmPageProxyError({ cause: new Error("The proxy has no port.") });
+  }
+  return { port: address.port, blocked };
 });

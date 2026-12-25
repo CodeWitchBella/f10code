@@ -336,7 +336,7 @@ function run(input: RunInput) {
 
 interface McpInput {
   readonly url: string;
-  readonly calls: ReadonlyArray<string>;
+  readonly calls: ReadonlyArray<string | { readonly name: string; readonly arguments: object }>;
 }
 
 /** The last JSON-RPC message of a JSON or SSE response body. */
@@ -385,12 +385,9 @@ async function mcp(input: McpInput) {
   const tools = (list.message as { result?: { tools?: Array<{ name: string }> } } | null)?.result
     ?.tools;
   const calls = [];
-  for (const [index, name] of input.calls.entries()) {
-    const call = await send({
-      id: 3 + index,
-      method: "tools/call",
-      params: { name, arguments: {} },
-    });
+  for (const [index, entry] of input.calls.entries()) {
+    const { name, ...params } = typeof entry === "string" ? { name: entry, arguments: {} } : entry;
+    const call = await send({ id: 3 + index, method: "tools/call", params: { name, ...params } });
     calls.push({ name, status: call.status, message: call.message });
   }
   return {

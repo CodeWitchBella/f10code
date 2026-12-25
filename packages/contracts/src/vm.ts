@@ -200,13 +200,16 @@ export const VmUnavailableReason = Schema.Literals([
 export type VmUnavailableReason = typeof VmUnavailableReason.Type;
 
 /**
- * Every T3 MCP tool a VM thread may list or call. Each acts on the calling thread alone and
- * reaches nothing on the host; every other tool, including any added later, is refused.
+ * Every T3 MCP tool a VM thread may list or call. Each acts on the calling thread alone and gives
+ * it nothing of the host's: the HTML tools read the page's files in the guest and draw them with
+ * the host's sandboxed browser. Every other tool, including any added later, is refused.
  */
 export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "send_to_user",
   "t3_submit_output",
   "t3_background_wait",
+  "html_preview",
+  "html_render",
 ]);
 
 /**

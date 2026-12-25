@@ -23,7 +23,7 @@ const HtmlPath = Schema.String.annotate({
 });
 
 const PAGE_RULES =
-  "Self-contained: inline <style> and <script>. Local images as absolute paths are inlined. Remote URLs don't load.";
+  "Self-contained: inline <style> and <script>. Local images as absolute paths are inlined. Remote URLs don't load, except in a VM thread over HTTPS from hosts on its network allowlist.";
 
 export const HtmlPreviewTool = Tool.make("html_preview", {
   description: `Check HTML before html_render. Returns PNG, contentHeight, and console output. ${PAGE_RULES} Theme and layout rules are in html_render.`,

@@ -362,6 +362,54 @@ describe("VmProxy", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("gives a page drawn on the host the allowlist and none of the guest's other routes", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["tunneled ok"] }));
+      const dialed: Array<string> = [];
+      const allowlist = yield* Ref.make(["allowed.example", "api.t3.internal", "lan.example"]);
+      const proxy = yield* VmProxy.servePage({
+        allowlist: Ref.get(allowlist),
+        lookup: (hostname) =>
+          Effect.succeed([
+            { address: hostname === "lan.example" ? "192.168.1.1" : PUBLIC_ADDRESS, family: 4 },
+          ]),
+        dial: ({ hostname }) => {
+          dialed.push(hostname);
+          return NodeNet.connect(upstream.port, "127.0.0.1");
+        },
+      });
+      // Node reads a path of digits as a port on localhost.
+      const address = String(proxy.port);
+      const connect = (authority: string) => guestTunnel(address, authority, "allowed.example");
+
+      assert.include((yield* connect("allowed.example:443")).tunneled, "tunneled ok");
+      for (const authority of [
+        "other.example:443",
+        "lan.example:443",
+        "127.0.0.1:443",
+        "localhost:443",
+        "allowed.example:80",
+        "api.t3.internal:443",
+      ]) {
+        const { connect: answer } = yield* connect(authority);
+        assert.equal(statusLine(answer), "HTTP/1.1 403 Forbidden", authority);
+      }
+      for (const host of ["ca.t3.internal", "mcp.t3.internal", "allowed.example", "localhost"]) {
+        const answer = yield* guestRequest(
+          address,
+          `GET http://${host}/ca.pem HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`,
+        );
+        assert.equal(statusLine(answer), "HTTP/1.1 403 Forbidden", host);
+      }
+      assert.includeMembers([...proxy.blocked], ["other.example", "localhost", "ca.t3.internal"]);
+      // Removing a host applies to the page's next connection.
+      yield* Ref.set(allowlist, []);
+      const removed = yield* connect("allowed.example:443");
+      assert.equal(statusLine(removed.connect), "HTTP/1.1 403 Forbidden");
+      assert.deepEqual(dialed, ["allowed.example"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("refuses a VM's connections past its cap until one closes, counting each VM apart", () =>
     Effect.gen(function* () {
       const proxy = yield* VmProxy.make({

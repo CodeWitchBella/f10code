@@ -7,7 +7,7 @@ commit records how.
 
 1. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
    same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
-   forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
+   forge tools through a policy, `request_secret`, `t3_feedback`.
 2. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
    per VM. The site's isolation page says they're coming soon.
 
@@ -33,9 +33,6 @@ commit records how.
 - **A VM thread's Files panel** is read-only and text-only; images, PDFs and video don't preview.
 - **Starting a VM thread from uncommitted local changes.** **VM on current checkout** covers
   committed work only.
-- **HTML renders in a temporary VM.** The browser behind `html_preview` runs on the server's machine with
-  no network. In a short-lived VM of its own it could get the same network allowlist as VM threads.
-  The chat shows the page without network either way.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **CI.** `vm:prove` in CI on KVM-capable runners.
@@ -103,10 +100,8 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   user's own computer (a project's MCP servers run locally, and the remote side can mark a folder as
   trusted). Nobody has tried that. Settle it first, or wait for Zed to change it.
 
-- **MCP apps and visuals in the Linux releases.** Neither shows there today: the desktop app and
-  paired devices use the encrypted connection, which doesn't carry MCP apps, and agents in VM threads
-  have no tool for visuals. To work out: carrying apps over that connection, and drawing visuals in a
-  secondary, temporary VM so the VM network allowlist applies to them too. Asked for on 2026-12-24.
+- **MCP apps in the Linux releases.** They don't show there today: the desktop app and paired devices
+  use the encrypted connection, which doesn't carry them. Asked for on 2026-12-24.
 
 - **Leftovers of the ready-to-announce cut** (2026-12-25):
   - After removing an environment, Android stays on a nearly empty "no longer saved" page.

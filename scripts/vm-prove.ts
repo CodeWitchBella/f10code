@@ -1635,6 +1635,27 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
     url: "http://mcp.t3.internal/mcp",
     calls: ["t3_thread_list", "tool_search"],
   });
+  // The page's path is the guest's to pick: it must be opened in the guest and nowhere else.
+  const hostPage = path.join(base, "host-only.html");
+  const guestPage = "/tmp/t3-vm-prove-page.html";
+  yield* fs.writeFileString(hostPage, "<!doctype html><p>host only</p>");
+  yield* terminal.shell(
+    `printf '<!doctype html><p>guest</p>' > ${guestPage}; ln -sf /etc/passwd /tmp/t3-vm-prove-link.html`,
+    "a page in the VM",
+  );
+  const render = (page: string) => ({
+    name: "html_render",
+    arguments: { path: page, title: "vm:prove", height: 100 },
+  });
+  const pages = yield* terminal.probe("mcp", {
+    url: "http://mcp.t3.internal/mcp",
+    calls: [render(guestPage), render(hostPage), render("/tmp/t3-vm-prove-link.html")],
+  });
+  const rendered = pages.calls.map((call) => {
+    const answer = (call.message as { result?: { isError?: boolean; content?: unknown } } | null)
+      ?.result;
+    return { shown: answer !== undefined && answer.isError !== true, text: toJson(answer ?? null) };
+  });
   const echo = yield* terminal.probe("mcp", {
     url: `http://mcp.t3.internal/servers/${VM_PROVE_ECHO_SERVER}`,
     calls: ["echo"],
@@ -1687,6 +1708,12 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
       "Calling tools outside the allowlist answers like an unknown tool",
       calls.length === 2 && calls.every((call) => call.notFound),
       calls.map((call) => `${call.name}: ${call.error || "(no error)"}`).join("; "),
+    ),
+    check(
+      P,
+      "html_render shows a page from the VM, and neither a host file nor a link out of /tmp",
+      rendered.map((page) => page.shown).join() === "true,false,false",
+      rendered.map((page) => page.text.slice(0, 200)).join("; "),
     ),
     check(
       P,

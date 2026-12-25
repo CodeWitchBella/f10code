@@ -352,7 +352,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP
   literals or `*.t3.internal`. The name is resolved once, refused if any address is local
   (`isLocalAddress`), and dialed only at the checked addresses so a rebinding answer can't slip
-  in. A tunnel is plain TCP unless its host has a credential.
+  in. `checkConnect` does this for guests and for [pages drawn on the host](#t3-mcp-in-vm-threads). A tunnel is plain TCP unless its host has a credential.
 - **TLS is intercepted only to add a credential** (`vmNetworkCredentials`, stored like the
   allowlist, its values in the secret store like MCP variables). The proxy ends the guest's TLS
   with a leaf from its CA and re-sends each request over a new, verified connection to the
@@ -613,6 +613,16 @@ the guest agent starts.
   later, is denied to VM threads until it is added there.
 - **Add a tool only if it acts on the calling thread alone and reads nothing on the host.** Other
   threads, projects, files, previews, devices, settings, and forge credentials are all ways out.
+- **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
+  ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
+  since the reader's own browser shows the same page anyway. A path the guest names, for the page or
+  an image in it, is opened in the guest (`VmWorkspaceFiles.readAgentFile`) and never reaches a host
+  file API; without a guest the call fails. Chrome always has its sandbox here, whatever
+  `T3CODE_SERVER_BROWSER_SANDBOX` says: heights then go unmeasured and a preview fails. Its network is
+  a proxy of its own (`VmProxy.servePage`) that shares the guest proxy's `CONNECT` checks and has no
+  routes and no credentials, so the page gets less than the guest, never more. An empty or unreadable
+  allowlist means no network. Stored pages are counted on disk against a per-thread limit, because a
+  guest can call the tool without its agent, and then no turn names the page.
   [`scripts/vm-prove.ts`](../../scripts/vm-prove.ts) checks from the guest that only these are listed.
 - **The guest never holds a T3 token.** The guest's MCP config names `mcp.t3.internal` with no
   headers. For each request the proxy reads the thread's current MCP session and injects its token

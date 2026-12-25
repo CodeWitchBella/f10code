@@ -313,3 +313,46 @@ it("parses a guest's listing as untrusted", () => {
     truncated: true,
   });
 });
+
+it.effect("reads a file its agent names only from the guest's /workspace and /tmp", () =>
+  Effect.gen(function* () {
+    const { workspace, runner } = yield* workspaceFixture();
+    const files = yield* filesFor(hostGuest(runner, workspace));
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    // The script names the guest's folders, and of the two only /tmp is on this machine.
+    const directory = yield* fileSystem.makeTempDirectoryScoped({
+      directory: "/tmp",
+      prefix: "t3-agent-file-",
+    });
+    const page = path.join(directory, "page.html");
+    yield* fileSystem.writeFileString(page, "<!doctype html>");
+    yield* fileSystem.symlink("/etc/passwd", path.join(directory, "link.html"));
+    yield* fileSystem.makeDirectory(path.join(directory, "folder.html"));
+    const read = (file: string, maxBytes = 1_000, thread = vmThread) =>
+      files.readAgentFile(thread, { path: file, maxBytes });
+
+    const whole = yield* read(page);
+    assert.equal(new TextDecoder().decode(whole.bytes), "<!doctype html>");
+    const start = yield* read(page, 5);
+    assert.deepEqual([start.size, new TextDecoder().decode(start.bytes)], [15, "<!doc"]);
+
+    const pwned = path.join(directory, "pwned");
+    for (const [file, reason] of [
+      ["/etc/passwd", "refused"],
+      [path.join(directory, "link.html"), "refused"],
+      [`${directory}/../../etc/passwd`, "refused"],
+      [path.join(directory, "folder.html"), "refused"],
+      ["page.html", "refused"],
+      [path.join(directory, "missing.html"), "not-found"],
+      [`${directory}/$(touch ${pwned})";touch ${pwned};".html`, "not-found"],
+    ] as const) {
+      assert.equal((yield* Effect.flip(read(file))).reason, reason, file);
+    }
+    assert.isFalse(yield* fileSystem.exists(pwned));
+    // A thread that isn't a VM thread, or can't be read, has no guest to read from.
+    for (const thread of [hostThread, unreadableThread]) {
+      assert.equal((yield* Effect.flip(read(page, 1_000, thread))).reason, "unavailable");
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
