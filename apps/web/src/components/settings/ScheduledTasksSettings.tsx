@@ -125,6 +125,7 @@ import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
 import { readEnvironmentScope } from "~/state/session";
+import { TaskVmAccessMenu } from "../vmAccess/VmAccessMenu";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
 import { SettingsGroup } from "./SettingsGroup";
@@ -132,6 +133,7 @@ import { settingsScopeEnvironmentLabel, settingsScopeEnvironmentLabels } from ".
 import {
   WEBHOOK_SIGNATURE_DEFAULTS,
   changeDraftProject,
+  vmAccessInput,
   scheduleDraftErrors,
   toDateTimeLocalValue,
   webhookDeliveryLabel,
@@ -240,6 +242,7 @@ const EMPTY_DRAFT: DraftState = {
   runtimeMode: "full-access",
   interactionMode: "default",
   gateScript: "",
+  vmAccess: undefined,
   signatureEnabled: false,
   ...WEBHOOK_SIGNATURE_DEFAULTS,
   signatureSecret: "",
@@ -1894,6 +1897,7 @@ function ScheduledTaskEditorForm({
         clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
         draft.runtimeMode,
       interactionMode: draft.interactionMode,
+      ...(draft.threadId ? {} : vmAccessInput(draft.vmAccess, selectedProjectId, task)),
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: "web",
     };
@@ -1945,6 +1949,7 @@ function ScheduledTaskEditorForm({
                   projectId: defaultScheduledTaskProjectId(projectsOn(next.environmentId), scope),
                   modelSelection: null,
                   branch: "",
+                  vmAccess: undefined,
                 }));
               }}
             >
@@ -2207,6 +2212,19 @@ function ScheduledTaskEditorForm({
               ) : null}
             </div>
           </Field>
+
+          {/* A task bound to a thread runs with that thread's own access. */}
+          {selectedProject && !draft.threadId ? (
+            <Field label={gt`VM access`} htmlFor="scheduled-task-vm-access">
+              <TaskVmAccessMenu
+                id="scheduled-task-vm-access"
+                environmentId={environmentId}
+                projectId={selectedProject.id}
+                change={draft.vmAccess}
+                onChange={(vmAccess) => setDraft((current) => ({ ...current, vmAccess }))}
+              />
+            </Field>
+          ) : null}
 
           <div className="space-y-3">
             {task?.schedule.type === "interval" &&

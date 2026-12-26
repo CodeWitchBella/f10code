@@ -18,6 +18,7 @@ import {
   matchesScheduledTaskScope,
   scheduleFromDraft,
   taskToDraft,
+  vmAccessInput,
 } from "./scheduledTasksSettings.logic";
 
 const laptopId = EnvironmentId.make("laptop");
@@ -136,6 +137,19 @@ describe("fixed-time scheduled tasks", () => {
     expect(
       changeDraftProject({ ...moved, threadMode: "new_thread" }, task.projectId, task),
     ).toMatchObject({ threadId: "", branch: "release" });
+  });
+
+  it("sends only an edited VM access, and drops it with the project", () => {
+    const task = { ...legacyTask, vmAccess: { network: { "pypi.org": true } } };
+    const draft = taskToDraft(task);
+    expect(vmAccessInput(draft.vmAccess, task.projectId, task)).toEqual({});
+    expect(vmAccessInput(undefined, task.projectId, task)).toEqual({ vmAccess: null });
+    const moved = changeDraftProject(draft, "project:other", task);
+    expect(vmAccessInput(moved.vmAccess, moved.projectId, task)).toEqual({});
+    const chosen = { network: { "example.com": true } };
+    expect(vmAccessInput(chosen, moved.projectId, task)).toEqual({ vmAccess: chosen });
+    const restored = changeDraftProject(moved, task.projectId, task);
+    expect(vmAccessInput(restored.vmAccess, restored.projectId, task)).toEqual({});
   });
 
   it("keeps a fixed run time and rejects a cleared one", () => {

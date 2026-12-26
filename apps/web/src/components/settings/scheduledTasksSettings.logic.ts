@@ -1,3 +1,4 @@
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { isWebhookDedupeTemplate } from "@t3tools/contracts";
@@ -16,6 +17,7 @@ import {
   type RuntimeMode,
   type ProviderInteractionMode,
   type ServerSettings,
+  type VmAccessChange,
 } from "@t3tools/contracts";
 import {
   parseMaxDeliveryAge,
@@ -158,6 +160,8 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly gateScript: string;
+  /** What the task's threads may reach, over their project; undefined follows it. */
+  readonly vmAccess: VmAccessChange | undefined;
   readonly signatureEnabled: boolean;
   readonly signatureHeader: string;
   readonly signatureEncoding: "hex" | "base64";
@@ -364,6 +368,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     gateScript: task.gateScript ?? "",
+    vmAccess: task.vmAccess,
     ...(schedule.type === "webhook" && schedule.signature !== null
       ? {
           signatureEnabled: true,
@@ -397,7 +402,10 @@ export function unbindDraftFromThread(draft: DraftState): DraftState {
 export function changeDraftProject(
   draft: DraftState,
   projectId: string,
-  saved: Pick<ScheduledTask, "projectId" | "threadId" | "workspaceStrategy"> | null = null,
+  saved: Pick<
+    ScheduledTask,
+    "projectId" | "threadId" | "workspaceStrategy" | "vmAccess"
+  > | null = null,
 ): DraftState {
   if (projectId === draft.projectId) return draft;
   if (saved && projectId === saved.projectId) {
@@ -406,10 +414,22 @@ export function changeDraftProject(
       ...workspaceDraft(saved.workspaceStrategy),
       projectId,
       threadId: saved.threadId ?? "",
+      vmAccess: saved.vmAccess,
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, branch: "" };
+  return { ...unbindDraftFromThread(draft), projectId, branch: "", vmAccess: undefined };
+}
+
+/** The access a save sends: only an edited one, since sending any needs `providers:manage`. */
+export function vmAccessInput(
+  vmAccess: VmAccessChange | undefined,
+  projectId: string,
+  saved: Pick<ScheduledTask, "projectId" | "vmAccess"> | null,
+): { readonly vmAccess?: VmAccessChange | null } {
+  // The server drops a moved task's access by itself.
+  const kept = saved?.projectId === projectId ? saved.vmAccess : undefined;
+  return Equal.equals(vmAccess, kept) ? {} : { vmAccess: vmAccess ?? null };
 }
 
 export function scheduledTaskDefaultModel(
