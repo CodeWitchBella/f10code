@@ -178,6 +178,7 @@ import {
   type ThreadId,
   resolveIdleCompaction,
   isDelegatedAppThread,
+  threadVmId,
 } from "@t3tools/contracts";
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
@@ -1817,7 +1818,7 @@ export const makeClaudeQueryRunner = (
         vm === undefined
           ? undefined
           : yield* vmWorkspace
-              .prepare({ threadId: vm.execution.threadId, branch: vm.branch })
+              .prepare({ ...vm.execution, branch: vm.branch })
               .pipe(Effect.mapError((cause) => queryRunnerError(cause, "prepareVm")));
       if (input.resume && sdkOptions.resume !== undefined && vm !== undefined) {
         // A turn the server stopped never reached its turn-end pull.
@@ -6994,6 +6995,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           adapterOptions.settings.binaryPath,
           adapterOptions.environment,
         );
+        const vmId = threadVmId({ id: input.threadId, vmId: input.runtimePolicy.vmId });
         const vmExecution: ClaudeVmExecution | undefined =
           input.runtimePolicy.isolation !== "vm"
             ? undefined
@@ -7004,7 +7006,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 })
               : {
                   threadId: input.threadId,
-                  mirrorDir: vmMirrorDirectory(path, adapterOptions.vm.baseDir, input.threadId),
+                  vmId,
+                  mirrorDir: vmMirrorDirectory(path, adapterOptions.vm.baseDir, vmId),
                   guestAuth: yield* adapterOptions.vm.guestAuth,
                 };
         // A guest-chosen id names host mirror paths, so a VM thread's must be a session UUID.
@@ -7034,7 +7037,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           function* (attachments: ReadonlyArray<ChatAttachment>) {
             if (vmExecution === undefined || attachments.length === 0) return undefined;
             const staged = new Map<string, VmAttachmentPaths>();
-            const handle = yield* vmRuntime.ensure(vmExecution.threadId);
+            const handle = yield* vmRuntime.ensure(vmExecution.vmId);
             for (const attachment of attachments) {
               const hostPath = resolveAttachmentPath({ attachmentsDir, attachment });
               if (hostPath === null) continue;

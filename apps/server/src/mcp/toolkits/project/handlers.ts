@@ -450,12 +450,14 @@ const launchesThread = McpToolAccess.startsThreads(
             "A VM thread starts threads only in its own project, whose access it has. No thread was created.",
         });
       }
-      const vmAccess =
+      const vmCaller =
         caller?.isolation === "vm"
-          ? (yield* context.threads
-              .getThreadRecords(caller.id, [])
-              .pipe(Effect.mapError(unavailable))).thread.vmAccess
+          ? yield* context.threads.getThreadRecords(caller.id, []).pipe(
+              Effect.flatMap(({ thread }) => context.threads.withVmAccess(thread)),
+              Effect.mapError(unavailable),
+            )
           : undefined;
+      const toolOverrides = (vmCaller ?? caller)?.toolOverrides;
       const projectSettings =
         replaying || project === undefined
           ? undefined
@@ -568,9 +570,9 @@ const launchesThread = McpToolAccess.startsThreads(
         runtimeMode: startedRuntimeMode,
         interactionMode,
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
-        ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),
-        // With the same project, checked above, a VM caller's own access and so never more.
-        ...(vmAccess === undefined ? {} : { vmAccess }),
+        ...(toolOverrides === undefined ? {} : { toolOverrides }),
+        // With the same project, checked above, the access of a VM caller's VM and so never more.
+        ...(vmCaller?.vmAccess === undefined ? {} : { vmAccess: vmCaller.vmAccess }),
         workspaceStrategy: strategy,
         // A blank message is no message: clients that fill every optional field send "".
         ...(!input.message?.trim() && attachments.length === 0

@@ -5,7 +5,7 @@ import type {
   ProjectId,
   PullRequestReviewGuide,
   TextGenerationError,
-  ThreadId,
+  OrchestrationV2AppThread,
 } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
@@ -52,7 +52,7 @@ export interface PrContentGenerationResult {
 
 export interface BranchNameGenerationInput {
   /** A VM thread's run goes to its guest, with `modelSelection` naming the thread's own instance. */
-  vmThreadId?: ThreadId | undefined;
+  vmThread?: Pick<OrchestrationV2AppThread, "id" | "vmId"> | undefined;
   naming?: BranchNamingOptions | undefined;
   cwd: string;
   message: string;
@@ -69,7 +69,7 @@ export interface BranchNameGenerationResult {
 
 export interface ThreadTitleGenerationInput {
   /** A VM thread's run goes to its guest, with `modelSelection` naming the thread's own instance. */
-  vmThreadId?: ThreadId | undefined;
+  vmThread?: Pick<OrchestrationV2AppThread, "id" | "vmId"> | undefined;
   linkedContext?: string | undefined;
   cwd: string;
   message: string;

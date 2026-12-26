@@ -76,6 +76,7 @@ import {
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { withVmAccess } from "../vm/VmMembers.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -564,6 +565,14 @@ export const layerWithOptions = (
               : tools.servers,
         };
       });
+      /** With the MCP servers of the VM it works in, which can be another thread's. */
+      const readThread = (threadId: ThreadId) =>
+        projectionStore
+          .getThread(threadId)
+          .pipe(
+            Effect.flatMap(withVmAccess),
+            Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore),
+          );
       // A VM thread's guest gets only the stdio servers opted into VM threads, which run on the
       // host behind its proxy. Unreadable settings or thread give it none.
       const vmThreadTools = Effect.fn("ProviderSessionManagerV2.vmThreadTools")(function* (
@@ -601,7 +610,7 @@ export const layerWithOptions = (
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings)) return;
           const settings = yield* serverSettings.value.getSettings;
-          const { projectId, toolOverrides } = yield* projectionStore.getThread(threadId);
+          const { projectId, toolOverrides } = yield* readThread(threadId);
           const names = resolveVmAccess(settings, projectId, { toolOverrides }).mcpServers;
           const allowed = resolveAgentTools(settings, projectId, toolOverrides).servers.filter(
             (server) => names.has(server.name),
@@ -684,8 +693,7 @@ export const layerWithOptions = (
         function* (threadId: ThreadId, settings: ServerSettingsValue) {
           const known = (yield* mcpSessions.read(threadId))?.tools?.unexpanded ?? [];
           if (environmentReferenceNames(known).length === 0) return;
-          const { isolation, projectId, toolOverrides } =
-            yield* projectionStore.getThread(threadId);
+          const { isolation, projectId, toolOverrides } = yield* readThread(threadId);
           if (isolation !== "vm") return;
           const names = resolveVmAccess(settings, projectId, { toolOverrides }).mcpServers;
           if (known.every(({ name }) => names.has(name))) return;
@@ -768,7 +776,7 @@ export const layerWithOptions = (
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
             settingsRead = settings;
-            const thread = yield* projectionStore.getThread(threadId);
+            const thread = yield* readThread(threadId);
             const mcpProject = {
               id: thread.projectId,
               servers: new Set(
@@ -1010,7 +1018,7 @@ export const layerWithOptions = (
           Effect.gen(function* () {
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const { mcpProject, browser, device, tools } = yield* agentAccessSettings(threadId);
-            const thread = yield* projectionStore.getThread(threadId).pipe(Effect.option);
+            const thread = yield* readThread(threadId).pipe(Effect.option);
             // A thread that can't be read gets a VM thread's credential, which can do least.
             const vm = Option.isNone(thread) || thread.value.isolation === "vm";
             const vmTools = vm ? yield* vmThreadTools(thread, tools) : tools;
@@ -3795,12 +3803,17 @@ export const layerWithOptions = (
       });
 
       if (Option.isSome(serverSettings)) {
+        const attachedThreadIds = Ref.get(sessions).pipe(
+          Effect.map(
+            (current) =>
+              new Set([...current.values()].flatMap((entry) => [...entry.attachedThreadIds])),
+          ),
+        );
         yield* (yield* serverSettings.value.subscribeChanges).pipe(
           Stream.runForEach(
             Effect.fnUntraced(function* (settings) {
-              const entries = [...(yield* Ref.get(sessions)).values()];
               yield* Effect.forEach(
-                new Set(entries.flatMap((entry) => [...entry.attachedThreadIds])),
+                yield* attachedThreadIds,
                 (threadId) => forgetVariablesOfServersTurnedOff(threadId, settings),
                 { discard: true },
               );
@@ -3815,9 +3828,15 @@ export const layerWithOptions = (
           ),
         ).pipe(
           Stream.runForEach(({ event }) =>
-            Effect.flatMap(getSettings, (settings) =>
-              forgetVariablesOfServersTurnedOff(event.threadId, settings),
-            ),
+            Effect.gen(function* () {
+              const settings = yield* getSettings;
+              // The access of a whole VM, so of every thread in it.
+              yield* Effect.forEach(
+                (yield* attachedThreadIds).add(event.threadId),
+                (threadId) => forgetVariablesOfServersTurnedOff(threadId, settings),
+                { discard: true },
+              );
+            }),
           ),
           Effect.catch((cause) =>
             Effect.logWarning("Stopped following VM threads' access changes.", { cause }),

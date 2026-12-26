@@ -180,6 +180,7 @@ const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(funct
     interactionMode: input.thread.interactionMode,
     cwd: VM_GUEST_WORKSPACE,
     isolation: "vm",
+    ...(input.thread.vmId === undefined ? {} : { vmId: input.thread.vmId }),
     ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
   });
 });

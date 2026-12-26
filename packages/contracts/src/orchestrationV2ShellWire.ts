@@ -64,6 +64,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   branch: "null",
   worktreePath: "null",
   isolation: "keep",
+  vmId: "keep",
   linkedPullRequest: "keep",
   pullRequests: "keep",
   branchPullRequest: "keep",

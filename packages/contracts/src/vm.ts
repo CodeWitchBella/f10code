@@ -291,6 +291,8 @@ const VmAccessSwitch = {
 
 /** What a VM thread may reach now, or what a new one in the project would, with every value's source. */
 export const VmAccessView = Schema.Struct({
+  /** The access is a VM's: `threads` others work in it too, and `changed` says it has own choices. */
+  shared: Schema.optionalKey(Schema.Struct({ threads: Schema.Int, changed: Schema.Boolean })),
   /** Not enforced yet. */
   forge: Schema.Struct({
     value: VmForgeAccess,
@@ -503,6 +505,19 @@ export const VmAvailability = Schema.Struct({
 });
 export type VmAvailability = typeof VmAvailability.Type;
 
+/**
+ * Names a VM: the id of the thread it was made for, which keeps naming it once that thread is
+ * deleted while others still work there. Never a thread to act on.
+ */
+export const VmId = TrimmedNonEmptyString.pipe(Schema.brand("VmId"));
+export type VmId = typeof VmId.Type;
+
+/** The VM a VM thread works in. */
+export const threadVmId = (thread: {
+  readonly id: ThreadId;
+  readonly vmId?: VmId | undefined;
+}): VmId => thread.vmId ?? VmId.make(thread.id);
+
 /** Where a VM thread's repository is in its guest. */
 export const VM_WORKSPACE_PATH = "/workspace";
 const VM_WORKSPACE_CWD_PREFIX = "vm-thread:";
@@ -553,13 +568,19 @@ export type VmState = typeof VmState.Type;
 
 export const VmThreadInput = Schema.Struct({ threadId: ThreadId });
 
-/** The thread's agent is working in its VM; the VM was left as it was. */
+/** An agent is working in the thread's VM; the VM was left as it was. */
 export class ThreadVmRunActiveError extends Schema.TaggedError<ThreadVmRunActiveError>()(
   "ThreadVmRunActiveError",
-  { threadId: ThreadId },
+  {
+    threadId: ThreadId,
+    /** The agent is that of another thread in the same VM. */
+    otherThread: Schema.optionalKey(Schema.Literal(true)),
+  },
 ) {
   override get message(): string {
-    return "This thread's agent is working in its VM. Stop the turn first.";
+    return this.otherThread
+      ? "Another thread's agent is working in this VM. Stop its turn first."
+      : "This thread's agent is working in its VM. Stop the turn first.";
   }
 }
 

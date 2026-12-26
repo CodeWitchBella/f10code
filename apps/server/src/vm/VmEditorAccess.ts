@@ -9,9 +9,11 @@ import {
   type ThreadId,
   type VmEditorSshKey,
   ThreadVmEditorError,
+  type VmId,
+  threadVmId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { shortHash, VM_GUEST_HOME, VM_GUEST_PROXY_ENV } from "@t3tools/vm-firecracker/runtime";
+import { shortHash, VM_GUEST_HOME, vmGuestProxyEnv } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -62,7 +64,7 @@ const OFFERED_KEY_TAG = "f10-offered-key";
 const OFFERED_KEY = new RegExp(`^${OFFERED_KEY_TAG} (\\S+ \\S+)$`);
 const ACCEPTED_FINGERPRINT = /^Accepted publickey .*? (SHA256:[A-Za-z0-9+/]+)/;
 
-const sshdCommand = [
+const sshdCommand = (threadId: ThreadId, vmId: VmId) => [
   "/usr/sbin/sshd",
   "-i",
   "-e",
@@ -84,7 +86,7 @@ const sshdCommand = [
     "PrintLastLog no",
     "Subsystem sftp internal-sftp",
     // The agent's way out, so the editor's language servers reach allowlisted hosts too.
-    `SetEnv ${Object.entries({ ...VM_GUEST_PROXY_ENV, LANG: "C.UTF-8" })
+    `SetEnv ${Object.entries({ ...vmGuestProxyEnv(threadId, vmId), LANG: "C.UTF-8" })
       .map(([name, value]) => `${name}=${value}`)
       .join(" ")}`,
   ].flatMap((option) => ["-o", option]),
@@ -266,7 +268,11 @@ const make = Effect.gen(function* () {
       let signedIn = false;
       const offeredKeys: string[] = [];
       const authorizedKeys = keys.map((key) => `${key.publicKey}\n`).join("");
-      const vm = yield* workspace.prepare({ threadId, branch: thread.branch });
+      const vm = yield* workspace.prepare({
+        threadId,
+        vmId: threadVmId(thread),
+        branch: thread.branch,
+      });
       const installed = yield* vm.exec({
         command: ["/bin/sh", "-c", INSTALL_KEYS, "sh", GUEST_DIRECTORY, authorizedKeys],
         stdin: yield* hostKey,
@@ -276,7 +282,7 @@ const make = Effect.gen(function* () {
         return yield* new VmEditorSetupError({ message: installed.stderr.trim() });
       }
       // Its lease keeps the VM running while the editor is connected.
-      const sshd = yield* vm.spawn({ command: sshdCommand, cwd: VM_GUEST_HOME });
+      const sshd = yield* vm.spawn({ command: sshdCommand(threadId, vm.vmId), cwd: VM_GUEST_HOME });
       const log = yield* sshd.stderr.pipe(
         Stream.decodeText(),
         Stream.splitLines,
@@ -428,7 +434,9 @@ const make = Effect.gen(function* () {
     if (thread === null) return yield* new ThreadVmEditorError({ threadId, reason: "not-vm" });
     yield* hostKey.pipe(Effect.mapError(failed));
     // Started here, so a VM that can't start says so instead of the editor's retries.
-    yield* workspace.prepare({ threadId, branch: thread.branch }).pipe(Effect.mapError(failed));
+    yield* workspace
+      .prepare({ threadId, vmId: threadVmId(thread), branch: thread.branch })
+      .pipe(Effect.mapError(failed));
     const address = yield* listen(threadId).pipe(Effect.mapError(failed));
     const signIn = yield* Deferred.make<ReadonlyArray<string> | null, ThreadVmEditorError>();
     signIns.set(threadId, signIn);

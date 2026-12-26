@@ -1,13 +1,13 @@
 /**
- * `VmRuntime` on Firecracker: one VM per thread, a shared read-only rootfs, a per-thread
- * data disk over a shared project layer, guest commands through the guest agent on the vsock socket.
+ * `VmRuntime` on Firecracker: a shared read-only rootfs, a data disk per VM over a shared project
+ * layer, guest commands through the guest agent on the vsock socket.
  */
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- FileSystem has no statfs.
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import {
-  ThreadId,
+  VmId,
   type VmAvailability,
   type VmBrokerStatus,
   type VmIsolationLevel,
@@ -214,7 +214,7 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 const encoder = new TextEncoder();
 const isGuestArchiveError = Schema.is(GuestArchiveError);
 const isProjectLayerError = Schema.is(ProjectLayerError);
-const isThreadId = Schema.is(ThreadId);
+const isVmId = Schema.is(VmId);
 const HASHED_DIRECTORY = /^id-[0-9a-f]{16}$/u;
 
 /** A host-side boot step failed; the cause of a `VmBootError`. */
@@ -374,7 +374,7 @@ interface SlotUid {
 }
 
 interface RunningVm {
-  readonly threadId: ThreadId;
+  readonly vmId: VmId;
   /** Its unit is `paths.unit`. */
   readonly paths: ThreadPaths;
   readonly slotUid: SlotUid | undefined;
@@ -404,7 +404,7 @@ interface RunningVm {
 interface ScannedUsage extends HibernationUsage {
   readonly home: VmHome;
   /** Undefined for a directory no thread known to this server resolves to. */
-  readonly threadId: ThreadId | undefined;
+  readonly vmId: VmId | undefined;
 }
 
 /** A `spawnPersistent` process: it outlives its VM's hibernations, not its stops. */
@@ -416,9 +416,11 @@ interface PersistentProcess {
 }
 
 interface ThreadEntry {
-  readonly threadId: ThreadId;
+  readonly vmId: VmId;
   readonly lock: Semaphore.Semaphore;
   readonly persistent: Set<PersistentProcess>;
+  /** Taken by each pull, so the copy a pull leaves on the host is never older than the last one's. */
+  readonly pulls: Semaphore.Semaphore;
   transition: "starting" | "stopping" | undefined;
   waitingFor: VmState["waitingFor"];
   imageProgress: VmState["imageProgress"];
@@ -684,42 +686,43 @@ const make = Effect.gen(function* () {
   }
   yield* userLayers.sweep;
 
-  const threads = new Map<ThreadId, ThreadEntry>();
-  const changes = yield* PubSub.unbounded<ThreadId>();
+  const threads = new Map<VmId, ThreadEntry>();
+  const changes = yield* PubSub.unbounded<VmId>();
   const setupRemakes = yield* PubSub.sliding<VmSetupRemake>(256);
   const usedCids = new Set<number>();
 
-  const entryFor = (threadId: ThreadId): ThreadEntry => {
-    let entry = threads.get(threadId);
+  const entryFor = (vmId: VmId): ThreadEntry => {
+    let entry = threads.get(vmId);
     if (entry === undefined) {
       entry = {
-        threadId,
+        vmId,
         lock: Semaphore.makeUnsafe(1),
         persistent: new Set(),
+        pulls: Semaphore.makeUnsafe(1),
         transition: undefined,
         waitingFor: undefined,
         imageProgress: undefined,
         vm: undefined,
         failure: undefined,
       };
-      threads.set(threadId, entry);
+      threads.set(vmId, entry);
     }
     return entry;
   };
 
   // Names the VM's unit and its slot map entry, which thread directory names don't fit.
-  const vmId = (threadId: ThreadId) => shortHash(`${config.stateDir}\0${threadId}`);
+  const hostId = (vmId: VmId) => shortHash(`${config.stateDir}\0${vmId}`);
   // The VM that makes a setup image for a thread's start: no thread id contains a NUL.
-  const setupBuildId = (threadId: ThreadId) => ThreadId.make(`\0setup\0${threadId}`);
+  const setupBuildId = (vmId: VmId) => VmId.make(`\0setup\0${vmId}`);
 
   /** A thread's paths in `home`. Isolated, its directory is named after its slot. */
-  const pathsFor = (threadId: ThreadId, home: VmHome, slot?: number): ThreadPaths => {
-    const id = vmId(threadId);
+  const pathsFor = (vmId: VmId, home: VmHome, slot?: number): ThreadPaths => {
+    const id = hostId(vmId);
     const placed = home.slots === undefined ? undefined : slot;
     const directory =
       placed !== undefined
         ? path.join(home.threads, formatSlot(placed))
-        : path.join(home.threads, threadDirectoryName(threadId));
+        : path.join(home.threads, threadDirectoryName(vmId));
     // As `vmRuntimeLink` names it from the unit.
     const runtime = path.join(runtimeRoot, id);
     const vsock = path.join(runtime, path.basename(IN_DIRECTORY.vsock));
@@ -759,29 +762,29 @@ const make = Effect.gen(function* () {
     };
   };
 
-  const publish = (threadId: ThreadId) => PubSub.publish(changes, threadId).pipe(Effect.asVoid);
+  const publish = (vmId: VmId) => PubSub.publish(changes, vmId).pipe(Effect.asVoid);
 
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
 
   /** The thread's paths in `home`'s directory `name`: slotted, the name is its slot. */
-  const pathsNamed = (threadId: ThreadId, home: VmHome, name: string) =>
-    pathsFor(threadId, home, home.slots === undefined ? undefined : Number(name));
+  const pathsNamed = (vmId: VmId, home: VmHome, name: string) =>
+    pathsFor(vmId, home, home.slots === undefined ? undefined : Number(name));
 
   /** The thread's paths in its slot of `home`, when it has one whose directory exists. */
-  const slotted = Effect.fnUntraced(function* (threadId: ThreadId, home: VmHome) {
+  const slotted = Effect.fnUntraced(function* (vmId: VmId, home: VmHome) {
     if (home.slots === undefined) return undefined;
-    const slot = yield* home.slots.lookup(vmId(threadId)).pipe(Effect.orElseSucceed(Option.none));
-    const placed = Option.isSome(slot) ? pathsFor(threadId, home, slot.value) : undefined;
+    const slot = yield* home.slots.lookup(hostId(vmId)).pipe(Effect.orElseSucceed(Option.none));
+    const placed = Option.isSome(slot) ? pathsFor(vmId, home, slot.value) : undefined;
     return placed !== undefined && (yield* exists(placed.directory)) ? placed : undefined;
   });
 
   /** The thread's paths where its directory is: its isolated slot, else its contained directory. */
-  const locate = Effect.fnUntraced(function* (threadId: ThreadId) {
-    return (yield* slotted(threadId, isolatedHome)) ?? pathsFor(threadId, userHome);
+  const locate = Effect.fnUntraced(function* (vmId: VmId) {
+    return (yield* slotted(vmId, isolatedHome)) ?? pathsFor(vmId, userHome);
   });
 
-  const deriveState = Effect.fnUntraced(function* (threadId: ThreadId): Effect.fn.Return<VmState> {
-    const entry = threads.get(threadId);
+  const deriveState = Effect.fnUntraced(function* (vmId: VmId): Effect.fn.Return<VmState> {
+    const entry = threads.get(vmId);
     if (entry?.transition !== undefined) {
       return {
         status: entry.transition,
@@ -792,7 +795,7 @@ const make = Effect.gen(function* () {
     if (entry?.vm !== undefined) {
       return { status: "running", isolation: entry.vm.paths.home.level };
     }
-    const paths = yield* locate(threadId);
+    const paths = yield* locate(vmId);
     const hasDisk = yield* exists(paths.dataDisk);
     const failure = entry?.failure === undefined ? {} : { failure: entry.failure };
     const hibernated = hasDisk && (yield* exists(paths.snapshot.state));
@@ -956,7 +959,7 @@ const make = Effect.gen(function* () {
   ) {
     vm.stopping = true;
     entry.transition = "stopping";
-    yield* publish(entry.threadId);
+    yield* publish(entry.vmId);
     const timer = vm.idleTimer;
     vm.idleTimer = undefined;
     if (timer !== undefined) yield* Fiber.interrupt(timer);
@@ -981,7 +984,7 @@ const make = Effect.gen(function* () {
     usedCids.delete(vm.guestCid);
     if (entry.vm === vm) entry.vm = undefined;
     entry.transition = undefined;
-    yield* publish(entry.threadId);
+    yield* publish(entry.vmId);
   }, Effect.uninterruptible);
 
   // Their VM stopped without a snapshot to resume them from.
@@ -1001,8 +1004,8 @@ const make = Effect.gen(function* () {
 
   // Another server sharing the T3 home may run it; only its record says so. When systemd can't
   // be asked, it counts as running.
-  const isRunning = Effect.fnUntraced(function* (threadId: ThreadId, paths: ThreadPaths) {
-    if (threads.get(threadId)?.vm !== undefined) return true;
+  const isRunning = Effect.fnUntraced(function* (vmId: VmId, paths: ThreadPaths) {
+    if (threads.get(vmId)?.vm !== undefined) return true;
     const record = yield* readRecord(paths.record);
     if (Option.isNone(record)) return false;
     return yield* units.read(record.value.unit).pipe(
@@ -1019,10 +1022,10 @@ const make = Effect.gen(function* () {
 
   // A name only resolves to the thread whose lock guards it: `id-<hash>` names and slots belong
   // to threads this server knows, any other valid name is its thread's id.
-  const threadIdOf = (home: VmHome, known: ReadonlyMap<string, ThreadId>, name: string) =>
+  const threadIdOf = (home: VmHome, known: ReadonlyMap<string, VmId>, name: string) =>
     known.get(name) ??
     (home.slots === undefined &&
-    isThreadId(name) &&
+    isVmId(name) &&
     threadDirectoryName(name) === name &&
     !HASHED_DIRECTORY.test(name)
       ? name
@@ -1030,10 +1033,10 @@ const make = Effect.gen(function* () {
 
   const hibernationUsage = Effect.fnUntraced(function* (
     home: VmHome,
-    known: ReadonlyMap<string, ThreadId>,
+    known: ReadonlyMap<string, VmId>,
     name: string,
   ) {
-    const threadId = threadIdOf(home, known, name);
+    const vmId = threadIdOf(home, known, name);
     const hibernation = path.join(home.threads, name, "hibernation");
     const files = yield* fs.readDirectory(hibernation).pipe(Effect.option);
     if (Option.isNone(files)) return [];
@@ -1044,15 +1047,14 @@ const make = Effect.gen(function* () {
         allocated += Number(Option.getOrElse(info.value.blocks, () => 0)) * 512;
       }
     }
-    const paths = threadId === undefined ? undefined : pathsNamed(threadId, home, name);
+    const paths = vmId === undefined ? undefined : pathsNamed(vmId, home, name);
     const usage: ScannedUsage = {
       home,
       directory: name,
-      threadId,
+      vmId,
       allocated,
       hibernatedAt: paths === undefined ? undefined : yield* vmstateTime(paths),
-      droppable:
-        threadId !== undefined && paths !== undefined && !(yield* isRunning(threadId, paths)),
+      droppable: vmId !== undefined && paths !== undefined && !(yield* isRunning(vmId, paths)),
     };
     return [usage];
   });
@@ -1063,12 +1065,12 @@ const make = Effect.gen(function* () {
     if (slots === undefined) {
       return new Map(Array.from(threads.keys(), (id) => [threadDirectoryName(id), id]));
     }
-    const byVm = new Map(Array.from(threads.keys(), (id) => [vmId(id), id]));
+    const byVm = new Map(Array.from(threads.keys(), (id) => [hostId(id), id]));
     const assigned = yield* slots.read.pipe(Effect.orElseSucceed(() => new Map<string, number>()));
     return new Map(
       Array.from(assigned).flatMap(([vm, slot]) => {
-        const threadId = byVm.get(vm);
-        return threadId === undefined ? [] : [[formatSlot(slot), threadId] as const];
+        const vmId = byVm.get(vm);
+        return vmId === undefined ? [] : [[formatSlot(slot), vmId] as const];
       }),
     );
   });
@@ -1092,28 +1094,27 @@ const make = Effect.gen(function* () {
   // Never waits for another thread's lock: one that holds it is starting or hibernating, and a
   // hibernate holding its own lock would deadlock with another doing the same.
   const dropSnapshot = (usage: ScannedUsage, reason: "expired" | "disk-space") => {
-    const threadId = usage.threadId;
-    if (threadId === undefined) return Effect.succeed(false);
-    const paths = pathsNamed(threadId, usage.home, usage.directory);
+    const vmId = usage.vmId;
+    if (vmId === undefined) return Effect.succeed(false);
+    const paths = pathsNamed(vmId, usage.home, usage.directory);
     return Semaphore.withPermitsIfAvailable(
-      entryFor(threadId).lock,
+      entryFor(vmId).lock,
       1,
     )(
       Effect.gen(function* () {
         // It may have restored, or restored and hibernated again, since it was measured.
         const unchanged =
-          !(yield* isRunning(threadId, paths)) &&
-          (yield* vmstateTime(paths)) === usage.hibernatedAt;
+          !(yield* isRunning(vmId, paths)) && (yield* vmstateTime(paths)) === usage.hibernatedAt;
         if (!unchanged) return false;
-        yield* discardStopped(paths).pipe(Effect.ensuring(publish(threadId)));
-        yield* losePersistent(entryFor(threadId));
-        yield* Effect.logInfo("Dropped a hibernated VM's snapshot", { threadId, reason });
+        yield* discardStopped(paths).pipe(Effect.ensuring(publish(vmId)));
+        yield* losePersistent(entryFor(vmId));
+        yield* Effect.logInfo("Dropped a hibernated VM's snapshot", { vmId, reason });
         return true;
       }),
     ).pipe(
       Effect.map(Option.getOrElse(() => false)),
       Effect.catch((cause) =>
-        Effect.logWarning("Could not drop a hibernated VM's snapshot", { threadId, cause }).pipe(
+        Effect.logWarning("Could not drop a hibernated VM's snapshot", { vmId, cause }).pipe(
           Effect.as(false),
         ),
       ),
@@ -1143,7 +1144,7 @@ const make = Effect.gen(function* () {
    * Under the hibernating thread's lock; false when its snapshot doesn't fit even so. Once it
    * fits, the room stays reserved until the hibernate releases it.
    */
-  const makeHibernationRoom = Effect.fnUntraced(function* (threadId: ThreadId, vm: RunningVm) {
+  const makeHibernationRoom = Effect.fnUntraced(function* (vmId: VmId, vm: RunningVm) {
     const home = vm.paths.home;
     const directory = path.basename(vm.paths.directory);
     const scanned = yield* hibernationUsages(home);
@@ -1167,7 +1168,7 @@ const make = Effect.gen(function* () {
         .map(([name, reservation]) => ({
           home,
           directory: name,
-          threadId: undefined,
+          vmId: undefined,
           allocated: reservation.bytes,
           hibernatedAt: undefined,
           droppable: false,
@@ -1200,7 +1201,7 @@ const make = Effect.gen(function* () {
       const next = plan.evict[0];
       if (next === undefined) {
         if (!plan.fits) {
-          yield* Effect.logWarning("No room on disk to hibernate a VM", { threadId, freeBytes });
+          yield* Effect.logWarning("No room on disk to hibernate a VM", { vmId, freeBytes });
         } else {
           reservedRoom.set(vm.paths.directory, {
             bytes: vm.memoryBytes,
@@ -1241,8 +1242,8 @@ const make = Effect.gen(function* () {
     vm: RunningVm,
     reason: "idle" | "shutdown",
   ) {
-    const threadId = entry.threadId;
-    yield* Effect.annotateCurrentSpan({ threadId, reason });
+    const vmId = entry.vmId;
+    yield* Effect.annotateCurrentSpan({ vmId, reason });
     const paths = vm.paths;
     const inUse = () => reason === "idle" && (vm.leases > 0 || vm.proxyConnections.open > 0);
     // A shutdown has no time for a graceful stop within its limit.
@@ -1276,13 +1277,13 @@ const make = Effect.gen(function* () {
       // A paused guest opens nothing new; a request from here on waits for the outcome.
       const paused = !vm.stopping && (yield* setVmPaused(paths.apiSocket, true));
       const idle = paused && !inUse();
-      if (idle) yield* Effect.logDebug("Snapshotting a VM", { threadId, reason });
+      if (idle) yield* Effect.logDebug("Snapshotting a VM", { vmId, reason });
       const created =
         idle &&
-        (yield* makeHibernationRoom(threadId, vm).pipe(
+        (yield* makeHibernationRoom(vmId, vm).pipe(
           Effect.catch((cause) =>
             Effect.logWarning("Could not measure the room to hibernate a VM", {
-              threadId,
+              vmId,
               cause,
             }).pipe(Effect.as(false)),
           ),
@@ -1326,13 +1327,12 @@ const make = Effect.gen(function* () {
             // The guest never runs again, so the snapshot matches the disk it leaves.
             const kept = yield* fs.rename(paths.pendingState, paths.snapshot.state).pipe(
               Effect.tapError((cause) =>
-                Effect.logWarning("Could not keep a hibernated VM's snapshot", { threadId, cause }),
+                Effect.logWarning("Could not keep a hibernated VM's snapshot", { vmId, cause }),
               ),
               Effect.isSuccess,
             );
             yield* stopVm(entry, vm, kept ? "hibernated" : "kill");
-            if (kept && reason === "idle")
-              yield* Effect.logInfo("Hibernated an idle VM", { threadId });
+            if (kept && reason === "idle") yield* Effect.logInfo("Hibernated an idle VM", { vmId });
           }),
         );
       }
@@ -1345,19 +1345,19 @@ const make = Effect.gen(function* () {
       const resumed = yield* setVmPaused(paths.apiSocket, false);
       if (paused && !resumed) {
         yield* Effect.logWarning("Could not resume a VM after a hibernate; stopping it", {
-          threadId,
+          vmId,
         });
         return yield* stopVm(entry, vm, stopHow);
       }
       yield* wake;
       // As the idle stop did before hibernation; a VM in use retries at its next idle timeout.
       if ((!paused || (idle && !created)) && !inUse()) {
-        yield* Effect.logWarning("Could not hibernate a VM; stopping it", { threadId, reason });
+        yield* Effect.logWarning("Could not hibernate a VM; stopping it", { vmId, reason });
         return yield* stopVm(entry, vm, stopHow);
       }
       if (vsockReset) yield* reattachPersistent(entry, vm);
       yield* Effect.logInfo("Kept an idle VM running: it has open sessions or connections", {
-        threadId,
+        vmId,
         sessions: vm.leases,
         connections: vm.proxyConnections.open,
       });
@@ -1423,7 +1423,7 @@ const make = Effect.gen(function* () {
         Effect.suspend(() =>
           entry.vm === vm && !vm.stopping
             ? Effect.void
-            : Effect.fail(new VmNotRunningError({ threadId: vm.threadId })),
+            : Effect.fail(new VmNotRunningError({ vmId: vm.vmId })),
         ),
       ),
     );
@@ -1561,13 +1561,13 @@ const make = Effect.gen(function* () {
   });
 
   /** Stops a unit a record names, unless another live server runs it; then drops the record. */
-  const settlePrevious = Effect.fnUntraced(function* (threadId: ThreadId, paths: ThreadPaths) {
+  const settlePrevious = Effect.fnUntraced(function* (vmId: VmId, paths: ThreadPaths) {
     const previous = yield* readRecord(paths.record);
     if (Option.isNone(previous)) return;
     const { owner: previousOwner, unit } = previous.value;
     const loaded = (yield* units.read(unit)) !== undefined;
     if (loaded && previousOwner.pid !== pid && (yield* isAlive(previousOwner))) {
-      return yield* new VmInUseError({ threadId });
+      return yield* new VmInUseError({ vmId });
     }
     if (loaded) yield* units.stop(unit);
     yield* removeRecord({ file: paths.record, record: previous.value, runtimeRoot });
@@ -1597,7 +1597,7 @@ const make = Effect.gen(function* () {
    * count. Its record named a unit that no longer runs.
    */
   const moveIntoSlot = Effect.fnUntraced(function* (
-    threadId: ThreadId,
+    vmId: VmId,
     from: ThreadPaths,
     to: ThreadPaths,
   ) {
@@ -1611,7 +1611,7 @@ const make = Effect.gen(function* () {
       }
     }
     if (names.length > 0) {
-      yield* Effect.logInfo("Moved a VM into its slot", { threadId, level: to.home.level });
+      yield* Effect.logInfo("Moved a VM into its slot", { vmId, level: to.home.level });
     }
   });
 
@@ -1628,22 +1628,22 @@ const make = Effect.gen(function* () {
    * Where this start runs its VM: at the strongest level the host allows now (`isolationStatus`).
    * A thread whose disk lives at a stronger level never moves down to a weaker one.
    */
-  const chooseHome = Effect.fnUntraced(function* (threadId: ThreadId, status: IsolationStatus) {
+  const chooseHome = Effect.fnUntraced(function* (vmId: VmId, status: IsolationStatus) {
     const level = status.isolation.level;
     const home = level === undefined ? undefined : homeAt(level);
     if (home === undefined) {
       return yield* new VmBootError({
-        threadId,
+        vmId,
         stage: "start",
         detail: isolationRefusal(status.isolation),
       });
     }
-    const located = yield* locate(threadId);
+    const located = yield* locate(vmId);
     const weaker =
       (yield* exists(located.dataDisk)) && LEVEL_RANK[located.home.level] < LEVEL_RANK[home.level];
     if (weaker) {
       return yield* new VmBootError({
-        threadId,
+        vmId,
         stage: "start",
         detail: `This thread's VM runs isolated, and VMs can only run ${home.level} here now. ${isolationRefusal(status.isolation)}`,
       });
@@ -1672,10 +1672,10 @@ const make = Effect.gen(function* () {
     fs.remove(paths.directory, { recursive: true, force: true });
 
   /** A build VM's slot goes back once its directory is gone. */
-  const freeBuildSlot = Effect.fnUntraced(function* (buildId: ThreadId, paths: ThreadPaths) {
+  const freeBuildSlot = Effect.fnUntraced(function* (buildId: VmId, paths: ThreadPaths) {
     const slots = paths.home.slots;
     if (slots === undefined || paths.slot === undefined || (yield* exists(paths.directory))) return;
-    yield* slots.freeSlot(vmId(buildId));
+    yield* slots.freeSlot(hostId(buildId));
   });
 
   // A guest command as root in a setup VM: its exit code and the end of its output.
@@ -1708,12 +1708,12 @@ const make = Effect.gen(function* () {
 
   /**
    * Makes a project's setup image in a VM of its own, never on the host: as root over the image
-   * and `workspace`, a checkout of one commit, with `threadId`'s allowlist and credentials.
+   * and `workspace`, a checkout of one commit, with `vmId`'s allowlist and credentials.
    * The guest writes the image of what it changed to a drive of its own; the host only cuts that
    * file to the length the guest reports and hands it, unread, to the project's later guests.
    */
   const runSetup = Effect.fn("VmRuntime.runSetup")(function* (input: {
-    readonly threadId: ThreadId;
+    readonly vmId: VmId;
     readonly home: VmHome;
     readonly files: VmHostFiles;
     readonly tools: VmHostTools;
@@ -1729,7 +1729,7 @@ const make = Effect.gen(function* () {
     if (owner === undefined) return yield* new ProjectLayerError({ step: "setup" });
     // The thread's own: its start, under its lock, is the only one that builds with this id, and
     // deleting its VM removes one a stopped server left behind.
-    const buildId = setupBuildId(input.threadId);
+    const buildId = setupBuildId(input.vmId);
     const placed =
       home.slots !== undefined
         ? yield* placeInSlot(buildId, home, input.tools.setfacl, input.launch.probe).pipe(
@@ -1823,7 +1823,7 @@ const make = Effect.gen(function* () {
         );
         yield* server
           .run((socket) =>
-            proxyHandler({ threadId: input.threadId, socket, holdsVm: () => {}, setup: true }),
+            proxyHandler({ vmId: input.vmId, socket, holdsVm: () => {}, setup: true }),
           )
           .pipe(Effect.ignore, Effect.forkIn(scope));
         yield* openProxySocket(paths, slotUid);
@@ -1858,7 +1858,7 @@ const make = Effect.gen(function* () {
       );
       if (version !== GuestAgent.GUEST_AGENT_PROTOCOL) return yield* notBooted;
 
-      yield* Effect.logInfo("Running a project's VM setup", { threadId: input.threadId });
+      yield* Effect.logInfo("Running a project's VM setup", { vmId: input.vmId });
       const ran = yield* runAsRoot(
         agent,
         ["/usr/local/sbin/t3-setup", "run"],
@@ -1940,18 +1940,18 @@ const make = Effect.gen(function* () {
    * top of the user's subordinate ids (`probe`), which the launcher maps the same way.
    */
   const placeInSlot = Effect.fnUntraced(function* (
-    threadId: ThreadId,
+    vmId: VmId,
     home: VmHome,
     setfacl: string | undefined,
     probe: LauncherProbe | undefined,
   ) {
-    const fail = (detail: string) => new VmBootError({ threadId, stage: "start", detail });
+    const fail = (detail: string) => new VmBootError({ vmId, stage: "start", detail });
     const slots = home.slots;
     if (slots === undefined || userId === undefined || setfacl === undefined) {
       return yield* fail(`This server can't run ${home.level} VMs.`);
     }
     const slotError = (cause: { readonly message: string }) =>
-      new VmBootError({ threadId, stage: "start", cause, detail: cause.message });
+      new VmBootError({ vmId, stage: "start", cause, detail: cause.message });
     const vmUid = Effect.fnUntraced(function* () {
       const subuid = probe?.subuid ?? undefined;
       const subgid = probe?.subgid ?? undefined;
@@ -1962,7 +1962,7 @@ const make = Effect.gen(function* () {
       yield* fs
         .makeDirectory(home.threads, { recursive: true, mode: 0o700 })
         .pipe(Effect.mapError(slotError));
-      const slot = yield* slots.slotFor(vmId(threadId)).pipe(Effect.mapError(slotError));
+      const slot = yield* slots.slotFor(hostId(vmId)).pipe(Effect.mapError(slotError));
       // Kept from a larger range: its uid would leave the range's top half.
       if (slot >= capacity) {
         return yield* fail(
@@ -1972,7 +1972,7 @@ const make = Effect.gen(function* () {
       return { slot, uid: isolatedVmIds(subuid, subgid, slot).uid };
     });
     const { slot, uid } = yield* vmUid();
-    const paths = pathsFor(threadId, home, slot);
+    const paths = pathsFor(vmId, home, slot);
     const files = vmFilesIn(paths.directory);
     const slotUid: SlotUid = {
       slot,
@@ -1993,27 +1993,27 @@ const make = Effect.gen(function* () {
     settings: VmSettings,
     rootless: VmLaunch,
   ) {
-    const threadId = entry.threadId;
+    const vmId = entry.vmId;
     const { paths, slotUid } =
       home.slots !== undefined
-        ? yield* placeInSlot(threadId, home, tools.setfacl, rootless.probe)
-        : { paths: pathsFor(threadId, home), slotUid: undefined };
+        ? yield* placeInSlot(vmId, home, tools.setfacl, rootless.probe)
+        : { paths: pathsFor(vmId, home), slotUid: undefined };
     const fail = (stage: VmBootError["stage"]) => (cause: unknown) =>
-      new VmBootError({ threadId, stage, cause });
+      new VmBootError({ vmId, stage, cause });
     const owner = ownerStartTime;
-    if (owner === undefined) return yield* new VmBootError({ threadId, stage: "start" });
+    if (owner === undefined) return yield* new VmBootError({ vmId, stage: "start" });
 
     const settle = (at: ThreadPaths) =>
-      settlePrevious(threadId, at).pipe(
+      settlePrevious(vmId, at).pipe(
         Effect.mapError((error) => (error._tag === "VmInUseError" ? error : fail("start")(error))),
       );
     yield* settle(paths);
     // Isolated, the slot's directory exists only once it was placed, so a move into it comes after.
     yield* ensureDirectory(paths, slotUid).pipe(Effect.mapError(fail("disk")));
-    const contained = pathsFor(threadId, userHome);
+    const contained = pathsFor(vmId, userHome);
     if (home.level === "isolated" && (yield* exists(contained.directory))) {
       yield* settle(contained);
-      yield* moveIntoSlot(threadId, contained, paths).pipe(
+      yield* moveIntoSlot(vmId, contained, paths).pipe(
         Effect.andThen(fs.remove(contained.directory, { recursive: true, force: true })),
         Effect.mapError(fail("disk")),
       );
@@ -2032,10 +2032,10 @@ const make = Effect.gen(function* () {
             Effect.acquireUseRelease(
               Effect.sync(() => {
                 entry.waitingFor = "setup";
-              }).pipe(Effect.andThen(publish(threadId))),
+              }).pipe(Effect.andThen(publish(vmId))),
               () =>
                 runSetup({
-                  threadId,
+                  vmId,
                   home,
                   files,
                   tools,
@@ -2046,12 +2046,12 @@ const make = Effect.gen(function* () {
               () =>
                 Effect.sync(() => {
                   entry.waitingFor = undefined;
-                }).pipe(Effect.andThen(publish(threadId))),
+                }).pipe(Effect.andThen(publish(vmId))),
             ),
         },
       });
     });
-    const repository = repositoryFor(threadId).pipe(
+    const repository = repositoryFor(vmId).pipe(
       Effect.filterOrFail(
         (found) => found !== undefined,
         () => new VmHostStepError({ step: "repository" }),
@@ -2078,7 +2078,7 @@ const make = Effect.gen(function* () {
         Effect.mapError(
           (cause) =>
             new VmBootError({
-              threadId,
+              vmId,
               stage: "disk",
               cause,
               // The setup's own output, or the reason, says what went wrong; serial.log would not.
@@ -2097,13 +2097,13 @@ const make = Effect.gen(function* () {
     let setup = remakeOver === undefined ? yield* linkedSetup : undefined;
     const bootArgs = () => (setup === undefined ? BOOT_ARGS : SETUP_LAYER_BOOT_ARGS);
     const startFailure = (cause: { readonly message: string }) =>
-      new VmBootError({ threadId, stage: "start", cause, detail: cause.message });
+      new VmBootError({ vmId, stage: "start", cause, detail: cause.message });
     const agentDrive = yield* agentDrives
       .ensure(tools.mksquashfs)
       .pipe(Effect.mapError(startFailure));
-    const claudeDrive = yield* claudeFor(threadId).pipe(Effect.mapError(startFailure));
+    const claudeDrive = yield* claudeFor(vmId).pipe(Effect.mapError(startFailure));
     // The guest finds the user's config by its place after Claude's drive.
-    const userConfigDrive = claudeDrive === undefined ? undefined : yield* userConfigFor(threadId);
+    const userConfigDrive = claudeDrive === undefined ? undefined : yield* userConfigFor(vmId);
     const { kernel, rootfs, firecracker } = files;
     const sources = {
       kernel,
@@ -2149,23 +2149,23 @@ const make = Effect.gen(function* () {
       stage: VmBootError["stage"],
       exited: Deferred.Deferred<UnitState | undefined>,
     ) {
-      if (!(yield* Deferred.isDone(exited))) return new VmBootError({ threadId, stage });
+      if (!(yield* Deferred.isDone(exited))) return new VmBootError({ vmId, stage });
       const state = yield* Deferred.await(exited);
       const journal = `journalctl --user -u ${paths.unit}`;
       const launcherFailed =
         state?.result === "exit-code" ? launcherExitReason(state.execMainStatus) : undefined;
       if (launcherFailed !== undefined) {
         return new VmBootError({
-          threadId,
+          vmId,
           stage,
-          detail: `${LAUNCHER} didn't start the VM for thread ${threadId} (exit code ${state?.execMainStatus}): ${launcherFailed} \`${journal}\` has details.`,
+          detail: `${LAUNCHER} didn't start the VM of thread ${vmId} (exit code ${state?.execMainStatus}): ${launcherFailed} \`${journal}\` has details.`,
         });
       }
       const how = state === undefined ? "" : ` (${state.result}, status ${state.execMainStatus})`;
       return new VmBootError({
-        threadId,
+        vmId,
         stage,
-        detail: `The VM for thread ${threadId} stopped while it started${how}. Its firecracker.log and serial.log, and \`${journal}\`, have details.`,
+        detail: `The VM of thread ${vmId} stopped while it started${how}. Its firecracker.log and serial.log, and \`${journal}\`, have details.`,
       });
     });
 
@@ -2198,7 +2198,7 @@ const make = Effect.gen(function* () {
         }).pipe(Effect.mapError(fail("start")));
         exited = unitExited;
         const vm: RunningVm = {
-          threadId,
+          vmId,
           paths,
           slotUid,
           scope,
@@ -2268,7 +2268,7 @@ const make = Effect.gen(function* () {
               };
               return Effect.acquireUseRelease(
                 Effect.sync(() => holdsVm(true)),
-                () => proxyHandler({ threadId, socket, holdsVm }),
+                () => proxyHandler({ vmId, socket, holdsVm }),
                 () => Effect.sync(() => holdsVm(false)),
               );
             })
@@ -2310,7 +2310,7 @@ const make = Effect.gen(function* () {
           );
           if (reopened.length > 0) {
             return yield* new VmBootError({
-              threadId,
+              vmId,
               stage: "start",
               detail: `Inputs changed during the restore: ${reopened.join(", ")}.`,
             });
@@ -2340,7 +2340,7 @@ const make = Effect.gen(function* () {
         if (version === undefined) return yield* yield* unitFailure("connect", unitExited);
         if (version !== GuestAgent.GUEST_AGENT_PROTOCOL) {
           return yield* new VmBootError({
-            threadId,
+            vmId,
             stage: "connect",
             detail: `The VM image's guest agent speaks protocol ${version}, and this server needs ${GuestAgent.GUEST_AGENT_PROTOCOL}. Rebuild the image with \`vp run vm:image\`.`,
           });
@@ -2375,7 +2375,7 @@ const make = Effect.gen(function* () {
           );
     if (changed !== undefined && changed.length > 0) {
       yield* Effect.logInfo("Booting a hibernated VM instead of restoring it: its inputs changed", {
-        threadId,
+        vmId,
         changed,
       });
     }
@@ -2383,14 +2383,14 @@ const make = Effect.gen(function* () {
       const restored = yield* launch(recorded).pipe(
         Effect.tapError((cause) =>
           Effect.logWarning("Could not restore a hibernated VM; booting it instead", {
-            threadId,
+            vmId,
             cause,
           }),
         ),
         Effect.option,
       );
       if (Option.isSome(restored)) {
-        yield* Effect.logInfo("Restored a hibernated VM", { threadId });
+        yield* Effect.logInfo("Restored a hibernated VM", { vmId });
         return { vm: restored.value, createdDisk, restored: true };
       }
     }
@@ -2400,7 +2400,7 @@ const make = Effect.gen(function* () {
     // Only here: a restored VM keeps its processes, and goes on without what it booted without.
     if (remakeOver !== undefined) {
       const image = remakeOver;
-      yield* Effect.logInfo("Making the thread's VM setup over the updated image", { threadId });
+      yield* Effect.logInfo("Making the thread's VM setup over the updated image", { vmId });
       const remade = yield* repository.pipe(
         Effect.flatMap((from) => linkSetup(from, image)),
         Effect.andThen(linkedSetup),
@@ -2410,12 +2410,12 @@ const make = Effect.gen(function* () {
         Effect.catch((cause) =>
           Effect.logWarning(
             "Could not make the thread's VM setup over the updated image; starting without it",
-            { threadId, cause },
+            { vmId, cause },
           ).pipe(Effect.as({ setup: undefined, missing: setupMissing(cause) })),
         ),
       );
       setup = remade.setup;
-      remake = { threadId, ...(remade.missing === undefined ? {} : { missing: remade.missing }) };
+      remake = { vmId, ...(remade.missing === undefined ? {} : { missing: remade.missing }) };
     }
     yield* discardHibernation(paths).pipe(Effect.mapError(fail("start")));
     const vm = yield* launch(undefined);
@@ -2430,7 +2430,7 @@ const make = Effect.gen(function* () {
     pty?: { readonly cols: number; readonly rows: number },
   ) {
     const commandError = (cause: unknown) =>
-      new VmCommandError({ threadId: vm.threadId, operation, cause });
+      new VmCommandError({ vmId: vm.vmId, operation, cause });
     const env = { ...GUEST_BASE_ENV, ...input.env };
     if (input.command.length === 0) {
       return yield* commandError(new Error("A guest command needs a program."));
@@ -2454,7 +2454,7 @@ const make = Effect.gen(function* () {
     operation: VmCommandError["operation"],
   ) {
     const commandError = (cause: unknown) =>
-      new VmCommandError({ threadId: vm.threadId, operation, cause });
+      new VmCommandError({ vmId: vm.vmId, operation, cause });
     yield* Effect.acquireRelease(acquireLease(vm), () => releaseLease(entry, vm));
     yield* awaitRunning(entry, vm);
     const child = yield* agentOpen(vm, input, operation);
@@ -2500,7 +2500,7 @@ const make = Effect.gen(function* () {
         process.child.reattach(vm.agent).pipe(
           Effect.catch((cause) =>
             Effect.logWarning("Could not reattach a process after a restore", {
-              threadId: entry.threadId,
+              vmId: entry.vmId,
               cause,
             }).pipe(Effect.andThen(process.child.lose)),
           ),
@@ -2512,14 +2512,14 @@ const make = Effect.gen(function* () {
   // or stops between the start and the lease.
   const holdVm = Effect.fnUntraced(function* (entry: ThreadEntry) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      yield* ensure(entry.threadId);
+      yield* ensure(entry.vmId);
       const vm = entry.vm;
       if (vm === undefined) continue;
       yield* acquireLease(vm);
       if (yield* Effect.isSuccess(awaitRunning(entry, vm))) return vm;
       yield* releaseLease(entry, vm);
     }
-    return yield* new VmNotRunningError({ threadId: entry.threadId });
+    return yield* new VmNotRunningError({ vmId: entry.vmId });
   });
 
   // Running and attached, starting or restoring the VM; `hold` also keeps it running until idle.
@@ -2534,7 +2534,7 @@ const make = Effect.gen(function* () {
           persistent.holder.vm = yield* holdVm(entry);
         }
       } else if (!running || !(yield* persistent.child.attached)) {
-        yield* ensure(entry.threadId);
+        yield* ensure(entry.vmId);
       }
       const vm = entry.vm;
       if (vm !== undefined && !(yield* persistent.child.attached)) {
@@ -2561,7 +2561,7 @@ const make = Effect.gen(function* () {
     input: VmCommand,
   ) {
     const commandError = (cause: unknown) =>
-      new VmCommandError({ threadId: entry.threadId, operation: "spawn", cause });
+      new VmCommandError({ vmId: entry.vmId, operation: "spawn", cause });
     const holder: PersistentProcess["holder"] = { vm: undefined };
     const vm = yield* Effect.acquireRelease(
       holdVm(entry).pipe(Effect.tap((vm) => Effect.sync(() => (holder.vm = vm)))),
@@ -2672,7 +2672,7 @@ const make = Effect.gen(function* () {
   }, Effect.scoped);
 
   const makeHandle = (entry: ThreadEntry, vm: RunningVm, createdDisk: boolean): VmHandle => ({
-    threadId: vm.threadId,
+    vmId: vm.vmId,
     createdDisk,
     spawn: (input) => spawnGuest(entry, vm, input, "spawn").pipe(provideHost),
     spawnPersistent: (input) => spawnPersistent(entry, input).pipe(provideHost),
@@ -2746,8 +2746,7 @@ const make = Effect.gen(function* () {
               .stream(input.hostPath)
               .pipe(
                 Stream.mapError(
-                  (cause) =>
-                    new VmCommandError({ threadId: vm.threadId, operation: "copyIn", cause }),
+                  (cause) => new VmCommandError({ vmId: vm.vmId, operation: "copyIn", cause }),
                 ),
               );
       const result = yield* runGuest(
@@ -2767,7 +2766,7 @@ const make = Effect.gen(function* () {
       );
       if (result.exitCode !== 0) {
         return yield* new VmCommandError({
-          threadId: vm.threadId,
+          vmId: vm.vmId,
           operation: "copyIn",
           exitCode: result.exitCode,
         });
@@ -2777,7 +2776,7 @@ const make = Effect.gen(function* () {
       input: Parameters<VmHandle["copyInDirectory"]>[0],
     ) {
       const failed = (exitCode?: number, cause?: unknown) =>
-        new VmCommandError({ threadId: vm.threadId, operation: "copyIn", exitCode, cause });
+        new VmCommandError({ vmId: vm.vmId, operation: "copyIn", exitCode, cause });
       yield* Effect.scoped(
         Effect.gen(function* () {
           // Host tar archives links as links, so nothing outside `hostPath` reaches the guest.
@@ -2814,63 +2813,67 @@ const make = Effect.gen(function* () {
         }),
       );
     }, provideHost),
-    pull: Effect.fn("VmRuntime.pull")(function* (input: Parameters<VmHandle["pull"]>[0]) {
-      return yield* Effect.scoped(
-        Effect.gen(function* () {
-          const child = yield* spawnGuest(
-            entry,
-            vm,
-            {
-              command: [
-                "/bin/sh",
-                "-c",
-                `cd -- "$1" 2>/dev/null || exit ${GUEST_PATH_MISSING}; exec tar --format=pax --ignore-failed-read --warning=no-file-changed -cf - .`,
-                "sh",
-                input.guestPath,
-              ],
-            },
-            "pull",
-          );
-          yield* Stream.run(Stream.empty, child.stdin);
-          const extracted = yield* Effect.exit(
-            replaceDirectoryFromTar({ archive: child.stdout, hostPath: input.hostPath }),
-          );
-          const archiveError = Exit.isFailure(extracted)
-            ? Option.getOrUndefined(Cause.findErrorOption(extracted.cause))
-            : undefined;
-          if (isGuestArchiveError(archiveError) && archiveError.reason !== "invalid-archive") {
-            return yield* new VmPullError({ threadId: vm.threadId, reason: archiveError.reason });
-          }
-          const exitCode = yield* child.exitCode;
-          if (exitCode === GUEST_PATH_MISSING) return Option.none();
-          // tar exits 1 when a file changed while it was read, as transcripts do mid-turn.
-          if (exitCode !== 0 && exitCode !== 1) {
-            return yield* new VmCommandError({
-              threadId: vm.threadId,
-              operation: "pull",
-              exitCode,
-            });
-          }
-          if (Exit.isSuccess(extracted)) {
-            // tar always ends its output with an end-of-archive block.
-            if (Option.isSome(extracted.value)) return extracted.value;
-            return yield* new VmPullError({ threadId: vm.threadId, reason: "invalid-archive" });
-          }
-          return yield* isGuestArchiveError(archiveError)
-            ? new VmPullError({ threadId: vm.threadId, reason: archiveError.reason })
-            : new VmCommandError({
-                threadId: vm.threadId,
+    pull: Effect.fn("VmRuntime.pull")(
+      function* (input: Parameters<VmHandle["pull"]>[0]) {
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const child = yield* spawnGuest(
+              entry,
+              vm,
+              {
+                command: [
+                  "/bin/sh",
+                  "-c",
+                  `cd -- "$1" 2>/dev/null || exit ${GUEST_PATH_MISSING}; exec tar --format=pax --ignore-failed-read --warning=no-file-changed -cf - .`,
+                  "sh",
+                  input.guestPath,
+                ],
+              },
+              "pull",
+            );
+            yield* Stream.run(Stream.empty, child.stdin);
+            const extracted = yield* Effect.exit(
+              replaceDirectoryFromTar({ archive: child.stdout, hostPath: input.hostPath }),
+            );
+            const archiveError = Exit.isFailure(extracted)
+              ? Option.getOrUndefined(Cause.findErrorOption(extracted.cause))
+              : undefined;
+            if (isGuestArchiveError(archiveError) && archiveError.reason !== "invalid-archive") {
+              return yield* new VmPullError({ vmId: vm.vmId, reason: archiveError.reason });
+            }
+            const exitCode = yield* child.exitCode;
+            if (exitCode === GUEST_PATH_MISSING) return Option.none();
+            // tar exits 1 when a file changed while it was read, as transcripts do mid-turn.
+            if (exitCode !== 0 && exitCode !== 1) {
+              return yield* new VmCommandError({
+                vmId: vm.vmId,
                 operation: "pull",
-                cause: Cause.squash(extracted.cause),
+                exitCode,
               });
-        }),
-      );
-    }, provideHost),
+            }
+            if (Exit.isSuccess(extracted)) {
+              // tar always ends its output with an end-of-archive block.
+              if (Option.isSome(extracted.value)) return extracted.value;
+              return yield* new VmPullError({ vmId: vm.vmId, reason: "invalid-archive" });
+            }
+            return yield* isGuestArchiveError(archiveError)
+              ? new VmPullError({ vmId: vm.vmId, reason: archiveError.reason })
+              : new VmCommandError({
+                  vmId: vm.vmId,
+                  operation: "pull",
+                  cause: Cause.squash(extracted.cause),
+                });
+          }),
+        );
+      },
+      entry.pulls.withPermit,
+      provideHost,
+    ),
   });
 
-  const ensure = Effect.fn("VmRuntime.ensure")(function* (threadId: ThreadId) {
-    yield* Effect.annotateCurrentSpan({ threadId });
-    const entry = entryFor(threadId);
+  const ensure = Effect.fn("VmRuntime.ensure")(function* (vmId: VmId) {
+    yield* Effect.annotateCurrentSpan({ vmId });
+    const entry = entryFor(vmId);
     return yield* withLock(
       entry,
       Effect.gen(function* () {
@@ -2880,7 +2883,7 @@ const make = Effect.gen(function* () {
         // A start now would take the snapshot the server stop is about to write or just wrote.
         if (shutdownDeadline !== undefined) {
           return yield* new VmBootError({
-            threadId,
+            vmId,
             stage: "start",
             detail: "The server is stopping.",
           });
@@ -2920,18 +2923,18 @@ const make = Effect.gen(function* () {
         const { status, probe } = yield* hostNow;
         entry.transition = "starting";
         entry.failure = undefined;
-        yield* publish(threadId);
+        yield* publish(vmId);
         // A build lands the image under the same paths, so the probe's files stay valid.
         const waitForImage = Effect.gen(function* () {
           const wait = yield* imageGate.wait;
           if (wait === undefined) return;
           entry.waitingFor = "image";
-          yield* publish(threadId);
+          yield* publish(vmId);
           const reportProgress = imageGate.progress.pipe(
             Stream.runForEach((percent) =>
               Effect.suspend(() => {
                 entry.imageProgress = percent;
-                return publish(threadId);
+                return publish(vmId);
               }),
             ),
             Effect.andThen(Effect.never),
@@ -2948,7 +2951,7 @@ const make = Effect.gen(function* () {
         });
         const gateImage = waitForImage.pipe(
           Effect.mapError(
-            (cause) => new VmBootError({ threadId, stage: "start", cause, detail: cause.message }),
+            (cause) => new VmBootError({ vmId, stage: "start", cause, detail: cause.message }),
           ),
         );
         // Only a missing folder fails it: a read-only images folder still boots.
@@ -2979,7 +2982,7 @@ const make = Effect.gen(function* () {
               : Effect.succeed({ status, probe }),
           ),
           Effect.flatMap((host) =>
-            chooseHome(threadId, host.status).pipe(
+            chooseHome(vmId, host.status).pipe(
               Effect.flatMap((home) =>
                 boot(entry, home, host.probe.files, host.probe.tools, settings, host.status.launch),
               ),
@@ -3006,7 +3009,7 @@ const make = Effect.gen(function* () {
           Effect.ensuring(
             Effect.suspend(() => {
               entry.transition = undefined;
-              return publish(threadId);
+              return publish(vmId);
             }),
           ),
         );
@@ -3017,44 +3020,44 @@ const make = Effect.gen(function* () {
     );
   }, provideHost);
 
-  const stop = Effect.fn("VmRuntime.stop")(function* (threadId: ThreadId) {
-    yield* Effect.annotateCurrentSpan({ threadId });
-    const entry = entryFor(threadId);
+  const stop = Effect.fn("VmRuntime.stop")(function* (vmId: VmId) {
+    yield* Effect.annotateCurrentSpan({ vmId });
+    const entry = entryFor(vmId);
     yield* withLock(
       entry,
       Effect.gen(function* () {
         if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
         // A stop ends everything the agent started, hibernated or not.
-        yield* locate(threadId).pipe(
+        yield* locate(vmId).pipe(
           Effect.flatMap(discardHibernation),
           Effect.catch((cause) =>
-            Effect.logWarning("Could not discard a hibernated VM", { threadId, cause }),
+            Effect.logWarning("Could not discard a hibernated VM", { vmId, cause }),
           ),
         );
         yield* losePersistent(entry);
-        yield* publish(threadId);
+        yield* publish(vmId);
       }),
     );
   }, provideHost);
 
   const deleteVm = Effect.fn("VmRuntime.delete")(function* (
-    threadId: ThreadId,
+    vmId: VmId,
     options?: { readonly forget?: true },
   ) {
-    yield* Effect.annotateCurrentSpan({ threadId });
-    const entry = entryFor(threadId);
+    yield* Effect.annotateCurrentSpan({ vmId });
+    const entry = entryFor(vmId);
     yield* withLock(
       entry,
       Effect.gen(function* () {
         if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
         yield* losePersistent(entry);
         const forget = options?.forget === true;
-        const deleteError = (cause: unknown) => new VmDeleteError({ threadId, cause });
+        const deleteError = (cause: unknown) => new VmDeleteError({ vmId, cause });
         let existed = false;
         // Its contained directory and its slot's; both may exist mid-move.
-        const places = [pathsFor(threadId, userHome)];
-        const slot = yield* isolatedSlots.lookup(vmId(threadId)).pipe(Effect.mapError(deleteError));
-        if (Option.isSome(slot)) places.push(pathsFor(threadId, isolatedHome, slot.value));
+        const places = [pathsFor(vmId, userHome)];
+        const slot = yield* isolatedSlots.lookup(hostId(vmId)).pipe(Effect.mapError(deleteError));
+        if (Option.isSome(slot)) places.push(pathsFor(vmId, isolatedHome, slot.value));
         for (const paths of places) {
           if (!(yield* exists(paths.directory))) continue;
           existed ||=
@@ -3065,52 +3068,52 @@ const make = Effect.gen(function* () {
             .remove(paths.directory, { recursive: true, force: true })
             .pipe(Effect.mapError(deleteError));
           if (paths.slot !== undefined) {
-            yield* isolatedSlots.freeSlot(vmId(threadId));
+            yield* isolatedSlots.freeSlot(hostId(vmId));
           }
         }
         // The VM is gone either way; without the marker it reads as never created. It stays in
         // the T3 home: a slotted thread's slot is free again.
         if (existed) {
-          const marker = pathsFor(threadId, userHome);
+          const marker = pathsFor(vmId, userHome);
           yield* fs.makeDirectory(marker.directory, { recursive: true, mode: 0o700 }).pipe(
             Effect.andThen(fs.writeFile(marker.deleted, new Uint8Array())),
             Effect.catch((cause) =>
-              Effect.logWarning("Could not mark a deleted VM", { threadId, cause }),
+              Effect.logWarning("Could not mark a deleted VM", { vmId, cause }),
             ),
           );
         }
         // A setup build of this thread's that a stopped server left behind.
-        const buildId = setupBuildId(threadId);
+        const buildId = setupBuildId(vmId);
         for (const home of homes) {
           const buildSlot =
             home.slots === undefined
               ? Option.none<number>()
-              : yield* home.slots.lookup(vmId(buildId)).pipe(Effect.orElseSucceed(Option.none));
+              : yield* home.slots.lookup(hostId(buildId)).pipe(Effect.orElseSucceed(Option.none));
           const build = pathsFor(buildId, home, Option.getOrUndefined(buildSlot));
           if (!(yield* exists(build.directory))) continue;
           yield* settlePrevious(buildId, build).pipe(
             Effect.andThen(removeThreadDirectory(build)),
             Effect.andThen(freeBuildSlot(buildId, build)),
             Effect.catchCause((cause) =>
-              Effect.logWarning("Could not remove a stopped VM setup build", { threadId, cause }),
+              Effect.logWarning("Could not remove a stopped VM setup build", { vmId, cause }),
             ),
           );
         }
         entry.failure = undefined;
-        yield* publish(threadId);
+        yield* publish(vmId);
       }),
     );
     // Outside the thread's lock; a repository busy with a build sweeps itself after it.
     yield* userLayers.sweep;
   }, provideHost);
 
-  const state = (threadId: ThreadId) =>
+  const state = (vmId: VmId) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(changes);
         return Stream.concat(
-          Stream.make(threadId),
-          Stream.fromSubscription(subscription).pipe(Stream.filter((id) => id === threadId)),
+          Stream.make(vmId),
+          Stream.fromSubscription(subscription).pipe(Stream.filter((id) => id === vmId)),
         ).pipe(
           Stream.mapEffect(deriveState),
           Stream.changesWith(

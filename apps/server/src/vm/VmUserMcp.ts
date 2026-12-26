@@ -29,7 +29,9 @@ import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as VmAccess from "./VmAccess.ts";
+import { vmIdOf } from "./VmMembers.ts";
 
 export class VmUserMcp extends Context.Service<
   VmUserMcp,
@@ -415,6 +417,7 @@ export const layer = Layer.effect(
     const vmAccess = yield* VmAccess.VmAccess;
     const sessions = yield* McpProviderSessions.McpProviderSessions;
     const vms = yield* VmRuntime;
+    const projections = yield* ProjectionStoreV2;
     return yield* make({
       allowed: Effect.fn("VmUserMcp.allowed")(
         function* (threadId: ThreadId, name: string) {
@@ -428,11 +431,18 @@ export const layer = Layer.effect(
         Effect.orElseSucceed(() => undefined),
       ),
       vmStopped: (threadId) =>
-        vms.state(threadId).pipe(
-          // `starting` is left out: a restored guest's Claude already runs while it resumes.
-          Stream.filter((state) => VM_NOT_RUNNING.has(state.status)),
-          Stream.take(1),
-          Stream.runDrain,
+        vmIdOf(threadId).pipe(
+          Effect.provideService(ProjectionStoreV2, projections),
+          Effect.flatMap((vmId) =>
+            vms.state(vmId).pipe(
+              // `starting` is left out: a restored guest's Claude already runs while it resumes.
+              Stream.filter((state) => VM_NOT_RUNNING.has(state.status)),
+              Stream.take(1),
+              Stream.runDrain,
+            ),
+          ),
+          // A thread that can't be read gets none.
+          Effect.ignore,
         ),
       policyChanges: vmAccess.changes,
     });

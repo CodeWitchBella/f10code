@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { isProviderNativeSubagentThread, ThreadId, threadVmId, VmId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,6 +21,7 @@ import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
+import { vmMembers } from "../vm/VmMembers.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -54,7 +55,10 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly listHtmlRenderIds: (
     threadId: ThreadId,
   ) => Effect.Effect<ReadonlyArray<string>, ResourceCleanupError>;
-  /** Deletes the thread's VM, its transcript mirror and its refs in the project's repository. */
+  /**
+   * Deletes the VM of a deleted thread, its transcript mirror and its refs in the project's
+   * repository, once no other thread works there.
+   */
   readonly cleanupVm: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
@@ -85,14 +89,22 @@ export const layer = Layer.effect(
     return {
       cleanupVm: Effect.fn("ResourceCleanupService.cleanupVm")(
         function* (threadId: ThreadId) {
-          yield* vmRuntime.delete(threadId, { forget: true });
-          yield* fileSystem.remove(vmMirrorDirectory(path, config.baseDir, threadId), {
-            recursive: true,
-            force: true,
-          });
+          const thread = yield* projections.findThread(threadId);
+          // A native subagent's work is its parent's, whose VM may still be in use.
+          if (thread !== null && isProviderNativeSubagentThread(thread)) return;
+          const vmId = thread === null ? VmId.make(threadId) : threadVmId(thread);
+          // Read after the deletion was recorded, so of threads deleted together the last one sees
+          // that no other is left.
+          const last = (yield* vmMembers(vmId)).length === 0;
+          if (last) {
+            yield* vmRuntime.delete(vmId, { forget: true });
+            yield* fileSystem.remove(vmMirrorDirectory(path, config.baseDir, vmId), {
+              recursive: true,
+              force: true,
+            });
+          }
           // The project folder may be gone; its refs then went with it.
           yield* Effect.gen(function* () {
-            const thread = yield* projections.findThread(threadId);
             if (thread === null) return;
             const project = yield* projects.get(thread.projectId, { includeDeleted: true });
             if (Option.isNone(project)) return;
@@ -108,12 +120,13 @@ export const layer = Layer.effect(
             // Of any project, since several can be in one repository. A ref kept too long is harmless.
             const shared = others.some((other) => other?.branch === branch);
             yield* vmBranches.forget({
-              threadId,
+              ...(last ? { vmId } : {}),
               cwd: project.value.workspaceRoot,
               unusedBranch: branch === null || shared ? undefined : branch,
             });
           }).pipe(Effect.ignoreCause({ log: true }));
         },
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
         (effect, threadId) =>
           effect.pipe(
             Effect.mapError(

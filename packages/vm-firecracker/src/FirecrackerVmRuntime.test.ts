@@ -7,7 +7,7 @@ import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, ThreadId, type VmState } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ThreadId, VmId, type VmState } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
@@ -51,7 +51,7 @@ import { formatSlot } from "./vmLayout.ts";
 import { brokerSlotHost, SLOT_MAP_FILE, VmSlotHost } from "./vmSlots.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
 import * as VmProxy from "./VmProxy.ts";
-import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
+import { fakeUpstream, ownThread, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
 import {
   VmClaudeSource,
   VmImageGate,
@@ -181,13 +181,13 @@ const vmDirectories = new Map<string, string>();
  * A rootless VM's directory once it exists, at the level the host gave it: `threads/<thread>`
  * contained, its slot isolated. Kept once found, so it still names the directory after a delete.
  */
-const vmDirectory = (baseDir: string, threadId: string) => {
-  const key = `${baseDir}\0${threadId}`;
+const vmDirectory = (baseDir: string, vmId: string) => {
+  const key = `${baseDir}\0${vmId}`;
   const known = vmDirectories.get(key);
   if (known !== undefined) return known;
-  const contained = NodePath.join(baseDir, "vm", "threads", threadId);
+  const contained = NodePath.join(baseDir, "vm", "threads", vmId);
   const map = NodePath.join(launcherHostIn(baseDir).slotMap, SLOT_MAP_FILE);
-  const id = shortHash(`${NodePath.join(baseDir, "userdata")}\0${threadId}`);
+  const id = shortHash(`${NodePath.join(baseDir, "userdata")}\0${vmId}`);
   const slot = NodeFS.existsSync(map)
     ? JSON.parse(NodeFS.readFileSync(map, "utf8")).slots[id]?.slot
     : undefined;
@@ -247,7 +247,7 @@ const buildRuntime = (input: {
   readonly memoryMib?: () => number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly proxyCaMadeAt?: number | undefined;
-  readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
+  readonly repository?: (vmId: VmId) => Effect.Effect<VmThreadRepository | undefined>;
   readonly units?: Layer.Layer<SystemdUnits.SystemdUnits>;
   /**
    * A sandboxed server's host: units, slots, grants and the host's facts through this broker,
@@ -624,16 +624,16 @@ describe("FirecrackerVmRuntime", () => {
           ),
           imageProgress: Stream.make(undefined, 42),
         });
-        const threadId = ThreadId.make("vm-image-gate-test");
+        const vmId = VmId.make("vm-image-gate-test");
         const states = yield* Queue.unbounded<VmState>();
-        yield* runtime.state(threadId).pipe(
+        yield* runtime.state(vmId).pipe(
           Stream.runForEach((state) => Queue.offer(states, state)),
           Effect.forkScoped({ startImmediately: true }),
         );
         const awaitState = (matches: (state: VmState) => boolean) =>
           Stream.fromQueue(states).pipe(Stream.takeUntil(matches), Stream.runDrain);
 
-        const start = yield* runtime.ensure(threadId).pipe(Effect.flip, Effect.forkScoped);
+        const start = yield* runtime.ensure(vmId).pipe(Effect.flip, Effect.forkScoped);
         yield* awaitState((state) => state.waitingFor === "image" && state.imageProgress === 42);
         yield* Deferred.succeed(rebuilt, undefined);
         // The boot goes on once the image is current: here as far as the disk, which needs a repository.
@@ -641,7 +641,7 @@ describe("FirecrackerVmRuntime", () => {
         assert.equal(booted._tag === "VmBootError" ? booted.stage : booted._tag, "disk");
 
         yield* Ref.set(refuse, true);
-        const refused = yield* Effect.flip(runtime.ensure(threadId));
+        const refused = yield* Effect.flip(runtime.ensure(vmId));
         assert.equal(refused.message, "The VM image is out of date.");
         yield* awaitState((state) => state.failure?.message === "The VM image is out of date.");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -707,7 +707,7 @@ describe("FirecrackerVmRuntime", () => {
           claude,
           ...(userConfig === undefined ? {} : { userConfig }),
         });
-        const handle = yield* runtime.ensure(ThreadId.make("vm-user-config-test"));
+        const handle = yield* runtime.ensure(VmId.make("vm-user-config-test"));
 
         const result = yield* handle.exec({
           command: [
@@ -771,8 +771,8 @@ describe("FirecrackerVmRuntime", () => {
           const [text] = Array.isArray(message) ? message : [message];
           if (typeof text === "string") Queue.offerUnsafe(logs, text);
         });
-        const threadId = ThreadId.make("vm-shutdown-test");
-        const hibernation = () => path.join(vmDirectory(baseDir, threadId), "hibernation");
+        const vmId = VmId.make("vm-shutdown-test");
+        const hibernation = () => path.join(vmDirectory(baseDir, vmId), "hibernation");
         let saves = 0;
         const start = (shutdownLimit?: Duration.Duration, proxyCaMadeAt?: number) =>
           Effect.gen(function* () {
@@ -787,7 +787,7 @@ describe("FirecrackerVmRuntime", () => {
               onShutdownSave: () => (saves += 1),
               repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
             });
-            return { scope, runtime, handle: yield* runtime.ensure(threadId) };
+            return { scope, runtime, handle: yield* runtime.ensure(vmId) };
           });
         const sleeper = (handle: VmHandle, command = "sleep 9999") =>
           handle
@@ -814,7 +814,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
           assert.equal(saves, 1);
           assert.isTrue(yield* fs.exists(path.join(hibernation(), "vmstate")));
-          const late = yield* first.runtime.ensure(threadId).pipe(Effect.flip);
+          const late = yield* first.runtime.ensure(vmId).pipe(Effect.flip);
           assert.equal(late.message, "The server is stopping.");
 
           const second = yield* start(Duration.zero);
@@ -906,13 +906,13 @@ describe("FirecrackerVmRuntime", () => {
               }).pipe(Effect.scoped, Effect.ignore),
             repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
           });
-          const threadId = ThreadId.make("vm-hibernate-test");
+          const vmId = VmId.make("vm-hibernate-test");
           // Isolated, the launcher makes the folder on each start: its snapshot files tell.
-          const hibernation = () => path.join(vmDirectory(baseDir, threadId), "hibernation");
+          const hibernation = () => path.join(vmDirectory(baseDir, vmId), "hibernation");
           const vmstate = () => path.join(hibernation(), "vmstate");
           const memory = () => path.join(hibernation(), "memory");
           const states = yield* Queue.unbounded<string>();
-          yield* runtime.state(threadId).pipe(
+          yield* runtime.state(vmId).pipe(
             Stream.runForEach((state) =>
               Queue.offer(states, state.hibernated === true ? "hibernated" : state.status),
             ),
@@ -933,7 +933,7 @@ describe("FirecrackerVmRuntime", () => {
               .exec({ command: ["sha256sum", "/dev/shm/blob"] })
               .pipe(Effect.map((result) => result.stdout));
 
-          const booted = yield* runtime.ensure(threadId);
+          const booted = yield* runtime.ensure(vmId);
           // A detached process the agent leaves behind, and a connection a guest process holds
           // to the host.
           const pid = yield* startDetached(booted, "sleep 9999");
@@ -960,7 +960,7 @@ describe("FirecrackerVmRuntime", () => {
           // before the first command can read it.
           // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the host's time passing while hibernated is what the guest's clock must catch up with.
           yield* Effect.sleep("1 second");
-          const restored = yield* runtime.ensure(threadId);
+          const restored = yield* runtime.ensure(vmId);
           assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
           yield* awaitState("running");
           const before = yield* Clock.currentTimeMillis;
@@ -1009,7 +1009,7 @@ describe("FirecrackerVmRuntime", () => {
 
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("hibernated");
-          const again = yield* runtime.ensure(threadId);
+          const again = yield* runtime.ensure(vmId);
           assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
           assert.equal(yield* sleeper(again), pid);
           assert.equal(yield* sleeper(again, "sleep 8888"), second);
@@ -1019,10 +1019,10 @@ describe("FirecrackerVmRuntime", () => {
           // A stop (Stop VM, Force stop) drops what a hibernated VM kept.
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("hibernated");
-          yield* runtime.stop(threadId);
+          yield* runtime.stop(vmId);
           yield* awaitState("stopped");
           assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
-          const fresh = yield* runtime.ensure(threadId);
+          const fresh = yield* runtime.ensure(vmId);
           assert.equal(yield* sleeper(fresh), "");
 
           // A snapshot that won't load is dropped for a cold boot.
@@ -1030,7 +1030,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("hibernated");
           yield* fs.writeFileString(path.join(hibernation(), "vmstate"), "not a snapshot");
-          const rebooted = yield* runtime.ensure(threadId);
+          const rebooted = yield* runtime.ensure(vmId);
           assert.equal(
             yield* awaitLog(["Restored", "Could not"]),
             "Could not restore a hibernated VM; booting it instead",
@@ -1044,7 +1044,7 @@ describe("FirecrackerVmRuntime", () => {
           yield* awaitState("hibernated");
           assert.isTrue(yield* fs.exists(path.join(hibernation(), "inputs")));
           memoryMib = 640;
-          const resized = yield* runtime.ensure(threadId);
+          const resized = yield* runtime.ensure(vmId);
           assert.equal(
             yield* awaitLog(["Restored", "Could not", "Booting a hibernated VM"]),
             "Booting a hibernated VM instead of restoring it: its inputs changed",
@@ -1103,8 +1103,8 @@ describe("FirecrackerVmRuntime", () => {
             memoryMib: () => 512,
             repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
           });
-          const threadId = ThreadId.make("vm-persistent-test");
-          const handle = yield* runtime.ensure(threadId);
+          const vmId = VmId.make("vm-persistent-test");
+          const handle = yield* runtime.ensure(vmId);
           const process = yield* handle.spawnPersistent({
             command: ["sh", "-c", 'echo "pid $$"; while read line; do echo "got $line"; done'],
           });
@@ -1132,7 +1132,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
           const second = Option.getOrThrow(yield* awaitOutput(output, /got two\n/));
           assert.notInclude(second, "pid");
-          const restored = yield* runtime.ensure(threadId);
+          const restored = yield* runtime.ensure(vmId);
           const alive = yield* restored.exec({ command: ["kill", "-0", pid!] });
           assert.equal(alive.exitCode, 0);
 
@@ -1142,7 +1142,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
 
           // A stop leaves nothing to resume it from.
-          yield* runtime.stop(threadId);
+          yield* runtime.stop(vmId);
           assert.equal(yield* process.exitCode, 255);
           assert.isFalse(yield* process.wake);
         }).pipe(
@@ -1166,7 +1166,7 @@ describe("FirecrackerVmRuntime", () => {
         const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
           Scope.close(scope, Exit.void),
         );
-        const threadId = ThreadId.make("vm-runtime-test");
+        const vmId = VmId.make("vm-runtime-test");
         const upstream = yield* fakeUpstream(() => ({
           status: 200,
           chunks: ['{"input_tokens":1}'],
@@ -1186,13 +1186,16 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(result.exitCode, 0, result.stderr);
         }
         const proxy = yield* VmProxy.make({
+          thread: ownThread,
           policy: (forThread) =>
             Effect.succeed({
               allowlist: [],
               credentials: [],
               providerCredential: () =>
                 Effect.succeed(
-                  forThread === threadId ? { type: "apiKey", apiKey: "host-key" } : undefined,
+                  forThread === ThreadId.make(vmId)
+                    ? { type: "apiKey", apiKey: "host-key" }
+                    : undefined,
                 ),
               git: {
                 workspaceRoot: project,
@@ -1222,7 +1225,7 @@ describe("FirecrackerVmRuntime", () => {
         assert.isDefined(availability.isolation?.level);
 
         const states = yield* Queue.unbounded<string>();
-        yield* runtime.state(threadId).pipe(
+        yield* runtime.state(vmId).pipe(
           Stream.runForEach((state) =>
             Queue.offer(states, state.deleted === true ? "deleted" : state.status),
           ),
@@ -1235,14 +1238,14 @@ describe("FirecrackerVmRuntime", () => {
           );
         yield* awaitState("absent");
 
-        const vm = yield* runtime.ensure(threadId);
+        const vm = yield* runtime.ensure(vmId);
         assert.isTrue(vm.createdDisk);
         yield* awaitState("running");
         // Firecracker writes the guest's console to the file itself.
-        const serialLog = path.join(vmDirectory(baseDir, threadId), "serial.log");
+        const serialLog = path.join(vmDirectory(baseDir, vmId), "serial.log");
         assert.match(yield* fs.readFileString(serialLog), /\S/u);
         // The disk is an overlay over the project's layer, which its thread directory links.
-        const layerLink = path.join(vmDirectory(baseDir, threadId), "layer.sqfs");
+        const layerLink = path.join(vmDirectory(baseDir, vmId), "layer.sqfs");
         assert.equal(Option.getOrUndefined((yield* fs.stat(layerLink)).nlink), 2n);
         const workspace = yield* vm.exec({
           command: ["sh", "-c", "stat -f -c %T /workspace; git rev-parse HEAD"],
@@ -1273,7 +1276,7 @@ describe("FirecrackerVmRuntime", () => {
           '200 {"input_tokens":1}',
         ]);
         assert.deepEqual(yield* Queue.take(blocked), {
-          threadId,
+          threadId: ThreadId.make(vmId),
           hostname: "example.com",
           method: "GET",
         });
@@ -1430,7 +1433,7 @@ describe("FirecrackerVmRuntime", () => {
         assert.isTrue(yield* fs.exists(path.join(mirror, "projects/-workspace/session.jsonl")));
 
         const diskMib = fs
-          .stat(path.join(vmDirectory(baseDir, threadId), "data.ext4"))
+          .stat(path.join(vmDirectory(baseDir, vmId), "data.ext4"))
           .pipe(Effect.map((info) => (Number(Option.getOrThrow(info.blocks)) * 512) / 1024 ** 2));
         const large = yield* vm.exec({
           command: ["sh", "-c", "head -c 128M /dev/urandom > /workspace/large && sync"],
@@ -1440,14 +1443,14 @@ describe("FirecrackerVmRuntime", () => {
         assert.isAbove(fullMib, 128);
         yield* vm.exec({ command: ["rm", "/workspace/large"] });
 
-        yield* runtime.stop(threadId);
+        yield* runtime.stop(vmId);
         yield* awaitState("stopped");
         // The unmount finishes the discards, so what the guest deleted is no longer on the host.
         assert.isBelow(yield* diskMib, fullMib - 100);
         const stale = yield* vm.exec({ command: ["true"] }).pipe(Effect.flip);
         assert.equal(stale._tag, "VmNotRunningError");
 
-        const again = yield* runtime.ensure(threadId);
+        const again = yield* runtime.ensure(vmId);
         assert.isFalse(again.createdDisk);
         yield* awaitState("running");
         const kept = yield* again.exec({ command: ["cat", "/workspace/sub/notes.txt"] });
@@ -1462,9 +1465,9 @@ describe("FirecrackerVmRuntime", () => {
 
         // Firecracker runs as a unit of the user manager, in the thread directory, over links to
         // its boot files.
-        const directory = vmDirectory(baseDir, threadId);
+        const directory = vmDirectory(baseDir, vmId);
         const record = path.join(directory, RECORD_FILE);
-        yield* runtime.ensure(threadId);
+        yield* runtime.ensure(vmId);
         const running = yield* readRecord(record);
         assert.isTrue(Option.isSome(running));
         const units = yield* SystemdUnits.SystemdUnits;
@@ -1487,7 +1490,7 @@ describe("FirecrackerVmRuntime", () => {
           Option.getOrUndefined((yield* fs.stat(path.join(directory, "vmlinux"))).ino),
           Option.getOrUndefined((yield* fs.stat(path.join(IMAGE, "vmlinux"))).ino),
         );
-        yield* runtime.delete(threadId);
+        yield* runtime.delete(vmId);
         // Only the marker that tells a deleted VM from one never made stays; a slot goes back.
         yield* awaitState("deleted");
         if (firecrackerPid === mainPid) {
@@ -1495,7 +1498,7 @@ describe("FirecrackerVmRuntime", () => {
         } else {
           assert.isFalse(yield* fs.exists(directory));
         }
-        yield* runtime.delete(threadId, { forget: true });
+        yield* runtime.delete(vmId, { forget: true });
         yield* awaitState("absent");
         assert.isFalse(yield* fs.exists(directory));
         // Unlinked, the newest layer stays for the next disk.
@@ -1508,7 +1511,7 @@ describe("FirecrackerVmRuntime", () => {
         assert.isUndefined(yield* units.read(unit));
 
         // Closing the runtime stops the VMs it still runs.
-        yield* runtime.ensure(threadId);
+        yield* runtime.ensure(vmId);
         assert.isDefined(yield* units.read(unit));
         yield* Scope.close(scope, Exit.void);
         assert.isUndefined(yield* units.read(unit));
@@ -1566,14 +1569,15 @@ describe("FirecrackerVmRuntime project setup", () => {
         }
         yield* git("-C", project, "push", "-q", origin, "t3/vm-setup");
         yield* git("-C", project, "remote", "add", "origin", origin);
-        const branched = ThreadId.make("vm-setup-branch");
-        const early = ThreadId.make("vm-setup-early");
+        const branched = VmId.make("vm-setup-branch");
+        const early = VmId.make("vm-setup-early");
         const branches = new Map([
           [branched, "t3/vm-setup"],
           [early, "t3/not-there-yet"],
         ]);
-        const setupScripts = new Map<ThreadId, string>();
+        const setupScripts = new Map<VmId, string>();
         const proxy = yield* VmProxy.make({
+          thread: ownThread,
           policy: (threadId) =>
             Effect.succeed({
               allowlist: [],
@@ -1581,11 +1585,14 @@ describe("FirecrackerVmRuntime project setup", () => {
               providerCredential: () => Effect.undefined,
               git: {
                 workspaceRoot: project,
-                branch: branches.get(threadId) ?? "main",
+                branch: branches.get(VmId.make(threadId)) ?? "main",
                 guestHasCommit: () => Effect.succeed(false),
               },
               mcp: () => Effect.undefined,
-              setup: { projectId: "project-vm", script: setupScripts.get(threadId) ?? "" },
+              setup: {
+                projectId: "project-vm",
+                script: setupScripts.get(VmId.make(threadId)) ?? "",
+              },
             }),
           hostEnv,
         });
@@ -1598,7 +1605,7 @@ describe("FirecrackerVmRuntime project setup", () => {
           });
         const runtime = yield* runtimeIn(scope);
 
-        const first = ThreadId.make("vm-setup-first");
+        const first = VmId.make("vm-setup-first");
         setupScripts.set(
           first,
           [
@@ -1639,7 +1646,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         ]);
 
         // The same setup shares the image; a failing one fails the start with its output.
-        const second = ThreadId.make("vm-setup-second");
+        const second = VmId.make("vm-setup-second");
         setupScripts.set(second, setupScripts.get(first) ?? "");
         yield* runtime.ensure(second);
         assert.equal(
@@ -1664,7 +1671,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         const found = yield* runtime.ensure(early);
         const earlySetup = yield* found.exec({ command: ["cat", "/usr/local/share/t3-committed"] });
         assert.equal(earlySetup.stdout, "branch\n");
-        const broken = ThreadId.make("vm-setup-broken");
+        const broken = VmId.make("vm-setup-broken");
         setupScripts.set(broken, "echo setup broke here\nexit 3");
         const failed = yield* runtime.ensure(broken).pipe(Effect.flip);
         assert.equal(failed._tag, "VmBootError");
@@ -1693,7 +1700,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         );
         assert.deepEqual(yield* lsIn(yield* runtime.ensure(first)), ["/workspace/work"]);
         assert.deepEqual(yield* Queue.take(remakes), {
-          threadId: first,
+          vmId: first,
           missing: {
             reason: "script-failed",
             exitCode: 3,
@@ -1706,7 +1713,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         const without = yield* runtime.ensure(first);
         assert.deepEqual(yield* lsIn(without), ["/workspace/work"]);
         assert.deepEqual(yield* Queue.take(remakes), {
-          threadId: first,
+          vmId: first,
           missing: { reason: "repository-unavailable" },
         });
         yield* fs.rename(`${project}-gone`, project);
@@ -1730,7 +1737,7 @@ describe("FirecrackerVmRuntime project setup", () => {
           "/usr/local/share/t3-committed",
           "/workspace/work",
         ]);
-        assert.deepEqual(Option.getOrUndefined(yield* Fiber.join(remade)), { threadId: first });
+        assert.deepEqual(Option.getOrUndefined(yield* Fiber.join(remade)), { vmId: first });
         yield* Scope.close(next, Exit.void);
       }).pipe(Effect.scoped, Effect.provide(Layer.merge(NodeServices.layer, SystemdUnits.layer))),
   );
@@ -1806,8 +1813,8 @@ fi
 };
 
 /** A contained thread's directory with a disk over a layer, as a VM made before `isolated` left it. */
-const containedThread = (baseDir: string, threadId: ThreadId) => {
-  const directory = NodePath.join(baseDir, "vm", "threads", threadId);
+const containedThread = (baseDir: string, vmId: VmId) => {
+  const directory = NodePath.join(baseDir, "vm", "threads", vmId);
   const layerStore = NodePath.join(baseDir, "vm", "layers", "repo");
   const layer = NodePath.join(layerStore, "1765000000000-abcdef.sqfs");
   NodeFS.mkdirSync(directory, { recursive: true });
@@ -1841,7 +1848,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
           detail: `${launcher} is missing.`,
         });
         const refused = bootFailure(
-          yield* Effect.flip(runtime.ensure(ThreadId.make("levels-refused"))),
+          yield* Effect.flip(runtime.ensure(VmId.make("levels-refused"))),
         );
         assert.include(refused?.message, `${launcher} is missing.`);
         // A packaged server's first start downloads the image, launcher and all: nothing blocks it.
@@ -1930,8 +1937,8 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-levels-" });
         fakeImages(baseDir);
         const launcher = fakeLauncher(baseDir);
-        const threadId = ThreadId.make("levels-isolated");
-        const old = containedThread(baseDir, threadId);
+        const vmId = VmId.make("levels-isolated");
+        const old = containedThread(baseDir, vmId);
         const diskBefore = NodeFS.statSync(old.disk);
         const slot = NodePath.join(baseDir, "vm", "slots", "00000");
         // The top of each range, less the slot.
@@ -1946,7 +1953,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         const runtime = yield* buildRuntime({ baseDir, scope, units: user.layer });
 
         // The fake manager fails the unit start that would launch Firecracker.
-        const failed = yield* Effect.flip(runtime.ensure(threadId));
+        const failed = yield* Effect.flip(runtime.ensure(vmId));
         assert.equal(bootFailure(failed)?.stage, "start");
         assert.isFalse(NodeFS.existsSync(old.directory));
         // Renamed, not copied: the snapshot's inputs and the layer's link count stay.
@@ -1976,13 +1983,13 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         assert.notInclude(after, `user:${vmUid}`);
         assert.deepEqual(NodeFS.readdirSync(NodePath.join(slot, "run")), []);
 
-        const state = Option.getOrUndefined(yield* runtime.state(threadId).pipe(Stream.runHead));
+        const state = Option.getOrUndefined(yield* runtime.state(vmId).pipe(Stream.runHead));
         assert.equal(state?.status, "stopped");
         assert.equal(state?.isolation, "isolated");
 
         // Its subids gone, it stays isolated rather than move down.
         fakeLauncher(baseDir, NO_SUBIDS);
-        const downgrade = bootFailure(yield* Effect.flip(runtime.ensure(threadId)));
+        const downgrade = bootFailure(yield* Effect.flip(runtime.ensure(vmId)));
         assert.include(downgrade?.message, "This thread's VM runs isolated");
         assert.include(downgrade?.message, "Settings → VM threads shows the command");
         assert.equal(user.transients.length, 1);
@@ -1997,15 +2004,15 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-levels-" });
         fakeImages(baseDir);
         const launcher = fakeLauncher(baseDir, NO_SUBIDS);
-        const threadId = ThreadId.make("levels-contained");
-        const thread = containedThread(baseDir, threadId);
+        const vmId = VmId.make("levels-contained");
+        const thread = containedThread(baseDir, vmId);
         const user = fakeUnits([]);
         const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
           Scope.close(scope, Exit.void),
         );
         const runtime = yield* buildRuntime({ baseDir, scope, units: user.layer });
 
-        const failed = yield* Effect.flip(runtime.ensure(threadId));
+        const failed = yield* Effect.flip(runtime.ensure(vmId));
         assert.equal(bootFailure(failed)?.stage, "start");
         const [unit] = user.transients;
         assert.deepEqual(unit?.execStart.argv, [
@@ -2046,7 +2053,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         assert.equal(notInstalled.broker?.problem, "missing");
         assert.equal(notInstalled.broker?.installBranch, "stable");
         assert.include(notInstalled.broker?.detail, "Could not connect");
-        const refused = yield* Effect.flip(missing.ensure(ThreadId.make("broker-missing")));
+        const refused = yield* Effect.flip(missing.ensure(VmId.make("broker-missing")));
         assert.deepInclude(refused, { _tag: "VmUnavailableError", reason: "flatpak-sandbox" });
 
         const newer = yield* fakeBroker((_request, { send }) => send(hostReport(ISOLATED_HOST)), {
@@ -2141,8 +2148,8 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         NodeFS.rmSync(NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, "firecracker"));
         fakeLauncher(baseDir, {}, binaries);
         NodeFS.writeFileSync(NodePath.join(binaries, "firecracker"), "", { mode: 0o755 });
-        const threadId = ThreadId.make("levels-broker");
-        containedThread(baseDir, threadId);
+        const vmId = VmId.make("levels-broker");
+        containedThread(baseDir, vmId);
         const slotDirectory = NodePath.join(baseDir, "vm", "slots", "00000");
         const held = new Map<string, number>();
         const broker = yield* fakeBroker((request, { send, closed }) =>
@@ -2188,7 +2195,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
           broker: { socket: broker.socket, binaries },
         });
 
-        const failed = yield* Effect.flip(runtime.ensure(threadId));
+        const failed = yield* Effect.flip(runtime.ensure(vmId));
         assert.equal(bootFailure(failed)?.stage, "start");
         assert.isTrue(NodeFS.existsSync(NodePath.join(slotDirectory, "data.ext4")));
         const requests = broker.requests.map(({ protocol: _, ...request }) => request);

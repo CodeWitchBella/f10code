@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  VmId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -100,8 +101,8 @@ describe("VmNetworkProxy", () => {
           yield* (yield* policyFor(ThreadId.make("thread-host-credential"))).mcp(),
         );
 
-        // Another thread of the project with access of its own, which a subagent in its VM shares.
-        for (const id of ["thread-narrowed", "thread-narrowed-subagent"]) {
+        // Another thread of the project with access of its own, which every thread in its VM shares.
+        for (const id of ["thread-narrowed", "thread-narrowed-member"]) {
           const narrowed = yield* policyFor(ThreadId.make(id));
           assert.deepEqual(narrowed.allowlist, ["api.example.com"]);
           assert.deepEqual(narrowed.credentials[1], { host: "*.example.org" });
@@ -179,6 +180,7 @@ describe("VmNetworkProxy", () => {
                   Effect.succeed(
                     threadId !== "thread-missing"
                       ? ({
+                          id: threadId,
                           projectId: project,
                           providerInstanceId: instance,
                           branch: "t3/vm-thread",
@@ -192,13 +194,9 @@ describe("VmNetworkProxy", () => {
                                 },
                               }
                             : {}),
-                          ...(threadId === "thread-narrowed-subagent"
+                          ...(threadId === "thread-narrowed-member"
                             ? {
-                                creationSource: "provider",
-                                lineage: {
-                                  parentThreadId: ThreadId.make("thread-narrowed"),
-                                  relationshipToParent: "subagent",
-                                },
+                                vmId: VmId.make("thread-narrowed"),
                               }
                             : {}),
                         } as unknown as OrchestrationV2AppThread)
@@ -294,8 +292,8 @@ describe("VmNetworkProxy", () => {
       );
       const proxy = yield* VmNetworkProxy.VmNetworkProxy;
       const token = { current: "Bearer a" };
-      yield* proxy.bindPolicy(
-        () =>
+      yield* proxy.bindPolicy({
+        policyFor: () =>
           Effect.succeed({
             allowlist: [],
             credentials: [],
@@ -303,16 +301,15 @@ describe("VmNetworkProxy", () => {
             git: undefined,
             mcp: () => Effect.sync(() => ({ authorization: token.current })),
           }),
-        () => Effect.undefined,
-      );
+        replayFor: () => Effect.undefined,
+        threadFor: () => Effect.succeed(ThreadId.make("thread-a")),
+      });
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const socketPath = path.join(yield* fs.makeTempDirectoryScoped(), "v.sock");
       const server = yield* NodeSocketServer.make({ path: socketPath });
       yield* server
-        .run((socket) =>
-          proxy.handle({ threadId: ThreadId.make("thread-a"), socket, holdsVm: () => {} }),
-        )
+        .run((socket) => proxy.handle({ vmId: VmId.make("thread-a"), socket, holdsVm: () => {} }))
         .pipe(Effect.ignore, Effect.forkScoped);
 
       // The answer's head; its body stays unread.

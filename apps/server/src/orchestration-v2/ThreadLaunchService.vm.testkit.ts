@@ -11,6 +11,7 @@ import {
   ThreadId,
   VcsProcessExitError,
   type VmAvailability,
+  VmId,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -322,7 +323,7 @@ it.effect(
       const created = harness.startedBranches[0];
       assert.deepInclude(created, { cwd: project.workspaceRoot, startPoint: "remote-main-sha" });
       assert.deepEqual(harness.renamedBranches[0], {
-        threadId: launched.threadId,
+        vmId: VmId.make(launched.threadId),
         cwd: project.workspaceRoot,
         oldBranch: created!.branch,
         newBranch: "generated-branch",

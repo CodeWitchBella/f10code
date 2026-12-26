@@ -3847,6 +3847,10 @@ const make = Effect.gen(function* () {
                 .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
               let replayed: boolean;
               if (isVmWorkspaceStrategy(workspaceStrategy)) {
+                // Of the VM the parent works in, which can be another thread's.
+                const access = yield* threadManagement
+                  .withVmAccess(parent.thread)
+                  .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
                 replayed = (yield* threadLaunch
                   .launch({
                     commandId,
@@ -3858,12 +3862,10 @@ const make = Effect.gen(function* () {
                     runtimeMode,
                     interactionMode,
                     workspaceStrategy,
-                    ...(parent.thread.toolOverrides === undefined
+                    ...(access.toolOverrides === undefined
                       ? {}
-                      : { toolOverrides: parent.thread.toolOverrides }),
-                    ...(parent.thread.vmAccess === undefined
-                      ? {}
-                      : { vmAccess: parent.thread.vmAccess }),
+                      : { toolOverrides: access.toolOverrides }),
+                    ...(access.vmAccess === undefined ? {} : { vmAccess: access.vmAccess }),
                     ...(parent.thread.linkOrigin === undefined
                       ? {}
                       : { linkOrigin: parent.thread.linkOrigin }),

@@ -1,16 +1,16 @@
 /**
- * What each VM thread may reach: its project's settings with its own changes over them. The
+ * What each VM may reach: its project's settings with its own changes over them, which are kept
+ * with the thread it is named for, also once that one is deleted, and are the same for all its threads. The
  * network proxy, project setups, the MCP routes and page drawing ask here for every request, so a
  * change applies at once, and a thread or settings that can't be read give nothing.
  */
 import {
   CommandId,
-  isProviderNativeSubagentThread,
-  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type ProjectId,
   type ServerSettings as ServerSettingsValue,
   type ThreadId,
+  threadVmId,
   type VmAccessChange,
   VmAccessError,
   type VmAccessGetInput,
@@ -35,23 +35,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-
-/**
- * Access belongs to the VM, not to the thread that asks: a native subagent's is its parent's,
- * whose VM it works in.
- */
-const accessOwner = Effect.fn("VmAccess.owner")(function* (threadId: ThreadId) {
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
-  let thread = yield* projections.findThread(threadId);
-  while (
-    thread?.isolation === "vm" &&
-    isProviderNativeSubagentThread(thread) &&
-    thread.lineage.parentThreadId !== null
-  ) {
-    thread = yield* projections.findThread(thread.lineage.parentThreadId);
-  }
-  return thread?.isolation === "vm" ? thread : undefined;
-});
+import { vmMembers, vmRecordOf } from "./VmMembers.ts";
 
 export class VmAccess extends Context.Service<
   VmAccess,
@@ -94,8 +78,10 @@ export const layer = Layer.effect(
     return {
       forThread: Effect.fn("VmAccess.forThread")(
         function* (threadId: ThreadId) {
-          const owner = yield* accessOwner(threadId);
-          if (owner === undefined) return undefined;
+          const owner = yield* vmRecordOf(threadId);
+          if (owner === undefined || (yield* projections.findThread(threadId))?.deletedAt != null) {
+            return undefined;
+          }
           const current = yield* settings.getSettings;
           return {
             access: resolveVmAccess(current, owner.projectId, owner),
@@ -119,6 +105,8 @@ export const layer = Layer.effect(
           threadChanges("thread.vm-access-updated"),
           // Its MCP server switches.
           threadChanges("thread.tool-overrides-updated"),
+          // It goes, while its VM can stay for others.
+          threadChanges("thread.deleted"),
         ],
         { concurrency: "unbounded" },
       ).pipe(Stream.map(() => undefined)),
@@ -128,26 +116,44 @@ export const layer = Layer.effect(
 
 const failed = (cause: unknown) => new VmAccessError({ reason: "failed", cause });
 
-const requireThread = Effect.fn("VmAccess.requireThread")(function* (threadId: ThreadId) {
+/** The thread whose record has the access of the VM that a thread works in. */
+const requireRecord = Effect.fn("VmAccess.requireRecord")(function* (threadId: ThreadId) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(failed));
   if (thread === null || thread.deletedAt !== null) {
     return yield* new VmAccessError({ reason: "not-found" });
   }
-  const owner = yield* accessOwner(threadId).pipe(Effect.mapError(failed));
-  if (owner === undefined) return yield* new VmAccessError({ reason: "not-vm" });
-  return owner;
+  const record = yield* vmRecordOf(threadId).pipe(Effect.mapError(failed));
+  if (record === undefined) return yield* new VmAccessError({ reason: "not-vm" });
+  return record;
 });
 
-const viewOf = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread): VmAccessView =>
-  resolveVmAccess(settings, thread.projectId, thread).view;
+const threadView = Effect.fn("VmAccess.threadView")(function* (
+  settings: ServerSettingsValue,
+  threadId: ThreadId,
+) {
+  const record = yield* requireRecord(threadId);
+  const { view } = resolveVmAccess(settings, record.projectId, record);
+  const others = (yield* vmMembers(threadVmId(record)).pipe(Effect.mapError(failed))).filter(
+    ({ id }) => id !== threadId,
+  );
+  // Without others the thread's own record says it all, as it does for clients.
+  if (others.length === 0 && record.id === threadId) return view;
+  return {
+    ...view,
+    shared: {
+      threads: others.length,
+      changed: record.vmAccess !== undefined || record.toolOverrides?.mcpServers !== undefined,
+    },
+  } satisfies VmAccessView;
+});
 
 /** A thread's access, or what a new thread in a project would get, for a client to show. */
 export const view = Effect.fn("VmAccess.view")(function* (input: VmAccessGetInput) {
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
     Effect.mapError(failed),
   );
-  if ("threadId" in input) return viewOf(settings, yield* requireThread(input.threadId));
+  if ("threadId" in input) return yield* threadView(settings, input.threadId);
   return resolveVmAccess(settings, input.projectId, applyVmAccessChange({}, input.change ?? {}))
     .view;
 });
@@ -187,7 +193,7 @@ export const requireKnown = Effect.fn("VmAccess.requireKnown")(function* (
   }
 });
 
-/** Changes a thread's own access, for a caller allowed to. */
+/** Changes the access of a thread's VM, for a caller allowed to. */
 export const update = Effect.fn("VmAccess.update")(function* ({
   threadId,
   change,
@@ -196,18 +202,18 @@ export const update = Effect.fn("VmAccess.update")(function* ({
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
     Effect.mapError(failed),
   );
-  const thread = yield* requireThread(threadId);
-  yield* requireKnown(thread.projectId, change);
-  if (!isStorableVmAccess(applyVmAccessChange(thread, change).vmAccess)) {
+  const record = yield* requireRecord(threadId);
+  yield* requireKnown(record.projectId, change);
+  if (!isStorableVmAccess(applyVmAccessChange(record, change).vmAccess)) {
     return yield* new VmAccessError({ reason: "too-many-entries" });
   }
   yield* threads
     .dispatch({
       type: "thread.vm-access.update",
       commandId: CommandId.make(`server:vm-access:${yield* randomUuidV4}`),
-      threadId: thread.id,
+      threadId: record.id,
       change,
     })
     .pipe(Effect.mapError(failed));
-  return viewOf(settings, yield* requireThread(thread.id));
+  return yield* threadView(settings, threadId);
 });

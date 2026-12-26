@@ -5,7 +5,13 @@
  * wait for them.
  */
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import type { RunId, ThreadId, VmNetworkCredential } from "@t3tools/contracts";
+import {
+  type RunId,
+  type ThreadId,
+  threadVmId,
+  type VmId,
+  type VmNetworkCredential,
+} from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { VmAccess as ResolvedVmAccess } from "@t3tools/shared/vmAccess";
@@ -37,11 +43,13 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerConfig from "../config.ts";
 import * as VmAccess from "./VmAccess.ts";
 import { VmMirrorFetch } from "./VmBranches.ts";
+import { claimedVmMember } from "./VmMembers.ts";
 import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 import * as VmUserMcp from "./VmUserMcp.ts";
 
 type PolicyFor = (threadId: ThreadId) => Effect.Effect<VmProxy.VmNetworkPolicy>;
 type ReplayFor = NonNullable<VmProxy.VmProxyOptions["replay"]>;
+type ThreadFor = VmProxy.VmProxyOptions["thread"];
 
 // A guest spraying host names must not flood its run with notices.
 const MAX_NOTICES_PER_RUN = 50;
@@ -70,7 +78,11 @@ export class VmNetworkProxy extends Context.Service<
     readonly servePage: (
       threadId: ThreadId,
     ) => Effect.Effect<Option.Option<VmProxy.VmPageProxy>, VmProxy.VmPageProxyError, Scope.Scope>;
-    readonly bindPolicy: (policy: PolicyFor, replay: ReplayFor) => Effect.Effect<void>;
+    readonly bindPolicy: (bound: {
+      readonly policyFor: PolicyFor;
+      readonly replayFor: ReplayFor;
+      readonly threadFor: ThreadFor;
+    }) => Effect.Effect<void>;
     readonly bindMcp: (serve: VmProxy.VmMcpServe) => Effect.Effect<void>;
   }
 >()("t3/vm/VmNetworkProxy") {}
@@ -81,6 +93,7 @@ export const layer = Layer.effect(
     const bound = yield* Deferred.make<{
       readonly policyFor: PolicyFor;
       readonly replayFor: ReplayFor;
+      readonly threadFor: ThreadFor;
     }>();
     const mcpRoute = yield* Deferred.make<VmProxy.VmMcpServe>();
     const { baseDir } = yield* ServerConfig.ServerConfig;
@@ -89,6 +102,8 @@ export const layer = Layer.effect(
     const policy: PolicyFor = (threadId) =>
       Deferred.await(bound).pipe(Effect.flatMap(({ policyFor }) => policyFor(threadId)));
     const proxy = yield* VmProxy.make({
+      thread: (vmId, claim) =>
+        Deferred.await(bound).pipe(Effect.flatMap(({ threadFor }) => threadFor(vmId, claim))),
       policy,
       replay: (threadId) =>
         Deferred.await(bound).pipe(Effect.flatMap(({ replayFor }) => replayFor(threadId))),
@@ -105,11 +120,8 @@ export const layer = Layer.effect(
           ? Option.none()
           : Option.some(yield* VmProxy.servePage({ allowlist }));
       }),
-      bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (
-        policyFor: PolicyFor,
-        replayFor: ReplayFor,
-      ) {
-        yield* Deferred.succeed(bound, { policyFor, replayFor });
+      bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (policies) {
+        yield* Deferred.succeed(bound, policies);
       }),
       bindMcp: Effect.fn("VmNetworkProxy.bindMcp")(function* (serve: VmProxy.VmMcpServe) {
         yield* Deferred.succeed(mcpRoute, serve);
@@ -173,7 +185,7 @@ const hostCredentials = (
   });
 
 /**
- * A thread reaches the hosts its access allows and its own project's repository, with its own
+ * A thread reaches the hosts its VM's access allows and its own project's repository, with its own
  * provider instance's credential, its own T3 MCP session, and its own processes of the user's MCP
  * servers opted into VM threads. Its project's VM setup comes with it, from the server's settings
  * only.
@@ -188,8 +200,8 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
   const userMcp = yield* Effect.serviceOption(VmUserMcp.VmUserMcp);
   const runtime = yield* VmRuntime;
   const guestHasCommit = Effect.fn("VmNetworkProxy.guestHasCommit")(
-    function* (threadId: ThreadId, commit: string) {
-      const vm = yield* runtime.ensure(threadId);
+    function* (vmId: VmId, commit: string) {
+      const vm = yield* runtime.ensure(vmId);
       const found = yield* vm.exec({
         command: ["git", "cat-file", "-e", `${commit}^{commit}`],
         cwd: VM_GUEST_WORKSPACE,
@@ -236,7 +248,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
           onSome: ({ workspaceRoot }) => ({
             workspaceRoot,
             branch: thread.branch,
-            guestHasCommit: (commit: string) => guestHasCommit(threadId, commit),
+            guestHasCommit: (commit: string) => guestHasCommit(threadVmId(thread), commit),
           }),
         }),
         mcp: () => mcpSession(threadId),
@@ -357,10 +369,17 @@ export const layerPolicy = Layer.effectDiscard(
   Effect.gen(function* () {
     const proxy = yield* VmNetworkProxy;
     const replay = yield* loadVmReplay;
-    yield* proxy.bindPolicy(
-      yield* makeVmNetworkPolicy,
-      yield* makeReplayFor(replay === undefined ? undefined : yield* replay.makeAnswer),
-    );
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* proxy.bindPolicy({
+      policyFor: yield* makeVmNetworkPolicy,
+      replayFor: yield* makeReplayFor(replay === undefined ? undefined : yield* replay.makeAnswer),
+      // One that can't be read is none of the VM's, so its request is refused.
+      threadFor: (vmId, claim) =>
+        claimedVmMember(vmId, claim).pipe(
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+          Effect.orElseSucceed(() => undefined),
+        ),
+    });
     const vmAccess = yield* VmAccess.VmAccess;
     yield* vmAccess.changes.pipe(
       Stream.runForEach(() => proxy.recheck),

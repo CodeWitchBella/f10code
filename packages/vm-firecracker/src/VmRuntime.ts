@@ -1,10 +1,11 @@
 /**
- * One VM per VM-isolated thread. Callers get a handle from `ensure` and run guest
- * commands through it; how the host reaches the guest (the guest agent over vsock) stays
- * behind this interface.
+ * A VM is named for the thread it was made for, and other threads can work in it. Callers get a
+ * handle from `ensure` and run guest commands through it; how the host reaches the guest (the
+ * guest agent over vsock) stays behind this interface.
  */
 import {
   type ThreadId,
+  VmId,
   type VmAvailability,
   type VmSettings,
   type VmSetupMissing,
@@ -59,6 +60,28 @@ export const VM_GUEST_PROXY_ENV = {
   SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt",
 } as const;
 
+/**
+ * `VM_GUEST_PROXY_ENV` for a thread's processes. In a VM that is named for another thread, the
+ * proxy's user name says which one they are, which every client that reads these variables sends
+ * along. It is a claim, for attribution only: any process in the VM can make another.
+ */
+export const vmGuestProxyEnv = (
+  threadId: ThreadId,
+  vmId: VmId,
+): Readonly<Record<string, string>> => {
+  if (VmId.make(threadId) === vmId) return VM_GUEST_PROXY_ENV;
+  const proxy = `http://${encodeURIComponent(threadId)}:t3@127.0.0.1:3128`;
+  return {
+    ...VM_GUEST_PROXY_ENV,
+    HTTP_PROXY: proxy,
+    HTTPS_PROXY: proxy,
+    http_proxy: proxy,
+    https_proxy: proxy,
+    // Git sends the user name only once a proxy asks for it, unless told how.
+    GIT_HTTP_PROXY_AUTHMETHOD: "basic",
+  };
+};
+
 // Stable and short: socket paths must fit in 107 bytes, and dev servers share a T3 home.
 export function shortHash(text: string): string {
   let hash = 0xcbf29ce484222325n;
@@ -69,24 +92,22 @@ export function shortHash(text: string): string {
 }
 
 /**
- * The per-thread directory name under `<baseDir>/vm/threads` and `<baseDir>/vm/mirrors`. Thread
+ * A VM's directory name under `<baseDir>/vm/threads` and `<baseDir>/vm/mirrors`. Thread
  * ids are client-chosen strings; anything but a plain name gets a hashed directory.
  */
-export function threadDirectoryName(threadId: ThreadId): string {
-  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(threadId)
-    ? threadId
-    : `id-${shortHash(threadId)}`;
+export function threadDirectoryName(vmId: VmId): string {
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(vmId) ? vmId : `id-${shortHash(vmId)}`;
 }
 
 /**
- * The host copy of a thread's guest `~/.claude` under the T3 home (`vm/mirrors`). It outlives
- * Delete VM and goes with the thread.
+ * The host copy of a VM's guest `~/.claude` under the T3 home (`vm/mirrors`). It outlives
+ * Delete VM and goes with its last thread.
  */
 export const vmMirrorDirectory = (
   path: { readonly join: (...segments: ReadonlyArray<string>) => string },
   baseDir: string,
-  threadId: ThreadId,
-): string => path.join(baseDir, "vm", "mirrors", threadDirectoryName(threadId));
+  vmId: VmId,
+): string => path.join(baseDir, "vm", "mirrors", threadDirectoryName(vmId));
 
 export interface VmCommand {
   /** Runs as the guest user `agent`. */
@@ -147,7 +168,7 @@ export interface VmExecResult {
 }
 
 export interface VmHandle {
-  readonly threadId: ThreadId;
+  readonly vmId: VmId;
   /**
    * This `ensure` created the data disk: `/home/agent` starts empty, and `/workspace` shows the
    * project layer's detached checkout until the thread's branch is checked out.
@@ -209,15 +230,15 @@ export class VmUnavailableError extends Schema.TaggedError<VmUnavailableError>()
 
 /** Another T3 server sharing this T3 home runs the thread's VM; this one never boots its disk. */
 export class VmInUseError extends Schema.TaggedError<VmInUseError>()("VmInUseError", {
-  threadId: Schema.String,
+  vmId: Schema.String,
 }) {
   override get message(): string {
-    return `The VM for thread ${this.threadId} is running under another T3 server.`;
+    return `The VM of thread ${this.vmId} is running under another T3 server.`;
   }
 }
 
 export class VmBootError extends Schema.TaggedError<VmBootError>()("VmBootError", {
-  threadId: Schema.String,
+  vmId: Schema.String,
   /** Diagnostics only: which boot step failed. */
   stage: Schema.Literals(["disk", "start", "connect"]),
   cause: Schema.optional(Schema.Defect()),
@@ -227,47 +248,47 @@ export class VmBootError extends Schema.TaggedError<VmBootError>()("VmBootError"
   override get message(): string {
     return (
       this.detail ??
-      `The VM for thread ${this.threadId} failed to boot (${this.stage}). Its serial.log has details.`
+      `The VM of thread ${this.vmId} failed to boot (${this.stage}). Its serial.log has details.`
     );
   }
 }
 
 export class VmNotRunningError extends Schema.TaggedError<VmNotRunningError>()(
   "VmNotRunningError",
-  { threadId: Schema.String },
+  { vmId: Schema.String },
 ) {
   override get message(): string {
-    return `The VM for thread ${this.threadId} is no longer running.`;
+    return `The VM of thread ${this.vmId} is no longer running.`;
   }
 }
 
 export class VmCommandError extends Schema.TaggedError<VmCommandError>()("VmCommandError", {
-  threadId: Schema.String,
+  vmId: Schema.String,
   operation: Schema.Literals(["spawn", "exec", "openPty", "copyIn", "pull", "kill"]),
   exitCode: Schema.optional(Schema.Number),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
     const exit = this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`;
-    return `A ${this.operation} in the VM for thread ${this.threadId} failed${exit}.`;
+    return `A ${this.operation} in the VM of thread ${this.vmId} failed${exit}.`;
   }
 }
 
 export class VmPullError extends Schema.TaggedError<VmPullError>()("VmPullError", {
-  threadId: Schema.String,
+  vmId: Schema.String,
   reason: Schema.Literals(["unsafe-path", "too-large", "invalid-archive"]),
 }) {
   override get message(): string {
-    return `Copying files out of the VM for thread ${this.threadId} failed (${this.reason}).`;
+    return `Copying files out of the VM of thread ${this.vmId} failed (${this.reason}).`;
   }
 }
 
 export class VmDeleteError extends Schema.TaggedError<VmDeleteError>()("VmDeleteError", {
-  threadId: Schema.String,
+  vmId: Schema.String,
   cause: Schema.Defect(),
 }) {
   override get message(): string {
-    return `The VM for thread ${this.threadId} could not be deleted.`;
+    return `The VM of thread ${this.vmId} could not be deleted.`;
   }
 }
 
@@ -312,12 +333,12 @@ export const VmProxyCaMadeAt = Context.Reference<number>("t3/vm/VmProxyCaMadeAt"
 });
 
 export interface VmProxyConnection {
-  readonly threadId: ThreadId;
+  readonly vmId: VmId;
   readonly socket: Socket.Socket;
   /** Whether the connection keeps an idle VM from hibernating; it does until told otherwise. */
   readonly holdsVm: (holds: boolean) => void;
   /**
-   * From the VM that makes a project's setup image for `threadId`'s start: it gets the
+   * From the VM that makes a project's setup image for `vmId`'s start: it gets the
    * thread's allowlist and credentials, and no route but the CA's.
    */
   readonly setup?: true;
@@ -379,7 +400,7 @@ export interface VmSetupAccess {
  * creates no disk.
  */
 export const VmRepositorySource = Context.Reference<
-  (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>
+  (vmId: VmId) => Effect.Effect<VmThreadRepository | undefined>
 >("t3/vm/VmRepositorySource", { defaultValue: () => () => Effect.undefined });
 
 /**
@@ -387,7 +408,7 @@ export const VmRepositorySource = Context.Reference<
  * /opt/claude. Without one (the default) the VM has no Claude. A failure's message is the boot's.
  */
 export const VmClaudeSource = Context.Reference<
-  (threadId: ThreadId) => Effect.Effect<string | undefined, { readonly message: string }>
+  (vmId: VmId) => Effect.Effect<string | undefined, { readonly message: string }>
 >("t3/vm/VmClaudeSource", { defaultValue: () => () => Effect.undefined });
 
 /**
@@ -396,7 +417,7 @@ export const VmClaudeSource = Context.Reference<
  * or the setting off) the guest sees none of the user's config.
  */
 export const VmUserConfigSource = Context.Reference<
-  (threadId: ThreadId) => Effect.Effect<string | undefined>
+  (vmId: VmId) => Effect.Effect<string | undefined>
 >("t3/vm/VmUserConfigSource", { defaultValue: () => () => Effect.undefined });
 
 /**
@@ -426,7 +447,7 @@ const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 export const NO_VM_SETUP = "This server runs VMs without a VM setup to remove.";
 
 export interface VmSetupRemake {
-  readonly threadId: ThreadId;
+  readonly vmId: VmId;
   readonly missing?: VmSetupMissing;
 }
 
@@ -437,19 +458,19 @@ export class VmRuntime extends Context.Reference<{
    * Boots the thread's VM, or reuses it, creating its data disk on first use over its project's
    * layer (from `VmRepositorySource`).
    */
-  readonly ensure: (threadId: ThreadId) => Effect.Effect<VmHandle, VmError>;
+  readonly ensure: (vmId: VmId) => Effect.Effect<VmHandle, VmError>;
   /** Shuts the VM down, and drops what a hibernated one kept in memory; its disk stays. */
-  readonly stop: (threadId: ThreadId) => Effect.Effect<void>;
+  readonly stop: (vmId: VmId) => Effect.Effect<void>;
   /**
    * Stops the VM and removes its disk, keys and layer link. The next `ensure` starts from scratch.
-   * `state` then reads `deleted` if it had a disk, unless `forget` (the thread goes too).
+   * `state` then reads `deleted` if it had a disk, unless `forget` (its last thread goes too).
    */
   readonly delete: (
-    threadId: ThreadId,
+    vmId: VmId,
     options?: { readonly forget?: true },
   ) => Effect.Effect<void, VmDeleteError>;
   /** The current state, then every change. */
-  readonly state: (threadId: ThreadId) => Stream.Stream<VmState>;
+  readonly state: (vmId: VmId) => Stream.Stream<VmState>;
   /**
    * Every cold boot of an existing disk whose setup had to be made again: with `missing` when the
    * VM started without one.

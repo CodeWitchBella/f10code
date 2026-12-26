@@ -26,7 +26,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Struct from "effect/Struct";
 import { derive } from "./IdAllocator.ts";
-import { isOrchestrationV2WorkActive, latestProviderTurnForAttempt } from "@t3tools/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+  threadVmId,
+} from "@t3tools/contracts";
 
 function trimmed(value: string | null | undefined): string | undefined {
   const result = value?.trim();
@@ -71,13 +75,20 @@ export function makeSubagentChildThread(input: {
     handoff: _handoff,
     group: _group,
     vmAccess,
+    vmId: _vmId,
     ...inherited
   } = input.parentThread;
   return {
     ...inherited,
-    // A native one works in its parent's VM and has that VM's access as it is then; any other
-    // gets a VM of its own, which may reach no more than its parent's.
-    ...(vmAccess === undefined || input.creationSource === "provider" ? {} : { vmAccess }),
+    // A native one works in its parent's VM, whose access is not kept with it. Any other gets a VM
+    // of its own, which may reach no more than its parent's.
+    ...(input.creationSource !== "provider"
+      ? vmAccess === undefined
+        ? {}
+        : { vmAccess }
+      : input.parentThread.isolation === "vm"
+        ? { vmId: threadVmId(input.parentThread) }
+        : {}),
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,

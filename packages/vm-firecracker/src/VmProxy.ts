@@ -17,6 +17,7 @@ import {
   isVmInternalHostName,
   normalizeVmHostName,
   type ThreadId,
+  type VmId,
   VM_HOST_NAME_MAX_LENGTH,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -155,6 +156,11 @@ export interface VmProviderOrigin {
 }
 
 export interface VmProxyOptions {
+  /**
+   * The thread a request from a VM counts as: the one it claims to be from, or without a claim the
+   * VM's first. Undefined, which refuses it, for a claim that names none of this VM's threads.
+   */
+  readonly thread: (vmId: VmId, claim: string | undefined) => Effect.Effect<ThreadId | undefined>;
   readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
   /** What answers `mcp.t3.internal/mcp`; without it no thread has a T3 MCP session. */
   readonly serveMcp?: VmMcpServe;
@@ -191,8 +197,8 @@ export interface VmProxy {
   readonly handle: (connection: VmProxyConnection) => Effect.Effect<void>;
   /** Every denial, as it happens. Events published while nobody subscribes are dropped. */
   readonly blocked: Stream.Stream<VmBlockedRequest>;
-  /** What the git route serves the thread now; `undefined` without a repository or a branch. */
-  readonly repository: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
+  /** What the git route serves the VM's first thread now; `undefined` without a repository or a branch. */
+  readonly repository: (vmId: VmId) => Effect.Effect<VmThreadRepository | undefined>;
   /**
    * Closes the open connections to hosts their thread may no longer reach, and those that sent a
    * credential the host no longer gets. Run it after a change to any policy.
@@ -394,10 +400,23 @@ const forbiddenBody = (refused: string) => `Blocked by T3 Code's VM network poli
 const unresolvedBody = (hostname: string) => `T3 Code could not resolve ${hostname}.\n`;
 const unreachable = (hostname: string) => `${hostname} is not reachable from this VM thread`;
 
+const NOT_A_MEMBER = forbiddenBody("this VM has no such thread");
+
+/** What `vmGuestProxyEnv` made a guest's clients send. The guest can write anything here. */
+const claimedThread = (request: NodeHttp.IncomingMessage): string | undefined => {
+  const header = request.headers["proxy-authorization"];
+  if (header === undefined) return undefined;
+  const encoded = /^Basic +(\S+)$/iu.exec(header)?.[1] ?? "";
+  const text = Buffer.from(encoded, "base64").toString("utf8");
+  return text.slice(0, Math.max(0, text.lastIndexOf(":")));
+};
+
 const rawResponse = (status: string, text: string) =>
   `HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(text)}\r\nConnection: close\r\n\r\n${text}`;
 
 export interface RouteRequest {
+  readonly vmId: VmId;
+  /** Which of the VM's threads it counts as. The guest can name another, never one outside the VM. */
   readonly threadId: ThreadId;
   readonly request: NodeHttp.IncomingMessage;
   readonly response: NodeHttp.ServerResponse;
@@ -579,7 +598,7 @@ export const make = Effect.fnUntraced(function* (
   const dial = options.dial ?? systemDial;
   const blockedEvents = yield* PubSub.sliding<VmBlockedRequest>(BLOCKED_EVENT_BUFFER);
   const run = yield* FiberSet.makeRuntime<never>();
-  const threads = new WeakMap<object, Pick<VmProxyConnection, "threadId" | "holdsVm" | "setup">>();
+  const connections = new WeakMap<object, Pick<VmProxyConnection, "vmId" | "holdsVm" | "setup">>();
 
   const ca = options.ca ?? makeCa(yield* Clock.currentTimeMillis);
 
@@ -783,12 +802,12 @@ export const make = Effect.fnUntraced(function* (
   );
 
   // Public, so every guest may fetch it.
-  const caRoute: Route = Effect.fn("VmProxy.caRoute")(function* ({
+  const caRoute = Effect.fn("VmProxy.caRoute")(function* ({
     request,
     response,
     target,
     deny,
-  }: RouteRequest) {
+  }: Pick<RouteRequest, "request" | "response" | "target" | "deny">) {
     if (request.method !== "GET" || target.pathname !== CA_PATH) {
       return yield* deny(`${target.hostname} only serves ${CA_PATH}`);
     }
@@ -805,7 +824,6 @@ export const make = Effect.fnUntraced(function* (
     [PROVIDER_ROUTE_HOST, providerRoute],
     [GIT_ROUTE_HOST, gitRoute.route],
     [MCP_ROUTE_HOST, mcpRoute],
-    [CA_ROUTE_HOST, caRoute],
   ]);
 
   const leafKey = generateLeafKey();
@@ -989,30 +1007,42 @@ export const make = Effect.fnUntraced(function* (
   });
 
   const onRequest = Effect.fn("VmProxy.onRequest")(function* (
-    threadId: ThreadId,
+    vmId: VmId,
     setup: boolean,
     request: NodeHttp.IncomingMessage,
     response: NodeHttp.ServerResponse,
   ) {
     const target = requestTarget(request);
     const hostname = target === undefined ? "(invalid host)" : normalizeHostname(target.hostname);
+    if (target !== undefined && hostname === CA_ROUTE_HOST) {
+      return yield* caRoute({
+        request,
+        response,
+        target,
+        deny: (refused) => answerText(response, 403, forbiddenBody(refused ?? hostname)),
+      });
+    }
+    const threadId = yield* options.thread(vmId, claimedThread(request));
+    if (threadId === undefined) return yield* answerText(response, 403, NOT_A_MEMBER);
     const method = request.method ?? "";
     const denyRequest = (refused?: string) =>
       deny({ threadId, hostname, method, response, refused });
     // Threads share what a setup makes, so it gets nothing of this one's: not its provider, branch
     // or T3 session.
-    const route = setup && hostname !== CA_ROUTE_HOST ? undefined : routes.get(hostname);
+    const route = setup ? undefined : routes.get(hostname);
     if (target === undefined || route === undefined) return yield* denyRequest();
-    yield* route({ threadId, request, response, target, deny: denyRequest });
+    yield* route({ vmId, threadId, request, response, target, deny: denyRequest });
   });
 
   const onConnect = Effect.fn("VmProxy.onConnect")(function* (
-    threadId: ThreadId,
+    vmId: VmId,
     setup: boolean,
     request: NodeHttp.IncomingMessage,
     socket: NodeStream.Duplex,
     head: Buffer,
   ) {
+    const threadId = yield* options.thread(vmId, claimedThread(request));
+    if (threadId === undefined) return void socket.end(rawResponse("403 Forbidden", NOT_A_MEMBER));
     const readAt = rechecks;
     const checked = yield* checkConnect({
       authority: request.url ?? "",
@@ -1042,7 +1072,7 @@ export const make = Effect.fnUntraced(function* (
 
   const server = NodeHttp.createServer();
   server.on("request", (request, response) => {
-    const connection = threads.get(request.socket);
+    const connection = connections.get(request.socket);
     if (connection === undefined) return void response.destroy();
     // Only the VM's Claude talks MCP, and its lease covers that; its open subscription stream
     // must not keep a VM it sleeps in running.
@@ -1050,20 +1080,20 @@ export const make = Effect.fnUntraced(function* (
     connection.holdsVm(
       target === undefined || normalizeHostname(target.hostname) !== MCP_ROUTE_HOST,
     );
-    run(onRequest(connection.threadId, connection.setup === true, request, response));
+    run(onRequest(connection.vmId, connection.setup === true, request, response));
   });
   server.on("connect", (request: NodeHttp.IncomingMessage, socket: NodeStream.Duplex, head) => {
-    const connection = threads.get(socket);
+    const connection = connections.get(socket);
     if (connection === undefined) return void socket.destroy();
     connection.holdsVm(true);
-    run(onConnect(connection.threadId, connection.setup === true, request, socket, head));
+    run(onConnect(connection.vmId, connection.setup === true, request, socket, head));
   });
 
   const maxConnections = options.maxConnectionsPerVm ?? MAX_CONNECTIONS_PER_VM;
-  const connectionCounts = new Map<ThreadId, number>();
+  const connectionCounts = new Map<VmId, number>();
 
   const handle = Effect.fn("VmProxy.handle")(function* ({
-    threadId,
+    vmId,
     holdsVm,
     setup,
   }: VmProxyConnection) {
@@ -1071,21 +1101,21 @@ export const make = Effect.fnUntraced(function* (
     if (Option.isNone(netSocket)) return;
     const socket = netSocket.value;
     if (socket.closed) return;
-    const open = connectionCounts.get(threadId) ?? 0;
+    const open = connectionCounts.get(vmId) ?? 0;
     if (open >= maxConnections) {
       // Drops what the guest already sent, so closing doesn't reset the answer away.
       socket.resume();
       socket.end(rawResponse("503 Service Unavailable", tooManyConnections(maxConnections)));
       return;
     }
-    connectionCounts.set(threadId, open + 1);
+    connectionCounts.set(vmId, open + 1);
     // On the socket's own close, so a slot frees before the guest sees the connection end.
     socket.once("close", () => {
-      const left = (connectionCounts.get(threadId) ?? 1) - 1;
-      if (left === 0) connectionCounts.delete(threadId);
-      else connectionCounts.set(threadId, left);
+      const left = (connectionCounts.get(vmId) ?? 1) - 1;
+      if (left === 0) connectionCounts.delete(vmId);
+      else connectionCounts.set(vmId, left);
     });
-    threads.set(socket, { threadId, holdsVm, ...(setup ? { setup } : {}) });
+    connections.set(socket, { vmId, holdsVm, ...(setup ? { setup } : {}) });
     yield* Effect.callback<void>((resume) => {
       const closed = () => resume(Effect.void);
       socket.once("close", closed);
@@ -1098,14 +1128,16 @@ export const make = Effect.fnUntraced(function* (
     });
   });
 
-  const repository = Effect.fn("VmProxy.repository")(function* (threadId: ThreadId) {
+  const repository = Effect.fn("VmProxy.repository")(function* (vmId: VmId) {
+    const threadId = yield* options.thread(vmId, undefined);
+    if (threadId === undefined) return undefined;
     const policy = yield* options.policy(threadId);
     const { git, setup } = policy;
     if (git === undefined || git.branch === null) return undefined;
     const gitDirectory = yield* servedGitDirectory(git.workspaceRoot, hostEnv);
     if (gitDirectory === undefined) return undefined;
-    yield* gitRoute.refresh(threadId, git, gitDirectory);
-    const served = gitRoute.serveOnDisk(threadId, git, gitDirectory);
+    yield* gitRoute.refresh(vmId, git, gitDirectory);
+    const served = gitRoute.serveOnDisk(vmId, git, gitDirectory);
     if (setup === undefined) return { gitDirectory, branch: git.branch, served };
     return {
       gitDirectory,
@@ -1113,7 +1145,7 @@ export const make = Effect.fnUntraced(function* (
       served,
       setup: {
         projectId: setup.projectId,
-        commits: gitRoute.setupCommits(threadId, git, gitDirectory),
+        commits: gitRoute.setupCommits(vmId, git, gitDirectory),
         ...(setup.script ? { script: setup.script } : {}),
         access: Effect.map(options.policy(threadId), (current) => {
           const key = setupAccessKey(current);

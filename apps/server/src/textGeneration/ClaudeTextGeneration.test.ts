@@ -451,7 +451,10 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           Effect.succeed(SYNTHETIC_CLAUDE_MODEL_CATALOG),
         );
         const generated = yield* textGeneration
-          .forVmThread({ threadId: ThreadId.make("vm-thread"), guestAuth: Effect.succeed("oauth") })
+          .forVmThread({
+            thread: { id: ThreadId.make("vm-thread") },
+            guestAuth: Effect.succeed("oauth"),
+          })
           .generateThreadTitle({
             cwd: "/host/project",
             message: "Fix the login redirect",

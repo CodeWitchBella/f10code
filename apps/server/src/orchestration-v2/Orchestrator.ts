@@ -97,6 +97,8 @@ import {
   RuntimeRequestId,
   ThreadLinkedPullRequest,
   ThreadId,
+  threadVmId,
+  type VmId,
   TurnItemId,
   TrimmedNonEmptyString,
   managedRuntimeModeCeilingMessage,
@@ -157,6 +159,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import {
   isCheckpointRestoreIsolated,
+  SHARED_VM_RESTORE_MESSAGE,
   SHARED_WORKSPACE_RESTORE_MESSAGE,
 } from "./CheckpointRestoreSafety.ts";
 import { CheckpointServiceV2 } from "./CheckpointService.ts";
@@ -271,6 +274,7 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
+import { vmIdOf, vmMembers, withVmAccess } from "../vm/VmMembers.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -645,6 +649,18 @@ export interface OrchestratorV2Shape {
   >;
   readonly countThreads: () => Effect.Effect<number, OrchestratorV2Error>;
   readonly listVmThreadIds: () => Effect.Effect<ReadonlyArray<ThreadId>, OrchestratorV2Error>;
+  /** A thread's VM, and the threads that keep it (`vmMembers`): not itself once deleted. */
+  readonly getThreadVm: (threadId: ThreadId) => Effect.Effect<
+    {
+      readonly vmId: VmId;
+      readonly members: ReadonlyArray<OrchestrationV2AppThread>;
+    },
+    OrchestratorV2Error
+  >;
+  /** The thread with the access of its VM, which another thread's record can hold. */
+  readonly withVmAccess: (
+    thread: OrchestrationV2AppThread,
+  ) => Effect.Effect<OrchestrationV2AppThread, OrchestratorV2Error>;
   readonly listActiveShellIndex: () => Effect.Effect<
     ReadonlyArray<ActiveShellIndexEntry>,
     OrchestratorV2Error
@@ -4741,6 +4757,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
+    if (command.vmId !== undefined) yield* requireVmToJoin(command, command.vmId);
+
     const now = yield* DateTime.now;
     const emitEvent = emit(events, command);
     // Clients hide groups while the setting is off. A thread one still asks to group starts ungrouped.
@@ -4768,6 +4786,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : applyVmAccessChange({ toolOverrides: command.toolOverrides }, command.vmAccess)),
       ...(group === undefined ? {} : { group }),
       ...(command.isolation === undefined ? {} : { isolation: command.isolation }),
+      ...(command.vmId === undefined ? {} : { vmId: command.vmId }),
       activeProviderThreadId: null,
       pullRequests:
         command.reviewPullRequest === undefined
@@ -5177,7 +5196,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }),
       ),
     );
-    if (thread.deletedAt !== null) {
+    // The record of a deleted thread still holds its VM's access for the others in it.
+    if (thread.deletedAt !== null && command.type !== "thread.vm-access.update") {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
@@ -5241,12 +5261,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     if (command.type === "thread.vm-access.update") {
-      // A native subagent works in its parent's VM, with its parent's access.
       const refusal =
         thread.isolation !== "vm"
           ? "Only a VM thread has its own access."
-          : isProviderNativeSubagentThread(thread)
-            ? "A subagent works in its parent thread's VM. Change the parent's access."
+          : thread.vmId !== undefined || isProviderNativeSubagentThread(thread)
+            ? `This thread works in another thread's VM, whose access is kept with thread ${threadVmId(thread)}.`
             : isStorableVmAccess(applyVmAccessChange(thread, command.change).vmAccess)
               ? undefined
               : "This thread changes too many access entries.";
@@ -5345,11 +5364,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           "A host worktree",
         );
       }
-      // The branch is where the guest may push; only the launch that created it names it.
+      // The branch is where the guest may push; only the launch that created it names it, and in
+      // a VM of several threads it is the folder's.
       if (
         command.branch !== undefined &&
         command.branch !== thread.branch &&
-        command.isolation === undefined
+        (command.isolation === undefined ||
+          thread.vmId !== undefined ||
+          (yield* sharesVm(command, thread)))
       ) {
         yield* refuseInVmThread(command, thread, "Changing the branch");
       }
@@ -5665,6 +5687,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         thread.isolation === "vm" &&
         command.modelSelection.instanceId !== thread.providerInstanceId
       ) {
+        yield* refuseOtherProviderInSharedVm(command, thread, command.modelSelection.instanceId);
         // The runtime policy knows whether the new instance can run in this thread's VM.
         yield* runtimePolicy.resolve({ thread, modelSelection: command.modelSelection }).pipe(
           Effect.catchTags({
@@ -8475,6 +8498,64 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
+  const vmMembersNow = (vmId: VmId) =>
+    vmMembers(vmId).pipe(Effect.provideService(ProjectionStoreV2, projectionStore));
+
+  const sharesVm = (
+    command: Pick<OrchestrationV2Command, "commandId" | "type">,
+    thread: OrchestrationV2AppThread,
+  ) =>
+    thread.isolation === "vm"
+      ? vmMembersNow(threadVmId(thread)).pipe(
+          Effect.map((members) => members.some(({ id }) => id !== thread.id)),
+          mapDispatchError(command),
+        )
+      : Effect.succeed(false);
+
+  /** The guest's Claude and its credentials are one provider instance's, for all of a VM's threads. */
+  const refuseOtherProviderInSharedVm = Effect.fnUntraced(function* (
+    command: Pick<OrchestrationV2Command, "commandId" | "type">,
+    thread: OrchestrationV2AppThread,
+    instanceId: ProviderInstanceId,
+  ) {
+    if (instanceId === thread.providerInstanceId || !(yield* sharesVm(command, thread))) return;
+    return yield* new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause:
+        "Other threads work in this thread's VM, and they all use one provider instance. Keep this one, or start a new thread.",
+    });
+  });
+
+  /**
+   * A thread joins a VM only while another works there, in the same project, on the same provider
+   * instance, and on the branch its shared folder has. So a VM without threads never gets one again.
+   */
+  const requireVmToJoin = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
+    vmId: VmId,
+  ) {
+    const [member] = yield* vmMembersNow(vmId).pipe(mapDispatchError(command));
+    const refusal =
+      command.isolation !== "vm" || member === undefined
+        ? "no thread works in it."
+        : member.projectId !== command.projectId
+          ? "it belongs to another project."
+          : member.providerInstanceId !== command.modelSelection.instanceId
+            ? "its threads use another provider instance."
+            : member.branch !== command.branch
+              ? "its threads work on another branch."
+              : command.vmAccess !== undefined
+                ? "its access is not this thread's to choose."
+                : undefined;
+    if (refusal === undefined) return;
+    return yield* new OrchestratorCommandRejectedError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause: `Thread ${command.threadId} can't work in the VM ${vmId}: ${refusal}`,
+    });
+  });
+
   /** Names the reason before a missing provider or model would. */
   const refuseHostThread = Effect.fnUntraced(function* (
     command: Pick<OrchestrationV2Command, "commandId" | "type">,
@@ -8856,6 +8937,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = applyToProjection(projection, event);
     }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
+    yield* refuseOtherProviderInSharedVm(command, projection.thread, modelSelection.instanceId);
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -11524,7 +11606,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
-          parentThread: parentProjection.thread,
+          parentThread: yield* withVmAccess(parentProjection.thread).pipe(
+            Effect.provideService(ProjectionStoreV2, projectionStore),
+            mapDispatchError(command),
+          ),
           childThreadId,
           parentNodeId: taskNodeId,
           activeProviderThreadId: null,
@@ -14503,6 +14588,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const modelSelection = command.modelSelection ?? queuedRunModelSelection(projection, queuedRun);
+    yield* refuseOtherProviderInSharedVm(command, projection.thread, modelSelection.instanceId);
     yield* ensureGoalCommandSupported(
       command,
       { text: command.text, attachments: command.attachments ?? queuedMessage.attachments },
@@ -17119,7 +17205,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
-            cause: SHARED_WORKSPACE_RESTORE_MESSAGE,
+            cause:
+              projection.thread.isolation === "vm"
+                ? SHARED_VM_RESTORE_MESSAGE
+                : SHARED_WORKSPACE_RESTORE_MESSAGE,
           });
       }
 
@@ -19628,6 +19717,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         dispatch,
       );
     }
+    // The threads that make its VM one to join must still be there once it is in.
+    if (command.type === "thread.create" && command.vmId !== undefined) {
+      return yield* threadDispatch.withDeletionLock(dispatch);
+    }
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A
     // parent's lock comes before its side chats' locks. A side chat fork from a side chat or a
     // fork onto an existing thread would invert that order; dispatch rejects both, so they skip it.
@@ -20614,6 +20707,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }),
     listVmThreadIds: Effect.fn("OrchestratorV2.listVmThreadIds")(function () {
       return projectionStore.listVmThreadIds().pipe(Effect.mapError(shellProjectionError));
+    }),
+    getThreadVm: Effect.fn("OrchestratorV2.getThreadVm")(
+      function* (threadId) {
+        const vmId = yield* vmIdOf(threadId);
+        return { vmId, members: yield* vmMembers(vmId) };
+      },
+      Effect.provideService(ProjectionStoreV2, projectionStore),
+      (effect, threadId) =>
+        effect.pipe(
+          Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
+        ),
+    ),
+    withVmAccess: Effect.fn("OrchestratorV2.withVmAccess")(function (thread) {
+      return withVmAccess(thread).pipe(
+        Effect.provideService(ProjectionStoreV2, projectionStore),
+        Effect.mapError((cause) => new OrchestratorProjectionError({ threadId: thread.id, cause })),
+      );
     }),
     listActiveShellIndex: Effect.fn("OrchestratorV2.listActiveShellIndex")(function () {
       return projectionStore.listActiveShellIndex().pipe(Effect.mapError(shellProjectionError));

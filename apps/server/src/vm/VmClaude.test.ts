@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { VmId } from "@t3tools/contracts";
 import {
   CLAUDE_RELEASES,
   ClaudeReleaseVerifier,
@@ -139,8 +139,8 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
           userConfigDirFor: () => Effect.succeed(null),
         });
 
-        assert.equal(yield* claude.driveFor(ThreadId.make("tested")), home.drive("9.9.1"));
-        assert.equal(yield* claude.driveFor(ThreadId.make("tested")), home.drive("9.9.1"));
+        assert.equal(yield* claude.driveFor(VmId.make("tested")), home.drive("9.9.1"));
+        assert.equal(yield* claude.driveFor(VmId.make("tested")), home.drive("9.9.1"));
         for (const thread of [
           "untested",
           "unreachable",
@@ -148,16 +148,13 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
           "unavailableSignature",
           "beforeSignatures",
         ]) {
-          assert.equal(
-            yield* claude.driveFor(ThreadId.make(thread)),
-            home.drive(SDK_CLAUDE.version),
-          );
+          assert.equal(yield* claude.driveFor(VmId.make(thread)), home.drive(SDK_CLAUDE.version));
         }
         for (const [thread, reason] of [
           ["unsigned", "signature"],
           ["mismatched", "checksum"],
         ] as const) {
-          const error = yield* Effect.flip(claude.driveFor(ThreadId.make(thread)));
+          const error = yield* Effect.flip(claude.driveFor(VmId.make(thread)));
           assert.equal(error._tag === "VmClaudeUntrustedError" && error.reason, reason);
         }
         assert.deepStrictEqual(requests, [
@@ -207,7 +204,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         const fs = yield* FileSystem.FileSystem;
         const configDir = yield* fs.makeTempDirectoryScoped({ prefix: "vm-claude-config-" });
         yield* fs.writeFileString(`${configDir}/CLAUDE.md`, "Be brief.\n");
-        const thread = ThreadId.make("thread");
+        const thread = VmId.make("thread");
         const userConfigFor = Effect.fn(function* (syncUserConfig: boolean) {
           const claude = yield* VmClaude.make.pipe(
             Effect.provide(ServerSettings.layerTest({ vm: { syncUserConfig } })),

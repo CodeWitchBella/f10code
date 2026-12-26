@@ -6,6 +6,7 @@ import {
   type ChatAttachment,
   type CommandId,
   type OrchestrationV2Command,
+  threadVmId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -216,7 +217,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
               ? {
                   stage: (staged) =>
                     vmRuntime
-                      .ensure(command.threadId)
+                      .ensure(threadVmId(thread))
                       .pipe(Effect.flatMap((handle) => stageVmAttachment({ handle, ...staged }))),
                 }
               : {}),

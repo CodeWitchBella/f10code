@@ -9,7 +9,7 @@ import * as NodeFS from "node:fs";
 import type * as NodeHttp from "node:http";
 import * as NodeStream from "node:stream";
 
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId, VmId } from "@t3tools/contracts";
 import {
   addHostGitProject,
   gitConfigEntriesEnv,
@@ -645,36 +645,36 @@ interface ServedRefs {
  * branch is gone. What was saved with `-o local-only` comes first, unless a later push went past it.
  */
 const startOf = Effect.fn("VmProxy.gitRoute.startOf")(function* (input: {
-  readonly threadId: ThreadId;
+  readonly vmId: VmId;
   readonly branch: string;
   readonly commits: ReadonlyMap<string, string>;
   readonly onServed: string | undefined;
   readonly pushed: string | undefined;
   readonly isAncestor: (ancestor: string, commit: string) => Effect.Effect<boolean>;
 }): Effect.fn.Return<string | undefined> {
-  const { threadId, branch, commits, onServed, pushed, isAncestor } = input;
+  const { vmId, branch, commits, onServed, pushed, isAncestor } = input;
   const recorded =
-    pushed === undefined ? commits.get(vmStartRef(threadId, branch)) : (onServed ?? pushed);
+    pushed === undefined ? commits.get(vmStartRef(vmId, branch)) : (onServed ?? pushed);
   const start = recorded ?? onServed;
-  const saved = commits.get(vmLocalOnlyRef(threadId, branch));
+  const saved = commits.get(vmLocalOnlyRef(vmId, branch));
   if (saved === undefined || start === undefined) return saved ?? start;
   if (yield* isAncestor(saved, start)) return start;
-  if (commits.get(vmPassedSaveRef(threadId, branch)) !== saved) return saved;
+  if (commits.get(vmPassedSaveRef(vmId, branch)) !== saved) return saved;
   return (yield* isAncestor(start, saved)) ? saved : start;
 });
 
 /** The refs a thread's guest gets. */
 const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
-  readonly threadId: ThreadId;
+  readonly vmId: VmId;
   readonly branch: string | null;
   readonly repository: string;
   readonly config: GitConfig;
   readonly env: Readonly<Record<string, string>>;
   readonly inspection: HostGitInspection;
 }): Effect.fn.Return<ServedRefs> {
-  const { threadId, branch, repository, config, env } = input;
+  const { vmId, branch, repository, config, env } = input;
   const inRepository = { cwd: repository, env: { ...env, GIT_DIR: repository } };
-  const listed = yield* runGitOutput(gitRefsArgs(vmThreadRefPrefix(threadId)), inRepository);
+  const listed = yield* runGitOutput(gitRefsArgs(vmThreadRefPrefix(vmId)), inRepository);
   const refs = parseGitRefs(listed.stdout);
   const { commits } = refs;
   const project = projectRemote(config);
@@ -694,7 +694,7 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
       });
     }
   }
-  const pushed = branch === null ? undefined : commits.get(vmPushedRef(threadId, branch));
+  const pushed = branch === null ? undefined : commits.get(vmPushedRef(vmId, branch));
   const { branches, own } = servedBranches(
     config,
     commits,
@@ -718,7 +718,7 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
       branch === null
         ? undefined
         : yield* startOf({
-            threadId,
+            vmId,
             branch,
             commits,
             onServed: own,
@@ -728,7 +728,7 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
                 Effect.map(({ exitCode }) => exitCode === 0),
               ),
           }),
-    localOnly: namedBranches(commits, vmLocalOnlyPrefix(threadId)),
+    localOnly: namedBranches(commits, vmLocalOnlyPrefix(vmId)),
   };
 });
 
@@ -1354,14 +1354,14 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     );
   });
 
-  const extraFetches = new Map<ThreadId, number>();
+  const extraFetches = new Map<VmId, number>();
 
   /**
    * `served` of a thread, after another fetch when its branch isn't there: it can have been pushed
    * since the last one started.
    */
   const servedWithBranch = Effect.fnUntraced(function* (
-    threadId: ThreadId,
+    vmId: VmId,
     served: Effect.Effect<ServedRefs>,
     askedAt: number,
     repository: string,
@@ -1371,11 +1371,11 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     const found = yield* served;
     if (git.branch === null || found.start !== undefined) return found;
     // A guest that asks again and again must not have the host fetch as often.
-    const last = extraFetches.get(threadId);
+    const last = extraFetches.get(vmId);
     if (last !== undefined && askedAt - last < Duration.toMillis(REFRESH_INTERVAL)) {
       return found;
     }
-    extraFetches.set(threadId, askedAt);
+    extraFetches.set(vmId, askedAt);
     yield* refreshServed(repository, git, config, askedAt);
     return yield* served;
   });
@@ -1403,7 +1403,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
 
   /** The push's decision, as the environment of its hooks. */
   const pushEnv = Effect.fn("VmProxy.gitRoute.pushEnv")(function* (input: {
-    readonly threadId: ThreadId;
+    readonly vmId: VmId;
     readonly git: VmGitRepository;
     readonly push: PushRequest;
     readonly repository: string;
@@ -1412,7 +1412,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     readonly env: Readonly<Record<string, string>>;
     readonly inspection: HostGitInspection;
   }): Effect.fn.Return<Record<string, string>> {
-    const { threadId, git, push, repository, config, served, env, inspection } = input;
+    const { vmId, git, push, repository, config, served, env, inspection } = input;
     const pushed = yield* pushedBranch(push.commands, served.branches, env);
     if (pushed.refusal !== undefined) return { T3_PUSH_REFUSAL: pushed.refusal };
     const { branch } = pushed;
@@ -1421,9 +1421,9 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       T3_PUSH_BRANCH: branch,
       T3_PUSH_REPOSITORY: repository,
       T3_PUSH_OBJECTS: push.objects,
-      T3_PUSH_LOCAL_ONLY_REF: vmLocalOnlyRef(threadId, branch),
-      T3_PUSH_PASSED_SAVE: vmPassedSaveRef(threadId, branch),
-      T3_PUSH_PUSHED: vmPushedRef(threadId, branch),
+      T3_PUSH_LOCAL_ONLY_REF: vmLocalOnlyRef(vmId, branch),
+      T3_PUSH_PASSED_SAVE: vmPassedSaveRef(vmId, branch),
+      T3_PUSH_PUSHED: vmPushedRef(vmId, branch),
       T3_PUSH_HINT: LOCAL_ONLY_HINT(branch),
     };
     if (push.localOnly) {
@@ -1499,6 +1499,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
   });
 
   const serve = Effect.fn("VmProxy.gitRoute.serve")(function* ({
+    vmId,
     threadId,
     request,
     response,
@@ -1539,7 +1540,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       return yield* answerText(response, 403, `${SEVERAL_REMOTES}\n`);
     }
     const readServed = servedRefs({
-      threadId,
+      vmId,
       branch: git.branch,
       repository,
       config,
@@ -1550,7 +1551,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     const fetches = endpoint.query === "service=git-upload-pack";
     if (fetches) yield* refreshServed(repository, git, config);
     const served = yield* fetches
-      ? servedWithBranch(threadId, readServed, askedAt, repository, git, config)
+      ? servedWithBranch(vmId, readServed, askedAt, repository, git, config)
       : readServed;
     const env: Record<string, string> = {
       ...baseEnv,
@@ -1593,7 +1594,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       env: {
         ...env,
         ...(yield* pushEnv({
-          threadId,
+          vmId,
           git,
           push,
           repository,
@@ -1629,7 +1630,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     );
 
   const servedOf = Effect.fnUntraced(function* (
-    threadId: ThreadId,
+    vmId: VmId,
     git: VmGitRepository,
     repository: string,
   ) {
@@ -1637,7 +1638,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     const env = plainGitEnv(hostEnv, inspection);
     const config = yield* readConfig(repository, env, hostEnv);
     const served = yield* servedRefs({
-      threadId,
+      vmId,
       branch: git.branch,
       repository,
       config,
@@ -1651,7 +1652,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     route,
     /** Brings what a new VM is made from up to date, as its guest's own fetch would later. */
     refresh: Effect.fn("VmProxy.gitRoute.refreshForVm")(function* (
-      threadId: ThreadId,
+      vmId: VmId,
       git: VmGitRepository,
       repository: string,
     ) {
@@ -1661,8 +1662,8 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       const config = yield* readConfig(repository, env, hostEnv);
       yield* refreshServed(repository, git, config);
       yield* servedWithBranch(
-        threadId,
-        servedOf(threadId, git, repository).pipe(Effect.map(({ served }) => served)),
+        vmId,
+        servedOf(vmId, git, repository).pipe(Effect.map(({ served }) => served)),
         askedAt,
         repository,
         git,
@@ -1701,11 +1702,11 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
     }),
     /** What the route serves the thread, as a repository on disk; undefined without a branch. */
     serveOnDisk: Effect.fn("VmProxy.gitRoute.serveOnDisk")(function* (
-      threadId: ThreadId,
+      vmId: VmId,
       git: VmGitRepository,
       repository: string,
     ): Effect.fn.Return<ServedRepository | undefined, PlatformError.PlatformError, Scope.Scope> {
-      const { env, config, served } = yield* servedOf(threadId, git, repository);
+      const { env, config, served } = yield* servedOf(vmId, git, repository);
       const [first] = served.branches.values();
       const commit = served.branches.get(served.defaultBranch ?? "") ?? first;
       return commit === undefined
@@ -1717,11 +1718,11 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           };
     }),
     setupCommits: Effect.fn("VmProxy.gitRoute.setupCommits")(function* (
-      threadId: ThreadId,
+      vmId: VmId,
       git: VmGitRepository,
       repository: string,
     ): Effect.fn.Return<VmSetupCommits> {
-      const { served } = yield* servedOf(threadId, git, repository);
+      const { served } = yield* servedOf(vmId, git, repository);
       return { start: served.start, defaultBranch: served.defaultCommit };
     }),
   };

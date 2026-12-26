@@ -1,10 +1,10 @@
 /**
- * A VM thread's guest, made ready for whoever works in it: its agent or a terminal. A fresh data
+ * A VM thread's guest, made ready for whoever works in it: an agent or a terminal. A fresh data
  * disk gets the thread's branch checked out over its project layer and the host user's git
  * identity, and the transcript mirror goes back into a guest without transcripts, so Claude can
  * resume after its disk was deleted.
  */
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId, VmId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import {
@@ -13,6 +13,7 @@ import {
   type VmHandle,
   VmRuntime,
   VmUnavailableError,
+  vmGuestProxyEnv,
   vmMirrorDirectory,
 } from "@t3tools/vm-firecracker/runtime";
 import * as Context from "effect/Context";
@@ -89,6 +90,8 @@ const PROVISION_SCRIPT = [
   "  fi",
   "}",
   "provisioned=$(git config --get t3.branch || true)",
+  // A thread in another's VM shares its folder, so it takes the branch the folder has.
+  '[ -z "$4" ] || [ -z "$provisioned" ] || set -- "$provisioned" "$2" "$3"',
   'if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
   "  git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/t3/start:refs/t3/start' >&2",
   '  take_branch --no-track -B "$1" refs/t3/start',
@@ -112,6 +115,7 @@ export class VmThreadWorkspace extends Context.Reference<{
   /** Boots the thread's VM, or reuses it, and provisions what its disk is missing. */
   readonly prepare: (input: {
     readonly threadId: ThreadId;
+    readonly vmId: VmId;
     readonly branch: string | null;
   }) => Effect.Effect<VmHandle, VmError | VmThreadPrepareError>;
 }>("t3/vm/VmThreadWorkspace", {
@@ -146,10 +150,10 @@ const make = Effect.gen(function* () {
   );
   // A turn's checkpoint baseline prepares the guest beside its session; two checkouts of a
   // fresh disk would race for its index.
-  const threadLocks = yield* KeyedLock.make<ThreadId>();
+  const vmLocks = yield* KeyedLock.make<VmId>();
 
-  const provision = Effect.fnUntraced(function* (threadId: ThreadId, branch: string) {
-    const handle = yield* runtime.ensure(threadId);
+  const provision = Effect.fnUntraced(function* (threadId: ThreadId, vmId: VmId, branch: string) {
+    const handle = yield* runtime.ensure(vmId);
     const identity = yield* hostGitIdentity;
     const provisioned = yield* handle.exec({
       command: [
@@ -160,8 +164,11 @@ const make = Effect.gen(function* () {
         branch,
         identity.name ?? "",
         identity.email ?? "",
+        VmId.make(threadId) === vmId ? "" : "shared",
       ],
       cwd: VM_GUEST_HOME,
+      // The branch it fetches is this thread's.
+      env: vmGuestProxyEnv(threadId, vmId),
     });
     if (provisioned.exitCode === UNCOMMITTED_EXIT) {
       return yield* new VmThreadUncommittedError({ threadId, cause: provisioned.stderr });
@@ -169,7 +176,7 @@ const make = Effect.gen(function* () {
     if (provisioned.exitCode !== 0) {
       return yield* new VmThreadCloneError({ threadId, cause: provisioned.stderr });
     }
-    const mirror = vmMirrorDirectory(path, baseDir, threadId);
+    const mirror = vmMirrorDirectory(path, baseDir, vmId);
     const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
     if (mirrored && provisioned.stdout.trim() !== "transcripts") {
       yield* handle
@@ -182,12 +189,16 @@ const make = Effect.gen(function* () {
   return {
     prepare: Effect.fn("VmThreadWorkspace.prepare")(function* (input: {
       readonly threadId: ThreadId;
+      readonly vmId: VmId;
       readonly branch: string | null;
     }) {
       if (input.branch === null) {
         return yield* new VmThreadNoBranchError({ threadId: input.threadId });
       }
-      return yield* threadLocks.withLock(input.threadId, provision(input.threadId, input.branch));
+      return yield* vmLocks.withLock(
+        input.vmId,
+        provision(input.threadId, input.vmId, input.branch),
+      );
     }),
   };
 });

@@ -1,4 +1,4 @@
-import { type OrchestrationV2TurnItem, TurnItemId } from "@t3tools/contracts";
+import { type OrchestrationV2TurnItem, type ThreadId, TurnItemId } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { VmRuntime, type VmSetupRemake } from "@t3tools/vm-firecracker/runtime";
 import * as DateTime from "effect/DateTime";
@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { forkParked } from "../serverActivation.ts";
+import { vmMembers } from "./VmMembers.ts";
 
 /**
  * A `system_notice` for each start of an existing VM without its project's setup: in the active
@@ -38,7 +39,7 @@ const reportSetupRemakes = Effect.fn("VmSetupNotices.reportSetupRemakes")(functi
   });
 
   const report = Effect.fn("VmSetupNotices.reportSetupRemake")(
-    function* ({ threadId, missing }: VmSetupRemake) {
+    function* (threadId: ThreadId, missing: VmSetupRemake["missing"]) {
       const now = yield* DateTime.now;
       if (missing === undefined) {
         const { turnItems } = yield* projections.getThreadRecords(threadId, ["turnItems"]);
@@ -84,7 +85,19 @@ const reportSetupRemakes = Effect.fn("VmSetupNotices.reportSetupRemakes")(functi
     ),
   );
 
-  yield* remakes.pipe(Stream.runForEach(report));
+  yield* remakes.pipe(
+    Stream.runForEach(({ vmId, missing }) =>
+      vmMembers(vmId).pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+        Effect.flatMap((threads) =>
+          Effect.forEach(threads, ({ id }) => report(id, missing), { discard: true }),
+        ),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not record a VM start without its setup", { cause }),
+        ),
+      ),
+    ),
+  );
 });
 
 export const layer = Layer.effectDiscard(

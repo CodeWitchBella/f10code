@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { CheckpointRef, ThreadId } from "@t3tools/contracts";
+import { CheckpointRef, ThreadId, VmId, type OrchestrationV2AppThread } from "@t3tools/contracts";
 import { type VmCommand, type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,12 +10,14 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { parseTurnDiffFilesFromNumstat } from "../checkpointing/Diffs.ts";
 import * as VmCheckpointStore from "./VmCheckpointStore.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
 const threadId = ThreadId.make("thread-vm-checkpoints");
+const vmThread = { id: threadId, isolation: "vm" } as OrchestrationV2AppThread;
 const guestCwd = VmCheckpointStore.vmCheckpointCwd(threadId);
 const ref = (ordinal: number) =>
   CheckpointRef.make(`refs/t3/orchestration-v2/checkpoints/test/ordinal/${ordinal}`);
@@ -33,7 +35,7 @@ const encoder = new TextEncoder();
 const hostGuest = (runner: ProcessRunner.ProcessRunner["Service"], workspace: string): VmHandle => {
   const unused = () => Effect.die("not used by checkpoints");
   return {
-    threadId,
+    vmId: VmId.make(threadId),
     createdDisk: false,
     spawn: (input: VmCommand) => {
       const [command = "", ...args] = input.command;
@@ -105,6 +107,10 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
             ...VmRuntime.defaultValue(),
             ensure: () => Effect.sync(() => (ensured++, handle)),
             state: () => Stream.make({ status: disk }),
+          }),
+          Layer.mock(ProjectionStoreV2)({
+            getThread: () => Effect.succeed(vmThread),
+            findThread: () => Effect.succeed(vmThread),
           }),
           Layer.succeed(VmThreadWorkspace, { prepare: () => Effect.succeed(handle) }),
         ),

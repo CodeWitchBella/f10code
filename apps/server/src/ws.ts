@@ -3,6 +3,7 @@ import {
   GitCommandError,
   OrchestrationDispatchCommandError,
   ScheduledTaskError,
+  VmId,
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -367,6 +368,7 @@ import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmFileRpcs from "./vm/VmFileRpcs.ts";
 import * as VmAccess from "./vm/VmAccess.ts";
+import { vmIdOf } from "./vm/VmMembers.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -3396,7 +3398,14 @@ export const layerVmWsRpc = VmWsRpcGroup.toLayer(
         threadManagement
           .removeVmSetup()
           .pipe(Effect.andThen(vmAvailabilityTracker.refresh), Effect.asVoid),
-      [WS_METHODS.subscribeVmState]: (input) => vmRuntime.state(input.threadId),
+      [WS_METHODS.subscribeVmState]: (input) =>
+        vmIdOf(input.threadId).pipe(
+          // One that can't be read is asked for under its own id, as one not projected yet is.
+          Effect.orElseSucceed(() => VmId.make(input.threadId)),
+          Effect.map(vmRuntime.state),
+          Stream.unwrap,
+          Stream.provideContext(vmAccessContext),
+        ),
       [WS_METHODS.threadsDeleteVm]: (input) => threadManagement.deleteVm(input.threadId),
       [WS_METHODS.threadsStopVm]: (input) => threadManagement.stopVm(input.threadId),
       [WS_METHODS.threadsGetVmAccess]: (input) =>

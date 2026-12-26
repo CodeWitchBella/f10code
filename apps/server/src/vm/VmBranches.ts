@@ -6,10 +6,10 @@
  */
 import {
   GitCommandError,
-  ThreadId,
   type VcsListRefsInput,
   type VcsListRefsResult,
   type VcsRef,
+  type VmId,
 } from "@t3tools/contracts";
 import {
   branchesUnder,
@@ -134,11 +134,11 @@ export class VmBranches extends Context.Reference<{
     readonly branch: string;
   }) => Effect.Effect<string | null, GitCommandError>;
   /**
-   * Records where a thread's new branch starts and answers with its name, which differs from the
+   * Records where a VM's new branch starts and answers with its name, which differs from the
    * asked one only when `anyName` and that was taken.
    */
   readonly start: (input: {
-    readonly threadId: ThreadId;
+    readonly vmId: VmId;
     readonly cwd: string;
     readonly branch: string;
     readonly startPoint: string;
@@ -146,15 +146,16 @@ export class VmBranches extends Context.Reference<{
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
   /** Gives a branch that `start` recorded another name, before the thread works on it. */
   readonly rename: (input: {
-    readonly threadId: ThreadId;
+    readonly vmId: VmId;
     readonly cwd: string;
     readonly oldBranch: string;
     readonly newBranch: string;
     readonly exactName?: boolean;
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
-  /** Drops every ref the host kept for a thread that is gone. */
+  /** Drops the refs that the host kept for a thread that is gone. */
   readonly forget: (input: {
-    readonly threadId: ThreadId;
+    /** Absent while others work in its VM, whose refs those need. */
+    readonly vmId?: VmId | undefined;
     readonly cwd: string;
     /** Its branch when no other thread is on it, whose pull request's head goes as well. */
     readonly unusedBranch?: string | undefined;
@@ -375,10 +376,10 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     }
   });
 
-  // A thread's own earlier names don't count as taken, so a retried launch can record its start again.
+  // A VM's own earlier names don't count as taken, so a retried launch can record its start again.
   const record = Effect.fn("VmBranches.record")(function* (
     input: {
-      readonly threadId: ThreadId;
+      readonly vmId: VmId;
       readonly cwd: string;
       readonly branch: string;
       readonly startPoint: string;
@@ -387,7 +388,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     commit: string,
   ) {
     const { config, commits } = yield* readRepository(input.cwd);
-    const own = vmThreadRefPrefix(input.threadId);
+    const own = vmThreadRefPrefix(input.vmId);
     const project = projectRemote(config);
     const taken = [
       ...branchesUnder(commits, "refs/heads/").keys(),
@@ -404,7 +405,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         reason: "branch-exists",
       });
     }
-    yield* updateRefs(input.cwd, [`update ${vmStartRef(input.threadId, branch)} ${commit}`]);
+    yield* updateRefs(input.cwd, [`update ${vmStartRef(input.vmId, branch)} ${commit}`]);
     return { branch };
   });
 
@@ -584,7 +585,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         "rev-parse",
         "--verify",
         "--quiet",
-        vmStartRef(input.threadId, oldBranch),
+        vmStartRef(input.vmId, oldBranch),
       ])).trim();
       if (commit === "") {
         return yield* new VmBranchStartError({
@@ -601,14 +602,15 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       );
     }),
 
-    forget: Effect.fn("VmBranches.forget")(function* ({ threadId, cwd, unusedBranch }) {
-      const refs = parseGitRefs(yield* read(cwd, gitRefsArgs(vmThreadRefPrefix(threadId))));
+    forget: Effect.fn("VmBranches.forget")(function* ({ vmId, cwd, unusedBranch }) {
+      const own = vmId === undefined ? undefined : vmThreadRefPrefix(vmId);
+      const refs = parseGitRefs(yield* read(cwd, gitRefsArgs(...(own === undefined ? [] : [own]))));
       yield* updateRefs(
         cwd,
         Array.from(refs.commits.keys())
           .filter(
             (name) =>
-              name.startsWith(vmThreadRefPrefix(threadId)) ||
+              (own !== undefined && name.startsWith(own)) ||
               (unusedBranch !== undefined && name === pullRequestHeadRef(unusedBranch)),
           )
           .map((name) => `delete ${name}`),

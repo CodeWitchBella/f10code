@@ -8,7 +8,7 @@ import * as NodeTls from "node:tls";
 import * as NodeZlib from "node:zlib";
 
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
-import type { ThreadId } from "@t3tools/contracts";
+import { ThreadId, VmId } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -120,10 +120,14 @@ export const fakeUpstream = (reply: (request: UpstreamRequest) => UpstreamReply)
     return { port, requests };
   });
 
+/** For `VmProxyOptions.thread`: every VM has only its own thread. */
+export const ownThread = (vmId: VmId, claim: string | undefined) =>
+  Effect.succeed(claim === undefined || claim === vmId ? ThreadId.make(vmId) : undefined);
+
 /** Serves the proxy on a unix socket, as the VM runtime does on the guest's vsock port. */
 export const serveProxy = (
   proxy: VmProxy,
-  threadId: ThreadId,
+  vmId: VmId,
   holdsVm: (holds: boolean) => void = () => {},
   setup?: true,
 ) =>
@@ -134,17 +138,17 @@ export const serveProxy = (
     const socketPath = path.join(directory, "v.sock_3128");
     const server = yield* NodeSocketServer.make({ path: socketPath });
     yield* server
-      .run((socket) => proxy.handle({ threadId, socket, holdsVm, ...(setup ? { setup } : {}) }))
+      .run((socket) => proxy.handle({ vmId, socket, holdsVm, ...(setup ? { setup } : {}) }))
       .pipe(Effect.ignore, Effect.forkScoped);
     return socketPath;
   });
 
 /** Serves the proxy on 127.0.0.1, as the guest's forwarder does for clients that read `HTTP_PROXY`. */
-export const serveProxyTcp = (proxy: VmProxy, threadId: ThreadId) =>
+export const serveProxyTcp = (proxy: VmProxy, vmId: VmId) =>
   Effect.gen(function* () {
     const server = yield* NodeSocketServer.make({ host: "127.0.0.1", port: 0 });
     yield* server
-      .run((socket) => proxy.handle({ threadId, socket, holdsVm: () => {} }))
+      .run((socket) => proxy.handle({ vmId, socket, holdsVm: () => {} }))
       .pipe(Effect.ignore, Effect.forkScoped);
     return "port" in server.address ? server.address.port : 0;
   });

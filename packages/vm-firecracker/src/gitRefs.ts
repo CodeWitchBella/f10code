@@ -2,16 +2,15 @@
  * What the git route and the server's launches must agree on: which host refs belong to a VM
  * thread, which branches a guest is served, and where its pushes go.
  */
-import type { ThreadId } from "@t3tools/contracts";
+import type { VmId } from "@t3tools/contracts";
 import * as Base64Url from "effect/encoding/Base64Url";
 import { shortHash } from "./VmRuntime.ts";
 
-/** Holds the refs of all threads. */
+/** Holds the refs of all VMs. */
 export const VM_THREAD_REFS = "refs/t3/vm";
 
-/** Every ref the host keeps for a thread: gone with the thread, kept when only its VM is deleted. */
-export const vmThreadRefPrefix = (threadId: ThreadId) =>
-  `${VM_THREAD_REFS}/${Base64Url.encode(threadId)}/`;
+/** Every ref the host keeps for the threads of a VM: gone with the last of them, kept by Delete VM. */
+export const vmThreadRefPrefix = (vmId: VmId) => `${VM_THREAD_REFS}/${Base64Url.encode(vmId)}/`;
 
 // A name is one path component here, so "fix" and "fix/a" of different times don't clash.
 const named = (prefix: string, branch: string) => `${prefix}${encodeURIComponent(branch)}`;
@@ -26,23 +25,22 @@ export const namedBranches = (commits: GitRefs["commits"], prefix: string) =>
   );
 
 /** Where a branch that no remote has yet starts. */
-export const vmStartRef = (threadId: ThreadId, branch: string) =>
-  named(`${vmThreadRefPrefix(threadId)}start/`, branch);
+export const vmStartRef = (vmId: VmId, branch: string) =>
+  named(`${vmThreadRefPrefix(vmId)}start/`, branch);
 
-/** Holds what `git push -o local-only` saved of a thread's branches. */
-export const vmLocalOnlyPrefix = (threadId: ThreadId) =>
-  `${vmThreadRefPrefix(threadId)}local-only/`;
+/** Holds what `git push -o local-only` saved of a VM's branches. */
+export const vmLocalOnlyPrefix = (vmId: VmId) => `${vmThreadRefPrefix(vmId)}local-only/`;
 
-export const vmLocalOnlyRef = (threadId: ThreadId, branch: string) =>
-  named(vmLocalOnlyPrefix(threadId), branch);
+export const vmLocalOnlyRef = (vmId: VmId, branch: string) =>
+  named(vmLocalOnlyPrefix(vmId), branch);
 
 /** What a push of the branch last put on its remote, for when the remote loses it. */
-export const vmPushedRef = (threadId: ThreadId, branch: string) =>
-  named(`${vmThreadRefPrefix(threadId)}pushed/`, branch);
+export const vmPushedRef = (vmId: VmId, branch: string) =>
+  named(`${vmThreadRefPrefix(vmId)}pushed/`, branch);
 
 /** The local-only save a later push went past without containing it. */
-export const vmPassedSaveRef = (threadId: ThreadId, branch: string) =>
-  named(`${vmThreadRefPrefix(threadId)}passed-save/`, branch);
+export const vmPassedSaveRef = (vmId: VmId, branch: string) =>
+  named(`${vmThreadRefPrefix(vmId)}passed-save/`, branch);
 
 const REMOTE_HEADS = "refs/t3/remote-head";
 

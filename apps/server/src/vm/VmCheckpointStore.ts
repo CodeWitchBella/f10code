@@ -6,6 +6,7 @@
 import {
   type CheckpointRef,
   ThreadId,
+  threadVmId,
   VcsProcessExitError,
   VcsProcessOutputLimitError,
   VcsProcessSpawnError,
@@ -14,7 +15,7 @@ import {
   vmWorkspaceCwd,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
-import { type VmHandle, VmRepositorySource, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -22,9 +23,11 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES, type VcsCheckpointRange } from "../vcs/VcsDriver.ts";
 import { PATCH_RENDER_PREFIX_ARGS } from "../vcs/GitVcsDriverCore.ts";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
+import { vmIdOf } from "./VmMembers.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
 /** The checkpoint folder of a VM thread: its guest's workspace, as the checkpoint store's `cwd`. */
@@ -145,16 +148,16 @@ export const make = Effect.gen(function* () {
   const host = yield* CheckpointStore.CheckpointStore;
   const runtime = yield* VmRuntime;
   const workspace = yield* VmThreadWorkspace;
-  const repositorySource = yield* VmRepositorySource;
+  const projections = yield* ProjectionStoreV2;
 
   const spawnFailure = (operation: string, cwd: string) => (cause: unknown) =>
     new VcsProcessSpawnError({ operation, command: "git", cwd, cause });
 
   // The turn's own work may run before the session that provisions the guest has: prepare it.
   const preparedGuest = (threadId: ThreadId, operation: string) =>
-    repositorySource(threadId).pipe(
-      Effect.flatMap((repository) =>
-        workspace.prepare({ threadId, branch: repository?.branch ?? null }),
+    projections.getThread(threadId).pipe(
+      Effect.flatMap((thread) =>
+        workspace.prepare({ threadId, vmId: threadVmId(thread), branch: thread.branch }),
       ),
       Effect.mapError(spawnFailure(operation, vmCheckpointCwd(threadId))),
     );
@@ -162,10 +165,12 @@ export const make = Effect.gen(function* () {
   // Reading never makes a disk: a deleted one took the thread's checkpoints with it.
   const existingGuest = Effect.fn("VmCheckpointStore.existingGuest")(
     function* (threadId: ThreadId, _operation: string) {
-      const state = yield* Stream.runHead(runtime.state(threadId));
+      const vmId = yield* vmIdOf(threadId);
+      const state = yield* Stream.runHead(runtime.state(vmId));
       if (Option.isNone(state) || state.value.status === "absent") return Option.none<VmHandle>();
-      return Option.some(yield* runtime.ensure(threadId));
+      return Option.some(yield* runtime.ensure(vmId));
     },
+    Effect.provideService(ProjectionStoreV2, projections),
     (effect, threadId, operation) =>
       effect.pipe(Effect.mapError(spawnFailure(operation, vmCheckpointCwd(threadId)))),
   );
@@ -179,7 +184,7 @@ export const make = Effect.gen(function* () {
       readonly timeout?: Duration.Duration;
     },
   ) {
-    const cwd = vmCheckpointCwd(handle.threadId);
+    const cwd = vmCheckpointCwd(ThreadId.make(handle.vmId));
     const timeout = input.timeout ?? COMMAND_TIMEOUT;
     const result = yield* runGuestCommand(handle, {
       command: input.command,

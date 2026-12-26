@@ -14,6 +14,7 @@ import {
   ProviderTurnId,
   ThreadId,
   TurnItemId,
+  VmId,
 } from "@t3tools/contracts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { AgentScope } from "@t3tools/shared/AgentScope";
@@ -134,6 +135,7 @@ it("stamps authoritative provenance on commands that create threads or messages"
     },
     // Nor a VM thread whose branch no launch created.
     isolation: "vm",
+    vmId: VmId.make("thread:elsewhere"),
   };
 
   const stamped = ThreadManagementService.withCreationProvenance(command, {
@@ -147,6 +149,7 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
   expect(stamped).not.toHaveProperty("isolation");
+  expect(stamped).not.toHaveProperty("vmId");
   expect(
     ThreadManagementService.withCreationProvenance(
       {

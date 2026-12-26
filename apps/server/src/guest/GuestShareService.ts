@@ -257,8 +257,9 @@ const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem
   row: Row,
 ): Row => ({ ...row, item: withoutFileText(row.item) });
 
-/** Hosts, credentials and MCP servers the owner chose are not part of the conversation. */
+/** Hosts, credentials and MCP servers the owner chose, and other threads, are not part of the conversation. */
 const withoutAccess = ({
+  vmId: _vmId,
   vmAccess: _vmAccess,
   toolOverrides: _toolOverrides,
   ...shown
@@ -267,7 +268,7 @@ const withoutAccess = ({
 const namesAccess = (
   event: OrchestrationV2DomainEvent,
 ): event is Extract<OrchestrationV2DomainEvent, { readonly payload: OrchestrationV2AppThread }> =>
-  "vmAccess" in event.payload || "toolOverrides" in event.payload;
+  "vmId" in event.payload || "vmAccess" in event.payload || "toolOverrides" in event.payload;
 
 const changesAccess = (event: OrchestrationV2DomainEvent) =>
   event.type === "thread.vm-access-updated" || event.type === "thread.tool-overrides-updated";

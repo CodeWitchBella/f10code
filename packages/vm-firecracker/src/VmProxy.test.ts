@@ -5,7 +5,7 @@ import * as NodeNet from "node:net";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeChildProcess from "node:child_process";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId, VmId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -17,6 +17,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as VmProxy from "./VmProxy.ts";
+import { vmGuestProxyEnv } from "./VmRuntime.ts";
 import {
   fakeMcp,
   fakeUpstream,
@@ -29,10 +30,12 @@ import {
   serveProxy,
   serveProxyTcp,
   TEST_CERT,
+  ownThread,
 } from "./VmProxy.testkit.ts";
 import { mirrorPrefix, pullRequestHeadRef, vmLocalOnlyRef, vmStartRef } from "./gitRefs.ts";
 
 const threadId = ThreadId.make("thread-proxy-test");
+const vmId = VmId.make(threadId);
 // Public, so CONNECT checks pass it; tests dial a local server instead.
 const PUBLIC_ADDRESS = "93.184.215.14";
 
@@ -52,13 +55,17 @@ const startProxy = (
   holdsVm?: (holds: boolean) => void,
 ) =>
   Effect.gen(function* () {
-    const proxy = yield* VmProxy.make({ policy: () => Effect.succeed(denyAll), ...options });
+    const proxy = yield* VmProxy.make({
+      thread: ownThread,
+      policy: () => Effect.succeed(denyAll),
+      ...options,
+    });
     const blocked = yield* Queue.unbounded<VmProxy.VmBlockedRequest>();
     yield* proxy.blocked.pipe(
       Stream.runForEach((event) => Queue.offer(blocked, event)),
       Effect.forkScoped({ startImmediately: true }),
     );
-    const socketPath = yield* serveProxy(proxy, threadId, holdsVm);
+    const socketPath = yield* serveProxy(proxy, vmId, holdsVm);
     return { socketPath, blocked };
   });
 
@@ -295,6 +302,7 @@ describe("VmProxy", () => {
       const connected = yield* Deferred.make<void>();
       const looked = yield* Deferred.make<void>();
       const proxy = yield* VmProxy.make({
+        thread: ownThread,
         policy: () => Ref.get(policy),
         lookup: (hostname) =>
           (hostname === "late.example"
@@ -304,7 +312,7 @@ describe("VmProxy", () => {
         dial: () => NodeNet.connect(upstream.port, "127.0.0.1"),
         upstreamCa: TEST_CERT,
       });
-      const socketPath = yield* serveProxy(proxy, threadId);
+      const socketPath = yield* serveProxy(proxy, vmId);
       const ca = body(
         yield* guestRequest(
           socketPath,
@@ -503,11 +511,12 @@ describe("VmProxy", () => {
   it.live("refuses a VM's connections past its cap until one closes, counting each VM apart", () =>
     Effect.gen(function* () {
       const proxy = yield* VmProxy.make({
+        thread: ownThread,
         policy: () => Effect.succeed(denyAll),
         maxConnectionsPerVm: 1,
       });
-      const socketPath = yield* serveProxy(proxy, threadId);
-      const otherVm = yield* serveProxy(proxy, ThreadId.make("thread-proxy-other"));
+      const socketPath = yield* serveProxy(proxy, vmId);
+      const otherVm = yield* serveProxy(proxy, VmId.make("thread-proxy-other"));
       const request = (connection: string) =>
         `GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nConnection: ${connection}\r\n\r\n`;
 
@@ -557,7 +566,7 @@ describe("VmProxy", () => {
             "Host: api.t3.internal",
             "Authorization: Bearer dummy",
             "X-Api-Key: guest-key",
-            "Proxy-Authorization: Basic Z3Vlc3Q=",
+            "Proxy-Authorization: Basic dGhyZWFkLXByb3h5LXRlc3Q6dDM=",
             "Proxy-Connection: Keep-Alive",
             "Cookie: session=guest",
             "Anthropic-Beta: extended-cache-ttl-2025-04-11",
@@ -635,6 +644,7 @@ describe("VmProxy", () => {
       const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }));
       const mcp = yield* fakeMcp(() => ({ status: 200, chunks: ["reached"] }));
       const proxy = yield* VmProxy.make({
+        thread: ownThread,
         serveMcp: mcp.serveMcp,
         policy: () =>
           Effect.succeed({
@@ -652,7 +662,7 @@ describe("VmProxy", () => {
         lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
         dial: () => NodeNet.connect(upstream.port, "127.0.0.1"),
       });
-      const socketPath = yield* serveProxy(proxy, threadId, () => {}, true);
+      const socketPath = yield* serveProxy(proxy, vmId, () => {}, true);
 
       for (const host of ["api.t3.internal", "git.t3.internal", "mcp.t3.internal"]) {
         const response = yield* guestRequest(
@@ -876,7 +886,7 @@ describe("VmProxy", () => {
           "POST http://mcp.t3.internal/mcp HTTP/1.1",
           "Host: mcp.t3.internal",
           "Authorization: Bearer guest-token",
-          "Proxy-Authorization: Basic Z3Vlc3Q=",
+          "Proxy-Authorization: Basic dGhyZWFkLXByb3h5LXRlc3Q6dDM=",
           "Origin: http://mcp.t3.internal",
           "Cookie: session=guest",
           "T3-Tool-Exposure: deferred",
@@ -1102,6 +1112,52 @@ describe("VmProxy user MCP route", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("counts a request as the thread of the VM it claims, and refuses any other claim", () =>
+    Effect.gen(function* () {
+      const member = ThreadId.make("subagent:with a/name:2");
+      const { serveMcp, requests } = yield* fakeMcp(() => ({ status: 200, chunks: ["reached"] }));
+      const { socketPath, blocked } = yield* startProxy({
+        thread: (_, claim) =>
+          Effect.succeed(claim === undefined ? threadId : claim === member ? member : undefined),
+        serveMcp,
+        policy: (thread) =>
+          Effect.succeed({
+            ...denyAll,
+            mcp: () => Effect.succeed({ authorization: `Bearer ${thread}` }),
+          }),
+      });
+      const ask = (claim: string | undefined, target: string, method = "GET") =>
+        guestRequest(
+          socketPath,
+          [
+            `${method} ${target} HTTP/1.1`,
+            "Host: mcp.t3.internal",
+            ...(claim === undefined ? [] : [`Proxy-Authorization: ${claim}`]),
+            "Connection: close",
+            "\r\n",
+          ].join("\r\n"),
+        );
+      // As any HTTP client turns the guest's variable into a header.
+      const { username, password } = new URL(vmGuestProxyEnv(member, vmId).HTTP_PROXY!);
+      const claim = `Basic ${Buffer.from(`${decodeURIComponent(username)}:${password}`).toString("base64")}`;
+
+      yield* ask(claim, "http://mcp.t3.internal/mcp");
+      assert.equal((yield* Queue.take(requests)).headers.authorization, `Bearer ${member}`);
+      yield* ask(claim, "example.com:443", "CONNECT");
+      assert.equal((yield* Queue.take(blocked)).threadId, member);
+      yield* ask(undefined, "http://mcp.t3.internal/mcp");
+      assert.equal((yield* Queue.take(requests)).headers.authorization, `Bearer ${threadId}`);
+
+      const outside = `Basic ${Buffer.from("thread-of-another-vm:t3").toString("base64")}`;
+      for (const wrong of [outside, "Basic", "Bearer x"]) {
+        assert.match(yield* ask(wrong, "http://mcp.t3.internal/mcp"), /^HTTP\/1\.1 403 /u);
+        assert.match(yield* ask(wrong, "example.com:443", "CONNECT"), /^HTTP\/1\.1 403 /u);
+      }
+      assert.isTrue(Option.isNone(yield* Queue.poll(requests)));
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
   it.live("refuses user MCP servers to a policy without them and to a project's setup", () =>
     Effect.gen(function* () {
       const { socketPath } = yield* startProxy();
@@ -1112,6 +1168,7 @@ describe("VmProxy user MCP route", () => {
       assert.equal(statusLine(refused), "HTTP/1.1 403 Forbidden");
 
       const proxy = yield* VmProxy.make({
+        thread: ownThread,
         policy: () =>
           Effect.succeed({
             ...denyAll,
@@ -1124,7 +1181,7 @@ describe("VmProxy user MCP route", () => {
               ),
           }),
       });
-      const setupSocket = yield* serveProxy(proxy, threadId, () => {}, true);
+      const setupSocket = yield* serveProxy(proxy, vmId, () => {}, true);
       const fromSetup = yield* guestRequest(
         setupSocket,
         "POST /servers/github HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
@@ -1194,6 +1251,7 @@ const gitFixture = Effect.gen(function* () {
   const allowlist = yield* Ref.make<ReadonlyArray<string>>([]);
   const credentials = yield* Ref.make<ReadonlyArray<VmProxy.VmHostCredential>>([]);
   const proxy = yield* VmProxy.make({
+    thread: ownThread,
     policy: () =>
       Effect.all([Ref.get(branch), Ref.get(allowlist), Ref.get(credentials)]).pipe(
         Effect.map(([current, allowed, added]) => ({
@@ -1223,7 +1281,7 @@ const gitFixture = Effect.gen(function* () {
     Stream.runForEach((event) => Queue.offer(blocked, event)),
     Effect.forkScoped({ startImmediately: true }),
   );
-  const port = yield* serveProxyTcp(proxy, threadId);
+  const port = yield* serveProxyTcp(proxy, vmId);
   const guestEnv = { ...env, http_proxy: `http://127.0.0.1:${port}` };
   return {
     root,
@@ -1234,7 +1292,7 @@ const gitFixture = Effect.gen(function* () {
     credentials,
     routeGitLog,
     blocked,
-    socketPath: yield* serveProxy(proxy, threadId),
+    socketPath: yield* serveProxy(proxy, vmId),
     git,
     guest: (cwd: string, ...args: ReadonlyArray<string>) => runGit(cwd, args, guestEnv),
   };
@@ -1349,8 +1407,8 @@ describe("VmProxy git route", () => {
       yield* git(project, "commit", "-q", "--allow-empty", "-m", "unpushed on the host");
       const unpushed = yield* git(project, "rev-parse", "main");
       // The thread's branch isn't on origin yet; another thread's start is none of its business.
-      yield* git(project, "update-ref", vmStartRef(threadId, THREAD_BRANCH), start);
-      const other = vmStartRef(ThreadId.make("another-thread"), THREAD_BRANCH);
+      yield* git(project, "update-ref", vmStartRef(vmId, THREAD_BRANCH), start);
+      const other = vmStartRef(VmId.make("another-thread"), THREAD_BRANCH);
       yield* git(project, "update-ref", other, unpushed);
       yield* fs.remove(hooksRan, { force: true });
 
@@ -1811,7 +1869,7 @@ describe("VmProxy git route", () => {
       yield* git(project, "remote", "add", "origin", bare);
       yield* git(project, "fetch", "-q", "origin");
       yield* git(project, "remote", "set-url", "origin", `${root}/offline.git`);
-      yield* git(project, "update-ref", vmStartRef(threadId, THREAD_BRANCH), "main");
+      yield* git(project, "update-ref", vmStartRef(vmId, THREAD_BRANCH), "main");
       yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
       const work = `${root}/guest`;
       yield* guest(work, "switch", "-q", "-c", THREAD_BRANCH);
@@ -1825,7 +1883,7 @@ describe("VmProxy git route", () => {
       assert.include(saved.stderr, "It isn't pushed anywhere.");
       assert.equal(yield* userRefs, before);
       const threadRefs = git(project, "for-each-ref", "--format=%(refname)", "refs/t3/vm");
-      const saveRef = vmLocalOnlyRef(threadId, THREAD_BRANCH);
+      const saveRef = vmLocalOnlyRef(vmId, THREAD_BRANCH);
       assert.include(yield* threadRefs, saveRef);
       // A new VM starts from it; a clone or fetch doesn't take it for a branch.
       const listed = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/*");
@@ -1855,7 +1913,7 @@ describe("VmProxy git route", () => {
         yield* git(project, "remote", "add", "origin", bare);
         yield* git(project, "push", "-q", "origin", "main");
         const first = yield* git(project, "rev-parse", "main");
-        yield* git(project, "update-ref", vmStartRef(threadId, THREAD_BRANCH), first);
+        yield* git(project, "update-ref", vmStartRef(vmId, THREAD_BRANCH), first);
         const start = guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/start").pipe(
           Effect.map(({ stdout }) => stdout.split("\t")[0]),
         );
@@ -1891,7 +1949,7 @@ describe("VmProxy git route", () => {
         assert.equal(passed.exitCode, 0, passed.stderr);
         assert.include(passed.stderr, `git fetch origin refs/t3/local-only/${THREAD_BRANCH}`);
         assert.equal(yield* start, rewritten);
-        const saveRef = vmLocalOnlyRef(threadId, THREAD_BRANCH);
+        const saveRef = vmLocalOnlyRef(vmId, THREAD_BRANCH);
         assert.equal(yield* git(project, "rev-parse", saveRef), saved);
 
         // A VM made since doesn't have the save, so it can't replace it unseen.
@@ -1939,7 +1997,7 @@ describe("VmProxy git route", () => {
               `fork refs/heads/${head}`,
             );
           } else {
-            yield* git(project, "update-ref", vmStartRef(threadId, name), "main");
+            yield* git(project, "update-ref", vmStartRef(vmId, name), "main");
             yield* git(project, "config", "remote.pushDefault", "fork");
           }
           yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
@@ -1971,7 +2029,7 @@ describe("VmProxy git route", () => {
       yield* git(project, "push", "-q", "origin", "main", "main:dev/x", "main:fix/a");
       yield* git(project, "push", "-q", "fork", "main", "main:dev");
       yield* git(project, "update-ref", pullRequestHeadRef("fix"), "main");
-      yield* git(project, "update-ref", vmStartRef(threadId, THREAD_BRANCH), "main");
+      yield* git(project, "update-ref", vmStartRef(vmId, THREAD_BRANCH), "main");
       let clones = 0;
       // As a new VM does.
       const fetched = Effect.gen(function* () {
@@ -2031,11 +2089,11 @@ describe("VmProxy git route", () => {
       ];
       yield* git(project, "push", "-q", `${root}/origin.git`, `${ours}:refs/heads/main`);
       yield* git(project, "push", "-q", `${root}/fork.git`, `${theirs}:refs/heads/main`);
-      const repository = yield* proxy.repository(threadId);
+      const repository = yield* proxy.repository(vmId);
       assert.deepEqual(yield* repository!.setup!.commits, { start: theirs, defaultBranch: ours });
 
       // Its image is for threads with the same network, so only if the setup kept to that.
-      const setupSocket = yield* serveProxy(proxy, threadId, () => {}, true);
+      const setupSocket = yield* serveProxy(proxy, vmId, () => {}, true);
       const connect = guestRequest(setupSocket, "CONNECT npm.example:443 HTTP/1.1\r\n\r\n");
       const before = yield* repository!.setup!.access;
       yield* connect;
@@ -2071,7 +2129,7 @@ describe("VmProxy git route", () => {
       yield* git(project, "push", "-q", "origin", `${evil}:refs/heads/main`);
       yield* git(project, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
       yield* Ref.set(branch, "main");
-      const commits = Effect.flatMap(proxy.repository(threadId), (found) => found!.setup!.commits);
+      const commits = Effect.flatMap(proxy.repository(vmId), (found) => found!.setup!.commits);
       assert.deepEqual(yield* commits, { start: evil, defaultBranch: good });
 
       // Another remote under the name says nothing yet, and the first one's answer isn't its.
@@ -2100,7 +2158,7 @@ describe("VmProxy git route", () => {
       yield* git(project, "remote", "add", "origin", origin);
       yield* git(project, "push", "-q", "origin", "main:develop", "main:main");
       const remembered = git(project, "for-each-ref", "--format=%(symref)", "refs/t3/remote-head");
-      yield* proxy.repository(threadId);
+      yield* proxy.repository(vmId);
       assert.equal((yield* remembered).trim(), "refs/t3/mirror/origin/develop");
       yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
       yield* guest(`${root}/guest`, "commit", "-q", "--allow-empty", "-m", "work");

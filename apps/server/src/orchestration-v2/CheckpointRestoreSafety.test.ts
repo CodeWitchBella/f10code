@@ -17,6 +17,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
+  threadVmId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
@@ -83,7 +84,7 @@ const makeIsolationStoreLayer = () => {
 };
 
 const checkIsolated = (
-  thread: { readonly id: ThreadId; readonly worktreePath: string | null },
+  thread: Parameters<typeof isCheckpointRestoreIsolated>[0],
   scope: { readonly cwd: string },
   taskFolder: {
     readonly repositories: ReadonlyArray<{
@@ -561,6 +562,23 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
 
     assert.isTrue(yield* isolated([]));
     assert.isFalse(yield* isolated([path.join(named, "web")]));
+  }).pipe(Effect.scoped, Effect.provide(makeIsolationStoreLayer())),
+);
+
+it.effect("restores files in a VM only while no other thread works there", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const own = makeThread(ThreadId.make("restore-vm"), NOW, { isolation: "vm" });
+    const other = makeThread(ThreadId.make("restore-vm-other"), NOW, {
+      isolation: "vm",
+      vmId: threadVmId(own),
+    });
+    const isolated = (thread: typeof own) => checkIsolated(thread, { cwd: "/workspace" });
+    yield* projections.apply(threadCreatedEvent("restore-vm-created", own));
+    assert.isTrue(yield* isolated(own));
+    yield* projections.apply(threadCreatedEvent("restore-vm-other-created", other));
+    assert.isFalse(yield* isolated(own));
+    assert.isFalse(yield* isolated(other));
   }).pipe(Effect.scoped, Effect.provide(makeIsolationStoreLayer())),
 );
 

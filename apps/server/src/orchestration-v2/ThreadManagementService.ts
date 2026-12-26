@@ -45,10 +45,13 @@ import {
   RunId,
   type RuntimeRequestId,
   type ScheduledTaskId,
+  type OrchestrationV2AppThread,
   ThreadId,
+  threadVmId,
   ThreadVmDeleteError,
   ThreadVmRunActiveError,
   ThreadVmStopError,
+  type VmId,
   VmSetupRemoveError,
   type TurnItemId,
 } from "@t3tools/contracts";
@@ -118,6 +121,7 @@ export function withCreationProvenance(
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
         isolation: _isolation,
+        vmId: _vmId,
         vmAccess: _vmAccess,
         ...rest
       } = command;
@@ -536,6 +540,7 @@ export interface ThreadManagementServiceShape {
     Orchestrator.OrchestratorV2Error
   >;
   readonly getThreadShell: Orchestrator.OrchestratorV2["Service"]["getThreadShell"];
+  readonly withVmAccess: Orchestrator.OrchestratorV2["Service"]["withVmAccess"];
   readonly listAppOwnedChildThreadIds: Orchestrator.OrchestratorV2["Service"]["listAppOwnedChildThreadIds"];
   readonly findAppOwnedTaskThreadId: Orchestrator.OrchestratorV2["Service"]["findAppOwnedTaskThreadId"];
   readonly getThreadLinkMetadata: Orchestrator.OrchestratorV2["Service"]["getThreadLinkMetadata"];
@@ -1876,11 +1881,12 @@ const make = Effect.gen(function* () {
                 })).providerTurns.findLast(
                   (turn) => !isActiveRun(target) || turn.status === "running",
                 );
-          // A VM thread's agent and everything it started run in its VM, so the VM stops.
+          // A VM thread's agent and everything it started run in its VM, so the VM stops, for all
+          // of its threads: nothing tells apart what each of them started there.
           // Shared scopes are never tracked per thread, so this only kills the thread's own agent.
           const killed =
             records.thread.isolation === "vm"
-              ? yield* vmRuntime.stop(input.threadId).pipe(Effect.as(true))
+              ? yield* vmRuntime.stop(threadVmId(records.thread)).pipe(Effect.as(true))
               : yield* agentScope.kill(input.threadId);
           return { providerThreads: records.providerThreads, providerTurn, target, killed };
         }),
@@ -2022,59 +2028,99 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  // Under the thread lock no run can start between the check and the action.
-  const whenVmIdle = <E>(
+  // The first is locked first, which is the oldest: a parent's lock comes before its child's.
+  const withThreadLocks = <A, E, R>(
+    threadIds: ReadonlyArray<ThreadId>,
+    effect: Effect.Effect<A, E, R>,
+  ) => threadIds.reduceRight((inner, id) => threadDispatch.withLock(id, inner), effect);
+
+  const vmThreadIds = (
     threadId: ThreadId,
-    action: Effect.Effect<void, E>,
+    { members }: { readonly members: ReadonlyArray<OrchestrationV2AppThread> },
+  ) => [...new Set([...members.map(({ id }) => id), threadId])];
+
+  /**
+   * Under the locks of all the VM's threads, so none can start a run between the check and the
+   * action. One that joined while they were being taken has no lock yet: it is refused like a run.
+   */
+  const whenVmIdle = Effect.fn("ThreadManagementService.whenVmIdle")(function* <E>(
+    threadId: ThreadId,
+    action: (vm: {
+      readonly vmId: VmId;
+      readonly members: ReadonlyArray<OrchestrationV2AppThread>;
+    }) => Effect.Effect<void, E>,
     onError: (cause: unknown) => E,
-  ) =>
-    threadDispatch.withLock(
-      threadId,
+  ) {
+    const getVm = orchestrator.getThreadVm(threadId).pipe(Effect.mapError(onError));
+    const locked = vmThreadIds(threadId, yield* getVm);
+    yield* withThreadLocks(
+      locked,
       Effect.gen(function* () {
-        const records = yield* orchestrator
-          .getThreadRecords(threadId, ["runs"])
-          .pipe(Effect.mapError(onError));
-        if (latestActiveRun(records) !== undefined) {
-          return yield* new ThreadVmRunActiveError({ threadId });
+        const vm = yield* getVm;
+        for (const { id } of vm.members) {
+          const running =
+            !locked.includes(id) ||
+            latestActiveRun(
+              yield* orchestrator.getThreadRecords(id, ["runs"]).pipe(Effect.mapError(onError)),
+            ) !== undefined;
+          if (running) {
+            return yield* new ThreadVmRunActiveError({
+              threadId,
+              ...(id === threadId ? {} : { otherThread: true }),
+            });
+          }
         }
-        yield* action;
+        yield* action(vm);
       }),
     );
+  });
 
   const deleteVm: ThreadManagementServiceShape["deleteVm"] = Effect.fn(
     "ThreadManagementService.deleteVm",
   )(function* (threadId) {
     const onError = (cause: unknown) => new ThreadVmDeleteError({ threadId, cause });
-    // The thread's Claude runs in the VM; ending its idle session first spares the adapter a
-    // query-stream failure when the VM takes the process down.
-    const releaseSessions = orchestrator.getThreadRecords(threadId, ["providerThreads"]).pipe(
-      Effect.flatMap(({ providerThreads }) =>
-        Effect.forEach(
-          new Set(providerThreads.flatMap((thread) => thread.providerSessionId ?? [])),
-          (providerSessionId) =>
-            sessions.release({ providerSessionId, reason: "manual_shutdown", detail: "Delete VM" }),
-          { discard: true },
-        ),
-      ),
-      Effect.mapError(onError),
-    );
+    // The threads' Claudes run in the VM; ending their idle sessions first spares the adapter a
+    // query-stream failure when the VM takes the processes down.
+    const releaseSessions = Effect.fnUntraced(function* (id: ThreadId) {
+      const { providerThreads } = yield* orchestrator.getThreadRecords(id, ["providerThreads"]);
+      yield* Effect.forEach(
+        new Set(providerThreads.flatMap((thread) => thread.providerSessionId ?? [])),
+        (providerSessionId) =>
+          sessions.release({ providerSessionId, reason: "manual_shutdown", detail: "Delete VM" }),
+        { discard: true },
+      );
+    });
+    let threadIds: ReadonlyArray<ThreadId> = [];
     yield* whenVmIdle(
       threadId,
-      Effect.andThen(releaseSessions, vmRuntime.delete(threadId).pipe(Effect.mapError(onError))),
+      Effect.fnUntraced(function* ({ vmId, members }) {
+        threadIds = members.map(({ id }) => id);
+        yield* Effect.forEach(threadIds, releaseSessions, { discard: true });
+        yield* vmRuntime.delete(vmId);
+      }, Effect.mapError(onError)),
       onError,
     );
-    // The disk was the only copy of the thread's checkpoints.
-    yield* orchestrator
-      .dispatch({
-        type: "checkpoint.discard",
-        commandId: CommandId.make(`server:vm-delete:${threadId}:${yield* Clock.currentTimeMillis}`),
-        threadId,
-      })
-      .pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("Delete VM kept checkpoints its disk held", { threadId, cause }),
-        ),
-      );
+    // The disk was the only copy of the threads' checkpoints.
+    const at = yield* Clock.currentTimeMillis;
+    yield* Effect.forEach(
+      threadIds,
+      (id) =>
+        orchestrator
+          .dispatch({
+            type: "checkpoint.discard",
+            commandId: CommandId.make(`server:vm-delete:${id}:${at}`),
+            threadId: id,
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Delete VM kept checkpoints its disk held", {
+                threadId: id,
+                cause,
+              }),
+            ),
+          ),
+      { discard: true },
+    );
   });
 
   const stopVm: ThreadManagementServiceShape["stopVm"] = Effect.fn(
@@ -2082,7 +2128,7 @@ const make = Effect.gen(function* () {
   )(function* (threadId) {
     yield* whenVmIdle(
       threadId,
-      vmRuntime.stop(threadId),
+      ({ vmId }) => vmRuntime.stop(vmId),
       (cause) => new ThreadVmStopError({ threadId, cause }),
     );
   });
@@ -2093,10 +2139,8 @@ const make = Effect.gen(function* () {
     if (!sandboxMode) return yield* new VmSetupRemoveError({ detail: NO_VM_SETUP });
     const onError = (cause: { readonly message: string }) =>
       new VmSetupRemoveError({ detail: cause.message });
-    const threadIds = (yield* orchestrator
-      .listVmThreadIds()
-      .pipe(Effect.mapError(onError))).toSorted();
-    let removal: Effect.Effect<void, VmSetupRemoveError> = Effect.gen(function* () {
+    const threadIds = yield* orchestrator.listVmThreadIds().pipe(Effect.mapError(onError));
+    const removal: Effect.Effect<void, VmSetupRemoveError> = Effect.gen(function* () {
       const sessionIds = new Set<ProviderSessionId>();
       for (const threadId of threadIds) {
         const records = yield* orchestrator
@@ -2125,8 +2169,7 @@ const make = Effect.gen(function* () {
       yield* vmRuntime.removeSetup;
     });
     // Every VM thread's lock, taken in one order, so no turn starts between the check and the kill.
-    for (const threadId of threadIds) removal = threadDispatch.withLock(threadId, removal);
-    yield* removal;
+    yield* withThreadLocks(threadIds, removal);
     // The disks were the only copies of these threads' checkpoints.
     const at = yield* Clock.currentTimeMillis;
     yield* Effect.forEach(
@@ -2150,18 +2193,20 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // Under the thread lock an unarchive, and so a terminal booting the VM, waits for the stop.
+  // Under the locks an unarchive, and so a terminal booting the VM, waits for the stop.
   const stopArchivedVm: ThreadManagementServiceShape["stopArchivedVm"] = Effect.fn(
     "ThreadManagementService.stopArchivedVm",
   )(function* (threadId) {
-    yield* threadDispatch.withLock(
-      threadId,
+    const getVm = orchestrator
+      .getThreadVm(threadId)
+      .pipe(Effect.mapError((cause) => new ThreadVmStopError({ threadId, cause })));
+    yield* withThreadLocks(
+      vmThreadIds(threadId, yield* getVm),
       Effect.gen(function* () {
-        const thread = yield* orchestrator
-          .getThreadShell(threadId)
-          .pipe(Effect.mapError((cause) => new ThreadVmStopError({ threadId, cause })));
-        if (thread?.archivedAt == null) return;
-        yield* vmRuntime.stop(threadId);
+        const { vmId, members } = yield* getVm;
+        // One thread not archived may use the VM at any time.
+        if (members.some(({ archivedAt }) => archivedAt === null)) return;
+        yield* vmRuntime.stop(vmId);
       }),
     );
   });
@@ -2572,6 +2617,7 @@ const make = Effect.gen(function* () {
     listOlderSettledThreads: orchestrator.listOlderSettledThreads,
     readShellSnapshot: orchestrator.readShellSnapshot,
     getThreadShell: orchestrator.getThreadShell,
+    withVmAccess: orchestrator.withVmAccess,
     findAppOwnedTaskThreadId: orchestrator.findAppOwnedTaskThreadId,
     listAppOwnedChildThreadIds: Effect.fn("ThreadManagementService.listAppOwnedChildThreadIds")(
       function (threadId) {

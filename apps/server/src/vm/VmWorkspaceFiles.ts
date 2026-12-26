@@ -17,6 +17,7 @@ import {
   type ProjectSearchEntriesResult,
   type ThreadId,
   VM_WORKSPACE_PATH,
+  threadVmId,
 } from "@t3tools/contracts";
 import { isProjectFaviconPath } from "@t3tools/shared/projectFavicon";
 import {
@@ -390,7 +391,7 @@ export const make = Effect.gen(function* () {
     if (thread?.isolation !== "vm") {
       return yield* Effect.fail(onError("This thread has no VM to read files from."));
     }
-    const state = yield* Stream.runHead(runtime.state(threadId));
+    const state = yield* Stream.runHead(runtime.state(threadVmId(thread)));
     if (Option.isNone(state) || state.value.status === "absent") {
       return yield* Effect.fail(
         onError(
@@ -408,7 +409,7 @@ export const make = Effect.gen(function* () {
       );
     }
     return yield* runtime
-      .ensure(threadId)
+      .ensure(threadVmId(thread))
       .pipe(Effect.mapError((cause) => onError(cause.message, cause)));
   });
 

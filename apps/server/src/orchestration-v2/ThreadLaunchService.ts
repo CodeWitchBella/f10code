@@ -36,6 +36,7 @@ import {
   ThreadId,
   type VmAccessChange,
   isVmWorkspaceStrategy,
+  VmId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -972,7 +973,7 @@ const make = Effect.gen(function* () {
               modelSelection,
               projectId: input.projectId,
               responseTimeout: BRANCH_NAME_TIMEOUT,
-              ...(vm ? { vmThreadId: threadId } : {}),
+              ...(vmShell ? { vmThread: vmShell } : {}),
             })
             .pipe(
               Effect.map((result) => ({
@@ -1211,7 +1212,7 @@ const make = Effect.gen(function* () {
         const worktree = vm
           ? yield* vmBranches
               .start({
-                threadId,
+                vmId: VmId.make(threadId),
                 cwd: project.workspaceRoot,
                 branch: branch!,
                 startPoint: startRef,
@@ -1358,7 +1359,7 @@ const make = Effect.gen(function* () {
               > =>
                 vm
                   ? vmBranches.rename({
-                      threadId,
+                      vmId: VmId.make(threadId),
                       cwd: renameCwd,
                       oldBranch,
                       newBranch,

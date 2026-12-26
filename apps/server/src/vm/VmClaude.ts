@@ -4,7 +4,7 @@
  * A version's drive is made at the first boot that needs it, and ahead of time when an instance's
  * version changes (a provider update) on a server whose VM threads already run.
  */
-import { ProviderDriverKind, type ThreadId } from "@t3tools/contracts";
+import { ProviderDriverKind, type VmId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLAUDE_VERSION,
@@ -34,6 +34,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import { AGENT_SDK_VERSION, SDK_CLAUDE } from "./guestClaude.ts";
+import { vmMembers } from "./VmMembers.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
@@ -65,23 +66,23 @@ export class VmClaudeUntrustedError extends Schema.TaggedError<VmClaudeUntrusted
 
 /** What the provider layers above the VMs tell them. */
 export interface VmClaudeProviders {
-  /** The Claude version the thread's provider instance runs on the host, when known. */
-  readonly versionFor: (threadId: ThreadId) => Effect.Effect<string | null>;
+  /** The Claude version that the provider instance of the VM's threads runs on the host, when known. */
+  readonly versionFor: (vmId: VmId) => Effect.Effect<string | null>;
   /** Every Claude instance's host version, now and after each change. */
   readonly versions: Stream.Stream<ReadonlyArray<string>>;
-  /** The config folder of the thread's provider instance, whose user parts its guest gets. */
-  readonly userConfigDirFor: (threadId: ThreadId) => Effect.Effect<string | null>;
+  /** The config folder of that instance, whose user parts the guest gets. */
+  readonly userConfigDirFor: (vmId: VmId) => Effect.Effect<string | null>;
 }
 
 export class VmClaude extends Context.Service<
   VmClaude,
   {
-    /** The drive a thread's VM boots with; waits until `bind`. */
+    /** The drive a VM boots with; waits until `bind`. */
     readonly driveFor: (
-      threadId: ThreadId,
+      vmId: VmId,
     ) => Effect.Effect<string, VmClaudeUnavailableError | VmClaudeUntrustedError>;
-    /** The user config drive a thread's VM boots with, if any; waits until `bind`. */
-    readonly userConfigFor: (threadId: ThreadId) => Effect.Effect<string | undefined>;
+    /** The user config drive a VM boots with, if any; waits until `bind`. */
+    readonly userConfigFor: (vmId: VmId) => Effect.Effect<string | undefined>;
     readonly bind: (providers: VmClaudeProviders) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/vm/VmClaude") {}
@@ -160,15 +161,15 @@ export const make = Effect.gen(function* () {
   });
 
   return VmClaude.of({
-    driveFor: Effect.fn("VmClaude.driveFor")(function* (threadId: ThreadId) {
+    driveFor: Effect.fn("VmClaude.driveFor")(function* (vmId: VmId) {
       const providers = yield* Deferred.await(bound);
-      return yield* driveForVersion(yield* providers.versionFor(threadId));
+      return yield* driveForVersion(yield* providers.versionFor(vmId));
     }),
     userConfigFor: Effect.fn("VmClaude.userConfigFor")(
-      function* (threadId: ThreadId) {
+      function* (vmId: VmId) {
         if (!(yield* settings.getSettings).vm.syncUserConfig) return undefined;
         const providers = yield* Deferred.await(bound);
-        const configDir = yield* providers.userConfigDirFor(threadId);
+        const configDir = yield* providers.userConfigDirFor(vmId);
         if (configDir === null) return undefined;
         return yield* userConfigDrives.ensure(configDir).pipe(Effect.provideContext(context));
       },
@@ -208,7 +209,7 @@ export const layerUserConfigSource = Layer.effect(
   }),
 );
 
-/** Binds the thread's provider instance and its host version, from the layers above the VMs. */
+/** Binds the provider instance of a VM's threads and its host version, from the layers above the VMs. */
 export const layerBind = Layer.effectDiscard(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -226,23 +227,25 @@ export const layerBind = Layer.effectDiscard(
       ].toSorted();
     yield* (yield* VmClaude).bind({
       versionFor: Effect.fn("VmClaude.versionFor")(
-        function* (threadId: ThreadId) {
-          const thread = yield* projections.findThread(threadId);
-          if (thread === null) return null;
+        function* (vmId: VmId) {
+          const [thread] = yield* vmMembers(vmId);
+          if (thread === undefined) return null;
           const provider = (yield* providers.getProviders).find(
             (candidate) => candidate.instanceId === thread.providerInstanceId,
           );
           return provider?.driver === CLAUDE_DRIVER ? provider.version : null;
         },
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
         Effect.orElseSucceed(() => null),
       ),
       userConfigDirFor: Effect.fn("VmClaude.userConfigDirFor")(
-        function* (threadId: ThreadId) {
-          const thread = yield* projections.findThread(threadId);
-          if (thread === null) return null;
+        function* (vmId: VmId) {
+          const [thread] = yield* vmMembers(vmId);
+          if (thread === undefined) return null;
           const instance = yield* instances.getInstance(thread.providerInstanceId);
           return instance?.vmUserConfigDir ?? null;
         },
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
         Effect.orElseSucceed(() => null),
       ),
       versions: Stream.concat(

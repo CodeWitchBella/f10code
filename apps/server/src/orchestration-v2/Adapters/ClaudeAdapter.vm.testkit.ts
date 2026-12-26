@@ -7,6 +7,7 @@ import {
   ProviderSessionId,
   RunAttemptId,
   ThreadId,
+  VmId,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -266,7 +267,7 @@ describe("ClaudeAdapter VM threads", () => {
       // The host's skills live in host files; the guest CLI resolves its own.
       assert.notInclude(prompt, homePath);
       const decoder = new TextDecoder();
-      const guestFiles = vm.guestFiles(h.threadId);
+      const guestFiles = vm.guestFiles(VmId.make(h.threadId));
       assert.equal(decoder.decode(guestFiles.get(guestPath)), "docx!");
       assert.equal(decoder.decode(guestFiles.get(`${guestPath}.txt`)), "notes text");
     }).pipe(Effect.scoped, Effect.provide(layerVmTest)),
@@ -317,7 +318,10 @@ describe("ClaudeAdapter VM threads", () => {
       const prompt = encodeJsonString(h.claude.offers()[1]?.message.content);
       assert.include(prompt, guestPath);
       assert.notInclude(prompt, h.attachmentsDir);
-      assert.equal(new TextDecoder().decode(vm.guestFiles(h.threadId).get(guestPath)), "log!");
+      assert.equal(
+        new TextDecoder().decode(vm.guestFiles(VmId.make(h.threadId)).get(guestPath)),
+        "log!",
+      );
     }).pipe(Effect.scoped, Effect.provide(layerVmTest)),
   );
 

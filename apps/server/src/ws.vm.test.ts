@@ -8,6 +8,7 @@ import {
   type ServerConfig,
   ThreadId,
   WS_METHODS,
+  VmId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -109,7 +110,7 @@ it.effect("streams a thread's VM state and deletes its VM through the thread ser
           Layer.provide(
             Layer.succeed(ThreadManagement.ThreadManagementService, {
               ...threads,
-              deleteVm: (id) => runtime.delete(id).pipe(Effect.orDie),
+              deleteVm: (id) => runtime.delete(VmId.make(id)).pipe(Effect.orDie),
             }),
           ),
           Layer.merge(
@@ -136,9 +137,9 @@ it.effect("streams a thread's VM state and deletes its VM through the thread ser
       headers: Headers.empty,
     });
     assert.equal(yield* next, "absent");
-    yield* runtime.ensure(threadId);
+    yield* runtime.ensure(VmId.make(threadId));
     assert.equal(yield* next, "running");
-    yield* runtime.stop(threadId);
+    yield* runtime.stop(VmId.make(threadId));
     assert.equal(yield* next, "stopped");
     yield* server.write(0, {
       _tag: "Request",

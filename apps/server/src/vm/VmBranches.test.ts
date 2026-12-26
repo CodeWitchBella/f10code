@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { VmId } from "@t3tools/contracts";
 import {
   mirrorPrefix,
   pullRequestHeadRef,
@@ -20,7 +20,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VmBranches from "./VmBranches.ts";
 
-const threadId = ThreadId.make("thread:vm/branches");
+const vmId = VmId.make("thread:vm/branches");
 
 const layerNode = Layer.merge(NodeServices.layer, NodeCrypto.layer);
 const layer = VmBranches.layer.pipe(
@@ -59,7 +59,7 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     const before = yield* heads;
 
     const start = (input: { branch: string; startPoint: string; anyName?: boolean }) =>
-      branches.start({ threadId, cwd: project, anyName: false, ...input });
+      branches.start({ vmId, cwd: project, anyName: false, ...input });
     assert.include(
       (yield* start({ branch: "new", startPoint: "main" }).pipe(Effect.flip)).message,
       '"main" isn\'t there yet. Push it first',
@@ -67,25 +67,25 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepEqual(yield* start({ branch: "t3code/tmp", startPoint: "origin/main" }), {
       branch: "t3code/tmp",
     });
-    assert.equal(yield* git(project, "rev-parse", vmStartRef(threadId, "t3code/tmp")), pushed);
+    assert.equal(yield* git(project, "rev-parse", vmStartRef(vmId, "t3code/tmp")), pushed);
     // A name that a branch or another thread has is no free one, though neither is on origin.
     const taken = yield* start({ branch: "fix", startPoint: "origin/main" }).pipe(Effect.flip);
     assert.include(taken.message, 'There is already a branch "fix"');
     yield* branches.start({
-      threadId: ThreadId.make("other"),
+      vmId: VmId.make("other"),
       cwd: project,
       branch: "fix-1",
       startPoint: "origin/main",
       anyName: true,
     });
     const renamed = yield* branches.rename({
-      threadId,
+      vmId,
       cwd: project,
       oldBranch: "t3code/tmp",
       newBranch: "fix",
     });
     assert.deepEqual(renamed, { branch: "fix-2" });
-    assert.equal(yield* git(project, "rev-parse", vmStartRef(threadId, "fix-2")), pushed);
+    assert.equal(yield* git(project, "rev-parse", vmStartRef(vmId, "fix-2")), pushed);
 
     // Nor is one that nobody fetched from the remote, or from where pushes go.
     const fork = path.join(root, "fork.git");
@@ -109,18 +109,18 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepEqual(yield* find("late"), { remote: "remote", served: true, asked: true });
     assert.deepEqual(yield* find("fix"), { remote: "remote", served: false, asked: true });
 
-    yield* git(project, "update-ref", vmLocalOnlyRef(threadId, "fix-2"), "HEAD");
+    yield* git(project, "update-ref", vmLocalOnlyRef(vmId, "fix-2"), "HEAD");
     for (const branch of ["fix-2", "pr"]) {
       yield* git(project, "update-ref", pullRequestHeadRef(branch), "HEAD");
     }
-    yield* branches.forget({ threadId, cwd: project, unusedBranch: "fix-2" });
+    yield* branches.forget({ vmId, cwd: project, unusedBranch: "fix-2" });
     assert.equal(
       yield* git(project, "for-each-ref", "--format=%(refname)", "refs/t3/pull-request"),
       pullRequestHeadRef("pr"),
     );
     assert.equal(
       yield* git(project, "for-each-ref", "--format=%(refname)", "refs/t3/vm"),
-      vmStartRef(ThreadId.make("other"), "fix-1"),
+      vmStartRef(VmId.make("other"), "fix-1"),
     );
     assert.equal(yield* heads, before);
 

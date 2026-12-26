@@ -9,6 +9,7 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ThreadId,
+  VmId,
 } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -227,6 +228,7 @@ const runnerLayer = layerQueryRunner.pipe(
 
 describe("Claude in a thread's VM", () => {
   const threadId = ThreadId.make("thread-vm");
+  const vmId = VmId.make(threadId);
   const nativeSessionId = "22222222-2222-4222-8222-222222222222";
   const guestTranscript = `/home/agent/.claude/projects/-workspace/${nativeSessionId}.jsonl`;
   // What the adapter's merged instance environment holds on a real host.
@@ -311,7 +313,7 @@ describe("Claude in a thread's VM", () => {
         providerSessionId: ProviderSessionId.make("session-vm"),
         ...(input.resume ? { resume: true } : {}),
         vm: {
-          execution: { threadId, mirrorDir: input.mirrorDir, guestAuth: "oauth" },
+          execution: { threadId, vmId, mirrorDir: input.mirrorDir, guestAuth: "oauth" },
           branch: "t3/vm-thread",
         },
         options: {
@@ -357,7 +359,7 @@ describe("Claude in a thread's VM", () => {
           Stream.filter((line) => line.includes('"type":"user"')),
           Stream.runHead,
         );
-        fake.guestFiles(threadId).set(guestTranscript, new TextEncoder().encode("{}\n"));
+        fake.guestFiles(vmId).set(guestTranscript, new TextEncoder().encode("{}\n"));
         yield* guest.writeStdout(
           `${JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "done", session_id: nativeSessionId })}\n`,
         );
@@ -435,7 +437,7 @@ describe("Claude in a thread's VM", () => {
       const mirrorDir = yield* vmMirrorDir;
       const fake = yield* FakeVmRuntime;
       // The turn ended on a failed request after the last pull: Claude must not re-run it.
-      fake.guestFiles(threadId).set(
+      fake.guestFiles(vmId).set(
         guestTranscript,
         new TextEncoder().encode(
           [
@@ -482,7 +484,7 @@ describe("Claude in a thread's VM", () => {
       const session = yield* openInVm({ mirrorDir, identity: { resume: nativeSessionId } });
       yield* session.messages.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
       const guest = yield* Queue.take(fake.spawned);
-      assert.isTrue(fake.guestFiles(threadId).has(guestTranscript));
+      assert.isTrue(fake.guestFiles(vmId).has(guestTranscript));
       assert.include(guest.command, `--resume=${nativeSessionId}`);
       yield* guest.exit(0);
       yield* session.close;
@@ -511,9 +513,9 @@ describe("Claude in a thread's VM", () => {
       yield* fileSystem.makeDirectory(outside, { recursive: true });
       yield* fileSystem.writeFileString(path.join(outside, "keep"), "host");
       const fake = yield* FakeVmRuntime;
-      fake.guestFiles(threadId).set("/home/agent/outside/forged", new TextEncoder().encode("x"));
+      fake.guestFiles(vmId).set("/home/agent/outside/forged", new TextEncoder().encode("x"));
 
-      yield* syncClaudeVmMirror({ threadId, mirrorDir, guestAuth: "oauth" }, "../outside");
+      yield* syncClaudeVmMirror({ threadId, vmId, mirrorDir, guestAuth: "oauth" }, "../outside");
 
       assert.deepEqual(yield* fileSystem.readDirectory(outside), ["keep"]);
     }).pipe(Effect.provide(vmLayer)),

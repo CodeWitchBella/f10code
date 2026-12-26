@@ -11,18 +11,18 @@ import type {
   SpawnOptions as ClaudeSpawnOptions,
   SpawnedProcess as ClaudeSpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
-import { type ChatAttachment, ClaudeSettings, ThreadId } from "@t3tools/contracts";
+import { type ChatAttachment, ClaudeSettings, ThreadId, type VmId } from "@t3tools/contracts";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import { VM_MCP_URL, vmUserMcpUrl } from "@t3tools/vm-firecracker/proxy";
 import {
   VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
-  VM_GUEST_PROXY_ENV,
   VM_GUEST_USER_PLUGINS,
   VM_GUEST_WORKSPACE,
   type VmHandle,
   type VmPersistentProcess,
   type VmProcess,
+  vmGuestProxyEnv,
   VmRuntime,
   type VmSignal,
 } from "@t3tools/vm-firecracker/runtime";
@@ -59,6 +59,7 @@ export type ClaudeVmGuestAuth = ProviderVmApiCredential["type"];
 /** Where a VM thread's Claude runs: its VM comes from `VmRuntime` and `VmThreadWorkspace`. */
 export interface ClaudeVmExecution {
   readonly threadId: ThreadId;
+  readonly vmId: VmId;
   /** Host copy of the guest's `~/.claude` (`projects/`, `tasks/`). Its content is untrusted. */
   readonly mirrorDir: string;
   readonly guestAuth: ClaudeVmGuestAuth;
@@ -90,7 +91,7 @@ const PASSED_THROUGH = [
 /** The guest CLI's whole environment, added to the VM's base HOME, PATH and LANG. */
 export function claudeVmEnvironment(
   environment: Readonly<Record<string, string | undefined>>,
-  execution: Pick<ClaudeVmExecution, "threadId" | "guestAuth">,
+  execution: Pick<ClaudeVmExecution, "threadId" | "vmId" | "guestAuth">,
 ): Record<string, string> & {
   readonly [AGENT_THREAD_ENV]: ThreadId;
   readonly CLAUDE_CODE_TASK_LIST_ID: string;
@@ -112,7 +113,7 @@ export function claudeVmEnvironment(
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     DISABLE_AUTOUPDATER: "1",
     ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-    ...VM_GUEST_PROXY_ENV,
+    ...vmGuestProxyEnv(execution.threadId, execution.vmId),
   };
 }
 
@@ -259,7 +260,7 @@ export const syncClaudeVmMirror = Effect.fn("ClaudeVm.syncMirror")(
     if (inMirror === "" || inMirror.split(path.sep)[0] === ".." || path.isAbsolute(inMirror)) {
       return yield* new ClaudeVmMirrorPathError({ threadId: execution.threadId });
     }
-    const handle = yield* (yield* VmRuntime).ensure(execution.threadId);
+    const handle = yield* (yield* VmRuntime).ensure(execution.vmId);
     yield* handle.pull({ guestPath: `${GUEST_CLAUDE_DIR}/${inMirror}`, hostPath });
   },
   (effect, execution, relativePath) =>
@@ -294,7 +295,7 @@ export function spawnClaudeInVm(input: {
   /** Set once the guest process started, for waking it and letting its VM hibernate. */
   readonly persistent: { current: VmPersistentProcess | undefined };
   readonly options: ClaudeSpawnOptions;
-  readonly execution: Pick<ClaudeVmExecution, "threadId" | "guestAuth">;
+  readonly execution: Pick<ClaudeVmExecution, "threadId" | "vmId" | "guestAuth">;
   readonly onStderr: (text: string) => void;
   readonly onStderrClose: () => void;
   /** The guest CLI ended with its VM, which stopped before the CLI exited. */

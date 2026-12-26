@@ -635,7 +635,7 @@ const layerVcs = Layer.empty.pipe(
 // VM threads' checkpoints route to their guests; every other folder's stay on the host.
 const layerCheckpointStore = VmCheckpointStore.layer.pipe(
   Layer.provide(CheckpointStore.layer.pipe(Layer.provide(layerVcsDriverRegistry))),
-  Layer.provide(VmNetworkProxy.layerRepositorySource),
+  Layer.provide(ProjectionStoreV2.layer),
 );
 
 const layerPortScanner = PortScanner.layer.pipe(

@@ -9,7 +9,12 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { type ClaudeSettings, TextGenerationError, type ThreadId } from "@t3tools/contracts";
+import {
+  type ClaudeSettings,
+  TextGenerationError,
+  type OrchestrationV2AppThread,
+  threadVmId,
+} from "@t3tools/contracts";
 import { VM_GUEST_HOME, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -88,7 +93,7 @@ function investigationSettings(
 
 /** A VM thread's text runs in its guest, which reads none of the host's Claude config. */
 export interface ClaudeVmTextTarget {
-  readonly threadId: ThreadId;
+  readonly thread: Pick<OrchestrationV2AppThread, "id" | "vmId">;
   readonly guestAuth: Effect.Effect<ClaudeVmGuestAuth>;
 }
 
@@ -363,8 +368,15 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       vm === undefined
         ? undefined
         : {
-            handle: yield* vmRuntime.ensure(vm.threadId).pipe(Effect.mapError(vmError)),
-            env: claudeVmEnvironment({}, { threadId: vm.threadId, guestAuth: yield* vm.guestAuth }),
+            handle: yield* vmRuntime.ensure(threadVmId(vm.thread)).pipe(Effect.mapError(vmError)),
+            env: claudeVmEnvironment(
+              {},
+              {
+                threadId: vm.thread.id,
+                vmId: threadVmId(vm.thread),
+                guestAuth: yield* vm.guestAuth,
+              },
+            ),
           };
     const runClaudeCommand = Effect.fn("runClaudeJson.runClaudeCommand")(function* (
       noSessionPersistence: boolean,

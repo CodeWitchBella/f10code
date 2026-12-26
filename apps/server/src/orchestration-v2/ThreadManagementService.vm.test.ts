@@ -8,6 +8,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  VmId,
 } from "@t3tools/contracts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as DateTime from "effect/DateTime";
@@ -142,6 +143,33 @@ it.effect.each([
     }).pipe(Effect.provide(harness.layer));
   },
 );
+
+it.effect("Delete VM waits for every thread in the VM, then takes all their checkpoints", () => {
+  const harness = makeHarness();
+  return Effect.gen(function* () {
+    const first = ThreadId.make("thread:vm-first");
+    const second = ThreadId.make("thread:vm-second");
+    const busy = ThreadId.make("thread:vm-busy");
+    yield* seedVmThread(first, "completed");
+    yield* seedVmThread(second, "completed", { vmId: VmId.make(first) });
+    const service = yield* ThreadManagementService.ThreadManagementService;
+    yield* service.deleteVm(second);
+    expect(harness.actions).toEqual(["release", "release", `delete ${first}`]);
+    expect(harness.dispatched).toEqual(
+      [first, second].map((threadId) =>
+        expect.objectContaining({ type: "checkpoint.discard", threadId }),
+      ),
+    );
+
+    yield* seedVmThread(busy, "running", { vmId: VmId.make(first) });
+    const refused = { _tag: "ThreadVmRunActiveError", otherThread: true };
+    expect(yield* Effect.flip(service.deleteVm(first))).toMatchObject(refused);
+    expect(yield* Effect.flip(service.stopVm(first))).toMatchObject(refused);
+    // Archiving one thread leaves the VM to the others.
+    yield* service.stopArchivedVm(first);
+    expect(harness.actions).toHaveLength(3);
+  }).pipe(Effect.provide(harness.layer));
+});
 
 it.effect.each([
   { where: "on a host server", sandboxed: false, status: "completed", acted: [] },

@@ -1,14 +1,19 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { CommandId, ProjectId, ThreadId, VmId } from "@t3tools/contracts";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
+import * as EventSink from "./EventSink.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import { claimedVmMember, withVmAccess } from "../vm/VmMembers.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import { layerProjectDeletionTest, modelSelection } from "./runtimeLayer.test.ts";
 
 // Suspended: `layerProjectDeletionTest` is not yet initialized while runtimeLayer.test.ts imports this module.
@@ -49,8 +54,120 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
         });
         yield* worker.drain();
 
-        assert.deepInclude(yield* vm.calls, { type: "delete", threadId });
+        assert.deepInclude(yield* vm.calls, { type: "delete", vmId: VmId.make(threadId) });
         assert.isFalse(yield* fileSystem.exists(mirror));
+      }),
+    );
+
+    it.effect("a VM several threads work in goes with the last of them, and stays closed", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const vm = yield* FakeVmRuntime;
+        const projectId = ProjectId.make("vm-shared-project");
+        const first = ThreadId.make("vm-shared-first");
+        const second = ThreadId.make("vm-shared-second");
+        const outside = ThreadId.make("vm-shared-outside");
+        const vmId = VmId.make(first);
+        const create = (
+          threadId: ThreadId,
+          options: { readonly projectId?: ProjectId; readonly branch?: string; vmId?: VmId } = {},
+        ) =>
+          orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`vm-shared-create:${threadId}:${JSON.stringify(options)}`),
+            createdBy: "agent",
+            creationSource: "server",
+            threadId,
+            projectId,
+            title: "VM thread",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: "t3/vm-shared",
+            worktreePath: null,
+            isolation: "vm",
+            ...options,
+          });
+        const remove = (threadId: ThreadId) =>
+          orchestrator
+            .dispatch({
+              type: "thread.delete",
+              commandId: CommandId.make(`vm-shared-delete:${threadId}`),
+              threadId,
+            })
+            .pipe(Effect.andThen(worker.drain()));
+        const deletions = vm.calls.pipe(
+          Effect.map((calls) =>
+            calls.filter((call) => call.type === "delete" && call.vmId === vmId),
+          ),
+        );
+
+        yield* create(first);
+        yield* create(outside);
+        for (const refused of [
+          { projectId: ProjectId.make("vm-shared-other-project"), vmId },
+          { branch: "t3/other", vmId },
+          { vmId: VmId.make("vm-shared-unknown") },
+        ]) {
+          yield* create(second, refused).pipe(Effect.flip);
+        }
+        yield* create(second, { vmId });
+
+        // A native subagent's thread ends without its parent's VM.
+        const subagent = ThreadId.make("vm-shared-subagent");
+        const now = yield* DateTime.now;
+        yield* (yield* EventSink.EventSinkV2).write({
+          events: [
+            threadCreatedEvent(
+              "vm-shared-subagent-created",
+              makeThread(subagent, now, {
+                projectId,
+                creationSource: "provider",
+                isolation: "vm",
+                vmId,
+                lineage: {
+                  parentThreadId: first,
+                  relationshipToParent: "subagent",
+                  rootThreadId: first,
+                },
+              }),
+              now,
+            ),
+          ],
+        });
+        assert.isUndefined(yield* claimedVmMember(vmId, subagent));
+        yield* remove(subagent);
+        assert.deepEqual(yield* deletions, []);
+
+        assert.equal(yield* claimedVmMember(vmId, undefined), first);
+        assert.equal(yield* claimedVmMember(vmId, second), second);
+        // Whatever a guest claims, its requests never count as a thread outside its VM.
+        for (const claim of [outside, "vm-shared-unknown", ""]) {
+          assert.isUndefined(yield* claimedVmMember(vmId, claim));
+        }
+
+        yield* remove(first);
+        assert.deepEqual(yield* deletions, []);
+        assert.equal(yield* claimedVmMember(vmId, undefined), second);
+        assert.isUndefined(yield* claimedVmMember(vmId, first));
+        // The access stays with the deleted thread's record, which stays deleted.
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("vm-shared-access"),
+          threadId: first,
+          change: { network: { "registry.npmjs.org": false } },
+        });
+        const member = yield* (yield* ProjectionStore.ProjectionStoreV2).getThread(second);
+        assert.isUndefined(member.vmAccess);
+        assert.deepEqual((yield* withVmAccess(member)).vmAccess, {
+          network: { "registry.npmjs.org": false },
+        });
+        assert.isNull(yield* orchestrator.getThreadShell(first));
+
+        yield* remove(second);
+        assert.lengthOf(yield* deletions, 1);
+        yield* create(ThreadId.make("vm-shared-late"), { vmId }).pipe(Effect.flip);
       }),
     );
 
@@ -92,8 +209,10 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
         });
         yield* worker.drain();
 
-        const calls = (yield* vm.calls).filter((call) => threadIds.includes(call.threadId));
-        assert.deepEqual(calls, [{ type: "stop", threadId: vmThreadId }]);
+        const calls = (yield* vm.calls).filter((call) =>
+          threadIds.includes(ThreadId.make(call.vmId)),
+        );
+        assert.deepEqual(calls, [{ type: "stop", vmId: VmId.make(vmThreadId) }]);
       }),
     );
   },

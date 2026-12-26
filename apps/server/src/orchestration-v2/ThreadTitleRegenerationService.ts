@@ -10,6 +10,7 @@ import {
   type ServerSettingsError,
   TextGenerationError,
   type ThreadId,
+  threadVmId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -224,7 +225,7 @@ const make = Effect.gen(function* () {
       const vm = projection.thread.isolation === "vm";
       // The first title boots the VM its turn needs anyway; a regeneration never makes a disk.
       if (vm && input.kind.type === "regenerate") {
-        const state = yield* Stream.runHead(vmRuntime.state(input.threadId));
+        const state = yield* Stream.runHead(vmRuntime.state(threadVmId(projection.thread)));
         if (Option.isNone(state) || state.value.status === "absent") {
           return {
             status: "failed" as const,
@@ -250,7 +251,7 @@ const make = Effect.gen(function* () {
           ? projection.thread.modelSelection
           : settings.textGenerationModelSelection,
         projectId: projection.thread.projectId,
-        ...(vm ? { vmThreadId: projection.thread.id } : {}),
+        ...(vm ? { vmThread: projection.thread } : {}),
       });
       const generatedTitle = result.title.trim();
       return generatedTitle === "New thread" ||

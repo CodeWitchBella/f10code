@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { type OrchestrationV2ThreadShell, ThreadId, type VmState } from "@t3tools/contracts";
+import { type OrchestrationV2ThreadShell, ThreadId, type VmState, VmId } from "@t3tools/contracts";
 import { type VmCommand, type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,7 +23,7 @@ const encoder = new TextEncoder();
 const hostGuest = (runner: ProcessRunner.ProcessRunner["Service"], workspace: string): VmHandle => {
   const unused = () => Effect.die("not used by the file browser");
   return {
-    threadId: vmThread,
+    vmId: VmId.make(vmThread),
     createdDisk: false,
     spawn: (input: VmCommand) => {
       const [command = "", ...args] = input.command;
@@ -253,7 +253,7 @@ it.effect("reads no guest for a host thread, an unreadable thread or a VM withou
   Effect.gen(function* () {
     let ensured = 0;
     let state: VmState = { status: "absent" };
-    const handle = { threadId: vmThread } as VmHandle;
+    const handle = { vmId: VmId.make(vmThread) } as VmHandle;
     const files = yield* filesFor(handle, {
       state: () => state,
       onEnsure: () => (ensured += 1),

@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { VmId } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,7 +15,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { makeProjectLayers, type ProjectLayerSetup, ProjectLayerError } from "./projectLayers.ts";
 import * as VmProxy from "./VmProxy.ts";
-import { runGit } from "./VmProxy.testkit.ts";
+import { ownThread, runGit } from "./VmProxy.testkit.ts";
 import { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
 import { shortHash } from "./VmRuntime.ts";
 
@@ -169,6 +169,7 @@ describe("project layers", () => {
         const layers = yield* makeProjectLayers({ directory, searchPath: HOST_PATH });
         const tools = { git: gitPath ?? "git", mksquashfs: mksquashfsPath ?? "mksquashfs" };
         const proxy = yield* VmProxy.make({
+          thread: ownThread,
           policy: () =>
             Effect.succeed({
               allowlist: [],
@@ -183,7 +184,7 @@ describe("project layers", () => {
             }),
           hostEnv,
         });
-        const repository = (yield* proxy.repository(ThreadId.make("thread-layer")))!;
+        const repository = (yield* proxy.repository(VmId.make("thread-layer")))!;
         const targets = ["one.sqfs", "two.sqfs"].map((name) => path.join(baseDir, name));
         yield* Effect.forEach(targets, (target) => layers.link({ repository, target, tools }), {
           concurrency: "unbounded",

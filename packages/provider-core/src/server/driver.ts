@@ -11,7 +11,7 @@ import type {
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
-  ThreadId,
+  OrchestrationV2AppThread,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
@@ -97,7 +97,9 @@ export interface ProviderInstance {
    * Text generation for a VM thread, run in that thread's guest. Without it, a VM thread gets no
    * generated titles or branch names: they never fall back to the host.
    */
-  readonly vmTextGeneration?: (threadId: ThreadId) => ProviderTextGeneration;
+  readonly vmTextGeneration?: (
+    thread: Pick<OrchestrationV2AppThread, "id" | "vmId">,
+  ) => ProviderTextGeneration;
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;

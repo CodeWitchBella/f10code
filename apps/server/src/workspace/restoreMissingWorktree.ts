@@ -4,6 +4,7 @@ import {
   type Project,
   type ProjectId,
   type TerminalCwdNotFoundError,
+  threadVmId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -28,7 +29,7 @@ import { withWorkspaceLease } from "./workspaceLease.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import { TerminalCwdRecovery } from "../terminal/Manager.ts";
 import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
-import { VM_GUEST_PROXY_ENV, VM_GUEST_WORKSPACE, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { VM_GUEST_WORKSPACE, vmGuestProxyEnv, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
 export class WorktreeRecreateError extends Schema.TaggedError<WorktreeRecreateError>()(
   "WorktreeRecreateError",
@@ -588,6 +589,7 @@ export const makePrepareTerminalLaunch = Effect.fn(
     );
     if (thread?.isolation === "vm") {
       const { id: threadId, branch } = thread;
+      const vmId = threadVmId(thread);
       // The guest shell gets neither the client's nor the provider instance's environment, only
       // the agent's way out, so allowlisted hosts answer there too.
       return {
@@ -600,11 +602,15 @@ export const makePrepareTerminalLaunch = Effect.fn(
         },
         recover: TerminalCwdRecovery.defaultValue(),
         pty: (size: { readonly cols: number; readonly rows: number }) =>
-          vmWorkspace.prepare({ threadId, branch }).pipe(
+          vmWorkspace.prepare({ threadId, vmId, branch }).pipe(
             // The terminal is where the user can commit what keeps the branch from being checked out.
-            Effect.catchTags({ VmThreadUncommittedError: () => vmRuntime.ensure(threadId) }),
+            Effect.catchTags({ VmThreadUncommittedError: () => vmRuntime.ensure(vmId) }),
             Effect.flatMap((handle) =>
-              handle.openPty({ ...size, cwd: VM_GUEST_WORKSPACE, env: VM_GUEST_PROXY_ENV }),
+              handle.openPty({
+                ...size,
+                cwd: VM_GUEST_WORKSPACE,
+                env: vmGuestProxyEnv(threadId, vmId),
+              }),
             ),
             Effect.map((process) => ({ process, shell: "bash" })),
           ),

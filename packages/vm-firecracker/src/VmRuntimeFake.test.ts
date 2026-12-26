@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { VmId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -13,7 +13,7 @@ import * as Stream from "effect/Stream";
 import { VmRuntime } from "./VmRuntime.ts";
 import * as VmRuntimeFake from "./VmRuntimeFake.ts";
 
-const threadId = ThreadId.make("thread-fake");
+const vmId = VmId.make("thread-fake");
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
@@ -29,19 +29,19 @@ describe("fake VmRuntime", () => {
     Effect.gen(function* () {
       const runtime = yield* VmRuntime;
       const fake = yield* VmRuntimeFake.FakeVmRuntime;
-      const states = yield* runtime.state(threadId).pipe(
+      const states = yield* runtime.state(vmId).pipe(
         Stream.map((state) => (state.deleted === true ? "deleted" : state.status)),
         Stream.take(5),
         Stream.runCollect,
         Effect.forkScoped({ startImmediately: true }),
       );
 
-      assert.isTrue((yield* runtime.ensure(threadId)).createdDisk);
-      assert.isFalse((yield* runtime.ensure(threadId)).createdDisk);
-      yield* runtime.stop(threadId);
-      const restarted = yield* runtime.ensure(threadId);
+      assert.isTrue((yield* runtime.ensure(vmId)).createdDisk);
+      assert.isFalse((yield* runtime.ensure(vmId)).createdDisk);
+      yield* runtime.stop(vmId);
+      const restarted = yield* runtime.ensure(vmId);
       assert.isFalse(restarted.createdDisk);
-      yield* runtime.delete(threadId);
+      yield* runtime.delete(vmId);
 
       assert.deepEqual(yield* Fiber.join(states), [
         "absent",
@@ -63,7 +63,7 @@ describe("fake VmRuntime", () => {
     Effect.gen(function* () {
       const runtime = yield* VmRuntime;
       const fake = yield* VmRuntimeFake.FakeVmRuntime;
-      const vm = yield* runtime.ensure(threadId);
+      const vm = yield* runtime.ensure(vmId);
 
       const result = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -102,14 +102,14 @@ describe("fake VmRuntime", () => {
       const path = yield* Path.Path;
       const runtime = yield* VmRuntime;
       const fake = yield* VmRuntimeFake.FakeVmRuntime;
-      const vm = yield* runtime.ensure(threadId);
+      const vm = yield* runtime.ensure(vmId);
       const mirror = path.join(yield* fs.makeTempDirectoryScoped(), "mirror");
 
       yield* vm.copyIn({
         guestPath: "/home/agent/.claude/projects/-workspace/a.jsonl",
         data: encoder.encode("{}\n"),
       });
-      fake.guestFiles(threadId).set("/home/agent/.claude/tasks/t.json", encoder.encode("[]"));
+      fake.guestFiles(vmId).set("/home/agent/.claude/tasks/t.json", encoder.encode("[]"));
       const pulled = yield* vm.pull({ guestPath: "/home/agent/.claude/", hostPath: mirror });
 
       assert.deepEqual(pulled, Option.some({ files: 2, bytes: 5 }));

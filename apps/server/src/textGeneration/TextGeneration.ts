@@ -3,7 +3,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import type { ModelSelection, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProjectId,
+  ProviderInstanceId,
+  OrchestrationV2AppThread,
+} from "@t3tools/contracts";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
@@ -102,7 +107,7 @@ export const make = Effect.gen(function* () {
   const generateInVm = Effect.fn("TextGeneration.generateInVm")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
-    threadId: ThreadId,
+    thread: Pick<OrchestrationV2AppThread, "id" | "vmId">,
     invoke: (
       service: ProviderTextGeneration,
       overrides: RunOverrides,
@@ -115,7 +120,7 @@ export const make = Effect.gen(function* () {
         detail: "This VM thread's provider can't generate text in its VM.",
       });
     }
-    return yield* invoke(instance.vmTextGeneration(threadId), { modelSelection: selection });
+    return yield* invoke(instance.vmTextGeneration(thread), { modelSelection: selection });
   });
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
@@ -254,11 +259,11 @@ export const make = Effect.gen(function* () {
       );
     }),
     generateBranchName: Effect.fn("TextGeneration.generateBranchName")(function ({
-      vmThreadId,
+      vmThread,
       ...input
     }) {
-      if (vmThreadId !== undefined) {
-        return generateInVm("generateBranchName", input.modelSelection, vmThreadId, (service) =>
+      if (vmThread !== undefined) {
+        return generateInVm("generateBranchName", input.modelSelection, vmThread, (service) =>
           service.generateBranchName(input),
         );
       }
@@ -289,7 +294,7 @@ export const make = Effect.gen(function* () {
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function ({
-      vmThreadId,
+      vmThread,
       ...input
     }) {
       const run = Effect.fn("TextGeneration.generateThreadTitle.run")(function* (
@@ -310,9 +315,9 @@ export const make = Effect.gen(function* () {
           ...overrides,
         });
       });
-      return vmThreadId === undefined
+      return vmThread === undefined
         ? generate("generateThreadTitle", input.modelSelection, input.projectId, run)
-        : generateInVm("generateThreadTitle", input.modelSelection, vmThreadId, run);
+        : generateInVm("generateThreadTitle", input.modelSelection, vmThread, run);
     }),
   });
 });

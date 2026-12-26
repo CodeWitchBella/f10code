@@ -13,6 +13,7 @@ import {
   ThreadId,
   type OrchestrationV2Command,
   type OrchestrationV2ServerCommand,
+  VmId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -111,7 +112,7 @@ it.effect("copies a VM thread's question uploads into its VM and answers with gu
       "Selected option",
       `Attached image "screen.png": ${JSON.stringify(guestPath)}`,
     ]);
-    expect(Buffer.from(vm.guestFiles(threadId).get(guestPath) ?? [])).toEqual(
+    expect(Buffer.from(vm.guestFiles(VmId.make(threadId)).get(guestPath) ?? [])).toEqual(
       Buffer.from([1, 2, 3]),
     );
   }).pipe(

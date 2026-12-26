@@ -78,7 +78,7 @@ import {
   ThreadPullRequestWatch,
   PullRequestWatchUntil,
 } from "./threadPullRequest.ts";
-import { VmAccessChange, VmAccessOverrides, VmSetupMissing } from "./vm.ts";
+import { VmAccessChange, VmAccessOverrides, VmId, VmSetupMissing } from "./vm.ts";
 import {
   ProviderApprovalDecision,
   ProviderApprovalFullAccessOverride,
@@ -657,7 +657,12 @@ export const OrchestrationV2AppThread = Schema.Struct({
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** Set by the server when the thread is created and never changed. Absent: a host thread. */
   isolation: Schema.optional(Schema.Literal("vm")),
-  /** What a VM thread's access changes over its project's settings; not in shells. */
+  /** The VM it works in, when that is another thread's. Set by the server only, at creation. */
+  vmId: Schema.optional(VmId),
+  /**
+   * What a VM's access changes over its project's settings; not in shells. Only the thread the VM is
+   * named for has it, also once deleted: a thread with a `vmId` stores none of its own.
+   */
   vmAccess: Schema.optional(VmAccessOverrides),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -2844,6 +2849,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** Set by the server when the thread is created and never changed. Absent: a host thread. */
   isolation: Schema.optional(Schema.Literal("vm")),
+  /** The VM it works in, when that is another thread's. */
+  vmId: Schema.optional(VmId),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -2871,6 +2878,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   branch: Schema.optionalKey(OrchestrationV2ThreadShell.fields.branch),
   worktreePath: Schema.optionalKey(OrchestrationV2ThreadShell.fields.worktreePath),
   isolation: OrchestrationV2ThreadShell.fields.isolation,
+  vmId: OrchestrationV2ThreadShell.fields.vmId,
   linkedPullRequest: OrchestrationV2ThreadShell.fields.linkedPullRequest,
   pullRequests: OrchestrationV2ThreadShell.fields.pullRequests,
   branchPullRequest: OrchestrationV2ThreadShell.fields.branchPullRequest,
@@ -3619,6 +3627,8 @@ export const OrchestrationV2Command = Schema.Union([
     group: Schema.optional(ThreadGroup),
     /** Only the server sets this, for a launch that created the thread's branch for a VM. */
     isolation: Schema.optional(Schema.Literal("vm")),
+    /** Only the server sets this, with `isolation`: the VM of another thread, to work in it too. */
+    vmId: Schema.optional(VmId),
     /** Only the server sets this, for a launch allowed to choose a VM thread's access. */
     vmAccess: Schema.optional(VmAccessChange),
     /** Only the server sets this; a client's thread.create never carries one. */
