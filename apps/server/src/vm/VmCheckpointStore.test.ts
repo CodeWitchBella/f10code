@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { CheckpointRef, ThreadId, VmId, type OrchestrationV2AppThread } from "@t3tools/contracts";
-import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -55,9 +55,19 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
     yield* git("add", ".");
     yield* git("commit", "--quiet", "-m", "initial");
 
-    let disk: "running" | "stopped" | "absent" = "running";
+    let disk: "running" | "absent" = "running";
     let ensured = 0;
-    const handle = hostGuest(runner, vmId, workspace);
+    let flood = false;
+    const guest = hostGuest(runner, vmId, workspace);
+    const handle: VmHandle = {
+      ...guest,
+      spawn: (input) =>
+        Effect.map(guest.spawn(input), (child) =>
+          flood && input.command.includes("diff")
+            ? { ...child, stdout: Stream.make(new Uint8Array(6 * 1024 * 1024).fill(97)) }
+            : child,
+        ),
+    };
     const store = yield* VmCheckpointStore.make.pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -169,15 +179,14 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
       );
     }
 
-    // Looking at a diff doesn't boot a stopped VM.
-    disk = "stopped";
-    const ensuredRunning = ensured;
+    // Two answers that fit alone but not together fail the lookup, so every change counts. A
+    // defect would cost the turn its checkpoint.
+    flood = true;
     assert.equal(
-      (yield* Effect.flip(store.diffCheckpoints(comparison)))._tag,
-      "VcsUnsupportedOperationError",
+      (yield* Effect.flip(store.listAuthoredPaths(pulled)))._tag,
+      "VcsProcessOutputLimitError",
     );
-    yield* Effect.flip(store.listAuthoredPaths(pulled));
-    assert.equal(ensured, ensuredRunning);
+    flood = false;
 
     // Delete VM took the checkpoints with the disk; reading them never makes a new one.
     disk = "absent";

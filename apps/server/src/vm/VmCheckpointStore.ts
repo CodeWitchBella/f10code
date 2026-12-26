@@ -20,6 +20,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -57,8 +58,8 @@ const COMMAND_TIMEOUT = Duration.seconds(30);
 // One command stages the whole workspace, where the host spends one timeout per Git step.
 const CAPTURE_TIMEOUT = Duration.seconds(120);
 const SMALL_OUTPUT_BYTES = 64 * 1024;
-// Many Git commands, one after another.
-const AUTHORED_PATHS_TIMEOUT = Duration.seconds(60);
+// Many Git commands for a detail of the summary, while the turn's end holds the workspace lock.
+const AUTHORED_PATHS_TIMEOUT = Duration.seconds(20);
 
 // The checkpoint is the workspace as a commit on HEAD, staged in a scratch index that starts
 // as a copy of the real one, so unchanged files keep their stat data and are not hashed again.
@@ -145,6 +146,7 @@ const parseCaptureOutput = (stdout: string): VcsCheckpointRange | null | undefin
 interface GuestResult {
   readonly exitCode: number;
   readonly stdout: string;
+  readonly stdoutBytes: number;
   readonly stderr: string;
   /** Stdout passed `maxOutputBytes`; the command was stopped and `stdout` holds the first bytes. */
   readonly truncated: boolean;
@@ -184,26 +186,6 @@ export const make = Effect.gen(function* () {
       effect.pipe(Effect.mapError(spawnFailure(operation, vmCheckpointCwd(threadId)))),
   );
 
-  // Looking at a diff wakes a hibernated VM but boots no stopped one, as in `VmWorkspaceFiles`.
-  const viewedGuest = Effect.fn("VmCheckpointStore.viewedGuest")(function* (
-    threadId: ThreadId,
-    operation: string,
-  ) {
-    const vmId = yield* vmIdOf(threadId).pipe(
-      Effect.provideService(ProjectionStoreV2, projections),
-      Effect.mapError(spawnFailure(operation, vmCheckpointCwd(threadId))),
-    );
-    const state = Option.getOrUndefined(yield* Stream.runHead(runtime.state(vmId)));
-    if (state?.status === "stopped" && state.hibernated !== true) {
-      return yield* new VcsUnsupportedOperationError({
-        operation,
-        kind: "git",
-        detail: "This thread's VM is stopped. Its next turn or terminal starts it.",
-      });
-    }
-    return yield* existingGuest(threadId, operation);
-  });
-
   const run = Effect.fn("VmCheckpointStore.run")(function* (
     handle: VmHandle,
     input: {
@@ -234,7 +216,11 @@ export const make = Effect.gen(function* () {
         timeoutMs: Duration.toMillis(timeout),
       });
     }
-    return { ...result.value, stdout: decodeGuestText(result.value.stdout) } satisfies GuestResult;
+    return {
+      ...result.value,
+      stdout: decodeGuestText(result.value.stdout),
+      stdoutBytes: result.value.stdout.length,
+    } satisfies GuestResult;
   });
 
   const script = (body: string, ...args: ReadonlyArray<string>) => [
@@ -356,7 +342,7 @@ export const make = Effect.gen(function* () {
       exitCode: 1,
       detail: "Checkpoint ref is unavailable for diff operation.",
     });
-    const handle = yield* viewedGuest(threadId, operation);
+    const handle = yield* existingGuest(threadId, operation);
     if (Option.isNone(handle)) return yield* unavailable;
     const numstat = input.format === "numstat";
     const maxOutputBytes = input.maxOutputBytes ?? CHECKPOINT_DIFF_MAX_OUTPUT_BYTES;
@@ -416,9 +402,11 @@ export const make = Effect.gen(function* () {
     const thread = yield* projections
       .getThread(threadId)
       .pipe(Effect.mapError(spawnFailure(operation, input.cwd)));
-    const guest = yield* viewedGuest(threadId, operation);
+    const guest = yield* existingGuest(threadId, operation);
     if (Option.isNone(guest)) return null;
     let budget = CHECKPOINT_DIFF_MAX_OUTPUT_BYTES;
+    // One command at a time, so each sees what the ones before it left of the budget.
+    const oneAtATime = yield* Semaphore.make(1);
     const paths = yield* listAuthoredPaths(input, {
       operation,
       turnStart: Effect.succeed(input.range?.from ?? input.fromCheckpointRef),
@@ -436,7 +424,7 @@ export const make = Effect.gen(function* () {
             ? {}
             : { timeout: Duration.millis(command.timeoutMs) }),
         });
-        budget -= result.stdout.length;
+        budget -= result.stdoutBytes;
         if (result.truncated) {
           return yield* new VcsProcessOutputLimitError({
             operation,
@@ -455,7 +443,7 @@ export const make = Effect.gen(function* () {
           stdout: result.stdout,
           stdoutInvalidUtf8: result.stdout.includes("\uFFFD"),
         };
-      }),
+      }, oneAtATime.withPermits(1)),
     }).pipe(
       Effect.timeoutOrElse({
         duration: AUTHORED_PATHS_TIMEOUT,
@@ -469,6 +457,8 @@ export const make = Effect.gen(function* () {
             }),
           ),
       }),
+      // Callers count every change when this fails; a defect would cost them the checkpoint.
+      Effect.catchDefect((defect) => Effect.fail(spawnFailure(operation, input.cwd)(defect))),
     );
     // Git tracks no other path, so this isn't Git's answer: every change then counts.
     return paths !== null && [...paths].every(isWorkspaceEntryPath) ? paths : null;

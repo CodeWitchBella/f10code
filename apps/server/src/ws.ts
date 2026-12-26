@@ -153,7 +153,6 @@ import {
 import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
-import { checkpointDiffFailure } from "./checkpointing/Errors.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
@@ -3768,7 +3767,7 @@ const layerWsRpc = (
               Effect.mapError(
                 (cause) =>
                   new OrchestrationGetTurnDiffError({
-                    message: checkpointDiffFailure(cause, "Failed to load turn diff"),
+                    message: "Failed to load turn diff",
                     cause,
                   }),
               ),
@@ -3778,7 +3777,7 @@ const layerWsRpc = (
               Effect.mapError(
                 (cause) =>
                   new OrchestrationGetFullThreadDiffError({
-                    message: checkpointDiffFailure(cause, "Failed to load full thread diff"),
+                    message: "Failed to load full thread diff",
                     cause,
                   }),
               ),

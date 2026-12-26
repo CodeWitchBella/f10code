@@ -366,7 +366,7 @@ a failed launch would work on the old one.
   never reach the host checkout and threads don't share checkpoint locks. What a turn's pull brought
   in is found by the host's code asking the guest's Git
   ([`authoredPaths`](../../apps/server/src/vcs/authoredPaths.ts)), so a guest can hide its own files
-  from the summary, as it can from the diff. Looking at a diff never boots a stopped VM. Reads never create a
+  from the summary, as it can from the diff. Reads never create a
   disk; **Delete VM** takes the snapshots with it and marks its threads' checkpoints missing
   (`checkpoint.discard`), so a rewind past it keeps only the conversation.
 - **A VM thread's files are read in its guest.** Clients pass `vmWorkspaceCwd(threadId)` as the
@@ -375,7 +375,7 @@ a failed launch would work on the old one.
   services. It refuses a thread that isn't, or can't be read as, a VM thread, checks the client's
   path on the host, and runs one command in the guest per request (two for a regex search), with
   the path as an argument, never script text. Writes are refused. Like a checkpoint diff, it wakes
-  a hibernated VM, but refuses a stopped one rather than boot it for a restored tab, and
+  a hibernated VM, but it refuses a stopped one rather than boot it for a restored Files tab, and
   never makes a disk. A name search reuses the guest's file list for a few seconds, since no
   watcher sees into the guest. Client code that turns a file panel's `cwd` into a host path (open
   in, download, previews by path, markdown images) must check `vmWorkspaceThreadId` first; a
@@ -974,9 +974,9 @@ A killed server takes its VMs with it. The guest's ext4 journals names at once b
 files out later, half a minute by default, so files that weren't written yet came back empty and a
 commit left a broken repository. `BOOT_ARGS` makes the guest write them out after a second or two,
 so a killed server costs about the last five seconds, ext4's journal interval. A real power cut is
-untested. Provisioning and each checkpoint therefore end in `sync`: a new VM keeps its repository,
-and a finished turn its work. A turn that is still running can lose its last seconds, a commit
-among them. Git's `core.fsyncMethod=batch` doesn't help, as `/workspace` is an overlay.
+untested. Provisioning and each checkpoint end in `sync`, so those seconds are never a new VM's
+repository or a finished turn's work. A turn that is still running can lose its last seconds, a
+commit among them. Git's `core.fsyncMethod=batch` doesn't help, as `/workspace` is an overlay.
 
 **Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while a
 thread in the VM has an active run, keeps the threads and the mirror, and dispatches nothing; the next

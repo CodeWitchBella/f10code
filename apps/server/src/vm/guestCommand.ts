@@ -73,15 +73,16 @@ export const runGuestCommand = Effect.fn("runGuestCommand")(function* (
         Effect.forkScoped,
       );
     }
+    const maxOutputBytes = Math.max(0, input.maxOutputBytes);
     const stdout: Uint8Array[] = [];
     let size = 0;
     let truncated = false;
     yield* Stream.runForEachWhile(child.stdout, (chunk) =>
       Effect.sync(() => {
-        const room = input.maxOutputBytes - size;
+        const room = maxOutputBytes - size;
         if (chunk.length > room) {
           stdout.push(chunk.subarray(0, room));
-          size = input.maxOutputBytes;
+          size = maxOutputBytes;
           truncated = true;
           return false;
         }

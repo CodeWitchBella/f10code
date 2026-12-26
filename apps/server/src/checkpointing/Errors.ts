@@ -88,7 +88,3 @@ export type CheckpointServiceError =
   | CheckpointWorkspacePathMissingError
   | CheckpointTurnRangeUnavailableError
   | CheckpointRefUnavailableError;
-
-/** What a client shows for a diff that couldn't be read. */
-export const checkpointDiffFailure = (cause: CheckpointServiceError, fallback: string) =>
-  cause._tag === "VcsUnsupportedOperationError" ? cause.detail : fallback;
