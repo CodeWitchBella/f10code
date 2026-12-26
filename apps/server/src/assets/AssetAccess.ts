@@ -7,6 +7,7 @@ import {
   AssetProjectFaviconNotFoundError,
   AssetProjectFaviconResolutionError,
   AssetSigningKeyLoadError,
+  AssetTooLargeError,
   AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceContextNotFoundError,
@@ -25,6 +26,7 @@ import {
   isWorkspaceAudioPreviewPath,
   isWorkspacePreviewEntryPath,
   isWorkspaceVideoPreviewPath,
+  vmFilePreviewMimeType,
   WORKSPACE_BROWSER_PREVIEW_EXTENSIONS,
 } from "@t3tools/shared/filePreview";
 import { readImageDimensions, type ImageDimensions } from "@t3tools/shared/imageDimensions";
@@ -59,6 +61,7 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
+import * as VmWorkspaceFiles from "../vm/VmWorkspaceFiles.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
@@ -84,6 +87,8 @@ const PROJECT_FAVICON_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const HTML_ATTACHMENT_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const PROJECT_FAVICON_VERSION_PREFIX = "v";
 const PROJECT_FAVICON_ICNS_MIN_SIZE = 96;
+/** Images and PDFs are loaded whole by the client; video and audio are read in ranges. */
+const VM_FILE_MAX_BYTES = 50 * 1024 * 1024;
 const INLINE_VIDEO_MIME_TYPE_PATTERN = /^video\/[\w!#$&^.+-]+$/i;
 // Use server-assigned attachment extensions, never client MIME types.
 const INLINE_PREVIEW_MIME_TYPES: Record<string, string> = {
@@ -158,6 +163,16 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
     inode: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  // Its path is a guest's, and only `VmWorkspaceFiles` may read it.
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("vm-workspace-file"),
+    threadId: ThreadId,
+    guestPath: Schema.String,
+    size: Schema.Number,
+    revision: Schema.String,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -239,6 +254,14 @@ export type ResolvedAsset =
       readonly mimeType: string;
     }
   | {
+      readonly kind: "vm-file";
+      readonly threadId: ThreadId;
+      readonly guestPath: string;
+      readonly size: number;
+      readonly revision: string;
+      readonly mimeType: string;
+    }
+  | {
       readonly kind: "source-control-media";
       readonly url: string;
       readonly cwd: string;
@@ -261,6 +284,8 @@ function decodeRelativePath(value: string): string | null {
     return null;
   }
 }
+
+const guestFileName = (guestPath: string) => guestPath.slice(guestPath.lastIndexOf("/") + 1);
 
 export const readMcpAppHtml = Effect.fn("AssetAccess.readMcpAppHtml")(function* (filePath: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -746,6 +771,40 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileRevision = finalized.fileRevision;
       break;
     }
+    case "vm-workspace-file": {
+      const { threadId, path: guestPath } = input.resource;
+      const mimeType = vmFilePreviewMimeType(guestPath);
+      if (mimeType === null) {
+        return yield* new AssetPreviewTypeValidationError({ resource: input.resource });
+      }
+      const vmFiles = yield* VmWorkspaceFiles.VmWorkspaceFiles;
+      const { size, revision } = yield* vmFiles
+        .readFileRange(threadId, { path: guestPath, offset: 0, length: 0 })
+        .pipe(
+          Effect.mapError(
+            (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
+          ),
+        );
+      if (size > VM_FILE_MAX_BYTES && !/^(?:video|audio)\//.test(mimeType)) {
+        return yield* new AssetTooLargeError({
+          resource: input.resource,
+          sizeBytes: size,
+          maxBytes: VM_FILE_MAX_BYTES,
+        });
+      }
+      claims = {
+        version: 1,
+        kind: "vm-workspace-file",
+        threadId,
+        guestPath,
+        size,
+        revision,
+        expiresAt,
+      };
+      fileName = guestFileName(guestPath);
+      fileRevision = revision;
+      break;
+    }
     case "attachment": {
       const config = yield* ServerConfig.ServerConfig;
       const attachmentPath = resolveAttachmentPathById({
@@ -1028,6 +1087,7 @@ export const createAssetUrl = Effect.fn("AssetAccess.createAssetUrl")(function* 
     input.resource._tag === "native-app-icon" ||
     input.resource._tag === "environment-theme-background" ||
     input.resource._tag === "tool-output-image" ||
+    input.resource._tag === "vm-workspace-file" ||
     input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET
   ) {
     return yield* issueAssetUrl({ resource: input.resource });
@@ -1245,6 +1305,19 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
 
   const decodedPath = decodeRelativePath(relativePath);
   if (decodedPath === null) return null;
+  if (claims.kind === "vm-workspace-file") {
+    const mimeType = vmFilePreviewMimeType(claims.guestPath);
+    if (decodedPath !== guestFileName(claims.guestPath) || mimeType === null) return null;
+    const { threadId, guestPath, size, revision } = claims;
+    return {
+      kind: "vm-file",
+      threadId,
+      guestPath,
+      size,
+      revision,
+      mimeType,
+    } satisfies ResolvedAsset;
+  }
   const path = yield* Path.Path;
   if (claims.kind === "media-file-exact") {
     if (decodedPath !== path.basename(claims.filePath)) return null;

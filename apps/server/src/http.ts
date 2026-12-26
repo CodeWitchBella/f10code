@@ -74,6 +74,7 @@ import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { vmPageAllowlist } from "./assets/vmPageNetwork.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
+import { vmFileResponse } from "./assets/vmFileResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
@@ -97,7 +98,12 @@ import {
   DESKTOP_RENDERER_ORIGINS,
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
-import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
+import {
+  httpByteRange,
+  matchesConditionalHeaders,
+  matchesIfNoneMatch,
+  weakFileEtag,
+} from "./httpConditional.ts";
 import { allowLongUpload } from "./httpResponseErrorGuard.ts";
 import { RtcChannelRequest } from "./rtc/RtcChannelRequest.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -224,28 +230,6 @@ export function assetResponseHeaders(
   };
 }
 
-function assetByteRange(header: string, size: bigint) {
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
-  if (!match || (!match[1] && !match[2])) return null;
-  const first = match[1] ? BigInt(match[1]) : null;
-  const last = match[2] ? BigInt(match[2]) : null;
-  if (first !== null && last !== null && last < first) return null;
-  if (size === 0n || (first !== null && first >= size) || (first === null && last === 0n)) {
-    return { _tag: "Unsatisfiable" as const };
-  }
-  const start = first ?? (last! >= size ? 0n : size - last!);
-  const end = first === null || last === null || last >= size ? size - 1n : last;
-  if (!Number.isSafeInteger(Number(start)) || !Number.isSafeInteger(Number(end))) {
-    return { _tag: "Unsatisfiable" as const };
-  }
-  return {
-    _tag: "Range" as const,
-    offset: start,
-    bytesToRead: end - start + 1n,
-    contentRange: `bytes ${start}-${end}/${size}`,
-  };
-}
-
 const FILE_PREVIEW_ETAG_MAX_BYTES = MCP_APP_MAX_HTML_BYTES;
 
 const readBoundedFile = Effect.fn("readBoundedFile")(function* (filePath: string, limit: number) {
@@ -302,7 +286,7 @@ const filePreviewHashedResponse = Effect.fn("filePreviewHashedResponse")(functio
     headers["Accept-Ranges"] = "bytes";
   }
   if (options?.rangeHeader) {
-    const range = assetByteRange(options.rangeHeader, BigInt(body.byteLength));
+    const range = httpByteRange(options.rangeHeader, BigInt(body.byteLength));
     if (range?._tag === "Unsatisfiable") {
       return HttpServerResponse.empty({
         status: 416,
@@ -490,7 +474,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     if (method === "GET" && rangeHeader && ifRangeHeader === undefined) {
       const fs = yield* FileSystem.FileSystem;
       const info = mediaInfo ?? fileInfo ?? (yield* fs.stat(asset.path));
-      const range = assetByteRange(rangeHeader, info.size);
+      const range = httpByteRange(rangeHeader, info.size);
       if (range?._tag === "Unsatisfiable") {
         return HttpServerResponse.empty({
           status: 416,
@@ -988,6 +972,9 @@ export const layerAssetRoute = HttpRouter.add(
           }),
         ),
       );
+    }
+    if (asset.kind === "vm-file") {
+      return yield* vmFileResponse(asset, request);
     }
     return yield* assetFileResponse(
       {

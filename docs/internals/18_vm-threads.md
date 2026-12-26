@@ -379,7 +379,14 @@ a failed launch would work on the old one.
   never makes a disk. A name search reuses the guest's file list for a few seconds, since no
   watcher sees into the guest. Client code that turns a file panel's `cwd` into a host path (open
   in, download, previews by path, markdown images) must check `vmWorkspaceThreadId` first; a
-  thread whose VM is chosen but not started has no guest and gets no files at all. Clients don't offer
+  thread whose VM is chosen but not started has no guest and gets no files at all. Images, PDFs and
+  media are the one thing that isn't an RPC: a `vm-workspace-file` asset names the thread and the guest
+  path, never a host path, and [`vmFileResponse`](../../apps/server/src/assets/vmFileResponse.ts) takes
+  the type from the name's allowlist, so a guest can't choose it; HTML and SVG aren't on it. Every
+  chunk is its own guest command, checked against the version the URL was signed for. One long
+  command would hold the VM's lease for as long as a paused video stays open, and nothing in the
+  guest keeps a file the same between two reads. For the same reason clients don't renew these URLs on
+  a timer: renewing one asks the guest, which wakes it. Clients don't offer
   files until a new VM has the thread's branch (`VmState.checkingOut`): before that its folder holds the
   project layer's checkout, another commit. The title can boot the VM first, so what runs before the
   checkout uses `VmThreadWorkspace.boot`, not the runtime.

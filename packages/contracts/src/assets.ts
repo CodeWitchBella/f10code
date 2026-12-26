@@ -44,6 +44,11 @@ export const AssetResource = Schema.Union([
     path: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     disposition: Schema.optionalKey(Schema.Literal("attachment")),
   }),
+  /** A file in a VM thread's guest, by absolute guest path; never the host's file at that path. */
+  Schema.TaggedStruct("vm-workspace-file", {
+    threadId: ThreadId,
+    path: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
+  }),
   Schema.TaggedStruct("attachment", {
     attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
     fileName: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(255))),
@@ -230,6 +235,19 @@ export class AssetPreviewTypeValidationError extends Schema.TaggedError<AssetPre
   }
 }
 
+export class AssetTooLargeError extends Schema.TaggedError<AssetTooLargeError>()(
+  "AssetTooLargeError",
+  {
+    resource: AssetResource,
+    sizeBytes: Schema.Number,
+    maxBytes: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return "The file is too large to preview.";
+  }
+}
+
 export class AssetWorkspaceAssetInspectionError extends Schema.TaggedError<AssetWorkspaceAssetInspectionError>()(
   "AssetWorkspaceAssetInspectionError",
   {
@@ -347,6 +365,7 @@ export const AssetAccessError = Schema.Union([
   AssetWorkspaceRootNormalizationError,
   AssetWorkspacePathValidationError,
   AssetPreviewTypeValidationError,
+  AssetTooLargeError,
   AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceResolutionError,

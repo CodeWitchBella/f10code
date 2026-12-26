@@ -237,6 +237,74 @@ it.effect("a burst of name searches lists the guest's files once", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect(
+  "reads ranges of one version of the file the guest opened, and bounds a lying guest",
+  () =>
+    Effect.gen(function* () {
+      const { workspace, runner, write } = yield* workspaceFixture();
+      const fileSystem = yield* FileSystem.FileSystem;
+      yield* write("clip.mp4", "0123456789");
+      yield* fileSystem.symlink("/etc/passwd", `${workspace}/passwd.png`);
+      yield* fileSystem.symlink("/dev/zero", `${workspace}/zero.png`);
+      yield* runner.run({ command: "mkfifo", args: ["pipe.png"], cwd: workspace });
+      const guest = hostGuest(runner, workspace);
+      let answer: string | undefined;
+      let state: VmState = { status: "running" };
+      const files = yield* filesFor(
+        {
+          ...guest,
+          spawn: (input) =>
+            answer === undefined
+              ? guest.spawn(input)
+              : guest.spawn({ ...input, command: ["printf", answer] }),
+        },
+        { state: () => state },
+      );
+      const read = (path: string, offset = 0, length = 4, revision?: string) =>
+        files
+          .readFileRange(vmThread, {
+            path,
+            offset,
+            length,
+            ...(revision === undefined ? {} : { revision }),
+          })
+          .pipe(Effect.map((range) => ({ ...range, text: new TextDecoder().decode(range.bytes) })));
+      const refusal = (...args: Parameters<typeof read>) =>
+        read(...args).pipe(
+          Effect.flip,
+          Effect.map((error) => error.failure),
+        );
+
+      const { revision, size } = yield* read("clip.mp4", 0, 0);
+      assert.equal(size, 10);
+      assert.equal((yield* read("/workspace/clip.mp4", 8, 4, revision)).text, "89");
+      assert.equal((yield* read("clip.mp4", 3, 4, revision)).text, "3456");
+
+      assert.equal(yield* refusal("passwd.png"), "resolved_path_outside_root");
+      assert.equal(yield* refusal("/etc/passwd"), "workspace_path_outside_root");
+      assert.equal(yield* refusal("../outside/secret.txt"), "workspace_path_outside_root");
+      assert.equal(yield* refusal("zero.png"), "path_not_file");
+      assert.equal(yield* refusal("pipe.png"), "path_not_file");
+
+      for (const lie of [
+        "4 1:2:3:4\\nabcdefgh",
+        "9 1:2:3:4\\nab",
+        "-1 1:2:3:4\\n",
+        "4 a b\\nabcd",
+        "x",
+      ]) {
+        answer = lie;
+        assert.equal(yield* refusal("clip.mp4"), "operation_failed", lie);
+      }
+      answer = undefined;
+
+      yield* write("clip.mp4", "abcdefghij");
+      assert.equal(yield* refusal("clip.mp4", 0, 4, revision), "operation_failed");
+      state = { status: "stopped" };
+      assert.equal(yield* refusal("clip.mp4"), "operation_failed");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("cuts a large file at the preview limit", () =>
   Effect.gen(function* () {
     const { workspace, runner, write } = yield* workspaceFixture();

@@ -310,6 +310,18 @@ export function hostPreviewMimeTypeFromExtension(extension: string): string | nu
   );
 }
 
+/**
+ * The type a VM thread's file is served and shown as, or null when it stays text. The name alone
+ * decides, never the guest. HTML, SVG and other XML can run or load things, so they stay text.
+ */
+export function vmFilePreviewMimeType(path: string): string | null {
+  const extension = path.lastIndexOf(".");
+  const mimeType = extension < 0 ? null : hostPreviewMimeTypeFromExtension(path.slice(extension));
+  return mimeType !== null && /^(?:(?:image|video|audio)\/[\w.-]+|application\/pdf)$/.test(mimeType)
+    ? mimeType
+    : null;
+}
+
 function hasPreviewExtension(path: string, extensions: ReadonlyArray<string>): boolean {
   const literalPath = path.toLowerCase();
   return extensions.some((extension) => literalPath.endsWith(extension));

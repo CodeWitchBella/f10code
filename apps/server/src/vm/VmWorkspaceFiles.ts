@@ -37,7 +37,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -109,6 +111,23 @@ export interface VmWorkspaceFilesShape {
     input: ProjectReadFileInput,
   ) => Effect.Effect<ProjectReadFileResult, VmWorkspaceFileError>;
   /**
+   * Bytes of a guest file named as for `readFile`, with the size and revision of the file they came
+   * from. With `revision`, it fails once that is another file or has changed. The caller bounds
+   * `length`, which is held in memory.
+   */
+  readonly readFileRange: (
+    threadId: ThreadId,
+    input: {
+      readonly path: string;
+      readonly offset: number;
+      readonly length: number;
+      readonly revision?: string;
+    },
+  ) => Effect.Effect<
+    { readonly bytes: Uint8Array; readonly size: number; readonly revision: string },
+    VmWorkspaceFileError
+  >;
+  /**
    * The first `maxBytes` of a regular guest file the thread's own agent names by absolute path,
    * and the size the guest gave. Its real path must be in `/workspace`, the thread's own worktree
    * or `/tmp`.
@@ -128,6 +147,7 @@ export class VmWorkspaceFiles extends Context.Reference<VmWorkspaceFilesShape>(
       search: () => Effect.fail(entriesError("search_index_search_failed", notProvided)),
       searchContents: () => Effect.fail(entriesError("search_index_search_failed", notProvided)),
       readFile: () => Effect.fail(fileError("operation_failed", notProvided)),
+      readFileRange: () => Effect.fail(fileError("operation_failed", notProvided)),
       readAgentFile: (_threadId, { path }) =>
         Effect.fail(new VmAgentFileError({ path, reason: "unavailable", detail: notProvided })),
     }),
@@ -143,6 +163,10 @@ const SEARCH_MAX_FILES = 25_000;
 const READ_MAX_BYTES = 1024 * 1024;
 /** Room for `splitSizedFile`'s first line. */
 const SIZE_HEADER_BYTES = 32;
+/** Room for the first line `READ_RANGE_SCRIPT` prints. */
+const RANGE_HEADER_BYTES = 128;
+/** Ranges read at once for one thread; a guest that never answers holds only its own thread's. */
+const RANGE_READS_PER_THREAD = 4;
 const OUTPUT_MAX_BYTES = 4 * 1024 * 1024;
 // No watcher sees into the guest, so a name search reuses its file list this long: typing a
 // query asks the guest once, and a file the agent just made shows up a few seconds later.
@@ -181,6 +205,20 @@ case "$file" in "$root"/*) ;; *) exit 4 ;; esac
 [ -f "$file" ] || exit 5
 stat -L -c %s -- "$file" || exit 2
 exec head -c "$2" -- "$file"
+`;
+
+// Judges the file it opened, not the path, as below. Prints its size and revision, then the range.
+const READ_RANGE_SCRIPT = `root=$(pwd -P) || exit 2
+[ -e "./$1" ] || exit 3
+[ -f "./$1" ] || exit 5
+[ -r "./$1" ] || exit 3
+exec 3<"./$1" || exit 3
+file=$(readlink /proc/self/fd/3) || exit 2
+case "$file" in "$root"/*) ;; *) exit 4 ;; esac
+[ -f /proc/self/fd/3 ] || exit 5
+stat -L -c '%s %d:%i:%.9Y:%.9Z' /proc/self/fd/3 || exit 2
+[ "$3" -gt 0 ] || exit 0
+exec dd bs=65536 iflag=skip_bytes,count_bytes,fullblock skip="$2" count="$3" status=none <&3
 `;
 
 // Judges the file it opened, not the path, so a link swapped in meanwhile changes nothing.
@@ -243,6 +281,16 @@ const splitSizedFile = (stdout: Uint8Array) => {
   return /^\d{1,15}$/.test(size)
     ? { size: Number(size), bytes: stdout.subarray(header + 1) }
     : undefined;
+};
+
+/** What `READ_RANGE_SCRIPT` prints. The guest makes it up, so the revision is only ever compared. */
+const splitRange = (stdout: Uint8Array) => {
+  const header = stdout.subarray(0, RANGE_HEADER_BYTES).indexOf(0x0a);
+  const line = header === -1 ? "" : decodeGuestText(stdout.subarray(0, header));
+  const [, size, revision] = /^(\d{1,15}) ([\d:.-]+)$/.exec(line) ?? [];
+  return size === undefined || revision === undefined
+    ? undefined
+    : { size: Number(size), revision, bytes: stdout.subarray(header + 1) };
 };
 
 const fatalDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -568,23 +616,48 @@ export const make = Effect.gen(function* () {
     return members.map(vmThreadFolder).find((folder) => path.startsWith(`${folder}/`));
   });
 
+  const readFailure = (message: string, cause?: unknown) =>
+    fileError("operation_failed", message, cause);
+
+  /** The guest, and the path in it below `handle.folder`, that a client's file path names. */
+  const guestFile = Effect.fnUntraced(function* (threadId: ThreadId, requested: string) {
+    const own = yield* guest(threadId, readFailure);
+    const other = yield* otherMemberFolder(threadId, requested, own.folder);
+    const handle = other === undefined ? own : { ...own, folder: other };
+    const path = guestWorkspacePath(requested, handle.folder);
+    if (path === undefined) {
+      return yield* fileError(
+        "workspace_path_outside_root",
+        "That file is outside the VM's workspace.",
+      );
+    }
+    if (path === "") {
+      return yield* fileError("path_not_file", "That path is the VM's workspace folder.");
+    }
+    return { handle, path, shared: other !== undefined };
+  });
+
+  /** The exit codes of `READ_SCRIPT` and `READ_RANGE_SCRIPT`. */
+  const checkReadExit = (exitCode: number) => {
+    switch (exitCode) {
+      case 0:
+        return Effect.void;
+      case 3:
+        return Effect.fail(readFailure("That file doesn't exist in the VM."));
+      case 4:
+        return Effect.fail(
+          fileError("resolved_path_outside_root", "That file leads outside the VM's workspace."),
+        );
+      case 5:
+        return Effect.fail(fileError("path_not_file", "That path isn't a regular file."));
+      default:
+        return Effect.fail(readFailure("The VM couldn't read that file."));
+    }
+  };
+
   const readFile: VmWorkspaceFilesShape["readFile"] = Effect.fn("VmWorkspaceFiles.readFile")(
     function* (threadId, input) {
-      const readFailure = (message: string, cause?: unknown) =>
-        fileError("operation_failed", message, cause);
-      const own = yield* guest(threadId, readFailure);
-      const other = yield* otherMemberFolder(threadId, input.relativePath, own.folder);
-      const handle = other === undefined ? own : { ...own, folder: other };
-      const path = guestWorkspacePath(input.relativePath, handle.folder);
-      if (path === undefined) {
-        return yield* fileError(
-          "workspace_path_outside_root",
-          "That file is outside the VM's workspace.",
-        );
-      }
-      if (path === "") {
-        return yield* fileError("path_not_file", "That path is the VM's workspace folder.");
-      }
+      const { handle, path, shared } = yield* guestFile(threadId, input.relativePath);
       const result = yield* run(
         handle,
         script(READ_SCRIPT, path, String(READ_MAX_BYTES)),
@@ -598,22 +671,8 @@ export const make = Effect.gen(function* () {
         truncated: false,
         exists: false,
       };
-      switch (result.exitCode) {
-        case 3:
-          if (input.allowMissing === true) return absent;
-          return yield* readFailure("That file doesn't exist in the VM.");
-        case 4:
-          return yield* fileError(
-            "resolved_path_outside_root",
-            "That file leads outside the VM's workspace.",
-          );
-        case 5:
-          return yield* fileError("path_not_file", "That path isn't a regular file.");
-        case 0:
-          break;
-        default:
-          return yield* readFailure("The VM couldn't read that file.");
-      }
+      if (result.exitCode === 3 && input.allowMissing === true) return absent;
+      yield* checkReadExit(result.exitCode);
       const read = splitSizedFile(result.stdout);
       if (read === undefined) return yield* readFailure("The VM's answer couldn't be read.");
       const byteLength = read.size;
@@ -628,7 +687,7 @@ export const make = Effect.gen(function* () {
         catch: binary,
       });
       return {
-        relativePath: other === undefined ? path : input.relativePath,
+        relativePath: shared ? input.relativePath : path,
         contents,
         byteLength: Math.max(byteLength, bytes.length),
         truncated,
@@ -636,6 +695,36 @@ export const make = Effect.gen(function* () {
       };
     },
   );
+
+  const rangeReads = yield* RcMap.make({
+    lookup: (_threadId: ThreadId) => Semaphore.make(RANGE_READS_PER_THREAD),
+  });
+  const readFileRange: VmWorkspaceFilesShape["readFileRange"] = Effect.fn(
+    "VmWorkspaceFiles.readFileRange",
+  )(function* (threadId, input) {
+    const permits = yield* RcMap.get(rangeReads, threadId);
+    // The thread and its VM are checked inside, so after any wait for a turn.
+    return yield* Effect.gen(function* () {
+      const { handle, path } = yield* guestFile(threadId, input.path);
+      const result = yield* run(
+        handle,
+        script(READ_RANGE_SCRIPT, path, String(input.offset), String(input.length)),
+        input.length + RANGE_HEADER_BYTES,
+        readFailure,
+      );
+      yield* checkReadExit(result.exitCode);
+      const read = splitRange(result.stdout);
+      if (read === undefined) return yield* readFailure("The VM's answer couldn't be read.");
+      if (input.revision !== undefined && read.revision !== input.revision) {
+        return yield* readFailure("That file changed.");
+      }
+      const expected = Math.max(0, Math.min(input.length, read.size - input.offset));
+      if (read.bytes.length !== expected) {
+        return yield* readFailure("The VM's answer couldn't be read.");
+      }
+      return read;
+    }).pipe(permits.withPermit);
+  }, Effect.scoped);
 
   const readAgentFile: VmWorkspaceFilesShape["readAgentFile"] = Effect.fn(
     "VmWorkspaceFiles.readAgentFile",
@@ -678,7 +767,14 @@ export const make = Effect.gen(function* () {
     return { size: read.size, bytes: read.bytes.subarray(0, maxBytes) };
   });
 
-  return { list, search, searchContents, readFile, readAgentFile } satisfies VmWorkspaceFilesShape;
+  return {
+    list,
+    search,
+    searchContents,
+    readFile,
+    readFileRange,
+    readAgentFile,
+  } satisfies VmWorkspaceFilesShape;
 });
 
 export const layer = Layer.effect(VmWorkspaceFiles, make);

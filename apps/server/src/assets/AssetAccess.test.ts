@@ -27,7 +27,13 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClientRequest, HttpClientResponse, HttpRouter, HttpServerResponse } from "effect/http";
+import {
+  Headers,
+  HttpClientRequest,
+  HttpClientResponse,
+  HttpRouter,
+  HttpServerResponse,
+} from "effect/http";
 
 import { createAttachmentId, createHtmlRenderAttachmentId } from "../attachmentStore.ts";
 import * as AssetSigner from "./AssetSigner.ts";
@@ -67,9 +73,11 @@ import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSour
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HttpClient from "effect/http/HttpClient";
 import * as VmAccess from "../vm/VmAccess.ts";
+import * as VmWorkspaceFiles from "../vm/VmWorkspaceFiles.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { sourceControlMediaResponse } from "./sourceControlMediaResponse.ts";
+import { vmFileResponse } from "./vmFileResponse.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const decodeCreateUrlInput = Schema.decodeEffect(AssetCreateUrlInput);
@@ -2192,6 +2200,92 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           expect(yield* Effect.promise(() => updatedByMtime.text())).toBe("body{color:tan}");
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("serves a VM thread's file from its guest only, typed by its name", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      // The host has a file at the same path as the guest.
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-asset-" });
+      const shot = `${directory}/shot.png`;
+      yield* fileSystem.writeFileString(shot, "host secret");
+      const guestFiles = new Map([
+        [shot, { bytes: new TextEncoder().encode("<script>guest</script>"), size: 22 }],
+        ["/workspace/huge.pdf", { bytes: new Uint8Array(), size: 50 * 1024 * 1024 + 1 }],
+        ["/workspace/huge.mp4", { bytes: new Uint8Array(), size: 1e12 }],
+      ]);
+      let running = true;
+      const refused = new VmWorkspaceFiles.VmWorkspaceFileError({
+        failure: "operation_failed",
+        message: "refused",
+      });
+      const threadId = ThreadId.make("thread-vm-asset");
+      const provideGuest = Effect.provideService(VmWorkspaceFiles.VmWorkspaceFiles, {
+        ...VmWorkspaceFiles.VmWorkspaceFiles.defaultValue(),
+        readFileRange: (_threadId, { path, offset, length, revision = "r1" }) => {
+          const file = guestFiles.get(path);
+          return running && file !== undefined && revision === "r1"
+            ? Effect.succeed({
+                bytes: file.bytes.slice(offset, offset + length),
+                size: file.size,
+                revision,
+              })
+            : Effect.fail(refused);
+        },
+      });
+      const issue = (path: string) =>
+        issueAssetUrl({ resource: { _tag: "vm-workspace-file", threadId, path } }).pipe(
+          provideGuest,
+        );
+      const load = (relativeUrl: string, headers: Record<string, string> = {}) =>
+        Effect.gen(function* () {
+          const [token = "", name = ""] = relativeUrl
+            .slice(`${ASSET_ROUTE_PREFIX}/`.length)
+            .split("/");
+          const asset = yield* resolveAsset(token, name);
+          if (asset?.kind !== "vm-file") return yield* Effect.die("Expected a VM file.");
+          return HttpServerResponse.toWeb(
+            yield* vmFileResponse(asset, {
+              method: "GET",
+              headers: Headers.fromInput(headers),
+            }),
+          );
+        }).pipe(provideGuest);
+
+      const { relativeUrl } = yield* issue(shot);
+      const whole = yield* load(relativeUrl);
+      expect(whole.headers.get("content-type")).toBe("image/png");
+      expect(whole.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(whole.headers.get("cache-control")).toBe("private, no-store");
+      expect(yield* Effect.promise(() => whole.text())).toBe("<script>guest</script>");
+      const part = yield* load(relativeUrl, { range: "bytes=8-12" });
+      expect([part.status, part.headers.get("content-range")]).toEqual([206, "bytes 8-12/22"]);
+      expect(yield* Effect.promise(() => part.text())).toBe("guest");
+
+      // A stopped VM: never the host's file.
+      running = false;
+      const stopped = yield* load(relativeUrl);
+      expect(stopped.status).toBe(404);
+      expect(yield* Effect.promise(() => stopped.text())).not.toContain("secret");
+      expect(yield* Effect.flip(issue(shot))).toMatchObject({
+        _tag: "AssetWorkspaceAssetInspectionError",
+      });
+      running = true;
+
+      for (const name of ["page.html", "logo.svg", "notes.md", "png"]) {
+        expect(yield* Effect.flip(issue(`/workspace/${name}`)), name).toMatchObject({
+          _tag: "AssetPreviewTypeValidationError",
+        });
+      }
+      expect(yield* Effect.flip(issue("/workspace/huge.pdf"))).toMatchObject({
+        _tag: "AssetTooLargeError",
+      });
+      const video = yield* issue("/workspace/huge.mp4");
+      expect(video.fileRevision).toBe("r1");
+      // The guest takes back the size it gave: no response waits for bytes that never come.
+      guestFiles.set("/workspace/huge.mp4", { bytes: new Uint8Array(), size: 0 });
+      expect((yield* load(video.relativeUrl, { range: "bytes=9-" })).status).toBe(404);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("opens only a VM thread's html_render page, and only to its allowlist of now", () =>

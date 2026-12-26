@@ -32,6 +32,7 @@ import {
   isWorkspaceBrowserPreviewPath,
   isWorkspaceImagePreviewPath,
   mediaMimeTypeFromExtension,
+  vmFilePreviewMimeType,
 } from "@t3tools/shared/filePreview";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 
@@ -226,12 +227,15 @@ function normalizeRouteLine(value: string | null): number | null {
 }
 
 /**
- * What a file previews as. A VM thread's files are read in its guest, as text: previews that load a
- * file by its host path have nothing to load.
+ * What a file previews as. A VM thread's files are read in its guest: as text, or for some types
+ * through a URL of their own.
  */
 function previewKinds(path: string | null, cwd: string | null) {
   const loadable =
-    path !== null && (cwd === null || vmWorkspaceThreadId(cwd) === undefined) ? path : null;
+    path !== null &&
+    (cwd === null || vmWorkspaceThreadId(cwd) === undefined || vmFilePreviewMimeType(path) !== null)
+      ? path
+      : null;
   const isVideoFile = loadable !== null && isVideoPreviewFile(loadable);
   return {
     isVideoFile,
@@ -830,7 +834,10 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     typeof assetPreview.resource.path === "string" &&
     (isImageFile || isVideoFile)
       ? {
-          reference: mediaFileReference(assetPreview.resource.path, cwd),
+          reference: mediaFileReference(
+            assetPreview.resource.path,
+            (cwd === null ? undefined : vmWorkspaceCwdFolder(cwd)) ?? cwd,
+          ),
           name: basename(relativePath),
           mimeType:
             mediaMimeTypeFromExtension(relativePath.slice(relativePath.lastIndexOf("."))) ??
@@ -845,6 +852,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     environmentId !== null &&
     relativePath !== null &&
     (assetPreview.resource?._tag === "media-file" ||
+      assetPreview.resource?._tag === "vm-workspace-file" ||
       assetPreview.resource?._tag === "draft-workspace-file")
       ? {
           type: "media",
@@ -1103,7 +1111,10 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             icon: "arrow.clockwise",
             inline: false,
             onPress: async () => {
-              if (isVideoFile || isAudioFile || isEpubFile) await assetPreview.refresh();
+              // A URL for a VM thread's file names the revision it was made for.
+              if (isVideoFile || isAudioFile || isEpubFile || guestFiles) {
+                await assetPreview.refresh();
+              }
               setPreviewRevision((current) => current + 1);
             },
           } as const)

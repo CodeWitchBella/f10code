@@ -7,7 +7,11 @@ import {
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
-import { filePreviewKind, isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
+import {
+  filePreviewKind,
+  isWorkspaceImagePreviewPath,
+  vmFilePreviewMimeType,
+} from "@t3tools/shared/filePreview";
 import {
   fileBasename,
   isAbsolutePath,
@@ -99,9 +103,10 @@ function fileView(path: string): FileView {
   return "text";
 }
 
-/** A VM thread's files are read as text over RPC; the server signs no URLs for them. */
+/** A VM thread's files are read as text over RPC, except the types the server signs URLs for. */
 function vmFileView(path: string): FileView {
   const view = fileView(path);
+  if (vmFilePreviewMimeType(path) !== null) return view;
   return isAssetView(view) || view === "html" ? "text" : view;
 }
 
@@ -115,6 +120,14 @@ function workspaceAssetResource(
   cwd: string,
   path: string,
 ): AssetResource {
+  const vmThreadId = vmWorkspaceThreadId(cwd);
+  if (vmThreadId !== undefined) {
+    return {
+      _tag: "vm-workspace-file",
+      threadId: vmThreadId,
+      path: resolveWorkspaceFilePath(path, vmWorkspaceCwdFolder(cwd) ?? cwd),
+    };
+  }
   const kind = filePreviewKind({ name: path });
   return {
     _tag:
