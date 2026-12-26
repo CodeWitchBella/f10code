@@ -14,6 +14,9 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **Why:** they act on the project folder, while the thread's VM works on its own copy of the branch.
 - **To bring it back:** make them act on the VM's copy, or present them as the project's and not the
   thread's. Then un-skip the scenarios whose skip reason names this file.
+- **Meanwhile:** creating a new project can still publish it. Publish an existing folder without a remote
+  from a terminal (`gh repo create`), and pull there too. If publishing is missed, project settings suit
+  it better than a thread, since it's done once per project.
 - **Where:** `offersFolderCommits` in `apps/web/src/components/chat/ThreadDetailsPanel.tsx`. The mobile
   apps never had these buttons on a new thread.
 
