@@ -276,16 +276,17 @@ function OptionMenu(props: {
 function VmAccessOption(props: VmAccessRow) {
   const gt = useGT();
   const label = gt`VM access`;
+  // Nothing is said of the rest: the thread doesn't know of credentials its VM was given.
   const value =
     props.changed === undefined
       ? gt({ context: "a thread's VM access, one with the other threads in its VM" })`Shared`
       : props.changed
         ? gt({ context: "this access differs from the project's settings" })`Changed`
-        : gt({ context: "a thread's VM access" })`Same as the project`;
+        : null;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label}, ${value}`}
+      accessibilityLabel={value === null ? label : `${label}, ${value}`}
       className="min-h-[48px] flex-row items-center gap-2 ml-[16px] pr-[14px] py-[10px] active:opacity-60"
       onPress={props.onPress}
     >

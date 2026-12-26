@@ -349,7 +349,11 @@ function VmCredentialDescription(props: { readonly card: ReturnType<typeof vmCre
           {card.host}
         </Text>
         <Text className={text}>{card.sentAs}</Text>
-        {card.hostWarning === null ? null : <Text className={text}>{card.hostWarning}</Text>}
+        {card.hostWarning === null ? null : (
+          <Text className="font-sans text-sm leading-5 text-warning-foreground">
+            {card.hostWarning}
+          </Text>
+        )}
       </View>
       <Text className={text}>{card.consequences}</Text>
       {card.reason === null ? null : (
