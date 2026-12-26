@@ -211,8 +211,11 @@ const makeHarness = Effect.fn("makePullRequestWatchHarness")(function* (
   return {
     commands,
     getThread: () => engine.getThreadShell(THREAD_ID),
-    setWatching: (watching: boolean, target: PullRequestTarget) =>
-      service.setWatching({ threadId: THREAD_ID, target, watching }),
+    setWatching: (
+      watching: boolean,
+      target: PullRequestTarget,
+      justRead?: { readonly checksPending: boolean },
+    ) => service.setWatching({ threadId: THREAD_ID, target, watching, justRead }),
   };
 });
 
@@ -369,6 +372,13 @@ describe("PullRequestWatchService", () => {
             watching: true,
           },
         ]);
+        // A VM may read only the project's repository, by the name that its remote has.
+        const named = { host: "github.com", repository: "t3tools/new-name", number: 9 };
+        yield* harness.setWatching(true, named, { checksPending: true });
+        expect((yield* Ref.get(harness.commands)).at(-1)).toMatchObject({
+          ...named,
+          checksPending: true,
+        });
       }),
     ),
   );

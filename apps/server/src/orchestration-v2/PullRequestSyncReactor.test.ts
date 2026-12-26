@@ -36,6 +36,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import * as EventSink from "./EventSink.ts";
+import { VmForge } from "../vm/VmForge.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -149,6 +150,7 @@ function toStoredThread(thread: PullRequestTestThread): OrchestrationV2AppThread
     settledAt: thread.settledAt === null ? null : DateTime.makeUnsafe(thread.settledAt),
     lastVisitedAt: null,
     deletedAt: null,
+    ...(thread.isolation === undefined ? {} : { isolation: thread.isolation }),
   };
 }
 
@@ -1092,6 +1094,54 @@ describe("PullRequestSyncReactor", () => {
           [[7, "merged"]],
         );
       }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("reads links for a VM thread's commands only as often as its VM may prompt it", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const fixture = yield* makeHarness({
+        threads: [
+          makeThread("in-vm", {
+            isolation: "vm",
+            pullRequests: [makeLink(7, { state: "open" })],
+          }),
+          makeThread("on-host", { pullRequests: [makeLink(9, { state: "open" })] }),
+        ],
+      });
+      const prompts = [true, false, false, false];
+      const claimed = "https://github.com/t3tools/other/pull/1";
+      yield* Effect.gen(function* () {
+        const reactor = yield* startAndSweep(fixture);
+        yield* Ref.set(fixture.summaryCalls, []);
+        const inVm = ThreadId.make("in-vm");
+        yield* Queue.offerAll(fixture.domainEvents, [
+          commandRan(inVm, "gh pr create", claimed, "create"),
+          ...["a", "b", "c"].map((id) => commandRan(inVm, "gh pr merge 7", undefined, id)),
+          runUpdated(inVm, "completed"),
+        ]);
+        // One for each command and the run's end, and one for the only sync they prompt.
+        for (let read = 0; read < 5; read++) yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        yield* Queue.offer(
+          fixture.domainEvents,
+          commandRan(ThreadId.make("on-host"), "gh pr merge 9"),
+        );
+        for (let read = 0; read < 2; read++) yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        assert.deepStrictEqual(
+          (yield* Ref.get(fixture.summaryCalls)).map((call) => call.number),
+          [7, 9],
+        );
+        assert.deepStrictEqual(yield* Ref.get(fixture.linkCommands), []);
+      }).pipe(
+        Effect.provide(fixture.layer),
+        Effect.updateService(VmForge, (forge) => ({
+          ...forge,
+          mayRead: () => Effect.succeed("no"),
+          promptRead: () => Effect.sync(() => prompts.shift() ?? false),
+        })),
+      );
     }),
   );
 

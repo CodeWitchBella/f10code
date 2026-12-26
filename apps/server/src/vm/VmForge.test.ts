@@ -79,7 +79,8 @@ const setup = Effect.fnUntraced(function* () {
     fails: undefined as PullRequestProviderError["reason"] | undefined,
     rows: [] as ReadonlyArray<ProviderChangeRequest>,
     bySearch: true,
-    sshHostName: "github.com",
+    sshHostName: "github.com" as string | undefined,
+    wakes: 0,
     beforeOpen: Effect.void as Effect.Effect<void>,
   };
   const answer = <A>(name: string, input: object, value: A) =>
@@ -160,7 +161,7 @@ const setup = Effect.fnUntraced(function* () {
             Effect.sync(() => ({
               stdout: `user git\nhostname ${world.sshHostName}\n`,
               stderr: "",
-              code: ChildProcessSpawner.ExitCode(0),
+              code: ChildProcessSpawner.ExitCode(world.sshHostName === undefined ? 255 : 0),
               timedOut: false,
               stdoutTruncated: false,
               stderrTruncated: false,
@@ -178,7 +179,13 @@ const setup = Effect.fnUntraced(function* () {
       Layer.provideMerge(ServerSettings.layerTest()),
       Layer.provideMerge(
         Layer.mergeAll(
-          ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+          Layer.effect(
+            ProjectionStore.ProjectionStoreV2,
+            Effect.map(ProjectionStore.ProjectionStoreV2, (projections) => ({
+              ...projections,
+              countPullRequestWakes: () => Effect.sync(() => world.wakes),
+            })),
+          ).pipe(Layer.provide(ProjectionStore.layer), Layer.provide(NodeCrypto.layerDigest)),
           ProjectStore.layer,
         ).pipe(Layer.provide(SqlitePersistence.layerMemory)),
       ),
@@ -277,6 +284,8 @@ const setup = Effect.fnUntraced(function* () {
           ),
         ),
       ),
+    promptRead: (from: OrchestrationV2AppThread, number: number, wait = false) =>
+      forge.promptRead(from.id, { host: "github.com", repository: "acme/web", number }, { wait }),
     mayRead: (from: OrchestrationV2AppThread, repository: string, host = "github.com") =>
       forge.mayRead(from.id, { host, repository, number: 7 }),
     list: (from: OrchestrationV2AppThread) =>
@@ -364,7 +373,7 @@ it.effect("finishes opening one when the guest hangs up, so the user is shown it
 
 it.effect("shows nothing of another repository, by a search or an SSH alias", () =>
   Effect.gen(function* () {
-    const { world, calls, list, tryOpen } = yield* setup();
+    const { world, calls, list, tryOpen, mayRead } = yield* setup();
     const row = (url: string): ProviderChangeRequest => ({
       ...pr({ url }),
       title: "Fix",
@@ -387,6 +396,10 @@ it.effect("shows nothing of another repository, by a search or an SSH alias", ()
 
     world.address = world.pushAddress = "git@github-work:acme/web.git";
     expect(yield* list(thread)).toBe("done");
+    // An ssh that fails says nothing about where the remote is.
+    world.sshHostName = undefined;
+    expect(yield* list(thread)).toBe("unavailable");
+    expect(yield* mayRead(thread, "acme/web")).toBe("unknown");
     world.sshHostName = "github.example.com";
     const before = calls.length;
     expect([yield* list(thread), yield* tryOpen(thread)]).toEqual(["other-forge", "other-forge"]);
@@ -440,7 +453,7 @@ it.effect("limits a VM and those of its tasks together, and counts what failed",
 
 it.effect("lets a VM and those of its tasks watch five pull requests together", () =>
   Effect.gen(function* () {
-    const { tryWatch, setAccess } = yield* setup();
+    const { world, tryWatch, setAccess } = yield* setup();
     yield* setAccess("read");
     for (const number of [1, 2, 3]) expect(yield* tryWatch(thread, number)).toBe("done");
     expect(yield* tryWatch(member, 3)).toBe("done");
@@ -448,7 +461,37 @@ it.effect("lets a VM and those of its tasks watch five pull requests together", 
     expect((yield* Effect.all(last, { concurrency: 2 })).toSorted()).toEqual(["done", "watches"]);
     // One it watches already takes no other place.
     expect([yield* tryWatch(thread, 1), yield* tryWatch(thread, 6)]).toEqual(["done", "watches"]);
+    // Neither does one that is on already get around the limit of wakes.
+    world.wakes = 20;
+    expect(yield* tryWatch(thread, 1)).toBe("wakes");
     yield* setAccess("off");
     expect(yield* tryWatch(thread, 1)).toBe("off");
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "limits the reads that a VM and those of its tasks prompt, apart from the agent's own",
+  () =>
+    Effect.gen(function* () {
+      const { list, promptRead } = yield* setup();
+      expect(yield* promptRead(thread, 1)).toBe(true);
+      // Again too soon, also from a task's own VM. Another pull request may be read.
+      expect([yield* promptRead(elsewhere, 1), yield* promptRead(member, 2)]).toEqual([
+        false,
+        true,
+      ]);
+      const waiting = yield* Effect.forkChild(promptRead(thread, 1, true), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("30 seconds");
+      expect(yield* Fiber.join(waiting)).toBe(true);
+      for (let number = 3; number < 100; number++) yield* promptRead(elsewhere, number);
+      expect([yield* promptRead(thread, 100), yield* promptRead(thread, 101, true)]).toEqual([
+        false,
+        false,
+      ]);
+      expect(yield* list(thread)).toBe("done");
+      yield* TestClock.adjust("61 minutes");
+      expect(yield* promptRead(thread, 100)).toBe(true);
+    }).pipe(Effect.scoped),
 );

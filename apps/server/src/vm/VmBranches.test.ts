@@ -154,6 +154,13 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepInclude(yield* ends("stale"), {
       head: { kind: "branch", remote: "fork", address: fork, branch: "stale", pushed: false },
     });
+    // A Git that fails is no project without a remote.
+    assert.equal(
+      (yield* branches
+        .pullRequestEnds({ cwd: origin.replace(/[^/]+$/u, ""), vmId, branch: "fix-2" })
+        .pipe(Effect.flip))._tag,
+      "GitCommandError",
+    );
     yield* git(project, "config", "branch.pr.t3-pull-request", "https://github.com/a/b/pull/1");
     assert.deepInclude(yield* ends("pr"), { head: { kind: "refused" } });
     const onRemote = (branch: string, pushedTo?: string) =>

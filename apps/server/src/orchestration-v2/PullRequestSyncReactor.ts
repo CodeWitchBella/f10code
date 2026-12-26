@@ -39,6 +39,7 @@ import * as GitManager from "../git/GitManager.ts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
+import { VmForge } from "../vm/VmForge.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -510,6 +511,7 @@ export class PullRequestSyncReactor extends Context.Service<
 /** @public */
 export const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
+  const vmForge = yield* VmForge;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const pullRequests = yield* PullRequestService.PullRequestService;
   const git = yield* GitManager.GitManager;
@@ -879,16 +881,34 @@ export const make = Effect.gen(function* () {
 
   // Threads that ran a close command this run, with the commands already read for.
   const closeCommands = new Map<ThreadId, Set<string>>();
-  const refreshUnmergedLinks = (threadId: ThreadId) =>
+  /**
+   * A VM's guest decides what its commands say, so these reads are limited for it. The sweep does
+   * what is left out here.
+   */
+  const requestSyncFrom = (
+    thread: { readonly id: ThreadId; readonly isolation?: string | undefined },
+    link: ThreadPullRequestLink,
+  ) =>
+    requestSync(link).pipe(
+      Effect.when(
+        thread.isolation === "vm" ? vmForge.promptRead(thread.id, link) : Effect.succeed(true),
+      ),
+      Effect.asVoid,
+    );
+
+  const refreshUnmergedLinks = (threadId: ThreadId, by: "command" | "user") =>
     projections.getThreadsWithPullRequests(threadId).pipe(
       Effect.flatMap((threads) =>
         Effect.forEach(
           threads.flatMap((thread) =>
-            visibleThreadPullRequests(thread.pullRequests ?? []).filter(
-              (link) => link.snapshot?.state === "open" || link.snapshot?.state === "closed",
+            visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) =>
+              link.snapshot?.state === "open" || link.snapshot?.state === "closed"
+                ? [{ thread, link }]
+                : [],
             ),
           ),
-          requestSync,
+          ({ thread, link }) =>
+            by === "command" ? requestSyncFrom(thread, link) : requestSync(link),
           { discard: true },
         ),
       ),
@@ -898,7 +918,11 @@ export const make = Effect.gen(function* () {
   // A thread's sibling syncs and relinks must not re-read a pull request its project's host
   // could not find; the slow cadence and explicit refreshes still do.
   const requestUnsyncedLinks = Effect.fnUntraced(
-    function* (threadId: ThreadId, links: ReadonlyArray<ThreadPullRequestLink>) {
+    function* (
+      threadId: ThreadId,
+      links: ReadonlyArray<ThreadPullRequestLink>,
+      isolation?: string,
+    ) {
       const unsynced = links.filter((link) => link.snapshot === null);
       if (unsynced.length === 0) return;
       const [thread] =
@@ -910,7 +934,7 @@ export const make = Effect.gen(function* () {
         ) {
           continue;
         }
-        yield* requestSync(link);
+        yield* requestSyncFrom({ id: threadId, isolation }, link);
       }
     },
     Effect.catchCause(logSkipped("pull request refresh after link update skipped", {})),
@@ -920,8 +944,21 @@ export const make = Effect.gen(function* () {
   const linkCreatedChangeRequests = Effect.fn("PullRequestSyncReactor.linkCreatedChangeRequests")(
     function* (threadId: ThreadId, item: CommandExecution) {
       if (isOrchestrationV2WorkActive(item.status)) return;
+      const found = changeRequestsCreatedBy(item.input, item.output ?? "");
+      if (found.length === 0) return;
+      const thread = yield* projections.findThread(threadId);
+      // Each link is one the server goes on reading, and a guest can claim any it likes.
+      const links =
+        thread?.isolation === "vm"
+          ? yield* Effect.filter(found, (created) =>
+              Effect.gen(function* () {
+                if ((yield* vmForge.mayRead(threadId, created)) !== "yes") return false;
+                return yield* vmForge.promptRead(threadId, created);
+              }),
+            )
+          : found;
       yield* Effect.forEach(
-        changeRequestsCreatedBy(item.input, item.output ?? ""),
+        links,
         (created) =>
           engine
             .dispatch({
@@ -1007,6 +1044,7 @@ export const make = Effect.gen(function* () {
             return requestUnsyncedLinks(
               event.threadId,
               visibleThreadPullRequests(event.payload.pullRequests ?? []),
+              event.payload.isolation,
             );
           // An agent can merge or close its pull request from a shell with its host's CLI, which
           // sends no merge notification. Read the thread's unmerged links fresh once that command
@@ -1025,7 +1063,10 @@ export const make = Effect.gen(function* () {
               closeCommands.set(event.threadId, ended);
               if (!active && !ended.has(item.id)) {
                 ended.add(item.id);
-                reaction = Effect.andThen(reaction, refreshUnmergedLinks(event.threadId));
+                reaction = Effect.andThen(
+                  reaction,
+                  refreshUnmergedLinks(event.threadId, "command"),
+                );
               }
             }
             // Every reaction skips a running command, so only an ended one forks.
@@ -1033,10 +1074,10 @@ export const make = Effect.gen(function* () {
           }
           // Settled threads are not swept, so read their links once to settle with fresh status.
           case "thread.settled":
-            return inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId));
+            return inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId, "user"));
           case "run.updated":
             return isTerminalRunStatus(event.payload.status) && closeCommands.delete(event.threadId)
-              ? inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId))
+              ? inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId, "command"))
               : Effect.void;
           default:
             return Effect.void;

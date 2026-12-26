@@ -885,7 +885,12 @@ the guest agent starts.
   watch with a fixed notice. A wake puts text in front of the agent that nobody asked for, so it has
   only the number, the results and the quoted, cut names of checks: no comments, title or URL. An
   agent that pushes on each failure would go on without anyone looking, so watches end after a number
-  of wakes since the user last wrote, and a VM and those of its tasks have a few at once.
+  of wakes since the user last wrote, and a VM and those of its tasks have a few at once. A guest also
+  decides what its commands say they did, and pushes when it likes. Each read that prompts goes
+  through `VmForge.promptRead`, limited per VM tree, and what it refuses waits for the next sweep, so
+  no VM can keep the server from other threads' watches. An answer that fails, from Git, ssh or the
+  database, is never a "no": nothing is read meanwhile, and only a long failure ends the watch, with
+  a notice that says so.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or

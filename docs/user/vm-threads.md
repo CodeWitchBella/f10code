@@ -270,7 +270,7 @@ If the project's remote is on github.com, agents in its VM threads can use your 
 
 A pull request an agent opens is yours on GitHub, and T3 Code links it to the thread. If the branch has an open one already, the agent gets that one, unchanged. Agents in VMs can't comment, review, merge, close, edit, or rerun checks.
 
-Ask an agent to wait for a pull request's checks and it ends its turn. T3 Code [watches the pull request](./source-control.md#linked-pull-requests-and-watching) and wakes the agent, starting its VM if needed, when a check fails, when the checks passed or all finished, and when the pull request merges or closes. A VM thread's watch doesn't wake it for comments, reviews or conflicts, also when you started it. The agent can stop a watch, and so can you, as in any thread.
+Ask an agent to wait for a pull request's checks and it ends its turn. T3 Code [watches the pull request](./source-control.md#linked-pull-requests-and-watching) and wakes the agent, starting its VM if needed, when a check fails, when the checks passed or all finished, and when the pull request merges or closes. A VM thread's watch doesn't wake it for comments, reviews or merge conflicts, also when you started it. The agent can stop a watch, and so can you, as in any thread.
 
 A change to **Forge** applies to the agent's next call. The VMs its agents start for their [tasks](./subagents.md#delegation-in-a-vm) begin with the same choice, and [lose](#access) what the thread loses.
 
@@ -278,7 +278,8 @@ A change to **Forge** applies to the agent's next call. The VMs its agents start
 - Only the thread's own branch gets a pull request this way. For another branch the agent pushed, open it yourself.
 - A VM and those started for its tasks can make 200 of these calls an hour together, and try to open 10 pull requests.
 - A VM and those started for its tasks can watch 5 pull requests at once. After 20 wakes since you last wrote in a thread, T3 Code stops its watches and the agent tells you where the work stands.
-- If you turn **Forge** off, T3 Code stops the thread's watches at its next check, within minutes, and reads nothing more for them. The agent is told only that the watch ended.
+- If you turn **Forge** off, T3 Code stops the thread's watches at its next check, within minutes, and reads nothing more for them. The agent is told only that the watch ended. A turn already queued with check results still starts.
+- After many pushes in a short time, results can take a few minutes longer to reach the agent.
 - What others write in a pull request reaches the agent, which could follow it. Choose **Off** if you don't want that.
 
 ### Save work without pushing

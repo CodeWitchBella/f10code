@@ -87,11 +87,13 @@ const setup = Effect.fnUntraced(function* () {
   const patch = "x".repeat(40_000);
   const layerForge = Layer.succeed(VmForge, {
     mayRead: () => Effect.succeed("yes"),
+    promptRead: () => Effect.succeed(true),
     watch: (_threadId, input, start) => {
       asked.push(input);
-      return Effect.map(start(pullRequest), (started) => ({
+      const read = { ...detail, checks: world.checks };
+      return Effect.map(start(pullRequest, read), (started) => ({
         pullRequest,
-        detail: { ...detail, checks: world.checks },
+        detail: read,
         started,
       }));
     },
@@ -246,10 +248,12 @@ it.effect("watches for the calling thread, and says which news brings no wake", 
     const started = yield* call("watch_pull_request", { number: 7 });
     expect(started).toMatchObject({
       watching: true,
-      next: expect.stringContaining("already failed"),
+      next: expect.stringContaining("No wake comes"),
     });
     const target = { host: "github.com", repository: "acme/web", number: 7 };
-    expect(watches).toEqual([{ threadId, target, watching: true, until: "checks" }]);
+    expect(watches).toEqual([
+      { threadId, target, watching: true, until: "checks", justRead: { checksPending: false } },
+    ]);
 
     world.watched = [7, 9];
     const refused = yield* call("unwatch_pull_request", {}).pipe(Effect.flip);

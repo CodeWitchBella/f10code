@@ -43,6 +43,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  threadPullRequestKeyOf,
   threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
@@ -60,6 +61,12 @@ const SSH_HOSTS: ReadonlySet<string | undefined> = new Set([HOST, "ssh.github.co
 const WINDOW = Duration.hours(1);
 const CALLS_PER_WINDOW = 200;
 const OPENS_PER_WINDOW = 10;
+/**
+ * Reads that a guest prompts of the server, by what its commands say they did or by a push. More, or
+ * the same pull request again sooner, waits for the server's own next look.
+ */
+const PROMPTS_PER_WINDOW = 100;
+const PROMPT_SPACING = Duration.seconds(30);
 const CALLS_AT_ONCE = 2;
 /** For the whole server: a log is up to 16 MB before its end is cut out. */
 const LOGS_AT_ONCE = 2;
@@ -234,13 +241,26 @@ export class VmForge extends Context.Reference<{
     VmForgeRefusedError
   >;
   /**
-   * Has `start` watch a pull request, whose checks the server then reads for the thread. Not for one
+   * Whether the server may read a pull request now because something in the VM prompts it. Limited
+   * for a VM and those of its tasks together, since a guest decides how often. `wait` holds until
+   * the same pull request may be read again, instead of refusing.
+   */
+  readonly promptRead: (
+    threadId: ThreadId,
+    pullRequest: ThreadPullRequestKey,
+    options?: { readonly wait?: boolean },
+  ) => Effect.Effect<boolean>;
+  /**
+   * Has `start` watch a pull request, given what was just read of it. The server then reads its checks. Not for one
    * that ended, nor beyond the VM's limits.
    */
   readonly watch: <A, E>(
     threadId: ThreadId,
     input: { readonly number?: number | undefined },
-    start: (pullRequest: VmPullRequestRef) => Effect.Effect<A, E>,
+    start: (
+      pullRequest: VmPullRequestRef,
+      detail: ProviderChangeRequestDetail,
+    ) => Effect.Effect<A, E>,
   ) => Effect.Effect<
     {
       readonly pullRequest: VmPullRequestRef;
@@ -278,6 +298,7 @@ export class VmForge extends Context.Reference<{
     const refuse = () => Effect.fail(new VmForgeRefusedError({ reason: "unavailable" }));
     return {
       mayRead: () => Effect.succeed("no"),
+      promptRead: () => Effect.succeed(false),
       list: refuse,
       read: refuse,
       checkLogs: refuse,
@@ -311,19 +332,30 @@ const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const sshClientArgs = yield* SshClientArgs;
   const logs = yield* Semaphore.make(LOGS_AT_ONCE);
-  // Two starts must not both count the watches before either is one.
-  const watching = yield* Semaphore.make(1);
   const rootOf = yield* makeVmRootOf;
 
   // By the first VM of a tree. Counted before the work, so a call that fails counts too.
   const uses = new Map<
     VmId,
-    { calls: ReadonlyArray<number>; opens: ReadonlyArray<number>; gate: Semaphore.Semaphore }
+    {
+      calls: ReadonlyArray<number>;
+      opens: ReadonlyArray<number>;
+      prompts: ReadonlyArray<{ readonly at: number; readonly pullRequest: string }>;
+      readonly gate: Semaphore.Semaphore;
+      /** Two starts must not both count the watches before either is one. */
+      readonly watching: Semaphore.Semaphore;
+    }
   >();
   const usesOf = (root: VmId) => {
     const known = uses.get(root);
     if (known !== undefined) return known;
-    const fresh = { calls: [], opens: [], gate: Semaphore.makeUnsafe(CALLS_AT_ONCE) };
+    const fresh = {
+      calls: [],
+      opens: [],
+      prompts: [],
+      gate: Semaphore.makeUnsafe(CALLS_AT_ONCE),
+      watching: Semaphore.makeUnsafe(1),
+    };
     uses.set(root, fresh);
     return fresh;
   };
@@ -356,12 +388,10 @@ const make = Effect.gen(function* () {
   const gitHubRepository = Effect.fn("VmForge.gitHubRepository")(
     function* (at: { readonly host: string; readonly repository: string } | null, address: string) {
       if (at?.host !== HOST) return undefined;
-      if (
-        isSshRemoteUrl(address) &&
-        !SSH_HOSTS.has(parseGitRemoteHost(address)?.hostname) &&
-        !SSH_HOSTS.has(yield* sshHostNameOf(address))
-      ) {
-        return undefined;
+      if (isSshRemoteUrl(address) && !SSH_HOSTS.has(parseGitRemoteHost(address)?.hostname)) {
+        const hostName = yield* sshHostNameOf(address);
+        if (hostName === undefined) return yield* unavailable("ssh named no host for the remote.");
+        if (!SSH_HOSTS.has(hostName)) return undefined;
       }
       return at.repository;
     },
@@ -589,18 +619,45 @@ const make = Effect.gen(function* () {
       );
     }),
 
+    promptRead: Effect.fn("VmForge.promptRead")(
+      function* (threadId, pullRequest, options) {
+        const thread = yield* projections.findThread(threadId);
+        if (thread === null) return false;
+        const used = usesOf(yield* rootOf(threadVmId(thread)));
+        const key = threadPullRequestKeyOf(pullRequest);
+        while (true) {
+          const now = yield* Clock.currentTimeMillis;
+          used.prompts = used.prompts.filter(({ at }) => at > now - Duration.toMillis(WINDOW));
+          if (used.prompts.length >= PROMPTS_PER_WINDOW) return false;
+          const last = used.prompts.findLast((prompt) => prompt.pullRequest === key);
+          const wait = last === undefined ? 0 : last.at + Duration.toMillis(PROMPT_SPACING) - now;
+          if (wait <= 0) {
+            used.prompts = [...used.prompts, { at: now, pullRequest: key }];
+            return true;
+          }
+          if (options?.wait !== true) return false;
+          yield* Effect.sleep(wait);
+        }
+      },
+      Effect.catch((cause) =>
+        Effect.logWarning("a VM's prompted pull request read was left out", { cause }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    ),
+
     watch: Effect.fn("VmForge.watch")(function (threadId, input, start) {
-      return call(threadId, "read", (place) =>
+      return call(threadId, "read", (place, root) =>
         Effect.gen(function* () {
           const detail = yield* place.api
             .getChangeRequest({ ...place.ref, number: yield* numberOf(place, input.number) })
             .pipe(Effect.mapError(refusedByForge));
           const pullRequest = identity(place, detail);
           if (detail.state !== "open") return { pullRequest, detail, started: undefined };
-          const started = yield* watching.withPermit(
+          const started = yield* usesOf(root).watching.withPermit(
             requireWatchPlace(threadId, place.vmId, pullRequest).pipe(
               Effect.mapError((cause) => (isRefusal(cause) ? cause : unavailable(cause))),
-              Effect.andThen(start(pullRequest)),
+              Effect.andThen(start(pullRequest, detail)),
             ),
           );
           return { pullRequest, detail, started };

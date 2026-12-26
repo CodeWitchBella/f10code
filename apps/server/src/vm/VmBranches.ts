@@ -269,21 +269,51 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       })
       .pipe(Effect.map(({ exitCode, stdout }) => (exitCode === 0 ? stdout : "")));
 
+  /** Like `read`, but a Git that broke off is an error, not a repository without what was asked. */
+  const readOrFail: typeof read = (cwd, args) =>
+    git
+      .execute({
+        operation: "VmBranches.readOrFail",
+        cwd,
+        args,
+        allowNonZeroExit: true,
+        maxOutputBytes: MAX_REFS_BYTES,
+      })
+      .pipe(
+        Effect.flatMap(({ exitCode, stdout }) =>
+          exitCode >= 128
+            ? Effect.fail(
+                new GitCommandError({
+                  operation: "VmBranches.readOrFail",
+                  command: "git",
+                  cwd,
+                  exitCode,
+                  detail: "Git could not read the project's remotes.",
+                }),
+              )
+            : Effect.succeed(exitCode === 0 ? stdout : ""),
+        ),
+      );
+
   const readAddresses = Effect.fn("VmBranches.readAddresses")(function* (
     cwd: string,
     remote: string,
+    ask: typeof read = read,
   ) {
     const list = (...options: ReadonlyArray<string>) =>
-      read(cwd, ["remote", "get-url", ...options, "--all", "--", remote]).pipe(
+      ask(cwd, ["remote", "get-url", ...options, "--all", "--", remote]).pipe(
         Effect.map((stdout) => stdout.split("\n").filter(Boolean)),
       );
     const [fetch, push] = yield* Effect.all([list(), list("--push")], { concurrency: "unbounded" });
     return { fetch: fetch[0], push };
   });
 
-  const readRepository = Effect.fn("VmBranches.readRepository")(function* (cwd: string) {
+  const readRepository = Effect.fn("VmBranches.readRepository")(function* (
+    cwd: string,
+    ask: typeof read = read,
+  ) {
     const [config, refs] = yield* Effect.all(
-      [read(cwd, GIT_CONFIG_ARGS), read(cwd, gitRefsArgs(VM_THREAD_REFS))],
+      [ask(cwd, GIT_CONFIG_ARGS), ask(cwd, gitRefsArgs(VM_THREAD_REFS))],
       { concurrency: "unbounded" },
     );
     const parsed = parseGitConfig(config);
@@ -291,7 +321,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     return {
       config:
         project.kind === "remote"
-          ? withAddresses(parsed, project.remote, yield* readAddresses(cwd, project.remote))
+          ? withAddresses(parsed, project.remote, yield* readAddresses(cwd, project.remote, ask))
           : parsed,
       ...parseGitRefs(refs),
     };
@@ -702,14 +732,16 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     }),
 
     pullRequestEnds: Effect.fn("VmBranches.pullRequestEnds")(function* ({ cwd, vmId, branch }) {
-      const { config, commits } = yield* readRepository(cwd);
+      const { config, commits } = yield* readRepository(cwd, readOrFail);
       const project = projectRemote(config);
       if (project.kind !== "remote") return { kind: project.kind };
       const address = config.get(`remote.${project.remote}.url`);
       if (address === undefined) return { kind: "none" as const };
       const target = branchTarget(config, branch);
       const pushAddress =
-        target.kind === "remote" ? (yield* readAddresses(cwd, target.remote)).push[0] : undefined;
+        target.kind === "remote"
+          ? (yield* readAddresses(cwd, target.remote, readOrFail)).push[0]
+          : undefined;
       return {
         kind: "remote" as const,
         address,

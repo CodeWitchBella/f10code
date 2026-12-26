@@ -88,11 +88,11 @@ what a full-scope session can do once issued.
     caller claims, so it guides agents and stops no hostile guest); reading
     pull requests or CI logs of a repository other than its project's, or any
     with **Forge** off for its VM, by a call or by the server watching one for
-    its thread (a turn already queued with check results still starts); opening
-    a pull request without that right,
-    from a branch no thread of that VM has or that the VM didn't push, or in
-    another repository; changing an existing pull request other than by a push to its branch; or an agent
-    widening what its own or another VM may reach, raising those limits, or
+    its thread; opening a pull request without that right, from a branch no
+    thread of that VM has or that the VM didn't push, or in another repository;
+    having the server read its repository's pull requests without a limit;
+    changing an existing pull request other than by a push to its branch; or an
+    agent widening what its own or another VM may reach, raising those limits, or
     starting a thread that may reach more than its own does then. A task's new VM
     copies the access choices of the VM it was delegated from, without the threads
     handed over to it. What a VM loses later, in its own thread or through the
@@ -102,6 +102,10 @@ what a full-scope session can do once issued.
 
 ## Intended, not vulnerabilities
 
+- Turning **Forge** off for a VM doesn't take back a turn that was already queued
+  to tell its agent about a watched pull request's checks. That turn still
+  starts, with the names and results read while it was allowed. Nothing more is
+  read from the forge for it.
 - A full-scope session can run commands as the server's OS user. Leaking its
   token is serious, but the bug is the leak, not the commands. The same applies
   to a narrow session holding `providers:manage`: reaching via another route

@@ -27,6 +27,7 @@ export interface PullRequestTestThread {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly pullRequests: ReadonlyArray<ThreadPullRequestLink>;
+  readonly isolation?: "vm";
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
   readonly branchPullRequest?: ThreadLinkedPullRequest | null;
   readonly latestUserMessageAt: string | null;

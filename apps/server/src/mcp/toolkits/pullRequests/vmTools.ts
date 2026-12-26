@@ -157,7 +157,7 @@ const watchFailure = Schema.Union([
 
 const VmWatchPullRequestTool = Tool.make("watch_pull_request", {
   description:
-    "Wait for the checks of an open PR of this project's repository. T3 wakes this thread when a check fails, when they passed or all finished, and once on merge or close, but not for comments or reviews. Push first. After this call, end your turn: no sleep, loops or polling. The watch stays on over pushes: do not call this again on a wake.",
+    "Wait for the checks of an open PR of this project's repository. T3 wakes this thread when a check fails, when they passed or all finished, and once on merge or close, but not for comments, reviews or merge conflicts, which can keep checks from starting. Push first. After this call, end your turn: no sleep, loops or polling. The watch stays on over pushes: do not call this again on a wake.",
   parameters: Schema.Struct({ number }),
   success: WatchPullRequestResult,
   failure: watchFailure,

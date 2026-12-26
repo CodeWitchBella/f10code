@@ -78,14 +78,22 @@ const noneFailed = (checks: ReadonlyArray<PullRequestCheck>) => {
     : `No check has failed${incomplete === true ? " as far as GitHub answered" : ""}: ${passed} passed or were skipped, ${pending} not done.`;
 };
 
-/** What the first read of a watch takes as known, so no wake comes for it. */
+/**
+ * Whether checks can still end after this read. All that did by the watch's own first read is then
+ * news, since the agent may have ended its turn by then.
+ */
+const canStillEnd = (checks: ReadonlyArray<PullRequestCheck>) =>
+  checks.length === 0 ||
+  checks.some(({ status, placeholder }) => status === "pending" || placeholder === true);
+
 const knownAtStart = (checks: ReadonlyArray<PullRequestCheck>) => {
-  const { failed, pending, passed, incomplete } = checksSummary(checks);
-  return failed.length > 0
-    ? `${failed.length} of its checks already failed, and no wake comes for those: read ci_logs now. The watch still wakes you on later changes.`
-    : passed > 0 && pending === 0 && incomplete !== true
-      ? CHECKS_ALREADY_PASSED_WATCH_NEXT
-      : undefined;
+  const { failed, passed, pending } = checksSummary(checks);
+  if (failed.length > 0) {
+    return `${failed.length} of its checks already failed: read ci_logs now. ${canStillEnd(checks) ? "T3 Code also wakes you for them and for the others." : "No wake comes for those, only for later changes."}`;
+  }
+  return passed > 0 && pending === 0 && !canStillEnd(checks)
+    ? CHECKS_ALREADY_PASSED_WATCH_NEXT
+    : undefined;
 };
 
 const make = Effect.gen(function* () {
@@ -141,14 +149,14 @@ const make = Effect.gen(function* () {
   const setWatching = (
     threadId: ThreadId,
     { host, repository, number }: Pick<VmPullRequestRef, "host" | "repository" | "number">,
-    watching: boolean,
+    justRead?: { readonly checksPending: boolean },
   ) =>
     watches
       .setWatching({
         threadId,
         target: { host, repository, number },
-        watching,
-        ...(watching ? { until: "checks" as const } : {}),
+        watching: justRead !== undefined,
+        ...(justRead === undefined ? {} : { until: "checks" as const, justRead }),
       })
       .pipe(
         Effect.mapError((error) =>
@@ -374,8 +382,11 @@ const make = Effect.gen(function* () {
     watch_pull_request: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const threadId = yield* callingThread;
-        const { pullRequest, detail, started } = yield* forge.watch(threadId, input, (found) =>
-          setWatching(threadId, found, true),
+        const { pullRequest, detail, started } = yield* forge.watch(
+          threadId,
+          input,
+          (found, { checks }) =>
+            setWatching(threadId, found, { checksPending: canStillEnd(checks) }),
         );
         const state = started === undefined ? detail.state : started.state;
         if (state === "merged" || state === "closed") {
@@ -416,7 +427,7 @@ const make = Effect.gen(function* () {
           });
         }
         const { host, repository, number, url, watching, wasWatching, snoozedUntil } =
-          yield* setWatching(threadId, link, false);
+          yield* setWatching(threadId, link);
         return {
           host,
           repository,

@@ -1,13 +1,30 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { CommandId, MessageId, ProjectId, type ServerProvider, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  type ServerProvider,
+  ThreadId,
+} from "@t3tools/contracts";
+import type { ProviderChangeRequestDetail } from "@t3tools/source-control-core/server/PullRequestProvider";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import * as McpToolAccessTestkit from "../mcp/McpToolAccess.testkit.ts";
+import * as VmHandlers from "../mcp/toolkits/pullRequests/vmHandlers.ts";
+import { VmPullRequestsToolkit } from "../mcp/toolkits/pullRequests/vmTools.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
 import { VmForge } from "../vm/VmForge.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -89,21 +106,59 @@ const setup = Effect.fnUntraced(function* () {
     access: "yes" as "yes" | "no" | "unknown",
     lint: "pending" as "pending" | "failure",
     reads: [] as Array<string>,
+    countsWakes: true,
+    refusesWake: false,
+    /** Waits for what the guest prompts, by the number read. */
+    read: yield* Queue.unbounded<number>(),
     onDetail: () => {},
   };
   const start = PullRequestWatchReactor.makeFromSource.pipe(
     Effect.provide(
-      Layer.merge(
+      Layer.mergeAll(
         Layer.effect(
           VmForge,
           Effect.map(VmForge, (forge) => ({
             ...forge,
+            promptRead: (threadId: ThreadId) =>
+              Effect.sync(() => {
+                assert.equal(threadId, inVm);
+                return false;
+              }),
             mayRead: (threadId: ThreadId) =>
               Effect.sync(() => {
                 assert.equal(threadId, inVm);
                 return world.access;
               }),
           })),
+        ),
+        Layer.merge(
+          Layer.effect(
+            ProjectionStore.ProjectionStoreV2,
+            Effect.map(ProjectionStore.ProjectionStoreV2, (projections) => ({
+              ...projections,
+              countPullRequestWakes: (threadId: ThreadId) =>
+                Effect.suspend(() =>
+                  world.countsWakes
+                    ? projections.countPullRequestWakes(threadId)
+                    : Effect.fail(
+                        new ProjectionStore.ProjectionStoreReadError({
+                          threadId,
+                          cause: "busy",
+                        }),
+                      ),
+                ),
+            })),
+          ),
+          Layer.effect(
+            Orchestrator.OrchestratorV2,
+            Effect.succeed({
+              ...orchestrator,
+              dispatch: (command: Parameters<typeof orchestrator.dispatch>[0]) =>
+                world.refusesWake && "wake" in command && command.wake !== undefined
+                  ? Effect.die("no wake now")
+                  : orchestrator.dispatch(command),
+            }),
+          ),
         ),
         layerWatchSource({
           watchFingerprint: () =>
@@ -114,6 +169,7 @@ const setup = Effect.fnUntraced(function* () {
           detail: ({ number }) =>
             Effect.sync(() => {
               world.reads.push("detail");
+              Queue.offerUnsafe(world.read, number);
               world.onDetail();
               return {
                 ...watchedPullRequestDetail({ projectId, number, at: "2026-12-26T00:00:00.000Z" }),
@@ -185,6 +241,13 @@ const setup = Effect.fnUntraced(function* () {
       Effect.map(orchestrator.getThreadRecords(threadId, ["messages"]), ({ messages }) =>
         messages.map(({ text, notification }) => ({ text, summary: notification?.summary })),
       ),
+    push: (threadId: ThreadId) =>
+      orchestrator.dispatch({
+        type: "thread.pull-request-watch.checks-reopen",
+        commandId: commandId(),
+        threadId,
+        afterPush: true,
+      }),
     watching: Effect.map(orchestrator.getThreadShell(inVm), (thread) =>
       (thread?.pullRequests ?? []).flatMap(({ number, watch }) =>
         watch === undefined ? [] : [number],
@@ -276,16 +339,145 @@ it.effect("wakes a VM thread twenty times at most until the user writes", () =>
     for (let count = 1; count < 20; count++) yield* failOnce;
     yield* watch(inVm, true, 8);
     assert.deepEqual(yield* watching, [7, 8]);
+    // A last wake that can't be sent ends nothing.
+    world.refusesWake = true;
     yield* failOnce;
+    assert.deepEqual(yield* watching, [7, 8]);
+    world.refusesWake = false;
+    yield* sweep(reactor);
     assert.deepEqual(yield* watching, []);
     const told = yield* wakes(inVm);
     assert.lengthOf(told, 20);
-    assert.include(told.at(-1)?.text, "it woke you 20 times since the user last wrote");
+    assert.include(told.at(-1)?.text, "for this thread (#7, #8): it woke you 20 times");
 
     yield* write;
     yield* watch(inVm);
     yield* failOnce;
     assert.deepEqual(yield* watching, [7]);
     assert.lengthOf(yield* wakes(inVm), 22);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "ends no watch for a failure that passes, and gives no false reason for one that stays",
+  () =>
+    Effect.gen(function* () {
+      const { world, start, watch, sweep, wakes, watching } = yield* setup();
+      yield* watch(inVm);
+      const reactor = yield* start;
+      yield* sweep(reactor);
+      world.lint = "failure";
+      world.countsWakes = false;
+      yield* sweep(reactor);
+      assert.deepEqual([yield* watching, yield* wakes(inVm)], [[7], []]);
+      world.countsWakes = true;
+      yield* sweep(reactor);
+      assert.deepEqual(yield* watching, [7]);
+      assert.lengthOf(yield* wakes(inVm), 1);
+
+      world.access = "unknown";
+      // Many questions in a moment are one failure.
+      for (let count = 0; count < 20; count++) {
+        world.reads = [];
+        yield* reactor.sweep;
+        assert.deepEqual(world.reads, []);
+      }
+      assert.deepEqual(yield* watching, [7]);
+      yield* sweep(reactor);
+      assert.deepEqual(yield* sweep(reactor), []);
+      assert.deepEqual(yield* watching, []);
+      assert.include((yield* wakes(inVm)).at(-1)?.text, "couldn't confirm");
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "leaves reads to the sweep that a guest prompts too often, and still reads for others",
+  () =>
+    Effect.gen(function* () {
+      const { world, start, watch, push } = yield* setup();
+      yield* watch(inVm);
+      yield* watch(onHost, true, 8);
+      yield* (yield* start).start();
+      const first = [yield* Queue.take(world.read), yield* Queue.take(world.read)];
+      assert.deepEqual(first.toSorted(), [7, 8]);
+      for (let count = 0; count < 3; count++) yield* push(inVm);
+      yield* push(onHost);
+      assert.equal(yield* Queue.take(world.read), 8);
+      yield* TestClock.adjust("2 minutes");
+      const swept = [yield* Queue.take(world.read), yield* Queue.take(world.read)];
+      assert.include(swept, 7);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("wakes for checks that end while the agent's watch starts", () =>
+  Effect.gen(function* () {
+    const { world, start, sweep, wakes, watching } = yield* setup();
+    const reactor = yield* start;
+    const pullRequest = {
+      host: "github.com",
+      repository: "acme/web",
+      number: 7,
+      url: "https://github.com/acme/web/pull/7",
+    };
+    // The forge is faked; the tool, the watch service, the engine and the reactor are real.
+    const layerDependencies = Layer.mergeAll(
+      Layer.effect(
+        VmForge,
+        Effect.map(VmForge, (forge) => ({
+          ...forge,
+          watch: (_threadId, _input, startWatch) => {
+            const detail = {
+              state: "open",
+              checks: [{ name: "lint", status: "pending", description: null, url: null }],
+            } as unknown as ProviderChangeRequestDetail;
+            world.lint = "failure";
+            return Effect.map(startWatch(pullRequest, detail), (started) => ({
+              pullRequest,
+              detail,
+              started,
+            }));
+          },
+        })),
+      ),
+      McpToolAccessTestkit.liveThreadsLayer,
+      PullRequestWatchService.layer.pipe(
+        Layer.provide(
+          Layer.succeed(PullRequestService.PullRequestService, {
+            addressedProject: () => Effect.undefined,
+          } as unknown as PullRequestService.PullRequestService["Service"]),
+        ),
+      ),
+    );
+    const toolkit = yield* VmPullRequestsToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(VmHandlers.layer).pipe(Layer.provide(layerDependencies)),
+      ),
+    );
+    const [answer] = yield* toolkit.handle("watch_pull_request", {}).pipe(
+      Stream.unwrap,
+      Stream.runCollect,
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        environmentId: EnvironmentId.make("environment-1"),
+        requestNamespace: "provider-session-1",
+        thread: {
+          threadId: inVm,
+          providerSessionId: "provider-session-1",
+          providerInstanceId: modelSelection.instanceId,
+          vm: true,
+        },
+        client: undefined,
+        capabilities: new Set(["pull-requests"] as const),
+        issuedAt: 1,
+      }),
+      Effect.provide(layerDependencies),
+    );
+    assert.deepInclude(answer?.result, { watching: true });
+    assert.notProperty(answer?.result, "next");
+    yield* sweep(reactor);
+    assert.deepEqual(yield* watching, [7]);
+    assert.deepEqual(
+      (yield* wakes(inVm)).map(({ summary }) => summary),
+      ["#7: checks failed"],
+    );
   }).pipe(Effect.provide(layerTest)),
 );
