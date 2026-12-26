@@ -91,7 +91,7 @@ const VmCheckLogsTool = Tool.make("ci_logs", {
       }),
     ),
   }),
-  success: CheckLogsResult,
+  success: Schema.Struct({ ...CheckLogsResult.fields, note: Schema.optional(Schema.String) }),
   failure,
   dependencies,
 })

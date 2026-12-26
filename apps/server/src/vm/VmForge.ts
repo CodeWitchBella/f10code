@@ -139,7 +139,7 @@ export class VmForgeRefusedError extends Schema.TaggedError<VmForgeRefusedError>
           case "rate-limited":
             return "The GitHub limit of the user's account is used up for now. Go on without it, and try again later.";
           case "not-found":
-            return "Not found in the project's repository, or the user's GitHub account can't see that repository. Check the number with pull_request_list.";
+            return "GitHub found nothing: the project's repository has no such pull request, has pull requests turned off, or can't be seen by the user's account. Check the number with pull_request_list, or tell the user.";
           default:
             return `GitHub couldn't do this. ${this.detail ?? ""}`.trim();
         }
@@ -190,7 +190,12 @@ export class VmForge extends Context.Reference<{
       readonly tailLines: number;
     },
   ) => Effect.Effect<
-    { readonly pullRequest: VmPullRequestRef; readonly checks: ReadonlyArray<ProviderCheckLog> },
+    {
+      readonly pullRequest: VmPullRequestRef;
+      readonly checks: ReadonlyArray<ProviderCheckLog>;
+      /** Every check of the pull request, so an empty `checks` can say why. */
+      readonly all: ReadonlyArray<PullRequestCheck>;
+    },
     VmForgeRefusedError
   >;
   /**
@@ -410,7 +415,7 @@ const make = Effect.gen(function* () {
             });
           }
           const readLogs = api.getCheckLogs;
-          if (readLogs === undefined) return { pullRequest, checks: [] };
+          if (readLogs === undefined) return yield* unavailable("The provider reads no logs.");
           // One after another, each within the server's bound on logs held at once.
           const read = yield* Effect.forEach(matches.slice(0, LOGS_PER_CALL), (check) =>
             logs.withPermit(
@@ -421,6 +426,7 @@ const make = Effect.gen(function* () {
           );
           return {
             pullRequest,
+            all: detail.checks,
             checks: [
               ...read.flat(),
               ...matches.slice(LOGS_PER_CALL).map(({ name, url }) => ({

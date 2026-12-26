@@ -1,6 +1,7 @@
 import {
   CommandId,
   type OrchestrationV2ThreadShell,
+  type PullRequestCheck,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -64,6 +65,13 @@ const cursorCodec = <A, I>(schema: Schema.Codec<A, I>) => {
 };
 const listCursors = cursorCodec(ListCursor);
 const readCursors = cursorCodec(ReadCursor);
+
+const noneFailed = (checks: ReadonlyArray<PullRequestCheck>) => {
+  const { passed, pending, incomplete } = checksSummary(checks);
+  return checks.length === 0
+    ? "This PR has no checks so far. CI may not have started, or there is none."
+    : `No check has failed${incomplete === true ? " as far as GitHub answered" : ""}: ${passed} passed or were skipped, ${pending} not done.`;
+};
 
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
@@ -268,12 +276,16 @@ const make = Effect.gen(function* () {
 
     ci_logs: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const { pullRequest, checks } = yield* forge.checkLogs(yield* callingThread, {
+        const { pullRequest, checks, all } = yield* forge.checkLogs(yield* callingThread, {
           number: input.number,
           check: input.check,
           tailLines: input.tailLines ?? 200,
         });
-        return { ...pullRequest, checks };
+        return {
+          ...pullRequest,
+          checks,
+          ...(checks.length === 0 ? { note: noneFailed(all) } : {}),
+        };
       }),
     ),
 
