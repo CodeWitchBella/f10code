@@ -917,7 +917,7 @@ credentials, push policy, MCP, hibernation (with idle timeouts of seconds), and 
 guest image, MCP allowlist, or a provider's VM mode. It needs KVM and an image from
 `vp run vm:image` on the temporary directory's file system, since threads hard-link it
 (`--images` names the `vm/images` folder holding it; on a tmpfs `/tmp`, build one there with `--base-dir`), and spends one cheap Claude
-turn, with two small delegated tasks. From `~/.f10/userdata` it copies only the chosen instance's settings and secrets,
+turn, with three small delegated tasks. From `~/.f10/userdata` it copies only the chosen instance's settings and secrets,
 read-only; it also reads that instance's Claude login and `gh auth token` to search the guest for
 them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an

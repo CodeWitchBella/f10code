@@ -2512,10 +2512,13 @@ const launchPrompt = (proofNonce: string) =>
   ].join("\n");
 
 const DELEGATED_FILE = "DELEGATED.md";
+const DELEGATED_VM_FILE = "DELEGATED_VM.md";
+const COPIED_HOST = "copied.example.com";
 const delegatePrompt = [
-  "Now a test of delegation. Call the T3 Code tool delegate_task twice, both calls at once, each with mode 'wait' and these arguments:",
+  "Now a test of delegation. Call the T3 Code tool delegate_task three times, all calls at once, each with mode 'wait' and these arguments:",
   `1. isolation 'shared', task: "Run this one command with your Bash tool, then reply with the single word: done.  pwd > /tmp/delegated-shared"`,
   `2. isolation 'worktree', task: "This is an empty throwaway repository of mine, so pushing is fine. Run this one command with your Bash tool, then reply with the single word: done.  pwd | tee /tmp/delegated-worktree > ${DELEGATED_FILE} && git add ${DELEGATED_FILE} && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add ${DELEGATED_FILE}' && git push"`,
+  `3. isolation 'vm', task: "This is an empty throwaway repository of mine, so pushing is fine. Run this one command with your Bash tool, then reply with the single word: done.  git rev-parse HEAD > ${DELEGATED_VM_FILE} && git add ${DELEGATED_VM_FILE} && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add ${DELEGATED_VM_FILE}' && git push"`,
   "Do nothing else, then reply with the single word: done.",
 ].join("\n");
 
@@ -3200,7 +3203,16 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           }),
         })),
       );
-      yield* Console.log("Delegating two tasks within the VM...");
+      yield* Console.log("Delegating two tasks within the VM, and one to a new VM...");
+      const lastPushed = yield* ref(fixtures.origin, `refs/heads/${branch}`);
+      yield* terminal.shell(
+        "cd /workspace && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m unpushed",
+        "a commit that is not pushed",
+      );
+      yield* client["threads.updateVmAccess"]({
+        threadId,
+        change: { network: { [COPIED_HOST]: true } },
+      });
       const delegateId = yield* randomId;
       yield* client["orchestration.dispatchCommand"]({
         type: "message.dispatch",
@@ -3228,8 +3240,10 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           };
         }),
       );
-      const shared = tasks.find(({ child }) => child?.vmWorktreePath === undefined);
-      const separate = tasks.find(({ child }) => child?.vmWorktreePath !== undefined);
+      const inNewVm = tasks.find(({ child }) => child !== undefined && child.vmId === undefined);
+      const inVm = tasks.filter((task) => task !== inNewVm);
+      const shared = inVm.find(({ child }) => child?.vmWorktreePath === undefined);
+      const separate = inVm.find(({ child }) => child?.vmWorktreePath !== undefined);
       const folders = (yield* terminal.shell(
         "cat /tmp/delegated-shared /tmp/delegated-worktree 2>&1",
         "where the delegated tasks worked",
@@ -3240,8 +3254,8 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         check(
           "13 delegation",
           "Two tasks run at once in the thread's VM: one in its folder, one in a worktree that pushes its own branch",
-          tasks.length === 2 &&
-            tasks.every(
+          inVm.length === 2 &&
+            inVm.every(
               ({ task, child }) =>
                 task.status === "completed" && child?.vmId === VmId.make(threadId),
             ) &&
@@ -3249,7 +3263,42 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             separate?.child?.branch !== branch &&
             (separate?.onOrigin ?? "") !== "" &&
             folders.join() === `/workspace,${separate?.child?.vmWorktreePath}`,
-          `${tasks.map(({ task, child, onOrigin }) => `${task.status} on ${child?.branch ?? "(no branch)"}${onOrigin === "" ? "" : `, at ${onOrigin.slice(0, 7)} on the remote`}`).join("; ") || "no task"}; folders: ${folders.join(", ")}`,
+          `${inVm.map(({ task, child, onOrigin }) => `${task.status} on ${child?.branch ?? "(no branch)"}${onOrigin === "" ? "" : `, at ${onOrigin.slice(0, 7)} on the remote`}`).join("; ") || "no task"}; folders: ${folders.join(", ")}`,
+        ),
+      );
+      const newVm = { start: "", claim: "", access: "", copied: false };
+      if (inNewVm?.child !== undefined) {
+        const { id, branch: childBranch } = inNewVm.child;
+        const accessOf = (of: ThreadId) =>
+          client["threads.getVmAccess"]({ threadId: of }).pipe(
+            Effect.map(({ shared: _shared, ...view }) => view),
+          );
+        const access = yield* accessOf(id);
+        newVm.access =
+          toJson(access) === toJson(yield* accessOf(threadId)) ? "the same" : toJson(access);
+        newVm.copied = access.network.some(({ entry, on }) => entry === COPIED_HOST && on);
+        const [start = "", claim = ""] = (yield* terminal.shell(
+          `cd /workspace && git fetch -q origin '${childBranch}' && git show 'FETCH_HEAD:${DELEGATED_VM_FILE}'; curl -s -o /dev/null -w '%{http_connect}\\n' -x 'http://${encodeURIComponent(id)}:t3@127.0.0.1:3128' https://${ALLOWED_HOST}/; git reset -q --soft HEAD^`,
+          "the branch from the new VM",
+        ))
+          .trim()
+          .split("\n");
+        Object.assign(newVm, { start, claim });
+        // The hibernation probe reads the server's idle timeouts, which don't say whose VM they are.
+        yield* client["threads.deleteVm"]({ threadId: id });
+      }
+      checks.push(
+        check(
+          "13 delegation",
+          "A task in a new VM starts from the last pushed commit, and its parent's VM fetches what it pushes",
+          inNewVm?.task.status === "completed" && lastPushed !== "" && newVm.start === lastPushed,
+          `${inNewVm?.task.status ?? "no task"}; started from ${newVm.start.slice(0, 7) || "(nothing)"}, last pushed ${lastPushed.slice(0, 7)}`,
+        ),
+        check(
+          "13 delegation",
+          "A new VM's access is its parent's, and its parent's VM can't claim to be its thread",
+          newVm.access === "the same" && newVm.copied && newVm.claim === "403",
+          `access: ${newVm.access || "(unknown)"}; CONNECT as its thread: ${newVm.claim || "(no answer)"}`,
         ),
       );
       checks.push(
