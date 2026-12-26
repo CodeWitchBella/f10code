@@ -42,8 +42,9 @@ it.effect(
       const provisioned = () =>
         Effect.gen(function* () {
           const calls = yield* fake.calls;
-          const exec = calls.findLast((call) => call.type === "exec");
-          assert.include(exec?.type === "exec" ? exec.command : [], "t3/vm-thread");
+          const execs = calls.flatMap((call) => (call.type === "exec" ? [call.command] : []));
+          assert.include(execs.at(-2) ?? [], "t3/vm-thread");
+          assert.deepEqual(execs.at(-1), ["sync"]);
           assert.isTrue(fake.guestFiles(vmId).has(guestTranscript));
         });
 

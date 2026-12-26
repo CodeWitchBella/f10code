@@ -57,6 +57,7 @@ const SMALL_OUTPUT_BYTES = 64 * 1024;
 
 // The checkpoint is the workspace as a commit on HEAD, staged in a scratch index that starts
 // as a copy of the real one, so unchanged files keep their stat data and are not hashed again.
+// Synced, so a turn that ended outlives a VM that is cut off.
 const CAPTURE_SCRIPT = `set -e
 git_dir=$(git rev-parse --absolute-git-dir)
 index=$(mktemp "$git_dir/t3-checkpoint-index-XXXXXX")
@@ -72,6 +73,7 @@ if [ -n "$2" ]; then
   previous=$(git -c log.showSignature=false log --no-walk --format='%H %T %ct %P' "$2^{commit}" 2>/dev/null) || previous=
   [ -z "$previous" ] || echo "from $previous"
 fi
+sync || :
 `;
 
 const HAS_REF_SCRIPT = `git rev-parse --verify --quiet "$1^{commit}" >/dev/null`;

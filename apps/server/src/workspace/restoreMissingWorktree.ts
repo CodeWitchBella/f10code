@@ -603,8 +603,12 @@ export const makePrepareTerminalLaunch = Effect.fn(
         recover: TerminalCwdRecovery.defaultValue(),
         pty: (size: { readonly cols: number; readonly rows: number }) =>
           vmWorkspace.prepare({ threadId, vmId, branch }).pipe(
-            // The terminal is where the user can commit what keeps the branch from being checked out.
-            Effect.catchTags({ VmThreadUncommittedError: () => vmRuntime.ensure(vmId) }),
+            // The terminal is where the user can commit what keeps the branch from being checked
+            // out, or save files from a broken checkout.
+            Effect.catchTags({
+              VmThreadUncommittedError: () => vmRuntime.ensure(vmId),
+              VmThreadCheckoutError: () => vmRuntime.ensure(vmId),
+            }),
             Effect.flatMap((handle) =>
               handle.openPty({
                 ...size,

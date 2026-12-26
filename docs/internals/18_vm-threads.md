@@ -154,7 +154,8 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   threads share a project and an instance.
 - **[`VmMembers`](../../apps/server/src/vm/VmMembers.ts) says who works in a VM.** It reads the
   projection each time, and everything that acts on a VM for a thread asks it. Native subagents are
-  never counted: they live in their parent's session and end with it.
+  never counted: they live in their parent's session and end with it. Those from before they named
+  their VM have no `vmId`, and their lineage leads to it, so ask `vmIdOf` where a subagent can come.
 - **The VM lives until its last thread is deleted.** Deleting a thread queues the cleanup, which
   looks for others after the deletion is recorded, so of threads deleted at once the last one finds
   none. Archiving stops the VM only when all its threads are archived. Stop VM and Delete VM refuse
@@ -828,6 +829,12 @@ it with `subscribeVmState`. There are no orchestration events for it. A VM chang
 any command (idle hibernation, crashes, host reboots, startup reaping), so a persisted status
 would be wrong after each of them until something reconciled it. A derived value can't disagree
 with the process.
+
+A killed server takes its VMs with it, as a power cut would. The guest's ext4 journals names at
+once but writes new files out up to half a minute later, so what isn't synced comes back empty, not
+missing. Provisioning and each checkpoint therefore end in `sync`: a new VM keeps its repository,
+and a finished turn its work. A turn that is still running can lose its last files, a commit's
+objects among them. Git's `core.fsyncMethod=batch` doesn't help, as `/workspace` is an overlay.
 
 **Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while a
 thread in the VM has an active run, keeps the threads and the mirror, and dispatches nothing; the next

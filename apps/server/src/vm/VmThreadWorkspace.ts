@@ -46,6 +46,16 @@ export class VmThreadCloneError extends Schema.TaggedError<VmThreadCloneError>()
   }
 }
 
+/** Files not yet on the disk when a VM is cut off come back empty, Git's own among them. */
+export class VmThreadCheckoutError extends Schema.TaggedError<VmThreadCheckoutError>()(
+  "VmThreadCheckoutError",
+  { threadId: ThreadId, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "The Git repository in this thread's VM is damaged or gone, which can happen when the server or the computer stops suddenly. Open a terminal in the thread to copy out files you still need, then choose Delete VM. The next message starts a new VM from the thread's branch as it was last pushed.";
+  }
+}
+
 /** A terminal made the disk on the empty thread's earlier branch, and work there is in the way. */
 export class VmThreadUncommittedError extends Schema.TaggedError<VmThreadUncommittedError>()(
   "VmThreadUncommittedError",
@@ -68,6 +78,7 @@ export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscr
 export type VmThreadPrepareError =
   | VmThreadNoBranchError
   | VmThreadCloneError
+  | VmThreadCheckoutError
   | VmThreadUncommittedError
   | VmThreadTranscriptsError;
 
@@ -75,11 +86,14 @@ export type VmThreadPrepareError =
 // and check out the thread's branch from where the git route says it starts, which is a hidden ref
 // when the branch isn't on the remote yet. Plain `git push` then has to name the branch itself.
 const UNCOMMITTED_EXIT = 3;
+const NO_REPOSITORY_EXIT = 4;
 // Only a launch into an empty thread changes its branch, so `t3.branch` naming another one means a
 // terminal made this disk before that launch. A switch made in the guest leaves `t3.branch` alone.
 const PROVISION_SCRIPT = [
   "set -e",
   "cd /workspace",
+  // Even a fresh disk has its layer's.
+  `git rev-parse --git-dir >/dev/null || exit ${NO_REPOSITORY_EXIT}`,
   "take_branch() {",
   '  if ! refusal=$(LC_ALL=C git checkout --quiet "$@" 2>&1); then',
   `    printf '%s\\n' "$refusal" >&2`,
@@ -90,6 +104,7 @@ const PROVISION_SCRIPT = [
   "  fi",
   "}",
   "provisioned=$(git config --get t3.branch || true)",
+  "found=$provisioned",
   // A thread in another's VM shares its folder, so it takes the branch the folder has.
   '[ -z "$4" ] || [ -z "$provisioned" ] || set -- "$provisioned" "$2" "$3"',
   'if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
@@ -106,6 +121,9 @@ const PROVISION_SCRIPT = [
   '[ "$provisioned" = "$1" ] || git config --replace-all t3.branch "$1"',
   '[ -z "$2" ] || git config --global user.name "$2"',
   '[ -z "$3" ] || git config --global user.email "$3"',
+  // A VM ends without a shutdown when the server is killed, and files not written out by then, such
+  // as `.git/HEAD`, come back empty.
+  '[ "$found" = "$1" ] || sync',
   `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
 ].join("\n");
 
@@ -173,15 +191,19 @@ const make = Effect.gen(function* () {
     if (provisioned.exitCode === UNCOMMITTED_EXIT) {
       return yield* new VmThreadUncommittedError({ threadId, cause: provisioned.stderr });
     }
+    if (provisioned.exitCode === NO_REPOSITORY_EXIT) {
+      return yield* new VmThreadCheckoutError({ threadId, cause: provisioned.stderr });
+    }
     if (provisioned.exitCode !== 0) {
       return yield* new VmThreadCloneError({ threadId, cause: provisioned.stderr });
     }
     const mirror = vmMirrorDirectory(path, baseDir, vmId);
     const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
     if (mirrored && provisioned.stdout.trim() !== "transcripts") {
-      yield* handle
-        .copyInDirectory({ hostPath: mirror, guestPath: GUEST_CLAUDE_DIR })
-        .pipe(Effect.mapError((cause) => new VmThreadTranscriptsError({ threadId, cause })));
+      yield* handle.copyInDirectory({ hostPath: mirror, guestPath: GUEST_CLAUDE_DIR }).pipe(
+        Effect.andThen(handle.exec({ command: ["sync"], cwd: VM_GUEST_HOME })),
+        Effect.mapError((cause) => new VmThreadTranscriptsError({ threadId, cause })),
+      );
     }
     return handle;
   });
