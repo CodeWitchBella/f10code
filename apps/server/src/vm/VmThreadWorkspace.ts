@@ -178,22 +178,40 @@ const WORKTREE_PROVISION_SCRIPT = [
   `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
 ].join("\n");
 
-// Git itself only refuses to remove a worktree with changes or untracked files. Commits that no
-// branch, tag or remote has, and those a rebase or merge still holds, would go with it.
+// Git itself only refuses to remove a worktree with changes or untracked files, and asks the user's
+// settings and the index's flags which those are. What else would go with it: commits that no branch,
+// tag or remote has, now or where a detached HEAD was left (an amend or rebase leaves none that way);
+// what a rebase or merge still holds; and a worktree further down, which Git doesn't see if ignored.
 const KEPT_IN_PROGRESS_EXIT = 10;
 const KEPT_COMMITS_EXIT = 11;
 const KEPT_CHANGES_EXIT = 12;
+const KEPT_WORKTREE_EXIT = 13;
 const REMOVE_WORKTREE_SCRIPT = `cd "$2" || exit 1
-[ -e "$1" ] || { git worktree prune; exit 0; }
+git worktree prune
+[ -e "$1" ] || exit 0
+folder=$(cd "$1" && pwd -P) || exit 1
+worktrees=$(git worktree list --porcelain) || exit 1
+if printf '%s\\n' "$worktrees" | grep -qF -e "worktree $1/" -e "worktree $folder/"; then
+  exit ${KEPT_WORKTREE_EXIT}
+fi
 state=$(git -C "$1" rev-parse --absolute-git-dir) || exit 1
 for name in rebase-merge rebase-apply sequencer MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
   [ ! -e "$state/$name" ] || exit ${KEPT_IN_PROGRESS_EXIT}
 done
-if ! git -C "$1" symbolic-ref --quiet HEAD >/dev/null; then
-  loose=$(git -C "$1" rev-list --count HEAD --not --branches --tags --remotes) || exit 1
-  [ "$loose" = 0 ] || exit ${KEPT_COMMITS_EXIT}
-fi
-[ -z "$(git -C "$1" status --porcelain | head -c 1)" ] || exit ${KEPT_CHANGES_EXIT}
+left=$(git -C "$1" reflog show --format=%gs HEAD -- | sed -nE 's/^checkout: moving from ([0-9a-f]{40,64}) to .*/\\1/p' | sort -u)
+loose=$(git -C "$1" rev-list --ignore-missing --count HEAD $left --not --branches --tags --remotes --) || exit 1
+[ "$loose" = 0 ] || exit ${KEPT_COMMITS_EXIT}
+index=$(mktemp) && cp "$state/index" "$index" || exit 1
+trap 'rm -f "$index" "$index.flagged"' EXIT
+git -C "$1" -c core.quotePath=false ls-files -v | sed -n 's/^[a-zS] //p' | while IFS= read -r file; do
+  case $file in '"'*) ;; *) [ -e "$1/$file" ] || [ -L "$1/$file" ] || continue ;; esac
+  printf '%s\\n' "$file"
+done > "$index.flagged"
+for flag in --no-assume-unchanged --no-skip-worktree; do
+  GIT_INDEX_FILE=$index git -C "$1" update-index "$flag" --stdin < "$index.flagged" || exit 1
+done
+changes=$(GIT_INDEX_FILE=$index git -C "$1" -c core.fsmonitor=false status --porcelain --untracked-files=normal --ignore-submodules=none) || exit 1
+[ -z "$changes" ] || exit ${KEPT_CHANGES_EXIT}
 git worktree remove -- "$1"
 `;
 /** `repository` differs in tests only, which run it on the host. */
@@ -209,8 +227,13 @@ const KEPT_REASONS: Readonly<Record<number, VmWorktreeKept["reason"]>> = {
   [KEPT_IN_PROGRESS_EXIT]: "in-progress",
   [KEPT_COMMITS_EXIT]: "commits",
   [KEPT_CHANGES_EXIT]: "changes",
+  [KEPT_WORKTREE_EXIT]: "worktree",
 };
 const REMOVE_WORKTREE_TIMEOUT = Duration.seconds(60);
+/** Also for the VM to boot, and for a thread that is being made ready there. */
+const REMOVE_WORKTREE_WAIT = Duration.minutes(5);
+/** Longer than a big fetch takes, since a guest's Git may never answer. */
+const PROVISION_TIMEOUT = Duration.minutes(15);
 
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 
@@ -289,21 +312,30 @@ const make = Effect.gen(function* () {
     const ownWorktree = folder !== VM_WORKSPACE_PATH;
     const handle = yield* runtime.ensure(vmId);
     const identity = yield* hostGitIdentity;
-    const provisioned = yield* handle.exec({
-      command: [
-        "/bin/sh",
-        "-c",
-        ownWorktree ? WORKTREE_PROVISION_SCRIPT : PROVISION_SCRIPT,
-        "sh",
-        branch,
-        identity.name ?? "",
-        identity.email ?? "",
-        ownWorktree ? folder : VmId.make(threadId) === vmId ? "" : "shared",
-      ],
-      cwd: VM_GUEST_HOME,
-      // The branch it fetches is this thread's.
-      env: vmGuestProxyEnv(threadId, vmId),
-    });
+    const answered = yield* handle
+      .exec({
+        command: [
+          "/bin/sh",
+          "-c",
+          ownWorktree ? WORKTREE_PROVISION_SCRIPT : PROVISION_SCRIPT,
+          "sh",
+          branch,
+          identity.name ?? "",
+          identity.email ?? "",
+          ownWorktree ? folder : VmId.make(threadId) === vmId ? "" : "shared",
+        ],
+        cwd: VM_GUEST_HOME,
+        // The branch it fetches is this thread's.
+        env: vmGuestProxyEnv(threadId, vmId),
+      })
+      .pipe(Effect.interruptible, Effect.timeoutOption(PROVISION_TIMEOUT));
+    if (Option.isNone(answered)) {
+      const detail = `Git in the VM didn't answer for ${Duration.toMinutes(PROVISION_TIMEOUT)} minutes.`;
+      return yield* ownWorktree
+        ? new VmThreadWorktreeError({ threadId, folder, detail })
+        : new VmThreadCloneError({ threadId, cause: detail });
+    }
+    const provisioned = answered.value;
     if (provisioned.exitCode === UNCOMMITTED_EXIT) {
       return yield* new VmThreadUncommittedError({ threadId, cause: provisioned.stderr });
     }
@@ -341,30 +373,37 @@ const make = Effect.gen(function* () {
     removeWorktree: Effect.fn("VmThreadWorkspace.removeWorktree")(function* ({ vmId, folder }) {
       const state = yield* Stream.runHead(runtime.state(vmId));
       if (Option.isNone(state) || state.value.status === "absent") return Option.none();
-      return yield* vmLocks.withLock(
-        vmId,
-        Effect.gen(function* () {
-          const handle = yield* runtime.ensure(vmId);
-          const removed = yield* runGuestCommand(handle, {
-            command: removeWorktreeCommand(folder),
-            cwd: VM_GUEST_HOME,
-            maxOutputBytes: 16 * 1024,
-            timeout: REMOVE_WORKTREE_TIMEOUT,
-          });
-          if (Option.isSome(removed) && removed.value.exitCode === 0) return Option.none();
-          yield* Effect.logInfo("Kept a deleted thread's Git worktree in its VM", {
-            vmId,
-            folder,
-            detail: Option.match(removed, {
-              onNone: () => "Git didn't answer.",
-              onSome: ({ exitCode, stderr }) => `${exitCode}: ${stderr.trim().slice(0, 500)}`,
-            }),
-          });
-          return Option.some(
-            (Option.isSome(removed) ? KEPT_REASONS[removed.value.exitCode] : undefined) ?? "other",
-          );
-        }),
-      );
+      return yield* vmLocks
+        .withLock(
+          vmId,
+          Effect.gen(function* () {
+            const handle = yield* runtime.ensure(vmId);
+            const removed = yield* runGuestCommand(handle, {
+              command: removeWorktreeCommand(folder),
+              cwd: VM_GUEST_HOME,
+              maxOutputBytes: 16 * 1024,
+              timeout: REMOVE_WORKTREE_TIMEOUT,
+            });
+            if (Option.isSome(removed) && removed.value.exitCode === 0) return Option.none();
+            yield* Effect.logInfo("Kept a deleted thread's Git worktree in its VM", {
+              vmId,
+              folder,
+              detail: Option.match(removed, {
+                onNone: () => "Git didn't answer.",
+                onSome: ({ exitCode, stderr }) => `${exitCode}: ${stderr.trim().slice(0, 500)}`,
+              }),
+            });
+            return Option.some(
+              (Option.isSome(removed) ? KEPT_REASONS[removed.value.exitCode] : undefined) ??
+                "other",
+            );
+          }),
+        )
+        .pipe(
+          Effect.interruptible,
+          Effect.timeoutOption(REMOVE_WORKTREE_WAIT),
+          Effect.map(Option.getOrElse(() => Option.some("other" as const))),
+        );
     }),
   };
 });

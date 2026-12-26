@@ -120,7 +120,14 @@ export const layer = Layer.effect(
             !members.some(({ vmWorktreePath }) => vmWorktreePath === folder)
           ) {
             yield* Effect.gen(function* () {
-              const kept = yield* vmWorkspace.removeWorktree({ vmId, folder });
+              const kept = yield* vmWorkspace.removeWorktree({ vmId, folder }).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Couldn't remove a deleted thread's Git worktree from its VM", {
+                    threadId,
+                    cause,
+                  }).pipe(Effect.as(Option.some("other" as const))),
+                ),
+              );
               if (Option.isNone(kept)) return;
               const parent = members.find(({ id }) => id === thread?.lineage.parentThreadId);
               yield* writeVmNotice((parent ?? members[0]!).id, {

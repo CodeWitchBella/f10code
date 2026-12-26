@@ -121,13 +121,13 @@ export const VmSetupMissing = Schema.Struct({
 });
 export type VmSetupMissing = typeof VmSetupMissing.Type;
 
-/** A deleted thread's Git worktree that stayed in the VM, since no branch has all of its work. */
+/** A deleted thread's Git worktree that stayed in the VM, since something in it would be lost. */
 export const VmWorktreeKept = Schema.Struct({
   /** Of the deleted thread. */
   title: Schema.String,
   path: Schema.String,
   branch: Schema.NullOr(Schema.String),
-  reason: Schema.Literals(["changes", "commits", "in-progress", "other"]),
+  reason: Schema.Literals(["changes", "commits", "in-progress", "worktree", "other"]),
 });
 export type VmWorktreeKept = typeof VmWorktreeKept.Type;
 

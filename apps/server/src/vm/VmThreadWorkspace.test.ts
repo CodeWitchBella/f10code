@@ -117,6 +117,7 @@ it.effect("keeps a deleted thread's worktree while no branch has all of its work
     yield* git(repository, "worktree", "add", "--quiet", "-b", "task", folder);
 
     yield* fileSystem.writeFileString(path.join(folder, "file"), "work");
+    yield* git(repository, "config", "status.showUntrackedFiles", "no");
     assert.deepEqual(yield* remove, { removed: false, code: 12 });
 
     yield* git(folder, "checkout", "--quiet", "--detach");
@@ -129,6 +130,35 @@ it.effect("keeps a deleted thread's worktree while no branch has all of its work
     assert.deepEqual(yield* remove, { removed: false, code: 10 });
 
     yield* git(folder, "bisect", "reset");
+
+    // Work that Git's own check doesn't see.
+    const [file, nested] = [path.join(folder, "file"), path.join(folder, "nested")];
+    for (const flag of ["assume-unchanged", "skip-worktree"]) {
+      yield* git(folder, "update-index", `--${flag}`, "file");
+      yield* fileSystem.writeFileString(file, "an edit");
+      assert.deepEqual(yield* remove, { removed: false, code: 12 });
+      yield* fileSystem.writeFileString(file, "work");
+      yield* git(folder, "update-index", `--no-${flag}`, "file");
+    }
+    yield* fileSystem.writeFileString(path.join(folder, ".gitignore"), "nested");
+    yield* git(folder, "add", ".");
+    yield* git(folder, "commit", "--quiet", "-m", "ignore");
+    yield* git(folder, "worktree", "add", "--quiet", "-b", "nested", nested);
+    assert.deepEqual(yield* remove, { removed: false, code: 13 });
+    yield* git(folder, "worktree", "remove", nested);
+
+    yield* git(folder, "checkout", "--quiet", "--detach");
+    yield* git(folder, "commit", "--quiet", "--allow-empty", "-m", "left behind");
+    const left = (yield* git(folder, "rev-parse", "HEAD")).stdout.trim();
+    yield* git(folder, "checkout", "--quiet", "task");
+    assert.deepEqual(yield* remove, { removed: false, code: 11 });
+    yield* git(folder, "branch", "found", left);
+
+    // What an amend or a rebase replaced isn't work, nor is a file that a sparse checkout left out.
+    yield* git(folder, "commit", "--quiet", "--amend", "-m", "reworded");
+    yield* git(folder, "rebase", "--quiet", "--force-rebase", "HEAD~2");
+    yield* git(folder, "update-index", "--skip-worktree", "file");
+    yield* fileSystem.remove(file);
     assert.deepEqual(yield* remove, { removed: true, code: 0 });
   }).pipe(Effect.provide(NodeServices.layer)),
 );
