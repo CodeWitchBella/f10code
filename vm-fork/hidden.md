@@ -13,12 +13,25 @@ The code behind each entry is still there; **Where** names the condition that hi
   since a VM needs a repository.
 - **Why:** they act on the project folder, while the thread's VM works on its own copy of the branch.
 - **To bring it back:** make them act on the VM's copy, or present them as the project's and not the
-  thread's. Then un-skip the scenarios whose skip reason names this file.
+  thread's. Then un-skip the scenarios whose skip reason names the folder's commit and push.
 - **Meanwhile:** creating a new project can still publish it. Publish an existing folder without a remote
   from a terminal (`gh repo create`), and pull there too. If publishing is missed, project settings suit
   it better than a thread, since it's done once per project.
 - **Where:** `offersFolderCommits` in `apps/web/src/components/chat/ThreadDetailsPanel.tsx`. The mobile
   apps never had these buttons on a new thread.
+
+## The project folder's changes on a new thread
+
+- **What:** the **Changes** row in the thread details of a thread that hasn't started, and the project folder's
+  diff: the Diff tab and its shortcut. Web and desktop only.
+- **Why:** nothing uncommitted or unpushed in the project folder reaches the thread's VM. The notice under the
+  composer says so instead (`vmBranchNotice`).
+- **To bring it back:** let a VM start from the folder's uncommitted changes, or present them as the
+  project's and not the thread's. The Diff panel shows only turns for a draft, so give it the folder again
+  too. Then un-skip the scenario whose skip reason names the folder's changes.
+- **Where:** `offersFolderChanges` in `apps/web/src/components/chat/ThreadDetailsPanel.tsx` and
+  `diffAvailable` in `apps/web/src/components/ChatView.tsx`. The mobile apps never had this on a new
+  thread.
 
 ## Project scripts that run by themselves
 

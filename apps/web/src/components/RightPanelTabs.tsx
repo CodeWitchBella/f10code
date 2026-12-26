@@ -234,7 +234,8 @@ const SURFACE_DISABLED_REASONS = {
 } as const;
 
 const VM_THREAD_SURFACE_REASON = msg("Not available in VM threads.");
-// A VM thread's diff shows its turn diffs, so it opens after the first turn.
+// A VM thread's diff shows its turn diffs, so it opens after the first turn. `filesHidden` covers a
+// thread that hasn't started, which has no VM yet.
 const VM_THREAD_DIFF_REASON = msg("No completed turns yet.");
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
@@ -443,7 +444,9 @@ function RightPanelEmptyState(props: {
       shortcut: "D",
       available: props.diffAvailable,
       disabledReason: messages(
-        props.vmThread ? VM_THREAD_DIFF_REASON : SURFACE_UNAVAILABLE_HINTS.diff,
+        props.vmThread || props.filesHidden
+          ? VM_THREAD_DIFF_REASON
+          : SURFACE_UNAVAILABLE_HINTS.diff,
       ),
       onClick: props.onAddDiff,
     },
@@ -1418,7 +1421,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       shortcut: "D",
       available: props.diffAvailable,
       disabledReason: messages(
-        props.vmThread ? VM_THREAD_DIFF_REASON : SURFACE_DISABLED_REASONS.diff,
+        props.vmThread || props.filesHidden ? VM_THREAD_DIFF_REASON : SURFACE_DISABLED_REASONS.diff,
       ),
       onClick: props.onAddDiff,
     },

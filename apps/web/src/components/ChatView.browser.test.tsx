@@ -431,6 +431,20 @@ it("a draft on a pull request's branch sends that branch, not the project folder
       Stream.never,
     ),
   );
+  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: ["main", "pr/7"].map((name) => ({
+        name,
+        current: false,
+        isDefault: name === "main",
+        worktreePath: null,
+      })),
+      isRepo: true,
+      hasPrimaryRemote: true,
+      nextCursor: null,
+      totalCount: 2,
+    }),
+  );
   using launch = holdRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, Effect.interrupt);
   const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
   await router.load();
@@ -445,27 +459,26 @@ it("a draft on a pull request's branch sends that branch, not the project folder
     .element(page.getByRole("combobox", { name: "Workspace" }))
     .toHaveTextContent("Existing branch");
   await expect.element(page.getByRole("combobox", { name: "Branch: pr/7" })).toBeVisible();
-  // The folder is on main, so its changes are about something else.
   await page.getByRole("button", { name: "Toggle thread details panel" }).click();
   await expect.element(page.getByRole("combobox", { name: "Workspace" })).toBeVisible();
-  const gitActions = page.getByText("Commit & push");
-  const changes = page.getByText("Uncommitted");
-  const openIn = page.getByText("Open in Zed");
-  const expectFolderChanges = async (shown: boolean) => {
-    const expected = expect.element(changes);
+  const notice = page.getByText("1 uncommitted file on main won't be in the VM.");
+  // The folder is on main, so only a draft on main misses its files.
+  const expectNotice = async (shown: boolean) => {
+    const expected = expect.element(notice);
     await (shown ? expected.toBeVisible() : expected.not.toBeInTheDocument());
     // The VM never works in the folder, whatever is checked out there.
-    await expect.element(gitActions).not.toBeInTheDocument();
-    await expect.element(openIn).not.toBeInTheDocument();
+    for (const text of ["Uncommitted", "Commit & push", "Open in Zed"]) {
+      await expect.element(page.getByText(text, { exact: true })).not.toBeInTheDocument();
+    }
   };
-  await expectFolderChanges(false);
+  await expectNotice(false);
   const drafts = useComposerDraftStore.getState();
   drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "main" });
-  await expectFolderChanges(true);
+  await expectNotice(true);
   drafts.setDraftThreadContext(draftId, { envMode: "worktree" });
-  await expectFolderChanges(false);
+  await expectNotice(true);
   drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "pr/7" });
-  await expectFolderChanges(false);
+  await expectNotice(false);
 
   await userEvent.click(editor);
   await userEvent.keyboard("review it{Enter}");

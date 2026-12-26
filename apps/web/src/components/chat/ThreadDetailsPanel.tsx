@@ -163,6 +163,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   // The VM works on its own copy of the branch, so a new thread doesn't commit, push or open pull
   // requests from the project folder. See vm-fork/hidden.md.
   const offersFolderCommits = visible.gitActions && props.startsInVm !== true;
+  // Nor does it get what is uncommitted in the project folder.
+  const offersFolderChanges = visible.changes && props.startsInVm !== true;
   // Outside a repository the row only offers Initialize Git, which a VM needs first.
   const offersGitActions = folderIsRepo ? offersFolderCommits : visible.gitActions;
   // A VM thread offers one only until its first message.
@@ -240,7 +242,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             offersGit &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
-            (offersGitActions || (visible.changes && folderIsRepo)),
+            (offersGitActions || (offersFolderChanges && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories:
             offersGit &&
@@ -345,7 +347,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 // Hidden rather than unmounted: a commit on a new branch moves the folder before its
                 // draft follows, and a failed one still needs the files the user left out.
                 showActions={offersGitActions && props.draftLeavesFolder !== true}
-                showChanges={visible.changes && props.draftLeavesFolder !== true}
+                showChanges={offersFolderChanges}
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
                 workspaceMutationId={props.workspaceMutationId}

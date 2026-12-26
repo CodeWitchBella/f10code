@@ -2156,7 +2156,7 @@ export default function ChatView(props: ChatViewProps) {
   const filesMutationId =
     filesHead === null ? workspaceMutationId : `${workspaceMutationId ?? ""}:${filesHead}`;
   // The VM will work on another branch than the project folder has, so what the folder offers
-  // (Git actions, changes, editors) isn't about this draft.
+  // (Git actions, repositories) isn't about this draft.
   const draftLeavesFolder =
     isLocalDraftThread &&
     draftThread?.worktreePath === null &&
@@ -2261,14 +2261,6 @@ export default function ChatView(props: ChatViewProps) {
   const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
   // Unknown status counts as a repository; a VM thread has no host checkout to ask.
   const isGitRepo = !vmThread && (knownIsGitRepo ?? true);
-  // A plain folder holding tracked repositories has turn diffs without being a Git repository, and
-  // a VM thread's turn diffs come from its guest.
-  const diffAvailable = vmThread
-    ? turnDiffSummaries.length > 0
-    : !draftLeavesFolder &&
-      (isGitRepo ||
-        (activeProject?.trackedFolders?.length ?? 0) > 0 ||
-        turnDiffSummaries.some((summary) => summary.repositories !== undefined));
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
@@ -2896,6 +2888,15 @@ export default function ChatView(props: ChatViewProps) {
         sendEnvMode === "worktree" ||
         activeThreadBranch !== (activeThread?.branch ?? null))
     : canOverrideServerThreadEnvMode || isLocalDraftThread;
+  // A plain folder holding tracked repositories has turn diffs without being a Git repository, and
+  // a VM thread's turn diffs come from its guest. A new thread's VM never gets the project folder's
+  // changes: see vm-fork/hidden.md.
+  const diffAvailable = vmThread
+    ? turnDiffSummaries.length > 0
+    : !vmRequested &&
+      (isGitRepo ||
+        (activeProject?.trackedFolders?.length ?? 0) > 0 ||
+        turnDiffSummaries.some((summary) => summary.repositories !== undefined));
   // The Files panel reads a VM thread's guest through the file RPCs, which this key routes there.
   // A thread whose VM hasn't started has no guest, and the host folder is not its workspace.
   const vmHasFiles = useVmThreadHasFiles(activeThreadRef);

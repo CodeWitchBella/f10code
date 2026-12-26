@@ -455,9 +455,8 @@ export const test = base.extend<{ t3: T3 }>({
 
 /**
  * Files for `t3.project` that make its new-thread draft, at `t3.open("/")`, work on the default
- * branch. While the project folder has that branch checked out, such a draft shows the folder's
- * changes, but not its Git actions: a thread's work is in its VM. The Diff panel never shows the
- * folder.
+ * branch. Such a draft shows neither the project folder's changes nor its Git actions: a thread's
+ * work is in its VM.
  */
 export const DRAFT_IN_FOLDER = {
   "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }),
