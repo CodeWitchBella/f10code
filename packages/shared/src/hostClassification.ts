@@ -199,7 +199,7 @@ const isLoopbackIpv4Number = (address: number): boolean =>
   address === 0 || Math.floor(address / 2 ** 24) === 127;
 
 /**
- * The host and port, as written, of a web URL that leads to the device opening it, else null. Reads
+ * The host and port of a web URL that leads to the device opening it, else null. Reads
  * the host as a browser would, since React Native's `URL` doesn't. For what a VM's guest wrote.
  */
 export const deviceLoopbackAddress = (url: string): string | null => {
@@ -208,15 +208,16 @@ export const deviceLoopbackAddress = (url: string): string | null => {
     url.replace(/^[\u0000- ]+|[\t\n\r]/gu, ""),
   )?.[1];
   if (authority === undefined) return null;
-  const address = authority.slice(authority.lastIndexOf("@") + 1);
-  let host = address.replace(/:\d*$/u, "");
+  let address = authority.slice(authority.lastIndexOf("@") + 1);
   try {
-    host = decodeURIComponent(host);
+    // Markdown writes the brackets of IPv6 hosts as `%5B` and `%5D`.
+    address = decodeURIComponent(address);
   } catch {
     return null;
   }
-  host = normalizeHostname(
-    host
+  const host = normalizeHostname(
+    address
+      .replace(/:\d*$/u, "")
       .normalize("NFKC")
       .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/gu, "")
       .replace(/\u3002/gu, "."),

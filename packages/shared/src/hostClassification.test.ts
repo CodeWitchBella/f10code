@@ -112,5 +112,6 @@ describe("deviceLoopbackAddress", () => {
       expect(deviceLoopbackAddress(text), text).toBeNull();
     }
     expect(deviceLoopbackAddress("http://a@app.localhost:3000/x")).toBe("app.localhost:3000");
+    expect(deviceLoopbackAddress("http://%5B::1%5D:3000/x")).toBe("[::1]:3000");
   });
 });
