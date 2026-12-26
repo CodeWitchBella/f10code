@@ -6,6 +6,8 @@ import {
   type SecretProviderId,
   type SecretRequestAnswerInput,
   type ServerSettings,
+  VM_CREDENTIAL_USER_FIELD,
+  type VmRequestedCredential,
 } from "@t3tools/contracts";
 import { builtInSecretProviderDefinitions } from "@t3tools/secret-provider-definitions/registry";
 import * as Option from "effect/Option";
@@ -18,13 +20,64 @@ export type SecretRequestItem = Extract<
   { readonly type: "secret_request" }
 >;
 
-export const secretRequestPrivacyLabel = (
-  item: Pick<SecretRequestItem, "delivery">,
+/** What a card is called. The server's label for a VM's request is English. */
+export const secretRequestLabel = (
+  item: Pick<SecretRequestItem, "label" | "vmCredential">,
   resolve: M = mSource,
 ) =>
-  item.delivery === "file"
-    ? resolve(msg("Agent access for 24h"))
-    : resolve(msg("Hidden from agent"));
+  item.vmCredential === undefined
+    ? item.label
+    : resolve(msg`Credential for ${{ host: item.vmCredential.host }}`);
+
+/**
+ * The card for a credential that code in a VM asks for. Only `host`, `name` and `reason` are that
+ * code's: show the host in full on a line of its own, and the reason as a quote of plain text.
+ */
+export function vmCredentialCard(
+  { host, scheme, name, reason }: VmRequestedCredential,
+  resolve: M = mSource,
+) {
+  return {
+    title: resolve(msg("Code in this VM asks for a credential")),
+    host,
+    hostWarning: /(?:^|\.)xn--/u.test(host)
+      ? resolve(
+          msg(
+            "This host name is written with letters that can look like others. Make sure it's the host you mean.",
+          ),
+        )
+      : null,
+    sentAs:
+      scheme === "bearer"
+        ? resolve(msg("Sent as a bearer token."))
+        : scheme === "header"
+          ? resolve(msg`Sent in the header “${{ header: name ?? "" }}”.`)
+          : name === undefined
+            ? resolve(msg("Sent as a user name and password."))
+            : resolve(msg`Sent as the password of user “${{ user: name }}”.`),
+    consequences: resolve(
+      msg(
+        "If you give it, T3 Code adds it to this VM's HTTPS requests to this host until you remove it in VM access or delete the VM. Everything in the VM can use it there, other threads in this VM too. The VM doesn't get to see it, unless the host sends it back.",
+      ),
+    ),
+    reasonLabel: resolve(msg("The agent's reason")),
+    reason: reason === "" ? null : reason,
+    give: resolve(msg("Give to this VM")),
+    notPermitted: resolve(
+      msg("This connection can't answer. That needs permission to manage providers."),
+    ),
+  };
+}
+
+export const secretRequestPrivacyLabel = (
+  item: Pick<SecretRequestItem, "delivery" | "vmCredential">,
+  resolve: M = mSource,
+) =>
+  item.vmCredential !== undefined
+    ? resolve(msg("Not shown to the VM"))
+    : item.delivery === "file"
+      ? resolve(msg("Agent access for 24h"))
+      : resolve(msg("Hidden from agent"));
 
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (
@@ -54,19 +107,31 @@ export interface SecretRequestInput {
 }
 
 export function secretRequestInputs(
-  item: Pick<SecretRequestItem, "label" | "placeholder" | "fields">,
+  item: Pick<SecretRequestItem, "label" | "placeholder" | "fields" | "vmCredential">,
   resolve: M = mSource,
 ): ReadonlyArray<SecretRequestInput> {
   if (item.fields === undefined) {
     return [
       {
         key: "",
-        label: item.label,
+        label: secretRequestLabel(item, resolve),
         placeholder: item.placeholder ?? resolve(SECRET_REQUEST_DEFAULT_PLACEHOLDER),
         secret: true,
         optional: false,
       },
     ];
+  }
+  if (item.vmCredential !== undefined) {
+    return item.fields.map(({ name, secret }) => ({
+      key: name,
+      label:
+        name === VM_CREDENTIAL_USER_FIELD
+          ? resolve(msg("User name"))
+          : resolve(msg("Password or token")),
+      placeholder: "",
+      secret: secret !== false,
+      optional: false,
+    }));
   }
   return item.fields.map((field) => {
     const optional = field.optional === true;
@@ -189,7 +254,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  item: Pick<SecretRequestItem, "secretStatus" | "vmCredential">,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mSource,
 ): SecretRequestDisplay {
@@ -205,7 +270,10 @@ export function secretRequestDisplay(
       return {
         kind: "answered",
         outcome: "saved",
-        label: resolve(msg("Saved securely and kept private")),
+        label:
+          item.vmCredential === undefined
+            ? resolve(msg("Saved securely and kept private"))
+            : resolve(msg("Given to this VM")),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
@@ -300,7 +368,10 @@ export type SecretRequestReply =
 
 /** Null until every required input (and at least one) has a value, or while a reference is not `source`'s syntax. */
 export function secretRequestAnswerInput(
-  item: Pick<SecretRequestItem, "id" | "threadId" | "label" | "placeholder" | "fields">,
+  item: Pick<
+    SecretRequestItem,
+    "id" | "threadId" | "label" | "placeholder" | "fields" | "vmCredential"
+  >,
   answer: SecretRequestReply,
 ): SecretRequestAnswerInput | null {
   const base = { threadId: item.threadId, turnItemId: item.id };

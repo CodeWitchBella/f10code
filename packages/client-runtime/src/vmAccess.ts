@@ -227,6 +227,8 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
       reset,
       null,
     ).filter((row) => row.scheme !== undefined || row.source === "thread"),
+    // Only the server takes one away, so it stays until it says so.
+    ...(view.given === undefined ? {} : { given: view.given }),
     mcpServers: previewRows(
       view.mcpServers,
       (row) => row.name,
@@ -302,6 +304,19 @@ export const VM_CREDENTIAL_KIND_LABELS = {
   basic: msg("User name and password"),
   header: msg("Custom header"),
 } as const satisfies Record<VmCredentialKind, unknown>;
+
+/** What a row says of a credential given to one VM, which no choice for the project undoes. */
+export function vmGivenCredentialDetail(
+  { reachable, replacedBy }: NonNullable<VmAccessView["given"]>[number],
+  resolve: M = mSource,
+): string {
+  if (replacedBy !== undefined) {
+    return resolve(msg`Not used: the project has a credential for ${{ host: replacedBy }}`);
+  }
+  return reachable
+    ? resolve(msg("Given to this VM alone"))
+    : resolve(msg("Not sent: its host isn't allowed"));
+}
 
 export function vmCredentialKind(
   credential: Pick<VmNetworkCredential, "scheme" | "name">,

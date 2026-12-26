@@ -3,6 +3,7 @@ import {
   VM_CREDENTIAL_KIND_LABELS,
   VM_FORGE_AND_READING_ENFORCED,
   vmCredentialKind,
+  vmGivenCredentialDetail,
 } from "@t3tools/client-runtime/vm-access";
 import type { VmAccessChange, VmAccessView, VmForgeAccess } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
@@ -155,6 +156,7 @@ export function VmAccessPanel({
               view={view}
               canChange={canChange}
               change={change}
+              removeGiven={access.removeGiven}
             />
             <McpSection
               {...sectionProps("mcp")}
@@ -510,25 +512,36 @@ function CredentialsSection({
   view,
   canChange,
   change,
+  removeGiven,
   ...state
-}: AccessProps & SectionState & { readonly task: boolean }) {
+}: AccessProps &
+  SectionState & {
+    readonly task: boolean;
+    readonly removeGiven: (host: string) => Promise<void>;
+  }) {
   const gt = useGT();
   const m = useMessages();
   const [search, setSearch] = useState("");
   const rows = view.credentials;
+  const given = (view.given ?? []).map((row) => ({
+    ...row,
+    on: row.reachable && row.replacedBy === undefined,
+    source: "given",
+  }));
+  const count = rows.length + given.length;
   return (
-    <AccessSection icon={KeyRoundIcon} title={gt`Credentials`} rows={rows} {...state}>
-      {rows.length === 0 ? (
+    <AccessSection
+      icon={KeyRoundIcon}
+      title={gt`Credentials`}
+      rows={[...rows, ...given]}
+      {...state}
+    >
+      {count === 0 ? (
         <Empty>
           <T>The project has no network credentials.</T>
         </Empty>
       ) : (
-        <AccessList
-          label={gt`Credentials`}
-          count={rows.length}
-          search={search}
-          onSearch={setSearch}
-        >
+        <AccessList label={gt`Credentials`} count={count} search={search} onSearch={setSearch}>
           {rows
             .filter((row) => matches(search, row.entry))
             .map((row) => {
@@ -569,6 +582,19 @@ function CredentialsSection({
                 />
               );
             })}
+          {given
+            .filter((row) => matches(search, row.host))
+            .map((row) => (
+              <AccessRow
+                key={`given:${row.host}`}
+                name={row.host}
+                mono
+                on={row.on}
+                disabled={!canChange}
+                detail={vmGivenCredentialDetail(row, m)}
+                own={{ removes: true, reset: () => void removeGiven(row.host) }}
+              />
+            ))}
         </AccessList>
       )}
     </AccessSection>

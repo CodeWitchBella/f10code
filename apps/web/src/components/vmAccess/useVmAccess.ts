@@ -84,7 +84,7 @@ export function useVmAccess(target: VmAccessTarget) {
         ? null
         : saving.reduce(previewVmAccess, latest);
 
-  const change = async (next: VmAccessChange) => {
+  const change = async (next: VmAccessChange, removeGiven?: ReadonlyArray<string>) => {
     setSaveFailure(null);
     if (target.kind !== "thread") {
       target.onChange(mergeVmAccessChange(target.change, next));
@@ -93,7 +93,11 @@ export function useVmAccess(target: VmAccessTarget) {
     setSaving((all) => [...all, next]);
     const result = await updateAccess({
       environmentId,
-      input: { threadId: target.threadId, change: next },
+      input: {
+        threadId: target.threadId,
+        change: next,
+        ...(removeGiven === undefined ? {} : { removeGiven }),
+      },
     });
     if (result._tag === "Success") setSaved({ view: result.value, at: Date.now() });
     else if (isVmAccessSaveUnconfirmed(result.cause)) {
@@ -123,6 +127,8 @@ export function useVmAccess(target: VmAccessTarget) {
       saveFailure?.unconfirmedAt !== undefined && query.dataUpdatedAt > saveFailure.unconfirmedAt
         ? null
         : (saveFailure?.message ?? null),
-    change,
+    change: (next: VmAccessChange) => change(next),
+    /** Takes away a credential given to this VM. Its row stays until the server confirms. */
+    removeGiven: (host: string) => change({}, [host]),
   };
 }

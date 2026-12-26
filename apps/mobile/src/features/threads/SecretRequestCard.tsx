@@ -3,12 +3,14 @@ import {
   secretRequestDisplay,
   secretRequestFailureMessage,
   secretRequestInputs,
+  secretRequestLabel,
   secretRequestLink,
   secretRequestPrivacyLabel,
   secretRequestPrivacyNote,
   secretRequestReference,
   configuredSecretSources,
   secretRequestValue,
+  vmCredentialCard,
   type SecretRequestItem,
   type SecretRequestReply,
   type SecretRequestSource,
@@ -35,7 +37,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { SecretTextInput } from "../../components/ui/SecretTextInput";
 import type { SecretTextInputHandle } from "../../components/ui/SecretTextInput.types";
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
@@ -74,7 +76,7 @@ export function SecretRequestCard(props: {
     <View className="mb-3 min-h-9 flex-row items-center gap-2 px-1">
       <SymbolView name={icon} size={13} tintColor={props.iconColor} type="monochrome" />
       <Text className="flex-1 font-sans text-sm text-foreground-muted" numberOfLines={2}>
-        {item.label} · {display.label}
+        {secretRequestLabel(item, m)} · {display.label}
       </Text>
     </View>
   );
@@ -107,6 +109,11 @@ function PendingSecretRequestForm(props: {
   );
   // The server accepts a reference answer only with this scope; without it the card is typed.
   const canUseReferences = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  const forVm = item.vmCredential !== undefined;
+  const vmCard = item.vmCredential === undefined ? null : vmCredentialCard(item.vmCredential, m);
+  const denied = useEnvironmentScopeDenied(props.environmentId, AuthProvidersManageScope);
+  // Only who manages providers may change what a VM gets; anyone may see that it asks.
+  const canAnswer = !forVm || canUseReferences;
   // A reference answers one value, so a card with fields is always typed.
   const sources =
     multiple || !canUseReferences || !supportsReferences
@@ -158,20 +165,31 @@ function PendingSecretRequestForm(props: {
     source === null
       ? secretRequestAnswerInput(item, { type: "save", values }) !== null
       : reference.trim().length > 0;
-  const link = secretRequestLink(item);
+  // What a VM wrote never becomes a link.
+  const link = forVm ? null : secretRequestLink(item);
+  const single = secretRequestLabel(item, m);
 
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       <View className="gap-1">
-        <Text className="font-t3-bold text-base text-foreground" numberOfLines={1}>
-          {item.label}
+        <Text
+          className="font-t3-bold text-base text-foreground"
+          {...(forVm ? {} : { numberOfLines: 1 })}
+        >
+          {vmCard?.title ?? item.label}
         </Text>
-        {item.reason.trim() ? (
+        {vmCard === null && item.reason.trim() ? (
           <Text className="font-sans text-sm leading-5 text-foreground-muted" selectable>
             {item.reason}
           </Text>
         ) : null}
       </View>
+      {vmCard === null ? null : <VmCredentialDescription card={vmCard} />}
+      {vmCard !== null && denied ? (
+        <Text className="font-sans text-sm leading-5 text-foreground-muted">
+          {vmCard.notPermitted}
+        </Text>
+      ) : null}
       {link !== null ? (
         <View className="gap-1.5">
           <Button
@@ -188,7 +206,7 @@ function PendingSecretRequestForm(props: {
           ) : null}
         </View>
       ) : null}
-      {sources.length > 0 ? (
+      {canAnswer && sources.length > 0 ? (
         <View className="flex-row flex-wrap gap-2">
           <Chip
             label={gt({ context: "noun, enter the secret value directly" })`Value`}
@@ -215,14 +233,14 @@ function PendingSecretRequestForm(props: {
           ))}
         </View>
       ) : null}
-      {source === null ? (
+      {!canAnswer ? null : source === null ? (
         inputs.map((input, index) => {
           const last = index === inputs.length - 1;
           const field = (
             <SecretTextInput
               key={input.key}
               // A single input is labelled by the card title.
-              accessibilityLabel={multiple ? input.label : item.label}
+              accessibilityLabel={multiple ? input.label : single}
               secret={input.secret}
               onMount={(handle) => {
                 inputRefs.current[index] = handle;
@@ -251,7 +269,7 @@ function PendingSecretRequestForm(props: {
       ) : (
         <TextInput
           key={source.id}
-          accessibilityLabel={gt`${{ label: item.label }} reference in ${{ source: source.label }}`}
+          accessibilityLabel={gt`${{ label: single }} reference in ${{ source: source.label }}`}
           placeholder={source.referencePlaceholder}
           value={reference}
           onChangeText={(next) => {
@@ -278,36 +296,72 @@ function PendingSecretRequestForm(props: {
           {error}
         </Text>
       ) : null}
-      <Button
-        label={gt`Save securely`}
-        tone="primary"
-        fullWidth
-        disabled={submitting || !canSave}
-        onPress={() => save(values)}
-      />
-      <View className="flex-row items-center justify-between gap-2">
-        <Pressable
-          accessibilityRole="button"
-          className="min-h-11 flex-1 flex-row items-center gap-1.5"
-          onPress={() => Dialog.alert(item.label, secretRequestPrivacyNote(item, m))}
-        >
-          <SymbolView
-            name={PRIVATE_SYMBOL}
-            size={13}
-            tintColor={props.iconColor}
-            type="monochrome"
+      {canAnswer ? (
+        <>
+          <Button
+            label={vmCard?.give ?? gt`Save securely`}
+            tone="primary"
+            fullWidth
+            disabled={submitting || !canSave}
+            onPress={() => save(values)}
           />
-          <Text className="flex-1 font-sans text-xs text-foreground-muted" numberOfLines={1}>
-            {secretRequestPrivacyLabel(item, m)}
-          </Text>
-        </Pressable>
-        <Button
-          label={gt({ context: "verb, refuses the secret request" })`Decline`}
-          tone="text"
-          disabled={submitting}
-          onPress={() => void send({ type: "decline" })}
-        />
+          <View className="flex-row items-center justify-between gap-2">
+            {forVm ? (
+              <View className="flex-1" />
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                className="min-h-11 flex-1 flex-row items-center gap-1.5"
+                onPress={() => Dialog.alert(item.label, secretRequestPrivacyNote(item, m))}
+              >
+                <SymbolView
+                  name={PRIVATE_SYMBOL}
+                  size={13}
+                  tintColor={props.iconColor}
+                  type="monochrome"
+                />
+                <Text className="flex-1 font-sans text-xs text-foreground-muted" numberOfLines={1}>
+                  {secretRequestPrivacyLabel(item, m)}
+                </Text>
+              </Pressable>
+            )}
+            <Button
+              label={gt({ context: "verb, refuses the secret request" })`Decline`}
+              tone="text"
+              disabled={submitting}
+              onPress={() => void send({ type: "decline" })}
+            />
+          </View>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+/** The app's own words about the request, with what the VM wrote set apart from them. */
+function VmCredentialDescription(props: { readonly card: ReturnType<typeof vmCredentialCard> }) {
+  const { card } = props;
+  const text = "font-sans text-sm leading-5 text-foreground-muted";
+  return (
+    <View className="gap-3">
+      <View className="gap-1">
+        <Text selectable className="font-mono text-sm text-foreground">
+          {card.host}
+        </Text>
+        <Text className={text}>{card.sentAs}</Text>
+        {card.hostWarning === null ? null : <Text className={text}>{card.hostWarning}</Text>}
       </View>
+      <Text className={text}>{card.consequences}</Text>
+      {card.reason === null ? null : (
+        <View className="gap-1">
+          <Text className="font-sans text-xs text-foreground-muted">{card.reasonLabel}</Text>
+          <View className="border-l-2 border-border ps-3">
+            <Text selectable className={text}>
+              {card.reason}
+            </Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 }

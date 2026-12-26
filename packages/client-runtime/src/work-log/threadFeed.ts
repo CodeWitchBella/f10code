@@ -2,6 +2,7 @@ import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/thr
 import { getProjectionArrayReplacementIndex } from "../state/orchestrationV2Projection.ts";
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
 import { linkRequestTargetName } from "../linkRequest.ts";
+import { secretRequestLabel } from "../secretRequest.ts";
 import {
   selectRetainedTurnFoldAssistantIds,
   turnItemFoldReplyEntry,
@@ -779,7 +780,7 @@ function itemSummary(
     case "thread_created":
       return resolve(msg("Thread created"));
     case "secret_request":
-      return item.label;
+      return secretRequestLabel(item, resolve);
     case "feedback_request":
       return resolve(msg("Feedback for the T3 team"));
     case "handoff_request":

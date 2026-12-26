@@ -14,11 +14,13 @@ import {
   secretRequestDisplay,
   secretRequestFailureMessage,
   secretRequestInputs,
+  secretRequestLabel,
   secretRequestLink,
   secretRequestPrivacyLabel,
   secretRequestPrivacyNote,
   secretRequestReference,
   configuredSecretSources,
+  vmCredentialCard,
   type SecretRequestItem,
   type SecretRequestReply,
   type SecretRequestSource,
@@ -50,7 +52,11 @@ import { Text, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import {
+  serverEnvironment,
+  useEnvironmentScope,
+  useEnvironmentScopeDenied,
+} from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -158,7 +164,7 @@ function SecretRequestCard(props: {
             ? "checkmark"
             : "minus"
       }
-      label={`${item.label} · ${display.label}`}
+      label={`${secretRequestLabel(item, m)} · ${display.label}`}
     />
   );
 }
@@ -201,8 +207,14 @@ function PendingSecretRequest(props: {
   // A tap can land while the alert or an answer is still open; this guard is synchronous.
   const inFlight = useRef(false);
   const privacyLabel = secretRequestPrivacyLabel(item, m);
-  const privacyNote = secretRequestPrivacyNote(item, m);
-  const link = secretRequestLink(item);
+  const vmCard = item.vmCredential === undefined ? null : vmCredentialCard(item.vmCredential, m);
+  const denied = useEnvironmentScopeDenied(props.environmentId, AuthProvidersManageScope);
+  // Only who manages providers may change what a VM gets; anyone may see that it asks.
+  const canAnswer = vmCard === null || canUseReferences;
+  const title = secretRequestLabel(item, m);
+  const privacyNote = vmCard?.consequences ?? secretRequestPrivacyNote(item, m);
+  // What a VM wrote never becomes a link.
+  const link = vmCard === null ? secretRequestLink(item) : null;
 
   const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
@@ -235,10 +247,10 @@ function PendingSecretRequest(props: {
   const enterValues = () =>
     guarded(async () => {
       const typed = await promptSecrets({
-        title: item.label,
+        title,
         message: privacyNote,
         fields: inputs.map((input) => ({
-          label: multiple ? input.label : item.label,
+          label: multiple ? input.label : title,
           // An alert's fields have no labels of their own.
           placeholder: !multiple
             ? input.placeholder
@@ -247,7 +259,7 @@ function PendingSecretRequest(props: {
               : input.label,
           secure: input.secret,
         })),
-        confirmText: mNow(msg("Save securely")),
+        confirmText: vmCard?.give ?? mNow(msg("Save securely")),
       });
       if (typed === undefined) return;
       await send({
@@ -265,9 +277,35 @@ function PendingSecretRequest(props: {
       await send({ type: "reference", source, reference });
     });
 
+  const heading =
+    vmCard === null ? (
+      <RequestTitle title={item.label} detail={item.reason} singleLine />
+    ) : (
+      <>
+        <RequestTitle title={vmCard.title} />
+        <Text fontSize={14} fontWeight="bold" color={theme.foreground}>
+          {vmCard.host}
+        </Text>
+        <RequestNote>{vmCard.sentAs}</RequestNote>
+        {vmCard.hostWarning === null ? null : <RequestNote>{vmCard.hostWarning}</RequestNote>}
+        <RequestNote>{vmCard.consequences}</RequestNote>
+        {vmCard.reason === null ? null : (
+          <RequestNote>{`${vmCard.reasonLabel}\n“${vmCard.reason}”`}</RequestNote>
+        )}
+      </>
+    );
+  if (!canAnswer) {
+    return (
+      <Card>
+        {heading}
+        {vmCard !== null && denied ? <RequestNote>{vmCard.notPermitted}</RequestNote> : null}
+      </Card>
+    );
+  }
+
   return (
     <Card>
-      <RequestTitle title={item.label} detail={item.reason} singleLine />
+      {heading}
       {link !== null ? (
         <View layout={{ gap: 6 }}>
           <Button
@@ -351,7 +389,7 @@ function PendingSecretRequest(props: {
             items={[]}
             onSelect={() => {}}
             accessibilityTitle={privacyLabel}
-            onPress={() => alert(item.label, privacyNote)}
+            onPress={() => alert(title, privacyNote)}
           />
         </View>
         <Button

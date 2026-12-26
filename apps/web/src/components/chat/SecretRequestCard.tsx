@@ -4,12 +4,14 @@ import {
   secretRequestDisplay,
   secretRequestFailureMessage,
   secretRequestInputs,
+  secretRequestLabel,
   secretRequestPrivacyLabel,
   secretRequestPrivacyNote,
   secretRequestReasonParts,
   secretRequestReference,
   configuredSecretSources,
   secretRequestValue,
+  vmCredentialCard,
   type SecretRequestInput,
   type SecretRequestItem,
   type SecretRequestReply,
@@ -43,7 +45,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } fr
 import { flushSync } from "react-dom";
 
 import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -74,7 +76,7 @@ export function SecretRequestCard(props: {
         wrapLabel
         label={
           <>
-            {item.label} · {display.label}
+            {secretRequestLabel(item, messages)} · {display.label}
           </>
         }
       />
@@ -172,6 +174,13 @@ function PendingSecretRequestForm(props: {
   // Enter and click can both submit before a render.
   const inFlight = useRef(false);
   const inputs = secretRequestInputs(item, messages);
+  const forVm = item.vmCredential !== undefined;
+  const vmCard =
+    item.vmCredential === undefined ? null : vmCredentialCard(item.vmCredential, messages);
+  // Only who manages providers may change what a VM gets; anyone may see that it asks.
+  const managesProviders = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  const denied = useEnvironmentScopeDenied(props.environmentId, AuthProvidersManageScope);
+  const canAnswer = !forVm || managesProviders;
   const inputId = (index: number) => `${formId}-${index}`;
   const describedBy = error !== null ? `${privacyId} ${errorId}` : privacyId;
   const canSave =
@@ -197,6 +206,8 @@ function PendingSecretRequestForm(props: {
   const requestKey = `${props.environmentId}\u0000${item.threadId}`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the mounted request as a paste target for this thread
   useEffect(() => {
+    // Text pasted for the agent must not end up as a credential that a guest asked for.
+    if (forVm) return;
     const requests = pendingRequests.get(requestKey) ?? new Set<FillSecret>();
     const take = (value: string) => fill(value);
     pendingRequests.set(requestKey, requests.add(take));
@@ -204,7 +215,7 @@ function PendingSecretRequestForm(props: {
       requests.delete(take);
       if (!requests.size) pendingRequests.delete(requestKey);
     };
-  }, [requestKey]);
+  }, [requestKey, forVm]);
 
   const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
@@ -246,7 +257,8 @@ function PendingSecretRequestForm(props: {
   };
 
   const reason = secretRequestReasonParts(item);
-  const privacyNote = secretRequestPrivacyNote(item, messages);
+  const title = vmCard?.title ?? item.label;
+  const privacyNote = vmCard?.consequences ?? secretRequestPrivacyNote(item, messages);
   const prefix = !multiple && VARIABLE_NAME.test(item.label) ? item.label : null;
   const field = (input: SecretRequestInput, index: number) => (
     <SecretRequestField
@@ -255,6 +267,7 @@ function PendingSecretRequestForm(props: {
       input={input}
       // A single input is labelled by the card title.
       label={multiple ? input.label : undefined}
+      accessibleLabel={forVm && !multiple ? input.label : undefined}
       prefix={prefix}
       value={secretRequestValue(values, input.key)}
       disabled={submitting}
@@ -285,8 +298,8 @@ function PendingSecretRequestForm(props: {
     >
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 py-1.5">
         <KeyRoundIcon aria-hidden className="size-4 shrink-0 text-warning" />
-        {multiple ? (
-          <p className="flex-1 truncate text-sm font-medium text-foreground">{item.label}</p>
+        {multiple || forVm ? (
+          <p className="flex-1 truncate text-sm font-medium text-foreground">{title}</p>
         ) : (
           <label
             htmlFor={inputId(0)}
@@ -295,36 +308,42 @@ function PendingSecretRequestForm(props: {
             {item.label}
           </label>
         )}
-        <span id={privacyId} className="sr-only">
-          {privacyNote}
-        </span>
-        <Popover>
-          <PopoverTrigger
-            type="button"
-            openOnHover
-            aria-describedby={privacyId}
-            className="-mx-1 max-w-3/5"
-          >
-            <span className="flex min-h-6 cursor-pointer items-center gap-1.5 px-1 text-xs text-muted-foreground hover:text-foreground">
-              <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate">{secretRequestPrivacyLabel(item, messages)}</span>
+        {vmCard === null ? (
+          <>
+            <span id={privacyId} className="sr-only">
+              {privacyNote}
             </span>
-          </PopoverTrigger>
-          <PopoverPopup
-            aria-label={item.label}
-            side="top"
-            align="end"
-            width="sm"
-            padding="compact"
-            touchBackdrop
-          >
-            <p className="text-sm font-medium wrap-anywhere">{item.label}</p>
-            <p className="text-xs text-muted-foreground">{privacyNote}</p>
-          </PopoverPopup>
-        </Popover>
+            <Popover>
+              <PopoverTrigger
+                type="button"
+                openOnHover
+                aria-describedby={privacyId}
+                className="-mx-1 max-w-3/5"
+              >
+                <span className="flex min-h-6 cursor-pointer items-center gap-1.5 px-1 text-xs text-muted-foreground hover:text-foreground">
+                  <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">{secretRequestPrivacyLabel(item, messages)}</span>
+                </span>
+              </PopoverTrigger>
+              <PopoverPopup
+                aria-label={item.label}
+                side="top"
+                align="end"
+                width="sm"
+                padding="compact"
+                touchBackdrop
+              >
+                <p className="text-sm font-medium wrap-anywhere">{item.label}</p>
+                <p className="text-xs text-muted-foreground">{privacyNote}</p>
+              </PopoverPopup>
+            </Popover>
+          </>
+        ) : null}
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
-        {reason.before !== "" || reason.link !== null ? (
+        {vmCard !== null ? (
+          <VmCredentialDescription id={privacyId} card={vmCard} />
+        ) : reason.before !== "" || reason.link !== null ? (
           <p className="min-w-0 px-1 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
             {reason.before}
             {reason.link !== null ? (
@@ -333,63 +352,70 @@ function PendingSecretRequestForm(props: {
             {reason.after}
           </p>
         ) : null}
-        {multiple ? <div className="flex min-w-0 flex-col gap-2">{inputs.map(field)}</div> : null}
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {sources.length > 0 ? (
-            <SecretSourceSelect
-              value={source?.id ?? null}
-              sources={sources}
-              label={item.label}
-              disabled={submitting}
-              onValueChange={(next) => {
-                setSourceId(next);
-                setError(null);
-              }}
-            />
-          ) : null}
-          {multiple ? null : (
-            <div className={prefix ? "min-w-0 grow basis-72" : "min-w-40 flex-1"}>
-              {source === null ? (
-                inputs.map(field)
-              ) : (
-                <InputGroup>
-                  {prefix !== null ? <SecretVariablePrefix prefix={prefix} /> : null}
-                  <InputGroupInput
-                    id={inputId(0)}
-                    font="mono"
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    placeholder={source.referencePlaceholder}
-                    value={reference}
-                    disabled={submitting}
-                    aria-invalid={error !== null || undefined}
-                    aria-describedby={describedBy}
-                    onChange={(event) => {
-                      setReference(event.currentTarget.value);
-                      setError(null);
-                    }}
-                  />
-                </InputGroup>
-              )}
+        {vmCard !== null && denied ? (
+          <p className="px-1 text-sm text-muted-foreground">{vmCard.notPermitted}</p>
+        ) : null}
+        {multiple && canAnswer ? (
+          <div className="flex min-w-0 flex-col gap-2">{inputs.map(field)}</div>
+        ) : null}
+        {canAnswer ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {sources.length > 0 ? (
+              <SecretSourceSelect
+                value={source?.id ?? null}
+                sources={sources}
+                label={title}
+                disabled={submitting}
+                onValueChange={(next) => {
+                  setSourceId(next);
+                  setError(null);
+                }}
+              />
+            ) : null}
+            {multiple ? null : (
+              <div className={prefix ? "min-w-0 grow basis-72" : "min-w-40 flex-1"}>
+                {source === null ? (
+                  inputs.map(field)
+                ) : (
+                  <InputGroup>
+                    {prefix !== null ? <SecretVariablePrefix prefix={prefix} /> : null}
+                    <InputGroupInput
+                      id={inputId(0)}
+                      font="mono"
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      placeholder={source.referencePlaceholder}
+                      value={reference}
+                      disabled={submitting}
+                      aria-invalid={error !== null || undefined}
+                      aria-describedby={describedBy}
+                      onChange={(event) => {
+                        setReference(event.currentTarget.value);
+                        setError(null);
+                      }}
+                    />
+                  </InputGroup>
+                )}
+              </div>
+            )}
+            {/* One group, so a narrow pane wraps both buttons together. */}
+            <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+              <Button type="submit" disabled={submitting || !canSave}>
+                {vmCard?.give ?? <T>Save securely</T>}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost-muted"
+                disabled={submitting}
+                onClick={() => void send({ type: "decline" })}
+              >
+                <T>Decline</T>
+              </Button>
             </div>
-          )}
-          {/* One group, so a narrow pane wraps both buttons together. */}
-          <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
-            <Button type="submit" disabled={submitting || !canSave}>
-              <T>Save securely</T>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost-muted"
-              disabled={submitting}
-              onClick={() => void send({ type: "decline" })}
-            >
-              <T>Decline</T>
-            </Button>
           </div>
-        </div>
+        ) : null}
         {error !== null ? (
           <p id={errorId} role="alert" className="px-1 text-xs text-destructive">
             {error}
@@ -397,6 +423,34 @@ function PendingSecretRequestForm(props: {
         ) : null}
       </div>
     </form>
+  );
+}
+
+/** The app's own words about the request, with what the VM wrote set apart from them. */
+function VmCredentialDescription(props: {
+  readonly id: string;
+  readonly card: ReturnType<typeof vmCredentialCard>;
+}) {
+  const { card } = props;
+  return (
+    <div className="flex min-w-0 flex-col gap-2 px-1 text-sm text-muted-foreground">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p dir="ltr" className="font-mono text-foreground wrap-anywhere">
+          {card.host}
+        </p>
+        <p className="wrap-anywhere">{card.sentAs}</p>
+        {card.hostWarning === null ? null : <p className="text-warning">{card.hostWarning}</p>}
+      </div>
+      <p id={props.id}>{card.consequences}</p>
+      {card.reason === null ? null : (
+        <figure className="flex min-w-0 flex-col gap-0.5">
+          <figcaption className="text-xs">{card.reasonLabel}</figcaption>
+          <blockquote dir="auto" className="border-s-2 border-border ps-2.5 wrap-anywhere">
+            {card.reason}
+          </blockquote>
+        </figure>
+      )}
+    </div>
   );
 }
 
@@ -415,6 +469,8 @@ function SecretRequestField(props: {
   readonly id: string;
   readonly input: SecretRequestInput;
   readonly label: string | undefined;
+  /** For an input that no visible label names. */
+  readonly accessibleLabel: string | undefined;
   readonly prefix: string | null;
   readonly value: string;
   readonly disabled: boolean;
@@ -457,6 +513,7 @@ function SecretRequestField(props: {
         placeholder={input.placeholder}
         value={props.value}
         disabled={props.disabled}
+        aria-label={props.accessibleLabel}
         aria-invalid={props.invalid || undefined}
         aria-describedby={props.describedBy}
         onChange={(event) => props.onChange(event.currentTarget.value)}

@@ -78,7 +78,7 @@ export function useVmAccess(target: VmAccessTarget) {
         ? null
         : saving.reduce(previewVmAccess, latest);
 
-  const change = async (next: VmAccessChange) => {
+  const change = async (next: VmAccessChange, removeGiven?: ReadonlyArray<string>) => {
     if (target.kind !== "thread") {
       target.onChange(next);
       return;
@@ -86,7 +86,11 @@ export function useVmAccess(target: VmAccessTarget) {
     setSaving((all) => [...all, next]);
     const result = await updateAccess({
       environmentId,
-      input: { threadId: target.threadId, change: next },
+      input: {
+        threadId: target.threadId,
+        change: next,
+        ...(removeGiven === undefined ? {} : { removeGiven }),
+      },
     });
     if (result._tag === "Success") setSaved({ view: result.value, at: Date.now() });
     // A dialog, so it is seen after leaving the screen too: the switch had already moved.
@@ -106,7 +110,9 @@ export function useVmAccess(target: VmAccessTarget) {
     canManage,
     readError: query.isPending ? null : query.error,
     retry: query.refresh,
-    change,
+    change: (next: VmAccessChange) => change(next),
+    /** Takes away a credential given to this VM. Its row stays until the server confirms. */
+    removeGiven: (host: string) => change({}, [host]),
     /** Shown once a save takes a moment: until it lands, the VM still has its old access. */
     saving: useDelayedStatus("vm-access", saving.length > 0 ? true : null) !== null,
   };

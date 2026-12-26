@@ -3,6 +3,7 @@ import {
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   vmCredentialKind,
+  vmGivenCredentialDetail,
 } from "@t3tools/client-runtime/vm-access";
 import { T, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useRef, useState } from "react";
@@ -31,6 +32,8 @@ type SectionId = "network" | "credentials" | "mcp";
 
 interface AccessRow {
   readonly id: string;
+  /** Where `id` alone doesn't tell the rows of a section apart. */
+  readonly key?: string;
   readonly on: boolean;
   readonly own: boolean;
   readonly detail: string | undefined;
@@ -85,7 +88,7 @@ export function VmAccessList({
   const [search, setSearch] = useState(findHost);
   const [tried, setTried] = useState(false);
   const fieldRef = useRef<TextInputInstance | null>(null);
-  const { view, change, canManage } = access;
+  const { view, change, removeGiven, canManage } = access;
   const task = target.kind === "task";
   // From the stored choices, as the view has no row for some.
   const changed =
@@ -147,37 +150,48 @@ export function VmAccessList({
             icon: "key",
             title: gt`Credentials`,
             empty: gt`The project has no network credentials.`,
-            rows: view.credentials.map((row) => {
-              const { scheme } = row;
-              const follow = () => void change({ credentials: { [row.entry]: null } });
-              const own = row.source === "thread";
-              return {
-                id: row.entry,
-                on: row.on,
-                own,
-                detail:
-                  scheme === undefined
-                    ? gt`Off, and no longer in the project's settings`
-                    : row.on && !row.reachable
-                      ? gt`Not sent: its host isn't allowed`
-                      : own
-                        ? ownChoice(row.on)
-                        : m(
-                            VM_CREDENTIAL_KIND_LABELS[
-                              vmCredentialKind({
-                                scheme,
-                                ...(row.name === undefined ? {} : { name: row.name }),
-                              })
-                            ],
-                          ),
-                onToggle:
-                  scheme === undefined
-                    ? undefined
-                    : (on) =>
-                        on ? follow() : void change({ credentials: { [row.entry]: false } }),
-                undo: scheme === undefined ? { removes: true, run: follow } : undefined,
-              };
-            }),
+            rows: [
+              ...view.credentials.map((row): AccessRow => {
+                const { scheme } = row;
+                const follow = () => void change({ credentials: { [row.entry]: null } });
+                const own = row.source === "thread";
+                return {
+                  id: row.entry,
+                  on: row.on,
+                  own,
+                  detail:
+                    scheme === undefined
+                      ? gt`Off, and no longer in the project's settings`
+                      : row.on && !row.reachable
+                        ? gt`Not sent: its host isn't allowed`
+                        : own
+                          ? ownChoice(row.on)
+                          : m(
+                              VM_CREDENTIAL_KIND_LABELS[
+                                vmCredentialKind({
+                                  scheme,
+                                  ...(row.name === undefined ? {} : { name: row.name }),
+                                })
+                              ],
+                            ),
+                  onToggle:
+                    scheme === undefined
+                      ? undefined
+                      : (on) =>
+                          on ? follow() : void change({ credentials: { [row.entry]: false } }),
+                  undo: scheme === undefined ? { removes: true, run: follow } : undefined,
+                };
+              }),
+              ...(view.given ?? []).map((row): AccessRow => ({
+                id: row.host,
+                // The settings can have one for the same host.
+                key: `given:${row.host}`,
+                on: row.reachable && row.replacedBy === undefined,
+                own: false,
+                detail: vmGivenCredentialDetail(row, m),
+                undo: { removes: true, run: () => void removeGiven(row.host) },
+              })),
+            ],
           },
           {
             id: "mcp",
@@ -221,7 +235,7 @@ export function VmAccessList({
     const rows = section.rows
       .filter((row) => row.id.toLowerCase().includes(term))
       .map((row, index, all) => ({
-        key: `row:${section.id}:${row.id}`,
+        key: `row:${section.id}:${row.key ?? row.id}`,
         kind: "row" as const,
         section,
         row,
