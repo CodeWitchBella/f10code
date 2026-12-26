@@ -228,7 +228,8 @@ export function configOf(
   return {
     enabled: previous?.enabled ?? true,
     transport,
-    // The opt-in was given for one command: another one, or HTTP, has to be opted in again.
+    // The opt-in was given for what the server runs: another command or environment, which can
+    // change what the command does, or HTTP, has to be opted in again.
     ...(previous?.vmThreads === true &&
     previous.transport !== undefined &&
     sameCommand(previous.transport, transport)
@@ -242,4 +243,21 @@ const sameCommand = (left: McpServerTransport, right: McpServerTransport) =>
   right.type === "stdio" &&
   left.command === right.command &&
   left.args.length === right.args.length &&
-  left.args.every((arg, index) => arg === right.args[index]);
+  left.args.every((arg, index) => arg === right.args[index]) &&
+  sameVariables(left.env, right.env);
+
+/** An untouched secret comes back redacted on both sides, so a typed one differs. */
+const sameVariables = (
+  left: ReadonlyArray<McpServerVariable>,
+  right: ReadonlyArray<McpServerVariable>,
+) =>
+  left.length === right.length &&
+  left.every((variable) => {
+    const other = right.find(({ name }) => name === variable.name);
+    return (
+      other !== undefined &&
+      other.value === variable.value &&
+      other.sensitive === variable.sensitive &&
+      other.valueRedacted === variable.valueRedacted
+    );
+  });
