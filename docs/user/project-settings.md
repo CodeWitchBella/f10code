@@ -30,7 +30,7 @@ Set these in **Settings → Branches** (environment default or project override)
 - **Branch naming**: Choose a static prefix (default `f10/`), model-selected semantic prefix (`feat/`, `fix/`), or custom instructions. Falls back to the temporary branch name if generation fails or collides.
 - **Worktree cleanup**: Only threads from before agents ran in VMs have worktrees. See below.
 
-VM sizes, the idle timeout, and each project's network allowlist are described in [VM threads](./vm-threads.md).
+VM sizes, the idle timeout, and what VM threads may reach are described in [VM threads](./vm-threads.md).
 
 ### Storage cleanup
 

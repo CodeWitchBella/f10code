@@ -348,8 +348,8 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   headers would show one to the guest; responses aren't scrubbed.
 - **What a VM may reach is resolved in one place.** [`VmAccess`](../../apps/server/src/vm/VmAccess.ts)
   puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
-  and the forge and readable-project choices, which are stored and shown but which nothing enforces
-  yet. The proxy, setup builds, the MCP routes and page drawing ask it per request, and what can't be
+  and the forge and readable-project choices, which are stored but which nothing enforces yet, so
+  clients leave them out. The proxy, setup builds, the MCP routes and page drawing ask it per request, and what can't be
   read gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
   project live for the rest. Never drop a choice because it equals the settings: they can widen
   later, and it, or a copy of it, would widen with them. An off host also beats a wildcard that

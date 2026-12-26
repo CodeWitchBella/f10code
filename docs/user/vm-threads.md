@@ -155,19 +155,35 @@ T3 Code copies these files when a VM starts, so a change shows up the next time 
 
 The agent can read these files and, like anything else it reads, send them to the hosts the VM can reach. Turn the setting off if they hold anything you wouldn't hand an untrusted agent; VMs then start without them.
 
+## Access
+
+The **Access** button, beside the model in a VM thread's composer and beside the permissions of a new thread, shows what the thread's VM may reach: hosts on the [network](#network-allowlist), [credentials](#network-credentials) and [MCP servers](#mcp-servers). It covers the whole VM, terminals included, not one agent. Permissions are separate: they decide what the agent asks you about.
+
+A thread follows its project's settings until you change something here for this thread:
+
+- **Network**: turn a host off, or type one to add it. Turning off `pypi.org` also turns off a wildcard that covers it, such as `*.org`.
+- **Credentials**: turn off one the project has. New ones are added in Settings.
+- **MCP servers**: turn off an allowed one. A server you haven't allowed in Settings isn't listed.
+
+Changes apply to a running VM at once, and taking a host away closes the connections open to it. What you chose for the thread is marked, and the button reads **Access · Changed**. Take one choice back with the arrow beside it, or all of them with **Follow the project**. Everything you didn't change keeps following the project, including later changes to it.
+
+A new thread keeps your choices with its draft and starts with them. Moving the draft to another project drops them. A scheduled task has the same choices under **VM access**, for the threads it starts.
+
+An agent can't change its access, or any other thread's: it can only tell you what it couldn't reach. Changing access needs provider management permission; without it, you can see it.
+
 ## MCP servers
 
 VM threads get none of your [MCP servers](./tools.md) until you allow one in **Settings → VM threads → MCP servers in VMs**. Only servers that run a command can be allowed; servers you reach at an address can't be used in VM threads.
 
 An allowed server runs on your machine, not in the VM, with the command and secrets you configured, in an empty folder rather than your project. From your own environment it gets only `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER`; anything else it needs goes in its environment variables in **Settings → Tools**. Each VM thread that uses it gets its own copy of the server, which stops, with anything it started, when the thread's VM stops or is saved. The VM never sees the server's command or secrets, only its tools. If it stops by itself, T3 Code's log has the end of what it printed.
 
-Changing an allowed server's command or arguments turns it off for VM threads again, so allow it once more if you still want it there.
+Changing an allowed server's command, arguments or environment variables turns it off for VM threads again, so allow it once more if you still want it there.
 
 Each allowed server is a way out of the VM: the agent can call any of its tools, with your credentials, whatever you ask it to do. Allow only servers whose every tool you'd hand an untrusted agent. A thread's agent picks up a newly allowed server with your next message, even while its background commands, agents or scheduled wakeups are pending; turning one off cuts it off at once. To have a changed `${NAME}` variable read again, turn the server off and on: your next message uses the new value.
 
 ## Network allowlist
 
-Each project has its own list in **Settings → Projects → (project) → VM threads → Network allowlist**:
+**Settings → VM threads → Access → Network allowlist** has the hosts every VM thread may reach. A project can have its own list instead, in **Settings → Projects → (project) → VM access**, and a thread can differ from it in its [**Access**](#access) menu:
 
 - Add a host name such as `registry.npmjs.org`, or `*.example.com` for every name below `example.com` (not `example.com` itself). IP addresses and ports can't be added; the list holds up to 200 hosts.
 - Allowed hosts are reachable over HTTPS on port 443 only, through a tunnel T3 Code doesn't decrypt unless the host has a [credential](#network-credentials). Plain HTTP stays blocked. An allowed name that resolves to a local, private, or Tailscale address is blocked too.
@@ -181,7 +197,7 @@ A VM can hold 512 connections through the proxy at once. Past that, new ones get
 
 ### Network credentials
 
-For a private package index or registry, add a credential in **Settings → Projects → (project) → VM threads → Network credentials**. T3 Code adds it to every request the VM sends to that host, outside the VM, so the agent never holds it. Point the tool at the host without a password (for pip, `--index-url https://pypi.example.com/simple`).
+For a private package index or registry, add a credential under **Network credentials**, in the same places as the allowlist. T3 Code adds it to every request the VM sends to that host, outside the VM, so the agent never holds it. Point the tool at the host without a password (for pip, `--index-url https://pypi.example.com/simple`).
 
 - **PyPI token** sends the token as the password for the user name `__token__`, as PyPI, `twine` and most Python indexes expect.
 - **Bearer token** sends `Authorization: Bearer <token>` (GitHub, npm registries, many APIs).
@@ -277,7 +293,7 @@ These features act on files or processes on the host, so web and desktop mark th
 
 VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
-The mobile app has no VM controls yet. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, from the first message on, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
+The mobile app has no VM controls yet, so change access from web or desktop. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, from the first message on, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
 
 ## Settings
 
@@ -285,7 +301,7 @@ The mobile app has no VM controls yet. Threads you start from it run in VMs like
 
 - **Require isolation**: VMs never run contained. It turns on by itself the first time the server sees VMs can run isolated; while it's on and they can't, starting a VM fails and **Availability** shows the fix. Turning it off asks for confirmation. Until you turn it off yourself, VMs also don't run contained while the `f10code-vm-launcher` package is installed but doesn't match F10 Code. Either way, a VM that ran isolated never runs contained.
 - **Your Claude config in VMs** (on by default): see [Your Claude config](#your-claude-config).
-- **MCP servers in VMs** (all off by default): see [MCP servers](#mcp-servers).
+- **Access**: the [network allowlist](#network-allowlist) and [credentials](#network-credentials) for projects without their own, and **MCP servers in VMs** (all off by default, see [MCP servers](#mcp-servers)).
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 2 minutes).
