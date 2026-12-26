@@ -915,6 +915,11 @@ describe("PullRequestSyncReactor", () => {
             settledAt: "2026-08-21T00:00:00.000Z",
             pullRequests: [makeLink(42)],
           }),
+          // Claimed by a guest whose VM may add no more links, as without a VmForge.
+          makeThread("vm", {
+            isolation: "vm",
+            pullRequests: [makeLink(42, null, { source: "created" })],
+          }),
         ],
         stack: () => Effect.succeed(stack),
       });
@@ -928,6 +933,7 @@ describe("PullRequestSyncReactor", () => {
           [
             [ThreadId.make("one"), { kind: "native", ...stack }],
             [ThreadId.make("settled"), { kind: "native", ...stack }],
+            [ThreadId.make("vm"), { kind: "native", ...stack }],
           ],
         );
         assert.deepStrictEqual(

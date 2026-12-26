@@ -642,6 +642,14 @@ export const make = Effect.gen(function* () {
         }
         const layerUrl = siblingChangeRequestUrl(url ?? link.url, layer.number);
         if (layerUrl === null) continue;
+        // A guest can claim one layer and get them all. A stack the user linked is theirs.
+        if (
+          thread.isolation === "vm" &&
+          (link.source === "created" || link.source === "stack") &&
+          !(yield* vmForge.mayLink(thread.id, layerKey))
+        ) {
+          break;
+        }
         const uuid = yield* random.uuidV4();
         yield* engine.dispatch({
           type: "thread.pull-request.link",

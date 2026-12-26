@@ -119,6 +119,7 @@ const setup = Effect.fnUntraced(function* () {
     read: yield* Queue.unbounded<number>(),
     onDetail: () => {},
     merged: false,
+    readsLeft: true,
     events: yield* Queue.unbounded<OrchestrationV2DomainEvent>(),
   };
   const start = PullRequestWatchReactor.makeFromSource.pipe(
@@ -131,7 +132,7 @@ const setup = Effect.fnUntraced(function* () {
             promptRead: (threadId, _pullRequest, options) => {
               assert.equal(threadId, inVm);
               // Another read was just now, so only what waits gets one.
-              return options?.wait === true && options.command !== undefined
+              return options?.wait === true && options.command !== undefined && world.readsLeft
                 ? Effect.as(Effect.sleep("30 seconds"), true)
                 : Effect.succeed(false);
             },
@@ -462,9 +463,13 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
-it.effect("tells a VM thread's agent nothing of its own merge, read as soon as its VM may", () =>
+it.effect.each([
+  ["read as soon as its VM may", true],
+  ["found by the sweep once its VM has no reads left", false],
+] as const)("tells a VM thread's agent nothing of its own merge, %s", ([, readsLeft]) =>
   Effect.gen(function* () {
     const { world, start, watch, wakes, watching } = yield* setup();
+    world.readsLeft = readsLeft;
     yield* watch(inVm);
     const reactor = yield* start;
     yield* reactor.start();

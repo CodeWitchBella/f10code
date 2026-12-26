@@ -1350,8 +1350,11 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
                     : Effect.succeed(true),
                 ),
               ),
-          { discard: true },
         ),
+      ),
+      // Without a read of its own the sweep finds the merge, still as the agent's.
+      Effect.flatMap((reads) =>
+        reads.some(Option.isNone) ? Effect.sleep(`${2 * SWEEP_MINUTES} minutes`) : Effect.void,
       ),
       Effect.catchCause(logFailure("pull request watch read after a merge failed", { threadId })),
     );
@@ -1447,8 +1450,12 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
                 .flatMap((each) => each.targets);
               return readOnChange(pullRequest).pipe(
                 Effect.when(
-                  targets[0] !== undefined && targets.every(isVm)
-                    ? promptsRead(targets[0], { wait: true })
+                  targets.length > 0 && targets.every(isVm)
+                    ? // Any VM with reads left pays for the one read that serves them all.
+                      Effect.map(
+                        Effect.findFirst(targets, (target) => promptsRead(target, { wait: true })),
+                        Option.isSome,
+                      )
                     : Effect.succeed(true),
                 ),
               );

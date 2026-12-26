@@ -903,7 +903,7 @@ the guest agent starts.
 - **What a VM's command says it opened is linked like on the host, only not without end.** The link may
   be of any repository or forge, since agents open pull requests in forks' parents, on GitLab and
   under renamed repositories, and asking `mayRead` would drop those. `VmForge.mayLink` instead
-  limits how many such links a VM tree adds and has open. A link wakes no agent and gives it no text
+  limits how many such links a VM tree adds and has open, with the layers of a claimed stack. A link wakes no agent and gives it no text
   of the forge: only a watch does, with its own `mayRead`.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
