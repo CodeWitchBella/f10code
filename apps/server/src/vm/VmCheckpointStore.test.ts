@@ -17,7 +17,9 @@ import * as VmCheckpointStore from "./VmCheckpointStore.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
 const threadId = ThreadId.make("thread-vm-checkpoints");
-const vmThread = { id: threadId, isolation: "vm" } as OrchestrationV2AppThread;
+// Works in the VM of another thread.
+const vmId = VmId.make("thread-vm-of-another");
+const vmThread = { id: threadId, isolation: "vm", vmId } as OrchestrationV2AppThread;
 const guestCwd = VmCheckpointStore.vmCheckpointCwd(threadId);
 const ref = (ordinal: number) =>
   CheckpointRef.make(`refs/t3/orchestration-v2/checkpoints/test/ordinal/${ordinal}`);
@@ -35,7 +37,7 @@ const encoder = new TextEncoder();
 const hostGuest = (runner: ProcessRunner.ProcessRunner["Service"], workspace: string): VmHandle => {
   const unused = () => Effect.die("not used by checkpoints");
   return {
-    vmId: VmId.make(threadId),
+    vmId,
     createdDisk: false,
     spawn: (input: VmCommand) => {
       const [command = "", ...args] = input.command;
@@ -105,14 +107,18 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
           }),
           Layer.succeed(VmRuntime, {
             ...VmRuntime.defaultValue(),
-            ensure: () => Effect.sync(() => (ensured++, handle)),
-            state: () => Stream.make({ status: disk }),
+            ensure: (id) =>
+              id === vmId ? Effect.sync(() => (ensured++, handle)) : Effect.die(`VM ${id}`),
+            state: (id) => Stream.make({ status: id === vmId ? disk : ("absent" as const) }),
           }),
           Layer.mock(ProjectionStoreV2)({
             getThread: () => Effect.succeed(vmThread),
             findThread: () => Effect.succeed(vmThread),
           }),
-          Layer.succeed(VmThreadWorkspace, { prepare: () => Effect.succeed(handle) }),
+          Layer.succeed(VmThreadWorkspace, {
+            prepare: (input) =>
+              input.vmId === vmId ? Effect.succeed(handle) : Effect.die(`VM ${input.vmId}`),
+          }),
         ),
       ),
     );
