@@ -215,8 +215,12 @@ what a full-scope session can do once issued.
   within its limits. Response bodies aren't searched for credentials, so a host that
   writes request headers into one shows them to the guest. It is a finding when
   the value reaches the guest any other way, response headers and trailers
-  included, or reaches another VM, a setup build, an event
-  or a log; when it is sent to another host or in place of a credential from the
+  included, or when a host that repeats requests confirms a guess of it. The last
+  has known limits: a guess past the first 64 KiB of a body, encoded other
+  than by percent-encoding, or put together by the host from parts; one the
+  host stored from an earlier request; and a host that returns the credential
+  itself. It is also a finding when the value reaches another VM, a setup build,
+  an event or a log; when it is sent to another host or in place of a credential from the
   settings; when a client without `providers:manage` can answer; or when text
   from the guest can pass for the app's own on the card. The value is kept in
   the server's secret store, in a file only its user can read, not encrypted.

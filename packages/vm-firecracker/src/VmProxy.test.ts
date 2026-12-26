@@ -302,23 +302,44 @@ describe("VmProxy", () => {
       const password = "hunter2+Value/9";
       const pair = Buffer.from(`${user}:${password}`).toString("base64");
       let reflected: Partial<UpstreamReply> = {};
-      const upstream = yield* fakeUpstream(() => ({
+      let connections = 0;
+      const upstream = yield* fakeUpstream((request) => ({
         status: 200,
         chunks: ["ok"],
-        ...reflected,
+        ...(request.url.startsWith("/login")
+          ? {
+              status: 302,
+              statusMessage: `Try ${decodeURIComponent(request.url.slice(1))}`,
+              headers: {
+                location: `https://allowed.example${request.url}&next=${request.body}`,
+                "x-again": decodeURIComponent(request.url),
+                "x-from": String(request.headers["x-forwarded-user"]),
+              },
+            }
+          : reflected),
       }));
-      const credential = yield* Ref.make({ name: "authorization", value: `Basic ${pair}` });
+      const credential = yield* Ref.make<{ name: string; value: string } | undefined>({
+        name: "authorization",
+        value: `Basic ${pair}`,
+      });
       const { socketPath, blocked } = yield* startProxy({
         policy: () =>
           Ref.get(credential).pipe(
             Effect.map((header) => ({
               ...denyAll,
               allowlist: ["allowed.example"],
-              credentials: [{ host: "allowed.example", header }],
+              credentials: [
+                header === undefined
+                  ? { host: "*.example", header: { name: "x-other", value: "other-value" } }
+                  : { host: "allowed.example", header },
+              ],
             })),
           ),
         lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
-        dial: () => NodeNet.connect(upstream.port, "127.0.0.1"),
+        dial: () => {
+          connections += 1;
+          return NodeNet.connect(upstream.port, "127.0.0.1");
+        },
         upstreamCa: TEST_CERT,
       });
       const ca = body(
@@ -342,6 +363,7 @@ describe("VmProxy", () => {
           "set-cookie": ["theme=dark", `auth=${pair.toLowerCase()}`],
           "x-request-id": password.toUpperCase(),
           "x-user": user,
+          [`x-${encodeURIComponent(password)}`]: "named",
         },
       };
       const answer = yield* ask("GET /");
@@ -357,7 +379,45 @@ describe("VmProxy", () => {
       ]) {
         assert.include(answer, line);
       }
+      assert.notInclude(answer, "named");
       yield* Queue.take(upstream.requests);
+
+      // A host that repeats the request must not tell a right guess from a wrong one.
+      const guess = (value: string, encode: (value: string) => string) =>
+        Effect.gen(function* () {
+          const answers = [
+            yield* ask(`GET /login?key=${encode(value)}`),
+            yield* ask(
+              "GET /login?key=a",
+              `X-Forwarded-User: ${encode(value)}\r\nConnection: close\r\n\r\n`,
+            ),
+            yield* ask(
+              "POST /login?key=a",
+              `Content-Length: ${encode(value).length}\r\nConnection: close\r\n\r\n${encode(value)}`,
+            ),
+          ];
+          for (const _ of answers) yield* Queue.take(upstream.requests);
+          return answers.map((text) =>
+            text
+              .replace(/^date: .*$/imu, "")
+              .replaceAll(encode(value), "GUESS")
+              .replaceAll(encodeURIComponent(value), "GUESS")
+              .replaceAll(value, "GUESS"),
+          );
+        });
+      const encodings = [
+        encodeURIComponent,
+        (value: string) => encodeURIComponent(encodeURIComponent(value)),
+      ];
+      const pairOf = (secret: string) => Buffer.from(`${user}:${secret}`).toString("base64");
+      for (const encode of encodings) {
+        for (const of of [(secret: string) => secret, pairOf]) {
+          const right = yield* guess(of(password), encode);
+          assert.deepEqual(right, yield* guess(of("hunter3+Value/8"), encode));
+          assert.notInclude(right.join(), removed);
+          assert.include(right.join(), "GUESS");
+        }
+      }
 
       // A short secret is part of much else, so only a value that is nothing but it goes.
       yield* Ref.set(credential, { name: "x-api-key", value: "42" });
@@ -383,6 +443,19 @@ describe("VmProxy", () => {
       assert.equal(sent.headers.connection, "close");
       assert.isUndefined(sent.headers.expect);
       assert.isUndefined(sent.headers["max-forwards"]);
+
+      // Nor may a request without the credential leave a connection for a later one that has it.
+      yield* Ref.set(credential, undefined);
+      connections = 0;
+      yield* ask(
+        "GET /",
+        "Connection: keep-alive, content-length\r\nContent-Length: 4\r\n\r\nbodyGET /next HTTP/1.1\r\nHost: allowed.example\r\nConnection: close\r\n\r\n",
+      );
+      const unread = yield* Queue.take(upstream.requests);
+      assert.equal(unread.body, "body");
+      assert.equal(unread.headers.connection, "close");
+      assert.equal((yield* Queue.take(upstream.requests)).url, "/next");
+      assert.equal(connections, 2);
       assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -2291,81 +2364,76 @@ describe("VmProxy git route", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("goes by the repository pushes go to where that is another than the one it fetches", () =>
-    Effect.gen(function* () {
-      for (const setting of ["pushurl", "pushInsteadOf", "pushDefault"] as const) {
-        yield* Effect.gen(function* () {
-          const { root, project, git, guest, branch } = yield* gitFixture;
-          const [bare, fork] = [`${root}/origin.git`, `${root}/fork.git`];
-          for (const repository of [bare, fork]) {
-            yield* git(root, "init", "-q", "--bare", "-b", "main", repository);
-            yield* git(project, "push", "-q", repository, "main");
-          }
-          yield* git(project, "remote", "add", "origin", bare);
-          if (setting === "pushurl") yield* git(project, "config", "remote.origin.pushurl", fork);
-          if (setting === "pushInsteadOf") {
-            yield* git(project, "config", "--global", `url.${fork}.pushInsteadOf`, bare);
-          }
-          if (setting === "pushDefault") {
-            yield* git(project, "remote", "add", "fork", fork);
-            yield* git(project, "config", "remote.pushDefault", "fork");
-          }
-          yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
-          const work = `${root}/guest`;
-          let version = 0;
-          const push = Effect.fnUntraced(function* (branch: string) {
-            yield* guest(work, "commit", "-q", "--amend", "-m", `version ${++version}`);
-            const pushed = yield* guest(
-              work,
-              "push",
-              "--force",
-              "origin",
-              `HEAD:refs/heads/${branch}`,
-            );
-            const head = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
-            const landed = (yield* git(fork, "for-each-ref", `refs/heads/${branch}`)).startsWith(
-              head,
-            );
-            assert.equal(landed, pushed.exitCode === 0, pushed.stderr);
-            return pushed;
-          });
-          yield* guest(work, "switch", "-q", "-c", THREAD_BRANCH);
-          for (const round of ["new", "rewritten", "rewritten again"]) {
-            const landed = yield* push(THREAD_BRANCH);
-            assert.equal(landed.exitCode, 0, `${setting}, ${round}: ${landed.stderr}`);
-            yield* guest(work, "fetch", "-q", "--prune", "origin");
-          }
-          assert.equal(yield* git(bare, "for-each-ref", `refs/heads/${THREAD_BRANCH}`), "");
-          const start = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/start");
-          assert.include(start.stdout, (yield* guest(work, "rev-parse", "HEAD")).stdout.trim());
-
-          // A branch that is gone from there is gone for the VMs of other threads.
-          yield* Ref.set(branch, "another");
-          yield* git(fork, "branch", "short-lived");
-          const listed = guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL).pipe(
-            Effect.map(({ stdout }) => refNames(stdout)),
+  it.live.each(["pushurl", "pushInsteadOf", "pushDefault"] as const)(
+    "goes by the repository pushes go to where that is another than the one it fetches (%s)",
+    (setting) =>
+      Effect.gen(function* () {
+        const { root, project, git, guest, branch } = yield* gitFixture;
+        const [bare, fork] = [`${root}/origin.git`, `${root}/fork.git`];
+        for (const repository of [bare, fork]) {
+          yield* git(root, "init", "-q", "--bare", "-b", "main", repository);
+          yield* git(project, "push", "-q", repository, "main");
+        }
+        yield* git(project, "remote", "add", "origin", bare);
+        if (setting === "pushurl") yield* git(project, "config", "remote.origin.pushurl", fork);
+        if (setting === "pushInsteadOf") {
+          yield* git(project, "config", "--global", `url.${fork}.pushInsteadOf`, bare);
+        }
+        if (setting === "pushDefault") {
+          yield* git(project, "remote", "add", "fork", fork);
+          yield* git(project, "config", "remote.pushDefault", "fork");
+        }
+        yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+        const work = `${root}/guest`;
+        let version = 0;
+        const push = Effect.fnUntraced(function* (branch: string) {
+          yield* guest(work, "commit", "-q", "--amend", "-m", `version ${++version}`);
+          const pushed = yield* guest(
+            work,
+            "push",
+            "--force",
+            "origin",
+            `HEAD:refs/heads/${branch}`,
           );
-          yield* push("made-by-push");
-          assert.includeMembers(yield* listed, [
-            "refs/heads/short-lived",
-            "refs/heads/made-by-push",
-          ]);
-          yield* git(fork, "branch", "-D", "short-lived", "made-by-push");
-          yield* push("so-the-next-fetch-is-due");
-          assert.notIncludeMembers(yield* listed, ["refs/heads/short-lived"]);
-          assert.notInclude(yield* listed, "refs/heads/made-by-push");
+          const head = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
+          const landed = (yield* git(fork, "for-each-ref", `refs/heads/${branch}`)).startsWith(
+            head,
+          );
+          assert.equal(landed, pushed.exitCode === 0, pushed.stderr);
+          return pushed;
+        });
+        yield* guest(work, "switch", "-q", "-c", THREAD_BRANCH);
+        for (const round of ["new", "rewritten", "rewritten again"]) {
+          const landed = yield* push(THREAD_BRANCH);
+          assert.equal(landed.exitCode, 0, `${setting}, ${round}: ${landed.stderr}`);
+          yield* guest(work, "fetch", "-q", "--prune", "origin");
+        }
+        assert.equal(yield* git(bare, "for-each-ref", `refs/heads/${THREAD_BRANCH}`), "");
+        const start = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/start");
+        assert.include(start.stdout, (yield* guest(work, "rev-parse", "HEAD")).stdout.trim());
 
-          // Only the repository pushed to has someone else's commit.
-          for (const branch of [THREAD_BRANCH, "stale"]) {
-            const others = yield* git(fork, "commit-tree", "main^{tree}", "-m", "someone else's");
-            yield* git(fork, "update-ref", `refs/heads/${branch}`, others);
-            const unseen = yield* push(branch);
-            assert.include(unseen.stderr, "isn't what this VM last fetched", setting);
-            assert.equal(yield* git(fork, "rev-parse", `refs/heads/${branch}`), others);
-          }
-        }).pipe(Effect.scoped);
-      }
-    }).pipe(Effect.provide(NodeServices.layer)),
+        // A branch that is gone from there is gone for the VMs of other threads.
+        yield* Ref.set(branch, "another");
+        yield* git(fork, "branch", "short-lived");
+        const listed = guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL).pipe(
+          Effect.map(({ stdout }) => refNames(stdout)),
+        );
+        yield* push("made-by-push");
+        assert.includeMembers(yield* listed, ["refs/heads/short-lived", "refs/heads/made-by-push"]);
+        yield* git(fork, "branch", "-D", "short-lived", "made-by-push");
+        yield* push("so-the-next-fetch-is-due");
+        assert.notIncludeMembers(yield* listed, ["refs/heads/short-lived"]);
+        assert.notInclude(yield* listed, "refs/heads/made-by-push");
+
+        // Only the repository pushed to has someone else's commit.
+        for (const branch of [THREAD_BRANCH, "stale"]) {
+          const others = yield* git(fork, "commit-tree", "main^{tree}", "-m", "someone else's");
+          yield* git(fork, "update-ref", `refs/heads/${branch}`, others);
+          const unseen = yield* push(branch);
+          assert.include(unseen.stderr, "isn't what this VM last fetched", setting);
+          assert.equal(yield* git(fork, "rev-parse", `refs/heads/${branch}`), others);
+        }
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("takes a remote of any name for the project's, and refuses to guess among several", () =>

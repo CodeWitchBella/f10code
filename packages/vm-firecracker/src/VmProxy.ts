@@ -465,7 +465,11 @@ const withoutHopByHop = (
   const dropped = new Set([
     ...HOP_BY_HOP_HEADERS,
     ...also,
-    ...connection.split(",").map((name) => name.trim().toLowerCase()),
+    ...connection
+      .split(",")
+      .map((name) => name.trim().toLowerCase())
+      // Without its length, the host would read a body that is passed on as a new request.
+      .filter((name) => name !== "content-length"),
   ]);
   const kept: NodeHttp.OutgoingHttpHeaders = {};
   for (const [name, value] of Object.entries(headers)) {
@@ -516,6 +520,9 @@ const readBody = (request: NodeHttp.IncomingMessage, limit: number) =>
     request.on("end", () => resume(Effect.succeed(Buffer.concat(chunks))));
     request.on("error", () => resume(Effect.undefined));
   });
+
+// How much of a request's body is compared with the answer's headers.
+const MAX_COMPARED_BODY_BYTES = 64 * 1024;
 
 const TRACE_WITH_CREDENTIAL =
   "T3 Code sends no TRACE request to a host it adds a credential for: the answer would show it.\n";
@@ -738,6 +745,11 @@ export const make = Effect.fnUntraced(function* (
       const { statusMessage, headers } = withoutReflectedCredential(
         { statusMessage: answer.statusMessage, headers: withoutHopByHop(answer.headers) },
         providerCredentialHeader(sent),
+        {
+          path: `${target.pathname}${target.search}`,
+          headers: withoutHopByHop(request.headers, GUEST_REQUEST_HEADERS),
+          body: body.subarray(0, MAX_COMPARED_BODY_BYTES),
+        },
       );
       response.writeHead(answer.statusCode ?? 502, statusMessage, headers);
       pipeUpstream(answer, response);
@@ -941,13 +953,15 @@ export const make = Effect.fnUntraced(function* (
       // Otherwise Node sends the body of a GET without its length, and the host reads a new request.
       const chunked = request.headers["transfer-encoding"] !== undefined;
       if (chunked) headers["transfer-encoding"] = "chunked";
+      // A host that answers before it read a body can take the rest for the start of the next
+      // request, and that one's credential, added by then, for something to store. So none follows.
+      if (chunked || Number(request.headers["content-length"] ?? 0) > 0) {
+        headers.connection = "close";
+      }
+      const guestHeaders = { ...headers };
+      const bodyStart: Array<Buffer> = [];
       if (credential !== undefined) {
         headers[credential.name] = credential.value;
-        // A host that answers before it read a body can take the rest for the start of the next
-        // request, and that one's credential for something to store. So none follows on here.
-        if (chunked || Number(request.headers["content-length"] ?? 0) > 0) {
-          headers.connection = "close";
-        }
         if (!tunnel.sent.some((header) => sameHeader(header, credential))) {
           tunnel.sent.push(credential);
         }
@@ -962,6 +976,11 @@ export const make = Effect.fnUntraced(function* (
             resume(Effect.fail(new VmProxyUpstreamError({ upstream: "tunnel", cause }))),
           );
           request.on("error", () => upstream.destroy());
+          let left = credential === undefined ? 0 : MAX_COMPARED_BODY_BYTES;
+          request.on("data", (chunk: Buffer) => {
+            if (left > 0) bodyStart.push(chunk.subarray(0, left));
+            left -= chunk.length;
+          });
           request.pipe(upstream);
           return Effect.sync(() => upstream.destroy());
         },
@@ -969,6 +988,7 @@ export const make = Effect.fnUntraced(function* (
       const { statusMessage, headers: answerHeaders } = withoutReflectedCredential(
         { statusMessage: answer.statusMessage, headers: withoutHopByHop(answer.headers) },
         credential,
+        { path, headers: guestHeaders, body: Buffer.concat(bodyStart) },
       );
       response.writeHead(answer.statusCode ?? 502, statusMessage, answerHeaders);
       pipeUpstream(answer, response);

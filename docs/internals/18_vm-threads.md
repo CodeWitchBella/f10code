@@ -442,9 +442,15 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   headers (a request id, an allowed origin). So [`credentialRedaction`](../../packages/vm-firecracker/src/credentialRedaction.ts)
   takes the credential out of response headers, `TRACE` is refused where one would be added, and
   trailers and 1xx answers aren't passed on. Bodies aren't scrubbed: a host that writes request
-  headers into one shows the credential. A request with a body and a credential gets a connection of
-  its own, since a body the two ends frame differently could swallow the next request, credential
-  included, into something the guest can read.
+  headers into one shows the credential. What the guest's own request held stays in the answer, or a
+  host that repeats requests would tell a guest which of its guesses is the secret. Three ways to
+  confirm a guess remain. The host repeats something past the start of a body, encoded other than by
+  percent-encoding, or put together from parts. It repeats something it stored from an earlier
+  request. Or it returns the credential itself beside the guess.
+- **No request follows one with a body on an intercepted connection**, whether or not a credential was
+  added. A body the two ends frame differently could swallow the next request, with a credential added
+  by then, into something the guest can read. For the same reason the guest's `Connection` header can't
+  drop `Content-Length`.
 - **What a VM may reach is resolved in one place.** [`VmAccess`](../../apps/server/src/vm/VmAccess.ts)
   puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
   and the forge and readable-project choices, which are stored but which nothing enforces yet, so
