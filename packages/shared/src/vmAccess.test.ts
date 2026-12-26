@@ -3,12 +3,14 @@ import {
   ProjectId,
   type ProjectSettingsOverrides,
   type ServerSettings,
+  ThreadId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   applyVmAccessChange,
   resolveVmAccess,
+  vmAccessForNewVm,
   type VmAccessOwner,
   vmCredentialObstacle,
   vmHostTurnedOff,
@@ -61,6 +63,25 @@ describe("VM thread access", () => {
     // The host it added stays when the project no longer has it; reset follows the project again.
     expect(resolveVmAccess(withProject({}), project, owner).allowlist).toEqual(["api.example.com"]);
     expect(applyVmAccessChange(owner, { reset: true })).toEqual({});
+  });
+
+  it("hands a thread over to one VM, until the user takes it back", () => {
+    const given = ThreadId.make("thread-given");
+    const other = ThreadId.make("thread-other");
+    const settings = withProject({});
+    const readableProjects = { [shared]: true };
+    const owner = applyVmAccessChange(
+      {},
+      { readableProjects, handedOver: { [given]: true, [other]: true } },
+    );
+    expect([...resolveVmAccess(settings, project, owner).handedOver]).toEqual([given, other]);
+    // A VM that its agent starts reads the projects its parent does, not what was handed over.
+    expect(vmAccessForNewVm(owner.vmAccess)).toEqual({ readableProjects });
+    expect(vmAccessForNewVm({ handedOver: { [given]: true } })).toBeUndefined();
+
+    const taken = applyVmAccessChange(owner, { handedOver: { [given]: null } });
+    expect([...resolveVmAccess(settings, project, taken).handedOver]).toEqual([other]);
+    expect(applyVmAccessChange(taken, { reset: true })).toEqual({});
   });
 
   it("stays as narrow as it was chosen when the settings widen later", () => {

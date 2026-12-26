@@ -1262,6 +1262,7 @@ export const layer: Layer.Layer<
                 text: projectComposerContextForProvider({
                   text: providerMessage.text,
                   records: providerMessage.context?.records ?? [],
+                  inVm: projection.thread.isolation === "vm",
                 }),
                 hasAttachments: false,
                 // A scheduled delivery keeps its task author's createdBy.
@@ -1859,6 +1860,7 @@ export const layer: Layer.Layer<
         providerMessage: promptMessage,
         manualResume,
         session,
+        inVm: projection.thread.isolation === "vm",
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
@@ -2174,6 +2176,7 @@ export const layer: Layer.Layer<
               : [
                   yield* contextHandoffService.prepareProviderHandoff({
                     threadId: projection.thread.id,
+                    inVm: projection.thread.isolation === "vm",
                     targetRunId: run.id,
                     transferId: null,
                     fromProviderThreadIds: [providerThread.id],
@@ -2241,6 +2244,7 @@ export const layer: Layer.Layer<
           }
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
+            inVm: projection.thread.isolation === "vm",
             targetRunId: run.id,
             transferId,
             fromProviderThreadIds: [providerThread.id],
@@ -2482,6 +2486,7 @@ export const layer: Layer.Layer<
           const createdAt = yield* DateTime.now;
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
+            inVm: projection.thread.isolation === "vm",
             targetRunId: run.id,
             transferId: nativeForkTransfer.id,
             fromProviderThreadIds: [sourceProviderThread.id],

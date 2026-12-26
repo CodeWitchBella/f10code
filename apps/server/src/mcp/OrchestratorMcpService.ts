@@ -204,7 +204,7 @@ const DEFAULT_THREAD_LIST_LIMIT = 10;
 const DEFAULT_THREAD_READ_LIMIT = 10;
 const DEFAULT_THREAD_RUN_LIMIT = 1;
 const DEFAULT_THREAD_ITEM_MAX_CHARS = 500;
-const THREAD_READ_TRUNCATED_NOTE =
+export const THREAD_READ_TRUNCATED_NOTE =
   "Some items are cut off (`textTruncated`). For the rest, raise `maxCharsPerItem`, or read again with that `itemId` and `textOffset=nextTextOffset`.";
 const THREAD_PULL_REQUEST_PREVIEW_LIMIT = 5;
 // Claude Code saves MCP results over ~25k tokens to a file instead of showing them. Bytes, not
@@ -1155,7 +1155,9 @@ function threadPullRequests(
 }
 
 // Awaited background work keeps a thread live after its turn ends, as auto-settle and the sidebar treat it.
-function threadStatus(shell: OrchestrationV2ThreadShell): OrchestratorMcpThreadListItem["status"] {
+export function threadStatus(
+  shell: OrchestrationV2ThreadShell,
+): OrchestratorMcpThreadListItem["status"] {
   if (shell.activityRunStatus != null) return shell.activityRunStatus;
   if (shell.status === "failed") return shell.status;
   return backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])
@@ -1600,8 +1602,8 @@ function timelineItemWithin(
  * The items, read from the end the caller pages toward, whose result fits
  * THREAD_RESULT_MAX_BYTES; `start` is the first kept index. Never empty for a non-empty page.
  */
-function timelineItemsWithinBudget(
-  envelope: Omit<OrchestratorMcpThreadReadResult, "items">,
+export function timelineItemsWithinBudget(
+  envelope: object,
   inputs: ReadonlyArray<Parameters<typeof timelineItem>[0]>,
   newestFirst: boolean,
 ): { readonly items: Array<OrchestratorMcpThreadTimelineItem>; readonly start: number } {

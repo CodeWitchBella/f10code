@@ -2,6 +2,7 @@ import {
   normalizeVmHostName,
   type ProjectId,
   type ServerSettings,
+  type ThreadId,
   type ThreadToolOverrides,
   type VmAccessChange,
   VmAccessOverrides,
@@ -27,8 +28,10 @@ export interface VmAccessOwner {
 export interface VmAccess {
   readonly view: VmAccessView;
   readonly forge: VmForgeAccess;
-  /** Stored, but nothing acts on it yet. */
+  /** Projects whose VM threads the VM may read. */
   readonly readableProjects: ReadonlySet<ProjectId>;
+  /** Threads the user handed over to the VM. */
+  readonly handedOver: ReadonlySet<ThreadId>;
   /** Every entry the thread may reach; a host it turned off matches none of them. */
   readonly allowlist: ReadonlyArray<string>;
   /** `null`: the thread goes without one there, also where a wider entry has one. */
@@ -186,6 +189,7 @@ export function resolveVmAccess(
     overrides.readableProjects ?? {},
     settingsSource("vmReadableProjects"),
   ).map(({ name, ...row }) => ({ projectId: name as ProjectId, ...row }));
+  const handedOver = Object.keys(overrides.handedOver ?? {}).map((id) => id as ThreadId);
 
   // Only the environment opts a server in: a project's own server of the same name isn't it.
   const optedIn = (servers: ServerSettings["mcpServers"]) =>
@@ -227,6 +231,7 @@ export function resolveVmAccess(
         source: overrides.forge === undefined ? settingsSource("vmForgeAccess") : "thread",
       },
       readableProjects,
+      handedOver: handedOver.map((threadId) => ({ threadId })),
       network,
       credentials,
       ...(givenRows.length === 0
@@ -246,6 +251,7 @@ export function resolveVmAccess(
     readableProjects: new Set(
       readableProjects.filter(({ on }) => on).map((project) => project.projectId),
     ),
+    handedOver: new Set(handedOver),
     allowlist,
     credentials: [
       ...credentialEntries.map((entry) => ({
@@ -258,6 +264,18 @@ export function resolveVmAccess(
     ],
     mcpServers: new Set(mcpServers.filter(({ on }) => on).map(({ name }) => name)),
   };
+}
+
+/**
+ * The access a VM that an agent starts gets of its parent's. A thread was handed over to one VM: only
+ * the user widens what others may read, and the agent can put what a task needs in the task.
+ */
+export function vmAccessForNewVm(
+  access: VmAccessOverrides | undefined,
+): VmAccessOverrides | undefined {
+  if (access?.handedOver === undefined) return access;
+  const { handedOver: _handedOver, ...copied } = access;
+  return Object.keys(copied).length === 0 ? undefined : copied;
 }
 
 function applySwitches<Value>(
@@ -283,11 +301,13 @@ export function applyVmAccessChange(
   const current = change.reset === true ? {} : (owner.vmAccess ?? {});
   const forge = change.forge === undefined ? current.forge : (change.forge ?? undefined);
   const readableProjects = applySwitches(current.readableProjects, change.readableProjects);
+  const handedOver = applySwitches<true>(current.handedOver, change.handedOver);
   const network = applySwitches(current.network, change.network);
   const credentials = applySwitches<false>(current.credentials, change.credentials);
   const vmAccess: VmAccessOverrides = {
     ...(forge === undefined ? {} : { forge }),
     ...(readableProjects === undefined ? {} : { readableProjects }),
+    ...(handedOver === undefined ? {} : { handedOver }),
     ...(network === undefined ? {} : { network }),
     ...(credentials === undefined ? {} : { credentials }),
   };

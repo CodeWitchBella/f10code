@@ -6,6 +6,7 @@ import {
   MessageId,
   ProjectId,
   ProviderDriverKind,
+  ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -116,7 +117,10 @@ it.effect("never shows a guest what the thread may reach", () =>
       branch: null,
       worktreePath: null,
       isolation: "vm",
-      vmAccess: { network: { "snapshot.internal.example": true } },
+      vmAccess: {
+        network: { "snapshot.internal.example": true },
+        handedOver: { [ThreadId.make("handed-over-snapshot")]: true },
+      },
       toolOverrides: { mcpServers: { "private-tracker": true } },
       createdBy: "user",
       creationSource: "web",
@@ -131,7 +135,10 @@ it.effect("never shows a guest what the thread may reach", () =>
       type: "thread.vm-access.update",
       commandId: CommandId.make("vm-access:update"),
       threadId,
-      change: { credentials: { "live.internal.example": false } },
+      change: {
+        credentials: { "live.internal.example": false },
+        handedOver: { [ThreadId.make("handed-over-live")]: true },
+      },
     });
     // Its event carries the whole thread again.
     yield* orchestrator.dispatch({
@@ -154,6 +161,6 @@ it.effect("never shows a guest what the thread may reach", () =>
     );
     const { thread } = yield* orchestrator.getThreadProjection(threadId);
     assert.isDefined(thread.vmAccess?.credentials);
-    assert.notMatch(yield* encodeEvents(received), /internal\.example|private-tracker/);
+    assert.notMatch(yield* encodeEvents(received), /internal\.example|private-tracker|handed-over/);
   }).pipe(Effect.provide(Layer.suspend(() => layerTest))),
 );

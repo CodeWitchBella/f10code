@@ -17,11 +17,13 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -36,6 +38,7 @@ import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
@@ -762,9 +765,13 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
     assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread.vmAccess, {
       forge: "read",
     });
+    const host = makeThread(ThreadId.make("thread:host"), yield* DateTime.now);
+    yield* (yield* ProjectionStore.ProjectionStoreV2).apply(threadCreatedEvent("host", host));
     for (const [change, reason] of [
+      [{ handedOver: { [host.id]: true } }, "host-thread"],
       [{ readableProjects: { [ProjectId.make("gone")]: true } }, "unknown-project"],
       [{ mcpServers: { docs: true } }, "unknown-mcp-server"],
+      [{ handedOver: { [ThreadId.make("gone")]: true } }, "unknown-thread"],
     ] as const) {
       const refused = yield* VmAccess.update({ threadId, change }).pipe(Effect.flip);
       assert.equal(refused.reason, reason);

@@ -36,6 +36,7 @@ import {
 } from "./threadPullRequest.ts";
 import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
+import { OrchestrationSearchThreadsInput } from "./threadSearch.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
   ThreadGroup,
@@ -237,7 +238,7 @@ export const OrchestratorMcpVmDelegateTaskInput = Schema.Struct({
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree", "vm"]).annotate({
       description:
-        "'shared' (default): your folder, with your uncommitted changes. 'worktree': its own Git worktree and branch in this VM, from your last commit; for tasks that edit at the same time, or a branch per task. Files Git ignores, such as installed dependencies, aren't in it. 'vm': a new VM and branch, with a copy of this VM's access; starts from the last pushed changes. Only for work that needs its own processes, ports, memory or installed packages.",
+        "'shared' (default): your folder, with your uncommitted changes. 'worktree': its own Git worktree and branch in this VM, from your last commit; for tasks that edit at the same time, or a branch per task. Files Git ignores, such as installed dependencies, aren't in it. 'vm': a new VM and branch, with a copy of this VM's access, without the threads handed over to it; starts from the last pushed changes. Only for work that needs its own processes, ports, memory or installed packages.",
     }),
   ),
   mode: OrchestratorMcpDelegateTaskInput.fields.mode,
@@ -662,6 +663,89 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
   note: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadReadResult = typeof OrchestratorMcpThreadReadResult.Type;
+
+/** The three below are the forms for VM threads: a VM reads only what the user let it. */
+export const OrchestratorMcpVmThreadListInput = Schema.Struct({
+  cursor: Schema.optional(NonNegativeInt),
+  limit: Schema.optional(clampedPositiveInt(50)).annotate({ description: "Max 50." }),
+});
+
+/** Chosen field by field: nothing here may name the host, an account, or a thread the VM can't read. */
+const VmReadableThread = {
+  threadId: ThreadId,
+  title: Schema.String,
+  /** The project's title. */
+  project: Schema.String,
+  status: OrchestratorMcpThreadStatus,
+  branch: Schema.NullOr(Schema.String),
+  handedOver: Schema.optional(Schema.Literal(true)).annotate({
+    description: "The user handed this thread over to this VM.",
+  }),
+  archived: Schema.optional(Schema.Literal(true)),
+  updatedAt: IsoDateTime,
+};
+
+export const OrchestratorMcpVmThreadListResult = Schema.Struct({
+  currentThreadId: ThreadId,
+  threads: Schema.Array(Schema.Struct(VmReadableThread)),
+  nextCursor: Schema.NullOr(NonNegativeInt),
+});
+export type OrchestratorMcpVmThreadListResult = typeof OrchestratorMcpVmThreadListResult.Type;
+
+export const OrchestratorMcpVmThreadSearchInput = Schema.Struct({
+  query: OrchestrationSearchThreadsInput.fields.query,
+  limit: Schema.optional(clampedPositiveInt(20)).annotate({ description: "Max 20." }),
+});
+
+export const OrchestratorMcpVmThreadSearchResult = Schema.Struct({
+  matches: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.String,
+      source: Schema.Literals(["title", "user", "assistant"]),
+      snippet: Schema.optional(Schema.String),
+      messageCreatedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+    }),
+  ),
+});
+export type OrchestratorMcpVmThreadSearchResult = typeof OrchestratorMcpVmThreadSearchResult.Type;
+
+export const OrchestratorMcpVmThreadReadInput = Schema.Struct({
+  threadId: OrchestratorMcpThreadReadInput.fields.threadId,
+  itemId: OrchestratorMcpThreadReadInput.fields.itemId,
+  textOffset: OrchestratorMcpThreadReadInput.fields.textOffset,
+  view: OrchestratorMcpThreadReadInput.fields.view,
+  afterPosition: OrchestratorMcpThreadReadInput.fields.afterPosition,
+  beforePosition: OrchestratorMcpThreadReadInput.fields.beforePosition,
+  limit: OrchestratorMcpThreadReadInput.fields.limit,
+  maxCharsPerItem: OrchestratorMcpThreadReadInput.fields.maxCharsPerItem,
+});
+export type OrchestratorMcpVmThreadReadInput = typeof OrchestratorMcpVmThreadReadInput.Type;
+
+export const OrchestratorMcpVmThreadReadResult = Schema.Struct({
+  thread: Schema.Struct(VmReadableThread),
+  items: Schema.Array(
+    Schema.Struct({
+      position: NonNegativeInt,
+      itemId: TurnItemId,
+      type: Schema.String,
+      status: OrchestrationV2TurnItemStatus,
+      createdBy: Schema.optional(OrchestrationV2Actor).annotate({
+        description: "Who wrote a user_message.",
+      }),
+      title: Schema.optional(Schema.String),
+      text: Schema.NullOr(Schema.String),
+      textTruncated: Schema.optional(Schema.Literal(true)),
+      nextTextOffset: Schema.optional(NonNegativeInt),
+      updatedAt: IsoDateTime,
+    }),
+  ),
+  nextPosition: Schema.NullOr(NonNegativeInt),
+  hasMore: Schema.Boolean,
+  earlierPosition: Schema.NullOr(NonNegativeInt),
+  note: Schema.optional(Schema.String),
+});
+export type OrchestratorMcpVmThreadReadResult = typeof OrchestratorMcpVmThreadReadResult.Type;
 
 export const OrchestratorMcpThreadSendInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,

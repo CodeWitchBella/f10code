@@ -21,6 +21,7 @@ import type {
   TurnItemId,
 } from "@t3tools/contracts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { vmAccessForNewVm } from "@t3tools/shared/vmAccess";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -75,11 +76,12 @@ export function makeSubagentChildThread(input: {
     delegatedFrom: _delegatedFrom,
     handoff: _handoff,
     group: _group,
-    vmAccess,
+    vmAccess: parentAccess,
     vmId: _vmId,
     vmWorktreePath,
     ...inherited
   } = input.parentThread;
+  const vmAccess = vmAccessForNewVm(parentAccess);
   return {
     ...inherited,
     // A native one works in its parent's VM, whose access is not kept with it. Any other gets a VM

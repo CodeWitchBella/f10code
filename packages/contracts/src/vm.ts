@@ -334,10 +334,7 @@ export type VmForgeAccess = typeof VmForgeAccess.Type;
 
 const VM_ACCESS_MAX_ENTRIES = 200;
 
-/**
- * Projects whose threads a VM thread may read; its own is one only when listed. Stored, but
- * nothing acts on it yet, so clients leave it out.
- */
+/** Projects whose VM threads a VM thread may read; its own is one only when listed. */
 export const VmReadableProjects = Schema.Array(ProjectId).check(
   Schema.isMaxLength(VM_ACCESS_MAX_ENTRIES),
 );
@@ -374,6 +371,13 @@ export const VmAccessOverrides = Schema.Struct({
   readableProjects: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.Boolean).check(boundedEntries<boolean>()),
   ),
+  /**
+   * Threads the user handed over: the VM may read them until they are taken back. Never copied to
+   * a VM that an agent starts (`withVmAccess`).
+   */
+  handedOver: Schema.optionalKey(
+    Schema.Record(ThreadId, Schema.Literal(true)).check(boundedEntries<true>()),
+  ),
   /** A host that is off is never reachable, so a wildcard that covers it is off for the thread too. */
   network: Schema.optionalKey(byAllowlistEntry(Schema.Boolean)),
   /** Settings' credentials the thread's requests go without. */
@@ -392,6 +396,11 @@ export const VmAccessChange = Schema.Struct({
   forge: Schema.optionalKey(Schema.NullOr(VmForgeAccess)),
   readableProjects: Schema.optionalKey(
     Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)).check(boundedEntries<boolean | null>()),
+  ),
+  handedOver: Schema.optionalKey(
+    Schema.Record(ThreadId, Schema.NullOr(Schema.Literal(true))).check(
+      boundedEntries<true | null>(),
+    ),
   ),
   network: Schema.optionalKey(byAllowlistEntry(Schema.NullOr(Schema.Boolean))),
   credentials: Schema.optionalKey(byAllowlistEntry(Schema.NullOr(Schema.Literal(false)))),
@@ -424,8 +433,16 @@ export const VmAccessView = Schema.Struct({
     inherited: VmForgeAccess,
     source: VmAccessSource,
   }),
-  /** Not enforced yet. */
   readableProjects: Schema.Array(Schema.Struct({ projectId: ProjectId, ...VmAccessSwitch })),
+  handedOver: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      /** Absent while a client waits for the server's answer, and for a deleted thread. */
+      title: Schema.optionalKey(Schema.String),
+      /** Why it can't be read all the same. */
+      unreadable: Schema.optionalKey(Schema.Literals(["deleted", "host"])),
+    }),
+  ),
   network: Schema.Array(
     Schema.Struct({
       entry: Schema.String,
@@ -494,10 +511,12 @@ export class VmAccessError extends Schema.TaggedError<VmAccessError>()("VmAccess
     "not-found",
     "unknown-project",
     "unknown-mcp-server",
+    "unknown-thread",
+    "host-thread",
     "too-many-entries",
     "failed",
   ]),
-  /** The project or server that isn't known. */
+  /** The project, server or thread it is about. */
   detail: Schema.optionalKey(TrimmedNonEmptyString),
   cause: Schema.optionalKey(Schema.Defect()),
 }) {
@@ -511,6 +530,10 @@ export class VmAccessError extends Schema.TaggedError<VmAccessError>()("VmAccess
         return `There is no project ${this.detail ?? ""} to read.`;
       case "unknown-mcp-server":
         return `VM threads may not use an MCP server called ${this.detail ?? ""}.`;
+      case "unknown-thread":
+        return `There is no thread ${this.detail ?? ""} to hand over.`;
+      case "host-thread":
+        return `"${this.detail ?? ""}" doesn't run in a VM, and a VM can only read threads that do.`;
       case "too-many-entries":
         return "This thread changes too many access entries.";
       case "failed":
@@ -538,9 +561,9 @@ export type VmUnavailableReason = typeof VmUnavailableReason.Type;
 
 /**
  * Every T3 MCP tool a VM thread may list or call; the rest, any added later included, are refused.
- * Each acts on the caller, its own tasks in its VM, or its project's repository. A tool that could
- * do more has a form for VM threads (`VmOrchestratorToolkit`, `VmPullRequestsToolkit`). HTML pages
- * are drawn from the guest's files in the host's sandboxed browser.
+ * Each acts on the caller, its own tasks or its project's repository, or reads threads the user let
+ * its VM read. A tool that could do more has a form for VM threads (`VmThreadsToolkit` and others).
+ * HTML pages are drawn from the guest's files in the host's sandboxed browser.
  */
 export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "send_to_user",
@@ -552,6 +575,9 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "task_status",
   "task_cancel",
   "t3_thread_send",
+  "t3_thread_list",
+  "t3_thread_search",
+  "t3_thread_read",
   "request_secret",
   "pull_request_list",
   "pull_request_read",

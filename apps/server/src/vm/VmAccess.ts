@@ -9,7 +9,7 @@ import {
   type OrchestrationV2DomainEvent,
   type ProjectId,
   type ServerSettings as ServerSettingsValue,
-  type ThreadId,
+  ThreadId,
   threadVmId,
   type VmAccessChange,
   VmAccessError,
@@ -149,12 +149,30 @@ const requireRecord = Effect.fn("VmAccess.requireRecord")(function* (threadId: T
   return record;
 });
 
+/** With the titles of the threads handed over, some of which clients no longer list. */
+const withThreadTitles = Effect.fn("VmAccess.withThreadTitles")(function* (view: VmAccessView) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const handedOver = yield* Effect.forEach(view.handedOver, ({ threadId }) =>
+    Effect.map(projections.findThread(threadId), (thread) =>
+      thread === null || thread.deletedAt !== null
+        ? { threadId, unreadable: "deleted" as const }
+        : {
+            threadId,
+            title: thread.title,
+            ...(thread.isolation === "vm" ? {} : { unreadable: "host" as const }),
+          },
+    ),
+  ).pipe(Effect.mapError(failed));
+  return { ...view, handedOver } satisfies VmAccessView;
+});
+
 const threadView = Effect.fn("VmAccess.threadView")(function* (
   settings: ServerSettingsValue,
   threadId: ThreadId,
 ) {
   const record = yield* requireRecord(threadId);
-  const { view } = yield* accessOf(settings, record).pipe(Effect.mapError(failed));
+  const { view: resolved } = yield* accessOf(settings, record).pipe(Effect.mapError(failed));
+  const view = yield* withThreadTitles(resolved);
   const others = (yield* vmMembers(threadVmId(record)).pipe(Effect.mapError(failed))).filter(
     ({ id }) => id !== threadId,
   );
@@ -175,13 +193,14 @@ export const view = Effect.fn("VmAccess.view")(function* (input: VmAccessGetInpu
     Effect.mapError(failed),
   );
   if ("threadId" in input) return yield* threadView(settings, input.threadId);
-  return resolveVmAccess(settings, input.projectId, applyVmAccessChange({}, input.change ?? {}))
-    .view;
+  return yield* withThreadTitles(
+    resolveVmAccess(settings, input.projectId, applyVmAccessChange({}, input.change ?? {})).view,
+  );
 });
 
 /**
- * Refuses to turn on a project or server nobody has, rather than keep it for one that appears
- * later. For a person's choice only: a copy of a thread's access is taken as it is.
+ * Refuses to turn on a project, server or thread nobody has, rather than keep it for one that appears
+ * later, and to hand over a thread outside a VM, which no VM may read. For a person's choice only: a copy of a thread's access is taken as it is.
  */
 export const requireKnown = Effect.fn("VmAccess.requireKnown")(function* (
   projectId: ProjectId,
@@ -198,6 +217,17 @@ export const requireKnown = Effect.fn("VmAccess.requireKnown")(function* (
     const unknown = added.find((id) => !known.has(id));
     if (unknown !== undefined) {
       return yield* new VmAccessError({ reason: "unknown-project", detail: unknown });
+    }
+  }
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  for (const [id, on] of Object.entries(change.handedOver ?? {})) {
+    if (on === null) continue;
+    const thread = yield* projections.findThread(ThreadId.make(id)).pipe(Effect.mapError(failed));
+    if (thread === null || thread.deletedAt !== null) {
+      return yield* new VmAccessError({ reason: "unknown-thread", detail: id });
+    }
+    if (thread.isolation !== "vm") {
+      return yield* new VmAccessError({ reason: "host-thread", detail: thread.title });
     }
   }
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(

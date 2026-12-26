@@ -19,6 +19,7 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
     readonly providerMessage: OrchestrationV2ConversationMessage;
     readonly manualResume: boolean;
     readonly session: ProviderAdapterSessionRuntime;
+    readonly inVm: boolean;
   }) {
     const { attempt, providerMessage } = input;
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -61,6 +62,7 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
           projectComposerContextForProvider({
             text: part.text,
             records: part.context?.records ?? [],
+            inVm: input.inVm,
           }),
         );
         return part.createdBy === "user" && promptMessages[index - 1]?.createdBy === "agent"

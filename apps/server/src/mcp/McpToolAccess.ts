@@ -160,9 +160,12 @@ export const reads = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>)
 // database. A burst of agents reading history took every reader, and UI reads waited behind them.
 const historyReads = Semaphore.makeUnsafe(2);
 
+/** Waits for one of those places, for a caller that has a queue of its own before it. */
+export const inHistoryRead = historyReads.withPermits(1);
+
 /** A read over many threads or a whole timeline. Only two run at once; the rest wait their turn. */
 export const readsHistory = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
-  reads((params: P) => historyReads.withPermits(1)(handle(params)));
+  reads((params: P) => inHistoryRead(handle(params)));
 
 export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);

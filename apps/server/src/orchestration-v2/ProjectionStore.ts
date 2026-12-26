@@ -688,6 +688,11 @@ export interface ProjectionTimelinePageOptions {
   readonly attachmentId?: string;
   readonly view?: "messages" | "activity";
   readonly limit: number;
+  /**
+   * Leaves out the items taken over from any other thread, before positions are counted. The
+   * thread's own are always in the page.
+   */
+  readonly inheritedFrom?: ReadonlySet<ThreadId>;
 }
 export interface ProjectionTimelinePage {
   readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
@@ -696,6 +701,21 @@ export interface ProjectionTimelinePage {
   readonly hasMore: boolean;
   /** Matches exist before the page. */
   readonly hasEarlier: boolean;
+  /** The thread has items that `inheritedFrom` left out, whether or not this page would hold them. */
+  readonly leftOut?: true;
+}
+
+export interface VmReadScope {
+  readonly vmId: VmId;
+  readonly handedOver: ReadonlySet<ThreadId>;
+  readonly projects: ReadonlySet<ProjectId>;
+}
+
+/** A thread that a VM may read, archived ones and native subagents' included. */
+export interface VmReadableThread {
+  readonly id: ThreadId;
+  readonly archived: boolean;
+  readonly nativeSubagent: boolean;
 }
 
 export interface ShellSnapshotOptions {
@@ -898,6 +918,13 @@ export interface ProjectionStoreV2Shape {
   readonly listThreadIdsOfVm: (
     vmId: VmId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  /**
+   * Every thread a VM may read, last updated first: VM threads that are not deleted, of that VM,
+   * handed over, or in one of the projects.
+   */
+  readonly listVmReadableThreads: (
+    scope: VmReadScope,
+  ) => Effect.Effect<ReadonlyArray<VmReadableThread>, ProjectionStoreV2Error>;
   /**
    * Every VM thread, deleted ones included since others can descend from them: the VM it works in
    * when that is another's, and the thread whose task it is.
@@ -11422,7 +11449,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         (row) => `${row.thread_id}:${row.turn_item_id}`,
                       ),
                     );
-              const inView = index.visible
+              const { inheritedFrom } = options;
+              const readable =
+                inheritedFrom === undefined
+                  ? index.visible
+                  : index.visible.filter(
+                      ({ sourceThreadId }) =>
+                        sourceThreadId === threadId || inheritedFrom.has(sourceThreadId),
+                    );
+              const inView = readable
                 .map((row, position) => ({ ...row, position }))
                 .filter((row) =>
                   options.itemId === undefined
@@ -11449,7 +11484,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               const pageStart = page[0]?.position ?? (options.afterPosition ?? -1) + 1;
               return {
                 page,
-                totalItems: index.visible.length,
+                leftOut: readable.length < index.visible.length,
+                totalItems: readable.length,
                 hasMore:
                   options.beforePosition === undefined
                     ? matching.length > page.length
@@ -11457,8 +11493,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 hasEarlier: (inView[0]?.position ?? Number.POSITIVE_INFINITY) < pageStart,
               };
             });
-            const { page, totalItems, hasMore, hasEarlier } =
-              local === null ? yield* whole : yield* readLocalTimelinePage(local, options);
+            const { page, totalItems, hasMore, hasEarlier, leftOut } =
+              local === null
+                ? yield* whole
+                : { ...(yield* readLocalTimelinePage(local, options)), leftOut: false };
             const sources = yield* encodeTimelineSources(
               page
                 .filter((row) => row.synthetic === undefined)
@@ -11507,7 +11545,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 };
               }),
             );
-            return { items, totalItems, hasMore, hasEarlier };
+            return {
+              items,
+              totalItems,
+              hasMore,
+              hasEarlier,
+              ...(leftOut ? { leftOut: true as const } : {}),
+            };
           }),
         )
         .pipe(
@@ -13368,6 +13412,40 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return rows.map((row) => ThreadId.make(row.thread_id));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const listVmReadableThreads = Effect.fn("ProjectionStore.listVmReadableThreads")(function* ({
+      vmId,
+      handedOver,
+      projects,
+    }: VmReadScope) {
+      const rows = yield* sql<{
+        readonly thread_id: string;
+        readonly archived_at: string | null;
+        readonly native_subagent: number;
+      }>`
+        SELECT
+          t.thread_id,
+          t.archived_at,
+          json_extract(t.payload_json, '$.lineage.relationshipToParent') IS 'subagent'
+            AND json_extract(t.payload_json, '$.creationSource') IS 'provider' AS native_subagent
+        FROM orchestration_v2_projection_threads t
+        INNER JOIN projection_projects p ON p.project_id = t.project_id
+        WHERE t.deleted_at IS NULL
+          AND p.deleted_at IS NULL
+          AND json_extract(t.payload_json, '$.isolation') = 'vm'
+          AND (
+            COALESCE(json_extract(t.payload_json, '$.vmId'), t.thread_id) = ${vmId}
+            OR t.thread_id IN (SELECT value FROM json_each(${encodeIdList([...handedOver])}))
+            OR t.project_id IN (SELECT value FROM json_each(${encodeIdList([...projects])}))
+          )
+        ORDER BY t.updated_at DESC, t.thread_id DESC
+      `;
+      return rows.map((row) => ({
+        id: ThreadId.make(row.thread_id),
+        archived: row.archived_at !== null,
+        nativeSubagent: row.native_subagent === 1,
+      }));
+    }, Effect.mapError(shellSnapshotReadError));
+
     const listVmThreadLinks = Effect.fn("ProjectionStore.listVmThreadLinks")(function* () {
       const rows = yield* sql<{
         readonly thread_id: string;
@@ -13740,6 +13818,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       findWelcomeThreadId: readOnReader(findWelcomeThreadId),
       listVmThreadIds: readOnReader(listVmThreadIds),
       listThreadIdsOfVm: readOnReader(listThreadIdsOfVm),
+      listVmReadableThreads: readOnReader(listVmReadableThreads),
       listVmThreadLinks: readOnReader(listVmThreadLinks),
       getDelegationLoad: readOnReader(getDelegationLoad),
       listActiveShellIndex: readOnReader(listActiveShellIndex),

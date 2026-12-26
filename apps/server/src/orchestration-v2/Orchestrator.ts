@@ -731,7 +731,7 @@ export class OrchestratorV2 extends Context.Service<OrchestratorV2, Orchestrator
 export const droppedSteerText = (steer: {
   readonly threadId: ThreadId;
   readonly text: string;
-  /** The sender's agent works in a VM, where it can't read other threads. */
+  /** The sender's agent works in a VM, where it may not be able to read that thread. */
   readonly vm: boolean;
 }) =>
   steer.vm
@@ -3410,6 +3410,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : yield* contextHandoffService
               .prepareProviderHandoff({
                 threadId,
+                inVm: projection.thread.isolation === "vm",
                 targetRunId: queuedRun.id,
                 transferId,
                 fromProviderThreadIds:
@@ -8159,6 +8160,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       restartHandoff = yield* contextHandoffService
         .prepareProviderHandoff({
           threadId: input.command.threadId,
+          inVm: input.projection.thread.isolation === "vm",
           targetRunId: targetRun.id,
           transferId,
           fromProviderThreadIds: [providerThread.id],
@@ -10904,6 +10906,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : yield* contextHandoffService
             .prepareProviderHandoff({
               threadId: command.threadId,
+              inVm: projection.thread.isolation === "vm",
               targetRunId: runId,
               transferId: providerSwitchTransferId,
               fromProviderThreadIds:

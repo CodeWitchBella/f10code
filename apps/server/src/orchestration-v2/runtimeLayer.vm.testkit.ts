@@ -229,7 +229,12 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
           type: "thread.vm-access.update",
           commandId: CommandId.make("vm-task-access"),
           threadId: first,
-          change: { network: { "registry.npmjs.org": false }, mcpServers: { notes: false } },
+          change: {
+            network: { "registry.npmjs.org": false },
+            mcpServers: { notes: false },
+            // For this VM only: its agent can't pass on what the user handed over.
+            handedOver: { [ThreadId.make("vm-task-handed-over")]: true },
+          },
         });
         yield* orchestrator.dispatch({
           type: "message.dispatch",

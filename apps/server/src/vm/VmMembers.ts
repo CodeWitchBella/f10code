@@ -10,6 +10,7 @@ import {
   threadVmId,
   VmId,
 } from "@t3tools/contracts";
+import { vmAccessForNewVm } from "@t3tools/shared/vmAccess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -125,20 +126,28 @@ export const vmMembersBeside = (
     Effect.map((members) => members.filter(({ id }) => id !== thread.id)),
   );
 
-/** The thread with its VM's access, which its own record lacks when the VM is another thread's. */
+/**
+ * The thread with its VM's access, which its own record lacks when the VM is another thread's. As a
+ * session or another VM takes it over: without the threads handed over to this one.
+ */
 export const withVmAccess = Effect.fn("VmMembers.withAccess")(function* (
   thread: OrchestrationV2AppThread,
 ) {
   if (thread.isolation !== "vm") return thread;
-  if (thread.vmId === undefined && !isProviderNativeSubagentThread(thread)) return thread;
+  if (thread.vmId === undefined && !isProviderNativeSubagentThread(thread)) {
+    const { vmAccess: _vmAccess, ...own } = thread;
+    const vmAccess = vmAccessForNewVm(thread.vmAccess);
+    return { ...own, ...(vmAccess === undefined ? {} : { vmAccess }) };
+  }
   const record = yield* vmRecordOf(thread.id);
   if (record === undefined) return yield* new VmRecordMissingError({ threadId: thread.id });
   const { vmAccess: _vmAccess, toolOverrides, ...own } = thread;
   const { mcpServers: _mcpServers, ...tools } = toolOverrides ?? {};
   const mcpServers = record.toolOverrides?.mcpServers;
+  const vmAccess = vmAccessForNewVm(record.vmAccess);
   return {
     ...own,
-    ...(record.vmAccess === undefined ? {} : { vmAccess: record.vmAccess }),
+    ...(vmAccess === undefined ? {} : { vmAccess }),
     toolOverrides: { ...tools, ...(mcpServers === undefined ? {} : { mcpServers }) },
   };
 });

@@ -95,6 +95,8 @@ import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
+import * as VmThreadsHandlers from "./toolkits/thread/vmHandlers.ts";
+import { VmThreadsToolkit } from "./toolkits/thread/vmTools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
@@ -1578,6 +1580,7 @@ const asVmToolForms = Effect.fn("McpHttpServer.asVmToolForms")(function* <A, E, 
 const VM_TOOL_FORMS: ReadonlySet<string> = new Set([
   ...Object.keys(VmOrchestratorToolkit.tools),
   ...Object.keys(VmPullRequestsToolkit.tools),
+  ...Object.keys(VmThreadsToolkit.tools),
 ]);
 
 /**
@@ -1721,7 +1724,10 @@ export const layerOrchestratorToolkit = Layer.merge(
   toolkitRegistration(VmOrchestratorToolkit, OrchestratorHandlers.layerVm, { forVmThreads: true }),
 ).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
 
-export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
+export const layerThreadToolkit = Layer.merge(
+  servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer),
+  toolkitRegistration(VmThreadsToolkit, VmThreadsHandlers.layer, { forVmThreads: true }),
+);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);

@@ -436,6 +436,7 @@ export const layer: Layer.Layer<
             mcpAppModelContext,
             input.threadId,
           );
+          const inVm = (yield* projections.findThread(input.threadId))?.isolation === "vm";
           yield* loaded.session.value
             .steerTurn({
               threadId: input.threadId,
@@ -453,6 +454,7 @@ export const layer: Layer.Layer<
                   projectComposerContextForProvider({
                     text: message.text,
                     records: message.context?.records ?? [],
+                    inVm,
                   }),
                 ),
                 attachments: message.attachments,

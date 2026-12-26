@@ -180,6 +180,7 @@ import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmCredentials from "./vm/VmCredentials.ts";
 import * as VmDelegation from "./vm/VmDelegation.ts";
 import * as VmForge from "./vm/VmForge.ts";
+import * as VmThreads from "./vm/VmThreads.ts";
 import * as VmGivenCredentials from "./vm/VmGivenCredentials.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
@@ -905,6 +906,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.provide(PullRequestProviderRegistry.layer),
       Layer.provide(SourceControlRateLimit.layer),
     ),
+    VmThreads.layer,
   ).pipe(Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, VmBranches.layer))),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),

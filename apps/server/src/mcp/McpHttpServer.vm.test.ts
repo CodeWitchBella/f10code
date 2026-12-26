@@ -51,8 +51,8 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
       const vmToken = yield* tokenFor("thread-vm", true);
       const hostToken = yield* tokenFor("thread-host", false);
       const DeniedToolkit = Toolkit.make(
-        Tool.make("t3_thread_list", {
-          description: "Lists threads.",
+        Tool.make("t3_project_list", {
+          description: "Lists projects.",
           success: Schema.Struct({ ok: Schema.Boolean }),
           failure: OrchestratorMcpFailure,
           failureMode: "return",
@@ -84,7 +84,7 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
           McpHttpServer.toolkitRegistration(
             DeniedToolkit,
             McpToolAccess.toLayer(DeniedToolkit, {
-              t3_thread_list: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
+              t3_project_list: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
             }),
           ),
           registerForm("host"),
@@ -174,9 +174,9 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
         const missing = (yield* vm.call("no_such_tool", {})).error?.message;
         expect(missing).toContain("Tool 'no_such_tool' not found");
         for (const [name, args] of [
-          ["t3_thread_list", {}],
+          ["t3_project_list", {}],
           ["tool_search", { query: "task" }],
-          ["tool_call", { name: "t3_thread_list", arguments: {} }],
+          ["tool_call", { name: "t3_project_list", arguments: {} }],
         ] as const) {
           expect((yield* vm.call(name, args)).error?.message).toBe(
             missing!.replace("no_such_tool", name),
@@ -184,11 +184,11 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
         }
       }
       const host = yield* session(hostToken);
-      expect(yield* host.listed).toEqual(["send_to_user", "t3_thread_list", "task_status"]);
+      expect(yield* host.listed).toEqual(["send_to_user", "t3_project_list", "task_status"]);
       expect((yield* host.call("task_status", {})).result?.structuredContent).toEqual({
         form: "host",
       });
-      expect((yield* host.call("t3_thread_list", {})).result?.structuredContent).toEqual({
+      expect((yield* host.call("t3_project_list", {})).result?.structuredContent).toEqual({
         ok: true,
       });
     }),
