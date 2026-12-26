@@ -1,6 +1,6 @@
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
+import { vmAccessChanged } from "@t3tools/client-runtime/vm-access";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react-native";
 import { type ReactNode } from "react";
@@ -103,7 +103,7 @@ export function ThreadVmAccessRouteScreen({ route }: StaticScreenProps<ThreadVmA
         environmentId,
         threadId,
         projectId: thread.projectId,
-        changed: hasOwnVmAccess(thread),
+        changed: vmAccessChanged(thread),
       }}
     />
   );

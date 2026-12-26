@@ -88,7 +88,10 @@ export function VmAccessList({
   const { view, change, canManage } = access;
   const task = target.kind === "task";
   // From the stored choices, as the view has no row for some.
-  const changed = target.kind === "thread" ? target.changed : target.change !== undefined;
+  const changed =
+    target.kind === "thread"
+      ? (view?.shared?.changed ?? target.changed ?? false)
+      : target.change !== undefined;
   // A draft's own choices are only on this device, so it can always drop them.
   const canReset = target.kind === "draft" || (access.connected && canManage);
 
@@ -372,6 +375,11 @@ export function VmAccessList({
               <T>What this thread's VM and everything in it may reach. Agents can't change it.</T>
             )}
           </Text>
+          {view?.shared !== undefined && view.shared.threads > 0 ? (
+            <Text textRole="footnote" className="px-4 text-foreground-muted">
+              <T>Other threads work in this VM too, with the same access.</T>
+            </Text>
+          ) : null}
           {!access.connected ? (
             <Notice
               icon="info.circle"

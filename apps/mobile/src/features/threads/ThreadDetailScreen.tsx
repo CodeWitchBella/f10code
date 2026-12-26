@@ -107,6 +107,7 @@ import {
   useSyncExternalStore,
   type ComponentProps,
 } from "react";
+import { FORCE_STOP_SHARED_VM, sharesVm } from "@t3tools/client-runtime/vm-access";
 import { useGT, useLocale, useMessages, plural, part } from "gt-react-native";
 
 import {
@@ -1019,7 +1020,12 @@ function ThreadDetailBody(
                 onPress: () =>
                   Dialog.confirm({
                     title: gt`Force stop the agent?`,
-                    message: gt`It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.`,
+                    message: sharesVm(
+                      props.selectedThread,
+                      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
+                    )
+                      ? messages(FORCE_STOP_SHARED_VM)
+                      : gt`It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.`,
                     confirmText: gt`Force stop`,
                     destructive: true,
                     onConfirm: () => void forceStop(runStop.runId),

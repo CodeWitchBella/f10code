@@ -6863,6 +6863,7 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
+  "ee1d51844574a8f1": "Andra trådar arbetar också i den här VM:en. Tvångsstopp stoppar hela VM:en, och deras omgångar avslutas med den.",
   "889f626cd79e0c33": "Utelämna porten. VM-trådar når tillåtna värdar endast på port 443.",
   "9272831df5f1077f": "Använd ett värdnamn. VM-trådar kan inte nå IP-adresser.",
   "12ed79fc4f58ec50": "T3 Codes egna VM-värdar kan inte läggas till.",
@@ -12382,6 +12383,7 @@
       }
     ]
   ],
+  "dcfc89bd4f16e51d": "Delad",
   "8e21f25c187cb9ee": "Ändrad",
   "4c82f95b07687576": "Samma som projektet",
   "de533f3b7a625f7b": "Modellen är inte tillgänglig",
@@ -12846,6 +12848,7 @@
   "3743dd2e9acce566": ["Använd projektets inställning för ", ["name"]],
   "a96c514513f8783e": "Vad VM:arna för den här uppgiftens trådar får nå. Agenter kan inte ändra det.",
   "6fadd0371fb86b8e": "Vad den här trådens VM och allt i den får nå. Agenter kan inte ändra det.",
+  "4903f428ad54c48f": "Andra trådar arbetar också i den här VM:en, med samma åtkomst.",
   "158b89b13ef8a92c": "Läser åtkomst…",
   "7c785ec68fc205f5": "Sparar…",
   "84bfbbe7fc4874e4": "Den här tråden har ingen VM-åtkomst att visa.",

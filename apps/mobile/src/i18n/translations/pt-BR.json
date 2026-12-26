@@ -6888,6 +6888,7 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automaticamente antes de o cache expirar",
   "29996e99c60908c9": "Contexto compactado antes do envio",
+  "ee1d51844574a8f1": "Outras threads também trabalham nesta VM. Forçar parada para a VM inteira, e os turnos delas terminam junto.",
   "889f626cd79e0c33": "Omita a porta. As threads em VM só acessam os hosts permitidos pela porta 443.",
   "9272831df5f1077f": "Use um nome de host. As threads em VM não conseguem acessar endereços IP.",
   "12ed79fc4f58ec50": "Os hosts de VM do próprio T3 Code não podem ser adicionados.",
@@ -12478,6 +12479,7 @@
       }
     ]
   ],
+  "dcfc89bd4f16e51d": "Compartilhado",
   "8e21f25c187cb9ee": "Alterado",
   "4c82f95b07687576": "Igual ao projeto",
   "de533f3b7a625f7b": "Modelo indisponível",
@@ -12953,6 +12955,7 @@
   "3743dd2e9acce566": ["Usar a configuração do projeto para ", ["name"]],
   "a96c514513f8783e": "O que as VMs das threads desta tarefa podem acessar. Os agentes não podem alterar isso.",
   "6fadd0371fb86b8e": "O que a VM desta thread e tudo nela podem acessar. Os agentes não podem alterar isso.",
+  "4903f428ad54c48f": "Outras threads também trabalham nesta VM, com o mesmo acesso.",
   "158b89b13ef8a92c": "Lendo o acesso…",
   "7c785ec68fc205f5": "Salvando…",
   "84bfbbe7fc4874e4": "Esta thread não tem acesso de VM para mostrar.",

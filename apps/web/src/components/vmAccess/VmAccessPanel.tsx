@@ -62,7 +62,10 @@ export function VmAccessPanel({
   const task = target.kind === "task";
   // A draft's own choices are only on this device, so it can always drop them.
   // From the stored choices, as the view has no row for some, such as a deleted project's.
-  const changed = target.kind === "thread" ? target.changed : target.change !== undefined;
+  const changed =
+    target.kind === "thread"
+      ? (view?.shared?.changed ?? target.changed ?? false)
+      : target.change !== undefined;
   const canReset = canChange || target.kind === "draft";
 
   const sectionProps = (id: SectionId) => ({
@@ -89,6 +92,11 @@ export function VmAccessPanel({
           )}
         </p>
       </div>
+      {view?.shared !== undefined && view.shared.threads > 0 ? (
+        <PanelNote>
+          <T>Other threads work in this VM too, with the same access.</T>
+        </PanelNote>
+      ) : null}
       {access.saveError === null ? null : (
         <PanelNote role="alert">
           <span className="text-destructive-foreground">{access.saveError}</span>

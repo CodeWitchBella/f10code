@@ -11,6 +11,7 @@ import {
   macOSMemoryMessage,
   shownHostPressureKinds,
 } from "@t3tools/client-runtime/host-pressure-dismissals";
+import { FORCE_STOP_SHARED_VM, sharesVm } from "@t3tools/client-runtime/vm-access";
 import { hostReportsMoveBlockers, threadCanMoveNow } from "@t3tools/client-runtime/state/peerLinks";
 import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -460,7 +461,11 @@ function HostPressureAgentRow(props: {
               latestRun !== null && latestRun.status !== "queued" ? latestRun.runId : null;
             void confirm({
               title: m(msg("Force stop the agent?")),
-              message: m(msg`Force stop kills ${{ name }}'s processes and ends its turn.`),
+              message:
+                thread !== null &&
+                sharesVm(thread, appAtomRegistry.get(environmentThreadShells.threadShellsAtom))
+                  ? m(FORCE_STOP_SHARED_VM)
+                  : m(msg`Force stop kills ${{ name }}'s processes and ends its turn.`),
               confirmText: m(msg("Force stop")),
               destructive: true,
             }).then((confirmed) => {

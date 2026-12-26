@@ -24,8 +24,8 @@ export type VmAccessTarget = {
   | {
       readonly kind: "thread";
       readonly threadId: ThreadId;
-      /** Whether it stores choices of its own. */
-      readonly changed: boolean;
+      /** From `vmAccessChanged`. */
+      readonly changed: boolean | undefined;
     }
   | {
       /** Threads that don't exist yet: a draft's, or those a scheduled task starts. */

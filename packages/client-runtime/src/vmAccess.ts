@@ -1,10 +1,13 @@
 import {
   AuthProvidersManageScope,
   EnvironmentAuthorizationError,
+  isProviderNativeSubagentThread,
   isVmInternalHostName,
   normalizeVmHostName,
+  type OrchestrationV2AppThread,
   type ProjectId,
   type ScheduledTask,
+  threadVmId,
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
   type VmAccessChange,
   type VmAccessView,
@@ -17,6 +20,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { type M, mSource, msg } from "gt-i18n";
 
+import type { EnvironmentThreadShell } from "./state/models.ts";
 import { shouldRetryThreadOutboxDelivery } from "./state/threadOutbox.ts";
 
 const isAllowlist = Schema.is(VmNetworkAllowlist);
@@ -27,12 +31,42 @@ const isAllowlist = Schema.is(VmNetworkAllowlist);
  */
 export const VM_FORGE_AND_READING_ENFORCED: boolean = false;
 
-/** Whether a thread chose any of its access itself, as opposed to following its project. */
-export function hasOwnVmAccess(thread: VmAccessOwner): boolean {
+/**
+ * Whether a VM thread's access differs from its project's. Undefined when it works in another
+ * thread's VM, whose access only the server's view tells (`shared`).
+ */
+export function vmAccessChanged(
+  thread: VmAccessOwner & Pick<OrchestrationV2AppThread, "vmId">,
+): boolean | undefined {
+  if (thread.vmId !== undefined) return undefined;
   return (
     thread.vmAccess !== undefined || Object.keys(thread.toolOverrides?.mcpServers ?? {}).length > 0
   );
 }
+
+type VmThread = Pick<EnvironmentThreadShell, "environmentId" | "source">;
+
+/** Whether other threads work in a thread's VM, so what is done to it is done to them. */
+export function sharesVm(
+  { environmentId, source: thread }: VmThread,
+  threads: ReadonlyArray<VmThread>,
+): boolean {
+  return (
+    thread.isolation === "vm" &&
+    threads.some(
+      ({ source: other, ...at }) =>
+        other.isolation === "vm" &&
+        other.id !== thread.id &&
+        at.environmentId === environmentId &&
+        threadVmId(other) === threadVmId(thread) &&
+        !isProviderNativeSubagentThread(other),
+    )
+  );
+}
+
+export const FORCE_STOP_SHARED_VM = msg(
+  "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",
+);
 
 /**
  * What a draft or a scheduled task keeps after `change`, holding only choices; undefined when it
@@ -93,6 +127,7 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
   const own = { on: true, inherited: false, source: "thread" as const };
   const forge = change.forge === undefined && reset ? null : change.forge;
   return {
+    ...(view.shared === undefined ? {} : { shared: view.shared }),
     forge:
       forge === undefined || (forge === null && view.forge.source !== "thread")
         ? view.forge

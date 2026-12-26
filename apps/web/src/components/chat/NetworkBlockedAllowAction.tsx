@@ -3,7 +3,7 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { allowlistCandidateHost, hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
+import { allowlistCandidateHost, vmAccessChanged } from "@t3tools/client-runtime/vm-access";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
 import { useAtomValue } from "@effect/atom-react";
@@ -23,7 +23,7 @@ const stopRowToggle = (event: KeyboardEvent<HTMLElement> | MouseEvent<HTMLElemen
 
 /**
  * Opens the project's VM network allowlist with the blocked host filled in, or the thread's own
- * access where the thread is what turned the host off.
+ * access where the thread is what turned the host off, or its VM is another thread's.
  */
 export function NetworkBlockedAllowAction({
   threadRef,
@@ -48,7 +48,10 @@ export function NetworkBlockedAllowAction({
     openAt ??
     (thread === undefined || !settings
       ? null
-      : vmHostTurnedOff(settings, thread.projectId, thread, host));
+      : // Only the server knows which thread's choices apply in a VM of another thread.
+        thread.vmId !== undefined
+        ? host
+        : vmHostTurnedOff(settings, thread.projectId, thread, host));
   if (thread !== undefined && turnedOff !== null) {
     return (
       <Popover open={openAt !== null} onOpenChange={(open) => setOpenAt(open ? turnedOff : null)}>
@@ -81,7 +84,7 @@ export function NetworkBlockedAllowAction({
               environmentId: threadRef.environmentId,
               threadId: threadRef.threadId,
               projectId: thread.projectId,
-              changed: hasOwnVmAccess(thread),
+              changed: vmAccessChanged(thread),
             }}
           />
         </PopoverPopup>

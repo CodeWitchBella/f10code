@@ -24,6 +24,7 @@ import {
 } from "@t3tools/contracts";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { AsyncResult } from "effect/reactivity";
+import { FORCE_STOP_SHARED_VM, sharesVm } from "@t3tools/client-runtime/vm-access";
 import { useGT, useMessages } from "gt-react-native";
 import { createContext, type ReactNode, use, useState } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
@@ -32,6 +33,8 @@ import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Toast } from "../../components/ui/Toast";
 import { useNowMinuteMs } from "../../lib/clock";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentThreadShells } from "../../state/threads";
 import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -299,6 +302,7 @@ function HostPressureAgentRow(props: {
   readonly onOpenThread: OpenThread;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const collapseWarning = use(CollapseWarning);
   const threadId = props.agent.threadId;
@@ -380,7 +384,11 @@ function HostPressureAgentRow(props: {
               latestRun !== null && latestRun.status !== "queued" ? latestRun.runId : null;
             Dialog.confirm({
               title: gt`Force stop the agent?`,
-              message: gt`Force stop kills ${{ name }}'s processes and ends its turn.`,
+              message:
+                thread !== null &&
+                sharesVm(thread, appAtomRegistry.get(environmentThreadShells.threadShellsAtom))
+                  ? m(FORCE_STOP_SHARED_VM)
+                  : gt`Force stop kills ${{ name }}'s processes and ends its turn.`,
               confirmText: gt`Force stop`,
               destructive: true,
               onConfirm: () => void forceStop(threadId, runId),

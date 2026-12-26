@@ -24,7 +24,7 @@ import type {
   ServerSettings,
   ThreadId,
 } from "@t3tools/contracts";
-import { hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
+import { vmAccessChanged } from "@t3tools/client-runtime/vm-access";
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -276,9 +276,12 @@ function OptionMenu(props: {
 function VmAccessOption(props: VmAccessRow) {
   const gt = useGT();
   const label = gt`VM access`;
-  const value = props.changed
-    ? gt({ context: "this access differs from the project's settings" })`Changed`
-    : gt({ context: "a thread's VM access" })`Same as the project`;
+  const value =
+    props.changed === undefined
+      ? gt({ context: "a thread's VM access, one with the other threads in its VM" })`Shared`
+      : props.changed
+        ? gt({ context: "this access differs from the project's settings" })`Changed`
+        : gt({ context: "a thread's VM access" })`Same as the project`;
   return (
     <Pressable
       accessibilityRole="button"
@@ -348,7 +351,7 @@ type ThreadSettingsSessionProps = {
   readonly vmAccess?: VmAccessRow | undefined;
 };
 
-type VmAccessRow = { readonly changed: boolean; readonly onPress: () => void };
+type VmAccessRow = { readonly changed: boolean | undefined; readonly onPress: () => void };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
 export type ExistingThreadSettingsRouteParams = {
@@ -1401,7 +1404,7 @@ export function ExistingThreadSettingsRouteScreen({
       vmAccess={
         vmThread?.isolation === "vm"
           ? {
-              changed: hasOwnVmAccess(vmThread),
+              changed: vmAccessChanged(vmThread),
               onPress: () =>
                 navigation.navigate("ThreadVmAccess", {
                   environmentId: route.params.environmentId,

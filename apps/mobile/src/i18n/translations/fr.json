@@ -6914,6 +6914,7 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
+  "ee1d51844574a8f1": "D’autres fils travaillent aussi dans cette VM. Forcer l’arrêt arrête toute la VM, et leurs tours se terminent avec elle.",
   "889f626cd79e0c33": "Omettez le port. Les fils en VM n’atteignent les hôtes autorisés que sur le port 443.",
   "9272831df5f1077f": "Utilisez un nom d’hôte. Les fils en VM ne peuvent pas atteindre d’adresses IP.",
   "12ed79fc4f58ec50": "Les hôtes VM internes de T3 Code ne peuvent pas être ajoutés.",
@@ -12497,6 +12498,7 @@
       }
     ]
   ],
+  "dcfc89bd4f16e51d": "Partagé",
   "8e21f25c187cb9ee": "Modifié",
   "4c82f95b07687576": "Comme le projet",
   "de533f3b7a625f7b": "Modèle indisponible",
@@ -12969,6 +12971,7 @@
   "3743dd2e9acce566": ["Utiliser le réglage du projet pour ", ["name"]],
   "a96c514513f8783e": "Ce que les VM des fils de cette tâche peuvent joindre. Les agents ne peuvent pas le modifier.",
   "6fadd0371fb86b8e": "Ce que la VM de ce fil et tout ce qu’elle contient peuvent joindre. Les agents ne peuvent pas le modifier.",
+  "4903f428ad54c48f": "D’autres fils travaillent aussi dans cette VM, avec le même accès.",
   "158b89b13ef8a92c": "Lecture de l’accès…",
   "7c785ec68fc205f5": "Enregistrement…",
   "84bfbbe7fc4874e4": "Ce fil n’a aucun accès de VM à afficher.",

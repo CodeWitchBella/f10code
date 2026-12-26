@@ -3,7 +3,7 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
+import { vmAccessChanged } from "@t3tools/client-runtime/vm-access";
 import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -78,13 +78,13 @@ export function ThreadVmAccessMenu({
 }) {
   const thread = useQuietThreadProjection(threadRef)?.projection.thread;
   if (thread?.isolation !== "vm") return null;
-  const changed = hasOwnVmAccess(thread);
-  if (onlyChanged && !changed) return null;
+  const changed = vmAccessChanged(thread);
+  if (onlyChanged && changed === false) return null;
   return (
     <ComposerVmAccessMenu
       size={size}
       hidden={hidden}
-      changed={changed}
+      changed={changed === true}
       target={{
         kind: "thread",
         environmentId: threadRef.environmentId,

@@ -7612,6 +7612,7 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
+  "ee1d51844574a8f1": "W tej VM pracują też inne wątki. Wymuszone zatrzymanie zatrzymuje całą VM, a ich tury kończą się razem z nią.",
   "889f626cd79e0c33": "Pomiń port. Wątki VM łączą się z dozwolonymi hostami tylko na porcie 443.",
   "9272831df5f1077f": "Użyj nazwy hosta. Wątki VM nie mogą łączyć się z adresami IP.",
   "12ed79fc4f58ec50": "Nie można dodać wewnętrznych hostów VM T3 Code.",
@@ -13519,6 +13520,7 @@
       }
     ]
   ],
+  "dcfc89bd4f16e51d": "Wspólny",
   "8e21f25c187cb9ee": "Zmieniony",
   "4c82f95b07687576": "Tak jak projekt",
   "de533f3b7a625f7b": "Model niedostępny",
@@ -14015,6 +14017,7 @@
   "3743dd2e9acce566": ["Użyj ustawienia projektu dla ", ["name"]],
   "a96c514513f8783e": "Z czym mogą się łączyć VM wątków tego zadania. Agenci nie mogą tego zmienić.",
   "6fadd0371fb86b8e": "Z czym może się łączyć VM tego wątku i wszystko, co w niej działa. Agenci nie mogą tego zmienić.",
+  "4903f428ad54c48f": "W tej VM pracują też inne wątki, z tym samym dostępem.",
   "158b89b13ef8a92c": "Odczytywanie dostępu…",
   "7c785ec68fc205f5": "Zapisywanie…",
   "84bfbbe7fc4874e4": "Ten wątek nie ma dostępu VM do pokazania.",

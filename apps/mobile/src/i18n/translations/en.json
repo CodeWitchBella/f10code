@@ -6805,6 +6805,7 @@
   "01072a167f10eb08": "Compacting…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
+  "ee1d51844574a8f1": "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",
   "889f626cd79e0c33": "Leave out the port. VM threads reach allowed hosts on port 443 only.",
   "9272831df5f1077f": "Use a host name. VM threads can't reach IP addresses.",
   "12ed79fc4f58ec50": "T3 Code's own VM hosts can't be added.",
@@ -12301,6 +12302,7 @@
       }
     ]
   ],
+  "dcfc89bd4f16e51d": "Shared",
   "8e21f25c187cb9ee": "Changed",
   "4c82f95b07687576": "Same as the project",
   "de533f3b7a625f7b": "Model unavailable",
@@ -12762,6 +12764,7 @@
   "3743dd2e9acce566": ["Use the project's setting for ", ["name"]],
   "a96c514513f8783e": "What the VMs of this task's threads may reach. Agents can't change it.",
   "6fadd0371fb86b8e": "What this thread's VM and everything in it may reach. Agents can't change it.",
+  "4903f428ad54c48f": "Other threads work in this VM too, with the same access.",
   "158b89b13ef8a92c": "Reading access…",
   "7c785ec68fc205f5": "Saving…",
   "84bfbbe7fc4874e4": "This thread has no VM access to show.",

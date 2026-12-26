@@ -5,6 +5,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { sharesVm } from "@t3tools/client-runtime/vm-access";
 import {
   type EnvironmentId,
   type ScopedThreadRef,
@@ -18,6 +19,7 @@ import { getMessages, msg } from "gt-react";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readRemoteOpenState } from "../../remoteOpen";
+import { readThreadShell, readThreadShells } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { serverEnvironment } from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -25,6 +27,16 @@ import { createThreadDialog } from "./threadOverlayRetention";
 
 const isThreadVmRunActiveError = Schema.is(ThreadVmRunActiveError);
 const isThreadVmEditorError = Schema.is(ThreadVmEditorError);
+
+const SHARED_VM = msg("Other threads work in this VM too, so this affects them as well.");
+const OTHER_THREAD_WORKING = msg(
+  "The agent of another thread is working in this VM. Stop its turn first.",
+);
+
+export function threadSharesVm(threadRef: ScopedThreadRef): boolean {
+  const thread = readThreadShell(threadRef);
+  return thread !== null && sharesVm(thread, readThreadShells());
+}
 
 export function readCanDeleteThreadVm(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(orchestrationEnvironment.deleteVm.permissionAtom(environmentId));
@@ -112,6 +124,7 @@ export async function confirmAndStopThreadVm(threadRef: ScopedThreadRef, title: 
             "Everything running in the VM ends, including what a hibernated VM saved. Its disk and the conversation stay, and the next turn or terminal starts it again.",
           ),
         ),
+        ...(threadSharesVm(threadRef) ? [m(SHARED_VM)] : []),
       ].join("\n"),
       { variant: "destructive" },
     ),
@@ -130,7 +143,9 @@ export async function confirmAndStopThreadVm(threadRef: ScopedThreadRef, title: 
         type: "error",
         title: m(msg("Could not stop the VM")),
         description: isThreadVmRunActiveError(error)
-          ? m(msg("The agent is working in this VM. Stop the turn, then stop the VM."))
+          ? error.otherThread
+            ? m(OTHER_THREAD_WORKING)
+            : m(msg("The agent is working in this VM. Stop the turn, then stop the VM."))
           : (thrownErrorMessage(error, m) ?? m(msg("An error occurred."))),
       }),
     );
@@ -151,6 +166,7 @@ export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title
             "Uncommitted or unpushed work in the VM is lost. The conversation stays, and the next turn or terminal starts a fresh VM from the thread's branch.",
           ),
         ),
+        ...(threadSharesVm(threadRef) ? [m(SHARED_VM)] : []),
       ].join("\n"),
       { variant: "destructive" },
     ),
@@ -169,7 +185,9 @@ export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title
         type: "error",
         title: m(msg("Could not delete the VM")),
         description: isThreadVmRunActiveError(error)
-          ? m(msg("The agent is working in this VM. Stop the turn, then delete the VM."))
+          ? error.otherThread
+            ? m(OTHER_THREAD_WORKING)
+            : m(msg("The agent is working in this VM. Stop the turn, then delete the VM."))
           : (thrownErrorMessage(error, m) ?? m(msg("An error occurred."))),
       }),
     );
