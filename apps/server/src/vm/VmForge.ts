@@ -44,7 +44,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { accessNow } from "./VmAccess.ts";
 import { VmBranches } from "./VmBranches.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
-import { vmTreeOf } from "./VmMembers.ts";
+import { makeVmRootOf } from "./VmMembers.ts";
 
 const GITHUB = SourceControlProviderKind.make("github");
 const HOST = "github.com";
@@ -267,6 +267,7 @@ const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const sshClientArgs = yield* SshClientArgs;
   const logs = yield* Semaphore.make(LOGS_AT_ONCE);
+  const rootOf = yield* makeVmRootOf;
 
   // By the first VM of a tree. Counted before the work, so a call that fails counts too.
   const uses = new Map<
@@ -375,10 +376,7 @@ const make = Effect.gen(function* () {
     yield* requireAccess(threadId, needed);
     const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unavailable));
     if (thread === null) return yield* unavailable("The thread is gone.");
-    const { root } = yield* vmTreeOf(threadVmId(thread)).pipe(
-      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
-      Effect.mapError(unavailable),
-    );
+    const root = yield* rootOf(threadVmId(thread)).pipe(Effect.mapError(unavailable));
     yield* take(root, "calls", CALLS_PER_WINDOW);
     return yield* usesOf(root).gate.withPermit(
       // Again after the wait, which can be long.

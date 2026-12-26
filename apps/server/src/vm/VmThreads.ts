@@ -29,7 +29,7 @@ import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { accessNow } from "./VmAccess.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
-import { vmTreeOf } from "./VmMembers.ts";
+import { makeVmRootOf } from "./VmMembers.ts";
 
 /** For a VM and those made for its tasks together. */
 const WINDOW = Duration.hours(1);
@@ -132,6 +132,7 @@ const make = Effect.gen(function* () {
   const threadSearch = yield* ThreadSearch.ThreadSearch;
   const settings = yield* ServerSettings.ServerSettingsService;
   const given = yield* VmGivenCredentials;
+  const rootOf = yield* makeVmRootOf;
   // One for all VMs, so that they never hold every place that history reads have.
   const oneAtATime = yield* Semaphore.make(1);
 
@@ -178,10 +179,7 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     use: (readable: Readable) => Effect.Effect<A, VmThreadsRefusedError>,
   ) {
-    const { root } = yield* vmTreeOf(yield* callingVm(threadId)).pipe(
-      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
-      Effect.mapError(unavailable),
-    );
+    const root = yield* rootOf(yield* callingVm(threadId)).pipe(Effect.mapError(unavailable));
     const now = yield* Clock.currentTimeMillis;
     const used = usesOf(root);
     const recent = used.calls.filter((at) => at > now - Duration.toMillis(WINDOW));

@@ -11,7 +11,10 @@ import {
   VmId,
 } from "@t3tools/contracts";
 import { vmAccessForNewVm } from "@t3tools/shared/vmAccess";
+import * as Cache from "effect/Cache";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -116,6 +119,26 @@ export const vmTreeOf = Effect.fn("VmMembers.treeOf")(function* (vmId: VmId) {
   const vmIds = new Set(threads.values());
   vmIds.delete(root);
   return { root, vmIds, threads } satisfies VmTree;
+});
+
+/**
+ * The first VM of a VM's tree, remembered: it never changes, and finding it reads every VM thread,
+ * which a guest could ask for over and over while its calls are refused.
+ */
+export const makeVmRootOf = Effect.gen(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const roots = yield* Cache.makeWith(
+    (vmId: VmId) =>
+      vmTreeOf(vmId).pipe(
+        Effect.map(({ root }) => root),
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+      ),
+    {
+      capacity: 1000,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+    },
+  );
+  return (vmId: VmId) => Cache.get(roots, vmId);
 });
 
 /** The other threads a thread shares its VM with. */
