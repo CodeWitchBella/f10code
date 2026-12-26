@@ -257,6 +257,28 @@ const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem
   row: Row,
 ): Row => ({ ...row, item: withoutFileText(row.item) });
 
+/** Hosts, credentials and MCP servers the owner chose are not part of the conversation. */
+const withoutAccess = ({
+  vmAccess: _vmAccess,
+  toolOverrides: _toolOverrides,
+  ...shown
+}: OrchestrationV2AppThread): OrchestrationV2AppThread => shown;
+
+const namesAccess = (
+  event: OrchestrationV2DomainEvent,
+): event is Extract<OrchestrationV2DomainEvent, { readonly payload: OrchestrationV2AppThread }> =>
+  "vmAccess" in event.payload || "toolOverrides" in event.payload;
+
+const changesAccess = (event: OrchestrationV2DomainEvent) =>
+  event.type === "thread.vm-access-updated" || event.type === "thread.tool-overrides-updated";
+
+const guestEvent = (event: OrchestrationV2DomainEvent): OrchestrationV2DomainEvent => {
+  if (event.type === "turn-item.updated") {
+    return { ...event, payload: withoutFileText(event.payload) };
+  }
+  return namesAccess(event) ? { ...event, payload: withoutAccess(event.payload) } : event;
+};
+
 const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -618,14 +640,12 @@ const make = Effect.gen(function* () {
         coalesceThreadLiveStream,
         Stream.filter(
           (item): item is Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }> =>
-            item.kind === "event",
+            item.kind === "event" && !changesAccess(item.event),
         ),
         Stream.map((item) => {
           if (endsShare(item.event)) return item;
           if (item.event.type === "turn-item.updated") rememberSent(share.id, [item.event.payload]);
-          return item.event.type === "turn-item.updated"
-            ? { ...item, event: { ...item.event, payload: withoutFileText(item.event.payload) } }
-            : item;
+          return { ...item, event: guestEvent(item.event) };
         }),
         // A failed read closes the response without `ended`: the browser reconnects, and
         // `authorize` decides whether the link still works.
@@ -638,6 +658,7 @@ const make = Effect.gen(function* () {
       snapshotSequence: snapshot.snapshotSequence,
       projection: projectThreadProjectionForWire({
         ...snapshot.projection,
+        thread: withoutAccess(snapshot.projection.thread),
         turnItems: snapshot.projection.turnItems.map(withoutFileText),
         visibleTurnItems: snapshot.projection.visibleTurnItems.map(rowWithoutFileText),
       }),

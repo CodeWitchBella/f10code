@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
+  GuestStreamEvent,
   MessageId,
   ProjectId,
   ProviderDriverKind,
@@ -11,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -92,4 +94,66 @@ it.effect.each([
       );
       assert.equal(outcome, served ? image : "unavailable");
     }).pipe(Effect.scoped, Effect.provide(Layer.suspend(() => layerTest))),
+);
+
+const encodeEvents = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.toCodecJson(Schema.Array(GuestStreamEvent))),
+);
+
+it.effect("never shows a guest what the thread may reach", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const guestShares = yield* GuestShareService.GuestShareService;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("vm-access:create"),
+      threadId,
+      projectId: ProjectId.make("project:vm-access"),
+      title: "Shared thread",
+      modelSelection: { instanceId, model: "gpt-5.1-codex" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      isolation: "vm",
+      vmAccess: { network: { "snapshot.internal.example": true } },
+      toolOverrides: { mcpServers: { "private-tracker": true } },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const { url } = yield* guestShares.create({ threadId });
+    const { token: session } = yield* guestShares.redeem({
+      credential: url.slice(url.indexOf("#") + 1),
+      name: "Sam",
+    });
+    const events = yield* guestShares.stream(session);
+    yield* orchestrator.dispatch({
+      type: "thread.vm-access.update",
+      commandId: CommandId.make("vm-access:update"),
+      threadId,
+      change: { credentials: { "live.internal.example": false } },
+    });
+    // Its event carries the whole thread again.
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("vm-access:rename"),
+      threadId,
+      title: "Renamed",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("vm-access:close"),
+      threadId,
+    });
+    const received = Array.from(yield* Stream.runCollect(events));
+    assert.deepEqual(
+      received.flatMap((event) =>
+        event.type === "thread" && event.item.kind === "event" ? [event.item.event.type] : [],
+      ),
+      ["thread.metadata-updated"],
+    );
+    const { thread } = yield* orchestrator.getThreadProjection(threadId);
+    assert.isDefined(thread.vmAccess?.credentials);
+    assert.notMatch(yield* encodeEvents(received), /internal\.example|private-tracker/);
+  }).pipe(Effect.provide(Layer.suspend(() => layerTest))),
 );
