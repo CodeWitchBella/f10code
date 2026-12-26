@@ -1691,6 +1691,18 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
   const refused = previews.map(({ text }) =>
     /not a readable HTML document in this|does not exist/.test(text),
   );
+  // The project's origin is a folder, so neither call can reach a forge.
+  const opened = yield* terminal.probe("mcp", {
+    url: "http://mcp.t3.internal/mcp",
+    calls: [
+      {
+        name: "pull_request_create",
+        arguments: { title: "vm:prove", body: "", repository: "acme/other", head: "main" },
+      },
+      { name: "pull_request_list", arguments: {} },
+    ],
+  });
+  const forge = opened.calls.map((call) => toJson(call.message ?? null).slice(0, 400));
   const echo = yield* terminal.probe("mcp", {
     url: `http://mcp.t3.internal/servers/${VM_PROVE_ECHO_SERVER}`,
     calls: ["echo"],
@@ -1753,6 +1765,13 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
         refused.join() === "false,true,true" &&
         !previews[0]?.text.includes("parent_not_active"),
       previews.map(({ text }) => text.slice(0, 400)).join("; "),
+    ),
+    check(
+      P,
+      "The guest can name no repository or head for a pull request, and gets nothing off github.com",
+      /Unknown arguments.*repository.*head/.test(forge[0] ?? "") &&
+        /isn't on github\.com/.test(forge[1] ?? ""),
+      forge.join("; "),
     ),
     check(
       P,

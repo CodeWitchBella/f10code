@@ -665,36 +665,36 @@ function ForgeRow({ view, canChange, change }: AccessProps) {
   const gt = useGT();
   const own = view.forge.source === "thread";
   return (
-    <div className={cn(SECTION_ROW, "py-1")}>
-      <PullRequestGlyph.pullRequest
-        aria-hidden="true"
-        className="size-4 shrink-0 text-muted-foreground"
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">{gt`Forge`}</span>
-        <span className="block text-muted-foreground text-xs leading-4">
-          <T>GitHub pull requests and CI logs, with your account</T>
-        </span>
-      </span>
-      {own ? (
-        <Button
-          size="icon-xs"
-          variant="ghost-muted"
+    <div className="pb-1.5">
+      <div className={SECTION_ROW}>
+        <PullRequestGlyph.pullRequest
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="min-w-0 flex-1 truncate">{gt`Forge`}</span>
+        {own ? (
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            disabled={!canChange}
+            aria-label={gt`Use the project's setting for ${{ name: gt`Forge` }}`}
+            title={gt`Use the project's setting`}
+            onClick={() => void change({ forge: null })}
+          >
+            <Undo2Icon />
+          </Button>
+        ) : null}
+        <VmForgeAccessSelect
+          value={view.forge.value}
           disabled={!canChange}
-          aria-label={gt`Use the project's setting for ${{ name: gt`Forge` }}`}
-          title={gt`Use the project's setting`}
-          onClick={() => void change({ forge: null })}
-        >
-          <Undo2Icon />
-        </Button>
-      ) : null}
-      <VmForgeAccessSelect
-        value={view.forge.value}
-        disabled={!canChange}
-        onChange={(forge: VmForgeAccess) =>
-          void change({ forge: forge === view.forge.inherited ? null : forge })
-        }
-      />
+          onChange={(forge: VmForgeAccess) =>
+            void change({ forge: forge === view.forge.inherited ? null : forge })
+          }
+        />
+      </div>
+      <p className="ps-8 pe-2 text-muted-foreground text-xs leading-4">
+        <T>GitHub pull requests and CI logs, with your account</T>
+      </p>
     </div>
   );
 }
