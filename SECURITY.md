@@ -77,7 +77,8 @@ what a full-scope session can do once issued.
     listing or calling a T3 MCP tool outside `VM_THREAD_TOOLS`; or reaching a user MCP server not opted into
     VM threads, the process of one that belongs to a thread of another VM, or its
     command, environment or secrets; having a request count as a thread that
-    doesn't work in the VM it comes from; or an agent widening what its own or
+    doesn't work in the VM it comes from; delegating to, reading or messaging a
+    thread outside that VM, or past the server's limits on delegated tasks; or an agent widening what its own or
     another VM may reach, or starting a thread that may reach more than its own.
 
 ## Intended, not vulnerabilities

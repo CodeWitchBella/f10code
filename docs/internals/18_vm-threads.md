@@ -170,8 +170,36 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   threads: one that names none of them is refused, and none at all counts as the VM's first. Any
   process there can claim any of them, so use it only to say who a push, a tool call, a notice or
   usage belongs to, never to allow something.
-- **They share `/workspace`.** So they are on one branch, which none of them can change, diffs mix
-  what they do, and a rewind that restores files is refused while another thread is there.
+- **Threads in one folder share a branch.** None of them can change it, their diffs mix, and a rewind
+  that restores files is refused while another thread is there. Rules like these go by the folder
+  (`vmThreadFolder`), not by the VM: a thread with a worktree of its own has a branch of its own.
+- **A worktree is made by the first turn or terminal that needs it**
+  ([`VmThreadWorkspace`](../../apps/server/src/vm/VmThreadWorkspace.ts)), not when its thread is
+  created. After Delete VM the same step makes it again, from the branch as last pushed or the
+  recorded start. The start is therefore a commit the remote has, even where the worktree begins at a
+  newer commit that exists only in the VM. The host never names a guest folder to a client: clients
+  send the thread, and the server looks the folder up.
+- **Deleting a thread never deletes work in its worktree.** The worktree goes only when it is clean
+  and pushed. Otherwise folder and branch stay for the other threads, since the VM's disk is the only
+  copy.
+
+### Delegation within a VM
+
+- **The server creates the child in the caller's VM.** The caller names neither a VM nor access,
+  provider instance or mode, so there is nothing to check a claim against: the child gets what the VM
+  has, and modes no broader than its parent's.
+- **The limits are the server's** ([`VmDelegation`](../../apps/server/src/vm/VmDelegation.ts)). Any
+  guest process can call the tools during a run, so what the model is told limits nothing. Running
+  tasks, depth and launch rate are counted per VM from the stored tasks, which a claim of another
+  member's name can't reset, and a follow-up to a finished task counts as a launch.
+- **Running tasks go by the VM's memory**, which all its agents, builds and tests share. An idle
+  Claude is small; what it runs is not.
+- **A caller reaches only its own tasks.** Anything else in `t3_thread_send`, `task_status` and
+  `task_cancel` gets the answer a thread that doesn't exist gets. A process that claims another
+  member can reach that member's tasks, which one trust domain allows.
+- **Tools that differ for a VM caller have a form of their own** (`VmOrchestratorToolkit`), listed
+  under the same name. A schema with fields that are refused in a VM costs a turn each time a model
+  tries one. The caller's text (`T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS`) names only tools it can call.
 
 ## Isolated VMs
 
@@ -736,8 +764,8 @@ the guest agent starts.
   global visibility on the MCP HTTP transport, covering list and call, `tool_search`, `tool_call`,
   resources and prompts, plus a refusal in `McpToolAccess.routed`. Every tool, including any added
   later, is denied to VM threads until it is added there.
-- **Add a tool only if it acts on the calling thread alone and reads nothing on the host.** Other
-  threads, projects, files, previews, devices, settings, and forge credentials are all ways out.
+- **Add a tool only if it acts on the calling thread or its tasks in the VM, and reads nothing on the
+  host.** Other threads, projects, files, previews, devices, settings, and forge credentials are all ways out.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or
@@ -855,7 +883,7 @@ credentials, push policy, MCP, hibernation (with idle timeouts of seconds), and 
 guest image, MCP allowlist, or a provider's VM mode. It needs KVM and an image from
 `vp run vm:image` on the temporary directory's file system, since threads hard-link it
 (`--images` names the `vm/images` folder holding it; on a tmpfs `/tmp`, build one there with `--base-dir`), and spends one cheap Claude
-turn. From `~/.f10/userdata` it copies only the chosen instance's settings and secrets,
+turn, with two small delegated tasks. From `~/.f10/userdata` it copies only the chosen instance's settings and secrets,
 read-only; it also reads that instance's Claude login and `gh auth token` to search the guest for
 them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an

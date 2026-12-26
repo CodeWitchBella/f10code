@@ -10,7 +10,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, adds the project's [network credentials](#network-credentials) to requests for their hosts, and pushes upstream with your Git credentials on the host.
 - **Network**: The VM has no network card and no DNS. Every request goes through T3 Code, which blocks everything except Claude, the project's repository, T3 Code's tools for the thread, [MCP servers you allow](#mcp-servers), and HTTPS to hosts on the project's [network allowlist](#network-allowlist). Your computer, your local network, and the T3 Code server are not reachable from the VM.
 - **Agent configuration**: Claude gets no MCP server configuration, settings (`settings.json` holds hooks, permissions and environment values), login, or history from your machine, and none of the provider instance's launch arguments. Unless you turn off [**Your Claude config in VMs**](#your-claude-config), it gets a read-only copy of your `CLAUDE.md`, skills and plugins. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
-- **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), wait for its own background work (`t3_background_wait`), and check and show [visuals](./html-renders.md) (`html_preview`, `html_render`), which T3 Code draws on your machine in Chromium's sandbox. It can't start, read, or control other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are available only if you [allow them](#mcp-servers).
+- **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), wait for its own background work (`t3_background_wait`), and check and show [visuals](./html-renders.md) (`html_preview`, `html_render`), which T3 Code draws on your machine in Chromium's sandbox. It can also [delegate tasks](./subagents.md#delegation-in-a-vm) that run in the same VM, and check, cancel and message those (`delegate_task`, `task_status`, `task_cancel`, `t3_thread_send`). It can't start, read, or control any other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are available only if you [allow them](#mcp-servers).
 
 ## What a VM thread doesn't isolate
 
@@ -123,7 +123,7 @@ A thread is a VM thread from creation to deletion; it can't move into or out of 
 Other ways to start one. A request for a worktree becomes a new branch in a VM, and one for the project checkout an existing branch in a VM:
 
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **New branch** or **Existing branch**.
-- **Agents outside T3 Code**: [agents you connect](./outside-agents.md) can start one with `t3_thread_launch` or schedule one with `schedule_task`. Agents in VM threads can't start or delegate to other threads.
+- **Agents outside T3 Code**: [agents you connect](./outside-agents.md) can start one with `t3_thread_launch` or schedule one with `schedule_task`. Agents in VM threads can [delegate tasks](./subagents.md#delegation-in-a-vm) within their VM, but not start other threads.
 
 ### Threads from before
 
@@ -259,7 +259,7 @@ File links in the agent's messages and in the VM's terminals open the VM's file 
 
 ## Open a VM in Zed
 
-[Zed](https://zed.dev) can open a VM thread's `/workspace` over SSH, so you can read and edit the agent's files with your own editor. Choose **Open VM in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
+[Zed](https://zed.dev) can open a VM thread's folder over SSH, so you can read and edit the agent's files with your own editor. Choose **Open VM in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
 
 It isn't available yet in the [Flatpak](./flatpak.md) or on Linux servers installed with `install.sh` or the `f10code-server` package: they run in their own network, which Zed can't reach.
 
@@ -295,7 +295,7 @@ These features act on files or processes on the host, so web and desktop mark th
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor other than [Zed](#open-a-vm-in-zed).
 - **Move to project…**.
 
-VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
+VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
 The mobile app can change a thread's [access](#access), but VM settings and the other VM controls are on web and desktop. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, from the first message on, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
 
