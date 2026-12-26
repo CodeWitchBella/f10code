@@ -51,8 +51,8 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
       const vmToken = yield* tokenFor("thread-vm", true);
       const hostToken = yield* tokenFor("thread-host", false);
       const DeniedToolkit = Toolkit.make(
-        Tool.make("delegate_task", {
-          description: "Delegates a task.",
+        Tool.make("t3_thread_list", {
+          description: "Lists threads.",
           success: Schema.Struct({ ok: Schema.Boolean }),
           failure: OrchestratorMcpFailure,
           failureMode: "return",
@@ -64,7 +64,7 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
           McpHttpServer.toolkitRegistration(
             DeniedToolkit,
             McpToolAccess.toLayer(DeniedToolkit, {
-              delegate_task: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
+              t3_thread_list: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
             }),
           ),
           McpHttpServer.layerToolSearch,
@@ -147,9 +147,9 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
         const missing = (yield* vm.call("no_such_tool", {})).error?.message;
         expect(missing).toContain("Tool 'no_such_tool' not found");
         for (const [name, args] of [
-          ["delegate_task", {}],
+          ["t3_thread_list", {}],
           ["tool_search", { query: "task" }],
-          ["tool_call", { name: "delegate_task", arguments: {} }],
+          ["tool_call", { name: "t3_thread_list", arguments: {} }],
         ] as const) {
           expect((yield* vm.call(name, args)).error?.message).toBe(
             missing!.replace("no_such_tool", name),
@@ -157,8 +157,8 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
         }
       }
       const host = yield* session(hostToken);
-      expect(yield* host.listed).toEqual(["delegate_task", "send_to_user"]);
-      expect((yield* host.call("delegate_task", {})).result?.structuredContent).toEqual({
+      expect(yield* host.listed).toEqual(["send_to_user", "t3_thread_list"]);
+      expect((yield* host.call("t3_thread_list", {})).result?.structuredContent).toEqual({
         ok: true,
       });
     }),

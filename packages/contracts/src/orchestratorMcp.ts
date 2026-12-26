@@ -225,6 +225,26 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
+/** `delegate_task` in a VM thread: the task runs in the same VM, on the same provider instance. */
+export const OrchestratorMcpVmDelegateTaskInput = Schema.Struct({
+  task: OrchestratorMcpPrompt,
+  title: Schema.optional(OrchestratorMcpTitle),
+  role: Schema.optional(OrchestratorMcpTaskRole),
+  model: Schema.optional(
+    TrimmedNonEmptyString.annotate({ description: "Omit for your own model." }),
+  ),
+  isolation: Schema.optional(
+    Schema.Literals(["shared", "worktree"]).annotate({
+      description:
+        "'shared' (default): your folder, with your uncommitted changes. 'worktree': its own Git worktree and branch in this VM, from your last commit; for tasks that edit at the same time, or a branch per task. Files Git ignores, such as installed dependencies, aren't in it.",
+    }),
+  ),
+  mode: OrchestratorMcpDelegateTaskInput.fields.mode,
+  timeoutMs: OrchestratorMcpDelegateTaskInput.fields.timeoutMs,
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpVmDelegateTaskInput = typeof OrchestratorMcpVmDelegateTaskInput.Type;
+
 /** Why `t3_thread_send` refused a thread whose turn waits on these live questions. */
 export const orchestratorMcpQuestionBlocksSend = (
   threadId: string,
@@ -311,6 +331,15 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
+
+/** A VM thread's agent has no tool for its tasks' questions. */
+export const OrchestratorMcpVmDelegateTaskResult = Schema.Struct({
+  ...OrchestratorMcpDelegateTaskResult.fields,
+  hasPendingQuestion: Schema.Boolean.annotate({
+    description:
+      "A question blocks the child and ends a wait. Only the user can answer it, in the child's thread.",
+  }),
+});
 
 export const OrchestratorMcpTaskStatusInput = Schema.Struct({
   taskId: NodeId,
@@ -647,6 +676,15 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpThreadSendInput = typeof OrchestratorMcpThreadSendInput.Type;
+
+/** `t3_thread_send` in a VM thread, which reaches only the threads of its own tasks. */
+export const OrchestratorMcpVmThreadSendInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "A task's `childThreadId`." }),
+  message: OrchestratorMcpPrompt,
+  mode: OrchestratorMcpThreadSendInput.fields.mode,
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpVmThreadSendInput = typeof OrchestratorMcpVmThreadSendInput.Type;
 
 export const OrchestratorMcpThreadSendResult = Schema.Struct({
   threadId: ThreadId,

@@ -38,6 +38,9 @@ import {
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
+  OrchestratorMcpVmDelegateTaskInput,
+  OrchestratorMcpVmDelegateTaskResult,
+  OrchestratorMcpVmThreadSendInput,
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
   TrimmedNonEmptyString,
@@ -420,4 +423,44 @@ export const OrchestratorToolkit = Toolkit.make(
   EnvironmentLinkTool,
   EnvironmentUnlinkTool,
   ThreadHandoffTool,
+);
+
+const VmDelegateTaskTool = Tool.make("delegate_task", {
+  description:
+    "Start one child agent in this VM with only `task`. It has no parent history, but the VM's tools, network and credentials. Child that edits beside others, or a branch per child: `isolation:'worktree'`; it commits and pushes there itself. Keep `taskId` for `task_status` and `task_cancel`, and `childThreadId` for `t3_thread_send`. No secrets in `task`.",
+  parameters: OrchestratorMcpVmDelegateTaskInput,
+  success: OrchestratorMcpVmDelegateTaskResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Delegate a child task")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const VmTaskStatusTool = TaskStatusTool.setSuccess(OrchestratorMcpVmDelegateTaskResult);
+
+const VmThreadSendTool = Tool.make("t3_thread_send", {
+  description:
+    "Message the thread of a task you delegated. `mode:'auto'` steers a running turn or starts an idle thread. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. A send to a finished child starts a new task; returns its `taskId`.",
+  parameters: OrchestratorMcpVmThreadSendInput,
+  success: OrchestratorMcpThreadSendResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Send to a delegated task")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+/**
+ * What a VM thread gets under these names instead: only what works in its VM. Its handlers may use
+ * no service that `OrchestratorToolkit`'s don't.
+ */
+export const VmOrchestratorToolkit = Toolkit.make(
+  VmDelegateTaskTool,
+  VmTaskStatusTool,
+  VmThreadSendTool,
 );

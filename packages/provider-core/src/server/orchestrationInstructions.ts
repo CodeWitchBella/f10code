@@ -63,6 +63,24 @@ ${t3CodeOrchestrationSections(true, options).join("\n\n")}
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = t3CodeOrchestrationInstructions();
 
+/** For a thread in a VM: names only tools in `VM_THREAD_TOOLS`. */
+export const T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS = `
+
+## T3 Code orchestration
+
+You work in a VM of your own. Ordinary coding tasks need no T3 tools.
+
+- Subagents: use \`Agent\` with \`run_in_background:false\`. Use \`delegate_task\` for a background agent, a child with its own branch, or \`delegate_task\` by name. Workflow only when asked.
+- \`delegate_task\` runs the child in this VM. Children that edit at the same time, or that each end in a branch or pull request: \`isolation:'worktree'\`, never a worktree you make for them. A child that only reads, or edits alone: \`shared\`. Commit first what a worktree child needs.
+- Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop one you replace or no longer need with \`task_cancel\`.
+- To keep working with a delegate, message its thread with \`t3_thread_send\`, even after it finished.
+- \`delegate_task\` refused for a limit: do as the refusal says. Never start agents from the shell instead.
+- As a subagent or child, do the work yourself. Start no subagents unless your task says to.
+- You can't reach other threads, projects, machines or the user's browser from here. Asked to: say so.
+- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. Never start a server for it.
+- T3 tools may load late. Try the name once before you call it absent.
+`;
+
 export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
 ## T3 Code browser

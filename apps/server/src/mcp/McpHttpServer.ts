@@ -102,7 +102,7 @@ import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
-import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
+import { OrchestratorToolkit, VmOrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
 import {
   PreviewSnapshotTool,
@@ -1544,6 +1544,88 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, advertisingServer));
 });
 
+type ToolRegistration = Parameters<McpServer.McpServer["Service"]["addTool"]>[0];
+
+/** The tools that VM threads get in a form of their own, under the same names as the host's. */
+class VmToolForms extends Context.Service<VmToolForms, Map<string, ToolRegistration>>()(
+  "t3/mcp/McpHttpServer/VmToolForms",
+) {
+  static readonly layer = Layer.sync(VmToolForms, () => new Map());
+}
+
+const asVmToolForms = Effect.fn("McpHttpServer.asVmToolForms")(function* <A, E, R>(
+  registration: Effect.Effect<A, E, R>,
+) {
+  const server = yield* McpServer.McpServer;
+  const forms = yield* VmToolForms;
+  return yield* registration.pipe(
+    Effect.provideService(
+      McpServer.McpServer,
+      McpServer.McpServer.of({
+        ...server,
+        addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })((options) =>
+          Effect.sync(() => {
+            forms.set(options.tool.name, options);
+          }),
+        ),
+      }),
+    ),
+  );
+});
+
+/**
+ * The server keeps one description and schema per registered name, so a tool with a form for VM
+ * threads is a tool source, which can answer each caller with its own.
+ */
+const withVmToolForms =
+  (names: ReadonlySet<string>) =>
+  <A, E, R>(registration: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const forms = yield* VmToolForms;
+      const formFor = (options: ToolRegistration) =>
+        Effect.map(Effect.serviceOption(McpInvocationContext.McpInvocationContext), (scope) =>
+          Option.getOrUndefined(scope)?.thread?.vm === true
+            ? forms.get(options.tool.name)
+            : isToolRegistrationEnabled(options.annotations)
+              ? options
+              : undefined,
+        );
+      return yield* registration.pipe(
+        Effect.provideService(
+          McpServer.McpServer,
+          McpServer.McpServer.of({
+            ...server,
+            addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(
+              function* (options) {
+                if (!names.has(options.tool.name)) return yield* server.addTool(options);
+                // Tool search and feedback look tools up here, where a source has none.
+                (server.tools as Array<ToolRegistration>).push(options);
+                yield* server.addToolSource({
+                  services: options.services,
+                  owns: (name) => name === options.tool.name,
+                  list: Effect.map(formFor(options), (form) =>
+                    form === undefined ? [] : [form.tool],
+                  ),
+                  call: (_name, args) =>
+                    Effect.flatMap(formFor(options), (form) =>
+                      form === undefined
+                        ? Effect.fail(new Cause.NoSuchElementError())
+                        : // oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- the server answers a source's failures as a registered tool's; only the type leaves them out.
+                          (form.handle(args) as Effect.Effect<
+                            Effect.Success<ReturnType<ToolRegistration["handle"]>>,
+                            never,
+                            Effect.Services<ReturnType<ToolRegistration["handle"]>>
+                          >),
+                    ),
+                });
+              },
+            ),
+          }),
+        ),
+      );
+    });
+
 /** Hands each call the services its registration was built with; the request's own still win. */
 const provideRegistrationServices = <Services>() =>
   McpServer.middleware<{ provides: Services }>()(
@@ -1564,6 +1646,8 @@ const provideRegistrationServices = <Services>() =>
 export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, RX>(
   toolkit: Toolkit.Toolkit<Tools>,
   handlers: McpToolAccess.HandlersLayer<Tools, EX, RX>,
+  /** Every tool of the toolkit is the form VM threads get of one with the same name. */
+  options?: { readonly forVmThreads: true },
 ) =>
   Layer.effectDiscard(
     withToolAnalytics(
@@ -1574,8 +1658,13 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
           ),
         ),
       ),
+    ).pipe(
+      options?.forVmThreads === true
+        ? asVmToolForms
+        : withVmToolForms(new Set(Object.keys(VmOrchestratorToolkit.tools))),
     ),
   ).pipe(
+    Layer.provide(VmToolForms.layer),
     Layer.provide(
       provideRegistrationServices<
         Exclude<Tool.Requirements<Tools[keyof Tools]>, McpInvocationContext.McpInvocationContext>
@@ -1624,9 +1713,9 @@ export const layerPreviewToolkit = Layer.mergeAll(
   layerPreviewSnapshotRegistration,
 );
 
-export const layerOrchestratorToolkit = servedToolkitRegistration(
-  OrchestratorToolkit,
-  OrchestratorHandlers.layer,
+export const layerOrchestratorToolkit = Layer.merge(
+  servedToolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer),
+  toolkitRegistration(VmOrchestratorToolkit, OrchestratorHandlers.layerVm, { forVmThreads: true }),
 ).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
 
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
