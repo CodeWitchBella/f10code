@@ -63,7 +63,7 @@ import {
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
-import { VmNetworkAllowlistSettings } from "./VmNetworkAllowlistSettings";
+import { ProjectVmSettings } from "./VmAccessSettings";
 import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
@@ -738,7 +738,7 @@ function ProjectDetail({
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
-        <VmNetworkAllowlistSettings />
+        <ProjectVmSettings />
         {checkoutChoices}
         <SettingsSection title={gt`Danger`}>
           <SettingsRow

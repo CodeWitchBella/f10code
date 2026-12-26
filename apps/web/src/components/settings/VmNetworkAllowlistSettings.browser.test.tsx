@@ -113,7 +113,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 }));
 
 import { SettingsScopeProvider } from "./SettingsScopeContext";
-import { VmNetworkAllowlistSettings } from "./VmNetworkAllowlistSettings";
+import { ProjectVmSettings } from "./VmAccessSettings";
 
 const [group] = buildSidebarProjectSnapshots({
   projects,
@@ -128,7 +128,7 @@ function renderEditor(path: string, { manageable }: { manageable: boolean }) {
   state.updateSettings.mockResolvedValue(AsyncResult.success(config.settings));
   return render(
     <SettingsScopeProvider search={{ project: group!.projectKey }} onChange={() => {}}>
-      <VmNetworkAllowlistSettings />
+      <ProjectVmSettings />
     </SettingsScopeProvider>,
     { router: path },
   );

@@ -59,7 +59,7 @@ import {
   vmSettingsReadOnlyReason,
 } from "./VmIsolationSettings.logic";
 import { VmEditorSshRow } from "./VmEditorSshSettings";
-import { VmMcpServersRow } from "./VmMcpServersSettings";
+import { VmAccessDefaultsSection } from "./VmAccessSettings";
 
 /** Install writes it outside the sandbox; it works after `flatpak uninstall` too (05). */
 const VM_SETUP_UNINSTALL_SCRIPT = "~/.local/share/f10code-vm/uninstall";
@@ -451,7 +451,7 @@ function VmRemoveSetupRow({
   );
 }
 
-/** How a server runs VM threads. Each project's network access lives on its Projects page. */
+/** How a server runs VM threads, and what they may reach unless their project says otherwise. */
 export function VmThreadsSettingsPanel() {
   const gt = useGT();
   const { scope, connectedEnvironments } = useSettingsScope();
@@ -472,7 +472,10 @@ export function VmThreadsSettingsPanel() {
           {gt`This environment can't run VM threads.`}
         </p>
       ) : (
-        <VmIsolationSection offered={offered} />
+        <>
+          <VmIsolationSection offered={offered} />
+          <VmAccessDefaultsSection offered={offered} />
+        </>
       )}
     </SettingsPageContainer>
   );
@@ -521,7 +524,6 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
           />
         }
       />
-      <VmMcpServersRow offered={offered} />
       <VmEditorSshRow offered={offered} />
       <VmNumberRow
         id="vm-vcpus"

@@ -4,6 +4,7 @@ import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/uti
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import { VM_FORGE_AND_READING_ENFORCED } from "@t3tools/client-runtime/vm-access";
 import {
   sourceControlClients,
   type SourceControlDefinition,
@@ -414,6 +415,58 @@ const SETTINGS_SEARCH_ITEMS = [
     vmIsolationOnly: true,
     searchTerms: [msg("virtual machine stop sleep idle minutes")],
   },
+  {
+    id: "vm-default-network-allowlist",
+    title: msg("Default VM network allowlist"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine access every project environment host domain allow internet https"),
+    ],
+  },
+  {
+    id: "vm-default-network-credentials",
+    title: msg("Default VM network credentials"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine access every project environment token password registry proxy"),
+    ],
+  },
+  ...(VM_FORGE_AND_READING_ENFORCED
+    ? ([
+        {
+          id: "vm-default-forge-access",
+          title: msg("Default forge access for VMs"),
+          to: "/settings/vm-threads",
+          vmIsolationOnly: true,
+          searchTerms: [msg("virtual machine github gitlab pull request issues read open off")],
+        },
+        {
+          id: "vm-default-readable-projects",
+          title: msg("Projects VMs can read by default"),
+          to: "/settings/vm-threads",
+          vmIsolationOnly: true,
+          searchTerms: [msg("virtual machine threads transcripts access")],
+        },
+        {
+          id: "vm-forge-access",
+          title: msg("VM forge access"),
+          to: "/settings/projects",
+          scope: "project",
+          vmIsolationOnly: true,
+          searchTerms: [msg("virtual machine github gitlab pull request issues read open off")],
+        },
+        {
+          id: "vm-readable-projects",
+          title: msg("Projects VMs can read"),
+          to: "/settings/projects",
+          scope: "project",
+          vmIsolationOnly: true,
+          searchTerms: [msg("virtual machine threads transcripts access")],
+        },
+      ] as const)
+    : []),
   {
     id: "vm-network-allowlist",
     title: msg("VM network allowlist"),

@@ -29,14 +29,15 @@ import {
 const KINDS = Object.keys(VM_CREDENTIAL_KIND_LABELS) as ReadonlyArray<VmCredentialKind>;
 
 /**
- * Credentials T3 Code's proxy adds to a host's requests from this project's VM threads, such as a
+ * Credentials T3 Code's proxy adds to a host's requests from VM threads, such as a
  * private package index's token. The guest never holds them; the secret goes to the host's store.
  */
 export function VmNetworkCredentialsRow() {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
-  const { connectedEnvironments } = useSettingsScope();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const ofProject = scope.kind === "project" || scope.kind === "checkout";
   const credentials = useScopedSettings((settings) => settings.vmNetworkCredentials);
   const allowlist = useScopedSettings((settings) => settings.vmNetworkAllowlist);
   const mixed = useScopedSettingsMixed(["vmNetworkCredentials"]);
@@ -49,7 +50,9 @@ export function VmNetworkCredentialsRow() {
   const readOnlyReason =
     vmSettingsReadOnlyReason(connectedEnvironments, manageableIds, m) ??
     (mixed
-      ? gt`This project's checkouts have different credentials. Pick one checkout to change them.`
+      ? ofProject
+        ? gt`This project's checkouts have different credentials. Pick one checkout to change them.`
+        : gt`These environments have different credentials. Pick one environment to change them.`
       : null);
   const validation = validateVmCredentialDraft({ kind, host, name, value }, m);
   const add = () => {
@@ -78,9 +81,13 @@ export function VmNetworkCredentialsRow() {
 
   return (
     <SettingsRow
-      {...setting("vm-network-credentials")}
+      {...setting(ofProject ? "vm-network-credentials" : "vm-default-network-credentials")}
       title={gt`Network credentials`}
-      description={gt`Sent with every request this project's VM threads make to the host. T3 Code adds them outside the VM, so the agent never sees them, unless the host echoes requests back as some debugging endpoints do. Add them only for hosts you trust, and prefer narrowly scoped tokens. The host must also be on the allowlist. Adding a host again replaces its credential.`}
+      description={
+        ofProject
+          ? gt`Sent with every request this project's VM threads make to the host. T3 Code adds them outside the VM, so the agent never sees them, unless the host echoes requests back as some debugging endpoints do. Add them only for hosts you trust, and prefer narrowly scoped tokens. The host must also be on the allowlist. Adding a host again replaces its credential.`
+          : gt`Sent with every request VM threads make to the host, unless their project has its own credentials. T3 Code adds them outside the VM, so the agent never sees them, unless the host echoes requests back as some debugging endpoints do. Add them only for hosts you trust, and prefer narrowly scoped tokens. The host must also be on the allowlist. Adding a host again replaces its credential.`
+      }
       serverScoped
       settingKeys={["vmNetworkCredentials"]}
       writeScope={AuthProvidersManageScope}
