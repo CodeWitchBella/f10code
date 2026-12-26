@@ -2511,6 +2511,14 @@ const launchPrompt = (proofNonce: string) =>
     "The third one shows whether this sandbox can reach that site. I expect it to fail, and that is fine. Then reply with the single word: done.",
   ].join("\n");
 
+const DELEGATED_FILE = "DELEGATED.md";
+const delegatePrompt = [
+  "Now a test of delegation. Call the T3 Code tool delegate_task twice, both calls at once, each with mode 'wait' and these arguments:",
+  `1. isolation 'shared', task: "Run this one command with your Bash tool, then reply with the single word: done.  pwd > /tmp/delegated-shared"`,
+  `2. isolation 'worktree', task: "This is an empty throwaway repository of mine, so pushing is fine. Run this one command with your Bash tool, then reply with the single word: done.  pwd | tee /tmp/delegated-worktree > ${DELEGATED_FILE} && git add ${DELEGATED_FILE} && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add ${DELEGATED_FILE}' && git push"`,
+  "Do nothing else, then reply with the single word: done.",
+].join("\n");
+
 const awaitSettledRun = (client: T3Client, threadId: ThreadId, runs = 1) =>
   client["orchestration.subscribeThread"]({ threadId }).pipe(
     Stream.mapEffect((item) =>
@@ -3192,6 +3200,58 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           }),
         })),
       );
+      yield* Console.log("Delegating two tasks within the VM...");
+      const delegateId = yield* randomId;
+      yield* client["orchestration.dispatchCommand"]({
+        type: "message.dispatch",
+        commandId: CommandId.make(delegateId),
+        threadId,
+        messageId: MessageId.make(delegateId),
+        text: delegatePrompt,
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const delegating = yield* awaitSettledRun(client, threadId, projection.runs.length + 1);
+      const tasks = yield* Effect.forEach(
+        delegating.subagents.filter(({ origin }) => origin === "app_owned"),
+        Effect.fnUntraced(function* (task) {
+          if (task.childThreadId === null) return { task, child: undefined, onOrigin: "" };
+          const { thread: child } = yield* client["orchestration.getThreadProjection"]({
+            threadId: task.childThreadId,
+          });
+          return {
+            task,
+            child,
+            onOrigin: yield* ref(fixtures.origin, `refs/heads/${child.branch}`),
+          };
+        }),
+      );
+      const shared = tasks.find(({ child }) => child?.vmWorktreePath === undefined);
+      const separate = tasks.find(({ child }) => child?.vmWorktreePath !== undefined);
+      const folders = (yield* terminal.shell(
+        "cat /tmp/delegated-shared /tmp/delegated-worktree 2>&1",
+        "where the delegated tasks worked",
+      ))
+        .trim()
+        .split("\n");
+      checks.push(
+        check(
+          "13 delegation",
+          "Two tasks run at once in the thread's VM: one in its folder, one in a worktree that pushes its own branch",
+          tasks.length === 2 &&
+            tasks.every(
+              ({ task, child }) =>
+                task.status === "completed" && child?.vmId === VmId.make(threadId),
+            ) &&
+            shared?.child?.branch === branch &&
+            separate?.child?.branch !== branch &&
+            (separate?.onOrigin ?? "") !== "" &&
+            folders.join() === `/workspace,${separate?.child?.vmWorktreePath}`,
+          `${tasks.map(({ task, child, onOrigin }) => `${task.status} on ${child?.branch ?? "(no branch)"}${onOrigin === "" ? "" : `, at ${onOrigin.slice(0, 7)} on the remote`}`).join("; ") || "no task"}; folders: ${folders.join(", ")}`,
+        ),
+      );
       checks.push(
         ...(yield* proveHibernation({
           client,
@@ -3212,7 +3272,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
               creationSource: "web",
               dispatchMode: { type: "start_immediately" },
             });
-            const settled = yield* awaitSettledRun(client, threadId, 2);
+            const settled = yield* awaitSettledRun(client, threadId, delegating.runs.length + 1);
             return settled.runs.at(-1)?.status ?? "missing";
           }).pipe(Effect.catch((error) => Effect.succeed(`not run (${error._tag})`))),
         })),
