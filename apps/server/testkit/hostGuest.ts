@@ -1,5 +1,6 @@
 import type { VmId } from "@t3tools/contracts";
 import type { VmCommand, VmHandle } from "@t3tools/vm-firecracker/runtime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -7,6 +8,7 @@ import * as Stream from "effect/Stream";
 import type * as ProcessRunner from "../src/processRunner.ts";
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 // The guest's workspace is a host folder here: the scripts run with the host's git.
 export const hostGuest = (
@@ -18,30 +20,47 @@ export const hostGuest = (
   return {
     vmId,
     createdDisk: false,
-    spawn: (input: VmCommand) => {
+    spawn: Effect.fnUntraced(function* (input: VmCommand) {
       const [command = "", ...args] = input.command;
-      return runner
-        .run({ command, args, cwd: workspace, env: { ...process.env, ...input.env } })
-        .pipe(
-          Effect.orDie,
-          Effect.map((result) => {
-            const stdout = encoder.encode(result.stdout);
-            return {
-              stdin: Sink.drain,
-              // Small chunks, so an output limit falls inside the stream.
-              stdout: Stream.fromIterable(
-                Array.from({ length: Math.ceil(stdout.length / 64) }, (_, index) =>
-                  stdout.subarray(index * 64, (index + 1) * 64),
-                ),
-              ),
-              stderr: Stream.make(encoder.encode(result.stderr)),
-              exitCode: Effect.succeed(Number(result.code ?? 255)),
-              exit: Effect.succeed({ code: Number(result.code ?? 255), signal: undefined }),
-              kill: () => Effect.void,
-            };
+      const stdin = yield* Deferred.make<string>();
+      let written = "";
+      const result = yield* Effect.cached(
+        Effect.gen(function* () {
+          // Only these commands read stdin, and only they are given one.
+          const text = args.includes("--stdin") ? yield* Deferred.await(stdin) : undefined;
+          return yield* runner.run({
+            command,
+            args,
+            cwd: workspace,
+            env: { ...process.env, ...input.env },
+            stdin: text,
+          });
+        }).pipe(Effect.orDie),
+      );
+      const exit = Effect.map(result, ({ code }) => Number(code ?? 255));
+      return {
+        stdin: Sink.forEach((chunk: Uint8Array) =>
+          Effect.sync(() => {
+            written += decoder.decode(chunk, { stream: true });
           }),
-        );
-    },
+        ).pipe(Sink.mapEffect(() => Deferred.succeed(stdin, written).pipe(Effect.asVoid))),
+        // Small chunks, so an output limit falls inside the stream.
+        stdout: Stream.unwrap(
+          Effect.map(result, (done) => {
+            const stdout = encoder.encode(done.stdout);
+            return Stream.fromIterable(
+              Array.from({ length: Math.ceil(stdout.length / 64) }, (_, index) =>
+                stdout.subarray(index * 64, (index + 1) * 64),
+              ),
+            );
+          }),
+        ),
+        stderr: Stream.fromEffect(Effect.map(result, (done) => encoder.encode(done.stderr))),
+        exitCode: exit,
+        exit: Effect.map(exit, (code) => ({ code, signal: undefined })),
+        kill: () => Effect.void,
+      };
+    }),
     spawnPersistent: unused,
     exec: unused,
     openPty: unused,

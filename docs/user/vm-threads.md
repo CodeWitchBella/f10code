@@ -297,7 +297,7 @@ If a new VM says that T3 Code couldn't get the thread's branch, the branch isn't
 
 ## Browse and search a VM's files
 
-The files panel, the file picker, content search, and `@` file mentions show the VM's `/workspace`, not your project folder, and opening a file from a VM thread's diff shows it there too. Opening them wakes a hibernated VM. A stopped VM isn't started just to show its files: its next turn or terminal starts it. A VM thread has nothing to show before its first turn or terminal creates its VM, or after **Delete VM**, and a new thread set to run in a VM shows no files until then. Files the agent just made can take a few seconds to show up in the file picker.
+The files panel, the file picker, content search, and `@` file mentions show the VM's `/workspace`, not your project folder, and opening a file from a VM thread's diff shows it there too. Opening them wakes a hibernated VM. A stopped VM isn't started just to show its files or a turn's diff: its next turn or terminal starts it. A VM thread has nothing to show before its first turn or terminal creates its VM, or after **Delete VM**, and a new thread set to run in a VM shows no files until then. Files the agent just made can take a few seconds to show up in the file picker.
 
 Files open read-only and as text: to change one, ask the agent. Images, PDFs and other binary files don't preview, and files past 1 MB show their first 1 MB. A folder shows at most 5,000 entries, and links that lead out of `/workspace` don't open.
 

@@ -8,8 +8,6 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 The cut is **everyday VM use**: gaps you hit when working in a VM thread. Agreed on 2026-12-26.
 
 1. **Small fixes.**
-   - **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge brought in
-     (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
    - **A running turn's last files can come back empty after a crash.** When the server or the computer
      stops suddenly, whatever the VM hadn't written out yet (up to about half a minute) is lost, a
      fresh commit included. A new VM's repository and finished turns are safe. Having the guest write

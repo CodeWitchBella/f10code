@@ -269,7 +269,7 @@ const splitRecords = (bytes: Uint8Array, truncated: boolean): Uint8Array[] => {
 const isPlainName = (name: string) =>
   name !== "" && name !== "." && name !== ".." && name !== ".git" && !name.includes("/");
 
-const isWorkspaceEntryPath = (path: string) => path.split("/").every(isPlainName);
+export const isWorkspaceEntryPath = (path: string) => path.split("/").every(isPlainName);
 
 /** A relative path the guest printed, if it is one the host can hand back as an entry. */
 const workspaceEntryPath = (bytes: Uint8Array): string | undefined => {

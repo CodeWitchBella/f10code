@@ -55,7 +55,7 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
     yield* git("add", ".");
     yield* git("commit", "--quiet", "-m", "initial");
 
-    let disk: "running" | "absent" = "running";
+    let disk: "running" | "stopped" | "absent" = "running";
     let ensured = 0;
     const handle = hostGuest(runner, vmId, workspace);
     const store = yield* VmCheckpointStore.make.pipe(
@@ -134,6 +134,50 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
     assert.isFalse(yield* store.hasCheckpointRef({ cwd: guestCwd, checkpointRef: ref(1) }));
     assert.isTrue(yield* store.hasCheckpointRef({ cwd: guestCwd, checkpointRef: ref(0) }));
     assert.isFalse(yield* store.restoreCheckpoint({ cwd: guestCwd, checkpointRef: ref(1) }));
+
+    // A turn pulls a commit someone else made, commits its own work and edits a file: the pulled
+    // file isn't the turn's.
+    const other = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-upstream-" });
+    yield* git("clone", "--quiet", workspace, other);
+    yield* fileSystem.writeFileString(path.join(other, "pulled.txt"), "upstream\n");
+    yield* git("-C", other, "add", ".");
+    yield* git("remote", "add", "origin", other);
+    yield* git("fetch", "--quiet", "origin");
+    yield* store.captureCheckpoint({ cwd: guestCwd, checkpointRef: ref(3) });
+    yield* git("-C", other, "commit", "--quiet", "-m", "upstream");
+    yield* write("own.txt", "own\n");
+    yield* git("add", "own.txt");
+    yield* git("commit", "--quiet", "-m", "own");
+    yield* git("pull", "--quiet", "--no-rebase", "--no-edit", "origin", "main");
+    yield* write("a.txt", "edited\n");
+    const pulled = {
+      cwd: guestCwd,
+      fromCheckpointRef: ref(3),
+      toCheckpointRef: ref(4),
+      ignoreWhitespace: false,
+    };
+    const pulledRange = yield* store.captureCheckpoint({
+      cwd: guestCwd,
+      checkpointRef: ref(4),
+      previousCheckpointRef: ref(3),
+    });
+    assert.include(yield* store.diffCheckpoints(pulled), "pulled.txt");
+    for (const range of [pulledRange ?? undefined, undefined]) {
+      assert.deepEqual(
+        yield* store.listAuthoredPaths({ ...pulled, ...(range === undefined ? {} : { range }) }),
+        new Set(["a.txt", "own.txt"]),
+      );
+    }
+
+    // Looking at a diff doesn't boot a stopped VM.
+    disk = "stopped";
+    const ensuredRunning = ensured;
+    assert.equal(
+      (yield* Effect.flip(store.diffCheckpoints(comparison)))._tag,
+      "VcsUnsupportedOperationError",
+    );
+    yield* Effect.flip(store.listAuthoredPaths(pulled));
+    assert.equal(ensured, ensuredRunning);
 
     // Delete VM took the checkpoints with the disk; reading them never makes a new one.
     disk = "absent";

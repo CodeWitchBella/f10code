@@ -39,6 +39,8 @@ export const runGuestCommand = Effect.fn("runGuestCommand")(function* (
     /** A guest folder; `/workspace` without one. */
     readonly cwd?: string;
     readonly env?: Readonly<Record<string, string>>;
+    /** The command's stdin, which ends after it. */
+    readonly stdin?: string;
     readonly maxOutputBytes: number;
     readonly timeout: Duration.Duration;
   },
@@ -63,6 +65,14 @@ export const runGuestCommand = Effect.fn("runGuestCommand")(function* (
       ),
       Effect.forkScoped,
     );
+    if (input.stdin !== undefined) {
+      // Beside the output: a guest that stops reading must not hold up what it prints.
+      yield* Stream.make(new TextEncoder().encode(input.stdin)).pipe(
+        Stream.run(child.stdin),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
+    }
     const stdout: Uint8Array[] = [];
     let size = 0;
     let truncated = false;

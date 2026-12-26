@@ -21,14 +21,17 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES, type VcsCheckpointRange } from "../vcs/VcsDriver.ts";
 import { PATCH_RENDER_PREFIX_ARGS } from "../vcs/GitVcsDriverCore.ts";
+import { listAuthoredPaths } from "../vcs/authoredPaths.ts";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
 import { vmIdOf } from "./VmMembers.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
+import { isWorkspaceEntryPath } from "./VmWorkspaceFiles.ts";
 
 /** The checkpoint folder of a VM thread: its guest's workspace, as the checkpoint store's `cwd`. */
 export const vmCheckpointCwd = vmWorkspaceCwd;
@@ -54,6 +57,8 @@ const COMMAND_TIMEOUT = Duration.seconds(30);
 // One command stages the whole workspace, where the host spends one timeout per Git step.
 const CAPTURE_TIMEOUT = Duration.seconds(120);
 const SMALL_OUTPUT_BYTES = 64 * 1024;
+// Many Git commands, one after another.
+const AUTHORED_PATHS_TIMEOUT = Duration.seconds(60);
 
 // The checkpoint is the workspace as a commit on HEAD, staged in a scratch index that starts
 // as a copy of the real one, so unchanged files keep their stat data and are not hashed again.
@@ -179,6 +184,26 @@ export const make = Effect.gen(function* () {
       effect.pipe(Effect.mapError(spawnFailure(operation, vmCheckpointCwd(threadId)))),
   );
 
+  // Looking at a diff wakes a hibernated VM but boots no stopped one, as in `VmWorkspaceFiles`.
+  const viewedGuest = Effect.fn("VmCheckpointStore.viewedGuest")(function* (
+    threadId: ThreadId,
+    operation: string,
+  ) {
+    const vmId = yield* vmIdOf(threadId).pipe(
+      Effect.provideService(ProjectionStoreV2, projections),
+      Effect.mapError(spawnFailure(operation, vmCheckpointCwd(threadId))),
+    );
+    const state = Option.getOrUndefined(yield* Stream.runHead(runtime.state(vmId)));
+    if (state?.status === "stopped" && state.hibernated !== true) {
+      return yield* new VcsUnsupportedOperationError({
+        operation,
+        kind: "git",
+        detail: "This thread's VM is stopped. Its next turn or terminal starts it.",
+      });
+    }
+    return yield* existingGuest(threadId, operation);
+  });
+
   const run = Effect.fn("VmCheckpointStore.run")(function* (
     handle: VmHandle,
     input: {
@@ -186,6 +211,7 @@ export const make = Effect.gen(function* () {
       readonly command: ReadonlyArray<string>;
       /** For what reads or writes the thread's files; the refs are those of the whole VM. */
       readonly folder?: string;
+      readonly stdin?: string;
       readonly maxOutputBytes?: number;
       readonly timeout?: Duration.Duration;
     },
@@ -196,6 +222,7 @@ export const make = Effect.gen(function* () {
       command: input.command,
       ...(input.folder === undefined ? {} : { cwd: input.folder }),
       env: GIT_ENV,
+      ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
       maxOutputBytes: input.maxOutputBytes ?? SMALL_OUTPUT_BYTES,
       timeout,
     }).pipe(Effect.mapError(spawnFailure(input.operation, cwd)));
@@ -329,7 +356,7 @@ export const make = Effect.gen(function* () {
       exitCode: 1,
       detail: "Checkpoint ref is unavailable for diff operation.",
     });
-    const handle = yield* existingGuest(threadId, operation);
+    const handle = yield* viewedGuest(threadId, operation);
     if (Option.isNone(handle)) return yield* unavailable;
     const numstat = input.format === "numstat";
     const maxOutputBytes = input.maxOutputBytes ?? CHECKPOINT_DIFF_MAX_OUTPUT_BYTES;
@@ -377,6 +404,74 @@ export const make = Effect.gen(function* () {
       );
     }
     return result.stdout;
+  });
+
+  // The guest's Git answers what the host's would, so a guest can hide its own files here, as it can
+  // in the diff itself. What it makes the host read for one answer is bounded as a whole.
+  const listGuestAuthoredPaths = Effect.fn("VmCheckpointStore.listAuthoredPaths")(function* (
+    threadId: ThreadId,
+    input: Parameters<CheckpointStore.CheckpointStore["Service"]["listAuthoredPaths"]>[0],
+  ) {
+    const operation = "VmCheckpointStore.listAuthoredPaths";
+    const thread = yield* projections
+      .getThread(threadId)
+      .pipe(Effect.mapError(spawnFailure(operation, input.cwd)));
+    const guest = yield* viewedGuest(threadId, operation);
+    if (Option.isNone(guest)) return null;
+    let budget = CHECKPOINT_DIFF_MAX_OUTPUT_BYTES;
+    const paths = yield* listAuthoredPaths(input, {
+      operation,
+      turnStart: Effect.succeed(input.range?.from ?? input.fromCheckpointRef),
+      // The image's Git is newer.
+      remergeDiff: Effect.succeed(true),
+      execute: Effect.fnUntraced(function* (command) {
+        const maxOutputBytes = Math.min(budget, command.maxOutputBytes ?? SMALL_OUTPUT_BYTES);
+        const result = yield* run(guest.value, {
+          operation,
+          folder: vmThreadFolder(thread),
+          command: ["git", ...command.args],
+          ...(command.stdin === undefined ? {} : { stdin: command.stdin }),
+          maxOutputBytes,
+          ...(command.timeoutMs === undefined
+            ? {}
+            : { timeout: Duration.millis(command.timeoutMs) }),
+        });
+        budget -= result.stdout.length;
+        if (result.truncated) {
+          return yield* new VcsProcessOutputLimitError({
+            operation,
+            command: "git",
+            cwd: input.cwd,
+            stream: "stdout",
+            maxBytes: maxOutputBytes,
+            observedBytes: maxOutputBytes + 1,
+          });
+        }
+        if (result.exitCode !== 0 && command.allowNonZeroExit !== true) {
+          return yield* exitFailure(operation, input.cwd, result, "The guest's Git failed.");
+        }
+        return {
+          exitCode: ChildProcessSpawner.ExitCode(result.exitCode),
+          stdout: result.stdout,
+          stdoutInvalidUtf8: result.stdout.includes("\uFFFD"),
+        };
+      }),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: AUTHORED_PATHS_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            new VcsProcessTimeoutError({
+              operation,
+              command: "git",
+              cwd: input.cwd,
+              timeoutMs: Duration.toMillis(AUTHORED_PATHS_TIMEOUT),
+            }),
+          ),
+      }),
+    );
+    // Git tracks no other path, so this isn't Git's answer: every change then counts.
+    return paths !== null && [...paths].every(isWorkspaceEntryPath) ? paths : null;
   });
 
   const deleteCheckpointRefs = Effect.fn("VmCheckpointStore.deleteCheckpointRefs")(function* (
@@ -443,8 +538,7 @@ export const make = Effect.gen(function* () {
     ),
     restoreCheckpoint: routed(host.restoreCheckpoint, restoreCheckpoint),
     diffCheckpoints: routed(host.diffCheckpoints, diffCheckpoints),
-    // Without the host's import detection, every change in a turn counts as the turn's own.
-    listAuthoredPaths: routed(host.listAuthoredPaths, () => Effect.succeed(null)),
+    listAuthoredPaths: routed(host.listAuthoredPaths, listGuestAuthoredPaths),
     deleteCheckpointRefs: routed(host.deleteCheckpointRefs, deleteCheckpointRefs),
   });
 });
