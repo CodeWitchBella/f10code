@@ -224,6 +224,9 @@ const make = Effect.gen(function* () {
           : vmCredentials.takeBack(input.threadId, asked.host);
       if (values !== undefined && asked !== undefined) {
         yield* vmCredentials.give({ threadId: input.threadId, asked, values });
+        // The thread may have gone just before, its VM's credentials with it. Checked before the
+        // card says that the VM has this one.
+        yield* pendingCard(input, by).pipe(Effect.onError(() => removeSaved));
       } else if (values !== undefined) {
         const savedAt = yield* Clock.currentTimeMillis;
         // Cleared when interrupted too, or a retry would keep these values beside its own.
@@ -253,7 +256,7 @@ const make = Effect.gen(function* () {
         yield* vmCredentials.declined(input.threadId, asked.host);
       }
       const secretStatus = values === undefined ? "declined" : "saved";
-      yield* threadManagement
+      const { storedEvents } = yield* threadManagement
         .dispatch({
           type: "secret_request.record",
           commandId: CommandId.make(`secret-request:${item.id}:${secretStatus}`),
@@ -277,6 +280,17 @@ const make = Effect.gen(function* () {
         );
       if (values === undefined) return;
       // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
+      if (asked !== undefined) {
+        const given = storedEvents.some(
+          ({ event }) =>
+            event.type === "turn-item.updated" &&
+            event.payload.type === "secret_request" &&
+            event.payload.secretStatus === "saved",
+        );
+        if (given) return;
+        yield* removeSaved;
+        return yield* new SecretRequestError({ reason: "agent_stopped" });
+      }
       const recorded = yield* threadManagement
         .getThreadRecords(input.threadId, ["turnItems"], {
           turnItemTypes: ["secret_request"],
@@ -284,14 +298,9 @@ const make = Effect.gen(function* () {
         })
         .pipe(
           Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
-          Effect.tapError(() => (asked === undefined ? Effect.void : removeSaved)),
         );
       const card = recorded.turnItems.find((candidate) => candidate.id === item.id);
-      if (
-        (card?.type === "secret_request" && card.secretStatus !== "saved") ||
-        // Its VM, and what was given to it, may have gone just before this was.
-        (asked !== undefined && recorded.thread.deletedAt !== null)
-      ) {
+      if (card?.type === "secret_request" && card.secretStatus !== "saved") {
         yield* removeSaved;
         return yield* new SecretRequestError({ reason: "agent_stopped" });
       }
