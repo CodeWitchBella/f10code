@@ -27,6 +27,7 @@ import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import { EventSinkV2 } from "./orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
+import * as VmTaskAccess from "./vm/VmTaskAccess.ts";
 import {
   layerVmWsRpc,
   VmWsRpcGroup,
@@ -175,6 +176,7 @@ it.effect("streams a thread's VM state, who shares it included, and deletes its 
         Layer.succeed(SourceControlDiscovery.SourceControlDiscovery, {
           discover: Effect.die("no VM opens in an editor here"),
         }),
+        Layer.succeed(VmTaskAccess.VmTaskAccess, { catchUp: Effect.void }),
       ),
     ),
   ),

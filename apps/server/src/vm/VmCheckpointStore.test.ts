@@ -78,6 +78,7 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
             prepare: (input) =>
               input.vmId === vmId ? Effect.succeed(handle) : Effect.die(`VM ${input.vmId}`),
             removeWorktree: () => Effect.succeedNone,
+            checkingOut: () => Stream.succeed(false),
           }),
         ),
       ),
