@@ -361,10 +361,13 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **Access belongs to the VM.** A native subagent works in its parent's VM, so it has its parent's
   access and none stored of its own. Ask for access by thread and let `VmAccess` find the owner.
 - **Only a client with `providers:manage` changes access.** That holds for settings and for a
-  thread's own changes, narrowing included, at launch, in a scheduled task and later. Agents can't:
+  thread's own changes, narrowing included, at launch, in a scheduled task and later. One thing
+  needs less: moving a task to another project drops the access chosen for it, which was about the
+  old project, and moving it back doesn't return it. Its threads then follow their project. Agents
+  can't change access:
   no tool takes it, a thread an agent makes from a VM starts with an exact copy of its maker's, an
   agent in a VM can't schedule tasks, and `t3_mcp_server_update` refuses any change that gives VM
-  threads another server or command. Never
+  threads another server, command or environment for one. Never
   back it with `t3.json` or anything else in the repository: the guest edits and pushes repository
   files, so that would let the agent widen its own sandbox.
 - **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP
