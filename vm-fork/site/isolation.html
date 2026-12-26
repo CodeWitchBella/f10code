@@ -2223,11 +2223,12 @@
                 containers. To your computer, an agent that gets out is a stranger, not you.
               </p>
               <p>
-                On Fedora this usually just works.
+                On Fedora this usually just works. On Ubuntu you first install a small package with
+                sudo.
                 <label class="note" for="ubuntu-note"
-                  >On Ubuntu you first install a small package with
+                  >It loosens two of Ubuntu's defaults, to about what Fedora
                   <span
-                    >sudo.<button
+                    >has.<button
                       id="ubuntu-note"
                       class="note-ref"
                       type="button"
@@ -2249,7 +2250,7 @@
                 <p class="title" id="about-ubuntu-title">What it changes on Ubuntu</p>
                 <p>
                   Ubuntu limits who can use user namespaces, which we build the walls from, and who
-                  can start VMs. The package loosens both, to about what Fedora has.
+                  can start VMs. The package loosens both.
                 </p>
                 <p>
                   If you rely on those limits, don't install it. VMs can't run there without it.
