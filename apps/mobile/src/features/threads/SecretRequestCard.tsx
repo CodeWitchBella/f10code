@@ -42,6 +42,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { Button } from "../../components/ui/Button";
 import { Chip } from "../../components/ui/Chip";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
+import { useThreadLinkRoot } from "../../state/threadFiles";
 
 const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
@@ -90,6 +92,8 @@ function PendingSecretRequestForm(props: {
   const gt = useGT();
   const m = useMessages();
   const { item } = props;
+  const { hostFiles } = useThreadLinkRoot(props.environmentId, item.threadId, null);
+  const stopGuestLoopback = useStopGuestLoopback(hostFiles);
   const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
     label: "answer secret request",
     // The failure cause holds the request; keep it out of the console.
@@ -196,7 +200,11 @@ function PendingSecretRequestForm(props: {
             label={gt`Open ${{ host: link.host }}`}
             tone="secondary"
             fullWidth
-            onPress={() => void tryOpenExternalUrl(link.href, "secret-request")}
+            onPress={() => {
+              if (!stopGuestLoopback(link.href)) {
+                void tryOpenExternalUrl(link.href, "secret-request");
+              }
+            }}
           />
           {/* A link found in the reason is already shown there. */}
           {item.url !== undefined ? (

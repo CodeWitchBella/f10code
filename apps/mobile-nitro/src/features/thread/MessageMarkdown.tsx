@@ -74,6 +74,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { shareFile, shareUrl, showAlert } from "../../ui/uikit.ts";
 import { openLocalPreview } from "../browser/openLocalPreview.ts";
 import { openImagePreview } from "../files/openImagePreview.ts";
+import { alertGuestLoopback, readRunsOnHost } from "./guestLoopback.ts";
 import { VideoFilePreview } from "../files/VideoFilePreview.tsx";
 import { forgeMediaUri } from "../forge/forgeMediaSource.ts";
 import { Markdown, type MarkdownImage } from "../markdown/Markdown.tsx";
@@ -86,6 +87,7 @@ import {
   markdownLinkUrls,
   markdownParts,
   rewriteInlineMarkdownImageUrls,
+  withoutDeviceLoopbackImages,
 } from "../markdown/markdownDocument.ts";
 import { useTimelineEmbedWidth } from "./embedWidth.ts";
 import { openThreadPullRequest } from "./git/threadGit.ts";
@@ -94,8 +96,9 @@ import {
   type MessageLinkMenuItemId,
   type MessageLinkTarget,
   messageLinkMenuItems,
-  isLoopbackOff,
   messageLinkTarget,
+  type ThreadLoopback,
+  threadLoopback,
   threadLinkRef,
   threadLinkStep,
 } from "./messageLinks.ts";
@@ -248,8 +251,8 @@ async function findReplyFile(
   return match === null ? null : resolveWorkspaceFilePath(match, workspaceRoot);
 }
 
-function readLoopbackOff(threadRef: ScopedThreadRef): boolean {
-  return isLoopbackOff(
+function readThreadLoopback(threadRef: ScopedThreadRef): ThreadLoopback {
+  return threadLoopback(
     appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection.thread,
     readEnvironmentPreviewTunnelOff(threadRef.environmentId),
   );
@@ -425,7 +428,7 @@ function openMessageLink(
 ) {
   const target = messageLinkTarget(
     href,
-    readLoopbackOff(threadRef),
+    readThreadLoopback(threadRef),
     readEnvironmentAppOrigins(threadRef.environmentId),
   );
   switch (target.kind) {
@@ -446,6 +449,9 @@ function openMessageLink(
       } else {
         openLocalPreview(navigation, threadRef, target.url);
       }
+      return;
+    case "guest":
+      alertGuestLoopback(target.address);
       return;
     case "web": {
       const projectId = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))
@@ -606,12 +612,12 @@ function threadLinkMenusJson(
     }
   }
   if (urls.size === 0) return "";
-  const loopbackOff = readLoopbackOff(threadRef);
+  const loopback = readThreadLoopback(threadRef);
   const appOrigins = readEnvironmentAppOrigins(threadRef.environmentId);
   const homeDirectory = environmentHomeDirectory(threadRef.environmentId);
   const menus = [];
   for (const [url, kindUrl] of urls) {
-    const target = messageLinkTarget(kindUrl, loopbackOff, appOrigins);
+    const target = messageLinkTarget(kindUrl, loopback, appOrigins);
     const ids = messageLinkMenuItems(
       target,
       fileLinkPaths(threadRef, target, directory, workspaceRoot, homeDirectory),
@@ -632,16 +638,16 @@ function runLinkMenuAction(
   directory: string | null,
   open: (url: string) => void,
 ) {
-  const loopbackOff = readLoopbackOff(threadRef);
+  const loopback = readThreadLoopback(threadRef);
   const appOrigins = readEnvironmentAppOrigins(threadRef.environmentId);
   // A bare thread URL can arrive with the sentence's punctuation still on it (see the menus).
   const trimmed = url.replace(/[.,;:!?]+$/, "");
-  const written = messageLinkTarget(url, loopbackOff, appOrigins);
+  const written = messageLinkTarget(url, loopback, appOrigins);
   const target =
     written.kind !== "thread" &&
     trimmed !== url &&
     parseThreadLinkHref(trimmed, appOrigins) !== null
-      ? messageLinkTarget(trimmed, loopbackOff, appOrigins)
+      ? messageLinkTarget(trimmed, loopback, appOrigins)
       : written;
   switch (id as MessageLinkMenuItemId) {
     case "open-thread":
@@ -958,7 +964,11 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     },
     [mentionTarget, openLink, navigation, threadRef],
   );
-  const text = useMemo(() => renderCodexInlineDirectivesAsMarkdown(props.text), [props.text]);
+  const guest = workspaceRoot === null && !readRunsOnHost(threadRef);
+  const text = useMemo(() => {
+    const rendered = renderCodexInlineDirectivesAsMarkdown(props.text);
+    return guest ? withoutDeviceLoopbackImages(rendered) : rendered;
+  }, [props.text, guest]);
 
   const mediaContext = useMemo<MessageImageContext>(
     () => ({

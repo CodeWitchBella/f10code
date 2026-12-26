@@ -3745,6 +3745,10 @@
   "e83195b8efce45d6": "O chat paralelo não está mais disponível.",
   "9f2c6d51d49ab51c": "Não foi possível definir o modo de permissão do chat paralelo.",
   "ca4a81232e0343af": "Não foi possível enviar a mensagem do chat paralelo.",
+  "080c70bca512dcad": [
+    ["address"],
+    " está dentro da VM desta thread e ainda não pode ser aberto daqui."
+  ],
   "f79e35cb72c72980": "Enfileirar",
   "106be1e8dc6f2be8": "Direcionar",
   "c09ec4b564598a2f": "Reiniciar",

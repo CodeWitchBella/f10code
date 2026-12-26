@@ -42,6 +42,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { confirmAlert, shareFile } from "../../ui/uikit.ts";
 import { type PostToPage, WebView } from "../../ui/WebView.tsx";
 import { useScreenSize, useTimelineEmbedWidth } from "./embedWidth.ts";
+import { stopGuestLoopback } from "./guestLoopback.ts";
 import { useHtmlRenderTheme } from "./htmlRenderTheme.ts";
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument.ts";
 import { openThreadLink } from "./MessageMarkdown.tsx";
@@ -369,7 +370,10 @@ export function McpAppFrame(props: {
           );
           return;
         }
-        if (!(await t3Platform().openURL(url))) {
+        if (
+          stopGuestLoopback(url, { environmentId, threadId: conversationThreadId }) ||
+          !(await t3Platform().openURL(url))
+        ) {
           throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
       },

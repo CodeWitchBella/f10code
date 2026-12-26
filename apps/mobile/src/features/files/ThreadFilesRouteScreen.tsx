@@ -97,6 +97,7 @@ import {
 } from "./filePath";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
+import { HostFilesContext } from "../../lib/guestLoopback";
 
 function FilesBrowserHeader(props: {
   readonly projectName: string;
@@ -1220,35 +1221,37 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         actions={fileMenuActions}
       />
       <ScreenContent>
-        <FileContent
-          key={previewKey}
-          activeMode={resolvedActiveMode}
-          cwd={cwd}
-          environmentId={environmentId}
-          previewUri={previewUri}
-          previewFailure={assetPreview._tag === "Failure" ? assetPreview.reason : null}
-          onRetryPreview={handleRetryPreview}
-          videoSource={videoSource}
-          mediaSource={mediaSource}
-          resolveVideoUri={assetPreview.refresh}
-          fileContents={fileContents}
-          fileError={decodedTextPending ? null : fileQuery.error}
-          initialLine={targetLine}
-          relativePath={relativePath}
-          threadId={threadId}
-          truncated={fileTruncated}
-          selectable={selectingText}
-          selectedRowIds={canQuoteLines ? commentSelection.selectedRowIds : undefined}
-          onPressLine={
-            canQuoteLines
-              ? ({ rowId, gesture }) => commentSelection.pressLine(rowId, gesture)
-              : undefined
-          }
-          onRefresh={() => {
-            setFileRefreshCount((count) => count + 1);
-            return fileQuery.refresh();
-          }}
-        />
+        <HostFilesContext value={!guestFiles}>
+          <FileContent
+            key={previewKey}
+            activeMode={resolvedActiveMode}
+            cwd={cwd}
+            environmentId={environmentId}
+            previewUri={previewUri}
+            previewFailure={assetPreview._tag === "Failure" ? assetPreview.reason : null}
+            onRetryPreview={handleRetryPreview}
+            videoSource={videoSource}
+            mediaSource={mediaSource}
+            resolveVideoUri={assetPreview.refresh}
+            fileContents={fileContents}
+            fileError={decodedTextPending ? null : fileQuery.error}
+            initialLine={targetLine}
+            relativePath={relativePath}
+            threadId={threadId}
+            truncated={fileTruncated}
+            selectable={selectingText}
+            selectedRowIds={canQuoteLines ? commentSelection.selectedRowIds : undefined}
+            onPressLine={
+              canQuoteLines
+                ? ({ rowId, gesture }) => commentSelection.pressLine(rowId, gesture)
+                : undefined
+            }
+            onRefresh={() => {
+              setFileRefreshCount((count) => count + 1);
+              return fileQuery.refresh();
+            }}
+          />
+        </HostFilesContext>
         {canQuoteLines ? (
           <ReviewSelectionActionBar
             bottomInset={insets.bottom}

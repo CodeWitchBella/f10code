@@ -28,6 +28,14 @@ describe("resolveMarkdownMediaPreview", () => {
     },
   );
 
+  it("loads localhost media for a host thread only, as a VM guest's is its own", () => {
+    for (const file of ["a.png", "b.mp4", "c.mp3", "d.pdf"]) {
+      const href = `http://app.localhost:3000/${file}`;
+      expect(resolveMarkdownMediaPreview(href, input)).not.toBeNull();
+      expect(resolveMarkdownMediaPreview(href, { ...input, hostFiles: false })).toBeNull();
+    }
+  });
+
   it("provides extensionless image actions only for image embeds", () => {
     const href = "https://cdn.example.com/render?id=42";
     expect(resolveMarkdownMediaPreview(href, input)).toBeNull();

@@ -23,6 +23,7 @@ import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
 import { canOpenLinksInApp, resolveLinkTarget } from "../../browser/browserLinkTarget";
+import { useStopGuestLoopback } from "../../browser/guestLoopback";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -299,6 +300,7 @@ function WebSearchResultLink(props: {
   readonly children: ReactNode;
 }) {
   const openLink = useOpenLink(props.threadRef);
+  const stopGuestLoopback = useStopGuestLoopback(props.threadRef);
   // Subscribe so the synchronous _blank decision sees hydrated settings, as ChatMarkdown does.
   const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
   return (
@@ -307,7 +309,11 @@ function WebSearchResultLink(props: {
       target="_blank"
       rel="noreferrer"
       className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
+      onAuxClick={(event) => {
+        if (event.button === 1) stopGuestLoopback(props.href, event);
+      }}
       onClick={(event) => {
+        if (stopGuestLoopback(props.href, event)) return;
         if (
           resolveLinkTarget({
             url: props.href,

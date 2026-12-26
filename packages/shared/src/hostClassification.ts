@@ -182,6 +182,69 @@ export const isPublicFaviconHost = (host: string): boolean => {
   return true;
 };
 
+// The numbers of an IPv4 host as URLs may write it: up to four parts, each decimal, octal or hex.
+const parseUrlIpv4Address = (host: string): number | null => {
+  const parts = host.split(".");
+  if (parts.length > 4 || parts.some((part) => !/^(?:0x[\da-f]*|\d+)$/u.test(part))) return null;
+  const numbers = parts.map((part) =>
+    part.startsWith("0x")
+      ? Number.parseInt(part.slice(2) || "0", 16)
+      : Number.parseInt(part, /^0\d/u.test(part) ? 8 : 10),
+  );
+  const last = numbers.pop()!;
+  return numbers.reduce((sum, part, index) => sum + part * 256 ** (3 - index), last);
+};
+
+const isLoopbackIpv4Number = (address: number): boolean =>
+  address === 0 || Math.floor(address / 2 ** 24) === 127;
+
+/**
+ * The host and port, as written, of a web URL that leads to the device opening it, else null. Reads
+ * the host as a browser would, since React Native's `URL` doesn't. For what a VM's guest wrote.
+ */
+export const deviceLoopbackAddress = (url: string): string | null => {
+  const authority = /^(?:(?:https?|wss?|ftp):[\\/]*|[\\/]{2,})([^\\/?#]+)/iu.exec(
+    // Browsers drop these: controls and spaces around a URL, tabs and line breaks anywhere in it.
+    url.replace(/^[\u0000- ]+|[\t\n\r]/gu, ""),
+  )?.[1];
+  if (authority === undefined) return null;
+  const address = authority.slice(authority.lastIndexOf("@") + 1);
+  let host = address.replace(/:\d*$/u, "");
+  try {
+    host = decodeURIComponent(host);
+  } catch {
+    return null;
+  }
+  host = normalizeHostname(
+    host
+      .normalize("NFKC")
+      .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/gu, "")
+      .replace(/\u3002/gu, "."),
+  );
+  if (host.includes(":")) {
+    // An address may end in IPv4 form, and Android takes one with a zone.
+    const ipv6 = parseIpv6Address(
+      host
+        .replace(/%.*$/u, "")
+        .replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/u, (_, a, b, c, d) =>
+          [Number(a) * 256 + Number(b), Number(c) * 256 + Number(d)]
+            .map((part) => part.toString(16))
+            .join(":"),
+        ),
+    );
+    if (ipv6 === null || ipv6.slice(0, 5).some((part) => part !== 0)) return null;
+    const last = ipv6[6]! * 2 ** 16 + ipv6[7]!;
+    const loopback = ipv6[5] === 0 ? last <= 1 : ipv6[5] === 0xffff && isLoopbackIpv4Number(last);
+    return loopback ? address : null;
+  }
+  const ipv4 = parseUrlIpv4Address(host);
+  const loopback =
+    ipv4 === null
+      ? host === "localhost" || host.endsWith(".localhost")
+      : isLoopbackIpv4Number(ipv4);
+  return loopback ? address : null;
+};
+
 export const isWildcardHost = (host: string | undefined): boolean =>
   host === "0.0.0.0" || host === "::" || host === "[::]";
 

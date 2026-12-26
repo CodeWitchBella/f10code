@@ -21,6 +21,7 @@ import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { isPdfPreviewUri } from "../../lib/pdfPreview";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
 
 export function WorkspaceFileWebPreview(props: { readonly uri: string | null }) {
   const gt = useGT();
@@ -100,6 +101,7 @@ function StrictWebPreview(props: {
 }) {
   const headerInset = useContentTopInset();
   const gt = useGT();
+  const stopGuestLoopback = useStopGuestLoopback();
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const uri = framedAssetUrl(props.uri);
@@ -137,7 +139,9 @@ function StrictWebPreview(props: {
             return;
           }
           // As in the Nitro app: no phone calls or other apps from a page.
-          if (/^(?:https?|mailto):/i.test(url)) void tryOpenWebLink(url, "file-preview");
+          if (/^(?:https?|mailto):/i.test(url) && !stopGuestLoopback(url)) {
+            void tryOpenWebLink(url, "file-preview");
+          }
         }}
         startInLoadingState
         onLoadProgress={(event) => {

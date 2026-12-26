@@ -3,15 +3,21 @@ import {
   resolveMediaSource,
   type ResolveMediaSourceInput,
 } from "@t3tools/client-runtime/media-source";
+import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 
 export interface MobileMarkdownMediaInput extends ResolveMediaSourceInput {
-  /** Whether paths name files on the host. A VM guest's paths get no asset URL. */
+  /** Whether paths and localhost are the host's. A VM guest's get no asset URL and don't load. */
   readonly hostFiles: boolean;
 }
 
 export function resolveMobileMarkdownMediaSource(href: string, input: MobileMarkdownMediaInput) {
   const media = resolveMediaSource(href, input);
-  if (!input.hostFiles && media?.access !== "direct") return null;
+  if (
+    !input.hostFiles &&
+    (media?.access !== "direct" || deviceLoopbackAddress(media.uri) !== null)
+  ) {
+    return null;
+  }
   if (media?.access !== "unavailable" || !input.workspaceRoot) return media;
   const source = classifyMarkdownImageSource(href, input.workspaceRoot);
   if (source._tag !== "WorkspaceFile") return media;

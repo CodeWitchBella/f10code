@@ -10,6 +10,7 @@ import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { webViewSealsPages } from "../../lib/pageSealing";
 import { mobileLoopbackBridge } from "../../rtc/mobileLoopbackBridge";
 import { FilePreviewLoading } from "./FilePreviewFeedback";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
 
 const NativeOfflinePage = webViewSealsPages
   ? requireNativeView<
@@ -35,6 +36,7 @@ export function OfflineHtmlPage(props: {
   readonly onOpenPdf: (uri: string) => void;
 }) {
   const gt = useGT();
+  const stopGuestLoopback = useStopGuestLoopback();
   const top = useContentTopInset();
   const bottom = useContentBottomInset();
   const [attempt, setAttempt] = useState(0);
@@ -83,7 +85,10 @@ export function OfflineHtmlPage(props: {
             if (nativeEvent.url.startsWith(`${url.split("/", 4).join("/")}/`)) {
               return props.onOpenPdf(nativeEvent.url);
             }
-            if (/^(?:https?|mailto):/i.test(nativeEvent.url)) {
+            if (
+              /^(?:https?|mailto):/i.test(nativeEvent.url) &&
+              !stopGuestLoopback(nativeEvent.url)
+            ) {
               void tryOpenWebLink(nativeEvent.url, "file-preview");
             }
           }}

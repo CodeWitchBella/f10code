@@ -3744,6 +3744,10 @@
   "e83195b8efce45d6": "El chat lateral ya no está disponible.",
   "9f2c6d51d49ab51c": "No se pudo definir el modo de permisos del chat lateral.",
   "ca4a81232e0343af": "No se pudo enviar el mensaje del chat lateral.",
+  "080c70bca512dcad": [
+    ["address"],
+    " está dentro de la VM de este hilo y todavía no se puede abrir desde aquí."
+  ],
   "f79e35cb72c72980": "Poner en cola",
   "106be1e8dc6f2be8": "Redirigir",
   "c09ec4b564598a2f": "Reiniciar",

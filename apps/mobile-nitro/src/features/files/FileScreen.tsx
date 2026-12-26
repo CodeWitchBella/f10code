@@ -287,7 +287,7 @@ function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
       {props.view === "image" ? (
         <FittedImage url={url} />
       ) : props.view === "pdf" ? (
-        <PdfFilePreview url={url} />
+        <PdfFilePreview url={url} threadRef={props.threadRef} />
       ) : props.view === "video" ? (
         <VideoFilePreview url={url} media={{ name: props.title }} />
       ) : props.view === "audio" ? (

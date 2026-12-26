@@ -17,6 +17,7 @@ import { SideThreadsOpenContext } from "~/hooks/useSideThreadTrigger";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
 import { deriveActiveWorkStartedAt, derivePhase } from "~/session-logic";
+import { HostFilesContext } from "~/state/vmThread";
 import type { ChatFileAttachment } from "~/types";
 
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -94,7 +95,8 @@ export function ReadOnlyThreadTimeline(props: {
   });
   const scrollToEnd = useStableCallback(() => follow.scrollToEnd(true));
   return (
-    <>
+    // No environment answers for the thread here, so its links and media go by the projection.
+    <HostFilesContext value={projection.thread.isolation !== "vm"}>
       <div className="relative min-h-0 flex-1">
         <SideThreadsOpenContext value={false}>
           <MessagesTimeline
@@ -139,6 +141,6 @@ export function ReadOnlyThreadTimeline(props: {
         ) : null}
       </div>
       {props.children({ scrollToEnd })}
-    </>
+    </HostFilesContext>
   );
 }

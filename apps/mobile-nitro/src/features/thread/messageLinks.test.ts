@@ -1,7 +1,7 @@
 import { EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { isLoopbackOff, messageLinkTarget, threadLinkRef } from "./messageLinks.ts";
+import { messageLinkTarget, threadLinkRef, threadLoopback } from "./messageLinks.ts";
 
 const here = EnvironmentId.make("env-here");
 const there = EnvironmentId.make("env-there");
@@ -22,10 +22,10 @@ describe("messageLinkTarget", () => {
   it("opens a thread route on the environment's own server as a thread", () => {
     const origins = ["https://t3.example.com:8443/"];
     expect(
-      messageLinkTarget("https://t3.example.com:8443/env-there/thread-1", false, origins),
+      messageLinkTarget("https://t3.example.com:8443/env-there/thread-1", "tunnel", origins),
     ).toMatchObject({ kind: "thread", link: { environmentId: there } });
     expect(
-      messageLinkTarget("https://t3.example.com:8443/api/environment", false, origins).kind,
+      messageLinkTarget("https://t3.example.com:8443/api/environment", "tunnel", origins).kind,
     ).toBe("web");
   });
 
@@ -52,8 +52,8 @@ describe("messageLinkTarget", () => {
             ? `file ${target.path} ${target.line}`
             : target.kind === "workflowRun"
               ? `workflowRun ${target.run.environmentId} ${target.run.runId}`
-              : target.kind === "none"
-                ? "none"
+              : target.kind === "none" || target.kind === "guest"
+                ? target.kind
                 : `${target.kind} ${target.url}`;
       }),
     ).toEqual([
@@ -73,12 +73,19 @@ describe("messageLinkTarget", () => {
   });
 
   it("reaches the host's localhost only for a host thread, with the preview tunnel on", () => {
-    const opens = (...thread: Parameters<typeof isLoopbackOff>) =>
-      messageLinkTarget("http://localhost:3000/page", isLoopbackOff(...thread)).kind;
+    const opens = (...thread: Parameters<typeof threadLoopback>) =>
+      messageLinkTarget("http://localhost:3000/page", threadLoopback(...thread)).kind;
     expect(opens({}, false)).toBe("loopback");
     expect(opens({}, true)).toBe("web");
-    expect(opens({ isolation: "vm" }, false)).toBe("web");
-    expect(opens(undefined, false)).toBe("web");
+    // The phone's browser would open the phone's own port.
+    expect(opens({ isolation: "vm" }, false)).toBe("guest");
+    expect(opens({ isolation: "vm" }, true)).toBe("guest");
+    expect(opens(undefined, false)).toBe("guest");
+    expect(messageLinkTarget("//app.localhost:3000", "guest")).toEqual({
+      kind: "guest",
+      address: "app.localhost:3000",
+    });
+    expect(messageLinkTarget("https://example.com", "guest").kind).toBe("web");
   });
 });
 

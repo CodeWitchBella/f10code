@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { PasswordResponses, TextLayer, type PDFDocumentProxy } from "pdfjs-dist";
+import { useStopGuestLoopback } from "~/browser/guestLoopback";
 import { useMessages, msg, useGT, plural, part } from "gt-react";
 
 import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
@@ -91,6 +92,7 @@ function PdfPage(props: {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
   const gt = useGT();
+  const stopGuestLoopback = useStopGuestLoopback();
   const [links, setLinks] = useState<readonly PdfLink[]>([]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -237,7 +239,11 @@ function PdfPage(props: {
                 aria-label={link.url}
                 className="pointer-events-auto absolute"
                 style={style}
+                onAuxClick={(event) => {
+                  if (event.button === 1) stopGuestLoopback(link.url, event);
+                }}
                 onClick={(event) => {
+                  if (stopGuestLoopback(link.url, event)) return;
                   if (!props.onOpenLink) return;
                   event.preventDefault();
                   props.onOpenLink(link.url, event);

@@ -29,6 +29,7 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { loopbackRenderUrl } from "../../rtc/mobileLoopbackBridge";
 import { UnsealedPageCard } from "./UnsealedPageCard";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
 
 const ROW_BOTTOM_MARGIN = 8;
 const ACTION_ROW_HEIGHT = 32;
@@ -109,6 +110,7 @@ export function HtmlRenderWebView(props: {
 }) {
   const theme = useHtmlRenderTheme();
   const openLink = useOpenPullRequest();
+  const stopGuestLoopback = useStopGuestLoopback(!props.vmPage);
   const [initialTheme] = useState(theme);
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -174,7 +176,7 @@ export function HtmlRenderWebView(props: {
         }
         onOpenWindow={(event) => {
           const url = event.nativeEvent.targetUrl;
-          if (/^https?:/i.test(url)) void openLink(url);
+          if (/^https?:/i.test(url) && !stopGuestLoopback(url)) void openLink(url);
         }}
         onLoadEnd={() => {
           setLoaded(true);

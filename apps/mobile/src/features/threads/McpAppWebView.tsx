@@ -52,6 +52,8 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
+import { useThreadLinkRoot } from "../../state/threadFiles";
 
 const ROW_BOTTOM_MARGIN = 8;
 
@@ -142,6 +144,8 @@ function ThreadMcpAppOverHttp(props: {
   const fullscreen = props.displayMode === "fullscreen";
   const navigation = useNavigation();
   const openThread = useOpenLinkedThread();
+  const { hostFiles } = useThreadLinkRoot(props.environmentId, props.conversationThreadId, null);
+  const stopGuestLoopback = useStopGuestLoopback(hostFiles);
   const insets = useSafeAreaInsets();
   const [closed, setClosed] = useState(false);
   const [presentedFullscreen, setPresentedFullscreen] = useState(false);
@@ -235,6 +239,7 @@ function ThreadMcpAppOverHttp(props: {
     toolDefinition,
     navigation,
     openThread,
+    stopGuestLoopback,
   };
   const latest = useRef(live);
   // The attached WebView owns its host; state lets the tool-call effect pair
@@ -389,7 +394,7 @@ function ThreadMcpAppOverHttp(props: {
           });
           return;
         }
-        if (!(await tryOpenExternalUrl(url, "mcp-app"))) {
+        if (latest.current.stopGuestLoopback(url) || !(await tryOpenExternalUrl(url, "mcp-app"))) {
           throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
       },

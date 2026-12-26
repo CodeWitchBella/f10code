@@ -10,6 +10,7 @@ import {
   markdownWithReadOnlyTasks,
   markdownWithHtmlImages,
   rewriteInlineMarkdownImageUrls,
+  withoutDeviceLoopbackImages,
 } from "./markdownDocument.ts";
 
 it("keeps artifact tasks read-only without changing links or code examples", () => {
@@ -17,6 +18,23 @@ it("keeps artifact tasks read-only without changing links or code examples", () 
   expect(
     markdownWithReadOnlyTasks("- [ ] [Plan](https://example.com)\n  - [X] Done" + example),
   ).toBe("- ☐ [Plan](https://example.com)\n  - ☑ Done" + example);
+});
+
+describe("withoutDeviceLoopbackImages", () => {
+  it("blocks images from this device's ports wherever the native renderer would load one", () => {
+    const image = (url: string) =>
+      [
+        `![block](${url})`,
+        `- in a list ![item](${url})`,
+        `[![linked](${url})](https://example.com)`,
+        `<img src="${url}" alt="html">`,
+      ].join("\n\n");
+    const blocked = withoutDeviceLoopbackImages(image("http://app.localhost:3000/a.png"));
+    expect(blocked).not.toContain("localhost");
+    expect(blocked).toContain("](https://example.com)");
+    const kept = "![a](https://example.com/a.png) and `![b](http://localhost/b.png)`";
+    expect(withoutDeviceLoopbackImages(kept)).toBe(kept);
+  });
 });
 
 describe("markdownWithNativeAutolinks", () => {

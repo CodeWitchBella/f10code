@@ -11,6 +11,7 @@ import {
   type ThreadFeedEntry,
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -18,6 +19,7 @@ import { useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { useLocale, useMessages } from "../../i18n/messages.ts";
+import { openUrl } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
@@ -28,10 +30,30 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
+import { withoutDeviceLoopbackImages } from "../markdown/markdownDocument.ts";
+import { alertGuestLoopback } from "./guestLoopback.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
+function openGuestLink(url: string) {
+  const address = deviceLoopbackAddress(url);
+  if (address === null) openUrl(url);
+  else alertGuestLoopback(address);
+}
+
+function LinkedThreadMarkdown(props: { readonly text: string; readonly guest: boolean }) {
+  return props.guest ? (
+    <Markdown text={withoutDeviceLoopbackImages(props.text)} onLinkPress={openGuestLink} />
+  ) : (
+    <Markdown text={props.text} />
+  );
+}
+
 /** One feed entry, reading rows only: what needs the thread's environment is left out. */
-function LinkedThreadEntry(props: { readonly entry: ThreadFeedEntry }) {
+function LinkedThreadEntry(props: {
+  readonly entry: ThreadFeedEntry;
+  /** The thread runs in a VM. */
+  readonly guest: boolean;
+}) {
   const theme = useTheme();
   const { entry } = props;
   if (entry.type === "activity-group") {
@@ -51,7 +73,8 @@ function LinkedThreadEntry(props: { readonly entry: ThreadFeedEntry }) {
       </View>
     );
   }
-  if (entry.type === "sent-message") return <Markdown text={entry.text} />;
+  if (entry.type === "sent-message")
+    return <LinkedThreadMarkdown text={entry.text} guest={props.guest} />;
   if (entry.type !== "message" || entry.message.text.trim() === "") return null;
   return entry.message.role === "user" ? (
     <View
@@ -70,7 +93,7 @@ function LinkedThreadEntry(props: { readonly entry: ThreadFeedEntry }) {
       </Text>
     </View>
   ) : (
-    <Markdown text={entry.message.text} />
+    <LinkedThreadMarkdown text={entry.message.text} guest={props.guest} />
   );
 }
 
@@ -236,7 +259,11 @@ export function LinkedThreadScreen(props?: { readonly inspector?: LinkedThreadIn
               </Text>
             ) : null}
             {feed.map((entry) => (
-              <LinkedThreadEntry key={entry.id} entry={entry} />
+              <LinkedThreadEntry
+                key={entry.id}
+                entry={entry}
+                guest={projection.thread.isolation === "vm"}
+              />
             ))}
             {failure === null ? null : (
               <FailureCard key="failure" failure={failure} stale onRetry={retry} />

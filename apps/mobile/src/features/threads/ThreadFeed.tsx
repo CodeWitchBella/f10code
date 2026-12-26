@@ -421,6 +421,8 @@ import {
 } from "./threadFeedEndFollow";
 import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
 import { perfProbe, type PerfProbe } from "../development/perf-probe-hooks";
+import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
+import { HostFilesContext, useStopGuestLoopback } from "../../lib/guestLoopback";
 
 // iOS interactive dismissal starts only once the finger reaches the keyboard, below the floating
 // composer, so a drag toward older messages dismisses it explicitly.
@@ -3774,7 +3776,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workspaceRoot: linkRoot,
   } = useThreadLinkRoot(props.environmentId, props.threadId, props.workspaceRoot);
   // Without the tunnel, loopback links fall through to the system browser like any other link.
-  // So do a VM thread's: they name the guest's localhost, and the tunnel reaches the host's.
+  // A VM thread's open nowhere: neither the tunnel nor this device reaches its guest.
+  const stopGuestLoopback = useStopGuestLoopback(hostFiles);
   const deviceLoopbackUrl = (href: string) =>
     previewTunnelOff || !hostFiles ? null : loopbackUrlForDevice(href);
   const openSkillInstructions = (path: string) => {
@@ -4004,6 +4007,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       navigation.navigate("WorkflowRun", workflowRun);
       return;
     }
+    if (stopGuestLoopback(href)) return;
     const media = resolveMarkdownMediaPreview(href, {
       environmentId: props.environmentId,
       threadId: props.threadId,
@@ -4338,6 +4342,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     const imageSource = classifyMarkdownImageSource(image.href, linkRoot ?? null);
     if (imageSource._tag === "Direct") {
+      if (!hostFiles && deviceLoopbackAddress(imageSource.uri) !== null) {
+        return <ThreadMarkdownImageUnavailable alt={image.alt} />;
+      }
       return (
         <ThreadMarkdownImageView
           uri={normalizeNativeMarkdownUrl(imageSource.uri)}
@@ -5589,11 +5596,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onClose={() => setSetupDetailsThreadId(null)}
           />
         ) : null}
-        <FilePreviewModal
-          source={expandedFile}
-          onRequestClose={closeFilePreview}
-          onAttachFile={props.onAttachPreviewFile}
-        />
+        <HostFilesContext value={hostFiles}>
+          <FilePreviewModal
+            source={expandedFile}
+            onRequestClose={closeFilePreview}
+            onAttachFile={props.onAttachPreviewFile}
+          />
+        </HostFilesContext>
         {toast && !toastExpired ? (
           <View
             pointerEvents="none"

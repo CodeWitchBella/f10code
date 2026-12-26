@@ -1,4 +1,5 @@
 import { pipe } from "effect/Function";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   secretRequestAnswerInput,
   secretRequestDisplay,
@@ -25,6 +26,7 @@ import {
   AuthProvidersManageScope,
   type EnvironmentId,
   type OrchestrationV2ProjectedTurnItem,
+  type ScopedThreadRef,
   type SecretProviderId,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -44,6 +46,7 @@ import {
 import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 
+import { useStopGuestLoopback } from "../../browser/guestLoopback";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -104,7 +107,12 @@ const EMPTY_SECRET_PROVIDERS: ServerSettings["secretProviders"] = {};
 const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]{0,47}$/;
 
 /** The host as a text link inside the reason; the full address shows on hover and focus. */
-function HostLink(props: { readonly href: string; readonly host: string }) {
+function HostLink(props: {
+  readonly href: string;
+  readonly host: string;
+  readonly threadRef: ScopedThreadRef;
+}) {
+  const stopGuestLoopback = useStopGuestLoopback(props.threadRef);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -112,6 +120,10 @@ function HostLink(props: { readonly href: string; readonly host: string }) {
           <a
             href={props.href}
             target="_blank"
+            onClick={(event) => stopGuestLoopback(props.href, event)}
+            onAuxClick={(event) => {
+              if (event.button === 1) stopGuestLoopback(props.href, event);
+            }}
             rel="noopener noreferrer"
             className="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-4"
           />
@@ -347,7 +359,11 @@ function PendingSecretRequestForm(props: {
           <p className="min-w-0 px-1 text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">
             {reason.before}
             {reason.link !== null ? (
-              <HostLink href={reason.link.href} host={reason.link.host} />
+              <HostLink
+                href={reason.link.href}
+                host={reason.link.host}
+                threadRef={scopeThreadRef(props.environmentId, item.threadId)}
+              />
             ) : null}
             {reason.after}
           </p>

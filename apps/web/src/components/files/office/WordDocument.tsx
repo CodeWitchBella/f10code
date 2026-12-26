@@ -1,5 +1,6 @@
 /* oxlint-disable react/no-array-index-key -- Text spans retain their order within an immutable page. */
 /* oxlint-disable react/no-unstable-nested-components -- These callbacks return overlays, and are invoked as render functions. */
+import { useStopGuestLoopback } from "~/browser/guestLoopback";
 import { useMessages, msg, plural, part } from "gt-react";
 import { useEffectEvent, Fragment, useEffect, useRef, useState } from "react";
 
@@ -30,6 +31,7 @@ export default function WordDocument(props: {
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
+  const stopGuestLoopback = useStopGuestLoopback();
   const { onError, bytes, onDetails } = props;
   const [opened, setOpened] = useState<Opened>();
   const scroll = useRef<((index: number, y?: number) => void) | null>(null);
@@ -150,7 +152,7 @@ export default function WordDocument(props: {
   if (!opened) return <FileSurfaceLoading />;
   const follow = (link: WordLink) => {
     if (link.kind === "external") {
-      window.open(link.url, "_blank", "noopener,noreferrer");
+      if (!stopGuestLoopback(link.url)) window.open(link.url, "_blank", "noopener,noreferrer");
       return;
     }
     const bookmarks = following.current;

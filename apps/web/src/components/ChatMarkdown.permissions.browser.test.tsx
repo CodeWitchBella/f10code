@@ -329,13 +329,36 @@ it("opens a remote environment's localhost link in the system browser through a 
 it("opens a VM thread's localhost link nowhere, as every route ends at the host's", async () => {
   using _setup = setup();
   using addToast = vi.spyOn(toastManager, "add");
-  await using screen = await renderMarkdown("[App](http://localhost:3000/docs)", false);
   state.choose.mockResolvedValue("open-external");
-  await userEvent.click(screen.anchor());
-  await userEvent.click(screen.anchor(), { button: "middle" });
-  await screen.openContextMenu();
-  expect(offeredActions()).not.toContain("open-in-preview");
-  await vi.waitFor(() => expect(addToast).toHaveBeenCalledTimes(3));
+  for (const url of [
+    "http://localhost:3000/docs",
+    "http://app.localhost:3000/shot.png",
+    "//127.0.0.2:3000",
+  ]) {
+    addToast.mockClear();
+    await using screen = await renderMarkdown(`[App](${url})`, false);
+    await userEvent.click(screen.anchor());
+    await userEvent.click(screen.anchor(), { button: "middle" });
+    await screen.openContextMenu();
+    expect(offeredActions()).not.toContain("open-in-preview");
+    await vi.waitFor(() => expect(addToast).toHaveBeenCalledTimes(3));
+  }
   expect(state.forward).not.toHaveBeenCalled();
   expect(state.openExternal).not.toHaveBeenCalled();
+});
+
+it("loads loopback media for a host thread only, as a VM thread's is its guest's", async () => {
+  using _setup = setup();
+  const text = [
+    "![shot](http://localhost:9/a.png)",
+    "![clip](//app.localhost:9/b.mp4)",
+    "![song](http://127.0.0.2:9/c.mp3)",
+  ].join("\n\n");
+  const sources = (container: HTMLElement) =>
+    [...container.querySelectorAll("img, video, audio")].map((media) => media.getAttribute("src"));
+  await using host = await renderMarkdown(text);
+  expect(sources(host.container)).toContain("http://localhost:9/a.png");
+  await using guest = await renderMarkdown(text, false);
+  expect(sources(guest.container)).toEqual([]);
+  expect(guest.container.textContent).toMatch(/shot.*clip.*song/su);
 });

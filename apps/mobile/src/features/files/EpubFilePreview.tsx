@@ -7,9 +7,11 @@ import { useContentBottomInset, useContentTopInset } from "../../components/ui/u
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { mobileLoopbackBridge } from "../../rtc/mobileLoopbackBridge";
 import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
 
 export function EpubFilePreview(props: { readonly uri: string | null; readonly name: string }) {
   const gt = useGT();
+  const stopGuestLoopback = useStopGuestLoopback();
   const header = useContentTopInset();
   const bottom = useContentBottomInset();
   const bridge = props.uri ? mobileLoopbackBridge() : undefined;
@@ -71,7 +73,8 @@ export function EpubFilePreview(props: { readonly uri: string | null; readonly n
           request.url.split("#", 1)[0] === page
         }
         onOpenWindow={(event) => {
-          void tryOpenWebLink(event.nativeEvent.targetUrl, "file-preview");
+          const url = event.nativeEvent.targetUrl;
+          if (!stopGuestLoopback(url)) void tryOpenWebLink(url, "file-preview");
         }}
         onError={() => setFailed(true)}
         onHttpError={(event) => {

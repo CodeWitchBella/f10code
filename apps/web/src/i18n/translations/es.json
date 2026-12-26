@@ -6207,14 +6207,13 @@
   "4a29bb29589a92c0": "Se rechazó la conexión con el navegador.",
   "0f8bee1d8602ddf7": "Volver a conectar",
   "42ca532c7d78db39": "No se puede cambiar el tamaño del viewport",
+  "080c70bca512dcad": [
+    ["address"],
+    " está dentro de la VM de este hilo y todavía no se puede abrir desde aquí."
+  ],
   "1559aff73eae2b24": "No se pudieron cargar los ajustes guardados del navegador.",
   "34c59c18996e6305": "El navegador integrado no está disponible en este entorno de ejecución.",
   "1045cbe6ba1ca0f2": "No se pueden abrir enlaces.",
-  "549de65b92f27e7d": [
-    "localhost:",
-    ["port"],
-    " está dentro de la VM de este hilo y todavía no se puede abrir desde aquí."
-  ],
   "d59edc0d2a9000c6": [
     "localhost:",
     ["port"],

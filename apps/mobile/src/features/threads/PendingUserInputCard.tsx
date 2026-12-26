@@ -45,6 +45,7 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
 
 export interface PendingUserInputCardProps {
   readonly environmentId: EnvironmentId;
@@ -102,10 +103,11 @@ function QuestionText(props: {
     props.threadId,
     props.workspaceRoot,
   );
+  const stopGuestLoopback = useStopGuestLoopback(hostFiles);
   const openLink = (href: string) => {
     const link = resolveMarkdownLinkPresentation(href);
     if (link.kind !== "file") {
-      void openPullRequest(href);
+      if (!stopGuestLoopback(href)) void openPullRequest(href);
       return;
     }
     const guest = hostFiles ? null : resolveGuestFileLink(link.path, guestRoot);

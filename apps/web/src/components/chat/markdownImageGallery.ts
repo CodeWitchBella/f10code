@@ -20,7 +20,9 @@ export function markdownImageGallery(
     const href = link?.getAttribute("href") ?? "";
     if (link && mediaKindFromPath(href) !== "image") continue;
     const linkedSource =
-      resolveExternalWebLinkHost(href) !== null ? resolveProtocolRelativeMediaUrl(href) : null;
+      resolveExternalWebLinkHost(href) !== null && !link?.hasAttribute("data-guest-loopback")
+        ? resolveProtocolRelativeMediaUrl(href)
+        : null;
     const reference = mediaUrlReference(href);
     const item = linkedSource
       ? {

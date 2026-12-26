@@ -1,3 +1,4 @@
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
@@ -8,6 +9,7 @@ import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { PdfView } from "../../ui/PdfView.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { stopGuestLoopback } from "../thread/guestLoopback.ts";
 import { FilePasswordPrompt } from "./FilePasswordPrompt.tsx";
 
 function pdfInitialPage(url: string): number {
@@ -19,7 +21,11 @@ function pdfInitialPage(url: string): number {
 }
 
 /** Native PDF viewer (PDFKit on iOS, PdfRenderer on Android) with password unlock support. */
-export function PdfFilePreview(props: { readonly url: string | null }) {
+export function PdfFilePreview(props: {
+  readonly url: string | null;
+  /** The thread the file is from. */
+  readonly threadRef?: ScopedThreadRef;
+}) {
   const theme = useTheme();
   const m = useMessages();
   const [attempt, setAttempt] = useState(0);
@@ -98,7 +104,9 @@ export function PdfFilePreview(props: { readonly url: string | null }) {
           setError(message || m(msg("The PDF could not be loaded.")));
         }}
         onLinkPress={(href) => {
-          if (/^(?:https?|mailto):/i.test(href)) openUrl(href);
+          if (!/^(?:https?|mailto):/i.test(href)) return;
+          if (props.threadRef && stopGuestLoopback(href, props.threadRef)) return;
+          openUrl(href);
         }}
       />
       {passwordPrompt !== null ? (

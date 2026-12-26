@@ -162,6 +162,7 @@ import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { HostFilesContext, useHostFiles, useVmThreadFolder } from "../state/vmThread";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
@@ -1788,6 +1789,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
           ? null
           : { environmentId, input: issueTarget.ref };
       const isSameDocumentLink = href?.startsWith("#") ?? false;
+      // Every route to a guest's loopback address ends at this device's, or the host's.
+      const guestLoopback = !hostFiles && deviceLoopbackAddress(href ?? "") !== null;
       const onClick = props.onClick;
       const onPointerEnter = props.onPointerEnter;
       const onFocus = props.onFocus;
@@ -1811,7 +1814,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       const canOpenInPreview =
         canOperatePreview &&
         Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId)) &&
-        (hostFiles || loopbackWebPort(href ?? "") === null);
+        !guestLoopback;
       const linkChildren = <MarkdownLinkContext value>{children}</MarkdownLinkContext>;
       const link = (
         <a
@@ -1819,6 +1822,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           className={cn(props.className, pullRequestAutolink === "commit" && "font-mono")}
           data-markdown-copy={pullRequestCopy}
           data-markdown-image-link={!hasText || undefined}
+          data-guest-loopback={guestLoopback || undefined}
           href={href}
           target={isSameDocumentLink ? undefined : "_blank"}
           rel={isSameDocumentLink ? undefined : "noopener noreferrer"}
@@ -1842,6 +1846,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
             onClick?.(event);
             if (isSameDocumentLink && href) {
               handleMarkdownFragmentClick(event, href);
+              return;
+            }
+            if (href && guestLoopback) {
+              event.preventDefault();
+              event.stopPropagation();
+              void openExternalLink(href);
               return;
             }
             if (
@@ -1912,7 +1922,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (
               event.button !== 1 ||
               !href ||
-              !((isElectron && isLocalEditorFileHref(href)) || loopbackWebPort(href) !== null)
+              !(
+                (isElectron && isLocalEditorFileHref(href)) ||
+                guestLoopback ||
+                loopbackWebPort(href) !== null
+              )
             )
               return;
             event.preventDefault();
@@ -2102,6 +2116,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const authoredSizeStyle = authoredImageSizeStyle(width, height);
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
     const mediaKind = mediaKindFromPath(classifiedSrc);
+    if (
+      !hostFiles &&
+      imageSource._tag === "Direct" &&
+      deviceLoopbackAddress(imageSource.uri) !== null
+    ) {
+      return (
+        <ChatMarkdownImageFallback
+          alt={altText}
+          copyMarkdown={copyMarkdown}
+          kind={mediaKind ?? "image"}
+        />
+      );
+    }
     // The guest's media opens in the Files panel, like its other files.
     const guestFile = !hostFiles && imageSource._tag === "WorkspaceFile";
     if (mediaKind === "audio" && !guestFile) {

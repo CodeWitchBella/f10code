@@ -20,6 +20,7 @@ import { resolveMobileMarkdownMediaSource } from "./markdownMediaSource";
 import type { FilePreviewSource } from "../components/ui/FilePreviewModal";
 import type { MediaVideoPreviewSource } from "./videoPreviewSource";
 import type { MediaActionsSource } from "./mediaActionsSource";
+import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 
 const DOCUMENT_MIME_TYPES: Readonly<Record<string, string>> = {
   ".pdf": "application/pdf",
@@ -52,7 +53,13 @@ export function resolveMarkdownMediaPreview(
   const classified = classifyMarkdownImageSource(href, input.workspaceRoot);
   if (classified._tag === "Direct" && /^data:(?!image\/|video\/)/i.test(classified.uri))
     return null;
-  if (classified._tag === "WorkspaceFile" && !input.hostFiles) return null;
+  if (
+    !input.hostFiles &&
+    (classified._tag === "WorkspaceFile" ||
+      (classified._tag === "Direct" && deviceLoopbackAddress(classified.uri) !== null))
+  ) {
+    return null;
+  }
   if (classified._tag !== "Blocked") {
     const path =
       classified._tag === "Direct" ? classified.uri : splitFilePathPosition(classified.path).path;

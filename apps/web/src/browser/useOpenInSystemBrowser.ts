@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthTerminalOperateScope, type EnvironmentId } from "@t3tools/contracts";
-import { isWildcardHost } from "@t3tools/shared/hostClassification";
+import { deviceLoopbackAddress, isWildcardHost } from "@t3tools/shared/hostClassification";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 import { msg, useMessages } from "gt-react";
 
@@ -20,6 +20,7 @@ import {
   resolveReachableExternalServerUrl,
   tunnelsEnvironmentLoopback,
 } from "./browserTargetResolver";
+import { guestLoopbackMessage } from "./guestLoopback";
 
 /** The port of an http(s) URL on a loopback or wildcard host; null for any other URL. */
 export function loopbackWebPort(url: string): number | null {
@@ -60,14 +61,9 @@ export function useOpenInSystemBrowser(
   return async (url) => {
     const api = readLocalApi();
     if (!api) throw new Error(m(msg("Link opening is unavailable.")));
+    const guestAddress = hostLoopback ? null : deviceLoopbackAddress(url);
+    if (guestAddress !== null) throw new Error(m(guestLoopbackMessage(guestAddress)));
     const port = loopbackWebPort(url);
-    if (port !== null && !hostLoopback) {
-      throw new Error(
-        m(
-          msg`localhost:${{ port }} is inside this thread's VM, and can't be opened from here yet.`,
-        ),
-      );
-    }
     if (environmentId === null || port === null) {
       await api.shell.openExternal(url);
       return;

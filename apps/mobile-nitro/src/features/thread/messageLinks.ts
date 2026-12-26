@@ -1,4 +1,5 @@
 import type { EnvironmentId, OrchestrationV2AppThread, ScopedThreadRef } from "@t3tools/contracts";
+import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import {
   normalizeMarkdownLinkDestination,
   parseMarkdownFileLink,
@@ -23,30 +24,32 @@ export type MessageLinkTarget =
   | { readonly kind: "workflowRun"; readonly run: WorkflowRunLink }
   /** One of the environment's own localhost pages, which this device reaches through the tunnel. */
   | { readonly kind: "loopback"; readonly url: string }
+  /** The localhost of a VM thread's guest, which nothing here reaches. */
+  | { readonly kind: "guest"; readonly address: string }
   /** A web page: a change request opens its PR screen, anything else the browser. */
   | { readonly kind: "web"; readonly url: string }
   | { readonly kind: "external"; readonly url: string }
   | { readonly kind: "file"; readonly path: string; readonly line?: number }
   | { readonly kind: "none" };
 
-/**
- * Whether a thread's localhost links can't open on this device. A VM thread's name the guest's
- * localhost, and the tunnel reaches the host's; a thread that can't be read counts as a VM's.
- */
-export function isLoopbackOff(
+/** Where a thread's localhost links lead: through the tunnel, to the browser, or to a VM's guest. */
+export type ThreadLoopback = "tunnel" | "web" | "guest";
+
+/** A thread that can't be read counts as a VM's, as the tunnel and the browser miss its guest. */
+export function threadLoopback(
   thread: Pick<OrchestrationV2AppThread, "isolation"> | undefined,
   tunnelOff: boolean,
-): boolean {
-  return tunnelOff || thread === undefined || thread.isolation === "vm";
+): ThreadLoopback {
+  if (thread === undefined || thread.isolation === "vm") return "guest";
+  return tunnelOff ? "web" : "tunnel";
 }
 
 /**
- * `loopbackOff`: this device can't reach the thread's localhost pages, so they open as web.
  * `appOrigins`: the environment's own server, whose thread routes open in the app.
  */
 export function messageLinkTarget(
   href: string,
-  loopbackOff = false,
+  threadsLoopback: ThreadLoopback = "tunnel",
   appOrigins: ReadonlyArray<string> = [],
 ): MessageLinkTarget {
   const url = normalizeMarkdownLinkDestination(href);
@@ -57,7 +60,9 @@ export function messageLinkTarget(
   if (run !== null) return { kind: "workflowRun", run };
   if (WEB_URL.test(url)) {
     const web = url.startsWith("//") ? `https:${url}` : url;
-    const loopback = loopbackOff ? null : loopbackUrlForDevice(web);
+    const address = threadsLoopback === "guest" ? deviceLoopbackAddress(web) : null;
+    if (address !== null) return { kind: "guest", address };
+    const loopback = threadsLoopback === "tunnel" ? loopbackUrlForDevice(web) : null;
     return loopback === null ? { kind: "web", url: web } : { kind: "loopback", url: loopback };
   }
   if (EXTERNAL_URL.test(url)) return { kind: "external", url };
@@ -137,6 +142,8 @@ export function messageLinkMenuItems(
       return ["open-thread", "copy-thread-link"];
     case "loopback":
       return ["open-on-device", "copy-link"];
+    case "guest":
+      return ["copy-link"];
     case "file":
       // A path that does not resolve has nothing to open or copy, so it keeps the default menu.
       if (file === null) return [];

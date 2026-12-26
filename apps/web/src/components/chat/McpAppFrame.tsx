@@ -1,4 +1,5 @@
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   makeMcpAppHost,
   McpAppHostRefusal,
@@ -28,6 +29,7 @@ import { useEffect, useRef, useState, type FocusEvent, type ToggleEvent } from "
 import { flushSync } from "react-dom";
 
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import { useStopGuestLoopback } from "~/browser/guestLoopback";
 import { APP_BASE_NAME, APP_VERSION } from "~/branding";
 import { isConfirmDialogActive, requestConfirmDialog } from "~/confirmDialog";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
@@ -184,6 +186,9 @@ export function McpAppFrame(props: {
   const navigate = useNavigate();
   const view = useOwnerWindow();
   // Read live values without rebuilding the host and losing the app session.
+  const stopGuestLoopback = useStopGuestLoopback(
+    scopeThreadRef(props.environmentId, props.conversationThreadId),
+  );
   const readLive = useStableCallback(() => ({
     navigate,
     fromPopout: view !== window,
@@ -196,6 +201,7 @@ export function McpAppFrame(props: {
     updateModelContext,
     displayMode,
     toolDefinition,
+    stopGuestLoopback,
   }));
   const hostRef = useRef<McpAppHost | null>(null);
 
@@ -345,6 +351,9 @@ export function McpAppFrame(props: {
             ),
           });
           return;
+        }
+        if (readLive().stopGuestLoopback(url)) {
+          throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
         window.open(url, "_blank", "noopener,noreferrer");
       },

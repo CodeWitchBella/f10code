@@ -38,6 +38,7 @@ import {
   headerHeight,
   type Painted,
 } from "./sheet-paint";
+import { useStopGuestLoopback } from "~/browser/guestLoopback";
 import { externalUrl } from "./links";
 import { bufferedViewport, cachedViewport, retainCachedViewport } from "./sheet-viewport";
 import { isPressMove } from "~/lib/pressPointer";
@@ -264,6 +265,7 @@ function SpreadsheetGrid(props: {
 }) {
   const m = useMessages();
   const readMessages = useEffectEvent(() => m);
+  const stopGuestLoopback = useEffectEvent(useStopGuestLoopback());
   const {
     onNavigate,
     layout,
@@ -676,7 +678,7 @@ function SpreadsheetGrid(props: {
       const url = safeExternalHyperlink(link);
       const safe = url && externalUrl(url);
       if (safe) {
-        window.open(safe, "_blank", "noopener,noreferrer");
+        if (!stopGuestLoopback(safe)) window.open(safe, "_blank", "noopener,noreferrer");
         return true;
       }
       const internal =

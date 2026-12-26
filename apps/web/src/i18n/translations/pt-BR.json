@@ -6203,14 +6203,13 @@
   "4a29bb29589a92c0": "A conexão do navegador foi recusada.",
   "0f8bee1d8602ddf7": "Reconectar",
   "42ca532c7d78db39": "Não foi possível redimensionar a viewport do navegador",
+  "080c70bca512dcad": [
+    ["address"],
+    " está dentro da VM desta thread e ainda não pode ser aberto daqui."
+  ],
   "1559aff73eae2b24": "Não foi possível carregar as configurações salvas do navegador.",
   "34c59c18996e6305": "O navegador integrado não está disponível neste runtime.",
   "1045cbe6ba1ca0f2": "Não é possível abrir links.",
-  "549de65b92f27e7d": [
-    "localhost:",
-    ["port"],
-    " está dentro da VM desta thread e ainda não pode ser aberto daqui."
-  ],
   "d59edc0d2a9000c6": [
     "localhost:",
     ["port"],

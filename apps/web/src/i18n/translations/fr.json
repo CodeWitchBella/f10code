@@ -6222,14 +6222,13 @@
   "4a29bb29589a92c0": "La connexion au navigateur a été refusée.",
   "0f8bee1d8602ddf7": "Se reconnecter",
   "42ca532c7d78db39": "Impossible de redimensionner la fenêtre d’affichage du navigateur",
+  "080c70bca512dcad": [
+    ["address"],
+    " se trouve dans la VM de ce fil et ne peut pas encore être ouvert d’ici."
+  ],
   "1559aff73eae2b24": "Impossible de charger les paramètres du navigateur enregistrés.",
   "34c59c18996e6305": "Le navigateur intégré n’est pas disponible dans cet environnement d’exécution.",
   "1045cbe6ba1ca0f2": "L’ouverture de liens n’est pas disponible.",
-  "549de65b92f27e7d": [
-    "localhost:",
-    ["port"],
-    " se trouve dans la VM de ce fil et ne peut pas encore être ouvert d’ici."
-  ],
   "d59edc0d2a9000c6": [
     "localhost:",
     ["port"],

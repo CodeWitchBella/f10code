@@ -13,6 +13,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useStopGuestLoopback } from "~/browser/guestLoopback";
 import { openPageLink } from "~/components/files/pageLink";
 import { usePageHeldBack } from "~/components/files/pageSealing";
 import { postToSealedPage, SealedFrame } from "~/components/files/SealedFrame";
@@ -58,6 +59,7 @@ export function GuestHtmlRender({
   useEffect(() => {
     postToSealedPage(frameRef.current, htmlRenderThemeMessage(theme));
   }, [theme]);
+  const stopGuestLoopback = useStopGuestLoopback();
   const onPageMessage = (frame: HTMLIFrameElement, event: MessageEvent) => {
     const height = readHtmlRenderContentHeight(event.data);
     if (height !== undefined) {
@@ -67,7 +69,7 @@ export function GuestHtmlRender({
     const link = readHtmlRenderLinkRequest(event.data);
     if (link === undefined) return;
     openPageLink(frame, event, link.url, (url) => {
-      window.open(url, "_blank", "noopener,noreferrer");
+      if (!stopGuestLoopback(url)) window.open(url, "_blank", "noopener,noreferrer");
       postToSealedPage(frame, htmlRenderResult(link.id));
     });
   };

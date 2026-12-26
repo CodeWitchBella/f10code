@@ -64,6 +64,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, promptSecrets } from "../../ui/uikit.ts";
 import { Switch } from "../settings/controls.tsx";
+import { stopGuestLoopback } from "./guestLoopback.ts";
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
 import {
@@ -320,7 +321,10 @@ function PendingSecretRequest(props: {
             label={m(msg`Open ${{ host: link.host }}`)}
             tone="secondary"
             fullWidth
-            onPress={() => openUrl(link.href)}
+            onPress={() => {
+              const threadRef = { environmentId: props.environmentId, threadId: item.threadId };
+              if (!stopGuestLoopback(link.href, threadRef)) openUrl(link.href);
+            }}
           />
           {/* A link found in the reason is already shown there. */}
           {item.url !== undefined ? (
