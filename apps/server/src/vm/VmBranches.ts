@@ -111,6 +111,26 @@ export interface VmDefaultBranch {
   readonly branch: string;
 }
 
+/** What a pull request of a thread's branch is between, by Git's config and the git route's record. */
+export type VmPullRequestEnds =
+  | { readonly kind: "none" | "several" }
+  | {
+      readonly kind: "remote";
+      /** Where the project's branches come from. */
+      readonly address: string;
+      /** Where the branch's pushes go. */
+      readonly head:
+        | {
+            readonly kind: "branch";
+            readonly remote: string;
+            readonly address: string;
+            readonly branch: string;
+            /** Whether this VM ever pushed it, as the git route noted. */
+            readonly pushed: boolean;
+          }
+        | { readonly kind: "refused" };
+    };
+
 export class VmBranches extends Context.Reference<{
   /** Whether a VM would get this branch, by asking the remote, or offline by what was fetched. */
   readonly find: (input: {
@@ -174,6 +194,20 @@ export class VmBranches extends Context.Reference<{
   }) => Effect.Effect<void, GitCommandError>;
   /** The hosts of the remote that VMs fetch from and push to, by its own address. */
   readonly remoteHosts: (cwd: string) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
+  readonly pullRequestEnds: (input: {
+    readonly cwd: string;
+    readonly vmId: VmId;
+    readonly branch: string;
+  }) => Effect.Effect<VmPullRequestEnds, GitCommandError>;
+  /**
+   * Whether the project's remote has the branch now, or the repository that pushes to `pushedTo` go
+   * to. Undefined when it doesn't answer.
+   */
+  readonly onRemote: (input: {
+    readonly cwd: string;
+    readonly branch: string;
+    readonly pushedTo?: string;
+  }) => Effect.Effect<boolean | undefined, GitCommandError>;
   /** Drops the refs that the host kept for a thread that is gone. */
   readonly forget: (input: {
     /** Absent while others work in its VM, whose refs those need. */
@@ -205,6 +239,8 @@ export class VmBranches extends Context.Reference<{
       rename: ({ oldBranch, newBranch }) => notProvided(oldBranch, newBranch),
       drop: () => Effect.void,
       remoteHosts: () => Effect.succeed([]),
+      pullRequestEnds: () => Effect.succeed({ kind: "none" }),
+      onRemote: () => Effect.undefined,
       forget: () => Effect.void,
     };
   },
@@ -663,6 +699,38 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       return [...(fetch === undefined ? [] : [fetch]), ...push].flatMap(
         (address) => parseGitRemoteHost(address)?.hostname ?? [],
       );
+    }),
+
+    pullRequestEnds: Effect.fn("VmBranches.pullRequestEnds")(function* ({ cwd, vmId, branch }) {
+      const { config, commits } = yield* readRepository(cwd);
+      const project = projectRemote(config);
+      if (project.kind !== "remote") return { kind: project.kind };
+      const address = config.get(`remote.${project.remote}.url`);
+      if (address === undefined) return { kind: "none" as const };
+      const target = branchTarget(config, branch);
+      const pushAddress =
+        target.kind === "remote" ? (yield* readAddresses(cwd, target.remote)).push[0] : undefined;
+      return {
+        kind: "remote" as const,
+        address,
+        head:
+          target.kind === "remote" && pushAddress !== undefined
+            ? {
+                kind: "branch" as const,
+                remote: target.remote,
+                address: pushAddress,
+                branch: target.head,
+                pushed: commits.has(vmPushedRef(vmId, branch)),
+              }
+            : { kind: "refused" as const },
+      };
+    }),
+
+    onRemote: Effect.fn("VmBranches.onRemote")(function* ({ cwd, branch, pushedTo }) {
+      const project = projectRemote(parseGitConfig(yield* read(cwd, GIT_CONFIG_ARGS)));
+      if (project.kind !== "remote") return undefined;
+      const branches = yield* askBranches(cwd, pushedTo ?? project.remote, pushedTo !== undefined);
+      return branches?.includes(branch);
     }),
 
     forget: Effect.fn("VmBranches.forget")(function* ({ vmId, cwd, unusedBranch }) {

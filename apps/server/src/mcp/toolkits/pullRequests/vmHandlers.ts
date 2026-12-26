@@ -1,0 +1,311 @@
+import {
+  CommandId,
+  type OrchestrationV2ThreadShell,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Schema from "effect/Schema";
+
+import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import {
+  threadPullRequestKeysEqual,
+  threadPullRequestsOf,
+} from "../../../sourceControl/threadPullRequests.ts";
+import { VmForge, type VmPullRequestRef } from "../../../vm/VmForge.ts";
+import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as McpToolAccess from "../../McpToolAccess.ts";
+import { checksSummary, conversationPage } from "./handlers.ts";
+import {
+  CHILD_PULL_REQUEST_REPORT_NEXT,
+  PullRequestCursorInvalidError,
+  type ReadPullRequestResult,
+} from "./tools.ts";
+import { VmPullRequestsToolkit } from "./vmTools.ts";
+
+/** Keeps one page of a diff near the size of a page of the conversation. */
+const DIFF_PAGE_CHARS = 32_000;
+
+const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+// The guest can write one itself, so only what is harmless in a request to GitHub decodes.
+const ListCursor = Schema.Struct({
+  updatedBefore: Schema.String.check(
+    Schema.isPattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/u),
+  ),
+  seenAt: Schema.Array(Schema.Int).check(Schema.isMaxLength(100)),
+});
+const ReadCursor = Schema.Union([
+  Schema.Struct({
+    /** The host's own page; null for its first. */
+    diff: Schema.NullOr(TrimmedNonEmptyString.check(Schema.isPattern(/^[1-9]\d{0,6}$/u))),
+    at: Offset,
+  }),
+  Schema.Struct({
+    threads: Schema.NullOr(Offset),
+    comments: Schema.NullOr(Offset),
+    includeResolved: Schema.Boolean,
+  }),
+]);
+
+const cursorCodec = <A, I>(schema: Schema.Codec<A, I>) => {
+  const json = Schema.fromJsonString(schema);
+  const encode = Schema.encodeSync(json);
+  const decode = Schema.decodeUnknownEffect(json);
+  return {
+    encode: (value: A) => Base64Url.encode(encode(value)),
+    decode: (cursor: string) =>
+      Effect.fromResult(Base64Url.decodeString(cursor)).pipe(
+        Effect.flatMap(decode),
+        // oxlint-disable-next-line t3code/require-error-cause -- tool failure is encoded to the agent; a malformed cursor's decode detail adds nothing
+        Effect.mapError(() => new PullRequestCursorInvalidError({})),
+      ),
+  };
+};
+const listCursors = cursorCodec(ListCursor);
+const readCursors = cursorCodec(ReadCursor);
+
+const make = Effect.gen(function* () {
+  const engine = yield* Orchestrator.OrchestratorV2;
+  const forge = yield* VmForge;
+  const random = yield* SecureRandom.SecureRandom;
+
+  const callingThread = McpInvocationContext.McpInvocationContext.pipe(
+    Effect.flatMap((scope) => McpInvocationContext.requireThreadScope(scope, "This tool")),
+    Effect.map(({ thread }) => thread.threadId),
+  );
+
+  /** The server opened it, or found it by the thread's own branch, so the guest can't forge this. */
+  const link = Effect.fn("VmPullRequests.link")(
+    function* (thread: OrchestrationV2ThreadShell, pullRequest: VmPullRequestRef) {
+      const linked = threadPullRequestsOf(thread).some(
+        (known) =>
+          known.source !== "stack-dismissed" && threadPullRequestKeysEqual(known, pullRequest),
+      );
+      if (linked) return;
+      const uuid = yield* random.uuidV4();
+      yield* engine.dispatch({
+        type: "thread.pull-request.link",
+        commandId: CommandId.make(`server:mcp-pr-create:${thread.id}:${uuid}`),
+        threadId: thread.id,
+        ...pullRequest,
+        source: "created",
+      });
+    },
+    // The pull request is open either way, and the agent must not think otherwise.
+    (effect, thread) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not link a VM thread's pull request.", {
+            threadId: thread.id,
+            cause,
+          }),
+        ),
+      ),
+  );
+
+  return {
+    pull_request_list: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const threadId = yield* callingThread;
+        const cursor =
+          input.cursor === undefined ? undefined : yield* listCursors.decode(input.cursor);
+        const page = yield* forge.list(threadId, {
+          state: input.state ?? "open",
+          limit: input.limit ?? 30,
+          query: input.query,
+          cursor: cursor && { ...cursor, delivered: 0 },
+        });
+        const last = page.items.at(-1)?.updatedAt;
+        return {
+          pullRequests: page.items.map((entry) => ({
+            number: entry.number,
+            title: entry.title,
+            url: entry.url,
+            author: entry.author?.login ?? null,
+            headBranch: entry.headBranch,
+            baseBranch: entry.baseBranch,
+            state: entry.state,
+            isDraft: entry.isDraft,
+            reviewDecision: entry.reviewDecision ?? null,
+            checksState: entry.checksState ?? null,
+            updatedAt: entry.updatedAt,
+          })),
+          truncated: page.truncated,
+          nextCursor:
+            page.truncated && page.continues && last !== undefined
+              ? listCursors.encode({
+                  updatedBefore: last,
+                  seenAt: [
+                    ...(cursor?.updatedBefore === last ? cursor.seenAt : []),
+                    ...page.items
+                      .filter(({ updatedAt }) => updatedAt === last)
+                      .map(({ number }) => number),
+                  ].slice(-100),
+                })
+              : null,
+        };
+      }),
+    ),
+
+    pull_request_read: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const threadId = yield* callingThread;
+        const cursor =
+          input.cursor === undefined ? undefined : yield* readCursors.decode(input.cursor);
+        const diffFrom =
+          cursor === undefined
+            ? input.include?.includes("diff") === true
+              ? { diff: null, at: 0 }
+              : undefined
+            : "diff" in cursor
+              ? cursor
+              : undefined;
+        const wants = (section: "body" | "checks") =>
+          cursor === undefined && input.include?.includes(section) === true;
+        const start = (section: "threads" | "comments") =>
+          cursor === undefined
+            ? input.include?.includes(section) === true
+              ? 0
+              : null
+            : "threads" in cursor
+              ? cursor[section]
+              : null;
+        const from = { threads: start("threads"), comments: start("comments") };
+        const { pullRequest, detail, activity, diff } = yield* forge.read(threadId, {
+          number: input.number,
+          ...(diffFrom === undefined ? {} : { diff: { cursor: diffFrom.diff ?? undefined } }),
+        });
+        const page =
+          from.threads === null && from.comments === null
+            ? undefined
+            : conversationPage(
+                activity,
+                from,
+                cursor !== undefined && "threads" in cursor
+                  ? cursor.includeResolved
+                  : input.includeResolved === true,
+              );
+        const end = (diffFrom?.at ?? 0) + DIFF_PAGE_CHARS;
+        return {
+          ...pullRequest,
+          title: detail.title,
+          state: detail.state,
+          isDraft: detail.isDraft,
+          author: detail.author?.login ?? null,
+          headBranch: detail.headBranch,
+          baseBranch: detail.baseBranch,
+          headSha: detail.headSha ?? null,
+          mergeability: detail.mergeability,
+          behindBy: detail.behindBy ?? null,
+          autoMergeEnabled: detail.autoMergeEnabled ?? null,
+          checks: checksSummary(detail.checks),
+          unresolvedThreads: activity.reviewThreads.filter(({ isResolved }) => !isResolved).length,
+          ...(activity.reviewThreadsTruncated === true
+            ? { unresolvedThreadsTruncated: true as const }
+            : {}),
+          ...(wants("body") ? { body: detail.body } : {}),
+          ...(wants("checks") ? { checkRuns: detail.checks } : {}),
+          ...(page === undefined
+            ? {}
+            : {
+                conversation: {
+                  ...(from.threads === null
+                    ? {}
+                    : {
+                        reviewThreads: page.threads.map((thread) => ({
+                          id: thread.id,
+                          path: thread.path,
+                          line: thread.line,
+                          isResolved: thread.isResolved,
+                          isOutdated: thread.isOutdated,
+                          comments: thread.comments.map((comment) => ({
+                            author: comment.author?.login ?? null,
+                            body: comment.body,
+                            createdAt: comment.createdAt,
+                            ...(comment.editedAt ? { editedAt: comment.editedAt } : {}),
+                          })),
+                          moreComments: thread.nextCommentsCursor !== undefined,
+                        })),
+                      }),
+                  ...(from.comments === null
+                    ? {}
+                    : {
+                        comments: page.comments.map((comment) => ({
+                          id: comment.id,
+                          kind: comment.kind,
+                          author: comment.author?.login ?? null,
+                          body: comment.body,
+                          createdAt: comment.createdAt,
+                          ...(comment.editedAt ? { editedAt: comment.editedAt } : {}),
+                          path: comment.path,
+                          reviewState: comment.reviewState,
+                        })),
+                      }),
+                  truncated:
+                    (from.comments !== null && activity.commentsTruncated) ||
+                    (from.threads !== null && activity.reviewThreadsTruncated === true),
+                  nextCursor: page.next === null ? null : readCursors.encode(page.next),
+                },
+              }),
+          ...(diff === undefined || diffFrom === undefined
+            ? {}
+            : {
+                diff: {
+                  patch: diff.patch.slice(diffFrom.at, end),
+                  truncated: diff.truncated,
+                  nextCursor:
+                    end < diff.patch.length
+                      ? readCursors.encode({ diff: diffFrom.diff, at: end })
+                      : diff.nextCursor === null
+                        ? null
+                        : readCursors.encode({ diff: diff.nextCursor, at: 0 }),
+                },
+              }),
+        } satisfies ReadPullRequestResult;
+      }),
+    ),
+
+    ci_logs: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const { pullRequest, checks } = yield* forge.checkLogs(yield* callingThread, {
+          number: input.number,
+          check: input.check,
+          tailLines: input.tailLines ?? 200,
+        });
+        return { ...pullRequest, checks };
+      }),
+    ),
+
+    pull_request_create: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const threadId = yield* callingThread;
+        const { pullRequest, found, created } = yield* forge.open(threadId, {
+          title: input.title,
+          body: input.body,
+          base: input.base,
+          draft: input.draft === true,
+        });
+        const thread = yield* engine
+          .getThreadShell(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (thread !== null) yield* link(thread, pullRequest);
+        return {
+          ...pullRequest,
+          headBranch: found.headBranch,
+          created,
+          ...(created
+            ? {}
+            : {
+                note: `The branch already had this open PR, into ${found.baseBranch}. Its title, text and base are as they were; what you pushed is in it.`,
+              }),
+          ...(thread?.lineage.relationshipToParent === "subagent"
+            ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
+            : {}),
+        };
+      }),
+    ),
+  } satisfies McpToolAccess.Handlers<typeof VmPullRequestsToolkit.tools>;
+});
+
+export const layer = McpToolAccess.toLayer(VmPullRequestsToolkit, make);

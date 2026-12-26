@@ -132,6 +132,42 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepEqual(yield* find("late"), { remote: "remote", served: true, asked: true });
     assert.deepEqual(yield* find("fix"), { remote: "remote", served: false, asked: true });
 
+    // What a pull request is from: only what this VM pushed, to where its pushes go.
+    const ends = (branch: string, of = vmId) =>
+      branches.pullRequestEnds({ cwd: project, vmId: of, branch });
+    const head = {
+      kind: "branch",
+      remote: "origin",
+      address: origin,
+      branch: "fix-2",
+    } as const;
+    assert.deepEqual(yield* ends("fix-2"), {
+      kind: "remote",
+      address: origin,
+      head: { ...head, pushed: false },
+    });
+    yield* git(project, "update-ref", vmPushedRef(vmId, "fix-2"), "main~1");
+    assert.deepInclude(yield* ends("fix-2"), { head: { ...head, pushed: true } });
+    assert.deepInclude(yield* ends("fix-2", VmId.make("other")), {
+      head: { ...head, pushed: false },
+    });
+    assert.deepInclude(yield* ends("stale"), {
+      head: { kind: "branch", remote: "fork", address: fork, branch: "stale", pushed: false },
+    });
+    yield* git(project, "config", "branch.pr.t3-pull-request", "https://github.com/a/b/pull/1");
+    assert.deepInclude(yield* ends("pr"), { head: { kind: "refused" } });
+    const onRemote = (branch: string, pushedTo?: string) =>
+      branches.onRemote({ cwd: project, branch, ...(pushedTo === undefined ? {} : { pushedTo }) });
+    assert.deepEqual(
+      yield* Effect.all([
+        onRemote("late"),
+        onRemote("stale"),
+        onRemote("lat*"),
+        onRemote("stale", "fork"),
+      ]),
+      [true, false, false, true],
+    );
+
     yield* git(project, "update-ref", vmLocalOnlyRef(vmId, "fix-2"), "HEAD");
     for (const branch of ["fix-2", "pr"]) {
       yield* git(project, "update-ref", pullRequestHeadRef(branch), "HEAD");

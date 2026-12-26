@@ -554,6 +554,10 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "task_cancel",
   "t3_thread_send",
   "request_secret",
+  "pull_request_list",
+  "pull_request_read",
+  "pull_request_create",
+  "ci_logs",
 ]);
 
 /**

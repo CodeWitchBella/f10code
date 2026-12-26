@@ -113,6 +113,8 @@ import * as WorktreeHandlers from "./toolkits/worktree/handlers.ts";
 import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
 import * as PullRequestsHandlers from "./toolkits/pullRequests/handlers.ts";
+import * as VmPullRequestsHandlers from "./toolkits/pullRequests/vmHandlers.ts";
+import { VmPullRequestsToolkit } from "./toolkits/pullRequests/vmTools.ts";
 import * as ToolSearchHandlers from "./toolkits/toolSearch/handlers.ts";
 import { ToolSearchToolkit } from "./toolkits/toolSearch/tools.ts";
 import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
@@ -1573,6 +1575,11 @@ const asVmToolForms = Effect.fn("McpHttpServer.asVmToolForms")(function* <A, E, 
   );
 });
 
+const VM_TOOL_FORMS: ReadonlySet<string> = new Set([
+  ...Object.keys(VmOrchestratorToolkit.tools),
+  ...Object.keys(VmPullRequestsToolkit.tools),
+]);
+
 /**
  * The server keeps one description and schema per registered name, so a tool with a form for VM
  * threads is a tool source, which can answer each caller with its own.
@@ -1658,11 +1665,7 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
           ),
         ),
       ),
-    ).pipe(
-      options?.forVmThreads === true
-        ? asVmToolForms
-        : withVmToolForms(new Set(Object.keys(VmOrchestratorToolkit.tools))),
-    ),
+    ).pipe(options?.forVmThreads === true ? asVmToolForms : withVmToolForms(VM_TOOL_FORMS)),
   ).pipe(
     Layer.provide(VmToolForms.layer),
     Layer.provide(
@@ -1775,9 +1778,9 @@ export const layerAttachmentToolkit = servedToolkitRegistration(
   AttachmentHandlers.layer,
 ).pipe(Layer.provide(PendingUploadOwners.layer));
 
-export const layerPullRequestsToolkit = servedToolkitRegistration(
-  PullRequestsToolkit,
-  PullRequestsHandlers.layer,
+export const layerPullRequestsToolkit = Layer.merge(
+  servedToolkitRegistration(PullRequestsToolkit, PullRequestsHandlers.layer),
+  toolkitRegistration(VmPullRequestsToolkit, VmPullRequestsHandlers.layer, { forVmThreads: true }),
 ).pipe(Layer.provide(PullRequestWatchService.layer));
 
 const layerIssuesToolkit = servedToolkitRegistration(IssuesToolkit, IssuesHandlers.layer);

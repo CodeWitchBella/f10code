@@ -140,7 +140,7 @@ const THREAD_COMMENT_PAGES = 4;
 /** Diff pages searched for review comment lines; a PR past this is too big to review by line. */
 const REVIEW_DIFF_PAGES = 10;
 
-function conversationPage(
+export function conversationPage(
   activity: PullRequestActivity,
   start: { readonly threads: number | null; readonly comments: number | null },
   includeResolved: boolean,
@@ -183,7 +183,7 @@ function conversationPage(
   };
 }
 
-function checksSummary(checks: ReadonlyArray<PullRequestCheck>) {
+export function checksSummary(checks: ReadonlyArray<PullRequestCheck>) {
   let passed = 0;
   let pending = 0;
   let incomplete = false;
