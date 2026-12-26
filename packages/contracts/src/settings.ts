@@ -35,7 +35,10 @@ import {
   VmSettingsPatch,
   VmForgeAccess,
   VmReadableProjects,
+  VmRunningTasks,
   VmSetupScript,
+  VmTaskDepth,
+  VmTaskStartsPerHour,
 } from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
@@ -1303,6 +1306,9 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "vmSetupScript",
   "vmForgeAccess",
   "vmReadableProjects",
+  "vmRunningTasks",
+  "vmTaskStartsPerHour",
+  "vmTaskDepth",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1356,6 +1362,9 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // What its VM threads may do on the forge and read here; the same rule as their network.
   vmForgeAccess: Schema.optionalKey(VmForgeAccess),
   vmReadableProjects: Schema.optionalKey(VmReadableProjects),
+  vmRunningTasks: Schema.optionalKey(VmRunningTasks),
+  vmTaskStartsPerHour: Schema.optionalKey(VmTaskStartsPerHour),
+  vmTaskDepth: Schema.optionalKey(VmTaskDepth),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1383,6 +1392,7 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
   "reviewGuideModelSelection",
   "pullRequestMergeMethod",
   "sidebarAutoSettleAfterDays",
+  "vmRunningTasks",
 ]);
 
 /** Reclaimable bytes from which the offline `t3 doctor` repair is worth suggesting. */
@@ -1797,6 +1807,9 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("open-pull-requests" as const)),
   ),
   vmReadableProjects: VmReadableProjects.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  vmRunningTasks: VmRunningTasks.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  vmTaskStartsPerHour: VmTaskStartsPerHour.pipe(Schema.withDecodingDefault(Effect.succeed(30))),
+  vmTaskDepth: VmTaskDepth.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2529,6 +2542,9 @@ export const ServerSettingsPatch = Schema.Struct({
   vmSetupScript: Schema.optionalKey(VmSetupScript),
   vmForgeAccess: Schema.optionalKey(VmForgeAccess),
   vmReadableProjects: Schema.optionalKey(VmReadableProjects),
+  vmRunningTasks: Schema.optionalKey(VmRunningTasks),
+  vmTaskStartsPerHour: Schema.optionalKey(VmTaskStartsPerHour),
+  vmTaskDepth: Schema.optionalKey(VmTaskDepth),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2588,7 +2604,11 @@ export function requiredScopesForServerSettingsPatch(
       key === "vmSetupScript" ||
       // What every VM thread may do on the forge, and whose threads it may read.
       key === "vmForgeAccess" ||
-      key === "vmReadableProjects"
+      key === "vmReadableProjects" ||
+      // How much of the user's plan and this machine an agent in a VM may use up by delegating.
+      key === "vmRunningTasks" ||
+      key === "vmTaskStartsPerHour" ||
+      key === "vmTaskDepth"
     ) {
       changesProviders = true;
     } else {
@@ -2611,6 +2631,9 @@ export function requiredScopesForServerSettingsPatch(
         entry?.vmSetupScript !== undefined ||
         entry?.vmForgeAccess !== undefined ||
         entry?.vmReadableProjects !== undefined ||
+        entry?.vmRunningTasks !== undefined ||
+        entry?.vmTaskStartsPerHour !== undefined ||
+        entry?.vmTaskDepth !== undefined ||
         Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
   ) {

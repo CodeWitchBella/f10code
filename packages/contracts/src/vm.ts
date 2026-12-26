@@ -83,6 +83,19 @@ export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
   Schema.isMaxLength(VM_NETWORK_ALLOWLIST_MAX_ENTRIES),
 );
 
+export const VM_MAX_RUNNING_TASKS = 32;
+export const VM_MAX_TASK_STARTS_PER_HOUR = 1_000;
+export const VM_MAX_TASK_DEPTH = 5;
+
+const limit = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 1, maximum }));
+
+/** Tasks that agents in one VM may have running at once; null goes by the VM's memory. */
+export const VmRunningTasks = Schema.NullOr(limit(VM_MAX_RUNNING_TASKS));
+/** Tasks and follow-ups that agents in one VM may start in an hour. */
+export const VmTaskStartsPerHour = limit(VM_MAX_TASK_STARTS_PER_HOUR);
+/** How many delegations deep a VM's tasks may go: with 1, a task can't delegate. */
+export const VmTaskDepth = limit(VM_MAX_TASK_DEPTH);
+
 export const VM_SETUP_SCRIPT_MAX_LENGTH = 65_536;
 
 /**
@@ -107,6 +120,16 @@ export const VmSetupMissing = Schema.Struct({
   output: Schema.optional(Schema.String),
 });
 export type VmSetupMissing = typeof VmSetupMissing.Type;
+
+/** A deleted thread's Git worktree that stayed in the VM, since no branch has all of its work. */
+export const VmWorktreeKept = Schema.Struct({
+  /** Of the deleted thread. */
+  title: Schema.String,
+  path: Schema.String,
+  branch: Schema.NullOr(Schema.String),
+  reason: Schema.Literals(["changes", "commits", "in-progress", "other"]),
+});
+export type VmWorktreeKept = typeof VmWorktreeKept.Type;
 
 const VM_NETWORK_CREDENTIALS_MAX_ENTRIES = 100;
 

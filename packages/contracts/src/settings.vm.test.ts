@@ -156,6 +156,25 @@ describe("ServerSettings VM isolation", () => {
     }
   });
 
+  it("bounds what a VM may delegate, which only provider managers change", () => {
+    const project = ProjectId.make("vm-project");
+    expect(decodeServerSettings({})).toMatchObject({
+      vmRunningTasks: null,
+      vmTaskStartsPerHour: 30,
+      vmTaskDepth: 2,
+    });
+    for (const change of [
+      { vmRunningTasks: null },
+      { vmTaskStartsPerHour: 100 },
+      { vmTaskDepth: 1 },
+    ] as const) {
+      expect(requiredScopesForServerSettingsPatch(change)).toEqual([AuthProvidersManageScope]);
+      expect(
+        requiredScopesForServerSettingsPatch({ projectSettingsOverrides: { [project]: change } }),
+      ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+    }
+  });
+
   it("refuses a thread's access change for something that is no host", () => {
     const isChange = Schema.is(VmAccessChange);
     expect(isChange({ network: { "*.example.com": true, "api.example.com": null } })).toBe(true);

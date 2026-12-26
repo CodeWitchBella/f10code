@@ -262,6 +262,29 @@ const vmServerCommand = (settings: ServerSettings, name: string) => {
 };
 
 /**
+ * One Claude needs a few hundred MiB, and what it builds and tests needs more, so each task that
+ * runs beside the VM's first thread wants a GiB of its memory.
+ */
+export const automaticVmRunningTasks = (memoryMib: number): number =>
+  Math.min(8, Math.max(1, Math.floor(memoryMib / 1024) - 1));
+
+export interface VmTaskLimits {
+  readonly running: number;
+  readonly startsPerHour: number;
+  readonly depth: number;
+}
+
+/** How much the agents in one of a project's VMs may delegate, all of them together. */
+export function vmTaskLimits(settings: ServerSettings, projectId: ProjectId | null): VmTaskLimits {
+  const { settings: project } = resolveProjectSettings(settings, projectId);
+  return {
+    running: project.vmRunningTasks ?? automaticVmRunningTasks(project.vm.memoryMib),
+    startsPerHour: project.vmTaskStartsPerHour,
+    depth: project.vmTaskDepth,
+  };
+}
+
+/**
  * Whether `after` lets a project's VM threads do anything `before` didn't, or runs another setup
  * in their VMs. Used for a settings change by someone who may not widen it. An MCP server that is
  * newly opted in counts even while off, since a thread may have it on; so does another
@@ -274,10 +297,15 @@ export function widensVmAccess(
 ): boolean {
   const old = resolveVmAccess(before, projectId, {});
   const next = resolveVmAccess(after, projectId, {});
+  const oldLimits = vmTaskLimits(before, projectId);
+  const nextLimits = vmTaskLimits(after, projectId);
   const forgeRank: Record<VmForgeAccess, number> = { off: 0, read: 1, "open-pull-requests": 2 };
   const oldHosts = new Set(old.allowlist);
   const oldCredentials = new Set(old.credentials.map((entry) => JSON.stringify(entry)));
   return (
+    nextLimits.running > oldLimits.running ||
+    nextLimits.startsPerHour > oldLimits.startsPerHour ||
+    nextLimits.depth > oldLimits.depth ||
     forgeRank[next.forge] > forgeRank[old.forge] ||
     [...next.readableProjects].some((project) => !old.readableProjects.has(project)) ||
     next.allowlist.some(
