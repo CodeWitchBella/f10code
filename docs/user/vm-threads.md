@@ -169,6 +169,8 @@ Changes apply to a running VM at once, and taking a host away closes the connect
 
 A new thread keeps your choices with its draft and starts with them. Moving the draft to another project or machine drops them, so **Auto balance** is off while a draft has any. A scheduled task has the same choices under **VM access**, for the threads it starts.
 
+On your phone, a new thread has **Access** above the message field, a VM thread has **VM access** in its model settings, and a scheduled task has it too. A thread you queue while offline starts with the choices you made for it. The project's own access is set from web or desktop.
+
 An agent can't change its access, or any other thread's: it can only tell you what it couldn't reach. Changing access needs provider management permission; without it, you can see it.
 
 ## MCP servers
@@ -212,7 +214,7 @@ To add the credential, T3 Code decrypts that host's HTTPS: it ends the VM's TLS 
 
 A host that echoes request headers back (some debugging endpoints do) shows the credential to the VM, so add credentials only for hosts you trust with them.
 
-When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host that is off because of what you turned off for the thread, it opens the thread's [access](#access) at that host instead. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
+When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host that is off because of what you turned off for the thread, it opens the thread's [access](#access) at that host instead. On your phone it always opens the thread's access. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
 
 ## Git and pushes
 
@@ -295,7 +297,7 @@ These features act on files or processes on the host, so web and desktop mark th
 
 VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
-The mobile app has no VM controls yet, so change access from web or desktop. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, from the first message on, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
+The mobile app can change a thread's [access](#access), but VM settings and the other VM controls are on web and desktop. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, from the first message on, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
 
 ## Settings
 
