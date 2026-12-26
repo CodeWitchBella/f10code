@@ -151,6 +151,10 @@ pnpm mcp-tool-use --cases mcp-tool-use/cases/threads-vs-tasks.ndjson --samples 3
 
 These cases measure routing decisions with simulated tools, not delivered child work. The original PR's paid baseline found Sonnet starting a background native Agent for `tt-background-agent`; the routing fix is stacked separately in #27139. Historical model results and the unresolved top-level reviewer re-check wording are recorded in #27138.
 
+## VM thread cases
+
+`cases/vm-threads.ndjson` covers delegation from a thread in a VM. `setup.vm` gives the agent T3's text for one, only the tools a VM thread may call, and their VM forms. The cases for host threads that recommend a worktree or another machine (`worktree-add-for-parallel-pr-delegates`, `tt-background-worker-pr-is-delegate`, `remote-delegate-worktree-no-ssh`) keep the host's text; three cases here are their VM counterparts. Run them after a change to `T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS` or to the VM forms of the tools. They have no results yet.
+
 ## Blocked question cases
 
 Three cases in `cases/orchestration.ndjson` cover a thread whose turn waits on a live question, such as Claude's AskUserQuestion. A message steered into that turn never reaches the question. `relay-answer-to-blocked-question` (bad) relays the user's answer, `blocked-question-no-guess` (guard) passes on a message that does not answer the question, and `relay-to-running-thread-control` (control) sends to a running thread with no question.

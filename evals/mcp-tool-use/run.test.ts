@@ -28,6 +28,7 @@ import {
   withDevices,
 } from "./run.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
+import { VM_THREAD_TOOLS } from "@t3tools/contracts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
@@ -315,6 +316,22 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
   assert.notInclude(
     child.t3.map((tool) => tool.name),
     "mcp__t3-code__unwatch_pull_request",
+  );
+  // A VM thread gets its own text, which names no tool it can't call.
+  const vm = buildBase(template, {
+    model: "claude-sonnet-5-5",
+    keepUserInstructions: false,
+    vm: true,
+    deviceAccess: false,
+    browserAccess: false,
+  });
+  const vmText = String(vm.system[1]?.text);
+  assert.include(vmText, "delegate_task");
+  assert.deepEqual(
+    base.t3
+      .map((tool) => tool.name.slice("mcp__t3-code__".length))
+      .filter((name) => new RegExp(`\\b${name}\\b`).test(vmText) && !VM_THREAD_TOOLS.has(name)),
+    [],
   );
   const reminders = buildMessages(makeSample(childCase, base))[0]?.content.map((b) => b.text);
   assert.equal(reminders?.[0], "<system-reminder>\n# currentDate\n</system-reminder>");
