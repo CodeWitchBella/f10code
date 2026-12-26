@@ -3,7 +3,6 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { recordVisitForThread } from "~/browserHistoryStore";
 import { previewEnvironment } from "~/state/preview";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -16,6 +15,7 @@ import {
   type ResolveLinkTargetInput,
 } from "./browserLinkTarget";
 import { isBrowserSettingsReadError, openUrlInPreview } from "./openFileInPreview";
+import { guestLoopbackAddress } from "./guestLoopback";
 import { useOpenInSystemBrowser } from "./useOpenInSystemBrowser";
 
 const NO_MODIFIER = { metaKey: false, ctrlKey: false } as const;
@@ -41,7 +41,7 @@ export function useOpenLink(threadRef: ScopedThreadRef | null | undefined): (
       event: options.event ?? NO_MODIFIER,
       preference: await resolveBrowserLinkTargetPreference(),
       canOpenInApp:
-        canOpenLinksInApp(targetThreadRef) && (hostLoopback || deviceLoopbackAddress(url) === null),
+        canOpenLinksInApp(targetThreadRef) && (hostLoopback || guestLoopbackAddress(url) === null),
     });
     if (target === "app" && targetThreadRef) {
       const result = await openUrlInPreview({ threadRef: targetThreadRef, url, openPreview });

@@ -74,7 +74,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { shareFile, shareUrl, showAlert } from "../../ui/uikit.ts";
 import { openLocalPreview } from "../browser/openLocalPreview.ts";
 import { openImagePreview } from "../files/openImagePreview.ts";
-import { alertGuestLoopback, readRunsOnHost } from "./guestLoopback.ts";
+import { alertGuestLoopback } from "./guestLoopback.ts";
 import { VideoFilePreview } from "../files/VideoFilePreview.tsx";
 import { forgeMediaUri } from "../forge/forgeMediaSource.ts";
 import { Markdown, type MarkdownImage } from "../markdown/Markdown.tsx";
@@ -87,7 +87,6 @@ import {
   markdownLinkUrls,
   markdownParts,
   rewriteInlineMarkdownImageUrls,
-  withoutDeviceLoopbackImages,
 } from "../markdown/markdownDocument.ts";
 import { useTimelineEmbedWidth } from "./embedWidth.ts";
 import { openThreadPullRequest } from "./git/threadGit.ts";
@@ -964,11 +963,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     },
     [mentionTarget, openLink, navigation, threadRef],
   );
-  const guest = workspaceRoot === null && !readRunsOnHost(threadRef);
-  const text = useMemo(() => {
-    const rendered = renderCodexInlineDirectivesAsMarkdown(props.text);
-    return guest ? withoutDeviceLoopbackImages(rendered) : rendered;
-  }, [props.text, guest]);
+  const text = useMemo(() => renderCodexInlineDirectivesAsMarkdown(props.text), [props.text]);
 
   const mediaContext = useMemo<MessageImageContext>(
     () => ({

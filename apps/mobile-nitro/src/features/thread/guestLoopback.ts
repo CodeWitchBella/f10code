@@ -1,5 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
+import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
@@ -24,10 +24,11 @@ export function alertGuestLoopback(address: string): void {
 
 /**
  * Stops a link that a VM thread wrote to a loopback address: its guest means its own ports, and
- * this device would open its own. Returns true, and says so, when it stopped one.
+ * this device would open its own. Returns true, and says so, when it stopped one. Images are not
+ * covered: the native Markdown view loads them itself, so that takes a change there.
  */
 export function stopGuestLoopback(url: string, threadRef: ScopedThreadRef): boolean {
-  const address = readRunsOnHost(threadRef) ? null : deviceLoopbackAddress(url);
+  const address = readRunsOnHost(threadRef) ? null : nativeDeviceLoopbackAddress(url);
   if (address === null) return false;
   alertGuestLoopback(address);
   return true;

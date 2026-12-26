@@ -3,7 +3,8 @@ import {
   resolveMediaSource,
   type ResolveMediaSourceInput,
 } from "@t3tools/client-runtime/media-source";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
+import { normalizeNativeMarkdownUrl } from "./markdownLinks";
+import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 
 export interface MobileMarkdownMediaInput extends ResolveMediaSourceInput {
   /** Whether paths and localhost are the host's. A VM guest's get no asset URL and don't load. */
@@ -14,7 +15,8 @@ export function resolveMobileMarkdownMediaSource(href: string, input: MobileMark
   const media = resolveMediaSource(href, input);
   if (
     !input.hostFiles &&
-    (media?.access !== "direct" || deviceLoopbackAddress(media.uri) !== null)
+    (media?.access !== "direct" ||
+      nativeDeviceLoopbackAddress(normalizeNativeMarkdownUrl(media.uri)) !== null)
   ) {
     return null;
   }
@@ -31,3 +33,13 @@ export function resolveMobileMarkdownMediaSource(href: string, input: MobileMark
     },
   };
 }
+
+/** For a VM thread's text in a view without the thread's files. An empty `uri` keeps the placeholder. */
+export const guestMarkdownImageSource = (image: { readonly href: string }) => {
+  const media = resolveMobileMarkdownMediaSource(image.href, {
+    threadId: undefined,
+    hostFiles: false,
+    imageEmbed: true,
+  });
+  return { uri: media?.access === "direct" ? normalizeNativeMarkdownUrl(media.uri) : "" };
+};

@@ -31,6 +31,7 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { HostFilesContext } from "../../lib/guestLoopback";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useEnvironments } from "../../state/environments";
 import {
@@ -581,9 +582,11 @@ export function LinkedThreadView(props: {
                   <T>Nothing in this thread yet.</T>
                 </Text>
               ) : null}
-              {feed.map((entry) => (
-                <LinkedThreadEntry key={entry.id} entry={entry} target={target} />
-              ))}
+              <HostFilesContext value={projection.thread.isolation !== "vm"}>
+                {feed.map((entry) => (
+                  <LinkedThreadEntry key={entry.id} entry={entry} target={target} />
+                ))}
+              </HostFilesContext>
               {failure === null ? null : <FailureCard failure={failure} stale onRetry={retry} />}
             </>
           )}

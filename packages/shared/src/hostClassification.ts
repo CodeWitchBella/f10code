@@ -1,8 +1,9 @@
-export const normalizeHostname = (host: string): string =>
-  host
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "")
-    .replace(/\.+$/u, "");
+export const normalizeHostname = (host: string): string => {
+  const name = host.toLowerCase().replace(/^\[|\]$/g, "");
+  let end = name.length;
+  while (name[end - 1] === ".") end -= 1;
+  return name.slice(0, end);
+};
 
 const parseIpv4Address = (host: string): readonly number[] | null => {
   const parts = normalizeHostname(host).split(".").map(Number);
@@ -182,68 +183,68 @@ export const isPublicFaviconHost = (host: string): boolean => {
   return true;
 };
 
-// The numbers of an IPv4 host as URLs may write it: up to four parts, each decimal, octal or hex.
-const parseUrlIpv4Address = (host: string): number | null => {
-  const parts = host.split(".");
-  if (parts.length > 4 || parts.some((part) => !/^(?:0x[\da-f]*|\d+)$/u.test(part))) return null;
-  const numbers = parts.map((part) =>
-    part.startsWith("0x")
-      ? Number.parseInt(part.slice(2) || "0", 16)
-      : Number.parseInt(part, /^0\d/u.test(part) ? 8 : 10),
-  );
-  const last = numbers.pop()!;
-  return numbers.reduce((sum, part, index) => sum + part * 256 ** (3 - index), last);
+/** Whether a hostname in the form a URL parser returns names the device that opens it. */
+const isDeviceLoopbackHostname = (hostname: string): boolean => {
+  const host = normalizeHostname(hostname);
+  if (host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0") return true;
+  if (!host.includes(":")) return parseIpv4Address(host)?.[0] === 127;
+  const ipv6 = parseIpv6Address(host);
+  if (ipv6 === null) return true;
+  if (ipv6.slice(0, 5).some((part) => part !== 0)) return false;
+  if (ipv6[5] === 0) return ipv6[6] === 0 && ipv6[7]! <= 1;
+  return ipv6[5] === 0xffff && (ipv6[6]! >>> 8 === 127 || (ipv6[6] === 0 && ipv6[7] === 0));
 };
 
-const isLoopbackIpv4Number = (address: number): boolean =>
-  address === 0 || Math.floor(address / 2 ** 24) === 127;
+/**
+ * What to call the address when `url` leads to the device opening it, or doesn't parse; else null.
+ * For URLs a VM's guest wrote, on platforms whose `URL` reads a host as the network stack does.
+ * `base` is what the link or element resolves against.
+ */
+export const deviceLoopbackAddress = (url: string, base?: string): string | null => {
+  // These name no host, and may hold megabytes.
+  if (/^(?:data|blob):/iu.test(url)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url, base);
+  } catch {
+    return url;
+  }
+  return /^(?:https?|wss?|ftp):$/u.test(parsed.protocol) &&
+    isDeviceLoopbackHostname(parsed.hostname)
+    ? parsed.host
+    : null;
+};
+
+// Whether a host is another machine however a network stack normalises it: plain ASCII, or an
+// international name that is no address or localhost with its other characters dropped.
+const isPlainlyRemoteHost = (host: string): boolean => {
+  if (host.length > 253) return false;
+  if (/^\[[\da-f:]+\]$/iu.test(host)) return !isDeviceLoopbackHostname(host);
+  const name = host.normalize("NFKC").toLowerCase().replaceAll("\u3002", ".");
+  const ascii = name.replace(/[^\0-\x7f]/gu, "");
+  if (name === "" || !/^[a-z\d.-]*$/u.test(ascii)) return false;
+  const last = ascii.split(".").findLast((label) => label !== "");
+  if (last === undefined) return ascii !== name;
+  if (!/^(?:0x[\da-f]*|\d+)$/u.test(last)) return last !== "localhost";
+  // Stacks disagree on short, octal and hex forms.
+  return (
+    /^(?:(?:0|[1-9]\d{0,2})(?:\.(?!$)|$)){4}$/u.test(host) &&
+    parseIpv4Address(host) !== null &&
+    !isDeviceLoopbackHostname(host)
+  );
+};
 
 /**
- * The host and port of a web URL that leads to the device opening it, else null. Reads
- * the host as a browser would, since React Native's `URL` doesn't. For what a VM's guest wrote.
+ * `deviceLoopbackAddress` for React Native, whose `URL` reads a host differently from the stack
+ * that then loads it. So it also names every web address whose host isn't plainly another machine's.
  */
-export const deviceLoopbackAddress = (url: string): string | null => {
-  const authority = /^(?:(?:https?|wss?|ftp):[\\/]*|[\\/]{2,})([^\\/?#]+)/iu.exec(
-    // Browsers drop these: controls and spaces around a URL, tabs and line breaks anywhere in it.
-    url.replace(/^[\u0000- ]+|[\t\n\r]/gu, ""),
-  )?.[1];
-  if (authority === undefined) return null;
-  let address = authority.slice(authority.lastIndexOf("@") + 1);
-  try {
-    // Markdown writes the brackets of IPv6 hosts as `%5B` and `%5D`.
-    address = decodeURIComponent(address);
-  } catch {
-    return null;
-  }
-  const host = normalizeHostname(
-    address
-      .replace(/:\d*$/u, "")
-      .normalize("NFKC")
-      .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/gu, "")
-      .replace(/\u3002/gu, "."),
-  );
-  if (host.includes(":")) {
-    // An address may end in IPv4 form, and Android takes one with a zone.
-    const ipv6 = parseIpv6Address(
-      host
-        .replace(/%.*$/u, "")
-        .replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/u, (_, a, b, c, d) =>
-          [Number(a) * 256 + Number(b), Number(c) * 256 + Number(d)]
-            .map((part) => part.toString(16))
-            .join(":"),
-        ),
-    );
-    if (ipv6 === null || ipv6.slice(0, 5).some((part) => part !== 0)) return null;
-    const last = ipv6[6]! * 2 ** 16 + ipv6[7]!;
-    const loopback = ipv6[5] === 0 ? last <= 1 : ipv6[5] === 0xffff && isLoopbackIpv4Number(last);
-    return loopback ? address : null;
-  }
-  const ipv4 = parseUrlIpv4Address(host);
-  const loopback =
-    ipv4 === null
-      ? host === "localhost" || host.endsWith(".localhost")
-      : isLoopbackIpv4Number(ipv4);
-  return loopback ? address : null;
+export const nativeDeviceLoopbackAddress = (url: string): string | null => {
+  const isWeb = /^(?:(?:https?|wss?|ftp):|[\\/]{2})/iu.test(url.replace(/[^\x21-\x7e]/gu, ""));
+  if (!isWeb) return null;
+  const authority = /^(?:(?:https?|wss?|ftp):)?\/\/([^\\/?#]*)(?:[/?#]|$)/iu.exec(url)?.[1];
+  if (authority === undefined) return url;
+  const address = authority.replace(/^[^@]*@/u, "");
+  return isPlainlyRemoteHost(address.replace(/:\d*$/u, "")) ? null : address;
 };
 
 export const isWildcardHost = (host: string | undefined): boolean =>

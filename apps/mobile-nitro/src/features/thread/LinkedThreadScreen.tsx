@@ -11,7 +11,7 @@ import {
   type ThreadFeedEntry,
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
+import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -30,19 +30,18 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
-import { withoutDeviceLoopbackImages } from "../markdown/markdownDocument.ts";
 import { alertGuestLoopback } from "./guestLoopback.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
 function openGuestLink(url: string) {
-  const address = deviceLoopbackAddress(url);
+  const address = nativeDeviceLoopbackAddress(url);
   if (address === null) openUrl(url);
   else alertGuestLoopback(address);
 }
 
 function LinkedThreadMarkdown(props: { readonly text: string; readonly guest: boolean }) {
   return props.guest ? (
-    <Markdown text={withoutDeviceLoopbackImages(props.text)} onLinkPress={openGuestLink} />
+    <Markdown text={props.text} onLinkPress={openGuestLink} />
   ) : (
     <Markdown text={props.text} />
   );

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "./markdownMedia";
 import { resolveMarkdownLinkPresentation } from "./markdownLinks";
+import { guestMarkdownImageSource } from "./markdownMediaSource";
 
 const input = {
   environmentId: EnvironmentId.make("environment-1"),
@@ -33,6 +34,16 @@ describe("resolveMarkdownMediaPreview", () => {
       const href = `http://app.localhost:3000/${file}`;
       expect(resolveMarkdownMediaPreview(href, input)).not.toBeNull();
       expect(resolveMarkdownMediaPreview(href, { ...input, hostFiles: false })).toBeNull();
+    }
+    const shown = (href: string) => guestMarkdownImageSource({ href }).uri;
+    expect(shown("//example.com/a.png")).toBe("https://example.com/a.png");
+    for (const href of [
+      "//localhost/a.png",
+      "http://local%EF%B8%8Fhost/a",
+      "a.png",
+      "/etc/a.png",
+    ]) {
+      expect(shown(href), href).toBe("");
     }
   });
 

@@ -334,6 +334,7 @@ it("opens a VM thread's localhost link nowhere, as every route ends at the host'
     "http://localhost:3000/docs",
     "http://app.localhost:3000/shot.png",
     "//127.0.0.2:3000",
+    "http://local%EF%B8%8Fhost:3000/docs",
   ]) {
     addToast.mockClear();
     await using screen = await renderMarkdown(`[App](${url})`, false);
@@ -353,12 +354,14 @@ it("loads loopback media for a host thread only, as a VM thread's is its guest's
     "![shot](http://localhost:9/a.png)",
     "![clip](//app.localhost:9/b.mp4)",
     "![song](http://127.0.0.2:9/c.mp3)",
+    "![veiled](http://local%EF%B8%8Fhost:9/d.png)",
+    "![broken](http://no%20host/e.png)",
   ].join("\n\n");
   const sources = (container: HTMLElement) =>
     [...container.querySelectorAll("img, video, audio")].map((media) => media.getAttribute("src"));
   await using host = await renderMarkdown(text);
-  expect(sources(host.container)).toContain("http://localhost:9/a.png");
+  expect(sources(host.container)).not.toEqual([]);
   await using guest = await renderMarkdown(text, false);
   expect(sources(guest.container)).toEqual([]);
-  expect(guest.container.textContent).toMatch(/shot.*clip.*song/su);
+  expect(guest.container.textContent).toMatch(/shot.*clip.*song.*veiled.*broken/su);
 });

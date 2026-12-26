@@ -20,7 +20,7 @@ import { resolveMobileMarkdownMediaSource } from "./markdownMediaSource";
 import type { FilePreviewSource } from "../components/ui/FilePreviewModal";
 import type { MediaVideoPreviewSource } from "./videoPreviewSource";
 import type { MediaActionsSource } from "./mediaActionsSource";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
+import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 
 const DOCUMENT_MIME_TYPES: Readonly<Record<string, string>> = {
   ".pdf": "application/pdf",
@@ -56,7 +56,8 @@ export function resolveMarkdownMediaPreview(
   if (
     !input.hostFiles &&
     (classified._tag === "WorkspaceFile" ||
-      (classified._tag === "Direct" && deviceLoopbackAddress(classified.uri) !== null))
+      (classified._tag === "Direct" &&
+        nativeDeviceLoopbackAddress(normalizeNativeMarkdownUrl(classified.uri)) !== null))
   ) {
     return null;
   }

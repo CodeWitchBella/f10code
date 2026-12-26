@@ -162,7 +162,6 @@ import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { HostFilesContext, useHostFiles, useVmThreadFolder } from "../state/vmThread";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
@@ -213,6 +212,7 @@ import {
   useOpenChangeRequestLink,
 } from "~/lib/openPullRequestLink";
 import { textDirection } from "~/textDirection";
+import { guestLoopbackAddress } from "../browser/guestLoopback";
 import { useOpenLink } from "../browser/useOpenLink";
 import { loopbackWebPort, useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
@@ -1790,7 +1790,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
           : { environmentId, input: issueTarget.ref };
       const isSameDocumentLink = href?.startsWith("#") ?? false;
       // Every route to a guest's loopback address ends at this device's, or the host's.
-      const guestLoopback = !hostFiles && deviceLoopbackAddress(href ?? "") !== null;
+      const guestLoopback =
+        !hostFiles &&
+        href !== undefined &&
+        !isSameDocumentLink &&
+        guestLoopbackAddress(href) !== null;
       const onClick = props.onClick;
       const onPointerEnter = props.onPointerEnter;
       const onFocus = props.onFocus;
@@ -2119,7 +2123,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
     if (
       !hostFiles &&
       imageSource._tag === "Direct" &&
-      deviceLoopbackAddress(imageSource.uri) !== null
+      guestLoopbackAddress(resolveProtocolRelativeMediaUrl(imageSource.uri)) !== null
     ) {
       return (
         <ChatMarkdownImageFallback

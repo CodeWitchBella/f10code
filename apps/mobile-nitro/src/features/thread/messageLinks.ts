@@ -1,5 +1,5 @@
 import type { EnvironmentId, OrchestrationV2AppThread, ScopedThreadRef } from "@t3tools/contracts";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
+import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import {
   normalizeMarkdownLinkDestination,
   parseMarkdownFileLink,
@@ -60,7 +60,7 @@ export function messageLinkTarget(
   if (run !== null) return { kind: "workflowRun", run };
   if (WEB_URL.test(url)) {
     const web = url.startsWith("//") ? `https:${url}` : url;
-    const address = threadsLoopback === "guest" ? deviceLoopbackAddress(web) : null;
+    const address = threadsLoopback === "guest" ? nativeDeviceLoopbackAddress(web) : null;
     if (address !== null) return { kind: "guest", address };
     const loopback = threadsLoopback === "tunnel" ? loopbackUrlForDevice(web) : null;
     return loopback === null ? { kind: "web", url: web } : { kind: "loopback", url: loopback };

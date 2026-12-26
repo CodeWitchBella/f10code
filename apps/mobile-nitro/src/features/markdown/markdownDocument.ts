@@ -1,5 +1,4 @@
 import { fileLinkLabel } from "@t3tools/shared/fileLinks";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { resolveMarkdownFileIcon } from "@t3tools/shared/markdownFileIcon";
 import {
   decodeMarkdownString,
@@ -782,7 +781,7 @@ function mediaMarkdown(alt: string, destination: string, kind: "image" | "link")
  */
 export function rewriteInlineMarkdownImageUrls(
   markdown: string,
-  replacements: Pick<ReadonlyMap<string, string>, "get" | "size">,
+  replacements: ReadonlyMap<string, string>,
   videos?: ReadonlyMap<string, { readonly name: string; readonly destination: string }>,
 ): string {
   const hasHtmlImage = /<img\b/i.test(markdown);
@@ -881,16 +880,6 @@ export function rewriteInlineMarkdownImageUrls(
     ? rewriteInlineMarkdownImageUrls(result, replacements)
     : result;
 }
-
-/** Neither renderer loads this; both draw their placeholder. */
-const BLOCKED_IMAGE = "blocked:";
-
-/** The document of a VM thread, whose loopback images would load from this device's own ports. */
-export const withoutDeviceLoopbackImages = (markdown: string): string =>
-  rewriteInlineMarkdownImageUrls(markdown, {
-    size: 1,
-    get: (url) => (deviceLoopbackAddress(url) === null ? undefined : BLOCKED_IMAGE),
-  });
 
 const NO_REPLACEMENTS: ReadonlyMap<string, string> = new Map();
 

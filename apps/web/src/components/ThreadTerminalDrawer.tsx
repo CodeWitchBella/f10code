@@ -55,7 +55,6 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Button } from "~/components/ui/button";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { readTextFromClipboard, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
@@ -104,6 +103,7 @@ import { readEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
+import { guestLoopbackAddress } from "../browser/guestLoopback";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
 import { terminalInputWriter } from "./terminal/terminalInputWriter";
 import { vmTerminalLink, vmTerminalLinkExists } from "./terminal/vmTerminalLinks";
@@ -804,7 +804,7 @@ function TerminalSessionViewport({
         threadRef,
         openPreview,
         fallbackToBrowser,
-        forceBrowser: forceBrowser || (!hostFiles && deviceLoopbackAddress(url) !== null),
+        forceBrowser: forceBrowser || (!hostFiles && guestLoopbackAddress(url) !== null),
       }),
   );
 

@@ -8,7 +8,9 @@ import {
   markdownWithTextDirection,
 } from "../lib/markdownDocument";
 import { useGT } from "gt-react-native";
-import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { isValidElement, use, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { HostFilesContext } from "../lib/guestLoopback";
+import { guestMarkdownImageSource } from "../lib/markdownMediaSource";
 import { Platform, Share, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   EnrichedMarkdownText,
@@ -233,7 +235,11 @@ function codeBlockElement(
 }
 
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
-  const { renderImage, resolveImageSource, fileEmbedLabel } = props;
+  const { renderImage, fileEmbedLabel } = props;
+  const hostFiles = use(HostFilesContext);
+  // Without a resolver the library loads whatever the text says.
+  const resolveImageSource =
+    props.resolveImageSource ?? (hostFiles ? undefined : guestMarkdownImageSource);
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
   const mathEnabled = mathRenderingEnabled && !props.userMessage;

@@ -1,4 +1,4 @@
-import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
+import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { msg, useMessages } from "gt-react-native";
 import { createContext, use } from "react";
 
@@ -15,7 +15,7 @@ export function useStopGuestLoopback(hostFiles?: boolean): (url: string) => bool
   const m = useMessages();
   const inherited = use(HostFilesContext);
   return (url) => {
-    const address = (hostFiles ?? inherited) ? null : deviceLoopbackAddress(url);
+    const address = (hostFiles ?? inherited) ? null : nativeDeviceLoopbackAddress(url);
     if (address === null) return false;
     Dialog.alert(
       m(msg("Could not open link")),
