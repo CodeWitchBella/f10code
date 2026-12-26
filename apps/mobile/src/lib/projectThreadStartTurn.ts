@@ -8,6 +8,7 @@ import {
   type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
+  type VmAccessChange,
 } from "@t3tools/contracts";
 import {
   deriveThreadTitleSeed,
@@ -39,6 +40,8 @@ export interface ProjectThreadStartTurnSpec {
   readonly worktreePath: string | null;
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   readonly worktreeRepositories?: ReadonlyArray<string>;
+  /** Absent makes the thread follow its project's VM access. */
+  readonly vmAccess?: VmAccessChange;
 }
 
 export function buildProjectThreadStartTurnInput(
@@ -75,6 +78,7 @@ export function buildProjectThreadStartTurnInput(
         branch: spec.branch,
         worktreePath: isWorktree ? null : spec.worktreePath,
         createdAt: spec.createdAt,
+        ...(spec.vmAccess === undefined ? {} : { vmAccess: spec.vmAccess }),
       },
       ...(isWorktree
         ? {

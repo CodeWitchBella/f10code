@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, useMessages } from "gt-react-native";
 
@@ -13,6 +14,8 @@ const EMPTY_ASYNC_RESULT_ATOM = Atom.make(AsyncResult.initial<never, never>(fals
 export interface EnvironmentQueryView<A> {
   readonly data: A | null;
   readonly successResult: AsyncResult.Success<A, unknown> | null;
+  /** When `data` arrived; 0 without any. */
+  readonly dataUpdatedAt: number;
   readonly error: string | null;
   readonly failure: unknown;
   readonly isPending: boolean;
@@ -35,6 +38,11 @@ export function formatEnvironmentQueryError(
   );
 }
 
+function queryUpdatedAt(result: AsyncResult.AsyncResult<unknown, unknown>): number {
+  if (result._tag === "Success") return result.timestamp;
+  return result._tag === "Failure" ? (Option.getOrNull(result.previousSuccess)?.timestamp ?? 0) : 0;
+}
+
 export function useEnvironmentQuery<A, E>(
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>> | null,
 ): EnvironmentQueryView<A> {
@@ -46,6 +54,7 @@ export function useEnvironmentQuery<A, E>(
     data: AsyncResult.getOrElse(result, () => null),
     // Data may be structurally shared; only a settled success proves a new response.
     successResult: result._tag === "Success" && !result.waiting ? result : null,
+    dataUpdatedAt: queryUpdatedAt(result),
     failure: result._tag === "Failure" ? Cause.squash(result.cause) : null,
     error: result._tag === "Failure" ? formatEnvironmentQueryError(result.cause, resolve) : null,
     isPending: atom !== null && result.waiting,

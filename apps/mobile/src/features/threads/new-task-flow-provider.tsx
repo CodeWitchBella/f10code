@@ -14,6 +14,7 @@ import type {
   ProviderOptionSelection,
   RuntimeMode,
   ServerProvider,
+  VmAccessChange,
 } from "@t3tools/contracts";
 import {
   CommandId,
@@ -173,6 +174,8 @@ type NewTaskFlowContextValue = {
   ) => void;
   readonly setWorkspaceMode: (mode: WorkspaceMode) => void;
   readonly selectBranch: (branch: VcsRef) => void;
+  /** The draft's own VM access; undefined follows the project. */
+  readonly vmAccess: VmAccessChange | undefined;
   readonly buildPendingTaskMessage: (metadata: TurnCommandMetadata) => QueuedThreadMessage | null;
   readonly setPrompt: (value: string) => void;
   readonly replaceAttachments: (attachments: ReadonlyArray<DraftComposerAttachment>) => void;
@@ -720,6 +723,7 @@ export function NewTaskFlowProvider(
           : { pullRequestReference: workspaceSelection.pullRequestReference }),
         branch: workspaceSelection.branch,
         worktreePath: null,
+        ...(draft.vmAccess === undefined ? {} : { vmAccess: draft.vmAccess }),
       },
       createdAt: metadata.createdAt,
     };
@@ -838,6 +842,7 @@ export function NewTaskFlowProvider(
     setSelectedModelKey,
     setWorkspaceMode,
     selectBranch,
+    vmAccess: selectedProjectDraft.vmAccess,
     buildPendingTaskMessage,
     setPrompt,
     replaceAttachments,

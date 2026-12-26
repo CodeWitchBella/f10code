@@ -15,6 +15,7 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
   ThreadId,
+  VmAccessChange,
   type ModelSelection as ModelSelectionType,
   type ProjectId as ProjectIdType,
   type ProviderInteractionMode as ProviderInteractionModeType,
@@ -44,6 +45,8 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 
 // v4 file-backed writes require native baselines with embedded readers and storage guards.
 const THREAD_OUTBOX_SCHEMA_VERSION = 4;
+// An app that can't read `vmAccess` would drop it and launch wider, so it must not decode these.
+const THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION = 5;
 
 const QueuedThreadCreationSchema = Schema.Struct({
   projectId: ProjectId,
@@ -55,10 +58,17 @@ const QueuedThreadCreationSchema = Schema.Struct({
   pullRequestReference: Schema.optional(Schema.String),
   repositories: Schema.optional(Schema.Array(Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
+  vmAccess: Schema.optional(VmAccessChange),
 });
 
 export const QueuedThreadMessageSchema = Schema.Struct({
-  schemaVersion: Schema.Literals([1, 2, 3, THREAD_OUTBOX_SCHEMA_VERSION]),
+  schemaVersion: Schema.Literals([
+    1,
+    2,
+    3,
+    THREAD_OUTBOX_SCHEMA_VERSION,
+    THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION,
+  ]),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   messageId: MessageId,
@@ -92,6 +102,8 @@ export interface QueuedThreadCreation {
   readonly repositories?: ReadonlyArray<string>;
   /** The project folder is no Git repository, so a new worktree needs no base branch. */
   readonly startsFromRepositoryDefaults?: boolean;
+  /** The access chosen for its VM; absent follows the project. */
+  readonly vmAccess?: VmAccessChange;
 }
 
 export interface QueuedThreadMessage {
@@ -170,7 +182,10 @@ export function modelSelectionsEqual(left: ModelSelectionType, right: ModelSelec
 
 export function encodeQueuedThreadMessage(message: QueuedThreadMessage): unknown {
   return encodeStoredQueuedThreadMessage({
-    schemaVersion: THREAD_OUTBOX_SCHEMA_VERSION,
+    schemaVersion:
+      message.creation?.vmAccess === undefined
+        ? THREAD_OUTBOX_SCHEMA_VERSION
+        : THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION,
     ...message,
   });
 }

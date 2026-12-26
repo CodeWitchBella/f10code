@@ -633,6 +633,28 @@ describe("thread outbox", () => {
     ).toBe(true);
   });
 
+  it("keeps a creation with its own VM access from apps that would drop the access", () => {
+    const creation = {
+      projectId: ProjectId.make("project-1"),
+      workspaceMode: "worktree" as const,
+      branch: "main",
+      worktreePath: null,
+    };
+    const message = {
+      ...queuedMessage({ messageId: "message-1", createdAt: "2026-06-08T10:00:01.000Z" }),
+      creation,
+    } satisfies QueuedThreadMessage;
+    const narrowed = {
+      ...message,
+      creation: { ...creation, vmAccess: { network: { "registry.npmjs.org": false } } },
+    } satisfies QueuedThreadMessage;
+
+    expect(encodeQueuedThreadMessage(message)).toMatchObject({ schemaVersion: 4 });
+    const stored = encodeQueuedThreadMessage(narrowed);
+    expect(stored).toMatchObject({ schemaVersion: 5 });
+    expect(decodeQueuedThreadMessage(stored)).toEqual(narrowed);
+  });
+
   it("retries transport failures but drops deterministic command failures", () => {
     expect(shouldRetryThreadOutboxDelivery(new Error("Socket is not connected"))).toBe(true);
     expect(

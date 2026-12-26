@@ -132,6 +132,8 @@ const composerAttachmentCleanupMocks = vi.hoisted(() => ({
   releaseUploads: vi.fn(async () => undefined),
 }));
 
+const showDialog = vi.hoisted(() => vi.fn<() => void>());
+vi.mock("../components/ui/Dialog", () => ({ alert: showDialog }));
 const pickMedia = vi.hoisted(() => vi.fn());
 vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: pickMedia }));
 
@@ -188,6 +190,7 @@ import {
   getComposerDraftAfterSelection,
   archiveCloudComposerDrafts,
   clearComposerDraftContent,
+  changeComposerDraftVmAccess,
   clearComposerDraftContentState,
   subscribeComposerDraftModelReconciliation,
   clearComposerDraftsEnvironment,
@@ -1455,6 +1458,30 @@ describe("mobile composer drafts", () => {
     });
     retargetNewTaskDraft(key, to);
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
+  });
+
+  it("drops a draft's VM access when it changes project, and says so", async () => {
+    const from = {
+      environmentId: EnvironmentId.make("environment-1"),
+      projectId: ProjectId.make("project-1"),
+    };
+    const key = createNewTaskDraft(from);
+    changeComposerDraftVmAccess(key, { network: { "a.example": false, "b.example": true } });
+    changeComposerDraftVmAccess(key, { network: { "b.example": null } });
+    const vmAccess = { network: { "a.example": false } };
+    expect(
+      decodePersistedComposerState({
+        schemaVersion: 1,
+        drafts: { [key]: getComposerDraftSnapshot(key) },
+      }).drafts[key]?.vmAccess,
+    ).toEqual(vmAccess);
+
+    retargetNewTaskDraft(key, from);
+    expect(getComposerDraftSnapshot(key).vmAccess).toEqual(vmAccess);
+    const announced = new Promise<void>((resolve) => showDialog.mockImplementationOnce(resolve));
+    retargetNewTaskDraft(key, { ...from, projectId: ProjectId.make("project-2") });
+    expect(getComposerDraftSnapshot(key).vmAccess).toBeUndefined();
+    await announced;
   });
 
   it.each(["worktree", "local"] as const)(

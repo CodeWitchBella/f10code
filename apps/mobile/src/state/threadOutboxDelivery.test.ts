@@ -398,6 +398,7 @@ describe("thread outbox recovery rollback", () => {
           workspaceMode: "local",
           branch: null,
           worktreePath: null,
+          vmAccess: { network: { "registry.npmjs.org": false } },
         },
       };
       yield* Effect.promise(() => harness.manager.enqueue(message));
@@ -410,6 +411,7 @@ describe("thread outbox recovery rollback", () => {
         text: message.text,
         attachments: message.attachments,
         modelSelection: message.modelSelection,
+        vmAccess: message.creation!.vmAccess,
         project: {
           environmentId: message.environmentId,
           projectId: message.creation!.projectId,

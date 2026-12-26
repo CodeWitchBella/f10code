@@ -71,6 +71,10 @@ describe("project thread title", () => {
       branch: null,
       worktreePath: null,
       worktreeRepositories: ["/workspace/api"],
+      vmAccess: { network: { "registry.npmjs.org": false } },
+    });
+    expect(input.bootstrap.createThread.vmAccess).toEqual({
+      network: { "registry.npmjs.org": false },
     });
 
     expect(input.bootstrap.prepareWorktree).toEqual({
