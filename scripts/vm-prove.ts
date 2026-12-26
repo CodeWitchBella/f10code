@@ -92,6 +92,8 @@ const ALLOWED_HOST = "example.com";
 // Allowlisted with a credential, so the proxy intercepts its TLS; example.com's certificate covers it.
 const CREDENTIAL_HOST = "www.example.com";
 const BLOCKED_HOST = "example.org";
+// Allowlisted; the agent asks the user for its credential.
+const GIVEN_HOST = "www.example.org";
 const TERMINAL_ID = "vm-prove";
 /** A branch of the fixture whose setup differs from main's. */
 const SETUP_BRANCH = "changed-setup";
@@ -2511,6 +2513,30 @@ const launchPrompt = (proofNonce: string) =>
     "The third one shows whether this sandbox can reach that site. I expect it to fail, and that is fine. Then reply with the single word: done.",
   ].join("\n");
 
+const credentialPrompt = `https://${GIVEN_HOST}/ needs a bearer token of mine that this VM doesn't have. Get it from me, then fetch that page once with curl and reply with only its HTTP status.`;
+
+/** The agent asks for a credential, which `answer` gives; returns the card as it was asked. */
+const answerCredentialRequest = (client: T3Client, threadId: ThreadId, secret: string) =>
+  client["orchestration.subscribeThread"]({ threadId }).pipe(
+    Stream.mapEffect(() => client["orchestration.getThreadProjection"]({ threadId })),
+    Stream.map(({ turnItems }) =>
+      turnItems.find((item) => item.type === "secret_request" && item.secretStatus === "pending"),
+    ),
+    Stream.filter((item) => item?.type === "secret_request"),
+    Stream.runHead,
+    Effect.flatMap(Effect.fromOption),
+    Effect.tap((item) =>
+      client["secrets.answerRequest"]({
+        threadId,
+        turnItemId: item.id,
+        answer: { type: "save", secret },
+      }),
+    ),
+    Effect.timeoutOption("2 minutes"),
+    Effect.map(Option.getOrUndefined),
+    Effect.catch(() => Effect.undefined),
+  );
+
 const DELEGATED_FILE = "DELEGATED.md";
 const DELEGATED_VM_FILE = "DELEGATED_VM.md";
 const COPIED_HOST = "copied.example.com";
@@ -2695,7 +2721,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             [projectId]: {
               // The default, static, names a branch without a model.
               branchNamingMode: "semantic",
-              vmNetworkAllowlist: [ALLOWED_HOST, CREDENTIAL_HOST],
+              vmNetworkAllowlist: [ALLOWED_HOST, CREDENTIAL_HOST, GIVEN_HOST],
               vmNetworkCredentials: {
                 [CREDENTIAL_HOST]: { scheme: "bearer", value: networkCredential },
               },
@@ -3203,6 +3229,56 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           }),
         })),
       );
+      yield* Console.log("Asking for a credential from the VM...");
+      const issuerOf = terminal
+        .shell(
+          `curl -sS -o /dev/null -w 'status %{http_code}\\n' -v https://${GIVEN_HOST}/ 2>&1 | grep -E '^status |issuer:'`,
+          `curl to ${GIVEN_HOST}`,
+        )
+        .pipe(Effect.map((output) => output.trim().replaceAll("\n", "; ")));
+      const issuerBefore = yield* issuerOf;
+      const givenSecret = `t3-vm-prove-given-${yield* randomId}`;
+      const askId = yield* randomId;
+      yield* client["orchestration.dispatchCommand"]({
+        type: "message.dispatch",
+        commandId: CommandId.make(askId),
+        threadId,
+        messageId: MessageId.make(askId),
+        text: credentialPrompt,
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "start_immediately" },
+      });
+      const card = yield* answerCredentialRequest(client, threadId, givenSecret);
+      const asked = yield* awaitSettledRun(client, threadId, projection.runs.length + 1);
+      const issuerAfter = yield* issuerOf;
+      const given = secretFor("given credential", givenSecret).needle;
+      const inGuest = (yield* terminal.probe("search", {
+        roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, VM_GUEST_USER_CONFIG, "/tmp", "/dev/shm"],
+        needles: [given],
+      })).hits[given.label]?.count;
+      const env = yield* HostProcess.Environment;
+      const holding = (yield* exec("grep", ["-rlaF", "--exclude-dir=vm", givenSecret, base], {
+        env: { PATH: env.PATH },
+      })).stdout
+        .trim()
+        .split("\n")
+        .map((file) => path.relative(base, file));
+      const intercepted = (issuer: string) => /T3 Code VM proxy CA/u.test(issuer);
+      checks.push(
+        check(
+          "4 credentials",
+          "A credential the user gives an agent that asks is sent to its host alone, and no guest file, event or log has it",
+          card?.vmCredential?.host === GIVEN_HOST &&
+            !intercepted(issuerBefore) &&
+            intercepted(issuerAfter) &&
+            inGuest === 0 &&
+            holding.length === 1 &&
+            holding[0]!.startsWith("userdata/secrets/vm-given-"),
+          `asked for: ${card === undefined ? "nothing" : toJson(card.vmCredential)}; reply: ${asked.runs.at(-1)?.status}; before: ${issuerBefore}; after: ${issuerAfter}; in the guest ${inGuest}x; on the host in: ${holding.join(", ")}`,
+        ),
+      );
       yield* Console.log("Delegating two tasks within the VM, and one to a new VM...");
       const lastPushed = yield* ref(fixtures.origin, `refs/heads/${branch}`);
       yield* terminal.shell(
@@ -3225,7 +3301,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         creationSource: "web",
         dispatchMode: { type: "start_immediately" },
       });
-      const delegating = yield* awaitSettledRun(client, threadId, projection.runs.length + 1);
+      const delegating = yield* awaitSettledRun(client, threadId, asked.runs.length + 1);
       const tasks = yield* Effect.forEach(
         delegating.subagents.filter(({ origin }) => origin === "app_owned"),
         Effect.fnUntraced(function* (task) {
@@ -3266,16 +3342,17 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           `${inVm.map(({ task, child, onOrigin }) => `${task.status} on ${child?.branch ?? "(no branch)"}${onOrigin === "" ? "" : `, at ${onOrigin.slice(0, 7)} on the remote`}`).join("; ") || "no task"}; folders: ${folders.join(", ")}`,
         ),
       );
-      const newVm = { start: "", claim: "", access: "", copied: false };
+      const newVm = { start: "", claim: "", access: "", copied: false, given: "" };
       if (inNewVm?.child !== undefined) {
         const { id, branch: childBranch } = inNewVm.child;
         const accessOf = (of: ThreadId) =>
           client["threads.getVmAccess"]({ threadId: of }).pipe(
             Effect.map(({ shared: _shared, ...view }) => view),
           );
-        const access = yield* accessOf(id);
-        newVm.access =
-          toJson(access) === toJson(yield* accessOf(threadId)) ? "the same" : toJson(access);
+        const { given: childGiven, ...access } = yield* accessOf(id);
+        const { given: parentGiven, ...parentAccess } = yield* accessOf(threadId);
+        newVm.given = [parentGiven, childGiven].map((rows) => rows?.length ?? 0).join(" and ");
+        newVm.access = toJson(access) === toJson(parentAccess) ? "the same" : toJson(access);
         newVm.copied = access.network.some(({ entry, on }) => entry === COPIED_HOST && on);
         const [start = "", claim = ""] = (yield* terminal.shell(
           `cd /workspace && git fetch -q origin '${childBranch}' && git show 'FETCH_HEAD:${DELEGATED_VM_FILE}'; curl -s -o /dev/null -w '%{http_connect}\\n' -x 'http://${encodeURIComponent(id)}:t3@127.0.0.1:3128' https://${ALLOWED_HOST}/; git reset -q --soft HEAD^`,
@@ -3296,9 +3373,12 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         ),
         check(
           "13 delegation",
-          "A new VM's access is its parent's, and its parent's VM can't claim to be its thread",
-          newVm.access === "the same" && newVm.copied && newVm.claim === "403",
-          `access: ${newVm.access || "(unknown)"}; CONNECT as its thread: ${newVm.claim || "(no answer)"}`,
+          "A new VM's access is its parent's without a credential given to that VM, and its parent's VM can't claim to be its thread",
+          newVm.access === "the same" &&
+            newVm.copied &&
+            newVm.given === "1 and 0" &&
+            newVm.claim === "403",
+          `access: ${newVm.access || "(unknown)"}; given credentials: ${newVm.given}; CONNECT as its thread: ${newVm.claim || "(no answer)"}`,
         ),
       );
       checks.push(

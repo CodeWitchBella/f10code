@@ -911,13 +911,13 @@ a `vm.delete` outbox effect, which is safe to replay after process loss.
 
 ## Proving a change
 
-`vp run vm:prove` starts a throwaway server, runs one real Claude turn in a VM thread, then probes
+`vp run vm:prove` starts a throwaway server, runs a real Claude turn in a VM thread, then probes
 from inside the guest through the thread's VM terminal: host files, network, allowlist,
 credentials, push policy, MCP, hibernation (with idle timeouts of seconds), and shutdown. It takes under a minute. Run it after changing the runtime, proxy, git route,
 guest image, MCP allowlist, or a provider's VM mode. It needs KVM and an image from
 `vp run vm:image` on the temporary directory's file system, since threads hard-link it
-(`--images` names the `vm/images` folder holding it; on a tmpfs `/tmp`, build one there with `--base-dir`), and spends one cheap Claude
-turn, with three small delegated tasks. From `~/.f10/userdata` it copies only the chosen instance's settings and secrets,
+(`--images` names the `vm/images` folder holding it; on a tmpfs `/tmp`, build one there with `--base-dir`), and spends a few cheap Claude
+turns: one that asks for a credential, and one with three small delegated tasks. From `~/.f10/userdata` it copies only the chosen instance's settings and secrets,
 read-only; it also reads that instance's Claude login and `gh auth token` to search the guest for
 them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an
