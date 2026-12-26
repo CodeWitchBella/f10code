@@ -72,7 +72,7 @@ apt-get install -y build-essential python3-dev
 - The setup reaches the network like a VM thread, through the project's [network allowlist](#network-allowlist) and [credentials](#network-credentials), but not Claude, the project's repository, or T3 Code's tools. `apt-get` installs over HTTPS from `snapshot.debian.org` as of the image's build (`deb.debian.org` for an image built with `vp run vm:image`), so put that host on the allowlist.
 - What it changes anywhere in the VM's file system (`/usr`, `/opt`, `/etc`, …) stays, read-only, in the project's VM threads. Files it puts in `/home/agent` become each new VM thread's starting home folder. Changes in `/workspace` and `/tmp` are dropped, and programs it leaves running are stopped when it ends. The agent runs as the user `agent`, so install where every user finds it, such as `/usr/local/bin`.
 - While it runs, the VM thread's status says so. For a new VM, a setup that fails, or still runs after 30 minutes, fails the start, which shows the end of its output. Fix it, push the fix if it's in `.f10/vm-setup.sh`, and send again. Stopping or deleting the VM waits until the setup ends.
-- Threads whose branch has the same `.f10/vm-setup.sh` as the remote's default branch share one result. It's made again for the next new VM thread after a change to that script or to **Setup**, and once a week. Changes to other files the script reads don't count: change the script too.
+- Threads whose branch has the same `.f10/vm-setup.sh` as the remote's default branch share one result. It's made again for the next new VM thread after a change to that script, to **Setup**, or to the network allowlist or credentials (a renewed token included), and once a week. Changes to other files the script reads don't count: change the script too.
 - A branch with a different `.f10/vm-setup.sh` gets a setup of its own, so its changes never reach threads on other branches. Expect it to run again for new threads once the branch has new commits.
 - Existing VM threads keep the setup they were made with until **Delete VM**, except after an update that changes T3 Code's image: their VMs then start with the setup run again over the new image. If that fails, the VM starts without it, so you can still get to your work. The thread says so, and the next start tries again.
 - A project with neither runs no setup.
@@ -171,7 +171,7 @@ Each project has its own list in **Settings → Projects → (project) → VM th
 
 - Add a host name such as `registry.npmjs.org`, or `*.example.com` for every name below `example.com` (not `example.com` itself). IP addresses and ports can't be added; the list holds up to 200 hosts.
 - Allowed hosts are reachable over HTTPS on port 443 only, through a tunnel T3 Code doesn't decrypt unless the host has a [credential](#network-credentials). Plain HTTP stays blocked. An allowed name that resolves to a local, private, or Tailscale address is blocked too.
-- Changes apply to the next request; running VMs don't restart.
+- Changes apply at once, without restarting VMs. Taking a host off also closes the connections VMs have open to it.
 - A [visual](./html-renders.md) that a VM thread's agent shows can reach the same hosts, from the device you read it on and without your [credentials](#network-credentials).
 - The list is stored in the server's settings, never in `t3.json`, because the agent can edit and push the repository's files. Changing it needs provider management permission.
 

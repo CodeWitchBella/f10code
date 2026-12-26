@@ -350,14 +350,21 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
   and the forge and readable-project choices, which are stored and shown but which nothing enforces
   yet. The proxy, setup builds, the MCP routes and page drawing ask it per request, and what can't be
-  read gives nothing. A thread stores only where it differs, on or off per entry, so everything else
-  follows its project live, and an entry it turned off stays off however the project changes. An off
-  host also beats a wildcard that covers it, and a credential reaches no host that isn't allowed.
+  read gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
+  project live for the rest. Never drop a choice because it equals the settings: they can widen
+  later, and it, or a copy of it, would widen with them. An off host also beats a wildcard that
+  covers it, an off credential a wildcard's, and a credential reaches no host that isn't allowed.
+- **Losing access closes what is open.** On every change of settings or a thread's own access the
+  proxy checks its open connections again and closes those to hosts now off, and those that sent a
+  credential the host no longer gets. A connection made while that runs checks itself. Pages drawn on
+  the host are left out: their connections end with the drawing.
 - **Access belongs to the VM.** A native subagent works in its parent's VM, so it has its parent's
   access and none stored of its own. Ask for access by thread and let `VmAccess` find the owner.
 - **Only a client with `providers:manage` changes access.** That holds for settings and for a
   thread's own changes, narrowing included, at launch, in a scheduled task and later. Agents can't:
-  no tool takes it, and a thread an agent makes from a VM starts with a copy of its maker's. Never
+  no tool takes it, a thread an agent makes from a VM starts with an exact copy of its maker's, an
+  agent in a VM can't schedule tasks, and `t3_mcp_server_update` refuses any change that gives VM
+  threads another server or command. Never
   back it with `t3.json` or anything else in the repository: the guest edits and pushes repository
   files, so that would let the agent widen its own sandbox.
 - **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP
@@ -561,8 +568,11 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
 - **Threads share a setup image only while their access is the same.** The key also holds the hosts
   and credentials the build may use, values included: an image made with more could carry what a
   narrower thread may not have, and one made with less would leave a wider thread's setup half done.
-  If the access changes during a build, the image stays with the thread that built it. One made with
-  a thread's own changes goes with the last disk that links it. The price is a new build for new
+  The access is read again before a disk links one, and if it changed during the wait the thread
+  starts over; an image built under more than one access stays with the thread that built it. One
+  made with a thread's own changes goes with the last disk that links it. File names and logs show
+  the access only as a hash keyed from the proxy CA's private key, or a weak password could be
+  guessed from it. The price is a new build for new
   disks after an allowlist edit or a rotated token. A disk keeps the setup it was made with.
 - **What a setup image is made of is its name.** It is named with SHA-256 hashes of the image it
   was made over (its inputs and the file's identity, which a local rebuild changes) and of the
@@ -715,8 +725,8 @@ the guest agent starts.
   would open every tool.
 - **The user's servers are a separate grant.** A VM thread's session keeps only the user servers
   opted into VM threads and on in its [access](#guest-proxy), and the guest reaches them on their own route
-  ([Guest proxy](#guest-proxy)), never through T3's server. `t3_mcp_server_update` can set the
-  opt-in, so it must stay out of `VM_THREAD_TOOLS`.
+  ([Guest proxy](#guest-proxy)), never through T3's server. `t3_mcp_server_update` runs commands on
+  the host, so it must stay out of `VM_THREAD_TOOLS`.
 
 ## Hibernation
 
