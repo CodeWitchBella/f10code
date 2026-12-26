@@ -346,10 +346,20 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   `t3-*` headers) and add the real credential per request. No credential, token, or host
   environment variable goes into the guest, its disk, or a response. A host that echoes request
   headers would show one to the guest; responses aren't scrubbed.
-- **The allowlist comes from server settings only.** `vmNetworkAllowlist` is an environment
-  default plus project overrides, and changing it needs `providers:manage`. Never back it with
-  `t3.json` or anything else in the repository: the guest edits and pushes repository files, so
-  that would let the agent widen its own sandbox.
+- **What a VM may reach is resolved in one place.** [`VmAccess`](../../apps/server/src/vm/VmAccess.ts)
+  puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
+  and the forge and readable-project choices, which are stored and shown but which nothing enforces
+  yet. The proxy, setup builds, the MCP routes and page drawing ask it per request, and what can't be
+  read gives nothing. A thread stores only where it differs, on or off per entry, so everything else
+  follows its project live, and an entry it turned off stays off however the project changes. An off
+  host also beats a wildcard that covers it, and a credential reaches no host that isn't allowed.
+- **Access belongs to the VM.** A native subagent works in its parent's VM, so it has its parent's
+  access and none stored of its own. Ask for access by thread and let `VmAccess` find the owner.
+- **Only a client with `providers:manage` changes access.** That holds for settings and for a
+  thread's own changes, narrowing included, at launch, in a scheduled task and later. Agents can't:
+  no tool takes it, and a thread an agent makes from a VM starts with a copy of its maker's. Never
+  back it with `t3.json` or anything else in the repository: the guest edits and pushes repository
+  files, so that would let the agent widen its own sandbox.
 - **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP
   literals or `*.t3.internal`. The name is resolved once, refused if any address is local
   (`isLocalAddress`), and dialed only at the checked addresses so a rebinding answer can't slip
@@ -460,8 +470,8 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   thread.
 - **User MCP servers run on the host, one process group per thread.** `mcp.t3.internal/servers/<name>`
   reaches the environment's stdio server `<name>` only while it is opted into VM threads
-  (`vmThreads`, off by default, set with the server like its command) and on for the thread, read
-  per request; anything else is a 403 like an unknown host. The path must be exactly one valid
+  (`vmThreads`, off by default, set with the server like its command) and on in the thread's
+  access, read per request; anything else is a 403 like an unknown host. The path must be exactly one valid
   server name, so it can't name a T3 route. A project's own server of that name is another command
   and doesn't carry the opt-in. [`VmUserMcp`](../../apps/server/src/vm/VmUserMcp.ts) relays the
   guest's streamable HTTP to the server's stdio with the MCP SDK's HTTP transport and spawns it
@@ -510,7 +520,7 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   (`runSetup`), booted with `t3.setup=build`: its guest agent runs commands as root, and `t3-setup`
   runs both scripts in a chroot over an overlay whose upper is on a scratch disk, then writes that
   upper as squashfs onto a raw writable drive. Its proxy connections carry `setup`: the thread's
-  allowlist and credentials, and no route but the CA's, since the result is shared and must hold
+  own allowlist and credentials, and no route but the CA's, since the result is shared and must hold
   nothing of the thread that built it. The settings script comes from the server's settings only,
   like the allowlist.
 - **The host never boots a thread's VM as a setup build.** Only the host sets `t3.setup=build` on
@@ -547,12 +557,17 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   T3 Code's units included: root in the guest is within the project's grant, and nothing on the
   host trusts a guest. `t3-setup` still restores the link to the bundle with the proxy CA, which
   `update-ca-certificates` replaces, so an ordinary setup doesn't break credentialed hosts. Its
-  key holds the project, so projects on one repository, with their own network policies, never
-  share one.
+  key holds the project, so projects on one repository never share one.
+- **Threads share a setup image only while their access is the same.** The key also holds the hosts
+  and credentials the build may use, values included: an image made with more could carry what a
+  narrower thread may not have, and one made with less would leave a wider thread's setup half done.
+  If the access changes during a build, the image stays with the thread that built it. One made with
+  a thread's own changes goes with the last disk that links it. The price is a new build for new
+  disks after an allowlist edit or a rotated token. A disk keeps the setup it was made with.
 - **What a setup image is made of is its name.** It is named with SHA-256 hashes of the image it
   was made over (its inputs and the file's identity, which a local rebuild changes) and of the
-  project, that image, the committed script's blob, the settings script and, for a branch's own, its
-  commit; a new disk gets the newest fresh one with its hash, so a change to any of them makes a new
+  project, that image, the committed script's blob, the settings script, the access and, for a
+  branch's own, its commit; a new disk gets the newest fresh one with its hash, so a change to any of them makes a new
   one. The default branch moving on without a change to the script doesn't: its image is then made again
   only once it is a week old. A thread with neither script gets no setup VM, no extra drive and the plain boot
   arguments. Its store, link count and sweep work as a layer's do, per setup key: servers sharing a
@@ -699,7 +714,7 @@ the guest agent starts.
   only if the registry says it was issued to that thread as a VM thread; a host-thread credential
   would open every tool.
 - **The user's servers are a separate grant.** A VM thread's session keeps only the user servers
-  opted into VM threads (`vmThreadMcpServerNames`), and the guest reaches them on their own route
+  opted into VM threads and on in its [access](#guest-proxy), and the guest reaches them on their own route
   ([Guest proxy](#guest-proxy)), never through T3's server. `t3_mcp_server_update` can set the
   opt-in, so it must stay out of `VM_THREAD_TOOLS`.
 
