@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as VmThreadWorkspace from "../vm/VmThreadWorkspace.ts";
 import {
   SYNTHETIC_CLAUDE_CAPABLE_MODEL,
   SYNTHETIC_CLAUDE_MODEL_CATALOG,
@@ -476,13 +477,17 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         expect(Object.values(exec?.env ?? {})).not.toContain("host-secret");
       }).pipe(
         Effect.provide(
-          VmRuntimeFake.layer({
-            exec: () => ({
-              exitCode: 0,
-              stdout: JSON.stringify({ structured_output: { title: "Login redirect fix" } }),
-              stderr: "",
-            }),
-          }),
+          VmThreadWorkspace.layer.pipe(
+            Layer.provideMerge(
+              VmRuntimeFake.layer({
+                exec: () => ({
+                  exitCode: 0,
+                  stdout: JSON.stringify({ structured_output: { title: "Login redirect fix" } }),
+                  stderr: "",
+                }),
+              }),
+            ),
+          ),
         ),
       ),
   );

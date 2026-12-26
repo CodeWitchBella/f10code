@@ -32,6 +32,7 @@ import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import { VmTaskAccess } from "../vm/VmTaskAccess.ts";
+import * as VmThreadWorkspace from "../vm/VmThreadWorkspace.ts";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 
@@ -120,7 +121,10 @@ it.effect("copies a VM thread's question uploads into its VM and answers with gu
     );
   }).pipe(
     Effect.provide(
-      Layer.merge(layerIntakeTest, VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer))),
+      VmThreadWorkspace.layer.pipe(
+        Layer.provideMerge(VmRuntimeFake.layer()),
+        Layer.provideMerge(layerIntakeTest),
+      ),
     ),
   ),
 );

@@ -95,8 +95,17 @@ it.effect("a new VM has no files to show until it has the thread's branch", () =
     );
 
     assert.isFalse(yield* unfinished);
+    // The title can come first.
+    yield* workspace.boot(vmId);
+    assert.isTrue(yield* unfinished);
     assert.equal((yield* Effect.flip(workspace.prepare(place)))._tag, "VmThreadCloneError");
     assert.isTrue(yield* unfinished);
+    // And a server that starts again finds the VM as it left it.
+    const again = yield* Effect.provide(
+      VmThreadWorkspace.VmThreadWorkspace,
+      Layer.fresh(VmThreadWorkspace.layer),
+    );
+    assert.deepEqual(yield* Stream.runHead(again.checkingOut(vmId)), Option.some(true));
     clones = true;
     yield* workspace.prepare(place);
     assert.isFalse(yield* unfinished);

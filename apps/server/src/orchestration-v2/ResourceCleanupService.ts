@@ -29,7 +29,7 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
 import { VmGivenCredentials } from "../vm/VmGivenCredentials.ts";
-import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
+import { VmThreadWorkspace, vmUnfinishedFile } from "../vm/VmThreadWorkspace.ts";
 import { writeVmNotice } from "../vm/threadNotice.ts";
 import { vmMembers } from "../vm/VmMembers.ts";
 import * as EventSink from "./EventSink.ts";
@@ -152,6 +152,7 @@ export const layer = Layer.effect(
               recursive: true,
               force: true,
             });
+            yield* fileSystem.remove(vmUnfinishedFile(path, config.baseDir, vmId), { force: true });
           }
           // The project folder may be gone; its refs then went with it.
           yield* Effect.gen(function* () {

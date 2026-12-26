@@ -16,9 +16,9 @@ import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
-import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { stageVmAttachment } from "../vm/VmAttachments.ts";
 import { VmTaskAccess } from "../vm/VmTaskAccess.ts";
+import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
 import { isThreadLaunchVmError } from "./ThreadLaunchVmErrors.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
@@ -175,7 +175,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
-    const vmRuntime = yield* VmRuntime;
+    const vmWorkspace = yield* VmThreadWorkspace;
     const incomingByQuestionId = command.attachmentsByQuestionId;
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
@@ -218,8 +218,8 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
             ...(thread.isolation === "vm"
               ? {
                   stage: (staged) =>
-                    vmRuntime
-                      .ensure(threadVmId(thread))
+                    vmWorkspace
+                      .boot(threadVmId(thread))
                       .pipe(Effect.flatMap((handle) => stageVmAttachment({ handle, ...staged }))),
                 }
               : {}),

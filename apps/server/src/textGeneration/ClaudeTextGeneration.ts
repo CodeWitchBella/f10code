@@ -15,7 +15,7 @@ import {
   type OrchestrationV2AppThread,
   threadVmId,
 } from "@t3tools/contracts";
-import { VM_GUEST_HOME, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { VM_GUEST_HOME } from "@t3tools/vm-firecracker/runtime";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { truncate } from "@t3tools/shared/String";
@@ -55,6 +55,7 @@ import {
 } from "../orchestration-v2/Adapters/ClaudeVm.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
@@ -173,7 +174,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
-  const vmRuntime = yield* VmRuntime;
+  const vmWorkspace = yield* VmThreadWorkspace;
   const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
   const scopedModelCatalog = modelCatalog.pipe(
     Effect.map((catalog) => scopeClaudeModelCatalog(catalog, claudeSettings.customModels)),
@@ -368,7 +369,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       vm === undefined
         ? undefined
         : {
-            handle: yield* vmRuntime.ensure(threadVmId(vm.thread)).pipe(Effect.mapError(vmError)),
+            handle: yield* vmWorkspace.boot(threadVmId(vm.thread)).pipe(Effect.mapError(vmError)),
             env: claudeVmEnvironment(
               {},
               {
