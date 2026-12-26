@@ -13,6 +13,9 @@ import {
   type VmForgeAccess,
   type VmId,
 } from "@t3tools/contracts";
+import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";
+import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
+import { SshClientArgs } from "@t3tools/ssh/appIdentity";
 import {
   type ProviderChangeRequestActivity,
   type ProviderChangeRequestDetail,
@@ -34,6 +37,8 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { sshHostNameOf } from "../project/RepositoryIdentityResolver.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { accessNow } from "./VmAccess.ts";
@@ -43,6 +48,7 @@ import { vmTreeOf } from "./VmMembers.ts";
 
 const GITHUB = SourceControlProviderKind.make("github");
 const HOST = "github.com";
+const SSH_HOSTS: ReadonlySet<string | undefined> = new Set([HOST, "ssh.github.com"]);
 
 /** Each for a VM and those made for its tasks together: they all spend the user's own quota. */
 const WINDOW = Duration.hours(1);
@@ -54,6 +60,12 @@ const LOGS_AT_ONCE = 2;
 /** The failing checks whose logs one call reads. */
 const LOGS_PER_CALL = 3;
 const FORGE_TEXT_MAX_LENGTH = 500;
+/**
+ * For the parts of opening one that a guest can't interrupt, so that they end and free its slot.
+ * The first is above the 30 s a request has, which may be sent again with another sign-in.
+ */
+const OPEN_TIMEOUT = Duration.seconds(90);
+const OPEN_STEP_TIMEOUT = Duration.seconds(30);
 
 const SIGN_IN =
   "Tell the user, who can sign in to GitHub in Settings → Source control & issues. Don't ask for a token here.";
@@ -77,6 +89,7 @@ export class VmForgeRefusedError extends Schema.TaggedError<VmForgeRefusedError>
       "no-answer",
       "no-pull-request",
       "no-check",
+      "elsewhere",
       "calls",
       "opens",
       "unavailable",
@@ -122,6 +135,8 @@ export class VmForgeRefusedError extends Schema.TaggedError<VmForgeRefusedError>
         return "This thread's branch has no pull request. Pass `number`, or find one with pull_request_list.";
       case "no-check":
         return `No check has that name. ${name}`;
+      case "elsewhere":
+        return "GitHub answered with pull requests of another repository, so none are shown. If the project's repository was renamed or moved, tell the user, who can set the new address of its Git remote.";
       case "calls":
         return `Refused: this VM's agents and their tasks made ${CALLS_PER_WINDOW} pull request calls within the last hour, the most allowed. Go on without them, or end your turn and say what you wait for.`;
       case "opens":
@@ -199,8 +214,9 @@ export class VmForge extends Context.Reference<{
     VmForgeRefusedError
   >;
   /**
-   * Opens a pull request from the thread's branch as this VM pushed it, or answers with the open one
-   * it has, left as it is.
+   * Opens a pull request from the thread's branch, which this VM pushed, or answers with the open
+   * one it has, left as it is. Once the request to open one can go out, a caller that leaves stops
+   * neither it nor `opened`, or a guest could have one opened that the user isn't shown.
    */
   readonly open: (
     threadId: ThreadId,
@@ -210,6 +226,7 @@ export class VmForge extends Context.Reference<{
       readonly base?: string | undefined;
       readonly draft: boolean;
     },
+    opened: (pullRequest: VmPullRequestRef) => Effect.Effect<void>,
   ) => Effect.Effect<
     {
       readonly pullRequest: VmPullRequestRef;
@@ -247,6 +264,8 @@ const make = Effect.gen(function* () {
   const given = yield* VmGivenCredentials;
   const branches = yield* VmBranches;
   const providers = yield* PullRequestProviderRegistry.PullRequestProviderRegistry;
+  const processRunner = yield* ProcessRunner.ProcessRunner;
+  const sshClientArgs = yield* SshClientArgs;
   const logs = yield* Semaphore.make(LOGS_AT_ONCE);
 
   // By the first VM of a tree. Counted before the work, so a call that fails counts too.
@@ -283,6 +302,26 @@ const make = Effect.gen(function* () {
     Effect.mapError((cause) => (isRefusal(cause) ? cause : unavailable(cause))),
   );
 
+  /**
+   * The github.com repository of a remote. `repositoryAt` takes an SSH alias like `github-work` for
+   * github.com, which may be a GitHub Enterprise host's, so ssh's own config decides.
+   */
+  const gitHubRepository = Effect.fn("VmForge.gitHubRepository")(
+    function* (at: { readonly host: string; readonly repository: string } | null, address: string) {
+      if (at?.host !== HOST) return undefined;
+      if (
+        isSshRemoteUrl(address) &&
+        !SSH_HOSTS.has(parseGitRemoteHost(address)?.hostname) &&
+        !SSH_HOSTS.has(yield* sshHostNameOf(address))
+      ) {
+        return undefined;
+      }
+      return at.repository;
+    },
+    Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+    Effect.provideService(SshClientArgs, sshClientArgs),
+  );
+
   /** The project's repository, and what a pull request of the thread's branch would be from. */
   const locate = Effect.fn("VmForge.locate")(function* (threadId: ThreadId) {
     const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unavailable));
@@ -303,18 +342,20 @@ const make = Effect.gen(function* () {
     }
     const api = yield* providers.get(GITHUB);
     if (api?.repositoryAt === undefined) return yield* unavailable("GitHub is off.");
-    const at = api.repositoryAt(ends.address);
-    if (at?.host !== HOST) return yield* new VmForgeRefusedError({ reason: "other-forge" });
+    const repository = yield* gitHubRepository(api.repositoryAt(ends.address), ends.address);
+    if (repository === undefined) return yield* new VmForgeRefusedError({ reason: "other-forge" });
     const head = thread.branch === null || ends.head.kind !== "branch" ? undefined : ends.head;
-    const headAt = head && api.repositoryAt(head.address);
     return {
       threadBranch: thread.branch ?? "",
       vmId,
       api,
-      ref: { cwd, repository: at.repository, host: HOST },
+      ref: { cwd, repository, host: HOST },
       head: head && {
         ...head,
-        repository: headAt?.host === HOST ? headAt.repository : undefined,
+        repository:
+          head.address === ends.address
+            ? repository
+            : yield* gitHubRepository(api.repositoryAt(head.address), head.address),
       },
     };
   });
@@ -370,9 +411,21 @@ const make = Effect.gen(function* () {
   return {
     list: Effect.fn("VmForge.list")(function (threadId, input) {
       return call(threadId, "read", ({ api, ref }) =>
-        api
-          .listChangeRequests({ ...ref, ...input, involvement: "all", viewer: "" })
-          .pipe(Effect.mapError(refusedByForge)),
+        api.listChangeRequests({ ...ref, ...input, involvement: "all", viewer: "" }).pipe(
+          Effect.mapError(refusedByForge),
+          Effect.filterOrFail(
+            // A second barrier behind the quoting of the search. Without `continues` the rows are
+            // the repository's own listing, which also works under a name it had before.
+            ({ continues, items }) =>
+              !continues ||
+              items.every(({ url }) =>
+                url
+                  .toLowerCase()
+                  .startsWith(`https://${HOST}/${ref.repository}/pull/`.toLowerCase()),
+              ),
+            () => new VmForgeRefusedError({ reason: "elsewhere" }),
+          ),
+        ),
       );
     }),
 
@@ -442,7 +495,7 @@ const make = Effect.gen(function* () {
       );
     }),
 
-    open: Effect.fn("VmForge.open")(function (threadId, input) {
+    open: Effect.fn("VmForge.open")(function (threadId, input, opened) {
       return call(threadId, "open-pull-requests", (place, root) =>
         Effect.gen(function* () {
           const { api, ref, head } = place;
@@ -462,7 +515,10 @@ const make = Effect.gen(function* () {
               : undefined,
           );
           const existing = yield* openOne;
-          if (existing !== undefined) return existing;
+          if (existing !== undefined) {
+            yield* opened(existing.pullRequest);
+            return existing;
+          }
 
           const base =
             input.base ??
@@ -482,24 +538,51 @@ const make = Effect.gen(function* () {
           if (!headThere) return yield* refuse("head-gone", place.threadBranch);
           if (!baseThere) return yield* refuse("no-base", base);
 
-          yield* requireAccess(threadId, "open-pull-requests");
-          return yield* openRequest({
-            ...ref,
-            head: from,
-            base,
-            title: input.title,
-            body: input.body,
-            draft: input.draft,
-          }).pipe(
-            Effect.map((found) => ({ pullRequest: identity(place, found), found, created: true })),
-            // Another call, or the user, can have opened it in between.
-            Effect.catch((error) =>
-              Effect.flatMap(Effect.option(openOne), (opened) =>
-                Option.isSome(opened) && opened.value !== undefined
-                  ? Effect.succeed(opened.value)
-                  : Effect.fail(refusedByForge(error)),
+          const step = Effect.timeoutOrElse({
+            duration: OPEN_STEP_TIMEOUT,
+            orElse: () => Effect.fail(unavailable("It took too long.")),
+          });
+          return yield* requireAccess(threadId, "open-pull-requests").pipe(
+            step,
+            Effect.andThen(
+              openRequest({
+                ...ref,
+                head: from,
+                base,
+                title: input.title,
+                body: input.body,
+                draft: input.draft,
+              }).pipe(
+                Effect.mapError(refusedByForge),
+                Effect.timeoutOrElse({
+                  duration: OPEN_TIMEOUT,
+                  orElse: () =>
+                    Effect.fail(
+                      new VmForgeRefusedError({
+                        reason: "forge",
+                        detail: "It didn't answer in time.",
+                      }),
+                    ),
+                }),
+                Effect.map((found) => ({
+                  pullRequest: identity(place, found),
+                  found,
+                  created: true,
+                })),
+                // Another call, or the user, can have opened it in between, or this one unanswered.
+                Effect.catch((error) =>
+                  Effect.flatMap(Effect.option(step(openOne)), (known) =>
+                    Option.isSome(known) && known.value !== undefined
+                      ? Effect.succeed(known.value)
+                      : Effect.fail(error),
+                  ),
+                ),
               ),
             ),
+            Effect.tap(({ pullRequest }) =>
+              opened(pullRequest).pipe(Effect.timeoutOption(OPEN_STEP_TIMEOUT)),
+            ),
+            Effect.uninterruptible,
           );
         }),
       );

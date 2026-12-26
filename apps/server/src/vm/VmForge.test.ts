@@ -11,14 +11,18 @@ import {
   VmId,
 } from "@t3tools/contracts";
 import {
+  type ProviderChangeRequest,
   type ProviderHeadChangeRequest,
   type PullRequestProviderApi,
   PullRequestProviderError,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import { ChildProcessSpawner } from "effect/process";
 
 import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -26,6 +30,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { VmBranches, type VmPullRequestEnds } from "./VmBranches.ts";
@@ -71,6 +76,10 @@ const setup = Effect.fnUntraced(function* () {
     onRemote: new Set(["main", "thread", "member", "elsewhere"]) as Set<string> | undefined,
     open: undefined as ProviderHeadChangeRequest | undefined,
     fails: undefined as PullRequestProviderError["reason"] | undefined,
+    rows: [] as ReadonlyArray<ProviderChangeRequest>,
+    bySearch: true,
+    sshHostName: "github.com",
+    beforeOpen: Effect.void as Effect.Effect<void>,
   };
   const answer = <A>(name: string, input: object, value: A) =>
     Effect.suspend(() => {
@@ -88,16 +97,26 @@ const setup = Effect.fnUntraced(function* () {
     });
   const api: Partial<PullRequestProviderApi> = {
     kind: SourceControlProviderKind.make("github"),
+    // Like the real one, it takes an alias for github.com.
     repositoryAt: (address) => {
-      const [, host = "", repository = ""] = /^https:\/\/([^/]+)\/(.+)\.git$/u.exec(address) ?? [];
+      const [, ssh, https = "", repository = ""] =
+        /^(?:(git@github-work):|https:\/\/([^/]+)\/)(.+)\.git$/u.exec(address) ?? [];
+      const host = ssh === undefined ? https : "github.com";
       return host.includes("github") ? { host, repository } : null;
     },
     listChangeRequests: (input) =>
-      answer("list", input, { items: [], truncated: false, continues: true }),
+      answer("list", input, {
+        items: world.rows,
+        truncated: false,
+        continues: world.bySearch,
+      }),
     findChangeRequestByHead: (input) =>
       Effect.suspend(() => answer("find", input, world.open ?? null)),
     openChangeRequest: (input) =>
-      answer("open", input, pr({ headBranch: input.head.branch, baseBranch: input.base })),
+      Effect.andThen(
+        Effect.suspend(() => world.beforeOpen),
+        answer("open", input, pr({ headBranch: input.head.branch, baseBranch: input.base })),
+      ),
   };
   const layerBranches = Layer.effect(
     VmBranches,
@@ -129,6 +148,21 @@ const setup = Effect.fnUntraced(function* () {
       Layer.provide(ServerSecretStore.layer),
       Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-forge-" })),
       Layer.provide(layerBranches),
+      Layer.provide(
+        Layer.succeed(ProcessRunner.ProcessRunner, {
+          run: () =>
+            Effect.sync(() => ({
+              stdout: `user git\nhostname ${world.sshHostName}\n`,
+              stderr: "",
+              code: ChildProcessSpawner.ExitCode(0),
+              timedOut: false,
+              stdoutTruncated: false,
+              stderrTruncated: false,
+              stdoutInvalidUtf8: false,
+              stderrInvalidUtf8: false,
+            })),
+        }),
+      ),
       Layer.provide(
         Layer.succeed(
           PullRequestProviderRegistry.PullRequestProviderRegistry,
@@ -182,12 +216,17 @@ const setup = Effect.fnUntraced(function* () {
       Effect.as("done"),
       Effect.catch((error) => Effect.succeed(error.reason as string)),
     );
+  const opened: Array<number> = [];
   const open = (from: OrchestrationV2AppThread, base?: string) =>
-    forge.open(from.id, { title: "--title", body: "@/etc/passwd $(id)", base, draft: false });
+    forge.open(
+      from.id,
+      { title: "--title", body: "@/etc/passwd $(id)", base, draft: false },
+      ({ number }) => Effect.sync(() => void opened.push(number)),
+    );
   return {
     world,
     calls,
-    forge,
+    opened,
     open,
     list: (from: OrchestrationV2AppThread) =>
       reasonOf(forge.list(from.id, { state: "open", limit: 30 })),
@@ -241,6 +280,68 @@ it.effect("opens one only from the thread's own pushed branch, in the project's 
     world.several = true;
     expect(yield* tryOpen(thread)).toBe("several-remotes");
     expect(opened()).toBe(before);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("finishes opening one when the guest hangs up, so the user is shown it", () =>
+  Effect.gen(function* () {
+    const { world, calls, opened, open, tryOpen } = yield* setup();
+    const asked = yield* Deferred.make<void>();
+    const answered = yield* Deferred.make<void>();
+    world.beforeOpen = Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(answered));
+    const call = yield* Effect.forkChild(open(thread));
+    yield* Deferred.await(asked);
+    const leaving = yield* Effect.forkChild(Fiber.interrupt(call), { startImmediately: true });
+    yield* Deferred.succeed(answered, undefined);
+    yield* Fiber.join(leaving);
+    expect(calls.at(-1)?.name).toBe("open");
+    expect(opened).toEqual([7]);
+
+    // One that GitHub never answers ends as well, and frees its place among the calls at once.
+    const waiting = yield* Deferred.make<void>();
+    world.beforeOpen = Effect.andThen(Deferred.succeed(waiting, undefined), Effect.never);
+    const stuck = yield* Effect.forkChild(
+      Effect.all([tryOpen(thread), tryOpen(member)], { concurrency: 2 }),
+    );
+    yield* Deferred.await(waiting);
+    yield* TestClock.adjust("90 seconds");
+    expect(yield* Fiber.join(stuck)).toEqual(["forge", "forge"]);
+    world.beforeOpen = Effect.void;
+    expect(yield* tryOpen(thread)).toBe("done");
+  }).pipe(Effect.scoped),
+);
+
+it.effect("shows nothing of another repository, by a search or an SSH alias", () =>
+  Effect.gen(function* () {
+    const { world, calls, list, tryOpen } = yield* setup();
+    const row = (url: string): ProviderChangeRequest => ({
+      ...pr({ url }),
+      title: "Fix",
+      author: null,
+      mergeability: "unknown",
+      additions: 1,
+      deletions: 0,
+      createdAt: "2026-12-26T00:00:00Z",
+      updatedAt: "2026-12-26T00:00:00Z",
+      reviewRequestLogins: [],
+      labels: [],
+    });
+    world.rows = [row("https://github.com/Acme/Web/pull/7")];
+    expect(yield* list(thread)).toBe("done");
+    world.rows = [...world.rows, row("https://github.com/acme/web-secret/pull/1")];
+    expect(yield* list(thread)).toBe("elsewhere");
+    // The listing of a renamed repository has its new name.
+    world.bySearch = false;
+    expect(yield* list(thread)).toBe("done");
+
+    world.address = world.pushAddress = "git@github-work:acme/web.git";
+    expect(yield* list(thread)).toBe("done");
+    world.sshHostName = "github.example.com";
+    const before = calls.length;
+    expect([yield* list(thread), yield* tryOpen(thread)]).toEqual(["other-forge", "other-forge"]);
+    world.address = "https://github.com/acme/web.git";
+    expect(yield* tryOpen(thread)).toBe("head-elsewhere");
+    expect(calls.length).toBe(before);
   }).pipe(Effect.scoped),
 );
 

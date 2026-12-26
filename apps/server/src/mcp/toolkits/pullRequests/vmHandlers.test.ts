@@ -88,8 +88,8 @@ const setup = Effect.fnUntraced(function* () {
       });
     },
     checkLogs: () => Effect.die("unused"),
-    open: () =>
-      Effect.succeed({
+    open: (_threadId, _input, opened) =>
+      Effect.as(opened(pullRequest), {
         pullRequest,
         found: {
           ...pullRequest,

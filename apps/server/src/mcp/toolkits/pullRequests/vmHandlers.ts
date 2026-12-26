@@ -1,7 +1,7 @@
 import {
   CommandId,
-  type OrchestrationV2ThreadShell,
   type PullRequestCheck,
+  type ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -85,7 +85,9 @@ const make = Effect.gen(function* () {
 
   /** The server opened it, or found it by the thread's own branch, so the guest can't forge this. */
   const link = Effect.fn("VmPullRequests.link")(
-    function* (thread: OrchestrationV2ThreadShell, pullRequest: VmPullRequestRef) {
+    function* (threadId: ThreadId, pullRequest: VmPullRequestRef) {
+      const thread = yield* engine.getThreadShell(threadId);
+      if (thread === null) return;
       const linked = threadPullRequestsOf(thread).some(
         (known) =>
           known.source !== "stack-dismissed" && threadPullRequestKeysEqual(known, pullRequest),
@@ -101,11 +103,11 @@ const make = Effect.gen(function* () {
       });
     },
     // The pull request is open either way, and the agent must not think otherwise.
-    (effect, thread) =>
+    (effect, threadId) =>
       effect.pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Could not link a VM thread's pull request.", {
-            threadId: thread.id,
+            threadId,
             cause,
           }),
         ),
@@ -292,16 +294,19 @@ const make = Effect.gen(function* () {
     pull_request_create: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const threadId = yield* callingThread;
-        const { pullRequest, found, created } = yield* forge.open(threadId, {
-          title: input.title,
-          body: input.body,
-          base: input.base,
-          draft: input.draft === true,
-        });
+        const { pullRequest, found, created } = yield* forge.open(
+          threadId,
+          {
+            title: input.title,
+            body: input.body,
+            base: input.base,
+            draft: input.draft === true,
+          },
+          (opened) => link(threadId, opened),
+        );
         const thread = yield* engine
           .getThreadShell(threadId)
           .pipe(Effect.orElseSucceed(() => null));
-        if (thread !== null) yield* link(thread, pullRequest);
         return {
           ...pullRequest,
           headBranch: found.headBranch,
@@ -309,7 +314,7 @@ const make = Effect.gen(function* () {
           ...(created
             ? {}
             : {
-                note: `The branch already had this open PR, into ${found.baseBranch}. Its title, text and base are as they were; what you pushed is in it.`,
+                note: `The branch already had this open PR, into ${found.baseBranch}. Its title, text and base are as they were. It shows the branch as it is on the remote.`,
               }),
           ...(thread?.lineage.relationshipToParent === "subagent"
             ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }

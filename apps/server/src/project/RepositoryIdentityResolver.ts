@@ -208,35 +208,53 @@ const SSH_REMOTE = /^((?:ssh:\/\/)?)((?:[^-@/:][^@/:]*@)?)([A-Za-z0-9][A-Za-z0-9
 const SSH_HOST_NAME = /^[a-z0-9][a-z0-9.-]*$/u;
 const IPV4 = /^[\d.]+$/u;
 
+const parseSshRemote = (remoteUrl: string) => {
+  const match = isSshRemoteUrl(remoteUrl) ? SSH_REMOTE.exec(remoteUrl.trim()) : null;
+  if (!match) return null;
+  const [, scheme = "", user = "", host = "", rest = ""] = match;
+  return { scheme, user, host, rest };
+};
+
+/**
+ * The host that ssh would connect to for an SSH remote, by the user's ssh config. `ssh -G` prints
+ * the configuration it would use and opens no connection. Undefined when it doesn't say.
+ */
+export const sshHostNameOf = Effect.fn("RepositoryIdentityResolver.sshHostNameOf")(function* (
+  remoteUrl: string,
+) {
+  // The aliases are the app's own config's in sandbox mode.
+  const clientArgs = yield* SshClientArgs;
+  const remote = parseSshRemote(remoteUrl);
+  if (!remote) return undefined;
+  const processRunner = yield* ProcessRunner.ProcessRunner;
+  const result = yield* processRunner
+    .run({
+      command: "ssh",
+      args: [...clientArgs, "-G", `${remote.user}${remote.host}`],
+      timeout: Duration.seconds(5),
+      maxOutputBytes: 64_000,
+      outputMode: "truncate",
+      timeoutBehavior: "timedOutResult",
+    })
+    .pipe(Effect.option);
+  if (result._tag === "None" || result.value.code !== 0) return undefined;
+  return result.value.stdout
+    .split("\n")
+    .find((line) => line.startsWith("hostname "))
+    ?.slice("hostname ".length)
+    .trim()
+    .toLowerCase();
+});
+
 // Keys an SSH remote by the host its ssh config alias (`Host github.com-personal`) points at.
 // A dotted host may be a forge whose SSH endpoint has another name, so only a public forge
-// replaces it. `ssh -G` prints the configuration it would use and opens no connection.
+// replaces it.
 const sshResolvedRemoteUrl = Effect.fn("RepositoryIdentityResolver.sshResolvedRemoteUrl")(
   function* (remoteUrl: string) {
-    // The aliases are the app's own config's in sandbox mode.
-    const clientArgs = yield* SshClientArgs;
-    const match = isSshRemoteUrl(remoteUrl) ? SSH_REMOTE.exec(remoteUrl.trim()) : null;
-    if (!match) return remoteUrl;
-    const [, scheme = "", user = "", host = "", rest = ""] = match;
-    if (sourceControlDefinitions.findByPublicHost(host)) return remoteUrl;
-    const processRunner = yield* ProcessRunner.ProcessRunner;
-    const result = yield* processRunner
-      .run({
-        command: "ssh",
-        args: [...clientArgs, "-G", `${user}${host}`],
-        timeout: Duration.seconds(5),
-        maxOutputBytes: 64_000,
-        outputMode: "truncate",
-        timeoutBehavior: "timedOutResult",
-      })
-      .pipe(Effect.option);
-    if (result._tag === "None" || result.value.code !== 0) return remoteUrl;
-    const hostName = result.value.stdout
-      .split("\n")
-      .find((line) => line.startsWith("hostname "))
-      ?.slice("hostname ".length)
-      .trim()
-      .toLowerCase();
+    const remote = parseSshRemote(remoteUrl);
+    if (!remote || sourceControlDefinitions.findByPublicHost(remote.host)) return remoteUrl;
+    const { scheme, user, host, rest } = remote;
+    const hostName = yield* sshHostNameOf(remoteUrl);
     if (
       hostName === undefined ||
       !SSH_HOST_NAME.test(hostName) ||
