@@ -30,6 +30,7 @@ import {
   type OrchestratorMcpVmDelegateTaskInput,
   type OrchestratorMcpVmThreadSendInput,
   type OrchestratorMcpDelegateTaskResult,
+  type OrchestratorMcpVmDelegateTaskResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
@@ -246,16 +247,16 @@ export interface OrchestratorMcpServiceShape {
   readonly delegateTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
-  ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  ) => Effect.Effect<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure>;
   /** `delegateTask` for a VM thread, whose tasks run in the same VM. */
   readonly delegateInVm: (
     scope: McpInvocationScope,
     input: OrchestratorMcpVmDelegateTaskInput,
-  ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  ) => Effect.Effect<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
     taskId: NodeId,
-  ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  ) => Effect.Effect<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure>;
   readonly cancelTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpTaskCancelInput,
@@ -2226,7 +2227,7 @@ const make = Effect.gen(function* () {
     waitTimedOut = false,
     acknowledgeTerminal = false,
     acknowledgementOperation = "task-status-acknowledge",
-  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  ): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
     yield* requireCapability(scope);
     const task = (yield* loadTasks(scope.thread.threadId, [taskId])).find(
       (candidate) =>
@@ -2384,6 +2385,14 @@ const make = Effect.gen(function* () {
         { environmentId: scope.environmentId, threadId: task.childThreadId },
         childControls.thread.title,
       ),
+      ...(childControls.thread.vmWorktreePath === undefined
+        ? {}
+        : {
+            worktreePath: childControls.thread.vmWorktreePath,
+            ...(childControls.thread.branch === null
+              ? {}
+              : { branch: childControls.thread.branch }),
+          }),
       childRunId: childRun?.id ?? null,
       childNodeId: task.id,
       status,
@@ -2416,8 +2425,8 @@ const make = Effect.gen(function* () {
           ? null
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
-    } satisfies OrchestratorMcpDelegateTaskResult;
-    const response: OrchestratorMcpDelegateTaskResult =
+    } satisfies OrchestratorMcpVmDelegateTaskResult;
+    const response: OrchestratorMcpVmDelegateTaskResult =
       endsTaskWait(result) || task.completionDelivery?.state === "disposed"
         ? result
         : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
@@ -2470,7 +2479,7 @@ const make = Effect.gen(function* () {
     requestedTimeoutMs: number | undefined,
     restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = (effect) =>
       effect,
-  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  ): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
     const timeoutMs = Math.min(
       MAX_WAIT_TIMEOUT_MS,
       Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
@@ -2506,7 +2515,7 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-    const delivered = (waited: Option.Option<OrchestratorMcpDelegateTaskResult>) =>
+    const delivered = (waited: Option.Option<OrchestratorMcpVmDelegateTaskResult>) =>
       Option.isSome(waited) && isTerminalTaskStatus(waited.value.status);
     // The finalizer runs uninterruptibly, and only the wait and the fallback read are
     // restored, so a cancel just before or after the wait still upgrades without the read
@@ -2570,7 +2579,7 @@ const make = Effect.gen(function* () {
         worktree: VmTaskWorktree | undefined,
       ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorMcpFailure>,
     ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorMcpFailure>;
-  }): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  }): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
     const parentNodeId = parentRun.rootNodeId;
     // The command commits the child's preparing run, which only this call
     // prepares, so a caller that goes away must not stop it in between.
@@ -2589,7 +2598,9 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input),
+              task: taskPrompt(input, {
+                sharesFolder: admitInVm !== undefined && vmWorktree === undefined,
+              }),
               ...(title === undefined ? {} : { title }),
               modelSelection,
               runtimeMode,
@@ -2655,7 +2666,7 @@ const make = Effect.gen(function* () {
     task: OrchestrationV2Subagent,
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
-  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  ): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
         ? (yield* remoteDelegation.runStatus(scope, task)) === "starting"

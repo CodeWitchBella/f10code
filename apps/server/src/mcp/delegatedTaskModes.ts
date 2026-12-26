@@ -148,9 +148,22 @@ export const providerOptionDescriptors = (
 ): ReadonlyArray<ProviderOptionDescriptor> =>
   provider?.models.flatMap((model) => model.capabilities?.optionDescriptors ?? []) ?? [];
 
+/** What a child is told that works in its parent's own folder, where nothing else keeps them apart. */
+const SHARED_FOLDER =
+  "You work in the folder of the agent that gave you this task, and others may edit its files meanwhile: don't stash, reset, or switch branches.";
+
 /** The task as its child receives it, with the role the caller asked for. */
-export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {
-  return input.role === undefined || input.role === "general"
-    ? input.task
-    : `Act as the ${input.role} sub-agent for this task.\n\n${input.task}`;
+export function taskPrompt(
+  input: OrchestratorMcpDelegateTaskInput,
+  { sharesFolder = false }: { readonly sharesFolder?: boolean } = {},
+): string {
+  return [
+    input.role === undefined || input.role === "general"
+      ? undefined
+      : `Act as the ${input.role} sub-agent for this task.`,
+    input.task,
+    sharesFolder ? SHARED_FOLDER : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
 }

@@ -18,6 +18,7 @@ import {
   type ThreadId,
   threadVmId,
   vmThreadFolder,
+  VM_WORKSPACE_PATH,
 } from "@t3tools/contracts";
 import { isProjectFaviconPath } from "@t3tools/shared/projectFavicon";
 import {
@@ -645,7 +646,9 @@ export const make = Effect.gen(function* () {
       case 3:
         return yield* failure("not-found")("It doesn't exist or can't be opened.");
       case 4:
-        return yield* refused(`Only files in ${handle.folder} and /tmp can be used.`);
+        return yield* refused(
+          `Only files in ${[...new Set([VM_WORKSPACE_PATH, handle.folder])].join(", ")} and /tmp can be used.`,
+        );
       case 5:
         return yield* refused("It isn't a regular file.");
       default:

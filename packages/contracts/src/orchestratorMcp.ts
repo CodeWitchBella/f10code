@@ -332,14 +332,17 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
-/** A VM thread's agent has no tool for its tasks' questions. */
+/** A VM thread's agent has no tool for its tasks' questions, and its children can have worktrees. */
 export const OrchestratorMcpVmDelegateTaskResult = Schema.Struct({
   ...OrchestratorMcpDelegateTaskResult.fields,
+  worktreePath: Schema.optional(Schema.String),
+  branch: Schema.optional(Schema.String),
   hasPendingQuestion: Schema.Boolean.annotate({
     description:
       "A question blocks the child and ends a wait. Only the user can answer it, in the child's thread.",
   }),
 });
+export type OrchestratorMcpVmDelegateTaskResult = typeof OrchestratorMcpVmDelegateTaskResult.Type;
 
 export const OrchestratorMcpTaskStatusInput = Schema.Struct({
   taskId: NodeId,

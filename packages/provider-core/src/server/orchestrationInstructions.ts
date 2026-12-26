@@ -68,7 +68,7 @@ export const T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS = `
 
 ## T3 Code orchestration
 
-You work in a VM of your own. Ordinary coding tasks need no T3 tools.
+You work in a VM. Ordinary coding tasks need no T3 tools.
 
 - Subagents: use \`Agent\` with \`run_in_background:false\`. Use \`delegate_task\` for a background agent, a child with its own branch, or \`delegate_task\` by name. Workflow only when asked.
 - \`delegate_task\` runs the child in this VM. Children that edit at the same time, or that each end in a branch or pull request: \`isolation:'worktree'\`, never a worktree you make for them. A child that only reads, or edits alone: \`shared\`. Commit first what a worktree child needs.

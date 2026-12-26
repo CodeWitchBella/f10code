@@ -28,8 +28,10 @@ import {
   withDevices,
 } from "./run.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
-import { VM_THREAD_TOOLS } from "@t3tools/contracts";
+import { ThreadId, VM_THREAD_TOOLS } from "@t3tools/contracts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+import { vmQuestionText } from "../../apps/server/src/orchestration-v2/DelegatedTaskQuestionReactor.ts";
+import { droppedSteerText } from "../../apps/server/src/orchestration-v2/Orchestrator.ts";
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
@@ -325,7 +327,12 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
     deviceAccess: false,
     browserAccess: false,
   });
-  const vmText = String(vm.system[1]?.text);
+  // What the server sends a VM thread's agent by itself counts too.
+  const vmText = [
+    String(vm.system[1]?.text),
+    vmQuestionText(""),
+    droppedSteerText({ threadId: ThreadId.make("child"), text: "", vm: true }),
+  ].join("\n");
   assert.include(vmText, "delegate_task");
   assert.deepEqual(
     base.t3

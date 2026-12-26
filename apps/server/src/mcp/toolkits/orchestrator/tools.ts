@@ -427,7 +427,7 @@ export const OrchestratorToolkit = Toolkit.make(
 
 const VmDelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent in this VM with only `task`. It has no parent history, but the VM's tools, network and credentials. Child that edits beside others, or a branch per child: `isolation:'worktree'`; it commits and pushes there itself. Keep `taskId` for `task_status` and `task_cancel`, and `childThreadId` for `t3_thread_send`. No secrets in `task`.",
+    "Start one child agent in this VM with only `task`. It has no parent history, but the VM's tools, network and credentials. Child that edits beside others, or a branch per child: `isolation:'worktree'`; it commits or pushes only if `task` says so. Keep `taskId` for `task_status` and `task_cancel`, and `childThreadId` for `t3_thread_send`. No secrets in `task`.",
   parameters: OrchestratorMcpVmDelegateTaskInput,
   success: OrchestratorMcpVmDelegateTaskResult,
   failure: OrchestratorMcpFailure,

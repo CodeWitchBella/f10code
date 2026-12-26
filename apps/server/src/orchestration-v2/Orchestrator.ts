@@ -715,6 +715,14 @@ export class OrchestratorV2 extends Context.Service<OrchestratorV2, Orchestrator
   "t3/orchestration-v2/Orchestrator/OrchestratorV2",
 ) {}
 
+export const droppedSteerText = (steer: {
+  readonly threadId: ThreadId;
+  readonly text: string;
+  /** The sender's agent works in a VM, where it can't read other threads. */
+  readonly vm: boolean;
+}) =>
+  `Your steer to thread ${steer.threadId} may not have been delivered: Stop ended its turn before the agent confirmed reading it, though the agent may already have acted on it. ${steer.vm ? "Check what it did, with task_status or in its files," : "Read that thread with t3_thread_read"} before you send it again with t3_thread_send: "${steer.text}"`;
+
 /** Run ordinals can skip values: a queued run moves past newer runs when it starts. */
 function nextRunOrdinal(projection: Pick<OrchestrationV2ThreadProjection, "runs">): number {
   return projection.runs.reduce((max, run) => Math.max(max, run.ordinal), 0) + 1;
@@ -19948,7 +19956,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: CommandId.make(`server:dropped-steer:${key}`),
         threadId: senderThreadId,
         messageId: MessageId.make(`message:dropped-steer:${key}`),
-        text: `Your steer to thread ${threadId} may not have been delivered: Stop ended its turn before the agent confirmed reading it, though the agent may already have acted on it. Read that thread with t3_thread_read before you send it again with t3_thread_send: "${message.text}"`,
+        text: droppedSteerText({ threadId, text: message.text, vm: sender.isolation === "vm" }),
         notification: {
           source: { kind: "system" },
           outcome: "unknown",
