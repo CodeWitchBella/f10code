@@ -12,6 +12,7 @@ import {
   readMcpAppCsp,
   readMcpAppReference,
   readStoredMcpAppCsp,
+  withoutDeviceLoopback,
 } from "./mcpApp.ts";
 
 describe("mcpAppContentSecurityPolicy", () => {
@@ -250,6 +251,17 @@ describe("readMcpAppCsp", () => {
       }),
     ).toEqual({ connectDomains: ["https://ok.test", "http://localhost:3000"] });
     expect(readMcpAppCsp({ connectDomains: ["*"] })).toBeUndefined();
+  });
+});
+
+describe("withoutDeviceLoopback", () => {
+  it("drops the origins that reach the reader's own device", () => {
+    expect(
+      withoutDeviceLoopback({
+        connectDomains: ["http://localhost:3000", "ws://127.0.0.2", "https://*.example.com"],
+        resourceDomains: ["https://*.localhost", "http://*.0.0.1:3000"],
+      }),
+    ).toEqual({ connectDomains: ["https://*.example.com"] });
   });
 });
 

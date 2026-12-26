@@ -1,5 +1,7 @@
 import * as Predicate from "effect/Predicate";
 
+import { deviceLoopbackAddress } from "./hostClassification.ts";
+
 export const MCP_APP_PROTOCOL_VERSION = "2026-01-26";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 export const MCP_APP_EXTENSION_ID = "io.modelcontextprotocol/ui";
@@ -75,6 +77,20 @@ export function readMcpAppCsp(value: unknown): McpAppCsp | undefined {
     if (domains !== undefined) csp[key] = domains;
   }
   return Object.keys(csp).length === 0 ? undefined : csp;
+}
+
+/** What a VM guest's app may load from: its page runs in the reader's browser, not in the VM. */
+export function withoutDeviceLoopback(csp: McpAppCsp | undefined): McpAppCsp | undefined {
+  if (csp === undefined) return undefined;
+  return readMcpAppCsp(
+    Object.fromEntries(
+      Object.entries(csp).map(([key, domains]) => [
+        key,
+        // A wildcard matches any prefix, so `*.0.0.1` allows 127.0.0.1.
+        domains.filter((domain: string) => !deviceLoopbackAddress(domain.replace("*.", "127."))),
+      ]),
+    ),
+  );
 }
 
 const PERMISSION_KEYS = ["camera", "microphone", "geolocation", "clipboardWrite"] as const;

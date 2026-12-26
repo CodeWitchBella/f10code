@@ -10643,6 +10643,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               tool: match.tool.name,
               resourceUri,
               contents,
+              vm: vmExecution !== undefined,
             }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
             if (reference === undefined) return undefined;
             return {
