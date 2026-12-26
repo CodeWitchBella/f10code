@@ -185,18 +185,33 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         const home = yield* store(["9.9.0"]);
         yield* home.legacy("9.9.1");
         const prepared = yield* Deferred.make<void>();
+        // While an instance's version is unknown, the others' are prepared but nothing is dropped.
+        const first = yield* Ref.make<ReadonlyArray<string>>([]);
         const claude = yield* VmClaude.make;
         yield* claude.bind({
           versionFor: () => Effect.succeed(null),
           // The second part is pulled once the first change was prepared.
           versions: Stream.concat(
-            Stream.make(["9.9.1"]),
+            Stream.make({ versions: ["9.9.1"], complete: false }).pipe(
+              Stream.concat(
+                Stream.fromEffect(
+                  home.drives.pipe(
+                    Effect.orDie,
+                    Effect.flatMap((at) => Ref.set(first, at)),
+                  ),
+                ).pipe(Stream.drain),
+              ),
+              Stream.concat(Stream.make({ versions: ["9.9.1"], complete: true })),
+            ),
             Stream.fromEffect(Deferred.succeed(prepared, undefined)).pipe(Stream.drain),
           ),
           userConfigDirFor: () => Effect.succeed(null),
         });
         yield* Deferred.await(prepared);
 
+        const kept = yield* Ref.get(first);
+        assert.include(kept, "9.9.0.verified.sqfs");
+        assert.include(kept, "9.9.1.verified.sqfs");
         assert.deepStrictEqual(yield* home.drives, [
           `${SDK_CLAUDE.version}.verified.sqfs`,
           "9.9.1.verified.sqfs",
@@ -238,7 +253,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         yield* claude.bind({
           versionFor: () => Effect.succeed(null),
           versions: Stream.concat(
-            Stream.make(["9.9.1"]),
+            Stream.make({ versions: ["9.9.1"], complete: true }),
             Stream.fromEffect(Deferred.succeed(prepared, undefined)).pipe(Stream.drain),
           ),
           userConfigDirFor: () => Effect.succeed(null),
@@ -266,13 +281,15 @@ it.effect("a boot waits for its instance's first check, but not for one that han
         streamChanges: Stream.fromPubSub(changes),
       },
     } as unknown as ProviderInstance;
-    const version = VmClaude.instanceVersion(instance, Effect.succeed("9.9.0"));
+    const version = (saved: string | null) =>
+      VmClaude.instanceVersion(instance, Effect.succeed(saved));
 
-    const hung = yield* Effect.forkChild(version);
-    yield* TestClock.adjust("10 seconds");
+    const hung = yield* Effect.forkChild(version("9.9.0"));
+    yield* TestClock.adjust("2 seconds");
     assert.equal(yield* Fiber.join(hung), "9.9.0");
 
-    const waiting = yield* Effect.forkChild(version, { startImmediately: true });
+    const waiting = yield* Effect.forkChild(version(null), { startImmediately: true });
+    yield* TestClock.adjust("9 seconds");
     yield* Ref.set(checked, true);
     yield* PubSub.publish(changes, yield* getSnapshot);
     assert.equal(yield* Fiber.join(waiting), "9.9.1");

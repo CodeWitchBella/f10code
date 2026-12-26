@@ -41,6 +41,8 @@ const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
 /** How long a boot waits for its instance's first check since the server started. */
 const FIRST_CHECK_WAIT = "10 seconds";
+/** The same when the last server on this home saved a version, which is rarely another. */
+const FIRST_CHECK_WAIT_SAVED = "2 seconds";
 
 export class VmClaudeUnavailableError extends Schema.TaggedError<VmClaudeUnavailableError>()(
   "VmClaudeUnavailableError",
@@ -68,12 +70,18 @@ export class VmClaudeUntrustedError extends Schema.TaggedError<VmClaudeUntrusted
   }
 }
 
+export interface VmClaudeVersions {
+  readonly versions: ReadonlyArray<string>;
+  /** Whether that is every instance's. If not, a drive that none of them needs may still be needed. */
+  readonly complete: boolean;
+}
+
 /** What the provider layers above the VMs tell them. */
 export interface VmClaudeProviders {
   /** The Claude version that the provider instance of the VM's threads runs on the host, when known. */
   readonly versionFor: (vmId: VmId) => Effect.Effect<string | null>;
-  /** Every Claude instance's host version, now and after each change, once all are known. */
-  readonly versions: Stream.Stream<ReadonlyArray<string>>;
+  /** The Claude instances' known host versions, now and after each change. */
+  readonly versions: Stream.Stream<VmClaudeVersions>;
   /** The config folder of that instance, whose user parts the guest gets. */
   readonly userConfigDirFor: (vmId: VmId) => Effect.Effect<string | null>;
 }
@@ -156,9 +164,13 @@ export const make = Effect.gen(function* () {
 
   // Ahead of the next boot, only where VM threads already run: the first drive comes with the
   // first VM. Running VMs keep a removed version's drive open.
-  const prepare = Effect.fn("VmClaude.prepare")(function* (versions: ReadonlyArray<string>) {
+  const prepare = Effect.fn("VmClaude.prepare")(function* ({
+    versions,
+    complete,
+  }: VmClaudeVersions) {
     if (!(yield* drives.used.pipe(Effect.provideContext(context)))) return;
     for (const version of versions) yield* driveForVersion(version).pipe(Effect.ignore);
+    if (!complete) return;
     yield* drives
       .sweep(new Set([SDK_CLAUDE.version, ...versions]))
       .pipe(Effect.provideContext(context));
@@ -187,7 +199,9 @@ export const make = Effect.gen(function* () {
     bind: Effect.fn("VmClaude.bind")(function* (providers: VmClaudeProviders) {
       yield* Deferred.succeed(bound, providers);
       yield* providers.versions.pipe(
-        Stream.changesWith((a, b) => a.join(" ") === b.join(" ")),
+        Stream.changesWith(
+          (a, b) => a.complete === b.complete && a.versions.join(" ") === b.versions.join(" "),
+        ),
         Stream.runForEach(prepare),
         forkParked,
       );
@@ -222,16 +236,17 @@ const awaitsFirstCheck = (instance: ProviderInstance) =>
  */
 export const instanceVersion = Effect.fn("VmClaude.instanceVersion")(function* (
   instance: ProviderInstance,
-  unchecked: Effect.Effect<string | null>,
+  savedVersion: Effect.Effect<string | null>,
 ) {
+  const saved = yield* savedVersion;
   yield* Stream.merge(Stream.succeed(null), instance.snapshot.streamChanges).pipe(
     Stream.mapEffect(() => awaitsFirstCheck(instance)),
     Stream.filter((awaits) => !awaits),
     Stream.runHead,
     // A hung check must not hold up a boot.
-    Effect.timeoutOption(FIRST_CHECK_WAIT),
+    Effect.timeoutOption(saved === null ? FIRST_CHECK_WAIT : FIRST_CHECK_WAIT_SAVED),
   );
-  if (yield* awaitsFirstCheck(instance)) return yield* unchecked;
+  if (yield* awaitsFirstCheck(instance)) return saved;
   return (yield* instance.snapshot.getSnapshot).version;
 });
 
@@ -241,17 +256,20 @@ export const layerBind = Layer.effectDiscard(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-    // Undefined while a version is missing: preparing sweeps every other version's drive.
     const claudeVersions = Effect.gen(function* () {
       const versions = new Set<string>();
+      let complete = true;
       for (const instance of yield* instances.listInstances) {
         if (instance.driverKind !== CLAUDE_DRIVER || !instance.enabled) continue;
-        if (yield* awaitsFirstCheck(instance)) return undefined;
+        if (yield* awaitsFirstCheck(instance)) {
+          complete = false;
+          continue;
+        }
         const { installed, version } = yield* instance.snapshot.getSnapshot;
         if (version !== null) versions.add(version);
-        else if (installed) return undefined;
+        else if (installed) complete = false;
       }
-      return [...versions].toSorted();
+      return { versions: [...versions].toSorted(), complete };
     });
     yield* (yield* VmClaude).bind({
       versionFor: Effect.fn("VmClaude.versionFor")(
@@ -286,7 +304,6 @@ export const layerBind = Layer.effectDiscard(
       ),
       versions: Stream.concat(Stream.succeed(null), providers.streamChanges).pipe(
         Stream.mapEffect(() => claudeVersions),
-        Stream.filter((versions) => versions !== undefined),
       ),
     });
   }),
