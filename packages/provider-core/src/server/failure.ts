@@ -165,6 +165,8 @@ function curatedCauseMessages(cause: unknown): {
         case "VmThreadCloneError":
         case "VmThreadCheckoutError":
         case "VmThreadUncommittedError":
+        case "VmThreadWorktreeError":
+        case "VmThreadGitTimeoutError":
         case "VmThreadTranscriptsError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "CodexAppServerRequestError": {

@@ -87,13 +87,32 @@ export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscr
   }
 }
 
-/** The thread's own Git worktree can't be made, such as when another folder has its branch. */
+/** Git refused to make the thread's own worktree. */
 export class VmThreadWorktreeError extends Schema.TaggedError<VmThreadWorktreeError>()(
   "VmThreadWorktreeError",
-  { threadId: ThreadId, folder: Schema.String, detail: Schema.String },
+  {
+    threadId: ThreadId,
+    folder: Schema.String,
+    /** Another folder in the VM has the thread's branch checked out. */
+    branchInUse: Schema.Boolean,
+    cause: Schema.Defect(),
+  },
 ) {
   override get message(): string {
-    return `T3 Code could not make this thread's Git worktree ${this.folder} in its VM. ${this.detail}`;
+    return `T3 Code could not make this thread's Git worktree ${this.folder} in its VM. ${
+      this.branchInUse
+        ? "Another folder there has the thread's branch checked out. Switch that folder to another branch, then try again."
+        : "Check that nothing else is in that folder, then try again."
+    }`;
+  }
+}
+
+export class VmThreadGitTimeoutError extends Schema.TaggedError<VmThreadGitTimeoutError>()(
+  "VmThreadGitTimeoutError",
+  { threadId: ThreadId, minutes: Schema.Number },
+) {
+  override get message(): string {
+    return `Git in this thread's VM didn't answer for ${this.minutes} minutes. Try again. If it keeps happening, choose Stop VM first, which keeps the VM's files.`;
   }
 }
 
@@ -103,6 +122,7 @@ export type VmThreadPrepareError =
   | VmThreadCheckoutError
   | VmThreadUncommittedError
   | VmThreadWorktreeError
+  | VmThreadGitTimeoutError
   | VmThreadTranscriptsError;
 
 // A fresh disk shows its layer's detached checkout: fetch what changed since the layer was built
@@ -128,6 +148,8 @@ const PROVISION_SCRIPT = [
   "}",
   "provisioned=$(git config --get t3.branch || true)",
   "found=$provisioned",
+  // No turn or terminal has been in here yet, so a lock is from a Git that was cut off.
+  '[ -n "$provisioned" ] || rm -f .git/index.lock',
   // A thread in another's VM shares its folder, so it takes the branch the folder has.
   '[ -z "$4" ] || [ -z "$provisioned" ] || set -- "$provisioned" "$2" "$3"',
   'if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
@@ -152,7 +174,8 @@ const PROVISION_SCRIPT = [
 
 // A thread's worktree is made when it is missing: at its first turn, after the VM was made anew, and
 // when the agent removed it. Its branch is still in the VM's repository, or on a fresh disk comes
-// from where the git route says it starts. `/workspace` stays as it is.
+// from where the git route says it starts. `/workspace` stays as it is. It is filled elsewhere and
+// then moved, so a folder that a Git which was cut off left half filled is never taken for it.
 const WORKTREE_EXIT = 5;
 const WORKTREE_PROVISION_SCRIPT = [
   "set -e",
@@ -170,9 +193,20 @@ const WORKTREE_PROVISION_SCRIPT = [
   "    fi",
   "    git update-ref -d refs/t3/start",
   "  fi",
+  '  new="${4%/*}/.new/${4##*/}"',
+  '  rm -rf "$new"',
+  // Git keeps the entry of one it didn't finish locked, and prune leaves those.
+  '  git worktree remove --force --force "$new" >/dev/null 2>&1 || true',
   "  git worktree prune",
-  '  mkdir -p "${4%/*}"',
-  `  git worktree add --quiet "$4" "$1" >&2 || exit ${WORKTREE_EXIT}`,
+  '  mkdir -p "${new%/*}"',
+  `  LC_ALL=C git worktree add --quiet "$new" "$1" >&2 || exit ${WORKTREE_EXIT}`,
+  "  sync",
+  // Git would move it into a folder that is already there.
+  '  if [ -e "$4" ] && ! rmdir "$4"; then',
+  '    git worktree remove --force "$new"',
+  `    exit ${WORKTREE_EXIT}`,
+  "  fi",
+  '  git worktree move "$new" "$4" >&2',
   "  sync",
   "fi",
   `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
@@ -186,6 +220,8 @@ const KEPT_IN_PROGRESS_EXIT = 10;
 const KEPT_COMMITS_EXIT = 11;
 const KEPT_CHANGES_EXIT = 12;
 const KEPT_WORKTREE_EXIT = 13;
+// `git rebase <upstream> <branch>` and a first commit after `checkout --orphan` also leave a HEAD,
+// and the reflog doesn't say if it was detached. If it was, no branch's own reflog has the commit.
 const REMOVE_WORKTREE_SCRIPT = `cd "$2" || exit 1
 git worktree prune
 [ -e "$1" ] || exit 0
@@ -198,7 +234,19 @@ state=$(git -C "$1" rev-parse --absolute-git-dir) || exit 1
 for name in rebase-merge rebase-apply sequencer MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
   [ ! -e "$state/$name" ] || exit ${KEPT_IN_PROGRESS_EXIT}
 done
-left=$(git -C "$1" reflog show --format=%gs HEAD -- | sed -nE 's/^checkout: moving from ([0-9a-f]{40,64}) to .*/\\1/p' | sort -u)
+moves=$(git -C "$1" reflog show --format='%H %gs' HEAD --) || exit 1
+branches=$(git rev-parse --git-common-dir)/logs/refs/heads
+left=$(printf '%s\\n' "$moves" | {
+  next=
+  while read -r commit move; do
+    case $next in
+      "checkout: moving from $commit to "*) echo "$commit" ;;
+      "rebase: checkout "* | "rebase (start): checkout "* | "commit (initial): "*)
+        grep -rqs -e "$commit" "$branches" || echo "$commit" ;;
+    esac
+    next=$move
+  done
+} | sort -u)
 loose=$(git -C "$1" rev-list --ignore-missing --count HEAD $left --not --branches --tags --remotes --) || exit 1
 [ "$loose" = 0 ] || exit ${KEPT_COMMITS_EXIT}
 index=$(mktemp) && cp "$state/index" "$index" || exit 1
@@ -330,10 +378,10 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.interruptible, Effect.timeoutOption(PROVISION_TIMEOUT));
     if (Option.isNone(answered)) {
-      const detail = `Git in the VM didn't answer for ${Duration.toMinutes(PROVISION_TIMEOUT)} minutes.`;
-      return yield* ownWorktree
-        ? new VmThreadWorktreeError({ threadId, folder, detail })
-        : new VmThreadCloneError({ threadId, cause: detail });
+      return yield* new VmThreadGitTimeoutError({
+        threadId,
+        minutes: Duration.toMinutes(PROVISION_TIMEOUT),
+      });
     }
     const provisioned = answered.value;
     if (provisioned.exitCode === UNCOMMITTED_EXIT) {
@@ -346,7 +394,8 @@ const make = Effect.gen(function* () {
       return yield* new VmThreadWorktreeError({
         threadId,
         folder,
-        detail: provisioned.stderr.trim().slice(0, 500),
+        branchInUse: /already (?:used by worktree|checked out)/.test(provisioned.stderr),
+        cause: provisioned.stderr,
       });
     }
     if (provisioned.exitCode !== 0) {

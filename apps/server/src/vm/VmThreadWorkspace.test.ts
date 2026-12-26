@@ -154,9 +154,29 @@ it.effect("keeps a deleted thread's worktree while no branch has all of its work
     assert.deepEqual(yield* remove, { removed: false, code: 11 });
     yield* git(folder, "branch", "found", left);
 
+    // The other ways to leave a detached HEAD, which the reflog doesn't call a checkout from it.
+    for (const [name, ...leave] of [
+      ["rebased", "rebase", "--quiet", "main", "task"],
+      ["orphaned", "checkout", "--quiet", "--orphan", "empty"],
+    ] as const) {
+      yield* git(folder, "checkout", "--quiet", "--detach");
+      yield* git(folder, "commit", "--quiet", "--allow-empty", "-m", name);
+      const commit = (yield* git(folder, "rev-parse", "HEAD")).stdout.trim();
+      yield* git(folder, ...leave);
+      if (name === "orphaned") {
+        // Nor can a HEAD without a commit say what it left.
+        assert.deepEqual(yield* remove, { removed: false, code: 1 });
+        yield* git(folder, "commit", "--quiet", "-m", "first");
+      }
+      assert.deepEqual(yield* remove, { removed: false, code: 11 });
+      yield* git(folder, "branch", name, commit);
+    }
+    yield* git(folder, "checkout", "--quiet", "task");
+
     // What an amend or a rebase replaced isn't work, nor is a file that a sparse checkout left out.
     yield* git(folder, "commit", "--quiet", "--amend", "-m", "reworded");
     yield* git(folder, "rebase", "--quiet", "--force-rebase", "HEAD~2");
+    yield* git(folder, "rebase", "--quiet", "--force-rebase", "HEAD~2", "task");
     yield* git(folder, "update-index", "--skip-worktree", "file");
     yield* fileSystem.remove(file);
     assert.deepEqual(yield* remove, { removed: true, code: 0 });

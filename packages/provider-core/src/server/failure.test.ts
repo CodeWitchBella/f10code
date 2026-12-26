@@ -149,6 +149,14 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
       message: "This thread's VM has changes that aren't committed. Commit or stash them.",
     },
     {
+      _tag: "VmThreadWorktreeError",
+      message: "T3 Code could not make this thread's Git worktree in its VM.",
+    },
+    {
+      _tag: "VmThreadGitTimeoutError",
+      message: "Git in this thread's VM didn't answer for 15 minutes.",
+    },
+    {
       _tag: "VmInUseError",
       message: "The VM for thread thread:vm is running under another T3 server.",
     },
