@@ -127,3 +127,8 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   disk (about 135 MiB for `main` against a 9 MiB thread on the layer's branch in this repository).
   A second shared read-only layer for installed dependencies (`node_modules` and the like), keyed by
   the lockfile, would spare threads installing them.
+
+- **A running turn's last files can come back empty after a crash.** When the server or the computer
+  stops suddenly, whatever the VM hadn't written out yet (up to about half a minute) is lost, a fresh
+  commit included. A new VM's repository and finished turns are safe. Having the guest write files
+  out every second or two (`vm.dirty_*`) would likely narrow it. Not tried. Found 2026-12-26.
