@@ -31,6 +31,7 @@ import {
   serveProxyTcp,
   TEST_CERT,
   ownThread,
+  type UpstreamReply,
 } from "./VmProxy.testkit.ts";
 import { mirrorPrefix, pullRequestHeadRef, vmLocalOnlyRef, vmStartRef } from "./gitRefs.ts";
 
@@ -291,6 +292,97 @@ describe("VmProxy", () => {
         "allowed.example",
         "allowed.example",
       ]);
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("never gives a guest the credential back in an answer's headers", () =>
+    Effect.gen(function* () {
+      const user = "robot";
+      const password = "hunter2+Value/9";
+      const pair = Buffer.from(`${user}:${password}`).toString("base64");
+      let reflected: Partial<UpstreamReply> = {};
+      const upstream = yield* fakeUpstream(() => ({
+        status: 200,
+        chunks: ["ok"],
+        ...reflected,
+      }));
+      const credential = yield* Ref.make({ name: "authorization", value: `Basic ${pair}` });
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Ref.get(credential).pipe(
+            Effect.map((header) => ({
+              ...denyAll,
+              allowlist: ["allowed.example"],
+              credentials: [{ host: "allowed.example", header }],
+            })),
+          ),
+        lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
+        dial: () => NodeNet.connect(upstream.port, "127.0.0.1"),
+        upstreamCa: TEST_CERT,
+      });
+      const ca = body(
+        yield* guestRequest(
+          socketPath,
+          "GET /ca.pem HTTP/1.1\r\nHost: ca.t3.internal\r\nConnection: close\r\n\r\n",
+        ),
+      );
+      const ask = (start: string, rest = "Connection: close\r\n\r\n") =>
+        guestTunnel(socketPath, "allowed.example:443", "allowed.example", {
+          ca,
+          request: `${start} HTTP/1.1\r\nHost: allowed.example\r\n${rest}`,
+        }).pipe(Effect.map(({ tunneled }) => tunneled ?? ""));
+
+      reflected = {
+        status: 302,
+        statusMessage: `No ${password}`,
+        headers: {
+          "access-control-allow-origin": `Basic ${pair}`,
+          location: `https://allowed.example/?key=${encodeURIComponent(password)}`,
+          "set-cookie": ["theme=dark", `auth=${pair.toLowerCase()}`],
+          "x-request-id": password.toUpperCase(),
+          "x-user": user,
+        },
+      };
+      const answer = yield* ask("GET /");
+      const removed = "[removed by T3 Code]";
+      assert.equal(statusLine(answer), `HTTP/1.1 302 ${removed}`);
+      for (const line of [
+        `access-control-allow-origin: ${removed}`,
+        `location: ${removed}`,
+        "set-cookie: theme=dark",
+        `set-cookie: ${removed}`,
+        `x-request-id: ${removed}`,
+        "x-user: robot",
+      ]) {
+        assert.include(answer, line);
+      }
+      yield* Queue.take(upstream.requests);
+
+      // A short secret is part of much else, so only a value that is nothing but it goes.
+      yield* Ref.set(credential, { name: "x-api-key", value: "42" });
+      reflected = {
+        headers: { "x-request-id": "42", "x-count": "142", "content-length": "42" },
+        chunks: ["a".repeat(42)],
+      };
+      const short = yield* ask("GET /");
+      assert.include(short, `x-request-id: ${removed}`);
+      assert.include(short, "x-count: 142");
+      assert.include(short, "content-length: 42");
+      yield* Queue.take(upstream.requests);
+
+      assert.equal(statusLine(yield* ask("TRACE /")), "HTTP/1.1 405 Method Not Allowed");
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+      // The host gets the body of a GET as one, and nothing after it on that connection.
+      yield* ask(
+        "GET /",
+        "Transfer-Encoding: chunked\r\nExpect: 100-continue\r\nMax-Forwards: 0\r\nConnection: close\r\n\r\n4\r\nbody\r\n0\r\n\r\n",
+      );
+      const sent = yield* Queue.take(upstream.requests);
+      assert.equal(sent.body, "body");
+      assert.equal(sent.headers.connection, "close");
+      assert.isUndefined(sent.headers.expect);
+      assert.isUndefined(sent.headers["max-forwards"]);
       assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

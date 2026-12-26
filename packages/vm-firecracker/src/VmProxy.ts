@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { withoutReflectedCredential } from "./credentialRedaction.ts";
 import { answerText, pipeUpstream } from "./http.ts";
 import { GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
 import { generateLeafKey, issueLeaf, makeCa, type VmProxyCa } from "./proxyCa.ts";
@@ -473,6 +474,11 @@ const withoutHopByHop = (
   return kept;
 };
 
+const providerCredentialHeader = (credential: VmProviderCredential) =>
+  credential.type === "apiKey"
+    ? { name: "x-api-key", value: credential.apiKey }
+    : { name: "authorization", value: `Bearer ${credential.accessToken}` };
+
 const providerRequestHeaders = (
   request: NodeHttp.IncomingMessage,
   body: Buffer,
@@ -480,11 +486,9 @@ const providerRequestHeaders = (
 ): NodeHttp.OutgoingHttpHeaders => {
   const headers = withoutHopByHop(request.headers, GUEST_REQUEST_HEADERS);
   headers["content-length"] = body.length;
-  if (credential.type === "apiKey") {
-    headers["x-api-key"] = credential.apiKey;
-    return headers;
-  }
-  headers.authorization = `Bearer ${credential.accessToken}`;
+  const { name, value } = providerCredentialHeader(credential);
+  headers[name] = value;
+  if (credential.type === "apiKey") return headers;
   const betas = [request.headers["anthropic-beta"] ?? []].flat().join(",");
   if (!betas.split(",").some((beta) => beta.trim() === OAUTH_BETA)) {
     headers["anthropic-beta"] = betas ? `${betas},${OAUTH_BETA}` : OAUTH_BETA;
@@ -512,6 +516,9 @@ const readBody = (request: NodeHttp.IncomingMessage, limit: number) =>
     request.on("end", () => resume(Effect.succeed(Buffer.concat(chunks))));
     request.on("error", () => resume(Effect.undefined));
   });
+
+const TRACE_WITH_CREDENTIAL =
+  "T3 Code sends no TRACE request to a host it adds a credential for: the answer would show it.\n";
 
 const CA_ROUTE_HOST = "ca.t3.internal";
 const CA_PATH = "/ca.pem";
@@ -717,20 +724,22 @@ export const make = Effect.fnUntraced(function* (
       if (credential === undefined) {
         return yield* answerJson(response, 401, "authentication_error", SIGNED_OUT_MESSAGE);
       }
+      let sent = credential;
       let answer = yield* sendToProvider({ request, target, body, credential });
       // A 401 means the request was not processed, so it is safe to send again once.
       if (answer.statusCode === 401) {
         const renewed = yield* policy.providerCredential({ refresh: true });
         if (renewed !== undefined && !sameCredential(renewed, credential)) {
           answer.resume();
+          sent = renewed;
           answer = yield* sendToProvider({ request, target, body, credential: renewed });
         }
       }
-      response.writeHead(
-        answer.statusCode ?? 502,
-        answer.statusMessage,
-        withoutHopByHop(answer.headers),
+      const { statusMessage, headers } = withoutReflectedCredential(
+        { statusMessage: answer.statusMessage, headers: withoutHopByHop(answer.headers) },
+        providerCredentialHeader(sent),
       );
+      response.writeHead(answer.statusCode ?? 502, statusMessage, headers);
       pipeUpstream(answer, response);
     },
     (effect, { response }) =>
@@ -919,12 +928,26 @@ export const make = Effect.fnUntraced(function* (
         return yield* deny({ threadId, hostname, method, response });
       }
       const credential = credentialFor(policy.credentials, hostname)?.header;
+      // TRACE asks a host to send the request back, credential included.
+      if (credential !== undefined && method === "TRACE") {
+        return yield* answerText(response, 405, TRACE_WITH_CREDENTIAL);
+      }
       const headers = withoutHopByHop(request.headers, [
         "host",
-        ...(credential === undefined ? [] : [credential.name.toLowerCase()]),
+        ...(credential === undefined
+          ? []
+          : [credential.name.toLowerCase(), "expect", "max-forwards"]),
       ]);
+      // Otherwise Node sends the body of a GET without its length, and the host reads a new request.
+      const chunked = request.headers["transfer-encoding"] !== undefined;
+      if (chunked) headers["transfer-encoding"] = "chunked";
       if (credential !== undefined) {
         headers[credential.name] = credential.value;
+        // A host that answers before it read a body can take the rest for the start of the next
+        // request, and that one's credential for something to store. So none follows on here.
+        if (chunked || Number(request.headers["content-length"] ?? 0) > 0) {
+          headers.connection = "close";
+        }
         if (!tunnel.sent.some((header) => sameHeader(header, credential))) {
           tunnel.sent.push(credential);
         }
@@ -943,11 +966,11 @@ export const make = Effect.fnUntraced(function* (
           return Effect.sync(() => upstream.destroy());
         },
       );
-      response.writeHead(
-        answer.statusCode ?? 502,
-        answer.statusMessage,
-        withoutHopByHop(answer.headers),
+      const { statusMessage, headers: answerHeaders } = withoutReflectedCredential(
+        { statusMessage: answer.statusMessage, headers: withoutHopByHop(answer.headers) },
+        credential,
       );
+      response.writeHead(answer.statusCode ?? 502, statusMessage, answerHeaders);
       pipeUpstream(answer, response);
     },
     (effect, tunnel, _request, response) =>

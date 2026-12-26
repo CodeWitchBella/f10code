@@ -47,7 +47,8 @@ export interface UpstreamRequest {
 
 export interface UpstreamReply {
   readonly status: number;
-  readonly headers?: Readonly<Record<string, string>>;
+  readonly statusMessage?: string;
+  readonly headers?: Readonly<Record<string, string | Array<string>>>;
   /** Written in order; a Deferred holds the rest of the body until it completes. */
   readonly chunks: ReadonlyArray<string | Deferred.Deferred<void>>;
 }
@@ -57,7 +58,7 @@ const sendReply = (
   reply: UpstreamReply,
   runPromise: (effect: Effect.Effect<void>) => Promise<void>,
 ) => {
-  response.writeHead(reply.status, reply.headers);
+  response.writeHead(reply.status, reply.statusMessage, reply.headers);
   void (async () => {
     for (const chunk of reply.chunks) {
       if (typeof chunk === "string") response.write(chunk);
