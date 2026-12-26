@@ -84,7 +84,10 @@ what a full-scope session can do once issued.
     that were made for its tasks (within one VM, task depth goes by what the
     caller claims, so it guides agents and stops no hostile guest); or an agent
     widening what its own or another VM may reach, raising those limits, or
-    starting a thread that may reach more than its own.
+    starting a thread that may reach more than its own does then. A task's new VM
+    copies the access choices of the VM it was delegated from: narrowing those
+    later doesn't narrow the task's, which the user changes in its own thread,
+    while a change to the project's or environment's settings reaches both.
 
 ## Intended, not vulnerabilities
 
