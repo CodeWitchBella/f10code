@@ -4,7 +4,6 @@ import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/uti
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import { VM_READING_ENFORCED } from "@t3tools/client-runtime/vm-access";
 import {
   sourceControlClients,
   type SourceControlDefinition,
@@ -476,25 +475,21 @@ const SETTINGS_SEARCH_ITEMS = [
     vmIsolationOnly: true,
     searchTerms: [msg("virtual machine github pull request pr ci logs read open off")],
   },
-  ...(VM_READING_ENFORCED
-    ? ([
-        {
-          id: "vm-default-readable-projects",
-          title: msg("Projects VMs can read by default"),
-          to: "/settings/vm-threads",
-          vmIsolationOnly: true,
-          searchTerms: [msg("virtual machine threads transcripts access")],
-        },
-        {
-          id: "vm-readable-projects",
-          title: msg("Projects VMs can read"),
-          to: "/settings/projects",
-          scope: "project",
-          vmIsolationOnly: true,
-          searchTerms: [msg("virtual machine threads transcripts access")],
-        },
-      ] as const)
-    : []),
+  {
+    id: "vm-default-readable-projects",
+    title: msg("Projects VMs can read by default"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine threads transcripts access")],
+  },
+  {
+    id: "vm-readable-projects",
+    title: msg("Projects VMs can read"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine threads transcripts access")],
+  },
   {
     id: "vm-network-allowlist",
     title: msg("VM network allowlist"),

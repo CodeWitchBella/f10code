@@ -227,6 +227,7 @@ import {
   useAgentsUnavailable,
 } from "../../components/AgentsUnavailableNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
+import { VmMentionNotice } from "../vm-access/VmMentionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
@@ -2125,6 +2126,20 @@ function ThreadDetailBody(
                       <View className="px-4 pb-3">
                         <AgentsUnavailableNotice state={agentsUnavailable} />
                       </View>
+                    ) : null}
+                    {props.canOperateThread &&
+                    !props.draftMode &&
+                    props.selectedThread.isolation === "vm" ? (
+                      <VmMentionNotice
+                        draftKey={selectedThreadKey}
+                        target={{
+                          kind: "thread",
+                          environmentId: props.selectedThread.environmentId,
+                          projectId: props.selectedThread.projectId,
+                          threadId: props.selectedThread.id,
+                          changed: undefined,
+                        }}
+                      />
                     ) : null}
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />

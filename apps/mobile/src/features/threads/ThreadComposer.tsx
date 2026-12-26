@@ -79,7 +79,7 @@ import {
   type QueuedRunEdit,
 } from "../../state/queued-run-edit";
 import type { ComposerDocumentAttachment } from "../../lib/composerContext";
-import { useProject } from "../../state/entities";
+import { useProject, useVisibleThreadShells } from "../../state/entities";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
@@ -458,11 +458,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     undefined,
     props.selectedThread.projectId,
   );
+  const vmThreadShells = useVisibleThreadShells(draftMessage.includes("@")).filter(
+    (shell) => shell.isolation === "vm",
+  );
   const composerMenu = useComposerCommandMenu({
     draftMessage: draftMessage,
     ownerKey: composerDraftKey,
     environmentId: props.environmentId,
-    // No threads, machines or projects: the agent works in a VM, which reaches none of them.
+    // No machines, projects or host threads: the agent works in a VM, which reaches none of them.
+    threadShells: vmThreadShells,
     currentThreadId: props.selectedThread.id,
     projectCwd: props.projectCwd,
     filesCwd: props.filesCwd,

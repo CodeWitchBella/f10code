@@ -8,6 +8,7 @@ import {
   type ProjectId,
   type ScheduledTask,
   type ThreadId,
+  threadVmId,
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
   type VmAccessChange,
   type VmAccessView,
@@ -28,12 +29,6 @@ import { type M, mSource, msg } from "gt-i18n";
 import { shouldRetryThreadOutboxDelivery } from "./state/threadOutbox.ts";
 
 const isAllowlist = Schema.is(VmNetworkAllowlist);
-
-/**
- * Nothing acts on the readable-project choices yet, so clients leave their rows out: a control
- * that does nothing misleads. Turn this on with the step that enforces them.
- */
-export const VM_READING_ENFORCED: boolean = false;
 
 /** From the narrowest to the widest. */
 export const VM_FORGE_ACCESS_LABELS = {
@@ -237,6 +232,14 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
       reset,
       (projectId) => ({ ...own, projectId: projectId as ProjectId }),
     ),
+    handedOver: [
+      ...view.handedOver.filter(({ threadId }) => !reset && change.handedOver?.[threadId] !== null),
+      ...Object.entries(change.handedOver ?? {}).flatMap(([id, on]) =>
+        on === true && (reset || !view.handedOver.some(({ threadId }) => threadId === id))
+          ? [{ threadId: id as ThreadId }]
+          : [],
+      ),
+    ],
     network: previewRows(
       view.network,
       (row) => row.entry,
@@ -261,6 +264,197 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
       reset,
       null,
     ).filter((row) => row.unavailable !== true || row.source === "thread"),
+  };
+}
+
+/** What a client's lists have of a thread that a VM could read. */
+type ListedThread = Pick<
+  OrchestrationV2AppThread,
+  "id" | "projectId" | "title" | "isolation" | "vmId"
+> & { readonly environmentId: EnvironmentId };
+
+/** A thread's or a project's row in the list of what a VM can read. */
+export interface VmReadingRow {
+  readonly key: string;
+  readonly title: string;
+  /** Undefined for a plain row, and for one that says only that it was chosen here. */
+  readonly detail: string | undefined;
+  readonly on: boolean;
+  /** Chosen here rather than by the project's settings. */
+  readonly own: boolean;
+  /** Absent for a row that can only be dropped. */
+  readonly toggle?: (on: boolean) => VmAccessChange;
+  readonly undo?: { readonly removes: boolean; readonly change: VmAccessChange };
+}
+
+const FOUND_THREADS = 6;
+
+/**
+ * What a VM can read: threads handed over to it, projects whose VM threads it reads, and while
+ * the user searches, other threads they can hand over.
+ */
+export function vmReadingRows(
+  view: VmAccessView,
+  target: { readonly environmentId: EnvironmentId; readonly threadId?: ThreadId | undefined },
+  lists: {
+    readonly projects: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly id: ProjectId;
+      readonly title: string;
+    }>;
+    readonly threads: ReadonlyArray<ListedThread>;
+  },
+  search: string,
+  resolve: M = mSource,
+): {
+  readonly rows: ReadonlyArray<VmReadingRow>;
+  readonly shown: ReadonlyArray<VmReadingRow>;
+} {
+  const threads = lists.threads.filter((thread) => thread.environmentId === target.environmentId);
+  const projects = lists.projects.filter(
+    (project) => project.environmentId === target.environmentId,
+  );
+  const titleOf = new Map(projects.map((project) => [project.id, project.title]));
+  const chosen = new Map(view.readableProjects.map((row) => [row.projectId, row]));
+  const rows = [
+    ...view.handedOver.map(({ threadId, title, unreadable }): VmReadingRow => ({
+      key: `thread:${threadId}`,
+      title:
+        unreadable === "deleted"
+          ? resolve(msg("Deleted thread"))
+          : (title ?? threads.find(({ id }) => id === threadId)?.title ?? threadId),
+      detail:
+        unreadable === "host"
+          ? resolve(msg("Can't be read: it doesn't run in a VM"))
+          : resolve(msg("Thread, handed over")),
+      on: unreadable === undefined,
+      own: true,
+      undo: { removes: true, change: { handedOver: { [threadId]: null } } },
+    })),
+    ...[
+      ...projects.map(({ id }) => id),
+      ...view.readableProjects
+        .filter((row) => row.source === "thread" && !titleOf.has(row.projectId))
+        .map((row) => row.projectId),
+    ].map((id): VmReadingRow => {
+      const title = titleOf.get(id);
+      const row = chosen.get(id) ?? { on: false, inherited: false, source: "project" as const };
+      const own = row.source === "thread";
+      return {
+        key: `project:${id}`,
+        title: title ?? resolve(msg("Deleted project")),
+        detail: undefined,
+        on: row.on && title !== undefined,
+        own,
+        ...(title === undefined
+          ? {}
+          : {
+              toggle: (on: boolean) => ({
+                readableProjects: { [id]: on === row.inherited ? null : on },
+              }),
+            }),
+        ...(own
+          ? {
+              undo: {
+                removes: title === undefined,
+                change: { readableProjects: { [id]: null } },
+              },
+            }
+          : {}),
+      };
+    }),
+  ];
+  const term = search.trim().toLowerCase();
+  if (term === "") return { rows, shown: rows };
+  const matches = ({ title }: { readonly title: string }) => title.toLowerCase().includes(term);
+  const own = threads.find(({ id }) => id === target.threadId);
+  const found = threads
+    .filter(
+      (thread) =>
+        matches(thread) &&
+        vmReadingOf(view, { ...target, own }, { ...thread, threadId: thread.id }, thread) ===
+          "askable",
+    )
+    .slice(0, FOUND_THREADS)
+    .map((thread): VmReadingRow => {
+      const project = titleOf.get(thread.projectId);
+      return {
+        key: `thread:${thread.id}`,
+        title: thread.title,
+        detail:
+          project === undefined ? resolve(msg("Thread")) : resolve(msg`Thread in ${{ project }}`),
+        on: false,
+        own: false,
+        toggle: (on) => ({ handedOver: { [thread.id]: on ? true : null } }),
+      };
+    });
+  return { rows, shown: [...rows.filter(matches), ...found] };
+}
+
+/** Whether a VM can read a thread, and if not, whether the user can let it. */
+export type VmReading = "readable" | "askable" | "deleted" | "host" | "elsewhere";
+
+export function vmReadingOf(
+  view: VmAccessView,
+  vm: {
+    readonly environmentId: EnvironmentId;
+    /** Undefined for a thread that isn't started. */
+    readonly own: Pick<OrchestrationV2AppThread, "id" | "vmId"> | null | undefined;
+  },
+  ref: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId },
+  /** Null for one the client doesn't list, of which only the server knows more. */
+  thread: Pick<OrchestrationV2AppThread, "id" | "projectId" | "isolation" | "vmId"> | null,
+): VmReading {
+  if (ref.environmentId !== vm.environmentId) return "elsewhere";
+  const given = view.handedOver.find(({ threadId }) => threadId === ref.threadId);
+  if (given !== undefined) return given.unreadable ?? "readable";
+  if (thread === null) return "askable";
+  if (thread.isolation !== "vm") return "host";
+  if (vm.own && threadVmId(vm.own) === threadVmId(thread)) return "readable";
+  return view.readableProjects.some((row) => row.on && row.projectId === thread.projectId)
+    ? "readable"
+    : "askable";
+}
+
+/** What a composer says of threads mentioned in it that the VM's agent can't read. */
+export function vmMentionNotice(
+  mentions: ReadonlyArray<{
+    readonly threadId: ThreadId;
+    readonly title: string;
+    readonly reading: VmReading;
+  }>,
+  canManage: boolean,
+  resolve: M = mSource,
+): {
+  readonly title: string;
+  readonly detail: string;
+  /** What letting it read them changes; null when nothing would. */
+  readonly change: VmAccessChange | null;
+} | null {
+  const unread = mentions.filter(({ reading }) => reading !== "readable");
+  const askable = unread.filter(({ reading }) => reading === "askable");
+  const about = askable.length > 0 ? askable : unread;
+  const [first] = about;
+  if (first === undefined) return null;
+  return {
+    title:
+      about.length === 1
+        ? resolve(msg`The agent can't read ${{ thread: first.title }}`)
+        : resolve(msg("The agent can't read some of the threads you mention")),
+    detail:
+      askable.length > 0
+        ? canManage
+          ? resolve(msg("A mention alone doesn't let this VM read a thread."))
+          : resolve(msg("Letting it read one needs permission to manage providers."))
+        : about.every(({ reading }) => reading === "elsewhere")
+          ? resolve(msg("A VM can only read threads on its own machine."))
+          : about.every(({ reading }) => reading === "deleted")
+            ? resolve(msg("It was deleted."))
+            : resolve(msg("A VM can only read threads that run in one.")),
+    change:
+      askable.length > 0 && canManage
+        ? { handedOver: Object.fromEntries(askable.map(({ threadId }) => [threadId, true])) }
+        : null,
   };
 }
 

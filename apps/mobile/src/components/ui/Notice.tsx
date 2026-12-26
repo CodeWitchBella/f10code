@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
 
 import { cn } from "../../lib/cn";
@@ -15,6 +15,8 @@ export function Notice(props: {
   readonly floating?: boolean;
   readonly onDismiss?: () => void;
   readonly dismissLabel?: string;
+  /** A button that acts on what the message says. */
+  readonly action?: ReactNode;
 }) {
   const gt = useGT();
   const danger = props.tone === "danger";
@@ -24,7 +26,7 @@ export function Notice(props: {
     if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(props.message);
   }, [props.message]);
 
-  const content = (
+  const message = (
     <View className="flex-row items-start gap-3">
       {props.icon ? (
         <View className="pt-0.5">
@@ -67,6 +69,14 @@ export function Notice(props: {
         </Pressable>
       ) : null}
     </View>
+  );
+  const content = props.action ? (
+    <View className="gap-1">
+      {message}
+      <View className="-mb-2 -mr-2 flex-row justify-end">{props.action}</View>
+    </View>
+  ) : (
+    message
   );
   if (props.floating && Platform.OS === "ios")
     return (

@@ -255,6 +255,7 @@ import {
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { VmBranchNotice } from "./VmBranchNotice";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
+import { useVmMentionBanner } from "./vmAccess/useVmMentionBanner";
 import { DraftVmAccessMenu } from "./vmAccess/VmAccessMenu";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
@@ -3298,6 +3299,17 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const vmMentionBanner = useVmMentionBanner(
+    activeProject && (vmThread || vmRequested)
+      ? vmThread && activeThreadId !== null
+        ? { projectId: activeProject.id, threadId: activeThreadId, draftId: null }
+        : draftId
+          ? { projectId: activeProject.id, threadId: null, draftId }
+          : null
+      : null,
+    environmentId,
+    composerDraftTarget,
+  );
   const composerBannerItems = (() => {
     // First: nothing else about sending matters while no agent can run.
     if (agentsUnavailable !== null && !embedded) {
@@ -3364,6 +3376,7 @@ export default function ChatView(props: ChatViewProps) {
       freshSessionPending && activePendingApproval === null
         ? [freshSessionBannerItem(() => disarmFreshSession(routeThreadKey), messages)]
         : [];
+    const vmMentionItems = vmMentionBanner === null ? [] : [vmMentionBanner];
     const heldSendItems = composerSendHeld
       ? [
           heldComposerSendBannerItem(
@@ -3381,6 +3394,7 @@ export default function ChatView(props: ChatViewProps) {
         ...usageLimitsItems,
         ...projectCloneItems,
         ...freshSessionItems,
+        ...vmMentionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
         ...handoffItems,
@@ -3394,6 +3408,7 @@ export default function ChatView(props: ChatViewProps) {
       ...usageLimitsItems,
       ...projectCloneItems,
       ...freshSessionItems,
+      ...vmMentionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
       ...handoffItems,

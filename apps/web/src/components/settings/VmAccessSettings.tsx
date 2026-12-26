@@ -1,4 +1,3 @@
-import { VM_READING_ENFORCED } from "@t3tools/client-runtime/vm-access";
 import { AuthProvidersManageScope } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -136,43 +135,41 @@ function VmForgeAndReadingRows() {
           />
         }
       />
-      {VM_READING_ENFORCED ? (
-        <SettingsRow
-          {...setting(ofProject ? "vm-readable-projects" : "vm-default-readable-projects")}
-          title={gt`Can read`}
-          description={gt`Projects whose VM threads an agent in a VM may read. Threads you hand over to it can always be read.`}
-          serverScoped
-          settingKeys={["vmReadableProjects"]}
-          writeScope={AuthProvidersManageScope}
-          status={
-            readOnlyReason ??
-            (environmentId === null ? gt`Pick one environment to choose its projects.` : null)
-          }
-        >
-          {projects.length === 0 ? null : (
-            <ul className="mt-2 max-h-64 max-w-2xl divide-y divide-border overflow-y-auto pb-2">
-              {projects.map((project) => (
-                <li key={project.id} className="flex items-center gap-3 py-1.5">
-                  <span className="min-w-0 flex-1 truncate text-sm">{project.title}</span>
-                  <Switch
-                    size="sm"
-                    checked={readable.includes(project.id)}
-                    disabled={readOnlyReason !== null}
-                    aria-label={gt`Can read ${{ project: project.title }}`}
-                    onCheckedChange={(checked) =>
-                      updateSettings({
-                        vmReadableProjects: checked
-                          ? [...readable, project.id]
-                          : readable.filter((id) => id !== project.id),
-                      })
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </SettingsRow>
-      ) : null}
+      <SettingsRow
+        {...setting(ofProject ? "vm-readable-projects" : "vm-default-readable-projects")}
+        title={gt`Can read`}
+        description={gt`Projects whose VM threads an agent in a VM may read. Hand over single threads in a thread's Access menu.`}
+        serverScoped
+        settingKeys={["vmReadableProjects"]}
+        writeScope={AuthProvidersManageScope}
+        status={
+          readOnlyReason ??
+          (environmentId === null ? gt`Pick one environment to choose its projects.` : null)
+        }
+      >
+        {projects.length === 0 ? null : (
+          <ul className="mt-2 max-h-64 max-w-2xl divide-y divide-border overflow-y-auto pb-2">
+            {projects.map((project) => (
+              <li key={project.id} className="flex items-center gap-3 py-1.5">
+                <span className="min-w-0 flex-1 truncate text-sm">{project.title}</span>
+                <Switch
+                  size="sm"
+                  checked={readable.includes(project.id)}
+                  disabled={readOnlyReason !== null}
+                  aria-label={gt`Can read ${{ project: project.title }}`}
+                  onCheckedChange={(checked) =>
+                    updateSettings({
+                      vmReadableProjects: checked
+                        ? [...readable, project.id]
+                        : readable.filter((id) => id !== project.id),
+                    })
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </SettingsRow>
     </>
   );
 }

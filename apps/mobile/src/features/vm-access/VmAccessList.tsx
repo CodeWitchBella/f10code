@@ -6,6 +6,8 @@ import {
   VM_FORGE_ACCESS_OPTIONS,
   vmCredentialKind,
   vmGivenCredentialDetail,
+  type VmReadingRow,
+  vmReadingRows,
 } from "@t3tools/client-runtime/vm-access";
 import { T, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useRef, useState } from "react";
@@ -26,13 +28,15 @@ import { Notice } from "../../components/ui/Notice";
 import { SearchField } from "../../components/ui/SearchField";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { useDestinationThreadShells, useProjects } from "../../state/entities";
+import { useThreadSearch } from "../../state/queries";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { useVmAccess, type VmAccessTarget } from "./useVmAccess";
 
 /** A list this long gets a search field; a shorter one is read at a glance. */
 const SEARCH_FROM = 8;
 
-type SectionId = "forge" | "network" | "credentials" | "mcp";
+type SectionId = "forge" | "reading" | "network" | "credentials" | "mcp";
 
 interface AccessRow {
   readonly id: string;
@@ -53,8 +57,11 @@ interface AccessSection {
   readonly title: string;
   readonly empty: string;
   readonly rows: ReadonlyArray<AccessRow>;
+  /** What a search of this section shows; without it, the rows that match. */
+  readonly found?: ReadonlyArray<AccessRow>;
+  readonly about?: string;
   /** Rows of which one is on. The header names it instead of counting. */
-  readonly oneOf?: { readonly chosen: string; readonly about: string };
+  readonly oneOf?: { readonly chosen: string };
 }
 
 type Item = { readonly key: string; readonly section: AccessSection } & (
@@ -113,6 +120,39 @@ export function VmAccessList({
         ? gt`Turned off for this task`
         : gt`Turned off for this thread`;
 
+  const projects = useProjects();
+  const threads = useDestinationThreadShells();
+  const readingSearch = open === "reading" ? search : "";
+  // Mounts older settled threads matching the query, which shells may leave out.
+  useThreadSearch(open === "reading" ? [target.environmentId] : [], readingSearch, {
+    titlesOnly: true,
+  });
+  const readingRow = (row: VmReadingRow): AccessRow => {
+    const { key, title, on, own, toggle, undo } = row;
+    return {
+      id: title,
+      key,
+      on,
+      own,
+      detail: row.detail ?? (own ? ownChoice(on) : undefined),
+      onToggle: toggle && ((next) => void change(toggle(next))),
+      undo: undo && { removes: undo.removes, run: () => void change(undo.change) },
+    };
+  };
+  const reading =
+    view === null
+      ? { rows: [], shown: [] }
+      : vmReadingRows(
+          view,
+          {
+            environmentId: target.environmentId,
+            threadId: target.kind === "thread" ? target.threadId : undefined,
+          },
+          { projects, threads },
+          readingSearch,
+          m,
+        );
+
   const sections: ReadonlyArray<AccessSection> =
     view === null
       ? []
@@ -124,8 +164,8 @@ export function VmAccessList({
             empty: "",
             oneOf: {
               chosen: m(VM_FORGE_ACCESS_LABELS[view.forge.value]),
-              about: gt`GitHub pull requests and CI logs, with your account`,
             },
+            about: gt`GitHub pull requests and CI logs, with your account`,
             rows: VM_FORGE_ACCESS_OPTIONS.map((option) => ({
               id: m(VM_FORGE_ACCESS_LABELS[option]),
               on: option === view.forge.value,
@@ -134,6 +174,15 @@ export function VmAccessList({
               onToggle: () =>
                 void change({ forge: option === view.forge.inherited ? null : option }),
             })),
+          },
+          {
+            id: "reading",
+            icon: "folder",
+            title: gt({ context: "what a VM's agents can read" })`Can read`,
+            about: gt`Threads you hand over, and every VM thread in the projects that are on. Agents read them, but can't change them.`,
+            empty: gt`No VM thread or project with that title.`,
+            rows: reading.rows.map(readingRow),
+            found: reading.shown.map(readingRow),
           },
           {
             id: "network",
@@ -255,20 +304,21 @@ export function VmAccessList({
       section.rows.length >= SEARCH_FROM ||
       search !== "" ||
       findHost !== "" ||
+      section.found !== undefined ||
       (section.id === "network" && canManage);
-    const rows = section.rows
-      .filter((row) => row.id.toLowerCase().includes(term))
-      .map((row, index, all) => ({
-        key: `row:${section.id}:${row.key ?? row.id}`,
-        kind: "row" as const,
-        section,
-        row,
-        last: index === all.length - 1,
-      }));
-    const empty = section.rows.length === 0;
+    const rows = (
+      section.found ?? section.rows.filter((row) => row.id.toLowerCase().includes(term))
+    ).map((row, index, all) => ({
+      key: `row:${section.id}:${row.key ?? row.id}`,
+      kind: "row" as const,
+      section,
+      row,
+      last: index === all.length - 1,
+    }));
+    const empty = (section.found ?? section.rows).length === 0;
     return [
       head,
-      ...(section.oneOf === undefined
+      ...(section.about === undefined
         ? []
         : [{ key: `about:${section.id}`, kind: "about", section, last: false } as const]),
       ...(field
@@ -313,6 +363,11 @@ export function VmAccessList({
 
   const renderField = (section: AccessSection) => {
     const adds = section.id === "network" && canManage;
+    const label = adds
+      ? gt`Find or add a host`
+      : section.id === "reading"
+        ? gt`Find a thread or project`
+        : null;
     return (
       <View className="gap-2 px-4 pt-1 pb-3">
         <View className="flex-row flex-wrap items-center gap-2">
@@ -326,10 +381,8 @@ export function VmAccessList({
                 setTried(false);
               }}
               onSubmit={adds ? addHost : undefined}
-              placeholder={adds ? gt`Find or add a host` : gt`Search`}
-              accessibilityLabel={
-                adds ? gt`Find or add a host` : gt`Search ${{ list: section.title }}`
-              }
+              placeholder={label ?? gt`Search`}
+              accessibilityLabel={label ?? gt`Search ${{ list: section.title }}`}
               clearAccessibilityLabel={gt`Clear search`}
             />
           </View>
@@ -393,7 +446,7 @@ export function VmAccessList({
           renderField(item.section)
         ) : (
           <Text textRole="footnote" className="px-4 pt-1 pb-2 text-foreground-muted">
-            {item.kind === "about" ? item.section.oneOf?.about : item.section.empty}
+            {item.kind === "about" ? item.section.about : item.section.empty}
           </Text>
         )}
       </SectionBody>

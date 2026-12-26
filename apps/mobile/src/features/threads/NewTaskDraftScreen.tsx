@@ -59,7 +59,9 @@ import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContex
 
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 
+import { VmMentionNotice } from "../vm-access/VmMentionNotice";
 import {
+  changeComposerDraftVmAccess,
   clearComposerDraftContent,
   getComposerDraftSnapshot,
   updateComposerDraftSettings,
@@ -1037,6 +1039,22 @@ export function NewTaskDraftScreen(props: {
         </>
       ) : (
         <View className="flex-row px-2">{accessControl}</View>
+      )}
+      {agentsUnavailable !== null || isComposerInteractionLocked ? null : (
+        <View className="-mx-3 pt-2">
+          <VmMentionNotice
+            draftKey={flow.draftKey}
+            target={{
+              kind: "draft",
+              environmentId: selectedProject.environmentId,
+              projectId: selectedProject.id,
+              change: flow.vmAccess,
+              onChange: (change) => {
+                if (flow.draftKey !== null) changeComposerDraftVmAccess(flow.draftKey, change);
+              },
+            }}
+          />
+        </View>
       )}
     </View>
   );

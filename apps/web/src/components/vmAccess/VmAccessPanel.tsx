@@ -1,9 +1,9 @@
 import {
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
-  VM_READING_ENFORCED,
   vmCredentialKind,
   vmGivenCredentialDetail,
+  vmReadingRows,
 } from "@t3tools/client-runtime/vm-access";
 import type { VmAccessChange, VmAccessView, VmForgeAccess } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
@@ -20,7 +20,8 @@ import {
 import { type ReactNode, type Ref, useState } from "react";
 
 import { cn } from "../../lib/utils";
-import { useProjects } from "../../state/entities";
+import { useDestinationThreadShells, useProjects } from "../../state/entities";
+import { useThreadSearch } from "../../state/queries";
 import { VmForgeAccessSelect } from "../settings/VmForgeAccessSelect";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button, InlineButton } from "../ui/button";
@@ -131,15 +132,13 @@ export function VmAccessPanel({
           )}
           <div className="border-border/70 border-t p-1">
             <ForgeRow view={view} canChange={canChange} change={change} />
-            {VM_READING_ENFORCED ? (
-              <ReadingSection
-                {...sectionProps("reading")}
-                target={target}
-                view={view}
-                canChange={canChange}
-                change={change}
-              />
-            ) : null}
+            <ReadingSection
+              {...sectionProps("reading")}
+              target={target}
+              view={view}
+              canChange={canChange}
+              change={change}
+            />
             <NetworkSection
               {...sectionProps("network")}
               findHost={findHost}
@@ -707,64 +706,67 @@ function ReadingSection({
   ...state
 }: AccessProps & SectionState & { readonly target: VmAccessTarget }) {
   const gt = useGT();
+  const m = useMessages();
   const [search, setSearch] = useState("");
-  const projects = useProjects().filter(
-    (project) => project.environmentId === target.environmentId,
+  const projects = useProjects();
+  const threads = useDestinationThreadShells(state.open);
+  // Mounts older settled threads matching the query, which shells may leave out.
+  useThreadSearch(state.open ? [target.environmentId] : [], search, { titlesOnly: true });
+  const { rows, shown } = vmReadingRows(
+    view,
+    {
+      environmentId: target.environmentId,
+      threadId: target.kind === "thread" ? target.threadId : undefined,
+    },
+    { projects, threads },
+    search,
+    m,
   );
-  const known = new Map(view.readableProjects.map((row) => [row.projectId, row]));
-  const listed = new Set<string>(projects.map((project) => project.id));
-  const rows = [
-    ...projects.map((project) => ({
-      id: project.id,
-      title: project.title,
-      ...(known.get(project.id) ?? { on: false, inherited: false, source: "project" as const }),
-      gone: false,
-    })),
-    ...view.readableProjects
-      .filter((row) => row.source === "thread" && !listed.has(row.projectId))
-      .map((row) => ({
-        ...row,
-        id: row.projectId,
-        title: gt`Deleted project`,
-        on: false,
-        gone: true,
-      })),
-  ];
   return (
-    <AccessSection icon={FolderSearchIcon} title={gt`Can read`} rows={rows} {...state}>
+    <AccessSection
+      icon={FolderSearchIcon}
+      title={gt({ context: "what a VM's agents can read" })`Can read`}
+      rows={rows.map(({ on, own }) => ({ on, source: own ? "thread" : "project" }))}
+      {...state}
+    >
       <Empty>
-        <T>Threads you hand over, always. Also every VM thread in these projects:</T>
+        <T>
+          Threads you hand over, and every VM thread in the projects that are on. Agents read them,
+          but can't change them.
+        </T>
       </Empty>
-      <AccessList label={gt`Projects`} count={rows.length} search={search} onSearch={setSearch}>
-        {rows
-          .filter((row) => matches(search, row.title))
-          .map((row) => (
+      <Input
+        size="sm"
+        type="search"
+        value={search}
+        placeholder={gt`Find a thread or project`}
+        aria-label={gt`Find a thread or project`}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      {search !== "" && shown.length === 0 ? (
+        <Empty>
+          <T>No VM thread or project with that title.</T>
+        </Empty>
+      ) : (
+        <AccessList
+          label={gt`Threads and projects`}
+          count={shown.length}
+          search={search}
+          onSearch={null}
+        >
+          {shown.map(({ key, title, detail, on, own, toggle, undo }) => (
             <AccessRow
-              key={row.id}
-              name={row.title}
-              on={row.on}
+              key={key}
+              name={title}
+              on={on}
               disabled={!canChange}
-              detail={
-                row.source === "thread" && !row.gone ? (
-                  <OwnChoice task={target.kind === "task"} on={row.on} />
-                ) : null
-              }
-              onToggle={
-                row.gone
-                  ? undefined
-                  : (on) => void change({ readableProjects: { [row.id]: choice(on, row) } })
-              }
-              own={
-                row.source === "thread"
-                  ? {
-                      removes: row.gone,
-                      reset: () => void change({ readableProjects: { [row.id]: null } }),
-                    }
-                  : null
-              }
+              detail={detail ?? (own ? <OwnChoice task={target.kind === "task"} on={on} /> : null)}
+              onToggle={toggle && ((next) => void change(toggle(next)))}
+              own={undo ? { removes: undo.removes, reset: () => void change(undo.change) } : null}
             />
           ))}
-      </AccessList>
+        </AccessList>
+      )}
     </AccessSection>
   );
 }
