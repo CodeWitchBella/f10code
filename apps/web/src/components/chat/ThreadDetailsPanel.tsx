@@ -160,6 +160,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
     !isScratchProject(project, scratchWorkspaceRoot);
+  // Outside a repository there is no branch to leave, and Initialize Git has to stay.
+  const draftLeavesFolder = folderIsRepo && props.draftLeavesFolder === true;
   // The VM works on its own copy of the branch, so a new thread doesn't commit, push or open pull
   // requests from the project folder. See vm-fork/hidden.md.
   const offersFolderCommits = visible.gitActions && props.startsInVm !== true;
@@ -245,10 +247,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             (offersGitActions || (offersFolderChanges && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories:
-            offersGit &&
-            props.draftLeavesFolder !== true &&
-            density !== "essential" &&
-            visible.repositories,
+            offersGit && !draftLeavesFolder && density !== "essential" && visible.repositories,
         };
         const runContextProps = {
           layout: "panel",
@@ -346,7 +345,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 compact={density !== "full"}
                 // Hidden rather than unmounted: a commit on a new branch moves the folder before its
                 // draft follows, and a failed one still needs the files the user left out.
-                showActions={offersGitActions && props.draftLeavesFolder !== true}
+                showActions={offersGitActions && !draftLeavesFolder}
                 showChanges={offersFolderChanges}
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
