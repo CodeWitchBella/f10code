@@ -82,7 +82,7 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
       case "rate":
         return `Not started: agents in this VM started ${limit === 1 ? "one task or follow-up" : `${limit} tasks and follow-ups`} within the last hour, the most allowed. Do the work here, or tell the user, who can raise it in Settings.`;
       case "queue":
-        return `Nothing was sent: ${limit} messages already wait in that thread, the most allowed. Wait for its answer, or send with mode 'steer' to reach the running turn.`;
+        return `Nothing was sent: ${limit} messages already wait in that thread, the most allowed. Wait for its answer, or send plain text with mode 'steer' to reach the running turn.`;
       case "no-commit":
         return "Not started: a worktree starts from your last commit, and your folder has none. Commit first, or use isolation 'shared'.";
       case "no-branch":
