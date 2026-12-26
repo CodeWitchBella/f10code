@@ -3011,6 +3011,8 @@ export function makeClaudeQueryOptions(hostInput: {
         buildRuntimeInstructions({
           harness: "Claude Code",
           agentFeedback,
+          // It names pull request and issue tools, which a VM thread can't call.
+          pullRequestLinking: input.vm !== true,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
         }) +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
