@@ -208,6 +208,10 @@ function promptTitle(prompt: string): string {
 const SCHEDULED_VM_NEEDS_NEW_THREADS =
   'isolation "vm" runs each in a new thread, and this task posts in one. Pass bindToCurrentThread: false, or omit isolation.';
 
+/** A task's threads would follow the project, and may be given access later its author never had. */
+const VM_THREADS_SCHEDULE_NOTHING =
+  "A VM thread can't schedule or change tasks: what they start may reach more than this thread. Ask the user to do it.";
+
 /** Applies `schedule_task`'s `isolation` to a new-thread task's worktree; absent keeps it. */
 function withScheduledTaskIsolation(
   strategy: ScheduledTask["workspaceStrategy"],
@@ -2701,6 +2705,9 @@ const make = Effect.gen(function* () {
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+      if (parent?.thread.isolation === "vm") {
+        return yield* failure("capability_denied", VM_THREADS_SCHEDULE_NOTHING);
+      }
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
@@ -2810,6 +2817,9 @@ const make = Effect.gen(function* () {
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+        if (parent?.thread.isolation === "vm") {
+          return yield* failure("capability_denied", VM_THREADS_SCHEDULE_NOTHING);
+        }
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         if (

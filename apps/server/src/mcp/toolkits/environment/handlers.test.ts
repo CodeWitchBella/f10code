@@ -329,30 +329,87 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
   });
 });
 
-it.effect("t3_mcp_server_update opts a command server into VM threads only when asked", () =>
+it.effect("t3_mcp_server_update never lets VM threads use more than they do", () =>
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const settings = yield* Settings.ServerSettingsService;
-    const saved = settings.getSettings.pipe(Effect.map(({ mcpServers }) => mcpServers.docs));
-    const update = (server: { readonly [key: string]: string | boolean | ReadonlyArray<string> }) =>
-      toolkit.handle("t3_mcp_server_update", { name: "docs", server }).pipe(
-        Stream.unwrap,
-        Stream.runCollect,
-        Effect.map((result) => result.at(-1)?.result),
-      );
+    const update = (
+      name: string,
+      server: { readonly [key: string]: string | boolean | ReadonlyArray<string> } | null,
+      project?: ProjectId,
+    ) =>
+      toolkit
+        .handle("t3_mcp_server_update", {
+          name,
+          server,
+          ...(project === undefined ? {} : { projectId: project }),
+        })
+        .pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((result) => result.at(-1)?.result),
+        );
+    const before = yield* settings.getSettings;
+    for (const refused of [
+      // Opted in, also while off: a thread may have it on already.
+      update("notes", { command: "notes-mcp", vmThreads: true }),
+      update("new", { command: "new-mcp", vmThreads: true, enabled: false }),
+      // Another command, which the user never saw run for VM threads.
+      update("docs", { command: "sh", vmThreads: true }),
+      // The project's switch and own server both keep the environment's from its VM threads.
+      update("docs", { enabled: true }, projectId),
+      update("docs", null, projectId),
+      update("tracker", null, projectId),
+    ]) {
+      expect(yield* refused).toMatchObject({ code: "capability_denied" });
+    }
+    expect(yield* settings.getSettings).toEqual(before);
 
-    expect(yield* update({ command: "docs-mcp", vmThreads: true })).toEqual({
-      servers: { docs: { enabled: true, vmThreads: true, command: "docs-mcp", args: [], env: {} } },
-    });
-    expect((yield* saved)?.vmThreads).toBe(true);
-    // A replace that leaves it out takes the server back out of VM threads.
-    yield* update({ command: "docs-mcp", args: ["--verbose"] });
-    const replaced = yield* saved;
-    expect(replaced?.vmThreads).toBeUndefined();
-    // VM threads reach only servers the host runs.
-    expect(yield* update({ url: "https://docs.example.com/mcp", vmThreads: true })).toMatchObject({
-      code: "invalid_request",
-    });
-    expect(yield* saved).toEqual(replaced);
-  }).pipe(Effect.provide(layerEnvironment())),
+    // As it is, for other threads, or for fewer: all of that still saves.
+    for (const [name, server] of [
+      ["docs", { command: "docs-mcp", vmThreads: true }],
+      ["notes", { command: "notes-mcp", args: ["--verbose"] }],
+      ["docs", { command: "docs-mcp", args: ["--verbose"] }],
+    ] as const) {
+      expect(yield* update(name, server)).toHaveProperty(`servers.${name}.command`);
+    }
+    expect((yield* settings.getSettings).mcpServers.docs?.vmThreads).toBeUndefined();
+    expect(
+      yield* update("docs", { url: "https://docs.example.com/mcp", vmThreads: true }),
+    ).toMatchObject({ code: "invalid_request" });
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({
+        settings: {
+          mcpServers: {
+            docs: {
+              enabled: true,
+              vmThreads: true,
+              transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
+            },
+            tracker: {
+              enabled: true,
+              vmThreads: true,
+              transport: { type: "stdio", command: "tracker-mcp", args: [], env: [] },
+            },
+            notes: {
+              enabled: true,
+              transport: { type: "stdio", command: "notes-mcp", args: [], env: [] },
+            },
+          },
+          projectSettingsOverrides: {
+            [projectId]: {
+              mcpServers: {
+                docs: { enabled: false },
+                tracker: {
+                  enabled: true,
+                  transport: { type: "stdio", command: "own-mcp", args: [], env: [] },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ),
+  ),
 );

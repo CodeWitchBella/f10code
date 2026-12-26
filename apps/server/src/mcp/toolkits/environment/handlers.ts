@@ -2,13 +2,16 @@ import { graphemeSegmenter } from "../../../utils/graphemePrefix.ts";
 
 import {
   type McpServerConfig,
+  type McpServerName,
   type McpServerProjectOverride,
   type McpServerVariable,
   OrchestratorMcpFailure,
-  type ProjectId,
+  ProjectId,
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { setProjectMcpServer } from "@t3tools/shared/serverSettings";
+import { widensVmAccess } from "@t3tools/shared/vmAccess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -266,6 +269,59 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
   return { enabled: server.enabled ?? true } satisfies McpServerProjectOverride;
 });
 
+/**
+ * What VM threads may use is the user's to widen, with a permission no MCP caller has. Checked
+ * without values, before any `secretRef` is used up; an entry that isn't valid is refused later.
+ */
+const refuseVmWidening = Effect.fn("EnvironmentToolkit.refuseVmWidening")(function* (
+  current: ServerSettings,
+  projectId: ProjectId | undefined,
+  name: McpServerName,
+  server: McpServerInput | null,
+) {
+  const enabled = server?.enabled ?? true;
+  const transport =
+    server?.command !== undefined
+      ? { type: "stdio" as const, command: server.command, args: server.args ?? [], env: [] }
+      : server?.url !== undefined
+        ? { type: "http" as const, url: server.url, headers: [] }
+        : undefined;
+  let next: ServerSettings;
+  if (projectId !== undefined) {
+    next = setProjectMcpServer(
+      current,
+      projectId,
+      name,
+      server === null ? null : { enabled, ...(transport === undefined ? {} : { transport }) },
+    );
+  } else {
+    const { [name]: _replaced, ...others } = current.mcpServers;
+    next = {
+      ...current,
+      mcpServers:
+        transport === undefined
+          ? others
+          : {
+              ...others,
+              [name]: {
+                enabled,
+                ...(server?.vmThreads === true && { vmThreads: true }),
+                transport,
+              },
+            },
+    };
+  }
+  const projects = [
+    null,
+    ...Object.keys(current.projectSettingsOverrides).map((id) => ProjectId.make(id)),
+  ];
+  if (!projects.some((project) => widensVmAccess(current, next, project))) return;
+  return yield* new OrchestratorMcpFailure({
+    code: "capability_denied",
+    message: `Nothing was saved: this would let VM threads use ${name} where they can't now, or run another command for them. Only the user can do that, in T3 Code's Settings.${server?.vmThreads === true ? " Without `vmThreads`, it can be saved for other threads." : ""}`,
+  });
+});
+
 const requireProject = Effect.fn("EnvironmentToolkit.requireProject")(function* (
   projectId: ProjectId,
 ) {
@@ -361,8 +417,9 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         const { caller } = yield* check;
         const { settings } = yield* access;
         const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        if (projectId !== undefined) yield* requireProject(projectId);
+        yield* refuseVmWidening(current, projectId, name, server);
         if (projectId !== undefined) {
-          yield* requireProject(projectId);
           const entry =
             server === null
               ? null
