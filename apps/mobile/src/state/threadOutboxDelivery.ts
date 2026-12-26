@@ -16,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { threadFamilyRead, type ThreadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { vmAccessLaunchRefusal } from "@t3tools/client-runtime/vm-access";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import {
   AuthOrchestrationOperateScope,
@@ -759,7 +760,10 @@ function reportCommandFailure(
   });
   return {
     action,
-    message: errorDisplayMessage(error, m) ?? m(msg("The message could not be sent.")),
+    message:
+      vmAccessLaunchRefusal(error, queuedMessage.creation?.vmAccess, m) ??
+      errorDisplayMessage(error, m) ??
+      m(msg("The message could not be sent.")),
   };
 }
 

@@ -23,6 +23,7 @@ import {
   makeThreadErrorSetter,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
+import { vmAccessLaunchRefusal } from "@t3tools/client-runtime/vm-access";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
@@ -1952,10 +1953,11 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
-        setThreadError(
-          threadIdForSend,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
-        );
+        const reason =
+          (isLocalDraftThread ? vmAccessLaunchRefusal(error, readVmAccess(), m) : null) ??
+          thrownErrorMessage(error, m) ??
+          m(msg("Failed to send message."));
+        setThreadError(threadIdForSend, reason);
         if (
           draftId &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)
@@ -1967,7 +1969,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 submissionIntent === "background"
                   ? m(msg("Background task failed"))
                   : m(msg("Could not start thread")),
-              description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+              description: reason,
               actionProps: {
                 children: m(msg("Open draft")),
                 onClick: () => {

@@ -12,14 +12,35 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { changeComposerDraftVmAccess } from "../../state/use-composer-drafts";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { useNewTaskFlow } from "../threads/new-task-flow-provider";
-import { VmAccessList } from "./VmAccessList";
+import { useVmAccess, type VmAccessTarget } from "./useVmAccess";
+import { LocalVmAccessList, VmAccessList } from "./VmAccessList";
 
-function VmAccessScreen({ children }: { readonly children: ReactNode }) {
+function VmAccessScreen({
+  saving = false,
+  children,
+}: {
+  readonly saving?: boolean;
+  readonly children: ReactNode;
+}) {
   const gt = useGT();
   const navigation = useNavigation();
   return (
     <View className="flex-1 bg-sheet" collapsable={false}>
-      <AppBar title={gt`VM access`} hideBottomBorder onBack={() => navigation.goBack()} />
+      <AppBar
+        title={gt`VM access`}
+        hideBottomBorder
+        onBack={() => navigation.goBack()}
+        trailing={
+          saving ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              className="px-3 text-sm text-header-foreground/70"
+            >
+              <T>Saving…</T>
+            </Text>
+          ) : undefined
+        }
+      />
       <ScreenContent>{children}</ScreenContent>
     </View>
   );
@@ -41,7 +62,7 @@ export function NewTaskVmAccessRouteScreen() {
       {selectedProject === null || draftKey === null || submitting ? (
         <Unavailable />
       ) : (
-        <VmAccessList
+        <LocalVmAccessList
           key={`${selectedProject.environmentId}:${selectedProject.id}`}
           target={{
             kind: "draft",
@@ -67,22 +88,38 @@ export function ThreadVmAccessRouteScreen({ route }: StaticScreenProps<ThreadVmA
   const { environmentId, threadId, findHost } = route.params;
   const thread = useQuietThreadStructure(scopeThreadRef(environmentId, threadId))?.projection
     .thread;
-  return (
-    <VmAccessScreen>
-      {thread?.isolation === "vm" ? (
-        <VmAccessList
-          findHost={findHost}
-          target={{
-            kind: "thread",
-            environmentId,
-            threadId,
-            projectId: thread.projectId,
-            changed: hasOwnVmAccess(thread),
-          }}
-        />
-      ) : (
+  if (thread?.isolation !== "vm") {
+    return (
+      <VmAccessScreen>
         <Unavailable />
-      )}
+      </VmAccessScreen>
+    );
+  }
+  return (
+    <ThreadVmAccess
+      findHost={findHost}
+      target={{
+        kind: "thread",
+        environmentId,
+        threadId,
+        projectId: thread.projectId,
+        changed: hasOwnVmAccess(thread),
+      }}
+    />
+  );
+}
+
+function ThreadVmAccess({
+  target,
+  findHost,
+}: {
+  readonly target: VmAccessTarget;
+  readonly findHost: string | undefined;
+}) {
+  const access = useVmAccess(target);
+  return (
+    <VmAccessScreen saving={access.saving}>
+      <VmAccessList target={target} access={access} findHost={findHost} />
     </VmAccessScreen>
   );
 }

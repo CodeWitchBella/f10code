@@ -24,7 +24,7 @@ import {
 import { useDebouncedValue, usePaginatedBranches, useThreadSearch } from "../../state/queries";
 import { BranchPickerScreen } from "../threads/NewTaskContextPickerScreens";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
-import { VmAccessList } from "../vm-access/VmAccessList";
+import { LocalVmAccessList } from "../vm-access/VmAccessList";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useScheduledTaskDestinationLabel, useScheduledTaskEditor } from "./scheduled-task-editor";
 
@@ -267,7 +267,7 @@ export function ScheduledTaskVmAccessRouteScreen() {
   if (!editor || projectId === null) return <MissingTaskDraft />;
   return (
     <SettingsScreen title={gt`VM access`}>
-      <VmAccessList
+      <LocalVmAccessList
         key={`${editor.environmentId}:${projectId}`}
         target={{
           kind: "task",

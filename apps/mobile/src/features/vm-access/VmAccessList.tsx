@@ -58,6 +58,11 @@ type Item = { readonly key: string; readonly section: AccessSection } & (
 const choice = (on: boolean, row: { readonly inherited: boolean }) =>
   on === row.inherited ? null : on;
 
+/** The list for choices kept on this device, which have nothing to save. */
+export function LocalVmAccessList({ target }: { readonly target: VmAccessTarget }) {
+  return <VmAccessList target={target} access={useVmAccess(target)} />;
+}
+
 /**
  * What a VM thread, a draft or a scheduled task's threads may reach. Every row shows what is in
  * effect; one chosen here says so and leads back to the project's setting. The web's VmAccessPanel
@@ -65,16 +70,17 @@ const choice = (on: boolean, row: { readonly inherited: boolean }) =>
  */
 export function VmAccessList({
   target,
+  access,
   findHost = "",
 }: {
   readonly target: VmAccessTarget;
+  readonly access: ReturnType<typeof useVmAccess>;
   /** Opens the list at this allowlist entry. */
   readonly findHost?: string | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const insets = useSafeAreaInsets();
-  const access = useVmAccess(target);
   const [open, setOpen] = useState<SectionId | null>(findHost === "" ? null : "network");
   const [search, setSearch] = useState(findHost);
   const [tried, setTried] = useState(false);

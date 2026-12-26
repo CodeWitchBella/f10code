@@ -177,6 +177,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
               context?.records.map((record) => record.contextId) ?? [],
             ]),
             model: target.selection.model,
+            vmAccess,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
               return startThreadTurn({

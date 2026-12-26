@@ -1,4 +1,6 @@
 import {
+  AuthProvidersManageScope,
+  EnvironmentAuthorizationError,
   isVmInternalHostName,
   normalizeVmHostName,
   type ProjectId,
@@ -10,9 +12,12 @@ import {
   type VmNetworkCredential,
 } from "@t3tools/contracts";
 import { applyVmAccessChange, type VmAccessOwner } from "@t3tools/shared/vmAccess";
+import * as Cause from "effect/Cause";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { type M, mSource, msg } from "gt-i18n";
+
+import { shouldRetryThreadOutboxDelivery } from "./state/threadOutbox.ts";
 
 const isAllowlist = Schema.is(VmNetworkAllowlist);
 
@@ -211,4 +216,31 @@ export function vmAccessInput(
   // The server drops a moved task's access by itself.
   const kept = saved?.projectId === projectId ? saved.vmAccess : undefined;
   return Equal.equals(vmAccess, kept) ? {} : { vmAccess: vmAccess ?? null };
+}
+
+/** Whether a failed save may still have reached the server, as opposed to one it refused. */
+export function isVmAccessSaveUnconfirmed(cause: Cause.Cause<unknown>): boolean {
+  return Cause.hasInterruptsOnly(cause) || shouldRetryThreadOutboxDelivery(Cause.squash(cause));
+}
+
+const isAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+
+/** Why a launch failed when it was only the draft's own access that this connection can't set. */
+export function vmAccessLaunchRefusal(
+  error: unknown,
+  vmAccess: VmAccessChange | undefined,
+  resolve: M = mSource,
+): string | null {
+  if (
+    vmAccess === undefined ||
+    !isAuthorizationError(error) ||
+    error.requiredPermission !== AuthProvidersManageScope
+  ) {
+    return null;
+  }
+  return resolve(
+    msg(
+      "This connection can't change VM access. To start this thread, choose Follow the project in its access.",
+    ),
+  );
 }

@@ -1,4 +1,8 @@
-import { mergeVmAccessChange, previewVmAccess } from "@t3tools/client-runtime/vm-access";
+import {
+  isVmAccessSaveUnconfirmed,
+  mergeVmAccessChange,
+  previewVmAccess,
+} from "@t3tools/client-runtime/vm-access";
 import type {
   EnvironmentId,
   ProjectId,
@@ -7,9 +11,10 @@ import type {
   VmAccessView,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
+import { useDelayedStatus } from "../../hooks/useDelayedStatus";
 import { useEnvironment } from "../../state/environments";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
@@ -35,6 +40,7 @@ export type VmAccessTarget = {
 
 /** The access a target has now and how to change it. `view` is null until the server said it. */
 export function useVmAccess(target: VmAccessTarget) {
+  const gt = useGT();
   const m = useMessages();
   const { environmentId, projectId } = target;
   const environment = useEnvironment(environmentId);
@@ -57,12 +63,19 @@ export function useVmAccess(target: VmAccessTarget) {
   const [saved, setSaved] = useState<{ readonly view: VmAccessView; readonly at: number } | null>(
     null,
   );
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveFailure, setSaveFailure] = useState<{
+    readonly message: string;
+    readonly unconfirmedAt?: number;
+  } | null>(null);
   // A draft asks again with each change; its last answer stands in until the next one.
   const [answered, setAnswered] = useState<VmAccessView | null>(null);
   if (query.data !== null && query.data !== answered) setAnswered(query.data);
 
-  const latest = saved !== null && saved.at >= query.dataUpdatedAt ? saved.view : query.data;
+  // After a reconnect there is no answer yet, and a save from before it may be outdated.
+  const latest =
+    query.data !== null && saved !== null && saved.at >= query.dataUpdatedAt
+      ? saved.view
+      : query.data;
   const current =
     target.kind !== "thread"
       ? (query.data ??
@@ -72,7 +85,7 @@ export function useVmAccess(target: VmAccessTarget) {
         : saving.reduce(previewVmAccess, latest);
 
   const change = async (next: VmAccessChange) => {
-    setSaveError(null);
+    setSaveFailure(null);
     if (target.kind !== "thread") {
       target.onChange(mergeVmAccessChange(target.change, next));
       return;
@@ -83,7 +96,16 @@ export function useVmAccess(target: VmAccessTarget) {
       input: { threadId: target.threadId, change: next },
     });
     if (result._tag === "Success") setSaved({ view: result.value, at: Date.now() });
-    else setSaveError(formatEnvironmentQueryError(result.cause, m));
+    else if (isVmAccessSaveUnconfirmed(result.cause)) {
+      setSaveFailure({
+        message: gt`Couldn't confirm the change. Check it once you're connected again.`,
+        unconfirmedAt: Date.now(),
+      });
+    } else {
+      setSaveFailure({
+        message: gt`Not saved: ${{ error: formatEnvironmentQueryError(result.cause, m) }}`,
+      });
+    }
     setSaving((all) => all.filter((entry) => entry !== next));
   };
 
@@ -94,7 +116,13 @@ export function useVmAccess(target: VmAccessTarget) {
     canManage,
     readError: query.isPending ? null : query.error,
     retry: query.refresh,
-    saveError,
+    /** Shown once a save takes a moment: until it lands, the VM still has its old access. */
+    saving: useDelayedStatus("vm-access", saving.length > 0 ? true : null) !== null,
+    // An answer that came after an unconfirmed save shows what became of it.
+    saveError:
+      saveFailure?.unconfirmedAt !== undefined && query.dataUpdatedAt > saveFailure.unconfirmedAt
+        ? null
+        : (saveFailure?.message ?? null),
     change,
   };
 }

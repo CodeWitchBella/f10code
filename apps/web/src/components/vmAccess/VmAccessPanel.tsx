@@ -73,9 +73,14 @@ export function VmAccessPanel({
   return (
     <div ref={ref} tabIndex={-1} className="flex flex-col outline-none" data-vm-access-panel>
       <div className="px-3 pt-2.5 pb-2">
-        <h2 className="font-medium text-sm">
-          <T>VM access</T>
-        </h2>
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="font-medium text-sm">
+            <T>VM access</T>
+          </h2>
+          <span role="status" className="text-muted-foreground text-xs">
+            {access.saving ? <T>Saving…</T> : null}
+          </span>
+        </div>
         <p className="mt-0.5 text-muted-foreground text-xs leading-4">
           {task ? (
             <T>What the VMs of this task's threads may reach. Agents can't change it.</T>
@@ -84,6 +89,11 @@ export function VmAccessPanel({
           )}
         </p>
       </div>
+      {access.saveError === null ? null : (
+        <PanelNote role="alert">
+          <span className="text-destructive-foreground">{access.saveError}</span>
+        </PanelNote>
+      )}
       {!access.connected ? (
         <PanelNote>
           {access.environmentLabel === null
@@ -108,13 +118,6 @@ export function VmAccessPanel({
           {canChange ? null : (
             <PanelNote>
               <T>This connection can't change access. That needs permission to manage providers.</T>
-            </PanelNote>
-          )}
-          {access.saveError === null ? null : (
-            <PanelNote role="alert">
-              <span className="text-destructive-foreground">
-                {gt`Not saved: ${{ error: access.saveError }}`}
-              </span>
             </PanelNote>
           )}
           <div className="border-border/70 border-t p-1">

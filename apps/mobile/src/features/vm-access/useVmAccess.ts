@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { previewVmAccess } from "@t3tools/client-runtime/vm-access";
+import { isVmAccessSaveUnconfirmed, previewVmAccess } from "@t3tools/client-runtime/vm-access";
 import type {
   EnvironmentId,
   ProjectId,
@@ -11,6 +11,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { useDelayedStatus } from "../../lib/useDelayedStatus";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
@@ -64,7 +65,11 @@ export function useVmAccess(target: VmAccessTarget) {
   const [answered, setAnswered] = useState<VmAccessView | null>(null);
   if (query.data !== null && query.data !== answered) setAnswered(query.data);
 
-  const latest = saved !== null && saved.at >= query.dataUpdatedAt ? saved.view : query.data;
+  // After a reconnect there is no answer yet, and a save from before it may be outdated.
+  const latest =
+    query.data !== null && saved !== null && saved.at >= query.dataUpdatedAt
+      ? saved.view
+      : query.data;
   const current =
     target.kind !== "thread"
       ? (query.data ??
@@ -85,7 +90,12 @@ export function useVmAccess(target: VmAccessTarget) {
     });
     if (result._tag === "Success") setSaved({ view: result.value, at: Date.now() });
     // A dialog, so it is seen after leaving the screen too: the switch had already moved.
-    else Dialog.alert(gt`Access not saved`, formatEnvironmentQueryError(result.cause, m));
+    else if (isVmAccessSaveUnconfirmed(result.cause)) {
+      Dialog.alert(
+        gt`Access may not be saved`,
+        gt`Couldn't confirm the change. Check it once you're connected again.`,
+      );
+    } else Dialog.alert(gt`Access not saved`, formatEnvironmentQueryError(result.cause, m));
     setSaving((all) => all.filter((entry) => entry !== next));
   };
 
@@ -97,5 +107,7 @@ export function useVmAccess(target: VmAccessTarget) {
     readError: query.isPending ? null : query.error,
     retry: query.refresh,
     change,
+    /** Shown once a save takes a moment: until it lands, the VM still has its old access. */
+    saving: useDelayedStatus("vm-access", saving.length > 0 ? true : null) !== null,
   };
 }

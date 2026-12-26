@@ -1,3 +1,5 @@
+import { vmAccessLaunchRefusal } from "@t3tools/client-runtime/vm-access";
+import type { VmAccessChange } from "@t3tools/contracts";
 import {
   CommandId,
   type EnvironmentId,
@@ -101,6 +103,7 @@ export function draftSendState(routeKey: string) {
 export async function startFanoutThread(input: {
   readonly retryKey: string;
   readonly model: string;
+  readonly vmAccess: VmAccessChange | undefined;
   readonly uncertainSubmissions: Map<string, ThreadId>;
   readonly start: (threadId: ThreadId) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly openThread: (threadId: ThreadId) => void;
@@ -139,7 +142,9 @@ export async function startFanoutThread(input: {
       stackedThreadToast({
         type: "error",
         title: m(msg`Could not start ${{ model: input.model }}`),
-        description: error instanceof Error ? error.message : m(msg("Failed to send message.")),
+        description:
+          vmAccessLaunchRefusal(error, input.vmAccess, m) ??
+          (error instanceof Error ? error.message : m(msg("Failed to send message."))),
         ...(retainedThreadId
           ? {
               timeout: 0,
