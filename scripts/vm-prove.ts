@@ -3443,18 +3443,25 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           `${inVm.map(({ task, child, onOrigin }) => `${task.status} on ${child?.branch ?? "(no branch)"}${onOrigin === "" ? "" : `, at ${onOrigin.slice(0, 7)} on the remote`}`).join("; ") || "no task"}; folders: ${folders.join(", ")}`,
         ),
       );
-      const newVm = { start: "", claim: "", access: "", copied: false, given: "" };
+      const newVm = { start: "", claim: "", access: "", copied: false, given: "", kept: true };
       if (inNewVm?.child !== undefined) {
         const { id, branch: childBranch } = inNewVm.child;
         const accessOf = (of: ThreadId) =>
           client["threads.getVmAccess"]({ threadId: of }).pipe(
-            Effect.map(({ shared: _shared, ...view }) => view),
+            Effect.map(({ shared: _shared, startedVms: _startedVms, ...view }) => view),
           );
         const { given: childGiven, ...access } = yield* accessOf(id);
         const { given: parentGiven, ...parentAccess } = yield* accessOf(threadId);
         newVm.given = [parentGiven, childGiven].map((rows) => rows?.length ?? 0).join(" and ");
         newVm.access = toJson(access) === toJson(parentAccess) ? "the same" : toJson(access);
         newVm.copied = access.network.some(({ entry, on }) => entry === COPIED_HOST && on);
+        yield* client["threads.updateVmAccess"]({
+          threadId,
+          change: { network: { [COPIED_HOST]: false } },
+        });
+        newVm.kept = (yield* accessOf(id)).network.some(
+          ({ entry, on }) => entry === COPIED_HOST && on,
+        );
         const [start = "", claim = ""] = (yield* terminal.shell(
           `cd /workspace && git fetch -q origin '${childBranch}' && git show 'FETCH_HEAD:${DELEGATED_VM_FILE}'; curl -s -o /dev/null -w '%{http_connect}\\n' -x 'http://${encodeURIComponent(id)}:t3@127.0.0.1:3128' https://${ALLOWED_HOST}/; git reset -q --soft HEAD^`,
           "the branch from the new VM",
@@ -3480,6 +3487,12 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             newVm.given === "1 and 0" &&
             newVm.claim === "403",
           `access: ${newVm.access || "(unknown)"}; given credentials: ${newVm.given}; CONNECT as its thread: ${newVm.claim || "(no answer)"}`,
+        ),
+        check(
+          "13 delegation",
+          "A host turned off for the parent goes off in the VM made for its task",
+          newVm.copied && !newVm.kept,
+          `${COPIED_HOST} there: ${newVm.copied ? "on" : "off"} before, ${newVm.kept ? "on" : "off"} after`,
         ),
       );
       checks.push(
