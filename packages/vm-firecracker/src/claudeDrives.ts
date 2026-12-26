@@ -225,7 +225,7 @@ export const makeClaudeDrives = Effect.fnUntraced(function* (options: {
 
   return {
     /** The drive for `version`, when it was made before. */
-    find,
+    find: (version: string) => withVersionLock(version, find(version)),
     /** Every version with a drive. */
     versions,
     /** Whether this home ever had a drive, counting those sweeps will remove. */
@@ -243,16 +243,19 @@ export const makeClaudeDrives = Effect.fnUntraced(function* (options: {
       ),
     /**
      * Removes the drives of versions not in `keep` and those made before signatures were
-     * checked, and builds a stopped server left behind.
+     * checked, and builds a stopped server left behind. `keep` is asked just before each removal,
+     * with `find` and `ensure` waiting, so a version it learns of meanwhile stays or is made anew.
      */
-    sweep: Effect.fn("ClaudeDrives.sweep")(function* (keep: ReadonlySet<string>) {
+    sweep: Effect.fn("ClaudeDrives.sweep")(function* (keep: Pick<ReadonlySet<string>, "has">) {
       const now = yield* Clock.currentTimeMillis;
       for (const name of yield* names) {
         const file = path.join(directory, name);
         if (name.endsWith(DRIVE_SUFFIX)) {
-          if (!keep.has(name.slice(0, -DRIVE_SUFFIX.length))) {
-            yield* fs.remove(file).pipe(Effect.ignore);
-          }
+          const version = name.slice(0, -DRIVE_SUFFIX.length);
+          yield* withVersionLock(
+            version,
+            Effect.suspend(() => (keep.has(version) ? Effect.void : fs.remove(file))),
+          ).pipe(Effect.ignore);
         } else if (name.endsWith(LEGACY_DRIVE_SUFFIX)) {
           yield* fs.remove(file).pipe(Effect.ignore);
         } else if (name.startsWith(BUILD_PREFIX)) {

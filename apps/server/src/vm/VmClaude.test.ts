@@ -187,9 +187,11 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         const prepared = yield* Deferred.make<void>();
         // While an instance's version is unknown, the others' are prepared but nothing is dropped.
         const first = yield* Ref.make<ReadonlyArray<string>>([]);
+        // A boot was handed 9.9.0 just before that, and opens it later.
+        const booting = yield* Ref.make<ReadonlyArray<string>>([]);
         const claude = yield* VmClaude.make;
         yield* claude.bind({
-          versionFor: () => Effect.succeed(null),
+          versionFor: () => Effect.succeed("9.9.0"),
           // The second part is pulled once the first change was prepared.
           versions: Stream.concat(
             Stream.make({ versions: ["9.9.1"], complete: false }).pipe(
@@ -198,10 +200,23 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
                   home.drives.pipe(
                     Effect.orDie,
                     Effect.flatMap((at) => Ref.set(first, at)),
+                    Effect.andThen(claude.driveFor(VmId.make("booting")).pipe(Effect.orDie)),
                   ),
                 ).pipe(Stream.drain),
               ),
               Stream.concat(Stream.make({ versions: ["9.9.1"], complete: true })),
+              Stream.concat(
+                Stream.fromEffect(
+                  home.drives.pipe(
+                    Effect.orDie,
+                    Effect.flatMap((at) => Ref.set(booting, at)),
+                    Effect.andThen(TestClock.adjust("11 minutes")),
+                  ),
+                ).pipe(Stream.drain),
+              ),
+              Stream.concat(
+                Stream.make({ versions: ["9.9.1", SDK_CLAUDE.version], complete: true }),
+              ),
             ),
             Stream.fromEffect(Deferred.succeed(prepared, undefined)).pipe(Stream.drain),
           ),
@@ -212,6 +227,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         const kept = yield* Ref.get(first);
         assert.include(kept, "9.9.0.verified.sqfs");
         assert.include(kept, "9.9.1.verified.sqfs");
+        assert.include(yield* Ref.get(booting), "9.9.0.verified.sqfs");
         assert.deepStrictEqual(yield* home.drives, [
           `${SDK_CLAUDE.version}.verified.sqfs`,
           "9.9.1.verified.sqfs",

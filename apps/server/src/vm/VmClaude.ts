@@ -15,9 +15,11 @@ import {
 } from "@t3tools/vm-firecracker/claude";
 import { makeUserConfigDrives } from "@t3tools/vm-firecracker/claude-user-config";
 import { VmClaudeSource, VmUserConfigSource } from "@t3tools/vm-firecracker/runtime";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -43,6 +45,9 @@ const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const FIRST_CHECK_WAIT = "10 seconds";
 /** The same when the last server on this home saved a version, which is rarely another. */
 const FIRST_CHECK_WAIT_SAVED = "2 seconds";
+
+/** Long enough for a boot to open the drive it was handed. */
+const BOOT_OPENS_DRIVE = Duration.minutes(10);
 
 export class VmClaudeUnavailableError extends Schema.TaggedError<VmClaudeUnavailableError>()(
   "VmClaudeUnavailableError",
@@ -121,6 +126,8 @@ export const make = Effect.gen(function* () {
     searchPath: environment.PATH,
   });
   const bound = yield* Deferred.make<VmClaudeProviders>();
+  // When a boot last asked for a version. It opens the drive only once the VM starts.
+  const booting = new Map<string, number>();
   // Per host version: the release to run, or null when it wasn't tested with this SDK.
   const releases = new Map<string, GuestClaude | null>();
 
@@ -162,6 +169,9 @@ export const make = Effect.gen(function* () {
       );
   }, Effect.provideContext(context));
 
+  const markBooting = (version: string) =>
+    Effect.map(Clock.currentTimeMillis, (now) => void booting.set(version, now));
+
   // Ahead of the next boot, only where VM threads already run: the first drive comes with the
   // first VM. Running VMs keep a removed version's drive open.
   const prepare = Effect.fn("VmClaude.prepare")(function* ({
@@ -171,15 +181,23 @@ export const make = Effect.gen(function* () {
     if (!(yield* drives.used.pipe(Effect.provideContext(context)))) return;
     for (const version of versions) yield* driveForVersion(version).pipe(Effect.ignore);
     if (!complete) return;
+    const wanted = new Set([SDK_CLAUDE.version, ...versions]);
+    const openedBefore = (yield* Clock.currentTimeMillis) - Duration.toMillis(BOOT_OPENS_DRIVE);
     yield* drives
-      .sweep(new Set([SDK_CLAUDE.version, ...versions]))
+      .sweep({
+        has: (version) => wanted.has(version) || (booting.get(version) ?? 0) > openedBefore,
+      })
       .pipe(Effect.provideContext(context));
   });
 
   return VmClaude.of({
     driveFor: Effect.fn("VmClaude.driveFor")(function* (vmId: VmId) {
       const providers = yield* Deferred.await(bound);
-      return yield* driveForVersion(yield* providers.versionFor(vmId));
+      const version = yield* providers.versionFor(vmId);
+      if (version === null) return yield* driveForVersion(null);
+      // Again once it is there, since making it can take minutes.
+      yield* markBooting(version);
+      return yield* driveForVersion(version).pipe(Effect.tap(() => markBooting(version)));
     }),
     userConfigFor: Effect.fn("VmClaude.userConfigFor")(
       function* (vmId: VmId) {
