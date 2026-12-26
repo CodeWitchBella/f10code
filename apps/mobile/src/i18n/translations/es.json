@@ -14564,7 +14564,8 @@
   "dfb9e65e39976a88": "Este hilo solo se puede leer",
   "282d292085f59340": "Este hilo se ejecuta en el host, y este servidor solo ejecuta agentes en VM. Inicia un hilo nuevo para continuar.",
   "966d272bed1f3b55": [["branch"], " no está en el remoto. Haz push primero o elige otra rama."],
-  "110bb1df39f31652": [
+  "5391fd8c2cc537bc": ["Los cambios sin commit de ", ["branch"], " no estarán en la VM."],
+  "e5ddc5063c83cc0f": [
     [
       "commits",
       "plural",
@@ -14573,26 +14574,7 @@
         "other": [["commits"], " commits de ", ["branch"], " no tienen push"]
       }
     ],
-    " y ",
-    [
-      "files",
-      "plural",
-      {
-        "one": [["files"], " archivo no tiene commit"],
-        "other": [["files"], " archivos no tienen commit"]
-      }
-    ],
-    ", así que la VM no los tendrá."
-  ],
-  "3be23a644ba9c9af": [
-    [
-      "files",
-      "plural",
-      {
-        "one": [["files"], " archivo sin commit de ", ["branch"], " no estará en la VM."],
-        "other": [["files"], " archivos sin commit de ", ["branch"], " no estarán en la VM."]
-      }
-    ]
+    " y algunos cambios no tienen commit, así que la VM no los tendrá."
   ],
   "aa4c34a7e9e1f108": [
     [

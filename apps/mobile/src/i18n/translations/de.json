@@ -14581,7 +14581,8 @@
     ["branch"],
     " gibt es im Remote nicht. Pushe ihn zuerst oder wähle einen anderen Branch."
   ],
-  "110bb1df39f31652": [
+  "5391fd8c2cc537bc": ["Nicht committete Änderungen auf ", ["branch"], " fehlen in der VM."],
+  "e5ddc5063c83cc0f": [
     [
       "commits",
       "plural",
@@ -14590,26 +14591,7 @@
         "other": [["commits"], " Commits auf ", ["branch"], " sind nicht gepusht"]
       }
     ],
-    " und ",
-    [
-      "files",
-      "plural",
-      {
-        "one": [["files"], " Datei ist nicht committet"],
-        "other": [["files"], " Dateien sind nicht committet"]
-      }
-    ],
-    ". Das alles fehlt daher in der VM."
-  ],
-  "3be23a644ba9c9af": [
-    [
-      "files",
-      "plural",
-      {
-        "one": [["files"], " nicht committete Datei auf ", ["branch"], " fehlt in der VM."],
-        "other": [["files"], " nicht committete Dateien auf ", ["branch"], " fehlen in der VM."]
-      }
-    ]
+    " und einige Änderungen sind nicht committet. Das alles fehlt daher in der VM."
   ],
   "aa4c34a7e9e1f108": [
     [

@@ -410,25 +410,39 @@ it("a draft on a pull request's branch sends that branch, not the project folder
         branch: "pr/7",
       },
     });
+  const folder = {
+    isRepo: true,
+    hasPrimaryRemote: true,
+    isDefaultRef: true,
+    refName: "main",
+    headSha: "before",
+    hasWorkingTreeChanges: true,
+    workingTree: {
+      files: [{ path: "notes.txt", insertions: 1, deletions: 0 }],
+      insertions: 1,
+      deletions: 0,
+    },
+  };
+  const committed = Promise.withResolvers<void>();
+  let unpushedCommits = 0;
   using _status = answerRpc(WS_METHODS.subscribeVcsStatus, () =>
-    Stream.concat(
-      Stream.make({
-        _tag: "snapshot",
-        local: {
-          isRepo: true,
-          hasPrimaryRemote: true,
-          isDefaultRef: true,
-          refName: "main",
-          hasWorkingTreeChanges: true,
-          workingTree: {
-            files: [{ path: "notes.txt", insertions: 1, deletions: 0 }],
-            insertions: 1,
-            deletions: 0,
-          },
-        },
-        remote: null,
-      }),
-      Stream.never,
+    Stream.make({ _tag: "snapshot", local: folder, remote: null }).pipe(
+      Stream.concat(
+        Stream.fromEffect(
+          Effect.promise(() => committed.promise).pipe(
+            Effect.as({
+              _tag: "localUpdated",
+              local: {
+                ...folder,
+                headSha: "after",
+                hasWorkingTreeChanges: false,
+                workingTree: { files: [], insertions: 0, deletions: 0 },
+              },
+            }),
+          ),
+        ),
+      ),
+      Stream.concat(Stream.never),
     ),
   );
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
@@ -438,6 +452,7 @@ it("a draft on a pull request's branch sends that branch, not the project folder
         current: false,
         isDefault: name === "main",
         worktreePath: null,
+        ...(name === "main" ? { unpushedCommits } : {}),
       })),
       isRepo: true,
       hasPrimaryRemote: true,
@@ -461,8 +476,8 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   await expect.element(page.getByRole("combobox", { name: "Branch: pr/7" })).toBeVisible();
   await page.getByRole("button", { name: "Toggle thread details panel" }).click();
   await expect.element(page.getByRole("combobox", { name: "Workspace" })).toBeVisible();
-  const notice = page.getByText("1 uncommitted file on main won't be in the VM.");
-  // The folder is on main, so only a draft on main misses its files.
+  const notice = page.getByText("Uncommitted changes on main won't be in the VM.");
+  // The folder is on main, so only a draft on main misses its changes.
   const expectNotice = async (shown: boolean) => {
     const expected = expect.element(notice);
     await (shown ? expected.toBeVisible() : expected.not.toBeInTheDocument());
@@ -477,6 +492,12 @@ it("a draft on a pull request's branch sends that branch, not the project folder
   await expectNotice(true);
   drafts.setDraftThreadContext(draftId, { envMode: "worktree" });
   await expectNotice(true);
+  // Committed in a terminal: only the folder's status says so.
+  unpushedCommits = 1;
+  committed.resolve();
+  await expect
+    .element(page.getByText("1 commit on main isn't pushed, so the VM won't have it."))
+    .toBeVisible();
   drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "pr/7" });
   await expectNotice(false);
 

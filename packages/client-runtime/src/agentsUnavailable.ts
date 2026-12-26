@@ -306,39 +306,23 @@ export function vmBranchNotice(
 ): string | null {
   const { branch, state } = input;
   if (branch === null || state === null) return null;
-  if (state.missing) {
-    return input.workspaceMode === "worktree" || branch === input.pullRequestBranch
-      ? null
-      : resolve(msg`${{ branch }} isn't on the remote. Push it first, or pick another branch.`);
+  // A pull request's branch, or a new branch's base, may come from elsewhere than the remote's list.
+  if (state.missing && input.workspaceMode === "local" && branch !== input.pullRequestBranch) {
+    return resolve(msg`${{ branch }} isn't on the remote. Push it first, or pick another branch.`);
   }
-  const { unpushedCommits: commits, uncommittedFiles: files } = state;
-  if (commits > 0 && files > 0) {
-    return resolve(
-      msg`${plural(
-        { commits },
-        {
-          one: part`${{ commits }} commit on ${{ branch }} isn't pushed`,
-          other: part`${{ commits }} commits on ${{ branch }} aren't pushed`,
-        },
-      )} and ${plural(
-        { files },
-        {
-          one: part`${{ files }} file isn't committed`,
-          other: part`${{ files }} files aren't committed`,
-        },
-      )}, so the VM won't have them.`,
-    );
-  }
-  if (files > 0) {
-    return resolve(
-      msg`${plural(
-        { files },
-        {
-          one: part`${{ files }} uncommitted file on ${{ branch }} won't be in the VM.`,
-          other: part`${{ files }} uncommitted files on ${{ branch }} won't be in the VM.`,
-        },
-      )}`,
-    );
+  const { unpushedCommits: commits, uncommittedChanges } = state;
+  if (uncommittedChanges) {
+    return commits === 0
+      ? resolve(msg`Uncommitted changes on ${{ branch }} won't be in the VM.`)
+      : resolve(
+          msg`${plural(
+            { commits },
+            {
+              one: part`${{ commits }} commit on ${{ branch }} isn't pushed`,
+              other: part`${{ commits }} commits on ${{ branch }} aren't pushed`,
+            },
+          )} and some changes aren't committed, so the VM won't have them.`,
+        );
   }
   return commits === 0
     ? null

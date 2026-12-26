@@ -43,6 +43,8 @@ import * as VcsStatuses from "./vcsStatuses.ts";
 
 // Share freshness across search and pagination keys, but keep it local to this registry.
 const serverRefsRevisionAtom = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
+const refsRevisionKey = (environmentId: EnvironmentId, cwd: string) =>
+  `${environmentId.length}:${environmentId}${cwd}`;
 
 type VcsRefsTarget = {
   readonly environmentId: EnvironmentId;
@@ -163,9 +165,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
         )
       : Option.none<VcsListRefsResult>();
   const refresh = Effect.fn("CachedVcsRefsState.refresh")(function* () {
-    const revisionAtom = serverRefsRevisionAtom(
-      `${environmentId.length}:${environmentId}${input.cwd}`,
-    );
+    const revisionAtom = serverRefsRevisionAtom(refsRevisionKey(environmentId, input.cwd));
     const bypassServerSnapshot =
       expectedRevision !== undefined &&
       registry !== undefined &&
@@ -265,21 +265,30 @@ function cachedVcsRefsChanges(
   );
 }
 
-// A background fetch moves refs without any client command, so lists already open reload on it.
-const reloadRefsWhenRevisionMoves =
+// A background fetch, or a commit or checkout made outside the app, moves refs without any client
+// command, so lists already open reload on it.
+const reloadRefsWhenTheyMove =
   (environmentId: EnvironmentId, cwd: string) =>
   <E, R>(statuses: Stream.Stream<VcsStatusResult, E, R>) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const registry = yield* AtomRegistry.AtomRegistry;
         let started = false;
-        let seen: number | undefined;
+        let revision: number | undefined;
+        let headSha: string | undefined;
+        let refName: string | null = null;
         return statuses.pipe(
           Stream.tap((status) => {
-            const previous = seen;
-            seen = status.refsRevision ?? previous;
+            const previous = { revision, headSha, refName };
             // A status cached before any poll has no revision, so the first one can follow a fetch.
-            const moved = started && seen !== previous;
+            revision = status.refsRevision ?? previous.revision;
+            headSha = status.headSha ?? previous.headSha;
+            refName = status.refName;
+            const moved =
+              started &&
+              (revision !== previous.revision ||
+                headSha !== previous.headSha ||
+                refName !== previous.refName);
             started = true;
             return moved ? invalidateCachedVcsRefs(registry, { environmentId, cwd }) : Effect.void;
           }),
@@ -292,8 +301,8 @@ export interface VmBranchState {
   readonly missing: boolean;
   /** Commits only on the user's own branch of that name. */
   readonly unpushedCommits: number;
-  /** Changed and untracked files, when the project folder has the branch checked out. */
-  readonly uncommittedFiles: number;
+  /** The project folder has the branch checked out, with changed or untracked files. */
+  readonly uncommittedChanges: boolean;
 }
 
 export function createVcsEnvironmentAtoms<R, E>(
@@ -331,14 +340,15 @@ export function createVcsEnvironmentAtoms<R, E>(
   const vmBranchState = Atom.family((key: string) => {
     const [environmentId, cwd, branch] = JSON.parse(key) as [EnvironmentId, string, string];
     const input = { cwd, query: branch, refKind: "vm" as const, limit: 1 };
-    // The target the clients' own readers use, so it adds no second subscription.
-    const folderStatus = statusReader(JSON.stringify([{ environmentId, cwd }]));
+    // `VcsStatuses` joins it with a checkout's other readers. On its own it starts no remote polling.
+    const folderStatus = statusReader(
+      JSON.stringify([{ environmentId, cwd, includeRemote: false }]),
+    );
+    const refsState = vcsRefsCacheStateAtom({ environmentId });
+    const loadedRevision = serverRefsRevisionAtom(refsRevisionKey(environmentId, cwd));
     return Atom.make((get): VmBranchState | null => {
       const status = AsyncResult.getOrElse(get(folderStatus), () => null);
-      const uncommittedFiles =
-        status?.refName === branch
-          ? (status.workingTree.fileCount ?? status.workingTree.files.length)
-          : 0;
+      const uncommittedChanges = status?.refName === branch && status.hasWorkingTreeChanges;
       const read = (fetch: boolean) => {
         const target = { environmentId, input: fetch ? { ...input, fetch } : input };
         return AsyncResult.getOrElse(get(listRefs(target)), () => null);
@@ -346,13 +356,17 @@ export function createVcsEnvironmentAtoms<R, E>(
       const stateOf = (listed: VcsListRefsResult): VmBranchState | null => {
         const ref = listed.refs.find(({ name }) => name === branch);
         if (ref !== undefined) {
-          return { missing: false, unpushedCommits: ref.unpushedCommits ?? 0, uncommittedFiles };
+          return { missing: false, unpushedCommits: ref.unpushedCommits ?? 0, uncommittedChanges };
         }
         return listed.queryMissing === true
-          ? { missing: true, unpushedCommits: 0, uncommittedFiles }
+          ? { missing: true, unpushedCommits: 0, uncommittedChanges }
           : null;
       };
       const listed = read(false);
+      // A commit ends the uncommitted changes before the list that counts it has reloaded.
+      const reloading = get(refsState).revision > get(loadedRevision);
+      const shown = Option.getOrNull(get.self<VmBranchState | null>());
+      if (reloading && shown !== null) return shown;
       if (listed === null) return null;
       // Only a fetch tells a branch pushed since the last one from one that isn't there.
       const known = stateOf(listed);
@@ -370,7 +384,7 @@ export function createVcsEnvironmentAtoms<R, E>(
           Effect.map(VcsStatuses.VcsStatuses, (statuses) =>
             statuses
               .checkout({ environmentId, cwd })
-              .pipe(reloadRefsWhenRevisionMoves(environmentId, cwd)),
+              .pipe(reloadRefsWhenTheyMove(environmentId, cwd)),
           ),
         ),
       )

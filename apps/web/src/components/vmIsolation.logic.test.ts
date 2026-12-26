@@ -6,6 +6,7 @@ import {
   resolveVmImageStatus,
   resolveVmIsolation,
   resolveVmUnavailableReason,
+  vmBranchNotice,
 } from "@t3tools/client-runtime/agents-unavailable";
 import { ThreadId, type VmAvailability, type VmState, vmWorkspaceCwd } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -265,6 +266,29 @@ describe("resolveVmWorkspaceOption", () => {
       note: "The VM image isn't downloaded yet. Starting the first VM thread downloads it, which can take a few minutes.",
     });
   });
+});
+
+describe("vmBranchNotice", () => {
+  it.each([
+    ["local", false, 0, false, null],
+    ["local", false, 0, true, "Uncommitted changes on main won't be in the VM."],
+    ["local", false, 2, false, "2 commits on main aren't pushed, so the VM won't have them."],
+    [
+      "local",
+      false,
+      1,
+      true,
+      "1 commit on main isn't pushed and some changes aren't committed, so the VM won't have them.",
+    ],
+    ["local", true, 0, true, "main isn't on the remote. Push it first, or pick another branch."],
+    ["worktree", true, 0, true, "Uncommitted changes on main won't be in the VM."],
+  ] as const)(
+    "%s, missing on the remote: %s, unpushed: %i, uncommitted: %s",
+    (workspaceMode, missing, unpushedCommits, uncommittedChanges, notice) => {
+      const state = { missing, unpushedCommits, uncommittedChanges };
+      expect(vmBranchNotice({ workspaceMode, branch: "main", state })).toBe(notice);
+    },
+  );
 });
 
 describe("resolveVmStatus", () => {

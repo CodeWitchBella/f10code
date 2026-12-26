@@ -112,7 +112,7 @@ These limits are defense in depth, not a security boundary: they make bugs in Li
    - **New branch** starts a branch of the thread's own, from the remote's default branch or another base you pick.
    - **Existing branch** works on a branch that's already on the remote. Several threads can work on the same one.
 
-   The VM has only what's on the remote. If the branch you pick has commits you haven't pushed, the new thread says so: push them first if the agent needs them.
+   The VM has only what's on the remote. If the branch you pick has commits you haven't pushed, or changes you haven't committed, the new thread says so: commit and push them first if the agent needs them.
 
 3. Send your first message. T3 Code starts the VM and checks out the branch in `/workspace`; your project folder doesn't change. A project's first VM thread takes longer to start, because T3 Code first makes the read-only copy of the repository that the project's VM threads share.
 

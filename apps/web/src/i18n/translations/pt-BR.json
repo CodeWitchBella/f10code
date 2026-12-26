@@ -23057,7 +23057,8 @@
     ["branch"],
     " não está no remoto. Faça push dele primeiro ou escolha outro branch."
   ],
-  "110bb1df39f31652": [
+  "5391fd8c2cc537bc": ["As alterações sem commit de ", ["branch"], " não estarão na VM."],
+  "e5ddc5063c83cc0f": [
     [
       "commits",
       "plural",
@@ -23066,26 +23067,7 @@
         "other": [["commits"], " commits de ", ["branch"], " não tiveram push"]
       }
     ],
-    " e ",
-    [
-      "files",
-      "plural",
-      {
-        "one": [["files"], " arquivo está sem commit"],
-        "other": [["files"], " arquivos estão sem commit"]
-      }
-    ],
-    ", então a VM não os terá."
-  ],
-  "3be23a644ba9c9af": [
-    [
-      "files",
-      "plural",
-      {
-        "one": [["files"], " arquivo sem commit de ", ["branch"], " não estará na VM."],
-        "other": [["files"], " arquivos sem commit de ", ["branch"], " não estarão na VM."]
-      }
-    ]
+    " e algumas alterações estão sem commit, então a VM não os terá."
   ],
   "aa4c34a7e9e1f108": [
     [
