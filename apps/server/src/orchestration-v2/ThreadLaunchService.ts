@@ -61,7 +61,6 @@ import {
   formatGeneratedBranchName,
   isTemporaryWorktreeBranch,
 } from "@t3tools/shared/git";
-import { withoutInheritedValues } from "@t3tools/shared/vmAccess";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -1995,17 +1994,6 @@ const make = Effect.gen(function* () {
                 : { outputSchema: input.initialMessage.outputSchema }),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };
-      const vmAccess =
-        input.vmAccess === undefined
-          ? undefined
-          : withoutInheritedValues(
-              yield* serverSettings.getSettings.pipe(
-                Effect.mapError(mapError(input, "create-thread", candidateThreadId)),
-              ),
-              input.projectId,
-              {},
-              input.vmAccess,
-            );
       const claimDispatch =
         input.reuseExistingThread === true
           ? threads.dispatch({
@@ -2014,7 +2002,9 @@ const make = Effect.gen(function* () {
               threadId: candidateThreadId,
               expectedEmpty: true,
               ...(vm ? { isolation: "vm", branch: initialBranch } : {}),
-              ...(vmAccess === undefined ? {} : { vmAccess: { reset: true, ...vmAccess } }),
+              ...(input.vmAccess === undefined
+                ? {}
+                : { vmAccess: { ...input.vmAccess, reset: true } }),
             })
           : threads.dispatch({
               type: "thread.create",
@@ -2033,7 +2023,7 @@ const make = Effect.gen(function* () {
                 : { reviewPullRequest: input.reviewPullRequest }),
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
               ...(vm ? { isolation: "vm" } : {}),
-              ...(vmAccess === undefined ? {} : { vmAccess }),
+              ...(input.vmAccess === undefined ? {} : { vmAccess: input.vmAccess }),
               ...(input.group === undefined ? {} : { group: input.group }),
               ...(input.importedNativeThread === undefined
                 ? {}

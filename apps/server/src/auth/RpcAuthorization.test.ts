@@ -900,12 +900,6 @@ it.effect("choosing a VM thread's access needs provider management on every path
         vmAccess: { network: { "api.example.com": true } },
       }).pipe(Effect.flip),
       client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
-        type: "thread.tool-overrides.set",
-        commandId,
-        threadId,
-        toolOverrides,
-      }).pipe(Effect.flip),
-      client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
         ...start,
         type: "thread.create",
         commandId,

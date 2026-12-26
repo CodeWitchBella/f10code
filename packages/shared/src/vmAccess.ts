@@ -31,7 +31,7 @@ export interface VmAccess {
   readonly readableProjects: ReadonlySet<ProjectId>;
   /** Every entry the thread may reach; a host it turned off matches none of them. */
   readonly allowlist: ReadonlyArray<string>;
-  /** `null`: the thread goes without the settings' credential for this entry. */
+  /** `null`: the thread goes without one there, also where a wider entry has one. */
   readonly credentials: ReadonlyArray<{
     readonly entry: string;
     readonly credential: VmNetworkCredential | null;
@@ -100,18 +100,24 @@ export function resolveVmAccess(
       (allowed) => allowed === entry || covers(allowed, entry) || covers(entry, allowed),
     );
 
-  const credentialsOff = overrides.credentials ?? {};
-  const settingsCredentials = Object.entries(project.vmNetworkCredentials).map(
-    ([host, credential]) => ({ entry: normalizeVmHostName(host), credential }),
+  const settingsCredentials = new Map(
+    Object.entries(project.vmNetworkCredentials).map(([host, credential]) => [
+      normalizeVmHostName(host),
+      credential,
+    ]),
   );
-  const credentials = settingsCredentials.map(({ entry, credential }) => {
-    const on = !Object.hasOwn(credentialsOff, entry);
+  const credentialsOff = new Set(Object.keys(overrides.credentials ?? {}));
+  // One it turned off stays after settings drop it, or a wildcard's would take its place.
+  const credentialEntries = [...new Set([...settingsCredentials.keys(), ...credentialsOff])];
+  const credentials = credentialEntries.map((entry) => {
+    const credential = settingsCredentials.get(entry);
+    const on = !credentialsOff.has(entry);
     return {
       entry,
-      scheme: credential.scheme,
-      ...(credential.name === undefined ? {} : { name: credential.name }),
+      ...(credential === undefined ? {} : { scheme: credential.scheme }),
+      ...(credential?.name === undefined ? {} : { name: credential.name }),
       on,
-      inherited: true,
+      inherited: credential !== undefined,
       source: on ? settingsSource("vmNetworkCredentials") : ("thread" as const),
       reachable: reaches(entry),
     };
@@ -158,9 +164,9 @@ export function resolveVmAccess(
       readableProjects.filter(({ on }) => on).map((project) => project.projectId),
     ),
     allowlist,
-    credentials: settingsCredentials.map(({ entry, credential }) => ({
+    credentials: credentialEntries.map((entry) => ({
       entry,
-      credential: Object.hasOwn(credentialsOff, entry) ? null : credential,
+      credential: credentialsOff.has(entry) ? null : settingsCredentials.get(entry)!,
     })),
     mcpServers: new Set(mcpServers.filter(({ on }) => on).map(({ name }) => name)),
   };
@@ -178,7 +184,10 @@ function applySwitches<Value>(
   return next.size === 0 ? undefined : Object.fromEntries(next);
 }
 
-/** What a thread stores after `change`; a part with nothing changed is undefined, which clears it. */
+/**
+ * What a thread stores after `change`; a part with nothing changed is undefined, which clears it.
+ * A choice equal to the settings' is kept: dropped, it would follow them once they widen.
+ */
 export function applyVmAccessChange(
   owner: VmAccessOwner,
   change: VmAccessChange,
@@ -206,79 +215,21 @@ export function applyVmAccessChange(
   };
 }
 
-/**
- * `change` with what the settings already give turned into "follow the settings", so a thread
- * stores only what differs.
- */
-export function withoutInheritedValues(
-  settings: ServerSettings,
-  projectId: ProjectId | null,
-  owner: VmAccessOwner,
-  change: VmAccessChange,
-): VmAccessChange {
-  const { view } = resolveVmAccess(settings, projectId, {});
-  const after = applyVmAccessChange(owner, change).vmAccess?.network ?? {};
-  const inheritedHosts = view.network.map(({ entry }) => entry);
-  const wildcards = [
-    ...inheritedHosts,
-    ...Object.keys(after).filter((entry) => after[entry] === true),
-  ];
-  const follow = <Value>(
-    entries: Readonly<Record<string, Value | null>>,
-    isInherited: (name: string, value: Value) => boolean,
-  ): Record<string, Value | null> =>
-    Object.fromEntries(
-      Object.entries(entries).map(([name, value]) => [
-        name,
-        value !== null && isInherited(name, value) ? null : value,
-      ]),
-    );
-  const inheritedProjects = new Set<string>(view.readableProjects.map((row) => row.projectId));
-  const inheritedServers = new Map<string, boolean>(
-    view.mcpServers.map(({ name, inherited }) => [name, inherited]),
-  );
-  const { forge, readableProjects, network, mcpServers, ...rest } = change;
-  return {
-    ...rest,
-    ...(forge === undefined ? {} : { forge: forge === view.forge.inherited ? null : forge }),
-    ...(readableProjects === undefined
-      ? {}
-      : {
-          readableProjects: follow(
-            readableProjects,
-            (name, on) => on === inheritedProjects.has(name),
-          ),
-        }),
-    ...(network === undefined
-      ? {}
-      : {
-          network: follow(network, (entry, on) =>
-            on
-              ? inheritedHosts.includes(entry)
-              : !inheritedHosts.includes(entry) &&
-                !wildcards.some((wildcard) => covers(wildcard, entry)),
-          ),
-        }),
-    ...(mcpServers === undefined
-      ? {}
-      : {
-          // A switch for a server that isn't opted in would wait to take effect once it is.
-          mcpServers: follow(
-            mcpServers,
-            (name, on) => !inheritedServers.has(name) || on === inheritedServers.get(name),
-          ),
-        }),
-  };
-}
+/** Of the environment's server, the only one that can be opted in. */
+const vmServerCommand = (settings: ServerSettings, name: string) => {
+  const transport = settings.mcpServers[name]?.transport;
+  return transport?.type === "stdio" ? JSON.stringify([transport.command, transport.args]) : "";
+};
 
 /**
  * Whether `after` lets a project's VM threads do anything `before` didn't, or runs another setup
- * in their VMs. Used for a settings change by someone who may not widen it.
+ * in their VMs. Used for a settings change by someone who may not widen it. An MCP server that is
+ * newly opted in counts even while off, since a thread may have it on; so does another command.
  */
 export function widensVmAccess(
   before: ServerSettings,
   after: ServerSettings,
-  projectId: ProjectId,
+  projectId: ProjectId | null,
 ): boolean {
   const old = resolveVmAccess(before, projectId, {});
   const next = resolveVmAccess(after, projectId, {});
@@ -292,7 +243,14 @@ export function widensVmAccess(
       (entry) => !oldHosts.has(entry) && !old.allowlist.some((wildcard) => covers(wildcard, entry)),
     ) ||
     next.credentials.some((entry) => !oldCredentials.has(JSON.stringify(entry))) ||
-    [...next.mcpServers].some((name) => !old.mcpServers.has(name)) ||
+    next.view.mcpServers.some(({ name, on }) => {
+      const known = old.view.mcpServers.find((server) => server.name === name);
+      return (
+        known === undefined ||
+        (on && !known.on) ||
+        vmServerCommand(before, name) !== vmServerCommand(after, name)
+      );
+    }) ||
     resolveProjectSettings(before, projectId).settings.vmSetupScript !==
       resolveProjectSettings(after, projectId).settings.vmSetupScript
   );

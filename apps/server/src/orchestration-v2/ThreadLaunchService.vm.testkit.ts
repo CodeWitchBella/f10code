@@ -736,10 +736,8 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
     const plain = yield* launches.launch(
       launchInput({ command: "launch:plain", thread: "thread:plain" }),
     );
-    // Only what differs from the settings is the thread's own.
-    assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread.vmAccess, {
-      network: { "api.example.com": true },
-    });
+    // As chosen, also where the settings agree now: they can widen later.
+    assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread.vmAccess, vmAccess);
     assert.deepEqual(yield* networkOf(threadId), ["npm.example.com", "api.example.com"]);
     assert.deepEqual(yield* networkOf(plain.threadId), ["npm.example.com"]);
     // An empty thread that a launch claims takes that launch's choice, not an earlier one.
@@ -753,7 +751,7 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
 
     const changed = yield* VmAccess.update({
       threadId,
-      change: { reset: true, forge: "read", readableProjects: { [projectId]: false } },
+      change: { reset: true, forge: "read" },
     });
     assert.deepEqual(changed.forge, {
       value: "read",
@@ -775,7 +773,8 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
     yield* Effect.gen(function* () {
       const access = yield* VmAccess.VmAccess;
       yield* Effect.raceFirst(
-        Stream.runHead(access.changes),
+        // Past the ones it starts with.
+        access.changes.pipe(Stream.drop(2), Stream.runHead),
         Effect.forever(VmAccess.update({ threadId, change: { reset: true } })),
       );
       assert.deepEqual((yield* access.forThread(threadId))?.access.allowlist, ["npm.example.com"]);
@@ -794,6 +793,7 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
       workspaceStrategy: { type: "root" as const },
     };
     yield* tasks.upsert({ ...task, vmAccess });
+    yield* settings.updateSettings({ vmNetworkAllowlist: ["npm.example.com", "new.example.com"] });
     // A save by a client that doesn't know of access keeps it.
     assert.deepEqual((yield* tasks.upsert(task)).task.vmAccess, vmAccess);
     yield* tasks.runNow({ id: task.id });
@@ -801,7 +801,12 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
       projectId,
       includeSubagents: false,
     })).find(({ id }) => id !== threadId && id !== plain.threadId);
-    assert.deepEqual(yield* networkOf(started!.id), ["npm.example.com", "api.example.com"]);
+    assert.deepEqual((yield* threads.getThreadProjection(started!.id)).thread.vmAccess, vmAccess);
+    assert.deepEqual(yield* networkOf(started!.id), [
+      "npm.example.com",
+      "new.example.com",
+      "api.example.com",
+    ]);
     const moved = yield* tasks.upsert({ ...task, projectId: ProjectId.make("elsewhere") });
     assert.isUndefined(moved.task.vmAccess);
   }).pipe(Effect.provide(harness.layer));

@@ -138,10 +138,23 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
   return { ...command, attachments };
 });
 
+/** For a caller without `providers:manage`: skill switches are its to set, MCP servers' are not. */
+const requireMcpSwitchesKept = Effect.fn("ThreadMessageIntake.requireMcpSwitchesKept")(function* (
+  command: Extract<OrchestrationV2Command, { readonly type: "thread.tool-overrides.set" }>,
+) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const { thread } = yield* threads.getThreadRecords(command.threadId, []);
+  const kept = new Map(Object.entries(thread.toolOverrides?.mcpServers ?? {}));
+  const next = Object.entries(command.toolOverrides.mcpServers ?? {});
+  if (next.length !== kept.size || next.some(([name, on]) => kept.get(name) !== on)) {
+    return yield* rpcAuthorizationError(AuthProvidersManageScope);
+  }
+});
+
 /**
  * `sender.managesProviders` is whether the caller holds `providers:manage`. RPC authorization
- * has already checked every command whose payload shows a provider sign-out; a queued edit
- * that keeps its attachments is the one case decided here.
+ * has already checked what a payload alone shows; decided here are a queued edit that keeps its
+ * attachments and tool switches that may keep the MCP servers' as they are.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   incoming: OrchestrationV2Command,
@@ -153,6 +166,9 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       : incoming.type === "queued-run.edit" && !sender.managesProviders
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
+  if (command.type === "thread.tool-overrides.set" && !sender.managesProviders) {
+    yield* requireMcpSwitchesKept(command);
+  }
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;

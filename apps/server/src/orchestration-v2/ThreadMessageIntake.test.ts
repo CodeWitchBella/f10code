@@ -16,6 +16,7 @@ import {
   ThreadId,
   type OrchestrationV2Command,
   type OrchestrationV2ServerCommand,
+  type ThreadToolOverrides,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -372,6 +373,23 @@ it.effect("a queued /logout edit without provider management must keep an attach
       ]);
       expect(captured[1]).not.toHaveProperty("attachments");
       expect(captured[2]).not.toHaveProperty("attachments");
+
+      // Switching an MCP server takes the permission too; switching only skills doesn't.
+      const setTools = (toolOverrides: ThreadToolOverrides) =>
+        dispatchCommand(
+          {
+            type: "thread.tool-overrides.set",
+            commandId: CommandId.make("set-tools"),
+            threadId,
+            toolOverrides,
+          },
+          { managesProviders: false },
+        ).pipe(Effect.flip);
+      const refused = yield* setTools({ skills: { review: false }, mcpServers: { docs: false } });
+      expect(refused._tag).toBe("EnvironmentAuthorizationError");
+      expect(captured).toHaveLength(3);
+      yield* setTools({ skills: { review: false } });
+      expect(captured).toHaveLength(4);
     }).pipe(Effect.provide(makeIntakeRuntime(captured)));
   }).pipe(Effect.provide(layerIntakeTest)),
 );

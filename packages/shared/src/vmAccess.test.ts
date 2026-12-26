@@ -3,16 +3,10 @@ import {
   ProjectId,
   type ProjectSettingsOverrides,
   type ServerSettings,
-  type VmAccessChange,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  applyVmAccessChange,
-  resolveVmAccess,
-  widensVmAccess,
-  withoutInheritedValues,
-} from "./vmAccess.ts";
+import { applyVmAccessChange, resolveVmAccess, widensVmAccess } from "./vmAccess.ts";
 
 const project = ProjectId.make("project-vm");
 const shared = ProjectId.make("project-shared");
@@ -26,18 +20,17 @@ const withProject = (
   projectSettingsOverrides: { [project]: overrides },
 });
 
-/** What a thread stores after a change made while `settings` applied. */
-const stored = (settings: ServerSettings, change: VmAccessChange) =>
-  applyVmAccessChange({}, withoutInheritedValues(settings, project, {}, change));
-
 describe("VM thread access", () => {
   it("keeps what the thread changed and follows the settings for the rest", () => {
     const before = withProject({ vmNetworkAllowlist: ["npm.example.com", "pypi.example.com"] });
-    const owner = stored(before, {
-      forge: "read",
-      readableProjects: { [shared]: true },
-      network: { "pypi.example.com": false, "api.example.com": true },
-    });
+    const owner = applyVmAccessChange(
+      {},
+      {
+        forge: "read",
+        readableProjects: { [shared]: true },
+        network: { "pypi.example.com": false, "api.example.com": true },
+      },
+    );
     expect(resolveVmAccess(before, project, owner).allowlist).toEqual([
       "npm.example.com",
       "api.example.com",
@@ -63,30 +56,48 @@ describe("VM thread access", () => {
     expect(applyVmAccessChange(owner, { reset: true })).toEqual({});
   });
 
-  it("stores nothing for a choice the settings already make", () => {
-    const settings = withProject(
-      { vmNetworkAllowlist: ["*.example.com"] },
-      {
-        mcpServers: {
-          docs: {
-            enabled: true,
-            vmThreads: true,
-            transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
-          },
+  it("stays as narrow as it was chosen when the settings widen later", () => {
+    const server = (enabled: boolean) => ({
+      mcpServers: {
+        docs: {
+          enabled,
+          vmThreads: true,
+          transport: { type: "stdio" as const, command: "docs-mcp", args: [], env: [] },
         },
       },
+    });
+    const wide = withProject(
+      {
+        vmNetworkAllowlist: ["api.example.com"],
+        vmReadableProjects: [shared],
+        vmNetworkCredentials: { "*.example.com": { scheme: "bearer", value: "wide" } },
+      },
+      server(true),
     );
-    expect(
-      stored(settings, {
-        forge: "open-pull-requests",
+    // Chosen while the settings gave none of it, and so no different from them.
+    const owner = applyVmAccessChange(
+      {},
+      {
+        forge: "off",
         readableProjects: { [shared]: false },
-        network: { "*.example.com": true, "elsewhere.example.net": false },
-        mcpServers: { docs: true, unknown: true },
-      }),
-    ).toEqual({});
-    // Covered by the wildcard, so turning it off means something.
-    expect(stored(settings, { network: { "a.example.com": false } }).vmAccess).toEqual({
-      network: { "a.example.com": false },
+        network: { "api.example.com": false },
+        credentials: { "api.example.com": false },
+        mcpServers: { docs: false },
+      },
+    );
+    const access = resolveVmAccess(wide, project, owner);
+    expect(access.forge).toBe("off");
+    expect(access.readableProjects.size).toBe(0);
+    expect(access.allowlist).toEqual([]);
+    expect(access.mcpServers.size).toBe(0);
+    // Without the exact entry the wildcard's would be sent to it.
+    expect(access.credentials).toContainEqual({ entry: "api.example.com", credential: null });
+    expect(access.view.credentials[1]).toEqual({
+      entry: "api.example.com",
+      on: false,
+      inherited: false,
+      source: "thread",
+      reachable: false,
     });
   });
 

@@ -65,17 +65,19 @@ export function makeSubagentChildThread(input: {
   readonly creationSource: OrchestrationV2CreationSource;
 }): OrchestrationV2AppThread {
   // The remote parent delegated the parent thread, not its subagents.
-  // Nor does a subagent take part in its parent's move, or join its group. Its access is its VM's,
-  // so its parent's, which can still change.
+  // Nor does a subagent take part in its parent's move, or join its group.
   const {
     delegatedFrom: _delegatedFrom,
     handoff: _handoff,
     group: _group,
-    vmAccess: _vmAccess,
+    vmAccess,
     ...inherited
   } = input.parentThread;
   return {
     ...inherited,
+    // A native one works in its parent's VM and has that VM's access as it is then; any other
+    // gets a VM of its own, which may reach no more than its parent's.
+    ...(vmAccess === undefined || input.creationSource === "provider" ? {} : { vmAccess }),
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,

@@ -256,8 +256,9 @@ export const VmAccessOverrides = Schema.Struct({
 export type VmAccessOverrides = typeof VmAccessOverrides.Type;
 
 /**
- * A change to a thread's access, entry by entry, so two clients never undo each other's. `null`
- * follows the settings again, as does a value the settings already give.
+ * A change to a thread's access, entry by entry, so two clients never undo each other's. Only
+ * `null` follows the settings again. Any other value stays as chosen, also one the settings
+ * already give, so a client sends only what the user changed.
  */
 export const VmAccessChange = Schema.Struct({
   /** Everything follows the settings again, before the rest applies. */
@@ -309,7 +310,8 @@ export const VmAccessView = Schema.Struct({
   credentials: Schema.Array(
     Schema.Struct({
       entry: Schema.String,
-      scheme: VmNetworkCredentialScheme,
+      /** Absent for one the thread turned off that the settings no longer have. */
+      scheme: Schema.optionalKey(VmNetworkCredentialScheme),
       name: Schema.optionalKey(Schema.String),
       ...VmAccessSwitch,
       /** False while the network rows let nothing it is for through, so it is never sent. */

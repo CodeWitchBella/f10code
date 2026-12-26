@@ -7,8 +7,11 @@ import {
   CommandId,
   isProviderNativeSubagentThread,
   type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+  type ProjectId,
   type ServerSettings as ServerSettingsValue,
   type ThreadId,
+  type VmAccessChange,
   VmAccessError,
   type VmAccessGetInput,
   type VmAccessUpdateInput,
@@ -21,7 +24,6 @@ import {
   isStorableVmAccess,
   resolveVmAccess,
   type VmAccess as ResolvedVmAccess,
-  withoutInheritedValues,
 } from "@t3tools/shared/vmAccess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -74,6 +76,21 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const settings = yield* ServerSettings.ServerSettingsService;
     const eventSink = yield* EventSink.EventSinkV2;
+    // Starts with one, so what was missed between a failure and the next try is checked too.
+    const threadChanges = (eventType: OrchestrationV2DomainEvent["type"]): Stream.Stream<unknown> =>
+      Stream.unwrap(
+        Effect.map(eventSink.latestSequence(), (afterSequence) =>
+          Stream.concat(Stream.succeed(undefined), eventSink.stream({ afterSequence, eventType })),
+        ),
+      ).pipe(
+        Stream.catchCause((cause) =>
+          Stream.fromEffectDrain(
+            Effect.logWarning("Lost the changes to VM threads' access; watching again", {
+              cause,
+            }).pipe(Effect.andThen(Effect.sleep("1 second"))),
+          ).pipe(Stream.concat(Stream.suspend(() => threadChanges(eventType)))),
+        ),
+      );
     return {
       forThread: Effect.fn("VmAccess.forThread")(
         function* (threadId: ThreadId) {
@@ -96,13 +113,14 @@ export const layer = Layer.effect(
             ),
           ),
       ),
-      changes: Stream.merge(
-        settings.streamChanges,
-        Stream.unwrap(
-          Effect.map(eventSink.latestSequence(), (afterSequence) =>
-            eventSink.stream({ afterSequence, eventType: "thread.vm-access-updated" }),
-          ),
-        ).pipe(Stream.orDie),
+      changes: Stream.mergeAll(
+        [
+          settings.streamChanges,
+          threadChanges("thread.vm-access-updated"),
+          // Its MCP server switches.
+          threadChanges("thread.tool-overrides-updated"),
+        ],
+        { concurrency: "unbounded" },
       ).pipe(Stream.map(() => undefined)),
     };
   }),
@@ -130,20 +148,46 @@ export const view = Effect.fn("VmAccess.view")(function* (input: VmAccessGetInpu
     Effect.mapError(failed),
   );
   if ("threadId" in input) return viewOf(settings, yield* requireThread(input.threadId));
-  return resolveVmAccess(
-    settings,
-    input.projectId,
-    applyVmAccessChange(
-      {},
-      withoutInheritedValues(settings, input.projectId, {}, input.change ?? {}),
-    ),
-  ).view;
+  return resolveVmAccess(settings, input.projectId, applyVmAccessChange({}, input.change ?? {}))
+    .view;
 });
 
 /**
- * Changes a thread's own access, for a caller allowed to. A project or server nobody has is
- * refused rather than kept for one that appears later.
+ * Refuses to turn on a project or server nobody has, rather than keep it for one that appears
+ * later. For a person's choice only: a copy of a thread's access is taken as it is.
  */
+export const requireKnown = Effect.fn("VmAccess.requireKnown")(function* (
+  projectId: ProjectId,
+  change: VmAccessChange,
+) {
+  const added = Object.entries(change.readableProjects ?? {}).flatMap(([id, on]) =>
+    on === true ? [id] : [],
+  );
+  if (added.length > 0) {
+    const projects = yield* (yield* ProjectStore.ProjectStoreV2)
+      .list()
+      .pipe(Effect.mapError(failed));
+    const known = new Set<string>(projects.map((project) => project.projectId));
+    const unknown = added.find((id) => !known.has(id));
+    if (unknown !== undefined) {
+      return yield* new VmAccessError({ reason: "unknown-project", detail: unknown });
+    }
+  }
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+    Effect.mapError(failed),
+  );
+  const servers = new Set<string>(
+    resolveVmAccess(settings, projectId, {}).view.mcpServers.map(({ name }) => name),
+  );
+  const unknownServer = Object.entries(change.mcpServers ?? {}).find(
+    ([name, on]) => on === true && !servers.has(name),
+  )?.[0];
+  if (unknownServer !== undefined) {
+    return yield* new VmAccessError({ reason: "unknown-mcp-server", detail: unknownServer });
+  }
+});
+
+/** Changes a thread's own access, for a caller allowed to. */
 export const update = Effect.fn("VmAccess.update")(function* ({
   threadId,
   change,
@@ -153,29 +197,8 @@ export const update = Effect.fn("VmAccess.update")(function* ({
     Effect.mapError(failed),
   );
   const thread = yield* requireThread(threadId);
-  const added = Object.entries(change.readableProjects ?? {}).flatMap(([projectId, on]) =>
-    on === true ? [projectId] : [],
-  );
-  const projects = new Set<string>(
-    added.length === 0
-      ? []
-      : (yield* (yield* ProjectStore.ProjectStoreV2).list().pipe(Effect.mapError(failed))).map(
-          ({ projectId }) => projectId,
-        ),
-  );
-  const unknownProject = added.find((projectId) => !projects.has(projectId));
-  if (unknownProject !== undefined) {
-    return yield* new VmAccessError({ reason: "unknown-project", detail: unknownProject });
-  }
-  const servers = new Set<string>(viewOf(settings, thread).mcpServers.map((server) => server.name));
-  const unknownServer = Object.entries(change.mcpServers ?? {}).find(
-    ([name, on]) => on === true && !servers.has(name),
-  )?.[0];
-  if (unknownServer !== undefined) {
-    return yield* new VmAccessError({ reason: "unknown-mcp-server", detail: unknownServer });
-  }
-  const applied = withoutInheritedValues(settings, thread.projectId, thread, change);
-  if (!isStorableVmAccess(applyVmAccessChange(thread, applied).vmAccess)) {
+  yield* requireKnown(thread.projectId, change);
+  if (!isStorableVmAccess(applyVmAccessChange(thread, change).vmAccess)) {
     return yield* new VmAccessError({ reason: "too-many-entries" });
   }
   yield* threads
@@ -183,7 +206,7 @@ export const update = Effect.fn("VmAccess.update")(function* ({
       type: "thread.vm-access.update",
       commandId: CommandId.make(`server:vm-access:${yield* randomUuidV4}`),
       threadId: thread.id,
-      change: applied,
+      change,
     })
     .pipe(Effect.mapError(failed));
   return viewOf(settings, yield* requireThread(thread.id));

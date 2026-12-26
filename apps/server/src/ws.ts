@@ -2,6 +2,7 @@ import {
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
+  ScheduledTaskError,
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -3466,6 +3467,7 @@ const layerWsRpc = (
           | FileSystem.FileSystem
           | ServerConfig.ServerConfig
           | ServerSettings.ServerSettingsService
+          | ProjectStore.ProjectStoreV2
           | DocumentText.DocumentText
         >();
         const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
@@ -3868,6 +3870,9 @@ const layerWsRpc = (
                 startup
                   .enqueueCommand(
                     Effect.gen(function* () {
+                      if (input.vmAccess !== undefined) {
+                        yield* VmAccess.requireKnown(input.projectId, input.vmAccess);
+                      }
                       const projectCheckStartedAt =
                         input.workspaceStrategy.type === "worktree" &&
                         input.workspaceStrategy.baseRef === undefined
@@ -3955,6 +3960,13 @@ const layerWsRpc = (
                         }),
                     ),
                     Effect.catchTags({
+                      VmAccessError: (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          cause,
+                        }),
                       AttachmentClaimError: (cause) =>
                         new OrchestrationV2ThreadLaunchError({
                           commandId: input.commandId,
@@ -4083,7 +4095,16 @@ const layerWsRpc = (
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
           [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
             subscribeScheduledTasks({ scheduledTasks, gatewayLink, scopes: currentSession.scopes }),
-          [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
+          [WS_METHODS.scheduledTasksUpsert]: (input) =>
+            (input.vmAccess == null
+              ? Effect.void
+              : VmAccess.requireKnown(input.projectId, input.vmAccess).pipe(
+                  Effect.provide(intakeContext),
+                  Effect.mapError(
+                    (cause) => new ScheduledTaskError({ message: cause.message, cause }),
+                  ),
+                )
+            ).pipe(Effect.andThen(scheduledTasks.upsert(input))),
           [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.setEnabled(input)),

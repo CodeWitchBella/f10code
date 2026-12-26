@@ -337,7 +337,9 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
 
 /**
  * Choosing what a VM thread may reach takes what changing its settings does, wherever it is
- * chosen. Tool switches count since they turn on servers that run on the host.
+ * chosen. MCP switches count since they turn on servers that run on the host. A
+ * `thread.tool-overrides.set` replaces them whether it changes them or not, which only
+ * ThreadMessageIntake.dispatchCommand can tell.
  */
 const choosesVmAccess = (method: string, payload: unknown): boolean => {
   if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
@@ -348,10 +350,7 @@ const choosesVmAccess = (method: string, payload: unknown): boolean => {
   }
   if (method !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand) return false;
   const command = payload as OrchestrationV2Command;
-  return (
-    command.type === "thread.tool-overrides.set" ||
-    (command.type === "thread.create" && command.toolOverrides !== undefined)
-  );
+  return command.type === "thread.create" && command.toolOverrides?.mcpServers !== undefined;
 };
 
 const requiredScopesForRpcCall = (
