@@ -179,9 +179,8 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   recorded start. The start is therefore a commit the remote has, even where the worktree begins at a
   newer commit that exists only in the VM. The host never names a guest folder to a client: clients
   send the thread, and the server looks the folder up.
-- **Deleting a thread never deletes work in its worktree.** The worktree goes only when it is clean
-  and pushed. Otherwise folder and branch stay for the other threads, since the VM's disk is the only
-  copy.
+- **Deleting a thread never deletes work in its worktree.** The worktree goes only when it has
+  nothing uncommitted, and its branch always stays: the VM's disk may hold the only copy.
 
 ### Delegation within a VM
 

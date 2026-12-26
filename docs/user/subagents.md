@@ -24,7 +24,7 @@ The subagent's details say which one it is. Ask for it in your prompt if it matt
 
 T3 Code limits what agents start in one VM: as many delegated tasks at once as its memory is meant for (3 with the default 4096 MiB, one more for each further GiB, 8 at most), 30 an hour, and a subagent's own subagents can't delegate further. An agent that reaches a limit is told so. For more at once, raise **Memory** in [**Settings → VM threads**](./vm-threads.md#settings).
 
-The VM keeps running while a subagent works, also after the parent's turn has ended; the result starts the parent's next turn. Deleting a subagent's thread removes its worktree, unless that has uncommitted or unpushed work: then it stays in the VM. **Delete VM** removes all of them, and a subagent you message again gets a new worktree from its branch as last pushed.
+The VM keeps running while a subagent works, also after the parent's turn has ended; the result starts the parent's next turn. Deleting a subagent's thread removes its worktree, unless that has uncommitted changes: then it stays in the VM. The branch stays either way. **Delete VM** removes all of them, with anything not pushed, and a subagent you message again gets a new worktree from its branch as last pushed.
 
 ## Follow and manage subagents
 
