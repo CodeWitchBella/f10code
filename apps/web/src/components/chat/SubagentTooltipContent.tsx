@@ -41,9 +41,20 @@ export function SubagentTooltipContent(props: {
   providers?: ReadonlyArray<ServerProvider> | undefined;
   driver?: ProviderDriverKind | undefined;
   elapsed?: ReactNode;
-  parentThread?: Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath"> | undefined;
+  parentThread?:
+    | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath" | "vmWorktreePath">
+    | undefined;
   childThread?:
-    | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath" | "modelSelection">
+    | Pick<
+        OrchestrationV2ThreadShell,
+        | "branch"
+        | "worktreePath"
+        | "modelSelection"
+        | "vmId"
+        | "vmWorktreePath"
+        | "lineage"
+        | "creationSource"
+      >
     | undefined;
   parentProject?: Pick<OrchestrationProjectShell, "workspaceRoot"> | undefined;
   childProject?: Pick<OrchestrationProjectShell, "id" | "title" | "workspaceRoot"> | undefined;
@@ -61,10 +72,6 @@ export function SubagentTooltipContent(props: {
     modelSlug,
     workspace: metadata,
   } = resolveSubagentMetadata({ ...props, modelSelection: childSelection }, messages);
-  const hasProjectRow =
-    props.parentThread !== undefined &&
-    props.childProject !== undefined &&
-    props.childProject.id !== props.parentThread.projectId;
   const preview = subagentDetailPreview(props);
   const providerModel = props.provider?.models.find((candidate) => candidate.slug === modelSlug);
   const childModel = props.provider
@@ -197,9 +204,8 @@ export function SubagentTooltipContent(props: {
         </span>
         {props.elapsed}
       </div>
-      {metadata.map(({ label, value }, index) => {
-        const Icon =
-          props.childThread?.branch && !(hasProjectRow && index === 0) ? GitBranchIcon : FolderIcon;
+      {metadata.map(({ label, value, icon }) => {
+        const Icon = icon === "branch" ? GitBranchIcon : FolderIcon;
         return (
           <div key={label} className="flex min-w-0 items-center gap-2">
             <Icon aria-hidden className="size-3 shrink-0" />

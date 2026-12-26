@@ -1,9 +1,10 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef, VM_WORKSPACE_PATH } from "@t3tools/contracts";
 import { T, useMessages, Var } from "gt-react";
 import { BoxIcon } from "lucide-react";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { orchestrationEnvironment } from "../../state/orchestration";
+import { useSharesVm, useVmThreadFolder } from "../../state/vmThread";
 import { Badge } from "../ui/badge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolveVmIsolationLevel, resolveVmStatus } from "../vmIsolation.logic";
@@ -17,6 +18,8 @@ export function ThreadVmBadge({ threadRef }: { readonly threadRef: ScopedThreadR
       input: { threadId: threadRef.threadId },
     }),
   ).data;
+  const shared = useSharesVm(threadRef);
+  const ownWorktree = useVmThreadFolder(threadRef) !== VM_WORKSPACE_PATH;
   const status = resolveVmStatus(state ?? undefined, m);
   const isolation = resolveVmIsolationLevel(state ?? undefined, m);
   return (
@@ -39,6 +42,15 @@ export function ThreadVmBadge({ threadRef }: { readonly threadRef: ScopedThreadR
           <span>{status.description}</span>
           {status.failure !== null ? <span>{status.failure}</span> : null}
           {isolation !== null ? <span>{isolation}</span> : null}
+          {shared ? (
+            <span>
+              {ownWorktree ? (
+                <T>Shared with other threads. This one works in its own worktree.</T>
+              ) : (
+                <T>Shared with other threads.</T>
+              )}
+            </span>
+          ) : null}
         </span>
       }
     >

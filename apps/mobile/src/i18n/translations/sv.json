@@ -6863,6 +6863,7 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
+  "1c872a7568586c24": "Andra trådar arbetar också i den här mappen, så de här diffarna kan innehålla deras ändringar.",
   "ee1d51844574a8f1": "Andra trådar arbetar också i den här VM:en. Tvångsstopp stoppar hela VM:en, och deras omgångar avslutas med den.",
   "889f626cd79e0c33": "Utelämna porten. VM-trådar når tillåtna värdar endast på port 443.",
   "9272831df5f1077f": "Använd ett värdnamn. VM-trådar kan inte nå IP-adresser.",
@@ -7496,6 +7497,8 @@
   "d842d00ea0b81447": "Gren",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Arbetsyta",
+  "c90c44090d870cee": "Egen worktree",
+  "3b852196edad0b57": "Delad mapp",
   "63288c286cbe98fd": [
     [
       "count",

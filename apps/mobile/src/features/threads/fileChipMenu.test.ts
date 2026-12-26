@@ -18,7 +18,7 @@ describe("file chips in a VM thread", () => {
     ["/etc/shot.png", ["copy-full-path"]],
     ["~/shot.png", ["copy-full-path"]],
   ])("copies the guest's path and never saves the host's file: %s", (href, actions) => {
-    const target = resolveFileChipTarget(href, "/repo", false, "/home/me")!;
+    const target = resolveFileChipTarget(href, "/workspace", false, "/home/me")!;
     expect(target.fullPath).toBe(href.startsWith("src") ? `/workspace/${href}` : href);
     expect(fileChipMenu(target, undefined, () => "image").actions.map(({ id }) => id)).toEqual(
       actions,

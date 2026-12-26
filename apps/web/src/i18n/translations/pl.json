@@ -3326,6 +3326,7 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Kontekst skompaktowano przed wysłaniem",
+  "1c872a7568586c24": "W tym folderze pracują też inne wątki, więc te różnice mogą zawierać ich zmiany.",
   "ee1d51844574a8f1": "W tej VM pracują też inne wątki. Wymuszone zatrzymanie zatrzymuje całą VM, a ich tury kończą się razem z nią.",
   "50bf2c8a1914d74d": "Nie jest już zarejestrowane na tym serwerze",
   "ff740b9a85183f7a": "Uruchamia się w ramach innych przepływów pracy",
@@ -3999,6 +4000,8 @@
   "d842d00ea0b81447": "Gałąź",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "c90c44090d870cee": "Własny worktree",
+  "3b852196edad0b57": "Wspólny folder",
   "63288c286cbe98fd": [
     [
       "count",
@@ -23929,6 +23932,8 @@
   "ab3eb29c2afd79f9": "Wymaga odpowiedzi",
   "bb587c71ad619254": "Nie udało się załadować subagentów",
   "56a3cb02e961194c": "Brak subagentów",
+  "14882746abdb30f3": "Współdzielona z innymi wątkami. Ten pracuje we własnym worktree.",
+  "c30fa78d019751ea": "Współdzielona z innymi wątkami.",
   "1108860eb12b1a2c": "Proaktywnie otwieraj panele subagentów, pull requestów i zmian",
   "5343a6d5a58c9fee": "Najpierw otwieraj aktywnych subagentów i powiązane pull requesty. Poza tym otwieraj Zmiany dla edycji w co najmniej 3 plikach lub 50 wierszach.",
   "03f05e395eb0ecad": "proaktywnie automatycznie otwórz subagenci agenci diff pull request pr prawy panel agent zakończenie",

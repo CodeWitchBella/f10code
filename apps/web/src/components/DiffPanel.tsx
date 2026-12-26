@@ -37,7 +37,8 @@ import { useCodeViewFileReveal } from "./diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useOpenInPreferredEditor } from "../editorPreferences";
-import { useIsVmThread } from "~/state/vmThread";
+import { SHARED_VM_FOLDER_DIFF } from "@t3tools/client-runtime/vm-access";
+import { useIsVmThread, useSharesVmFolder } from "~/state/vmThread";
 import { useFileContextMenuHandler } from "../fileContextMenu";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import {
@@ -341,6 +342,7 @@ export default function DiffPanel({
   // tree: it shows only its turn diffs, which the server reads from the guest.
   const isolatedThread = useIsVmThread(threadRef);
   const vmThread = draftThread !== null || isolatedThread;
+  const sharesFolder = useSharesVmFolder(threadRef);
   const panelThreadRef =
     threadRef ??
     (draftThread ? scopeThreadRef(draftThread.environmentId, draftThread.threadId) : null);
@@ -1920,6 +1922,11 @@ export default function DiffPanel({
 
   return (
     <DiffPanelShell mode={mode} header={headerRow}>
+      {sharesFolder ? (
+        <p className="shrink-0 border-b border-border/60 px-3 py-1.5 text-xs text-muted-foreground">
+          {messages(SHARED_VM_FOLDER_DIFF)}
+        </p>
+      ) : null}
       {!activeThread ? (
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>Select a thread to inspect turn diffs.</T>

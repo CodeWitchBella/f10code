@@ -8,7 +8,8 @@ import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { ReviewSectionItem } from "./reviewModel";
 import { useReviewHeaderPresentation } from "./useReviewHeaderPresentation";
-import { T, useGT, Var, plural, part as gtPart } from "gt-react-native";
+import { SHARED_VM_FOLDER_DIFF } from "@t3tools/client-runtime/vm-access";
+import { T, useGT, useMessages, Var, plural, part as gtPart } from "gt-react-native";
 import {
   type Ref,
   type ReactElement,
@@ -47,6 +48,7 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
+import { useSharesVmFolder } from "../../state/threadFiles";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useReviewCacheForThread } from "./reviewState";
 import {
@@ -495,6 +497,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const insets = useSafeAreaInsets();
   const { themeAppearance: selectedTheme } = useAppearancePreferences();
   const { environmentId, threadId } = props.route.params;
+  const messages = useMessages();
+  const sharesFolder = useSharesVmFolder(environmentId, threadId);
   const environment = useEnvironmentPresentation(environmentId);
   const retryEnvironment = useRetryEnvironment();
   const isEnvironmentReady = environment.presentation?.connection.phase === "connected";
@@ -757,6 +761,16 @@ export function ReviewSheet(props: ReviewSheetProps) {
 
     if (parsedDiffNotice) {
       children.push(<ReviewNotice key="review-notice" notice={parsedDiffNotice} />);
+    }
+
+    if (sharesFolder) {
+      children.push(
+        <ContentBand key="review-shared-folder">
+          <Text className="text-xs leading-normal text-foreground-muted">
+            {messages(SHARED_VM_FOLDER_DIFF)}
+          </Text>
+        </ContentBand>,
+      );
     }
 
     if (selectedSection?.unlistedRepositories) {

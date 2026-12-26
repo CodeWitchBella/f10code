@@ -6914,6 +6914,7 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
+  "1c872a7568586c24": "D’autres fils travaillent aussi dans ce dossier, donc ces diffs peuvent inclure leurs modifications.",
   "ee1d51844574a8f1": "D’autres fils travaillent aussi dans cette VM. Forcer l’arrêt arrête toute la VM, et leurs tours se terminent avec elle.",
   "889f626cd79e0c33": "Omettez le port. Les fils en VM n’atteignent les hôtes autorisés que sur le port 443.",
   "9272831df5f1077f": "Utilisez un nom d’hôte. Les fils en VM ne peuvent pas atteindre d’adresses IP.",
@@ -7573,6 +7574,8 @@
   "d842d00ea0b81447": "Branche",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Espace de travail",
+  "c90c44090d870cee": "Worktree dédié",
+  "3b852196edad0b57": "Dossier partagé",
   "63288c286cbe98fd": [
     [
       "count",

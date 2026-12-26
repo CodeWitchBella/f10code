@@ -2679,6 +2679,7 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
+  "1c872a7568586c24": "Andra trådar arbetar också i den här mappen, så de här diffarna kan innehålla deras ändringar.",
   "ee1d51844574a8f1": "Andra trådar arbetar också i den här VM:en. Tvångsstopp stoppar hela VM:en, och deras omgångar avslutas med den.",
   "50bf2c8a1914d74d": "Inte längre registrerat på den här servern",
   "ff740b9a85183f7a": "Körs som en del av andra arbetsflöden",
@@ -3311,6 +3312,8 @@
   "d842d00ea0b81447": "Gren",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Arbetsyta",
+  "c90c44090d870cee": "Egen worktree",
+  "3b852196edad0b57": "Delad mapp",
   "63288c286cbe98fd": [
     [
       "count",
@@ -22144,6 +22147,8 @@
   "ab3eb29c2afd79f9": "Behöver svar",
   "bb587c71ad619254": "Kunde inte läsa in subagenter",
   "56a3cb02e961194c": "Inga subagenter ännu",
+  "14882746abdb30f3": "Delas med andra trådar. Den här arbetar i en egen worktree.",
+  "c30fa78d019751ea": "Delas med andra trådar.",
   "1108860eb12b1a2c": "Öppna panelerna för subagenter, pull requests och ändringar proaktivt",
   "5343a6d5a58c9fee": "Öppna aktiva subagenter och länkade pull requests först. Annars öppnas Ändringar för redigeringar av minst 3 filer eller 50 rader.",
   "03f05e395eb0ecad": "proaktiv öppna automatiskt subagenter agenter diff pull request pr högerpanel agent slutförd",

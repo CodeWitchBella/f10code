@@ -1,9 +1,10 @@
-import type {
-  ModelSelection,
-  OrchestrationV2TurnItemStatus,
-  OrchestrationV2ThreadShell,
-  OrchestrationProjectShell,
-  ServerProvider,
+import {
+  isProviderNativeSubagentThread,
+  type ModelSelection,
+  type OrchestrationV2TurnItemStatus,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationProjectShell,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { fileDisplayName } from "@t3tools/shared/path";
@@ -86,11 +87,17 @@ export function resolveSubagentMetadata(
     readonly modelSelection?: Pick<ModelSelection, "model"> | undefined;
     readonly provider?: Pick<ServerProvider, "driver" | "models"> | null | undefined;
     readonly parentThread?:
-      | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath">
+      | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath" | "vmWorktreePath">
       | null
       | undefined;
     readonly childThread?:
-      | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath">
+      | (Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath"> &
+          Partial<
+            Pick<
+              OrchestrationV2ThreadShell,
+              "vmId" | "vmWorktreePath" | "lineage" | "creationSource"
+            >
+          >)
       | null
       | undefined;
     readonly parentProject?: Pick<OrchestrationProjectShell, "workspaceRoot"> | null | undefined;
@@ -125,6 +132,15 @@ export function resolveSubagentMetadata(
     : reportedLabel;
   const parentWorkspace = input.parentThread?.worktreePath ?? input.parentProject?.workspaceRoot;
   const childWorkspace = input.childThread?.worktreePath ?? input.childProject?.workspaceRoot;
+  const { lineage, creationSource } = input.childThread ?? {};
+  // A delegated task in its parent's VM. A provider's own subagent always works where its parent does.
+  const inParentVm =
+    input.childThread?.vmId !== undefined &&
+    lineage !== undefined &&
+    creationSource !== undefined &&
+    !isProviderNativeSubagentThread({ lineage, creationSource });
+  const ownVmWorktree =
+    inParentVm && input.childThread?.vmWorktreePath !== input.parentThread?.vmWorktreePath;
   const workspace = [
     ...(input.parentThread &&
     input.childProject &&
@@ -133,6 +149,7 @@ export function resolveSubagentMetadata(
           {
             label: resolve(msg({ context: "field label" })`Project`),
             value: input.childProject.title,
+            icon: "folder" as const,
           },
         ]
       : []),
@@ -145,6 +162,27 @@ export function resolveSubagentMetadata(
                 ? resolve(msg({ context: "field label" })`Worktree`)
                 : resolve(msg({ context: "field label" })`Workspace`),
             value: input.childThread?.branch ?? fileDisplayName(childWorkspace),
+            icon: input.childThread?.branch ? ("branch" as const) : ("folder" as const),
+          },
+        ]
+      : []),
+    ...(inParentVm
+      ? [
+          {
+            label: resolve(msg({ context: "field label" })`Workspace`),
+            value: ownVmWorktree
+              ? resolve(msg({ context: "where a delegated task works" })`Its own worktree`)
+              : resolve(msg({ context: "where a delegated task works" })`Shared folder`),
+            icon: "folder" as const,
+          },
+        ]
+      : []),
+    ...(ownVmWorktree && input.childThread?.branch
+      ? [
+          {
+            label: resolve(msg({ context: "field label" })`Branch`),
+            value: input.childThread.branch,
+            icon: "branch" as const,
           },
         ]
       : []),

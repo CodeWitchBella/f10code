@@ -2672,6 +2672,7 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automaticamente antes de o cache expirar",
   "29996e99c60908c9": "Contexto compactado antes do envio",
+  "1c872a7568586c24": "Outras threads também trabalham nesta pasta, então estes diffs podem incluir as alterações delas.",
   "ee1d51844574a8f1": "Outras threads também trabalham nesta VM. Forçar parada para a VM inteira, e os turnos delas terminam junto.",
   "50bf2c8a1914d74d": "Não está mais registrado neste servidor",
   "ff740b9a85183f7a": "Executa como parte de outros workflows",
@@ -3338,6 +3339,8 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "c90c44090d870cee": "Worktree próprio",
+  "3b852196edad0b57": "Pasta compartilhada",
   "63288c286cbe98fd": [
     [
       "count",
@@ -22295,6 +22298,8 @@
   "ab3eb29c2afd79f9": "Precisa de resposta",
   "bb587c71ad619254": "Não foi possível carregar os subagentes",
   "56a3cb02e961194c": "Nenhum subagente ainda",
+  "14882746abdb30f3": "Compartilhada com outras threads. Esta trabalha no próprio worktree.",
+  "c30fa78d019751ea": "Compartilhada com outras threads.",
   "1108860eb12b1a2c": "Abrir os painéis de subagentes, pull requests e alterações proativamente",
   "5343a6d5a58c9fee": "Abre primeiro os subagentes ativos e os pull requests vinculados. Caso contrário, abre Alterações para edições em pelo menos 3 arquivos ou 50 linhas.",
   "03f05e395eb0ecad": "proativo abrir automaticamente subagentes agentes diff pull request pr painel direito agente conclusão",

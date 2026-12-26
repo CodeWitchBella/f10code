@@ -7612,6 +7612,7 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
+  "1c872a7568586c24": "W tym folderze pracują też inne wątki, więc te różnice mogą zawierać ich zmiany.",
   "ee1d51844574a8f1": "W tej VM pracują też inne wątki. Wymuszone zatrzymanie zatrzymuje całą VM, a ich tury kończą się razem z nią.",
   "889f626cd79e0c33": "Pomiń port. Wątki VM łączą się z dozwolonymi hostami tylko na porcie 443.",
   "9272831df5f1077f": "Użyj nazwy hosta. Wątki VM nie mogą łączyć się z adresami IP.",
@@ -8286,6 +8287,8 @@
   "d842d00ea0b81447": "Gałąź",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Obszar roboczy",
+  "c90c44090d870cee": "Własny worktree",
+  "3b852196edad0b57": "Wspólny folder",
   "63288c286cbe98fd": [
     [
       "count",

@@ -21,7 +21,6 @@ import type {
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Atom } from "effect/reactivity";
-import { msg } from "gt-i18n";
 import { type ComponentProps, useMemo } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -377,7 +376,6 @@ function ResolvedSubagentMetadataSegments(props: {
     },
     m,
   );
-  const branchLabel = m(msg({ context: "field label" })`Branch`);
   const effort = formatSubagentEffort({ modelSlug, modelSelection: selection, provider });
   return (
     <>
@@ -385,11 +383,11 @@ function ResolvedSubagentMetadataSegments(props: {
         provider={subagentProvider}
         labels={[modelLabel, ...(effort ? [effort] : [])]}
       />
-      {workspace.map(({ label, value }) => (
+      {workspace.map(({ label, value, icon }) => (
         <View key={label} layout={SEGMENT_LAYOUT}>
           <MetaSeparator />
           <Icon
-            name={label === branchLabel ? "arrow.triangle.branch" : "folder"}
+            name={icon === "branch" ? "arrow.triangle.branch" : "folder"}
             size={11}
             color={theme.iconMuted}
           />

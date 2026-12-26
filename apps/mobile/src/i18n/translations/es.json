@@ -6893,6 +6893,7 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automáticamente antes de que caducara la caché",
   "29996e99c60908c9": "Contexto compactado antes de enviar",
+  "1c872a7568586c24": "Otros hilos también trabajan en esta carpeta, así que estos diffs pueden incluir sus cambios.",
   "ee1d51844574a8f1": "Otros hilos también trabajan en esta VM. Forzar la detención detiene toda la VM, y sus turnos terminan con ella.",
   "889f626cd79e0c33": "Omite el puerto. Los hilos en VM solo acceden a los hosts permitidos por el puerto 443.",
   "9272831df5f1077f": "Usa un nombre de host. Los hilos en VM no pueden acceder a direcciones IP.",
@@ -7552,6 +7553,8 @@
   "d842d00ea0b81447": "Rama",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Espacio de trabajo",
+  "c90c44090d870cee": "Worktree propio",
+  "3b852196edad0b57": "Carpeta compartida",
   "63288c286cbe98fd": [
     [
       "count",

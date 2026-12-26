@@ -2687,6 +2687,7 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
+  "1c872a7568586c24": "D’autres fils travaillent aussi dans ce dossier, donc ces diffs peuvent inclure leurs modifications.",
   "ee1d51844574a8f1": "D’autres fils travaillent aussi dans cette VM. Forcer l’arrêt arrête toute la VM, et leurs tours se terminent avec elle.",
   "50bf2c8a1914d74d": "N’est plus enregistré sur ce serveur",
   "ff740b9a85183f7a": "S’exécute dans le cadre d’autres workflows",
@@ -3345,6 +3346,8 @@
   "d842d00ea0b81447": "Branche",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Espace de travail",
+  "c90c44090d870cee": "Worktree dédié",
+  "3b852196edad0b57": "Dossier partagé",
   "63288c286cbe98fd": [
     [
       "count",
@@ -22370,6 +22373,8 @@
   "ab3eb29c2afd79f9": "Réponse requise",
   "bb587c71ad619254": "Impossible de charger les sous-agents",
   "56a3cb02e961194c": "Aucun sous-agent pour le moment",
+  "14882746abdb30f3": "Partagée avec d’autres fils. Celui-ci travaille dans son propre worktree.",
+  "c30fa78d019751ea": "Partagée avec d’autres fils.",
   "1108860eb12b1a2c": "Ouvrir proactivement les panneaux des sous-agents, des pull requests et des modifications",
   "5343a6d5a58c9fee": "Ouvre d’abord les sous-agents actifs et les pull requests associées. Sinon, ouvre Modifications pour des changements touchant au moins 3 fichiers ou 50 lignes.",
   "03f05e395eb0ecad": "proactif ouvrir automatiquement sous-agents agents diff pull request pr panneau de droite agent fin",

@@ -15,7 +15,7 @@ import type {
   ProviderInstanceId,
   ServerConfig,
 } from "@t3tools/contracts";
-import { msg, T, useMessages, Var } from "gt-react-native";
+import { T, useMessages, Var } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
 import { View } from "react-native";
 
@@ -351,7 +351,6 @@ function ResolvedSubagentMetadataSegments(props: {
     },
     messages,
   );
-  const branchLabel = messages(msg({ context: "field label" })`Branch`);
   const effort = formatSubagentEffort({ modelSlug, modelSelection: selection, provider });
   return (
     <>
@@ -359,7 +358,7 @@ function ResolvedSubagentMetadataSegments(props: {
         provider={subagentProvider}
         labels={[modelLabel, ...(effort ? [effort] : [])]}
       />
-      {workspace.map(({ label, value }) => (
+      {workspace.map(({ label, value, icon }) => (
         // Preserve the label against flattening without making it a separate accessibility stop.
         <View
           key={label}
@@ -369,7 +368,7 @@ function ResolvedSubagentMetadataSegments(props: {
         >
           <Text className="text-xs text-foreground-muted">·</Text>
           <SymbolView
-            name={label === branchLabel ? "arrow.triangle.branch" : "folder"}
+            name={icon === "branch" ? "arrow.triangle.branch" : "folder"}
             size={11}
             tintColorClassName="accent-icon-muted"
           />

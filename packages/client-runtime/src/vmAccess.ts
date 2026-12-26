@@ -8,6 +8,7 @@ import {
   type ProjectId,
   type ScheduledTask,
   threadVmId,
+  vmThreadFolder,
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
   type VmAccessChange,
   type VmAccessView,
@@ -50,6 +51,7 @@ type VmThread = Pick<EnvironmentThreadShell, "environmentId" | "source">;
 export function sharesVm(
   { environmentId, source: thread }: VmThread,
   threads: ReadonlyArray<VmThread>,
+  sharing: (other: VmThread["source"]) => boolean = () => true,
 ): boolean {
   return (
     thread.isolation === "vm" &&
@@ -59,10 +61,19 @@ export function sharesVm(
         other.id !== thread.id &&
         at.environmentId === environmentId &&
         threadVmId(other) === threadVmId(thread) &&
-        !isProviderNativeSubagentThread(other),
+        !isProviderNativeSubagentThread(other) &&
+        sharing(other),
     )
   );
 }
+
+/** Whether other threads work in a VM thread's folder, so its diffs can have their changes. */
+export const sharesVmFolder = (thread: VmThread, threads: ReadonlyArray<VmThread>): boolean =>
+  sharesVm(thread, threads, (other) => vmThreadFolder(other) === vmThreadFolder(thread.source));
+
+export const SHARED_VM_FOLDER_DIFF = msg(
+  "Other threads work in this folder too, so these diffs can include their changes.",
+);
 
 export const FORCE_STOP_SHARED_VM = msg(
   "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",

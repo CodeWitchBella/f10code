@@ -3,7 +3,11 @@ import {
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { createEnvironmentProjectAtoms } from "@t3tools/client-runtime/state/projects";
 import {
   createSteadyShellAtoms,
@@ -22,6 +26,7 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { sharesVmFolder } from "@t3tools/client-runtime/vm-access";
 import {
   type ChatAttachment,
   type EnvironmentId,
@@ -478,4 +483,15 @@ export function warmThread(input: {
   readonly threadId: ThreadId;
 }): () => void {
   return appAtomRegistry.mount(threadStateAtom(input.environmentId, input.threadId));
+}
+
+/** Whether other threads work in the VM thread's folder. */
+export function useSharesVmFolder(environmentId: EnvironmentId, threadId: ThreadId): boolean {
+  const thread = useAtomValue(
+    environmentThreadShells.quietThreadShellAtom(scopeThreadRef(environmentId, threadId)),
+  );
+  return useAtomValue(
+    environmentThreadShells.threadShellsAtom,
+    (threads) => thread !== null && sharesVmFolder(thread, threads),
+  );
 }
