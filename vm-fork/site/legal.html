@@ -421,6 +421,36 @@
         />
         <path fill="#ffaa00" d="M3 3h9v1h-9zM3 5h6v1h-6zM3 7h8v1h-8z" />
       </symbol>
+      <symbol id="p-app" viewBox="0 0 16 14">
+        <path
+          fill="#000"
+          d="M0 0h16v1h-16zM0 1h1v12h-1zM15 1h1v12h-1zM1 3h14v1h-14zM5 4h1v9h-1zM0 13h16v1h-16z"
+        />
+        <path fill="#00aa00" d="M1 1h14v2h-14z" />
+        <path fill="#55ff55" d="M2 5h2v1h-2zM2 7h2v1h-2zM2 9h2v1h-2z" />
+        <path
+          fill="#c3c3c3"
+          d="M1 4h4v1h-4zM1 5h1v1h-1zM4 5h1v1h-1zM1 6h4v1h-4zM1 7h1v1h-1zM4 7h1v1h-1zM1 8h4v1h-4zM1 9h1v1h-1zM4 9h1v1h-1zM1 10h4v3h-4z"
+        />
+        <path
+          fill="#fff"
+          d="M2 1h1v1h-1zM4 1h1v1h-1zM6 4h9v1h-9zM6 5h1v1h-1zM13 5h2v1h-2zM6 6h9v1h-9zM6 7h1v1h-1zM11 7h4v1h-4zM6 8h9v2h-9zM6 10h1v2h-1zM14 10h1v2h-1zM6 12h9v1h-9z"
+        />
+        <path fill="#ffaa00" d="M7 5h6v1h-6zM7 7h4v1h-4z" />
+        <path fill="#555" d="M7 10h7v2h-7z" />
+      </symbol>
+      <symbol id="p-phone" viewBox="0 0 10 16">
+        <path
+          fill="#000"
+          d="M1 0h8v1h-8zM0 1h1v14h-1zM9 1h1v14h-1zM1 2h8v1h-8zM1 12h8v1h-8zM4 13h2v1h-2zM1 15h8v1h-8z"
+        />
+        <path fill="#c3c3c3" d="M1 1h8v1h-8zM1 13h3v1h-3zM6 13h3v1h-3zM1 14h8v1h-8z" />
+        <path
+          fill="#fff"
+          d="M1 3h8v1h-8zM1 4h3v1h-3zM6 4h3v1h-3zM1 5h3v1h-3zM6 5h3v1h-3zM1 6h3v1h-3zM6 6h3v1h-3zM1 7h1v1h-1zM8 7h1v1h-1zM1 8h2v1h-2zM7 8h2v1h-2zM1 9h3v1h-3zM6 9h3v1h-3zM1 10h8v2h-8z"
+        />
+        <path fill="#00aa00" d="M4 4h2v3h-2zM2 7h6v1h-6zM3 8h4v1h-4zM4 9h2v1h-2z" />
+      </symbol>
       <symbol id="p-cloud" viewBox="0 0 16 13">
         <path
           fill="#000"
@@ -642,6 +672,35 @@
                 them, so it processes your IP address, browser or app type, and which file you asked
                 for, and shows us traffic statistics. The site sets no cookies and has no analytics
                 scripts.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="70" aria-hidden="true">
+                  <use href="#p-app" />
+                </svg>
+              </div>
+              <div>
+                <strong>The web app</strong> (app.f10code.app, nightly.f10code.app). It's plain
+                files, served like this website, and it talks to your computer directly. We only see
+                which files you load and the IDs in a thread's address, nothing from inside the
+                thread. You do have to trust us not to change the app against you, or
+                <a
+                  href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md#web-app"
+                  >use another app or host it yourself</a
+                >.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="50" height="80" aria-hidden="true">
+                  <use href="#p-phone" />
+                </svg>
+              </div>
+              <div>
+                <strong>Android app updates</strong> (ota.f10code.app), also served like this
+                website. The app says which version it has and whether you follow Stable or Nightly.
+                It sends no ID for you or your phone.
               </div>
             </li>
             <li>
