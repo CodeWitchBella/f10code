@@ -94,6 +94,7 @@ import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
+import { VmPullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequests/vmTools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
@@ -588,7 +589,9 @@ const advertised = (tool: Tool.Any): ApiTool => ({
 });
 const t3Tools: ReadonlyArray<ApiTool> = t3SourceTools.map(advertised);
 const vmToolForms = new Map(
-  Object.values(VmOrchestratorToolkit.tools).map((tool: Tool.Any) => [tool.name, tool]),
+  [VmOrchestratorToolkit, VmPullRequestsToolkit].flatMap((toolkit) =>
+    Object.values(toolkit.tools).map((tool: Tool.Any) => [tool.name, tool] as const),
+  ),
 );
 const vmT3Tools = t3SourceTools
   .filter((tool) => Contracts.VM_THREAD_TOOLS.has(tool.name))
