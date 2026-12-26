@@ -5,6 +5,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 
 import { useMessages } from "../../i18n/messages.ts";
 
+import { useVmThreadHasFiles } from "../../state/orchestration.ts";
 import { newChatDraftAtom } from "../../state/newChat.ts";
 import {
   environmentThreadDetails,
@@ -14,7 +15,8 @@ import {
 
 /**
  * Where a thread's files are, its folder on the host, which its Git runs in, and the project's
- * name. A thread whose VM hasn't started has no files yet.
+ * name. A VM thread gets files, on its own, once its VM has its branch; until then `noFilesDetail`
+ * says so.
  */
 export function useThreadWorkspace(threadRef: ScopedThreadRef) {
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));
@@ -27,11 +29,20 @@ export function useThreadWorkspace(threadRef: ScopedThreadRef) {
     shell?.projectId ?? thread?.projection.thread.projectId ?? draftProjectId ?? null;
   const project = useAtomValue(projectAtomOrNone(threadRef.environmentId, projectId));
   const m = useMessages();
-  const folders = resolveThreadFolders(shell, worktreePath ?? project?.workspaceRoot ?? null);
+  const vmHasFiles = useVmThreadHasFiles(threadRef);
+  const folders = resolveThreadFolders(
+    shell,
+    worktreePath ?? project?.workspaceRoot ?? null,
+    vmHasFiles,
+  );
   return {
     thread,
     cwd: folders.files,
     gitCwd: folders.git,
+    noFilesDetail:
+      shell?.isolation === "vm"
+        ? m(msg("Files show here once the VM has the thread's branch."))
+        : m(msg("This thread does not have an active workspace path.")),
     projectName: project?.title ?? m(msg("Files")),
   };
 }

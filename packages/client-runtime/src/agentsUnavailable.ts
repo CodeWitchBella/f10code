@@ -251,7 +251,7 @@ export function resolveHostThreadLock(
 /**
  * The folders a client shows for a thread. `git` is on the host, so a thread in a VM has none: the
  * project folder is not its workspace. `files` names the VM's workspace to the file RPCs, and is
- * null until the first turn starts the VM.
+ * null until that has the thread's branch (`vmThreadHasFiles`).
  */
 export function resolveThreadFolders(
   thread:
@@ -264,10 +264,14 @@ export function resolveThreadFolders(
     | null
     | undefined,
   hostCwd: string | null,
+  vmHasFiles: boolean | undefined,
 ): { readonly git: string | null; readonly files: string | null } {
   if (!thread) return { git: hostCwd, files: null };
   if (thread.isolation === "vm") {
-    return { git: null, files: vmWorkspaceCwd(thread.id, thread.vmWorktreePath) };
+    return {
+      git: null,
+      files: vmHasFiles === true ? vmWorkspaceCwd(thread.id, thread.vmWorktreePath) : null,
+    };
   }
   return { git: hostCwd, files: thread.latestRun === null ? null : hostCwd };
 }

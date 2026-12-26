@@ -17,6 +17,7 @@ import {
 } from "../../navigation/rootNavigation.ts";
 import { subscribeTabSplitLayout } from "../../navigation/splitView.ts";
 import { beginNewChat } from "../../state/newChat.ts";
+import { useVmThreadHasFiles } from "../../state/orchestration.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { copyText, hideToast, setHardwareKeyboardCommands, showToast } from "../../ui/uikit.ts";
 import {
@@ -77,6 +78,7 @@ export function HardwareKeyboardCommandProvider() {
     [activeThread, activeThreadRef, m],
   );
 
+  const hasFiles = useVmThreadHasFiles(activeThreadRef) === true;
   const enabledCommands = useMemo((): ReadonlyArray<HardwareKeyboardCommand> => {
     if (paletteOpen) return PALETTE_HARDWARE_COMMANDS;
     const commands = new Set<HardwareKeyboardCommand>(getRegisteredHardwareKeyboardCommands());
@@ -92,14 +94,22 @@ export function HardwareKeyboardCommandProvider() {
     if (canToggleActiveInspector()) commands.add("toggleInspector");
     if (activeThreadRef !== null) {
       commands.add("agents");
-      commands.add("files");
       commands.add("terminal");
       commands.add("review");
       if (activeRoute.name !== "ThreadTerminal") commands.add("copyThreadReference");
     }
+    if (activeThreadRef !== null && hasFiles) commands.add("files");
+    else commands.delete("files");
     return [...commands];
+  }, [
+    activeRoute.name,
+    activeThreadRef,
+    hasFiles,
+    paletteOpen,
     // oxlint-disable-next-line react/memo-dependencies -- registrationVersion and splitControlsKey invalidate external command/split snapshots.
-  }, [activeRoute.name, activeThreadRef, paletteOpen, registrationVersion, splitControlsKey]);
+    registrationVersion,
+    splitControlsKey,
+  ]);
 
   const onCommand = useCallback(
     (command: HardwareKeyboardCommand) => {

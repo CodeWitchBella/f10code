@@ -75,6 +75,6 @@ Import `t3.json` scripts or define local actions in **Settings → Projects → 
 | `previewUrl`          | Opens this URL in the in-app browser when the script runs (desktop only).                                                                                                                     |
 | `autoOpenPreview`     | Automatically opens the browser panel at `previewUrl` on script start.                                                                                                                        |
 
-> Note: [VM threads](./vm-threads.md#not-available-in-vm-threads) don't run `runOnWorktreeCreate` or `runOnSettle`. Use a [project setup](./vm-threads.md#project-setup) instead.
+> Note: Threads run in VMs and don't run `runOnWorktreeCreate` or `runOnSettle`, so the action editor leaves both out. It keeps the values an action already has. Use a [project setup](./vm-threads.md#project-setup) instead.
 
 > Note: In multi-repo projects, only the project folder's `t3.json` is read—nested repo `t3.json` files are ignored.

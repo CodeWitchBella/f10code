@@ -9,7 +9,10 @@ const utf16 = (text: string) => Buffer.from(`\ufeff${text}`, "utf16le");
 
 test(
   "The commit dialog refuses a merge whose UTF-16 file still has conflict markers",
-  WEB,
+  {
+    ...WEB,
+    skip: "new threads no longer offer the project folder's commit and push; see vm-fork/hidden.md",
+  },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", {
       ...DRAFT_IN_FOLDER,

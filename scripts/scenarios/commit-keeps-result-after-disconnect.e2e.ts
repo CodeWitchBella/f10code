@@ -8,7 +8,10 @@ import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A commit reported complete stays successful when its connection drops",
-  WEB,
+  {
+    ...WEB,
+    skip: "new threads no longer offer the project folder's commit and push; see vm-fork/hidden.md",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));

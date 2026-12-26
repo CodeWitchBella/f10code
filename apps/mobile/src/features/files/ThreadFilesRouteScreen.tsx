@@ -412,7 +412,8 @@ function useThreadFilesWorkspace(params: {
   const routeCwd = firstRouteParam(params.cwd);
   const routeProjectName = firstRouteParam(params.projectName);
   const { selectedThread, selectedThreadProject } = useThreadSelection();
-  const { selectedThreadFilesCwd } = useSelectedThreadWorktree();
+  const { selectedThreadFilesCwd, vmThread } = useSelectedThreadWorktree();
+  const gt = useGT();
   const environmentId =
     routeEnvironmentId !== null
       ? EnvironmentId.make(routeEnvironmentId)
@@ -430,6 +431,8 @@ function useThreadFilesWorkspace(params: {
     relativePath: normalizeRoutePath(params.path),
     selectedThread,
     threadId,
+    // Shown only without a `cwd`, which a VM thread gets by itself.
+    noFilesDetail: vmThread ? gt`Files show here once the VM has the thread's branch.` : undefined,
   };
 }
 
@@ -439,7 +442,7 @@ function FilesUnavailable({
   onBack,
 }: {
   title?: string;
-  detail?: string;
+  detail?: string | undefined;
   onBack: () => void;
 }) {
   const gt = useGT();
@@ -498,9 +501,8 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const bottomInset = useUnadjustedBottomInset();
   const { themeAppearance: highlightTheme } = useAppearancePreferences();
-  const { cwd, environmentId, projectName, selectedThread, threadId } = useThreadFilesWorkspace(
-    props.route.params,
-  );
+  const { cwd, environmentId, noFilesDetail, projectName, selectedThread, threadId } =
+    useThreadFilesWorkspace(props.route.params);
   const hasFileInspector = fileInspector.supported && threadId !== null;
   const messages = useMessages();
   const fileAccessSession = useEnvironmentQuery(
@@ -604,7 +606,7 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
     );
   }
   if (cwd === null) {
-    return <FilesUnavailable onBack={handleReturnToThread} />;
+    return <FilesUnavailable detail={noFilesDetail} onBack={handleReturnToThread} />;
   }
 
   if (hasFileInspector) {
@@ -666,7 +668,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
   const params = props.route.params;
   const targetLine = normalizeRouteLine(firstRouteParam(params.line));
-  const { cwd, environmentId, projectName, relativePath, selectedThread, threadId } =
+  const { cwd, environmentId, noFilesDetail, projectName, relativePath, selectedThread, threadId } =
     useThreadFilesWorkspace(props.route.params);
   const messages = useMessages();
   const fileAccessSession = useEnvironmentQuery(
@@ -1147,7 +1149,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     );
   }
   if (cwd === null) {
-    return withInspector(<FilesUnavailable onBack={handleBack} />);
+    return withInspector(<FilesUnavailable detail={noFilesDetail} onBack={handleBack} />);
   }
 
   if (relativePath === null) {

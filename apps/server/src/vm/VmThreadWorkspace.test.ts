@@ -6,7 +6,9 @@ import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -81,6 +83,43 @@ it.effect(
       );
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect("a new VM has no files to show until it has the thread's branch", () => {
+  let clones = false;
+  return Effect.gen(function* () {
+    const workspace = yield* VmThreadWorkspace.VmThreadWorkspace;
+    const runtime = yield* VmRuntime;
+    const place = { threadId, vmId, branch: "t3/vm-thread", folder: "/workspace" };
+    const unfinished = Stream.runHead(workspace.checkingOut(vmId)).pipe(
+      Effect.map(Option.getOrThrow),
+    );
+
+    assert.isFalse(yield* unfinished);
+    assert.equal((yield* Effect.flip(workspace.prepare(place)))._tag, "VmThreadCloneError");
+    assert.isTrue(yield* unfinished);
+    clones = true;
+    yield* workspace.prepare(place);
+    assert.isFalse(yield* unfinished);
+
+    // A VM that had its branch keeps its files, whatever goes wrong with Git later.
+    yield* runtime.stop(vmId);
+    clones = false;
+    yield* Effect.flip(workspace.prepare(place));
+    assert.isFalse(yield* unfinished);
+  }).pipe(
+    Effect.provide(
+      VmThreadWorkspace.layer.pipe(
+        Layer.provideMerge(
+          VmRuntimeFake.layer({
+            exec: () => ({ exitCode: clones ? 0 : 1, stdout: "", stderr: "" }),
+          }),
+        ),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-workspace-" })),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  );
+});
 
 it.effect("keeps a deleted thread's worktree while no branch has all of its work", () =>
   Effect.gen(function* () {

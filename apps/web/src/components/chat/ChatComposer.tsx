@@ -256,7 +256,7 @@ import { useThreadContextDrop, threadContextDropTargetProps } from "./threadCont
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
 import { readThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
-import { useIsVmThread } from "~/state/vmThread";
+import { useIsVmThread, useVmThreadHasFiles } from "~/state/vmThread";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
   ComposerContextRecord,
@@ -1524,8 +1524,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   // `@` file search reads a VM thread's guest, never the host folder, which is not its workspace.
   // A thread whose VM hasn't started has no guest yet, so it lists nothing.
+  const vmHasFiles = useVmThreadHasFiles(routeThreadRef);
   const pathSearchCwd = vmThread
-    ? activeThreadId === null
+    ? activeThreadId === null || vmHasFiles !== true
       ? null
       : vmWorkspaceCwd(activeThreadId)
     : vmWorkspace

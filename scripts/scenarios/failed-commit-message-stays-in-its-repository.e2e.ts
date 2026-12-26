@@ -9,7 +9,10 @@ import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "A failed commit message stays in the repository it was written for",
-  WEB,
+  {
+    ...WEB,
+    skip: "new threads no longer offer the project folder's commit and push; see vm-fork/hidden.md",
+  },
   async ({ t3, app, browser, screen }) => {
     const first = await t3.project("first-repository", DRAFT_IN_FOLDER);
     const second = await t3.project("second-repository", DRAFT_IN_FOLDER);

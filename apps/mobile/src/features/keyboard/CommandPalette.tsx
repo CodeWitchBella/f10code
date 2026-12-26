@@ -55,6 +55,7 @@ import {
 import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
+import { useVmThreadHasFiles } from "../../state/threadFiles";
 import { requestThreadMessageJump } from "../threads/threadMessageJump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useCanMoveThreads } from "../../state/threadHandoff";
@@ -253,6 +254,7 @@ export function CommandPalette(props: {
   const threads = usePaletteThreadShells();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeThread = useQuietThreadShell(activeThreadRef);
+  const hasFiles = useVmThreadHasFiles(activeThreadRef) === true;
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const boringSidebarEnabled = useAtomValue(mobilePreferencesAtom, (prefs) =>
@@ -461,7 +463,9 @@ export function CommandPalette(props: {
     }
     if (activeThreadRef) {
       const threadActions = [
-        ["files", gt`Go to file`, ["open", "files", "browse", "search"]],
+        ...(hasFiles
+          ? ([["files", gt`Go to file`, ["open", "files", "browse", "search"]]] as const)
+          : []),
         ["agents", gt`Agents`, ["subagents", "agents", "workers"]],
         ["terminal", gt`Open terminal`, ["shell", "console"]],
         ["review", gt`Review changes`, ["diff", "git", "pull request"]],
@@ -589,6 +593,7 @@ export function CommandPalette(props: {
     canShareWithGuest,
     canMoveThreads,
     canMoveWorkspace,
+    hasFiles,
     navigation,
     projects,
     sidebarOrderedProjects,

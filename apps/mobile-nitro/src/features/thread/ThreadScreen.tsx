@@ -558,15 +558,16 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const { cwd, gitCwd } = useThreadWorkspace(threadRef);
   const vmThread = shell?.isolation === "vm";
   const activeInspectorMode: ThreadInspectorMode = (() => {
-    if (chosenInspectorMode === "git" && vmThread) return "files";
+    const withoutFiles = vmThread ? "review" : "git";
+    if (chosenInspectorMode === "git" && vmThread) return cwd === null ? "review" : "files";
     if (chosenInspectorMode !== null) {
-      if (chosenInspectorMode === "files" && cwd === null) return "git";
+      if (chosenInspectorMode === "files" && cwd === null) return withoutFiles;
       if (chosenInspectorMode === "preview" && previewTarget === null) {
-        return cwd === null ? "git" : "files";
+        return cwd === null ? withoutFiles : "files";
       }
       return chosenInspectorMode;
     }
-    return cwd === null ? "git" : "files";
+    return cwd === null ? withoutFiles : "files";
   })();
 
   const openInspectorMode = useCallback(
@@ -1133,10 +1134,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           },
         ]
       : []),
-    ...(cwd === null || inspectorPreview !== undefined
+    ...((cwd === null && !vmThread) || inspectorPreview !== undefined
       ? []
       : [
-          { id: "files", title: m(msg("Files")), systemImage: "folder" },
+          ...(cwd === null ? [] : [{ id: "files", title: m(msg("Files")), systemImage: "folder" }]),
           ...(Platform.OS === "android"
             ? [
                 ...(vmThread

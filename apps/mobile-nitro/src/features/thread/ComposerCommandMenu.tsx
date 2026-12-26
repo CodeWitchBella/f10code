@@ -83,6 +83,7 @@ import { randomUUID } from "../../platform/native.ts";
 import { addComposerDraftRecord, setFreshSessionPending } from "../../state/composerDrafts.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { pullRequests } from "../../state/forge.ts";
+import { useVmThreadHasFiles } from "../../state/orchestration.ts";
 import { peerLinkEnvironment } from "../../state/peerLinks.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { providerWorkspaceSnapshotRefresh } from "../../state/providerWorkspace.ts";
@@ -1009,7 +1010,13 @@ export function useComposerWorkspace(
   );
   const cwd = worktree ?? (project?.workspaceRoot || null);
   const vmWorkspace = shell === null || shell.isolation === "vm" || shell.latestRun === null;
-  return { project, cwd, filesCwd: resolveThreadFolders(shell, cwd).files, vmWorkspace };
+  const vmHasFiles = useVmThreadHasFiles(hasThread ? threadRef : null);
+  return {
+    project,
+    cwd,
+    filesCwd: resolveThreadFolders(shell, cwd, vmHasFiles).files,
+    vmWorkspace,
+  };
 }
 
 /**

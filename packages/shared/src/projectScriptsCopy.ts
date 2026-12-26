@@ -2,9 +2,12 @@ import type { ProjectScript } from "@t3tools/contracts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { THREADS_RUN_PROJECT_SCRIPTS } from "./projectScripts.ts";
+
 /** @public */
 export function projectScriptMenuLabel(script: ProjectScript, resolve: M = mSource): string {
   const name = script.name;
+  if (!THREADS_RUN_PROJECT_SCRIPTS) return name;
   if (script.runOnWorktreeCreate && script.runOnSettle) {
     return resolve(msg`${{ name }} (setup, on settle)`);
   }

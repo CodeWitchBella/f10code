@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { sharesVmFolder } from "@t3tools/client-runtime/vm-access";
+import { sharesVmFolder, vmThreadHasFiles } from "@t3tools/client-runtime/vm-access";
 import { type ScopedThreadRef, VM_WORKSPACE_PATH, vmThreadFolder } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { createContext, useContext } from "react";
@@ -44,6 +44,18 @@ export function useSharesVmFolder(ref: ScopedThreadRef | null | undefined): bool
         })
       : null;
   return useEnvironmentQuerySelector(vmState, sharesVmFolder);
+}
+
+/** Whether a VM thread has files to show. Undefined until the server has said, and for others. */
+export function useVmThreadHasFiles(ref: ScopedThreadRef | null | undefined): boolean | undefined {
+  const vmState =
+    useIsVmThread(ref) && ref != null
+      ? orchestrationEnvironment.vmState({
+          environmentId: ref.environmentId,
+          input: { threadId: ref.threadId },
+        })
+      : null;
+  return useEnvironmentQuerySelector(vmState, vmThreadHasFiles);
 }
 
 /** Whether the chat around a component runs on the host, so its paths name host files. Null outside a chat. */

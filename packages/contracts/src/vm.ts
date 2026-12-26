@@ -764,6 +764,8 @@ export const VmState = Schema.Struct({
   hibernated: Schema.optionalKey(Schema.Literal(true)),
   /** On `absent`: the thread had a VM until Delete VM removed it. */
   deleted: Schema.optionalKey(Schema.Literal(true)),
+  /** A new VM that doesn't have the thread's branch yet, so its files are not the thread's. */
+  checkingOut: Schema.optionalKey(Schema.Literal(true)),
   /** The level it runs at, or its disk's home's, once it has one. */
   isolation: Schema.optionalKey(VmIsolationLevel),
   /** Other threads work in this VM, or also in the thread's `folder`. */

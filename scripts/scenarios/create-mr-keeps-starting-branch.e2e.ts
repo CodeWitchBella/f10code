@@ -8,7 +8,10 @@ import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Creating a merge request keeps the branch the action started on",
-  WEB,
+  {
+    ...WEB,
+    skip: "new threads no longer offer the project folder's commit and push; see vm-fork/hidden.md",
+  },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const remote = `${project}-remote.git`;

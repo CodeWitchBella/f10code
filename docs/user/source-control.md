@@ -36,6 +36,8 @@ Update the server and every connected client before using these choices: an olde
 
 ## Show Git actions
 
+The agent of a [VM thread](./vm-threads.md) commits and pushes from its VM, so neither that thread nor a new one offers to commit, push, or open pull requests from your project folder. Do that in your own terminal or editor. **Git actions** is for the rest: **Initialize Git** in a project folder that isn't a repository yet, and old threads that ran on your machine.
+
 Web and desktop hide **Git actions** by default, even after an update if you have no saved preference. To show the row, turn on **Git actions** in the thread details card's right-click menu or in **Settings → Appearance → Thread details**.
 
 Select **Cancel** during **Push** or **Commit & push** to stop the action. This keeps any completed commits and won't undo a push the remote already accepted.
@@ -44,7 +46,7 @@ Select **Cancel** during **Push** or **Commit & push** to stop the action. This 
 
 - **New project**: Run **New project** from the command palette (`Cmd/Ctrl+K`) or **Add Project** to initialize a new Git repo in `~/.t3/projects/<slug>` with a README, icon, and first commit (optionally creating a private GitHub repo).
 - **Clone**: Use **Add Project** to pick a host (enable non-GitHub hosts in **Settings → Source control & issues**) or paste a Git URL or web page URL. Cloning runs in the background so you can draft your first prompt immediately; falls back to HTTPS if SSH auth fails, and to SSH if GitHub HTTPS auth fails. Enable **Clone into host folders** (**Settings → Threads**, or **Source control** on mobile) for `ghq`-style `<host>/<owner>/<repo>` paths.
-- **Publish**: For a local repo without a remote, choose **Publish Repository** in [Git actions](#show-git-actions) to create the remote, add `origin`, and push commits.
+- **Publish**: For a local repo without a remote, create the repository on your Git host, then add it as `origin` and push from your own terminal.
 
 ## Review turn changes
 
@@ -81,7 +83,7 @@ What happens with any other command depends on its kind. Either way, the error n
 
 ## Create, review, and merge pull requests
 
-- **Create**: Commit, push, and open PRs from a thread's [Git actions](#show-git-actions). Configure AI-generated commit/PR writing style in **Settings → Source control & issues → Commits & pull requests** (**Repository conventions** or **Custom instructions**).
+- **Create**: Ask the agent to commit, push, and [open the PR](./vm-threads.md#pull-requests-and-ci). Configure AI-generated commit/PR writing style in **Settings → Source control & issues → Commits & pull requests** (**Repository conventions** or **Custom instructions**).
 - **Review**: Open **Pull requests** to inspect diffs, comments, checks, commits, and request reviewers. Draft line comments stay local until submitted. If new commits are pushed while you review, click **Load new commits** before merging or submitting.
 - **Saved views**: Save and update filter/sort setups under **Views → Save current view** (stored per device).
 - **Mark files viewed**: Check off files in the **Code** tab to collapse them (reopens as **Changed** on new pushes). Syncs natively with GitHub; stored on your T3 Code server for other hosts.

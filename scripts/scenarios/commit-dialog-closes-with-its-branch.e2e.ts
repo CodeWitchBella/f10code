@@ -6,7 +6,10 @@ import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "The commit dialog closes when its folder changes branch",
-  WEB,
+  {
+    ...WEB,
+    skip: "new threads no longer offer the project folder's commit and push; see vm-fork/hidden.md",
+  },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", DRAFT_IN_FOLDER);
     await runPromise(

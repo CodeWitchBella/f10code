@@ -341,9 +341,11 @@ These features act on files or processes on the host, so web and desktop mark th
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor other than [Zed](#open-a-vm-in-zed).
 - **Move to project…**.
 
+A VM thread's **Files** panel, and its file search, appear once its VM has the thread's branch. A new thread's Git actions and [action editor](./t3-json.md#project-actions-scripts) also leave out what only worked for threads on your machine.
+
 VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
-The mobile app can change a thread's [access](#access), but VM settings and the other VM controls are on web and desktop. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, from the first message on, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
+The mobile app can change a thread's [access](#access), but VM settings and the other VM controls are on web and desktop. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
 
 ## Settings
 

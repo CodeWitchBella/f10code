@@ -87,6 +87,8 @@ interface ThreadDetailsPanelProps extends Pick<
   isGitRepo: boolean;
   /** A draft whose VM starts from another branch than the project folder has checked out. */
   draftLeavesFolder?: boolean;
+  /** A new thread, which its first message starts in a VM. */
+  startsInVm?: boolean;
   /** False when no worktree can come from this folder, so it offers no workspace modes. */
   offersWorkspaceModes: boolean;
   envLocked: boolean;
@@ -158,6 +160,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
     !isScratchProject(project, scratchWorkspaceRoot);
+  // The VM works on its own copy of the branch, so a new thread doesn't commit, push or open pull
+  // requests from the project folder. See vm-fork/hidden.md.
+  const offersFolderCommits = visible.gitActions && props.startsInVm !== true;
+  // Outside a repository the row only offers Initialize Git, which a VM needs first.
+  const offersGitActions = folderIsRepo ? offersFolderCommits : visible.gitActions;
   // A VM thread offers one only until its first message.
   const showsBranch = (offersGit && folderIsRepo) || (props.vmThread && props.offersWorkspaceModes);
   const branchToolbarProps = {
@@ -233,7 +240,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             offersGit &&
             props.activeProjectName !== undefined &&
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
-            (visible.gitActions || (visible.changes && folderIsRepo)),
+            (offersGitActions || (visible.changes && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories:
             offersGit &&
@@ -337,7 +344,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 compact={density !== "full"}
                 // Hidden rather than unmounted: a commit on a new branch moves the folder before its
                 // draft follows, and a failed one still needs the files the user left out.
-                showActions={visible.gitActions && props.draftLeavesFolder !== true}
+                showActions={offersGitActions && props.draftLeavesFolder !== true}
                 showChanges={visible.changes && props.draftLeavesFolder !== true}
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
@@ -358,7 +365,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
               onTaskFolderChange={taskFolderQuery.refresh}
               explainsEmpty={!folderIsRepo}
-              showActions={visible.gitActions}
+              showActions={offersFolderCommits}
             />
           ) : null,
           servers:

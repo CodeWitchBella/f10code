@@ -228,7 +228,7 @@ function ThreadFilesBrowser(props: {
     environmentId: props.environmentId,
     threadId: props.threadId,
   }));
-  const { cwd, projectName } = useThreadWorkspace(threadRef);
+  const { cwd, noFilesDetail, projectName } = useThreadWorkspace(threadRef);
   const m = useMessages();
   const access = useFilesystemReadAccess(props.environmentId);
   const [query, setQuery] = useState("");
@@ -434,13 +434,7 @@ function ThreadFilesBrowser(props: {
       return;
     }
     if (cwd === null) {
-      rows.replaceData([
-        message(
-          "folder",
-          m(msg("Files unavailable")),
-          m(msg("This thread does not have an active workspace path.")),
-        ),
-      ]);
+      rows.replaceData([message("folder", m(msg("Files unavailable")), noFilesDetail)]);
       return;
     }
 
@@ -520,6 +514,7 @@ function ThreadFilesBrowser(props: {
     access.isPending,
     access.error,
     cwd,
+    noFilesDetail,
     rootResult,
     searchResult,
     search,

@@ -147,14 +147,17 @@ it("locks a thread that ran on the host, and none that is or becomes a VM thread
 it("never shows the project folder's Git or files as a VM thread's", () => {
   const id = ThreadId.make("t");
   const host = "/home/me/project";
-  expect(resolveThreadFolders({ id, isolation: "vm", latestRun: null }, host)).toEqual({
+  expect(resolveThreadFolders({ id, isolation: "vm", latestRun: null }, host, true)).toEqual({
     git: null,
     files: vmWorkspaceCwd(id),
   });
   // A new thread's VM hasn't started; its draft still picks a branch in the project folder.
-  expect(resolveThreadFolders(null, host)).toEqual({ git: host, files: null });
-  expect(resolveThreadFolders({ id, latestRun: null }, host).files).toBeNull();
-  expect(resolveThreadFolders({ id, latestRun: {} }, host)).toEqual({ git: host, files: host });
+  expect(resolveThreadFolders(null, host, undefined)).toEqual({ git: host, files: null });
+  expect(resolveThreadFolders({ id, latestRun: null }, host, undefined).files).toBeNull();
+  expect(resolveThreadFolders({ id, latestRun: {} }, host, undefined)).toEqual({
+    git: host,
+    files: host,
+  });
 });
 
 it("shows a command for /dev/kvm built here, from the server's reason alone", () => {

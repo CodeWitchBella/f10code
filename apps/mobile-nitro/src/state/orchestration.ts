@@ -2,8 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { createOrchestrationEnvironmentAtoms } from "@t3tools/client-runtime/state/orchestration";
-import { sharesVmFolder } from "@t3tools/client-runtime/vm-access";
-import type { EnvironmentId, ThreadId, VmState } from "@t3tools/contracts";
+import { sharesVmFolder, vmThreadHasFiles } from "@t3tools/client-runtime/vm-access";
+import type { EnvironmentId, ScopedThreadRef, ThreadId, VmState } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";
@@ -18,6 +18,7 @@ export const orchestrationEnvironment = createOrchestrationEnvironmentAtoms(conn
 const isVmThread = (thread: EnvironmentThreadShell | null) => thread?.isolation === "vm";
 
 const NO_VM_STATE = Atom.make(AsyncResult.initial<VmState>());
+const NO_THREAD = Atom.make<EnvironmentThreadShell | null>(null);
 
 /** Whether other threads work in the VM thread's folder. */
 export function useSharesVmFolder(environmentId: EnvironmentId, threadId: ThreadId): boolean {
@@ -29,4 +30,25 @@ export function useSharesVmFolder(environmentId: EnvironmentId, threadId: Thread
     inVm ? orchestrationEnvironment.vmState({ environmentId, input: { threadId } }) : NO_VM_STATE,
     sharesVmFolder,
   );
+}
+
+/**
+ * Whether a VM thread has files to show; undefined until the server has said. Threads on the host,
+ * and no thread, always count as having them.
+ */
+export function useVmThreadHasFiles(threadRef: ScopedThreadRef | null): boolean | undefined {
+  const inVm = useAtomValue(
+    threadRef === null ? NO_THREAD : environmentThreadShells.quietThreadShellAtom(threadRef),
+    isVmThread,
+  );
+  const hasFiles = useAtomValue(
+    inVm && threadRef !== null
+      ? orchestrationEnvironment.vmState({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId },
+        })
+      : NO_VM_STATE,
+    vmThreadHasFiles,
+  );
+  return !inVm || hasFiles;
 }

@@ -52,6 +52,13 @@ export function projectScriptRuntimeEnv(
   return env;
 }
 
+/**
+ * Whether threads ever run scripts by themselves, on worktree creation or on settling. Only threads
+ * on the host do, and this fork starts every thread in a VM, so the clients leave the options out.
+ * See vm-fork/hidden.md.
+ */
+export const THREADS_RUN_PROJECT_SCRIPTS: boolean = false;
+
 export function setupProjectScript(scripts: readonly ProjectScript[]): ProjectScript | null {
   return scripts.find((script) => script.runOnWorktreeCreate) ?? null;
 }

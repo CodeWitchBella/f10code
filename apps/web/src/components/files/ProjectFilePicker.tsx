@@ -82,7 +82,7 @@ function EmptyProjectFilePicker({ vmThread }: { readonly vmThread: boolean }) {
     >
       <div className="py-10 text-center text-sm text-muted-foreground">
         {vmThread ? (
-          <T>Files are not available in VM threads.</T>
+          <T>Files show here once the VM has the thread's branch.</T>
         ) : (
           <T>Open a project to search its files.</T>
         )}

@@ -201,8 +201,8 @@ export interface RightPanelTabsProps {
   sideChatDisabledReason?: string | null;
   /** The thread runs in a VM, so browser, files, diff and devices would show the host instead. */
   vmThread?: boolean;
-  /** A VM was chosen for a thread that hasn't started, so it has no guest files yet. */
-  vmPending?: boolean;
+  /** Leaves Files out, rather than showing it as off: the thread's VM has none yet. */
+  filesHidden?: boolean;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
   children: ReactNode;
 }
@@ -236,7 +236,6 @@ const SURFACE_DISABLED_REASONS = {
 const VM_THREAD_SURFACE_REASON = msg("Not available in VM threads.");
 // A VM thread's diff shows its turn diffs, so it opens after the first turn.
 const VM_THREAD_DIFF_REASON = msg("No completed turns yet.");
-const VM_PENDING_FILES_REASON = msg("Available after the first message.");
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
@@ -401,7 +400,7 @@ function RightPanelEmptyState(props: {
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
   vmThread: boolean;
-  vmPending: boolean;
+  filesHidden: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -426,16 +425,18 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.terminal),
       onClick: props.onAddTerminal,
     },
-    {
-      label: msg("Files"),
-      icon: Files,
-      shortcut: "F",
-      available: props.filesAvailable,
-      disabledReason: messages(
-        props.vmPending ? VM_PENDING_FILES_REASON : SURFACE_UNAVAILABLE_HINTS.files,
-      ),
-      onClick: props.onAddFiles,
-    },
+    ...(props.filesHidden
+      ? []
+      : [
+          {
+            label: msg("Files"),
+            icon: Files,
+            shortcut: "F",
+            available: props.filesAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
+            onClick: props.onAddFiles,
+          },
+        ]),
     {
       label: msg("Diff"),
       icon: FileDiff,
@@ -1399,16 +1400,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.terminal),
       onClick: props.onAddTerminal,
     },
-    {
-      label: msg("Files"),
-      icon: Files,
-      shortcut: "F",
-      available: props.filesAvailable,
-      disabledReason: messages(
-        props.vmPending ? VM_PENDING_FILES_REASON : SURFACE_DISABLED_REASONS.files,
-      ),
-      onClick: props.onAddFiles,
-    },
+    ...(props.filesHidden
+      ? []
+      : [
+          {
+            label: msg("Files"),
+            icon: Files,
+            shortcut: "F",
+            available: props.filesAvailable,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.files),
+            onClick: props.onAddFiles,
+          },
+        ]),
     {
       label: msg("Diff"),
       icon: FileDiff,
@@ -2029,7 +2032,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
             vmThread={props.vmThread === true}
-            vmPending={props.vmPending === true}
+            filesHidden={props.filesHidden === true}
           />
         ) : (
           props.children

@@ -370,7 +370,9 @@ a failed launch would work on the old one.
   never makes a disk. A name search reuses the guest's file list for a few seconds, since no
   watcher sees into the guest. Client code that turns a file panel's `cwd` into a host path (open
   in, download, previews by path, markdown images) must check `vmWorkspaceThreadId` first; a
-  thread whose VM is chosen but not started has no guest and gets no files at all.
+  thread whose VM is chosen but not started has no guest and gets no files at all. Clients don't offer
+  files until a new VM has the thread's branch (`VmState.checkingOut`): before that its folder holds the
+  project layer's checkout, another commit.
 - **A path a guest chose never reaches a host API.** Links, images and terminal output name guest
   files, and the host can have another file at the same path. Each client has one check for whose
   files a chat's paths name, web's `useHostFiles` and mobile's `useThreadLinkRoot`, and a thread it

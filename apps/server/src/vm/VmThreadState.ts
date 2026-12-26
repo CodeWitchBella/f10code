@@ -7,6 +7,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
 import { vmIdOf, vmMembers } from "./VmMembers.ts";
+import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
 const sharingOf = Effect.fn("VmThreadState.sharingOf")(function* (threadId: ThreadId, vmId: VmId) {
   const members = yield* vmMembers(vmId);
@@ -59,12 +60,16 @@ export const vmThreadState = (threadId: ThreadId) =>
         ),
         Stream.changes,
       );
+      const workspace = yield* VmThreadWorkspace;
       return runtime.state(vmId).pipe(
         Stream.zipLatestWith(shared, (state, sharing): VmState =>
           sharing === undefined ? state : { ...state, shared: sharing },
         ),
         Stream.zipLatestWith(hasGiven, (state, has) =>
           has ? { ...state, givenCredentials: true as const } : state,
+        ),
+        Stream.zipLatestWith(workspace.checkingOut(vmId), (state, checkingOut) =>
+          checkingOut ? { ...state, checkingOut: true as const } : state,
         ),
       );
     }),

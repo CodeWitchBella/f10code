@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import type {
   EditorId,
   EnvironmentId,
@@ -315,7 +315,14 @@ export function RightPanelSurfaceContent(props: {
     case "file": {
       const files = props.files;
       const attachment = surface.kind === "file" ? surface.attachment : undefined;
-      if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;
+      if (!attachment && files.projectName === null) return null;
+      if (!attachment && !files.workspaceRoot) {
+        return (
+          <p className="m-auto px-6 text-center text-sm text-muted-foreground">
+            <T>Files show here once the VM has the thread's branch.</T>
+          </p>
+        );
+      }
       return (
         <Suspense fallback={null}>
           <FilePreviewPanel

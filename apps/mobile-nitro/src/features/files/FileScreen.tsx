@@ -137,7 +137,7 @@ export function ThreadFileScreen() {
     environmentId: params.environmentId,
     threadId: params.threadId,
   }));
-  const { cwd, projectName } = useThreadWorkspace(threadRef);
+  const { cwd, noFilesDetail, projectName } = useThreadWorkspace(threadRef);
   const access = useFilesystemReadAccess(params.environmentId);
   const theme = useTheme();
   const m = useMessages();
@@ -198,7 +198,7 @@ export function ThreadFileScreen() {
       ? {
           icon: "folder",
           title: m(msg("File unavailable")),
-          detail: m(msg("This thread does not have an active workspace path.")),
+          detail: noFilesDetail,
         }
       : null;
   if (blocked !== null || cwd === null) {

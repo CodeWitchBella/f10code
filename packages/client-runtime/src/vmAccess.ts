@@ -58,6 +58,18 @@ export function vmAccessChanged(
 export const sharesVmFolder = (state: AsyncResult.AsyncResult<VmState, unknown>): boolean =>
   AsyncResult.getOrElse(state, () => null)?.shared === "folder";
 
+/**
+ * Whether a VM thread has files to show: not before its VM exists and has the thread's branch
+ * checked out, but also while that VM is stopped. Undefined until the server has said. See
+ * vm-fork/hidden.md.
+ */
+export const vmThreadHasFiles = (
+  state: AsyncResult.AsyncResult<VmState, unknown>,
+): boolean | undefined => {
+  const vm = AsyncResult.getOrElse(state, () => undefined);
+  return vm && vm.status !== "absent" && vm.checkingOut !== true;
+};
+
 type VmStateAtom<E> = Atom.Atom<AsyncResult.AsyncResult<VmState, E>>;
 
 const vmStatesBeingRead = new Set<object>();

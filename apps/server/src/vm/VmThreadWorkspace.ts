@@ -33,6 +33,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -316,11 +317,14 @@ export class VmThreadWorkspace extends Context.Reference<{
     readonly vmId: VmId;
     readonly folder: string;
   }) => Effect.Effect<Option.Option<VmWorktreeKept["reason"]>, VmError>;
+  /** Whether the VM is a new one that hasn't got its thread's branch yet, now and as it changes. */
+  readonly checkingOut: (vmId: VmId) => Stream.Stream<boolean>;
 }>("t3/vm/VmThreadWorkspace", {
   // Fails closed, like the runtime: a server or harness without it prepares no guest.
   defaultValue: () => ({
     prepare: () => Effect.fail(notProvided),
     removeWorktree: () => Effect.succeedNone,
+    checkingOut: () => Stream.succeed(false),
   }),
 }) {}
 
@@ -352,12 +356,19 @@ const make = Effect.gen(function* () {
   // A turn's checkpoint baseline prepares the guest beside its session; two checkouts of a
   // fresh disk would race for its index.
   const vmLocks = yield* KeyedLock.make<VmId>();
+  // Stays after a failed checkout, until one succeeds. Not kept over a restart: a VM that exists
+  // then counts as checked out.
+  const unfinished = yield* SubscriptionRef.make<ReadonlySet<VmId>>(new Set());
 
   const provision = Effect.fnUntraced(function* (
     { threadId, vmId, folder }: VmThreadPlace,
     branch: string,
   ) {
     const ownWorktree = folder !== VM_WORKSPACE_PATH;
+    const state = yield* Stream.runHead(runtime.state(vmId));
+    if (Option.isSome(state) && state.value.status === "absent") {
+      yield* SubscriptionRef.update(unfinished, (vms) => new Set(vms).add(vmId));
+    }
     const handle = yield* runtime.ensure(vmId);
     const identity = yield* hostGitIdentity;
     const answered = yield* handle
@@ -401,6 +412,10 @@ const make = Effect.gen(function* () {
     if (provisioned.exitCode !== 0) {
       return yield* new VmThreadCloneError({ threadId, cause: provisioned.stderr });
     }
+    yield* SubscriptionRef.update(
+      unfinished,
+      (vms) => new Set([...vms].filter((other) => other !== vmId)),
+    );
     const mirror = vmMirrorDirectory(path, baseDir, vmId);
     const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
     if (mirrored && provisioned.stdout.trim() !== "transcripts") {
@@ -413,6 +428,11 @@ const make = Effect.gen(function* () {
   });
 
   return {
+    checkingOut: (vmId: VmId) =>
+      SubscriptionRef.changes(unfinished).pipe(
+        Stream.map((vms) => vms.has(vmId)),
+        Stream.changes,
+      ),
     prepare: Effect.fn("VmThreadWorkspace.prepare")(function* (input: VmThreadPlace) {
       if (input.branch === null) {
         return yield* new VmThreadNoBranchError({ threadId: input.threadId });

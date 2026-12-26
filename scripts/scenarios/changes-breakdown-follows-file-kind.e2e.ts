@@ -6,7 +6,10 @@ import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Changes updates its breakdown when an edit moves from code to docs",
-  WEB,
+  {
+    ...WEB,
+    skip: "new threads no longer offer the project folder's commit and push; see vm-fork/hidden.md",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", { ...DRAFT_IN_FOLDER, "app.ts": "export {};\n" });
     const write = (file: string, contents: string) =>

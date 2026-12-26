@@ -72,7 +72,7 @@ function EmptyContentSearchDialog({ vmThread }: { readonly vmThread: boolean }) 
     >
       <p className="m-auto px-6 text-center text-muted-foreground text-sm">
         {vmThread ? (
-          <T>Files are not available in VM threads.</T>
+          <T>Files show here once the VM has the thread's branch.</T>
         ) : (
           <T>Open a project to search its files.</T>
         )}

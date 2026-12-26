@@ -475,6 +475,7 @@ import {
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+import { useVmThreadHasFiles } from "../state/vmThread";
 import { observeResize } from "~/lib/observeResize";
 import { saveEnvironmentFile } from "~/lib/saveEnvironmentFile";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
@@ -2897,8 +2898,10 @@ export default function ChatView(props: ChatViewProps) {
     : canOverrideServerThreadEnvMode || isLocalDraftThread;
   // The Files panel reads a VM thread's guest through the file RPCs, which this key routes there.
   // A thread whose VM hasn't started has no guest, and the host folder is not its workspace.
+  const vmHasFiles = useVmThreadHasFiles(activeThreadRef);
+  const filesHidden = vmRequested || (vmThread && vmHasFiles !== true);
   const filesWorkspaceRoot = vmThread
-    ? activeThreadId === null
+    ? activeThreadId === null || vmHasFiles === false
       ? undefined
       : vmWorkspaceCwd(activeThreadId, activeThread?.vmWorktreePath)
     : vmRequested
@@ -4904,6 +4907,7 @@ export default function ChatView(props: ChatViewProps) {
                   workspaceMutationId={workspaceRevision.revision}
                   isGitRepo={isGitRepo}
                   draftLeavesFolder={draftLeavesFolder}
+                  startsInVm={vmRequested}
                   startedVmBranch={startedVmBranch}
                   offersWorkspaceModes={workspaceModesOffered}
                   envLocked={workspaceLocked}
@@ -5053,7 +5057,7 @@ export default function ChatView(props: ChatViewProps) {
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal && !hostTerminalRefused}
           diffAvailable={diffAvailable}
-          filesAvailable={activeProject !== null && !vmRequested}
+          filesAvailable={activeProject !== null}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null && !vmThread}
@@ -5062,7 +5066,7 @@ export default function ChatView(props: ChatViewProps) {
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
           vmThread={vmThread}
-          vmPending={vmRequested}
+          filesHidden={filesHidden}
         >
           {rightPanelContent}
         </ChatRightPanel>

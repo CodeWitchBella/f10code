@@ -445,28 +445,27 @@ it("a draft on a pull request's branch sends that branch, not the project folder
     .element(page.getByRole("combobox", { name: "Workspace" }))
     .toHaveTextContent("Existing branch");
   await expect.element(page.getByRole("combobox", { name: "Branch: pr/7" })).toBeVisible();
-  // The folder is on main, so its Git actions would commit or push something else.
+  // The folder is on main, so its changes are about something else.
   await page.getByRole("button", { name: "Toggle thread details panel" }).click();
   await expect.element(page.getByRole("combobox", { name: "Workspace" })).toBeVisible();
   const gitActions = page.getByText("Commit & push");
   const changes = page.getByText("Uncommitted");
   const openIn = page.getByText("Open in Zed");
-  const expectFolderActions = async (shown: boolean) => {
-    for (const action of [gitActions, changes]) {
-      const expected = expect.element(action);
-      await (shown ? expected.toBeVisible() : expected.not.toBeInTheDocument());
-    }
+  const expectFolderChanges = async (shown: boolean) => {
+    const expected = expect.element(changes);
+    await (shown ? expected.toBeVisible() : expected.not.toBeInTheDocument());
     // The VM never works in the folder, whatever is checked out there.
+    await expect.element(gitActions).not.toBeInTheDocument();
     await expect.element(openIn).not.toBeInTheDocument();
   };
-  await expectFolderActions(false);
+  await expectFolderChanges(false);
   const drafts = useComposerDraftStore.getState();
   drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "main" });
-  await expectFolderActions(true);
+  await expectFolderChanges(true);
   drafts.setDraftThreadContext(draftId, { envMode: "worktree" });
-  await expectFolderActions(false);
+  await expectFolderChanges(false);
   drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "pr/7" });
-  await expectFolderActions(false);
+  await expectFolderChanges(false);
 
   await userEvent.click(editor);
   await userEvent.keyboard("review it{Enter}");

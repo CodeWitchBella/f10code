@@ -62,6 +62,7 @@ import {
 } from "../../navigation/rootNavigation.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { beginNewChat, newChatDraftAtom, selectNewChatProject } from "../../state/newChat.ts";
+import { useVmThreadHasFiles } from "../../state/orchestration.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
@@ -310,6 +311,7 @@ function OpenCommandPaletteContent() {
   }, []);
 
   const activeThreadRef: ScopedThreadRef | null = activeRoute.threadRef;
+  const hasFiles = useVmThreadHasFiles(activeThreadRef) === true;
   const activeThread = useAtomValue(
     activeThreadRef
       ? environmentThreadShells.quietThreadShellAtom(activeThreadRef)
@@ -543,7 +545,9 @@ function OpenCommandPaletteContent() {
     if (activeThreadRef) {
       const threadActions = [
         ["agents", m(msg("Agents")), ["agents", "subagents", "workers"]],
-        ["files", m(msg("Go to file")), ["open", "files", "browse", "search"]],
+        ...(hasFiles
+          ? ([["files", m(msg("Go to file")), ["open", "files", "browse", "search"]]] as const)
+          : []),
         ["terminal", m(msg("Open terminal")), ["shell", "console"]],
         ["review", m(msg("Review changes")), ["diff", "git", "pull request"]],
         ["copyThreadReference", m(msg("Copy PR link or thread")), ["reference", "clipboard"]],
@@ -647,6 +651,7 @@ function OpenCommandPaletteContent() {
     activeThreadRef,
     boringSidebarEnabled,
     canMoveWorkspace,
+    hasFiles,
     shareWithGuestAllowed,
     canTriage,
     labelByEnvironmentId,
