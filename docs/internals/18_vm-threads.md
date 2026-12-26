@@ -182,21 +182,43 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
 - **Deleting a thread never deletes work in its worktree.** The worktree goes only when it has
   nothing uncommitted, and its branch always stays: the VM's disk may hold the only copy.
 
-### Delegation within a VM
+### Delegation from a VM
 
-- **The server creates the child in the caller's VM.** The caller names neither a VM nor access,
-  provider instance or mode, so there is nothing to check a claim against: the child gets what the VM
-  has, and modes no broader than its parent's.
+- **The caller says only which kind of place the child gets**: its folder, a worktree beside it, or a
+  new VM. It names neither a VM nor access, provider instance, mode or start commit, so there is
+  nothing to check a claim against. The child gets modes no broader than its parent's.
+- **A new VM is another trust domain.** Nothing but the task's text goes in, and only the child's
+  answers and pushed branch come out. The caller's VM reaches the child through the task it owns, and
+  the child has no such handle on its parent. What comes back is untrusted text to the parent, like
+  any tool result.
+- **A new VM starts where the parent's branch would start in one** (`VmBranches.startFromVm`), by the
+  host's refs of that VM: what was pushed last, the recorded start before the first push, and the
+  pushed commit once the branch is gone from the remote. What `-o local-only` saved is left out,
+  since it was given to the host to keep for that VM alone. The start ref is written before the child
+  exists and dropped if it never does; only a server that dies in between leaves one behind.
+- **Its access is a copy of the parent VM's record**, exact, like that of a thread an agent makes. So a
+  later change of the project's access reaches both VMs, and one of the parent VM's own choices
+  doesn't: a parent narrowed by the user can still have a child with more. Following the parent
+  instead would let one VM's record decide for another that outlives it and that the user can also
+  change.
 - **The limits are the server's** ([`VmDelegation`](../../apps/server/src/vm/VmDelegation.ts)). Any
   guest process can call the tools during a run, so what the model is told limits nothing. Running
-  tasks and starts are counted for the whole VM, whichever member a caller claims to be, and a start
+  tasks and starts are counted for the whole tree of VMs (`vmTreeOf`): the first one, those made for
+  its tasks, and so on, whichever member a caller claims to be. A limit per VM would grow with every VM
+  an agent starts. The tree goes by the lineage of the VMs' records, which only the server writes,
+  and deleted threads still link it. A start
   is every run an agent causes: a follow-up, a queued message and an attempt that fails count too.
   Only a steer into a running turn starts nothing, and only the orchestrator knows at the moment it
   dispatches whether a message is one. So a message without a place goes out as `SteerOnly`, which it
   refuses to make a turn of, and it asks again when a steer it accepted misses its turn. What a counted
   run causes isn't counted: the parent's wake for a result, a question or a lost steer.
-- **Depth is guidance, not a limit on a hostile guest.** It goes by the caller's claim, and a process
-  can claim to be the VM's first thread. Running tasks and starts are what bound such a guest.
+- **VMs have places of their own.** Tasks with a VM and tasks that share one use up different things,
+  so neither takes the other's place. A finished task gives its place back at once, though its VM is up
+  until it hibernates: its parent is woken once, by the result, and has nothing to wait for after
+  that. So VMs that are up have a second cap, twice the setting, and VMs kept on disk a third, five
+  times it.
+- **Depth is guidance within a VM.** It goes by the caller's claim, and a process can claim to be the
+  VM's first thread. Between VMs it holds, since that thread is itself a task.
 - **The guest's repository is never listed on the host.** Its refs are the guest's to name, in any
   number and length, so the host asks the guest about the one name it wants, with a bounded answer.
 - **Running tasks go by the VM's memory** unless a setting says otherwise: all its agents, builds and
@@ -207,7 +229,8 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
 - **A deleted child's worktree goes only if a branch, tag or remote has its work.** `git worktree
   remove` refuses for uncommitted files alone, and drops a detached HEAD's commits and an unfinished
   rebase without a word. What is kept is said in the parent's thread: nobody else would find it.
-- **Who shares a VM is on its `VmState`.** Clients list no idle subagents, so they can't tell.
+- **Who shares a VM is on its `VmState`.** Clients list no idle subagents, so they can't tell. Nor can
+  they say whether a thread's tasks have VMs, which go with it: the delete note names both always.
 - **Tools that differ for a VM caller have a form of their own** (`VmOrchestratorToolkit`), listed
   under the same name. A schema with fields that are refused in a VM costs a turn each time a model
   tries one. The caller's text (`T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS`) names only tools it can call.
