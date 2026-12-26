@@ -1,4 +1,4 @@
-import { DELETE_VM_WORKTREE } from "@t3tools/client-runtime/vm-access";
+import { vmDeletionNote } from "@t3tools/client-runtime/vm-access";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -347,12 +347,12 @@ export function archiveThread(thread: Thread) {
   return executeAction("archive", liveThread(thread));
 }
 
-export const threadDeletionMessage = (thread: Pick<Thread, "title" | "vmWorktreePath">) =>
+export const threadDeletionMessage = (thread: Pick<Thread, "title" | "isolation">) =>
   [
     m(
       msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
     ),
-    ...(thread.vmWorktreePath === undefined ? [] : [m(DELETE_VM_WORKTREE)]),
+    ...vmDeletionNote([thread]).map((note) => m(note)),
   ].join("\n\n");
 
 export async function confirmDeleteThread(thread: Thread) {
@@ -1575,15 +1575,18 @@ export async function confirmDeleteThreads(
       message:
         only !== null
           ? threadDeletionMessage(only)
-          : m(
-              msg`${plural(
-                { count },
-                {
-                  one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
-                  other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
-                },
-              )}`,
-            ),
+          : [
+              m(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
+                    other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
+                  },
+                )}`,
+              ),
+              ...vmDeletionNote(targets).map((note) => m(note)),
+            ].join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
     });

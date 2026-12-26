@@ -30,7 +30,7 @@ The VM keeps running while a subagent works, also after the parent's turn has en
 
 ### Delete a subagent's thread
 
-Deleting a subagent's thread also deletes its worktree in the VM, with any files Git ignores there. T3 Code keeps the worktree if it has work that is on no branch: uncommitted changes, commits outside every branch and tag, or a rebase or merge that hasn't ended. A notice in the parent's thread then says where the folder is and how to get the work or delete it. The subagent's branch stays either way.
+Deleting a subagent's thread also deletes its worktree in the VM, with any files Git ignores there. T3 Code keeps the worktree if it has work that is on no branch: uncommitted changes, commits outside every branch and tag, or a rebase or merge that hasn't ended. It also stays with another Git worktree inside it, which some agents make for themselves. A commit you replaced or reset away isn't looked for. A notice in the parent's thread then says where the folder is and how to get the work or delete it. The subagent's branch stays either way. Only when no other thread works in the VM does all of it go, with everything not pushed.
 
 ## Follow and manage subagents
 

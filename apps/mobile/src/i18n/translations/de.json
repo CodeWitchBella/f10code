@@ -6879,7 +6879,7 @@
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
   "1c872a7568586c24": "In diesem Ordner arbeiten auch andere Threads, daher können diese Diffs deren Änderungen enthalten.",
-  "16d46c5b75dec751": "Sein Ordner in der VM wird ebenfalls gelöscht, samt der Dateien, die Git dort ignoriert. Enthält er Arbeit, die auf keinem Branch ist, bleibt er erhalten, und ein Hinweis im Thread, der diesen gestartet hat, sagt, wo er ist.",
+  "469837667dd4e38c": "Eine VM, in der kein anderer Thread arbeitet, wird ebenfalls gelöscht, mit allem darin, was nicht gepusht ist. In einer VM, in der andere arbeiten, verschwinden nur die eigenen Ordner der gelöschten Threads, samt den Dateien, die Git dort ignoriert. Ein Ordner mit Arbeit, die auf keinem Branch ist, bleibt, und ein Hinweis in einem anderen Thread sagt, wo er liegt.",
   "ee1d51844574a8f1": "In dieser VM arbeiten auch andere Threads. Erzwungenes Stoppen stoppt die ganze VM, und deren Runden enden damit.",
   "889f626cd79e0c33": "Lass den Port weg. VM-Threads erreichen erlaubte Hosts nur über Port 443.",
   "9272831df5f1077f": "Verwende einen Hostnamen. VM-Threads können keine IP-Adressen erreichen.",
@@ -8074,6 +8074,12 @@
     "“ ist noch in dieser VM, weil dort ein Rebase, Merge oder Ähnliches noch nicht beendet ist: ",
     ["path"]
   ],
+  "016685d50bdc152b": [
+    "Der Ordner des gelöschten Threads „",
+    ["title"],
+    "“ ist noch in dieser VM, weil ein anderer Git-Worktree darin liegt: ",
+    ["path"]
+  ],
   "e8e83d650d6000a1": [
     "Der Ordner des gelöschten Threads „",
     ["title"],
@@ -8081,10 +8087,10 @@
     ["path"]
   ],
   "ae7590412a558704": "Die Arbeit eines gelöschten Threads ist noch in dieser VM.",
-  "8fc34e6d8803a114": [
+  "752e8b407f861a31": [
     "Um an die Arbeit zu kommen, öffne ein Terminal in diesem Thread und führe „cd ",
     ["path"],
-    "“ aus. Um ihn stattdessen zu löschen, führe „git worktree remove --force ",
+    "“ aus. Um ihn stattdessen zu löschen, führe „git worktree remove -f -f ",
     ["path"],
     "“ aus."
   ],

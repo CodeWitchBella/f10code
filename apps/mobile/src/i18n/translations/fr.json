@@ -6915,7 +6915,7 @@
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
   "1c872a7568586c24": "D’autres fils travaillent aussi dans ce dossier, donc ces diffs peuvent inclure leurs modifications.",
-  "16d46c5b75dec751": "Son dossier dans la VM est aussi supprimé, avec les fichiers que Git y ignore. S’il contient du travail qui n’est sur aucune branche, il est conservé, et un avis dans le fil qui a lancé celui-ci indique où il se trouve.",
+  "469837667dd4e38c": "Une VM dans laquelle aucun autre fil ne travaille est aussi supprimée, avec tout ce qui n'y a pas été poussé. Dans une VM où d'autres travaillent, seuls les dossiers propres aux fils supprimés disparaissent, avec les fichiers que Git y ignore. Un dossier contenant du travail qui n'est sur aucune branche reste, et un avis dans un autre fil indique où il se trouve.",
   "ee1d51844574a8f1": "D’autres fils travaillent aussi dans cette VM. Forcer l’arrêt arrête toute la VM, et leurs tours se terminent avec elle.",
   "889f626cd79e0c33": "Omettez le port. Les fils en VM n’atteignent les hôtes autorisés que sur le port 443.",
   "9272831df5f1077f": "Utilisez un nom d’hôte. Les fils en VM ne peuvent pas atteindre d’adresses IP.",
@@ -8108,6 +8108,12 @@
     " » est encore dans cette VM, car un rebase, un merge ou une opération similaire n’y est pas terminé : ",
     ["path"]
   ],
+  "016685d50bdc152b": [
+    "Le dossier du fil supprimé « ",
+    ["title"],
+    " » est encore dans cette VM, car il contient un autre worktree Git : ",
+    ["path"]
+  ],
   "e8e83d650d6000a1": [
     "Le dossier du fil supprimé « ",
     ["title"],
@@ -8115,10 +8121,10 @@
     ["path"]
   ],
   "ae7590412a558704": "Le travail d’un fil supprimé est encore dans cette VM.",
-  "8fc34e6d8803a114": [
+  "752e8b407f861a31": [
     "Pour récupérer le travail, ouvrez un terminal dans ce fil et exécutez « cd ",
     ["path"],
-    " ». Pour le supprimer, exécutez « git worktree remove --force ",
+    " ». Pour le supprimer, exécutez « git worktree remove -f -f ",
     ["path"],
     " »."
   ],

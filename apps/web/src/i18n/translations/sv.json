@@ -2680,7 +2680,7 @@
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
   "1c872a7568586c24": "Andra trådar arbetar också i den här mappen, så de här diffarna kan innehålla deras ändringar.",
-  "16d46c5b75dec751": "Dess mapp i VM:en tas också bort, med de filer som Git ignorerar där. Om mappen har arbete som inte finns på någon gren blir den kvar, och ett meddelande i tråden som startade den här säger var den finns.",
+  "469837667dd4e38c": "En VM som ingen annan tråd arbetar i tas också bort, med allt i den som inte har pushats. I en VM som andra arbetar i försvinner bara de borttagna trådarnas egna mappar, med filer som Git ignorerar där. En mapp med arbete som inte finns på någon gren blir kvar, och ett meddelande i en annan tråd säger var den finns.",
   "ee1d51844574a8f1": "Andra trådar arbetar också i den här VM:en. Tvångsstopp stoppar hela VM:en, och deras omgångar avslutas med den.",
   "50bf2c8a1914d74d": "Inte längre registrerat på den här servern",
   "ff740b9a85183f7a": "Körs som en del av andra arbetsflöden",
@@ -3860,6 +3860,12 @@
     "” finns kvar i den här VM:en, eftersom en rebase, merge eller liknande inte är avslutad där: ",
     ["path"]
   ],
+  "016685d50bdc152b": [
+    "Mappen för den borttagna tråden ”",
+    ["title"],
+    "” finns kvar i den här VM:en, eftersom en annan Git-worktree ligger i den: ",
+    ["path"]
+  ],
   "e8e83d650d6000a1": [
     "Mappen för den borttagna tråden ”",
     ["title"],
@@ -3867,10 +3873,10 @@
     ["path"]
   ],
   "ae7590412a558704": "En borttagen tråds arbete finns kvar i den här VM:en.",
-  "8fc34e6d8803a114": [
+  "752e8b407f861a31": [
     "Öppna en terminal i den här tråden och kör ”cd ",
     ["path"],
-    "” för att komma åt arbetet. Kör ”git worktree remove --force ",
+    "” för att komma åt arbetet. Kör ”git worktree remove -f -f ",
     ["path"],
     "” för att ta bort den i stället."
   ],

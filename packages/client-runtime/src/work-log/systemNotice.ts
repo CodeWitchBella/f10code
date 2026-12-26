@@ -35,11 +35,12 @@ function worktreeKeptText(kept: NonNullable<SystemNotice["vmWorktreeKept"]>, res
     changes: msg`The folder of the deleted thread "${{ title }}" is still in this VM, because it has changes that aren't committed: ${{ path }}`,
     commits: msg`The folder of the deleted thread "${{ title }}" is still in this VM, because it has commits that are on no branch: ${{ path }}`,
     "in-progress": msg`The folder of the deleted thread "${{ title }}" is still in this VM, because a rebase, merge or similar hasn't ended there: ${{ path }}`,
+    worktree: msg`The folder of the deleted thread "${{ title }}" is still in this VM, because another Git worktree is inside it: ${{ path }}`,
     other: msg`The folder of the deleted thread "${{ title }}" is still in this VM, because it couldn't be removed: ${{ path }}`,
   }[kept.reason];
   // The transcript cuts a notice to its first words until it's opened.
   return `${resolve(msg("A deleted thread's work is still in this VM."))}\n${resolve(why)}\n${resolve(
-    msg`To get the work, open a terminal in this thread and run "cd ${{ path }}". To delete it instead, run "git worktree remove --force ${{ path }}".`,
+    msg`To get the work, open a terminal in this thread and run "cd ${{ path }}". To delete it instead, run "git worktree remove -f -f ${{ path }}".`,
   )}`;
 }
 

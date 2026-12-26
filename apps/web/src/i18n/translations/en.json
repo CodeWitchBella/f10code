@@ -2643,7 +2643,7 @@
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
   "1c872a7568586c24": "Other threads work in this folder too, so these diffs can include their changes.",
-  "16d46c5b75dec751": "Its folder in the VM is deleted too, with any files Git ignores there. If that folder has work that is on no branch, it stays, and a notice in the thread that started this one says where it is.",
+  "469837667dd4e38c": "A VM that no other thread works in is deleted too, with everything in it that isn't pushed. In a VM that others work in, only the deleted threads' own folders go, with any files Git ignores there. A folder with work that is on no branch stays, and a notice in another thread says where it is.",
   "ee1d51844574a8f1": "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",
   "50bf2c8a1914d74d": "No longer registered on this server",
   "ff740b9a85183f7a": "Runs as part of other workflows",
@@ -3800,6 +3800,12 @@
     "\" is still in this VM, because a rebase, merge or similar hasn't ended there: ",
     ["path"]
   ],
+  "016685d50bdc152b": [
+    "The folder of the deleted thread \"",
+    ["title"],
+    "\" is still in this VM, because another Git worktree is inside it: ",
+    ["path"]
+  ],
   "e8e83d650d6000a1": [
     "The folder of the deleted thread \"",
     ["title"],
@@ -3807,10 +3813,10 @@
     ["path"]
   ],
   "ae7590412a558704": "A deleted thread's work is still in this VM.",
-  "8fc34e6d8803a114": [
+  "752e8b407f861a31": [
     "To get the work, open a terminal in this thread and run \"cd ",
     ["path"],
-    "\". To delete it instead, run \"git worktree remove --force ",
+    "\". To delete it instead, run \"git worktree remove -f -f ",
     ["path"],
     "\"."
   ],

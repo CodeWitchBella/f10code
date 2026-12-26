@@ -1025,7 +1025,8 @@ function ThreadDetailBody(
                           input: { threadId: props.selectedThread.id },
                         })
                       : null;
-                  void readSharesVm(appAtomRegistry, vmState).then((shared) =>
+                  void readSharesVm(appAtomRegistry, vmState).then((shared) => {
+                    if (shared === undefined) return;
                     Dialog.confirm({
                       title: gt`Force stop the agent?`,
                       message: shared
@@ -1034,8 +1035,8 @@ function ThreadDetailBody(
                       confirmText: gt`Force stop`,
                       destructive: true,
                       onConfirm: () => void forceStop(runStop.runId),
-                    }),
-                  );
+                    });
+                  });
                 },
               }
             : null,

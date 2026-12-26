@@ -1,4 +1,4 @@
-import { DELETE_VM_WORKTREE } from "@t3tools/client-runtime/vm-access";
+import { vmDeletionNote } from "@t3tools/client-runtime/vm-access";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -255,7 +255,7 @@ const deletionMessage = (m: M, thread: EnvironmentThreadShell) =>
     m(
       msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
     ),
-    ...(thread.vmWorktreePath === undefined ? [] : [m(DELETE_VM_WORKTREE)]),
+    ...vmDeletionNote([thread]).map((note) => m(note)),
   ].join("\n\n");
 
 // Hookless use* functions skip compilation, leaving their returned handlers unstable.
@@ -1665,15 +1665,18 @@ export function useThreadListActions(): {
       message:
         only !== null
           ? deletionMessage(m, only)
-          : m(
-              msg`${plural(
-                { count },
-                {
-                  one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
-                  other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
-                },
-              )}`,
-            ),
+          : [
+              m(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
+                    other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
+                  },
+                )}`,
+              ),
+              ...vmDeletionNote(targets).map((note) => m(note)),
+            ].join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
       onCancel: () => {

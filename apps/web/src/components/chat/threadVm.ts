@@ -33,7 +33,7 @@ const OTHER_THREAD_WORKING = msg(
   "The agent of another thread is working in this VM. Stop its turn first.",
 );
 
-export const threadSharesVm = (threadRef: ScopedThreadRef): Promise<boolean> =>
+export const threadSharesVm = (threadRef: ScopedThreadRef): Promise<boolean | undefined> =>
   readSharesVm(
     appAtomRegistry,
     readThreadShell(threadRef)?.isolation === "vm"
@@ -122,6 +122,7 @@ export async function confirmAndStopThreadVm(threadRef: ScopedThreadRef, title: 
   if (!api) return;
   const m = await getMessages();
   const shared = await threadSharesVm(threadRef);
+  if (shared === undefined) return;
   const confirmed = await settlePromise(() =>
     api.dialogs.confirm(
       [
@@ -165,6 +166,7 @@ export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title
   if (!api) return;
   const m = await getMessages();
   const shared = await threadSharesVm(threadRef);
+  if (shared === undefined) return;
   const confirmed = await settlePromise(() =>
     api.dialogs.confirm(
       [

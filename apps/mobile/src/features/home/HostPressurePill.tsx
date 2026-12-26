@@ -388,7 +388,8 @@ function HostPressureAgentRow(props: {
                     input: { threadId },
                   })
                 : null;
-            void readSharesVm(appAtomRegistry, vmState).then((shared) =>
+            void readSharesVm(appAtomRegistry, vmState).then((shared) => {
+              if (shared === undefined) return;
               Dialog.confirm({
                 title: gt`Force stop the agent?`,
                 message: shared
@@ -397,8 +398,8 @@ function HostPressureAgentRow(props: {
                 confirmText: gt`Force stop`,
                 destructive: true,
                 onConfirm: () => void forceStop(threadId, runId),
-              }),
-            );
+              });
+            });
           }}
           className={`min-h-[44px] justify-center active:opacity-70 ${stopping ? "opacity-50" : ""}`}
         >

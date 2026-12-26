@@ -467,15 +467,17 @@ function HostPressureAgentRow(props: {
                   })
                 : null;
             void readSharesVm(appAtomRegistry, vmState)
-              .then((shared) =>
-                confirm({
-                  title: m(msg("Force stop the agent?")),
-                  message: shared
-                    ? m(FORCE_STOP_SHARED_VM)
-                    : m(msg`Force stop kills ${{ name }}'s processes and ends its turn.`),
-                  confirmText: m(msg("Force stop")),
-                  destructive: true,
-                }),
+              .then(
+                (shared) =>
+                  shared !== undefined &&
+                  confirm({
+                    title: m(msg("Force stop the agent?")),
+                    message: shared
+                      ? m(FORCE_STOP_SHARED_VM)
+                      : m(msg`Force stop kills ${{ name }}'s processes and ends its turn.`),
+                    confirmText: m(msg("Force stop")),
+                    destructive: true,
+                  }),
               )
               .then((confirmed) => {
                 if (confirmed) void forceStop(threadId, runId);

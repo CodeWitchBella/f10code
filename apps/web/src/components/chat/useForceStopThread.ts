@@ -31,7 +31,9 @@ export function useForceStopThread(environmentId: EnvironmentId) {
   /** Pass the run that ignored Stop, so a Force stop left open cannot hit a newer run. */
   const forceStopThread = async (threadId: ThreadId, runId?: RunId) => {
     if (!canForceStop || stoppingThreadId !== null) return;
-    if (await threadSharesVm({ environmentId, threadId })) {
+    const shared = await threadSharesVm({ environmentId, threadId });
+    if (shared === undefined) return;
+    if (shared) {
       const confirmed = await requestConfirmDialog(
         [m(msg("Force stop the agent?")), m(FORCE_STOP_SHARED_VM)].join("\n"),
         { variant: "destructive" },

@@ -6894,7 +6894,7 @@
   "cd7b04b6cf312a8e": "Compactado automáticamente antes de que caducara la caché",
   "29996e99c60908c9": "Contexto compactado antes de enviar",
   "1c872a7568586c24": "Otros hilos también trabajan en esta carpeta, así que estos diffs pueden incluir sus cambios.",
-  "16d46c5b75dec751": "También se elimina su carpeta en la VM, con los archivos que Git ignora allí. Si esa carpeta tiene trabajo que no está en ninguna rama, se conserva, y un aviso en el hilo que inició este indica dónde está.",
+  "469837667dd4e38c": "Una VM en la que no trabaja ningún otro hilo también se elimina, con todo lo que contiene y no se ha subido. En una VM en la que trabajan otros, solo se eliminan las carpetas propias de los hilos eliminados, con los archivos que Git ignora allí. Una carpeta con trabajo que no está en ninguna rama se queda, y un aviso en otro hilo indica dónde está.",
   "ee1d51844574a8f1": "Otros hilos también trabajan en esta VM. Forzar la detención detiene toda la VM, y sus turnos terminan con ella.",
   "889f626cd79e0c33": "Omite el puerto. Los hilos en VM solo acceden a los hosts permitidos por el puerto 443.",
   "9272831df5f1077f": "Usa un nombre de host. Los hilos en VM no pueden acceder a direcciones IP.",
@@ -8087,6 +8087,12 @@
     "\" sigue en esta VM porque allí no ha terminado un rebase, un merge o algo similar: ",
     ["path"]
   ],
+  "016685d50bdc152b": [
+    "La carpeta del hilo eliminado \"",
+    ["title"],
+    "\" sigue en esta VM porque contiene otro worktree de Git: ",
+    ["path"]
+  ],
   "e8e83d650d6000a1": [
     "La carpeta del hilo eliminado \"",
     ["title"],
@@ -8094,10 +8100,10 @@
     ["path"]
   ],
   "ae7590412a558704": "El trabajo de un hilo eliminado sigue en esta VM.",
-  "8fc34e6d8803a114": [
+  "752e8b407f861a31": [
     "Para recuperar el trabajo, abre un terminal en este hilo y ejecuta \"cd ",
     ["path"],
-    "\". Para eliminarla, ejecuta \"git worktree remove --force ",
+    "\". Para eliminarla, ejecuta \"git worktree remove -f -f ",
     ["path"],
     "\"."
   ],
