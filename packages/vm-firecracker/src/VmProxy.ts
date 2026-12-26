@@ -540,7 +540,7 @@ interface OpenConnection {
 
 interface InterceptedTunnel extends OpenConnection {
   readonly threadId: ThreadId;
-  readonly setup: boolean;
+  readonly setupOf: VmId | undefined;
   readonly agent: CheckedAgent;
 }
 
@@ -613,15 +613,15 @@ export const make = Effect.fnUntraced(function* (
   const setupAccessKey = (policy: VmNetworkPolicy) =>
     NodeCrypto.createHmac("sha256", accessKey).update(setupAccessOf(policy)).digest("hex");
 
-  // Per thread, each access its setup VM made requests under, and when it last did.
-  const setupAccess = new Map<ThreadId, Map<string, number>>();
+  // Per VM, each access its setup made requests under, and when it last did.
+  const setupAccess = new Map<VmId, Map<string, number>>();
   let setupRequests = 0;
-  const policyFor = (threadId: ThreadId, setup: boolean) =>
-    setup
+  const policyFor = (threadId: ThreadId, setupOf: VmId | undefined) =>
+    setupOf !== undefined
       ? Effect.tap(options.policy(threadId), (policy) =>
           Effect.sync(() => {
-            const used = setupAccess.get(threadId) ?? new Map<string, number>();
-            setupAccess.set(threadId, used.set(setupAccessKey(policy), ++setupRequests));
+            const used = setupAccess.get(setupOf) ?? new Map<string, number>();
+            setupAccess.set(setupOf, used.set(setupAccessKey(policy), ++setupRequests));
           }),
         )
       : options.policy(threadId);
@@ -892,7 +892,7 @@ export const make = Effect.fnUntraced(function* (
       request: NodeHttp.IncomingMessage,
       response: NodeHttp.ServerResponse,
     ) {
-      const { threadId, hostname, setup } = tunnel;
+      const { threadId, hostname, setupOf } = tunnel;
       const method = request.method ?? "";
       const path = request.url ?? "";
       // The credential is for the CONNECT's host; a request naming another (a shared CDN or
@@ -900,10 +900,10 @@ export const make = Effect.fnUntraced(function* (
       const host = request.headers.host ?? "";
       const named = URL.canParse(`https://${host}`) ? new URL(`https://${host}`) : undefined;
       let readAt = rechecks;
-      let policy = yield* policyFor(threadId, setup);
+      let policy = yield* policyFor(threadId, setupOf);
       while (readAt !== rechecks) {
         readAt = rechecks;
-        policy = yield* policyFor(threadId, setup);
+        policy = yield* policyFor(threadId, setupOf);
       }
       if (
         !path.startsWith("/") ||
@@ -963,7 +963,7 @@ export const make = Effect.fnUntraced(function* (
 
   const intercept = Effect.fn("VmProxy.intercept")(function* (input: {
     readonly threadId: ThreadId;
-    readonly setup: boolean;
+    readonly setupOf: VmId | undefined;
     readonly hostname: string;
     readonly addresses: ReadonlyArray<VmResolvedAddress>;
     readonly socket: NodeStream.Duplex;
@@ -990,7 +990,7 @@ export const make = Effect.fnUntraced(function* (
     });
     const tunnel: InterceptedTunnel = {
       threadId: input.threadId,
-      setup: input.setup,
+      setupOf: input.setupOf,
       hostname,
       agent,
       sent: [],
@@ -1005,6 +1005,10 @@ export const make = Effect.fnUntraced(function* (
     });
     interceptServer.emit("connection", tls);
   });
+
+  // A setup is the VM's, never one of its threads'.
+  const requestThread = (vmId: VmId, setup: boolean, request: NodeHttp.IncomingMessage) =>
+    options.thread(vmId, setup ? undefined : claimedThread(request));
 
   const onRequest = Effect.fn("VmProxy.onRequest")(function* (
     vmId: VmId,
@@ -1022,7 +1026,7 @@ export const make = Effect.fnUntraced(function* (
         deny: (refused) => answerText(response, 403, forbiddenBody(refused ?? hostname)),
       });
     }
-    const threadId = yield* options.thread(vmId, claimedThread(request));
+    const threadId = yield* requestThread(vmId, setup, request);
     if (threadId === undefined) return yield* answerText(response, 403, NOT_A_MEMBER);
     const method = request.method ?? "";
     const denyRequest = (refused?: string) =>
@@ -1041,12 +1045,13 @@ export const make = Effect.fnUntraced(function* (
     socket: NodeStream.Duplex,
     head: Buffer,
   ) {
-    const threadId = yield* options.thread(vmId, claimedThread(request));
+    const setupOf = setup ? vmId : undefined;
+    const threadId = yield* requestThread(vmId, setup, request);
     if (threadId === undefined) return void socket.end(rawResponse("403 Forbidden", NOT_A_MEMBER));
     const readAt = rechecks;
     const checked = yield* checkConnect({
       authority: request.url ?? "",
-      policy: policyFor(threadId, setup),
+      policy: policyFor(threadId, setupOf),
       lookup,
     });
     const { hostname } = checked;
@@ -1060,7 +1065,7 @@ export const make = Effect.fnUntraced(function* (
     if (socket.destroyed) return;
     const { addresses, policy } = checked;
     if (credentialFor(policy.credentials, hostname)?.header !== undefined) {
-      yield* intercept({ threadId, setup, hostname, addresses, socket, head });
+      yield* intercept({ threadId, setupOf, hostname, addresses, socket, head });
     } else {
       const upstream = dial({ hostname, port: TUNNEL_PORT, addresses });
       joinTunnel({ hostname, upstream, socket, head });
@@ -1154,8 +1159,8 @@ export const make = Effect.fnUntraced(function* (
             key,
             own: current.setup?.ownAccess === true,
             kept: Effect.sync(() => {
-              const used = [...(setupAccess.get(threadId) ?? [])];
-              setupAccess.delete(threadId);
+              const used = [...(setupAccess.get(vmId) ?? [])];
+              setupAccess.delete(vmId);
               return used.every(([other, at]) => other === key || at <= askedAt);
             }),
           };

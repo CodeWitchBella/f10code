@@ -66,7 +66,7 @@ const startProxy = (
       Effect.forkScoped({ startImmediately: true }),
     );
     const socketPath = yield* serveProxy(proxy, vmId, holdsVm);
-    return { socketPath, blocked };
+    return { proxy, socketPath, blocked };
   });
 
 /** `ca`'s file as versions before the serial fix could write it: a leading zero byte in the serial. */
@@ -1116,7 +1116,7 @@ describe("VmProxy user MCP route", () => {
     Effect.gen(function* () {
       const member = ThreadId.make("subagent:with a/name:2");
       const { serveMcp, requests } = yield* fakeMcp(() => ({ status: 200, chunks: ["reached"] }));
-      const { socketPath, blocked } = yield* startProxy({
+      const { proxy, socketPath, blocked } = yield* startProxy({
         thread: (_, claim) =>
           Effect.succeed(claim === undefined ? threadId : claim === member ? member : undefined),
         serveMcp,
@@ -1126,9 +1126,14 @@ describe("VmProxy user MCP route", () => {
             mcp: () => Effect.succeed({ authorization: `Bearer ${thread}` }),
           }),
       });
-      const ask = (claim: string | undefined, target: string, method = "GET") =>
+      const ask = (
+        claim: string | undefined,
+        target: string,
+        method = "GET",
+        socket = socketPath,
+      ) =>
         guestRequest(
-          socketPath,
+          socket,
           [
             `${method} ${target} HTTP/1.1`,
             "Host: mcp.t3.internal",
@@ -1155,6 +1160,13 @@ describe("VmProxy user MCP route", () => {
       }
       assert.isTrue(Option.isNone(yield* Queue.poll(requests)));
       assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+
+      // A setup is the VM's, whoever it says it is.
+      const setupSocket = yield* serveProxy(proxy, vmId, () => {}, true);
+      for (const ignored of [claim, outside]) {
+        yield* ask(ignored, "example.com:443", "CONNECT", setupSocket);
+        assert.equal((yield* Queue.take(blocked)).threadId, threadId);
+      }
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 
