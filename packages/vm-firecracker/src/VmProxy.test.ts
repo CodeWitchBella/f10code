@@ -338,7 +338,18 @@ describe("VmProxy", () => {
         lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
         dial: () => {
           connections += 1;
-          return NodeNet.connect(upstream.port, "127.0.0.1");
+          // Nothing listens on the first address: going on to the next must not upset TLS.
+          return NodeNet.connect({
+            host: "allowed.example",
+            port: upstream.port,
+            autoSelectFamily: true,
+            lookup: (_host, _options, done) =>
+              done(null, [
+                { address: "127.0.0.9", family: 4 },
+                { address: "::1", family: 6 },
+                { address: "127.0.0.1", family: 4 },
+              ]),
+          });
         },
         upstreamCa: TEST_CERT,
       });

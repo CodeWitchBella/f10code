@@ -539,13 +539,37 @@ const MAX_LEAVES = 1024;
 
 /** An https agent whose connections go to the addresses a CONNECT checked, and nowhere else. */
 class CheckedAgent extends NodeHttps.Agent {
-  readonly open: () => NodeStream.Duplex;
-  constructor(open: () => NodeStream.Duplex) {
+  readonly #dial: () => NodeStream.Duplex;
+  readonly #secure: (socket: NodeStream.Duplex) => NodeTls.TLSSocket;
+  readonly #dialing = new Set<NodeStream.Duplex>();
+  constructor(
+    dial: () => NodeStream.Duplex,
+    secure: (socket: NodeStream.Duplex) => NodeTls.TLSSocket,
+  ) {
     super({ keepAlive: true });
-    this.open = open;
+    this.#dial = dial;
+    this.#secure = secure;
   }
-  override createConnection(): NodeStream.Duplex {
-    return this.open();
+  // TLS starts only once connected. A socket that goes on to a host's next address replaces its
+  // handle, and Node crashes if TLS already wraps the first one.
+  override createConnection(
+    _options: unknown,
+    created?: (error: Error | null, socket: NodeStream.Duplex) => void,
+  ): undefined {
+    const socket = this.#dial();
+    this.#dialing.add(socket);
+    const failed = (error: Error) => created?.(error, socket);
+    socket.once("error", failed);
+    socket.once("close", () => this.#dialing.delete(socket));
+    socket.once("connect", () => {
+      this.#dialing.delete(socket);
+      socket.off("error", failed);
+      created?.(null, this.#secure(socket));
+    });
+  }
+  override destroy() {
+    for (const socket of this.#dialing) socket.destroy(new Error("The tunnel closed."));
+    super.destroy();
   }
 }
 
@@ -1018,14 +1042,16 @@ export const make = Effect.fnUntraced(function* (
   }) {
     const now = yield* Clock.currentTimeMillis;
     const { hostname, socket } = input;
-    const agent = new CheckedAgent(() =>
-      NodeTls.connect({
-        socket: dial({ hostname, port: TUNNEL_PORT, addresses: input.addresses }),
-        host: hostname,
-        servername: hostname,
-        ALPNProtocols: ["http/1.1"],
-        ...(options.upstreamCa === undefined ? {} : { ca: options.upstreamCa }),
-      }),
+    const agent = new CheckedAgent(
+      () => dial({ hostname, port: TUNNEL_PORT, addresses: input.addresses }),
+      (upstream) =>
+        NodeTls.connect({
+          socket: upstream,
+          host: hostname,
+          servername: hostname,
+          ALPNProtocols: ["http/1.1"],
+          ...(options.upstreamCa === undefined ? {} : { ca: options.upstreamCa }),
+        }),
     );
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (input.head.length > 0) socket.unshift(input.head);
