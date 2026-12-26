@@ -1,3 +1,4 @@
+import { vmAccessInput } from "@t3tools/client-runtime/vm-access";
 import {
   EnvironmentId,
   ProjectId,
@@ -18,7 +19,6 @@ import {
   matchesScheduledTaskScope,
   scheduleFromDraft,
   taskToDraft,
-  vmAccessInput,
 } from "./scheduledTasksSettings.logic";
 
 const laptopId = EnvironmentId.make("laptop");

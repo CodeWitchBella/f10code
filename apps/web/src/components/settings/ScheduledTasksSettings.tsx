@@ -125,6 +125,7 @@ import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
 import { readEnvironmentScope } from "~/state/session";
+import { vmAccessInput } from "@t3tools/client-runtime/vm-access";
 import { TaskVmAccessMenu } from "../vmAccess/VmAccessMenu";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
@@ -133,7 +134,6 @@ import { settingsScopeEnvironmentLabel, settingsScopeEnvironmentLabels } from ".
 import {
   WEBHOOK_SIGNATURE_DEFAULTS,
   changeDraftProject,
-  vmAccessInput,
   scheduleDraftErrors,
   toDateTimeLocalValue,
   webhookDeliveryLabel,

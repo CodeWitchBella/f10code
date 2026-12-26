@@ -1,4 +1,3 @@
-import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { isWebhookDedupeTemplate } from "@t3tools/contracts";
@@ -419,17 +418,6 @@ export function changeDraftProject(
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
   return { ...unbindDraftFromThread(draft), projectId, branch: "", vmAccess: undefined };
-}
-
-/** The access a save sends: only an edited one, since sending any needs `providers:manage`. */
-export function vmAccessInput(
-  vmAccess: VmAccessChange | undefined,
-  projectId: string,
-  saved: Pick<ScheduledTask, "projectId" | "vmAccess"> | null,
-): { readonly vmAccess?: VmAccessChange | null } {
-  // The server drops a moved task's access by itself.
-  const kept = saved?.projectId === projectId ? saved.vmAccess : undefined;
-  return Equal.equals(vmAccess, kept) ? {} : { vmAccess: vmAccess ?? null };
 }
 
 export function scheduledTaskDefaultModel(

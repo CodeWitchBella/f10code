@@ -16,7 +16,8 @@ import {
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
-import { validateVmAllowlistEntry, vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
+import { validateVmAllowlistEntry } from "@t3tools/client-runtime/vm-access";
+import { vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
 
 /**
  * The hosts VM threads may reach, for a project or as an environment's default. Stored with the

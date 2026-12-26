@@ -3,7 +3,7 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
+import { allowlistCandidateHost, hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
 import { useAtomValue } from "@effect/atom-react";
@@ -17,7 +17,6 @@ import { serverEnvironment } from "../../state/server";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { VmAccessPanel } from "../vmAccess/VmAccessPanel";
-import { allowlistCandidateHost } from "./networkBlockedNotice.logic";
 
 const stopRowToggle = (event: KeyboardEvent<HTMLElement> | MouseEvent<HTMLElement>) =>
   event.stopPropagation();

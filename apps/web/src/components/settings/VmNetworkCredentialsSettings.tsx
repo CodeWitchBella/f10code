@@ -1,3 +1,8 @@
+import {
+  VM_CREDENTIAL_KIND_LABELS,
+  type VmCredentialKind,
+  vmCredentialKind,
+} from "@t3tools/client-runtime/vm-access";
 import { AuthProvidersManageScope, VM_HOST_NAME_MAX_LENGTH } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
@@ -19,10 +24,7 @@ import {
 } from "./useScopedSettings";
 import {
   validateVmCredentialDraft,
-  VM_CREDENTIAL_KIND_LABELS,
-  type VmCredentialKind,
   vmCredentialHostAllowed,
-  vmCredentialKind,
   vmSettingsReadOnlyReason,
 } from "./VmIsolationSettings.logic";
 

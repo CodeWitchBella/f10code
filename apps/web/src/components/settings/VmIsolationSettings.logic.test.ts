@@ -1,9 +1,9 @@
 import { EnvironmentId, type VmAvailability } from "@t3tools/contracts";
+import { validateVmAllowlistEntry } from "@t3tools/client-runtime/vm-access";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   offersVmIsolation,
-  validateVmAllowlistEntry,
   vmSettingsForcedBySandbox,
   vmSettingsReadOnlyReason,
 } from "./VmIsolationSettings.logic";

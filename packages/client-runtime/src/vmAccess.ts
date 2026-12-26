@@ -1,5 +1,20 @@
-import type { ProjectId, VmAccessChange, VmAccessView } from "@t3tools/contracts";
+import {
+  isVmInternalHostName,
+  normalizeVmHostName,
+  type ProjectId,
+  type ScheduledTask,
+  VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
+  type VmAccessChange,
+  type VmAccessView,
+  VmNetworkAllowlist,
+  type VmNetworkCredential,
+} from "@t3tools/contracts";
 import { applyVmAccessChange, type VmAccessOwner } from "@t3tools/shared/vmAccess";
+import * as Equal from "effect/Equal";
+import * as Schema from "effect/Schema";
+import { type M, mSource, msg } from "gt-i18n";
+
+const isAllowlist = Schema.is(VmNetworkAllowlist);
 
 /**
  * Nothing acts on the forge and readable-project choices yet, so clients leave their rows out:
@@ -111,4 +126,89 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
       null,
     ).filter((row) => row.unavailable !== true || row.source === "thread"),
   };
+}
+
+/** The host a blocked-request notice can offer to allow, if any. */
+export function allowlistCandidateHost(hostname: string): string | null {
+  const host = normalizeVmHostName(hostname);
+  // `*.t3.internal` denials are refused paths on T3's own guest routes, not hosts to allow.
+  if (host.length === 0 || isVmInternalHostName(host)) return null;
+  return host;
+}
+
+/**
+ * The entry a draft adds to a project's VM network allowlist, or why it can't. Matching is
+ * case-insensitive and `*.example.com` covers only the names below `example.com`, as in the proxy.
+ */
+export function validateVmAllowlistEntry(
+  draft: string,
+  entries: ReadonlyArray<string>,
+  resolve: M = mSource,
+): { readonly entry: string | null; readonly error: string | null } {
+  const entry = normalizeVmHostName(draft);
+  if (entry.length === 0) return { entry: null, error: null };
+  const refuse = (error: string) => ({ entry: null, error });
+  if (/^[^:]+:\d+$/u.test(entry)) {
+    return refuse(
+      resolve(msg("Leave out the port. VM threads reach allowed hosts on port 443 only.")),
+    );
+  }
+  if (/^\[?[\d.a-f]*:[\d.:a-f]*\]?$/u.test(entry) || /^\d{1,3}(?:\.\d{1,3}){3}$/u.test(entry)) {
+    return refuse(resolve(msg("Use a host name. VM threads can't reach IP addresses.")));
+  }
+  if (isVmInternalHostName(entry)) {
+    return refuse(resolve(msg("T3 Code's own VM hosts can't be added.")));
+  }
+  if (!isAllowlist([entry])) {
+    return refuse(
+      resolve(
+        msg(
+          "Enter a host name such as registry.npmjs.org, or *.example.com for every name below example.com.",
+        ),
+      ),
+    );
+  }
+  if (entries.includes(entry)) return refuse(resolve(msg("Already on the allowlist.")));
+  const name = entry.replace(/^\*\./u, "");
+  const wildcard = entries.find(
+    (candidate) => candidate.startsWith("*.") && name.endsWith(candidate.slice(1)),
+  );
+  if (wildcard !== undefined) {
+    return refuse(resolve(msg`Already allowed by ${{ wildcard }}.`));
+  }
+  if (entries.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
+    return refuse(resolve(msg("The allowlist holds up to 200 hosts.")));
+  }
+  return { entry, error: null };
+}
+
+/** How the settings offer a credential; a PyPI token is a password for the user name `__token__`. */
+export type VmCredentialKind = "pypi" | "bearer" | "basic" | "header";
+
+export const PYPI_USER = "__token__";
+
+export const VM_CREDENTIAL_KIND_LABELS = {
+  pypi: msg("PyPI token"),
+  bearer: msg("Bearer token"),
+  basic: msg("User name and password"),
+  header: msg("Custom header"),
+} as const satisfies Record<VmCredentialKind, unknown>;
+
+export function vmCredentialKind(
+  credential: Pick<VmNetworkCredential, "scheme" | "name">,
+): VmCredentialKind {
+  return credential.scheme === "basic" && credential.name === PYPI_USER
+    ? "pypi"
+    : credential.scheme;
+}
+
+/** The access a save sends: only an edited one, since sending any needs `providers:manage`. */
+export function vmAccessInput(
+  vmAccess: VmAccessChange | undefined,
+  projectId: string,
+  saved: Pick<ScheduledTask, "projectId" | "vmAccess"> | null,
+): { readonly vmAccess?: VmAccessChange | null } {
+  // The server drops a moved task's access by itself.
+  const kept = saved?.projectId === projectId ? saved.vmAccess : undefined;
+  return Equal.equals(vmAccess, kept) ? {} : { vmAccess: vmAccess ?? null };
 }

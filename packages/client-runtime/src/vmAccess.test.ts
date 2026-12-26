@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { allowlistCandidateHost } from "./networkBlockedNotice.logic";
+import { allowlistCandidateHost } from "./vmAccess.ts";
 
 describe("allowlistCandidateHost", () => {
   it.each([

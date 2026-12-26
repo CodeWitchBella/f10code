@@ -1,21 +1,19 @@
 import {
+  PYPI_USER,
+  validateVmAllowlistEntry,
+  type VmCredentialKind,
+} from "@t3tools/client-runtime/vm-access";
+import {
   type EnvironmentId,
   type ServerConfig,
-  isVmInternalHostName,
   type McpServerConfig,
-  normalizeVmHostName,
   type VmAvailability,
-  VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
-  VmNetworkAllowlist,
   type VmNetworkCredential,
   vmNetworkCredentialProblem,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 import { msg, mSource } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
-
-const isAllowlist = Schema.is(VmNetworkAllowlist);
 
 /** A server that knows VM threads. One that can't run them still says why and what to do. */
 export function offersVmIsolation(availability: VmAvailability | undefined): boolean {
@@ -40,52 +38,6 @@ export function vmSettingsForcedBySandbox(
 }
 
 /**
- * The entry a draft adds to a project's VM network allowlist, or why it can't. Matching is
- * case-insensitive and `*.example.com` covers only the names below `example.com`, as in the proxy.
- */
-export function validateVmAllowlistEntry(
-  draft: string,
-  entries: ReadonlyArray<string>,
-  resolve: MessageResolver = mSource,
-): { readonly entry: string | null; readonly error: string | null } {
-  const entry = normalizeVmHostName(draft);
-  if (entry.length === 0) return { entry: null, error: null };
-  const refuse = (error: string) => ({ entry: null, error });
-  if (/^[^:]+:\d+$/u.test(entry)) {
-    return refuse(
-      resolve(msg("Leave out the port. VM threads reach allowed hosts on port 443 only.")),
-    );
-  }
-  if (/^\[?[\d.a-f]*:[\d.:a-f]*\]?$/u.test(entry) || /^\d{1,3}(?:\.\d{1,3}){3}$/u.test(entry)) {
-    return refuse(resolve(msg("Use a host name. VM threads can't reach IP addresses.")));
-  }
-  if (isVmInternalHostName(entry)) {
-    return refuse(resolve(msg("T3 Code's own VM hosts can't be added.")));
-  }
-  if (!isAllowlist([entry])) {
-    return refuse(
-      resolve(
-        msg(
-          "Enter a host name such as registry.npmjs.org, or *.example.com for every name below example.com.",
-        ),
-      ),
-    );
-  }
-  if (entries.includes(entry)) return refuse(resolve(msg("Already on the allowlist.")));
-  const name = entry.replace(/^\*\./u, "");
-  const wildcard = entries.find(
-    (candidate) => candidate.startsWith("*.") && name.endsWith(candidate.slice(1)),
-  );
-  if (wildcard !== undefined) {
-    return refuse(resolve(msg`Already allowed by ${{ wildcard }}.`));
-  }
-  if (entries.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
-    return refuse(resolve(msg("The allowlist holds up to 200 hosts.")));
-  }
-  return { entry, error: null };
-}
-
-/**
  * Why this connection can only look at VM settings. They pick the binary the server runs and what
  * a sandbox may reach, so the server requires `providers:manage` on every environment it changes.
  */
@@ -106,26 +58,6 @@ export function vmSettingsReadOnlyReason(
       environments: readOnly.map((environment) => environment.label).join(", "),
     }}.`,
   );
-}
-
-/** How the settings offer a credential; a PyPI token is a password for the user name `__token__`. */
-export type VmCredentialKind = "pypi" | "bearer" | "basic" | "header";
-
-const PYPI_USER = "__token__";
-
-export const VM_CREDENTIAL_KIND_LABELS = {
-  pypi: msg("PyPI token"),
-  bearer: msg("Bearer token"),
-  basic: msg("User name and password"),
-  header: msg("Custom header"),
-} as const satisfies Record<VmCredentialKind, unknown>;
-
-export function vmCredentialKind(
-  credential: Pick<VmNetworkCredential, "scheme" | "name">,
-): VmCredentialKind {
-  return credential.scheme === "basic" && credential.name === PYPI_USER
-    ? "pypi"
-    : credential.scheme;
 }
 
 /** Whether the allowlist lets VM threads reach `host`, so its credential is ever sent. */

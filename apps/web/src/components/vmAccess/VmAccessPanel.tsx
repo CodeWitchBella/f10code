@@ -1,4 +1,9 @@
-import { VM_FORGE_AND_READING_ENFORCED } from "@t3tools/client-runtime/vm-access";
+import {
+  validateVmAllowlistEntry,
+  VM_CREDENTIAL_KIND_LABELS,
+  VM_FORGE_AND_READING_ENFORCED,
+  vmCredentialKind,
+} from "@t3tools/client-runtime/vm-access";
 import type { VmAccessChange, VmAccessView, VmForgeAccess } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -15,11 +20,6 @@ import { type ReactNode, type Ref, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
-import {
-  validateVmAllowlistEntry,
-  VM_CREDENTIAL_KIND_LABELS,
-  vmCredentialKind,
-} from "../settings/VmIsolationSettings.logic";
 import { VmForgeAccessSelect } from "../settings/VmForgeAccessSelect";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button, InlineButton } from "../ui/button";
