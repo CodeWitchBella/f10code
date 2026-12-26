@@ -2046,7 +2046,8 @@ export function undoComposerDraftMergeState(
     interactionMode: undoSetting("interactionMode"),
     freshContext: undoSetting("freshContext"),
     workspaceSelection: undoSetting("workspaceSelection"),
-    vmAccess: undoSetting("vmAccess"),
+    // The project stays, so the access that came with it does too, or the draft would reach more.
+    vmAccess: snapshot.project === undefined ? existing.vmAccess : undoSetting("vmAccess"),
   };
   return withComposerDraft(current, draftKey, draft);
 }

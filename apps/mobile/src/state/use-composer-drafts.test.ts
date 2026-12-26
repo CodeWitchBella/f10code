@@ -1849,6 +1849,17 @@ describe("mobile composer drafts", () => {
     ).toEqual({
       [draftKey]: { text: "totally rewritten", attachments: [] },
     });
+
+    const vmAccess = { network: { "a.example": false } };
+    const restored = { ...merged, vmAccess };
+    expect(
+      undoComposerDraftMergeState(
+        { [draftKey]: { ...rewritten, vmAccess } },
+        draftKey,
+        snapshot,
+        restored,
+      ),
+    ).toMatchObject({ [draftKey]: { text: "totally rewritten", vmAccess } });
   });
 
   it("hydrates persisted drafts before a cold-start sweep deletes their files", async () => {

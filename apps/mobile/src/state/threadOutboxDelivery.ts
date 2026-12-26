@@ -559,7 +559,6 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
                   ? { repositories: queuedMessage.creation.repositories }
                   : {}),
               },
-              vmAccess: queuedMessage.creation.vmAccess,
             }
           : {}),
       });
@@ -623,6 +622,7 @@ function recoveryDraftKey(queuedMessage: QueuedThreadMessage): string {
     : scopedThreadKey(queuedMessage.environmentId, queuedMessage.threadId);
 }
 
+/** The access goes in with the project: a draft without it could be sent with more than was chosen. */
 function stampRecoveryDraftProject(queuedMessage: QueuedThreadMessage, draftKey: string): void {
   if (!queuedMessage.creation) {
     return;
@@ -633,6 +633,7 @@ function stampRecoveryDraftProject(queuedMessage: QueuedThreadMessage, draftKey:
       projectId: queuedMessage.creation.projectId,
       createdAt: queuedMessage.createdAt,
     },
+    vmAccess: queuedMessage.creation.vmAccess,
   });
 }
 
