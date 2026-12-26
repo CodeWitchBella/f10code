@@ -8716,13 +8716,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
         return;
       }
-      // A VM's agent sent it without taking one of the VM's starts. It may become a turn when there
-      // is one left; otherwise its sender hears that it was dropped.
+      // A VM's agent steered with it, which takes none of the VM's starts. It may become a turn when
+      // there is one left; otherwise its sender hears that it was dropped. A queued message that was
+      // sent to the running turn took its start when it was queued.
       const steer = projection.turnItems.find(
         (item) => item.type === "user_message" && item.messageId === command.messageId,
       );
       if (
-        steer !== undefined &&
+        steer?.type === "user_message" &&
+        steer.inputIntent === "steer" &&
         command.createdBy === "agent" &&
         command.creationSource === "mcp" &&
         !(yield* lateSteerFits(projection.thread, command.senderThreadId).pipe(
@@ -19485,6 +19487,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* mapDispatchError(command)(
         requeueUnreadSteers(command.threadId).pipe(
           Effect.andThen(startNextQueuedRun(command.threadId, { latestRunEnded: true })),
+          // Binds the new message only, not those that waited before it.
+          Effect.provideService(SteerOnly, undefined),
         ),
       );
     }

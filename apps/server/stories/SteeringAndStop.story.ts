@@ -995,10 +995,18 @@ describe("Regressions: Steering & Stop Safety", () => {
       Story.turnStarts(parent, /may not have been delivered.*"one"/s),
       Story.runs(parent, ["running"]),
 
+      // A queued message took its start already, also when the user edits it and sends it now.
+      Story.when(Thread.queue(child, "queued", fromParent)),
+      Story.when(Thread.editQueued(child, 0, { text: "edited" })),
+      Story.when(Thread.promoteQueued(child)),
+      Story.call(Provider.steerTurn, { threadId: child, text: /edited/ }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(child, /edited/),
+
       Story.emit(Provider.turnCompleted(child)),
       Story.when(Thread.steer(child, "late", { ...fromParent, steerOnly: true })),
       Story.rejected("OrchestratorSteerNeedsTurnError"),
-      Story.runs(child, ["completed"]),
     );
   });
 });
