@@ -271,7 +271,7 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
 
 /**
  * What VM threads may use is the user's to widen, with a permission no MCP caller has. Checked
- * without values, before any `secretRef` is used up; an entry that isn't valid is refused later.
+ * before any `secretRef` is used up; an entry that isn't valid is refused later.
  */
 const refuseVmWidening = Effect.fn("EnvironmentToolkit.refuseVmWidening")(function* (
   current: ServerSettings,
@@ -280,9 +280,20 @@ const refuseVmWidening = Effect.fn("EnvironmentToolkit.refuseVmWidening")(functi
   server: McpServerInput | null,
 ) {
   const enabled = server?.enabled ?? true;
+  const saved = current.mcpServers[name]?.transport;
+  const savedEnv = saved?.type === "stdio" ? saved.env : [];
+  const env = Object.entries(server?.env ?? {}).map(([variable, value]): McpServerVariable => {
+    if (typeof value === "string") return { name: variable, value, sensitive: false };
+    const kept =
+      "stored" in value
+        ? savedEnv.find((entry) => entry.name === variable && entry.sensitive)
+        : undefined;
+    // No saved variable holds a NUL, so a value not known yet always differs.
+    return kept ?? { name: variable, value: "\0", sensitive: true };
+  });
   const transport =
     server?.command !== undefined
-      ? { type: "stdio" as const, command: server.command, args: server.args ?? [], env: [] }
+      ? { type: "stdio" as const, command: server.command, args: server.args ?? [], env }
       : server?.url !== undefined
         ? { type: "http" as const, url: server.url, headers: [] }
         : undefined;
@@ -318,7 +329,7 @@ const refuseVmWidening = Effect.fn("EnvironmentToolkit.refuseVmWidening")(functi
   if (!projects.some((project) => widensVmAccess(current, next, project))) return;
   return yield* new OrchestratorMcpFailure({
     code: "capability_denied",
-    message: `Nothing was saved: this would let VM threads use ${name} where they can't now, or run another command for them. Only the user can do that, in T3 Code's Settings.${server?.vmThreads === true ? " Without `vmThreads`, it can be saved for other threads." : ""}`,
+    message: `Nothing was saved: this would let VM threads use ${name} where they can't now, or change what it runs for them. Only the user can do that, in T3 Code's Settings.${server?.vmThreads === true ? " Without `vmThreads`, it can be saved for other threads." : ""}`,
   });
 });
 

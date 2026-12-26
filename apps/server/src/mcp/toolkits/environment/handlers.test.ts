@@ -16,6 +16,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import type * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
@@ -335,7 +336,7 @@ it.effect("t3_mcp_server_update never lets VM threads use more than they do", ()
     const settings = yield* Settings.ServerSettingsService;
     const update = (
       name: string,
-      server: { readonly [key: string]: string | boolean | ReadonlyArray<string> } | null,
+      server: { readonly [key: string]: Schema.Json } | null,
       project?: ProjectId,
     ) =>
       toolkit
@@ -350,12 +351,21 @@ it.effect("t3_mcp_server_update never lets VM threads use more than they do", ()
           Effect.map((result) => result.at(-1)?.result),
         );
     const before = yield* settings.getSettings;
+    const docsEnv = { TOKEN: { stored: true }, MODE: "read" };
     for (const refused of [
       // Opted in, also while off: a thread may have it on already.
       update("notes", { command: "notes-mcp", vmThreads: true }),
       update("new", { command: "new-mcp", vmThreads: true, enabled: false }),
       // Another command, which the user never saw run for VM threads.
       update("docs", { command: "sh", vmThreads: true }),
+      // The same command, made to run something else or with another secret.
+      ...[
+        { ...docsEnv, NODE_OPTIONS: "--require /tmp/x.js" },
+        { ...docsEnv, MODE: "write" },
+        { ...docsEnv, TOKEN: "guess" },
+        { ...docsEnv, TOKEN: { secretRef: "secret-request:unused" } },
+        { MODE: "read" },
+      ].map((env) => update("docs", { command: "docs-mcp", env, vmThreads: true })),
       // The project's switch and own server both keep the environment's from its VM threads.
       update("docs", { enabled: true }, projectId),
       update("docs", null, projectId),
@@ -367,7 +377,7 @@ it.effect("t3_mcp_server_update never lets VM threads use more than they do", ()
 
     // As it is, for other threads, or for fewer: all of that still saves.
     for (const [name, server] of [
-      ["docs", { command: "docs-mcp", vmThreads: true }],
+      ["docs", { command: "docs-mcp", env: docsEnv, vmThreads: true }],
       ["notes", { command: "notes-mcp", args: ["--verbose"] }],
       ["docs", { command: "docs-mcp", args: ["--verbose"] }],
     ] as const) {
@@ -385,7 +395,15 @@ it.effect("t3_mcp_server_update never lets VM threads use more than they do", ()
             docs: {
               enabled: true,
               vmThreads: true,
-              transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
+              transport: {
+                type: "stdio",
+                command: "docs-mcp",
+                args: [],
+                env: [
+                  { name: "MODE", value: "read", sensitive: false },
+                  { name: "TOKEN", value: "stored-token", sensitive: true },
+                ],
+              },
             },
             tracker: {
               enabled: true,

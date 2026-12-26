@@ -215,16 +215,24 @@ export function applyVmAccessChange(
   };
 }
 
-/** Of the environment's server, the only one that can be opted in. */
+/**
+ * What the environment's server runs, the only one that can be opted in. Its variables count:
+ * `NODE_OPTIONS` or `PATH` makes the same command run something else.
+ */
 const vmServerCommand = (settings: ServerSettings, name: string) => {
   const transport = settings.mcpServers[name]?.transport;
-  return transport?.type === "stdio" ? JSON.stringify([transport.command, transport.args]) : "";
+  if (transport?.type !== "stdio") return "";
+  const env = transport.env.map(({ name, value, sensitive }) =>
+    JSON.stringify([name, value, sensitive]),
+  );
+  return JSON.stringify([transport.command, transport.args, env.sort()]);
 };
 
 /**
  * Whether `after` lets a project's VM threads do anything `before` didn't, or runs another setup
  * in their VMs. Used for a settings change by someone who may not widen it. An MCP server that is
- * newly opted in counts even while off, since a thread may have it on; so does another command.
+ * newly opted in counts even while off, since a thread may have it on; so does another
+ * command or environment for one.
  */
 export function widensVmAccess(
   before: ServerSettings,
