@@ -38,6 +38,7 @@ import {
   type OrchestratorMcpVmRequestSecretResult,
   type OrchestrationV2ServerCommand,
   isVmRequestedCredentialName,
+  isVmRequestedHeaderName,
   vmRequestedCredentialHost,
   vmRequestedCredentialReason,
   type OrchestratorMcpDeleteScheduledTaskResult,
@@ -3533,6 +3534,12 @@ const make = Effect.gen(function* () {
               : scheme === "basic"
                 ? "`name` is a user name without spaces or a colon. Leave it out and the user enters it."
                 : "A bearer token has no `name`. Leave it out.",
+          );
+        }
+        if (scheme === "header" && !isVmRequestedHeaderName(name ?? "")) {
+          return yield* failure(
+            "invalid_request",
+            "Not asked: T3 Code opens a card only for headers known to carry credentials, such as Authorization, X-API-Key or PRIVATE-TOKEN, since a host may send others back to the VM. If this host needs this header, tell the user, who can add the credential under Network credentials in Settings, with any header.",
           );
         }
         const vmCredential = {

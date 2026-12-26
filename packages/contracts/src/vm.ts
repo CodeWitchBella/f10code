@@ -259,6 +259,40 @@ export function vmRequestedCredentialHost(host: string): string | null {
     : null;
 }
 
+/**
+ * The headers a VM may name for a credential: those whose purpose is one. A host may send others
+ * back (`Origin`, `X-Request-Id`, `Idempotency-Key`), which would show the guest the value.
+ */
+const REQUESTED_HEADER_NAMES = new Set([
+  "authorization",
+  "cf-access-client-secret",
+  "circle-token",
+  "dd-application-key",
+  "deploy-token",
+  "x-auth-key",
+  "x-consul-token",
+  "x-figma-token",
+  "x-functions-key",
+  "x-jfrog-art-api",
+  "x-plex-token",
+  "x-postmark-account-token",
+  "x-postmark-server-token",
+  "x-rapidapi-key",
+  "x-vault-token",
+]);
+const REQUESTED_HEADER_NAME_ENDING =
+  /(?:^|-)(?:api-?key|api-token|access-?key|access-token|auth-token|private-token|subscription-key)$/u;
+const OTHER_PURPOSE_HEADER_NAME = /^(?:access-control|sec|proxy)-|idempoten|csrf|xsrf|cache/u;
+
+/** Whether a VM may ask for a credential in the header `name`. */
+export function isVmRequestedHeaderName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    REQUESTED_HEADER_NAMES.has(lower) ||
+    (REQUESTED_HEADER_NAME_ENDING.test(lower) && !OTHER_PURPOSE_HEADER_NAME.test(lower))
+  );
+}
+
 /** Whether a VM may ask for a credential under this user or header name. */
 export function isVmRequestedCredentialName(
   scheme: VmNetworkCredentialScheme,
@@ -703,6 +737,8 @@ export const VmState = Schema.Struct({
   isolation: Schema.optionalKey(VmIsolationLevel),
   /** Other threads work in this VM, or also in the thread's `folder`. */
   shared: Schema.optionalKey(Schema.Literals(["vm", "folder"])),
+  /** The user gave this VM credentials of its own, which go with it. */
+  givenCredentials: Schema.optionalKey(Schema.Literal(true)),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
   failure: Schema.optionalKey(
     Schema.Struct({

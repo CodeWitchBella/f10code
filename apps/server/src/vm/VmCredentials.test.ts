@@ -150,15 +150,18 @@ it.effect("lets a VM ask one thing at a time, and its agents and their tasks fiv
 
 it.effect("doesn't ask again about a host the user declined until they write", () =>
   Effect.gen(function* () {
-    yield* create([thread, member]);
-    const declined = Effect.succeed("declined" as const);
-    expect(yield* ask(thread, HOSTS[0]!, declined)).toBe("declined");
+    yield* create([thread, member, elsewhere]);
+    const credentials = yield* VmCredentials.VmCredentials;
+    // Recorded when the user answers: the guest can hang up before its call hears of it.
+    yield* credentials.declined(elsewhere.id, HOSTS[0]!);
     let asked = false;
     const card = Effect.sync(() => {
       asked = true;
       return "cancelled" as const;
     });
-    expect(yield* ask(member, HOSTS[0]!, card)).toBe("declined");
+    for (const asking of [thread, member, elsewhere]) {
+      expect(yield* ask(asking, HOSTS[0]!, card)).toBe("declined");
+    }
     expect(asked).toBe(false);
     yield* TestClock.adjust("1 minute");
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -194,6 +197,34 @@ it.effect("gives a credential to the VM's threads alone, for as long as the VM h
     expect(yield* refusal(thread.id, "api.example.net")).toBe("vm_host_blocked");
     expect(yield* refusal(thread.id, "npm.example.com")).toBe("vm_credential_exists");
     expect(yield* refusal(thread.id, HOSTS[0]!, "a\r\nX-Other: b")).toBe("vm_credential_invalid");
+    // A host may send a header like this back, and the guest chose it.
+    for (const [name, sends] of [
+      ["Origin", false],
+      ["X-Request-Id", false],
+      ["Idempotency-Key", false],
+      ["Sec-WebSocket-Key", false],
+      ["Access-Control-Api-Key", false],
+      ["X-CSRF-Access-Token", false],
+      ["Surrogate-Key", false],
+      ["X-API-Key", true],
+      ["PRIVATE-TOKEN", true],
+      ["Ocp-Apim-Subscription-Key", true],
+      ["Authorization", true],
+    ] as const) {
+      const host = HOSTS[8]!;
+      const answered = yield* credentials
+        .give({
+          threadId: thread.id,
+          asked: { host, scheme: "header", name, reason: "" },
+          values: [[undefined, "hunter2"]],
+        })
+        .pipe(
+          Effect.as(true),
+          Effect.catchTags({ SecretRequestError: () => Effect.succeed(false) }),
+        );
+      expect([name, answered]).toEqual([name, sends]);
+      yield* given.remove(VM, [host]);
+    }
     expect(yield* given.list(VM)).toEqual([]);
 
     yield* give(member.id, HOSTS[0]!);

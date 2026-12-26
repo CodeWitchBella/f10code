@@ -85,7 +85,12 @@ const FAKE_KIND = SecretProviderKind.make("fake");
 const vault = SecretProviderId.make("vault");
 /** Reads `fake://` references from `values` while unlocked, as a password manager would. */
 const fakeVault = () => {
-  const state = { unlocked: true, values: new Map([["fake://github/token", "ghp_from_vault"]]) };
+  const state = {
+    unlocked: true,
+    /** Happens while the provider reads. */
+    meanwhile: Effect.void as Effect.Effect<void>,
+    values: new Map([["fake://github/token", "ghp_from_vault"]]),
+  };
   const secretDriver = defineSecretProviderDriver({
     kind: FAKE_KIND,
     definition: defineSecretProvider({
@@ -97,8 +102,10 @@ const fakeVault = () => {
       invalidReferenceMessage: "Use fake://item.",
     }),
     read: (_config, references) =>
-      Effect.sync(() =>
-        references.map((reference) => (state.unlocked ? state.values.get(reference) : undefined)),
+      Effect.suspend(() => state.meanwhile).pipe(
+        Effect.map(() =>
+          references.map((reference) => (state.unlocked ? state.values.get(reference) : undefined)),
+        ),
       ),
   });
   return {
@@ -133,6 +140,7 @@ const withService = <A, E>(
     };
     /** Every row of every table, as text. */
     readonly database: Effect.Effect<string>;
+    readonly deleteThread: Effect.Effect<void>;
     readonly storedValues: Effect.Effect<ReadonlyArray<string>>;
     readonly storedNames: Effect.Effect<ReadonlyArray<string>>;
     readonly dispatched: Array<OrchestrationV2ServerCommand>;
@@ -450,7 +458,27 @@ const withService = <A, E>(
         Effect.map((entries) => entries.map(([name]) => name)),
         Effect.orDie,
       );
-      return yield* body({ service, storedValues, storedNames, dispatched, database });
+      const deleteThread = projections.findThread(requestThreadId).pipe(
+        Effect.flatMap((thread) =>
+          projections.apply({
+            id: EventId.make("deleted:thread"),
+            type: "thread.deleted",
+            threadId: requestThreadId,
+            occurredAt: now,
+            payload: { ...thread!, deletedAt: now },
+          }),
+        ),
+        Effect.asVoid,
+        Effect.orDie,
+      );
+      return yield* body({
+        service,
+        storedValues,
+        storedNames,
+        dispatched,
+        database,
+        deleteThread,
+      });
     }).pipe(Effect.provide(layerAll));
   }).pipe(Effect.provide(NodeServices.layer));
 
@@ -701,6 +729,26 @@ it.effect("a VM's answer becomes its credential for one host, and nothing else g
         { name: "user", label: "User name" },
         { name: "password", label: "Password or token" },
       ],
+    },
+  );
+});
+
+it.effect("a slow answer gives nothing to a VM whose thread was deleted meanwhile", () => {
+  const { state, layer } = fakeVault();
+  return withService(
+    ({ service, storedNames, deleteThread }) =>
+      Effect.gen(function* () {
+        state.meanwhile = deleteThread;
+        const reference = { provider: vault, reference: "fake://github/token" };
+        const late = yield* service
+          .answer({ threadId, turnItemId, answer: { type: "reference", reference } }, true)
+          .pipe(Effect.flip);
+        assert.equal(late.reason, "agent_stopped");
+        assert.deepEqual(yield* storedNames, []);
+      }),
+    {
+      resolver: layer,
+      vmCredential: { host: "api.example.com", scheme: "bearer", reason: "To read." },
     },
   );
 });

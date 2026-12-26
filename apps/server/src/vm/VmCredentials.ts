@@ -4,6 +4,7 @@
  * the user answers it. The answer goes to `VmGivenCredentials`, for one host of that VM.
  */
 import {
+  isVmRequestedHeaderName,
   type OrchestrationV2AppThread,
   SecretRequestError,
   type ThreadId,
@@ -31,7 +32,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { accessNow } from "./VmAccess.ts";
 import { VmBranches } from "./VmBranches.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
-import { vmIdOf, vmMembers, vmTreeOf } from "./VmMembers.ts";
+import { vmIdOf, type VmTree, vmTreeOf } from "./VmMembers.ts";
 
 /** Cards that the agents of a VM, and of those made for their tasks, may open together. */
 const CARDS_PER_WINDOW = 5;
@@ -97,6 +98,8 @@ export class VmCredentials extends Context.Reference<{
     readonly asked: VmRequestedCredential;
     readonly values: ReadonlyArray<readonly [field: string | undefined, value: string]>;
   }) => Effect.Effect<void, SecretRequestError>;
+  /** Remembers that the user declined, whether or not whoever asked still waits. */
+  readonly declined: (threadId: ThreadId, host: string) => Effect.Effect<void, SecretRequestError>;
   /** Takes back what `give` gave for a card that turned out to be closed. */
   readonly takeBack: (threadId: ThreadId, host: string) => Effect.Effect<void>;
 }>("t3/vm/VmCredentials", {
@@ -105,6 +108,7 @@ export class VmCredentials extends Context.Reference<{
     ask: (_thread, host) =>
       Effect.fail(new VmCredentialRefusedError({ reason: "unavailable", host })),
     give: () => Effect.fail(new SecretRequestError({ reason: "store_failed" })),
+    declined: () => Effect.void,
     takeBack: () => Effect.void,
   }),
 }) {}
@@ -127,6 +131,7 @@ const canBeSent = (credential: VmNetworkCredential) =>
   credential.value.length <= VALUE_MAX_LENGTH &&
   (credential.name ?? "").length <= 256 &&
   (credential.scheme === "basic" || HEADER_TEXT.test(credential.value)) &&
+  (credential.scheme !== "header" || isVmRequestedHeaderName(credential.name ?? "")) &&
   vmNetworkCredentialProblem(credential) === null;
 
 const make = Effect.gen(function* () {
@@ -150,17 +155,16 @@ const make = Effect.gen(function* () {
   const open = new Set<VmId>();
   const opened = new Map<VmId, ReadonlyArray<number>>();
   const declined = new Map<string, number>();
-  const declinedKey = (vmId: VmId, host: string) => `${vmId}\u0000${host}`;
+  // By the tree, like the rate: an agent can start a task in a new VM and have it ask.
+  const declinedKey = (root: VmId, host: string) => `${root}\u0000${host}`;
 
-  /** Whether the user declined this host, and neither wrote in the VM since nor let an hour pass. */
+  /** Whether the user declined this host, and neither wrote in the tree since nor let an hour pass. */
   const stillDeclined = Effect.fnUntraced(
-    function* (vmId: VmId, host: string, since: number) {
-      const key = declinedKey(vmId, host);
+    function* ({ root, threads }: VmTree, host: string, since: number) {
+      const key = declinedKey(root, host);
       const at = declined.get(key);
       if (at === undefined) return false;
-      const shells = yield* Effect.forEach(yield* vmMembers(vmId), ({ id }) =>
-        projections.getThreadShell(id),
-      );
+      const shells = yield* Effect.forEach(threads.keys(), (id) => projections.getThreadShell(id));
       const wrote = shells.some(
         (shell) =>
           shell?.latestUserAuthoredMessageAt != null &&
@@ -189,13 +193,13 @@ const make = Effect.gen(function* () {
       }
       const vmId = threadVmId(thread);
       const now = yield* Clock.currentTimeMillis;
-      if (yield* stillDeclined(vmId, host, now - Duration.toMillis(CARD_WINDOW))) {
-        return yield* refuse("declined");
-      }
-      const { root } = yield* vmTreeOf(vmId).pipe(
+      const tree = yield* vmTreeOf(vmId).pipe(
         Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
       );
-      return { vmId, root };
+      if (yield* stillDeclined(tree, host, now - Duration.toMillis(CARD_WINDOW))) {
+        return yield* refuse("declined");
+      }
+      return { vmId, root: tree.root };
     },
     (effect, _thread, host) =>
       effect.pipe(
@@ -225,18 +229,30 @@ const make = Effect.gen(function* () {
         opened.set(root, [...recent, now]);
         open.add(vmId);
       });
-      const status = yield* Effect.acquireUseRelease(
+      return yield* Effect.acquireUseRelease(
         take,
         () => card,
         () => Effect.sync(() => open.delete(vmId)),
       );
-      if (status === "declined") {
-        declined.set(declinedKey(vmId, host), yield* Clock.currentTimeMillis);
-      }
-      return status;
     }),
 
+    declined: Effect.fn("VmCredentials.declined")(
+      function* (threadId, host) {
+        const { root } = yield* vmTreeOf(yield* vmIdOf(threadId));
+        declined.set(declinedKey(root, host), yield* Clock.currentTimeMillis);
+      },
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+      Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })),
+    ),
+
     give: Effect.fn("VmCredentials.give")(function* ({ threadId, asked, values }) {
+      // A deleted thread's record still tells its access, but its VM may be gone.
+      const thread = yield* projections
+        .findThread(threadId)
+        .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })));
+      if (thread === null || thread.deletedAt !== null) {
+        return yield* new SecretRequestError({ reason: "agent_stopped" });
+      }
       const obstacle = yield* obstacleFor(threadId, asked.host).pipe(
         Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })),
       );
