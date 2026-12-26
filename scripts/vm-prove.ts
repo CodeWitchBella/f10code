@@ -2785,7 +2785,13 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         ),
       );
       const setupMarks = { first: "", second: "(no second VM)" };
-      const secondAccess = { narrowed: "(not asked)", kept: false, reset: "(not asked)" };
+      const secondAccess = {
+        narrowed: "(not asked)",
+        kept: false,
+        reset: "(not asked)",
+        open: "(not asked)",
+        closed: "(not asked)",
+      };
       const readSetupMark = (terminal: GuestTerminal) =>
         terminal.shell(`cat ${SETUP_MARK}`, "what the setup left").pipe(
           Effect.map((mark) => mark.trim()),
@@ -2899,6 +2905,22 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           secondAccess.kept = network.some(({ entry, on }) => entry === ALLOWED_HOST && !on);
           yield* client["threads.updateVmAccess"]({ threadId: secondId, change: { reset: true } });
           secondAccess.reset = (yield* connectStatus("the host, on again")).trim();
+          // A plain tunnel and an intercepted one, each writing its status and then its end.
+          const tunnels = `cat /tmp/tunnel-* | tr -d '\\r' | tr '\\n' ' '`;
+          const holdTunnel = (host: string) =>
+            `(bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128; printf "CONNECT ${host}:443 HTTP/1.1\\r\\nHost: ${host}\\r\\n\\r\\n" >&3; read -r _ status _ <&3; echo $status; cat <&3 >/dev/null; echo closed' > /tmp/tunnel-${host} 2>&1 &)`;
+          secondAccess.open = (yield* secondTerminal.shell(
+            `${holdTunnel(ALLOWED_HOST)}; ${holdTunnel(CREDENTIAL_HOST)}; for i in $(seq 100); do [ "$(cat /tmp/tunnel-* | wc -l)" -ge 2 ] && break; sleep 0.1; done; ${tunnels}`,
+            "two open tunnels",
+          )).trim();
+          yield* client["threads.updateVmAccess"]({
+            threadId: secondId,
+            change: { network: { [ALLOWED_HOST]: false, [CREDENTIAL_HOST]: false } },
+          });
+          secondAccess.closed = (yield* secondTerminal.shell(
+            `for i in $(seq 30); do [ "$(cat /tmp/tunnel-* | grep -c closed)" = 2 ] && break; sleep 0.1; done; ${tunnels}`,
+            "the tunnels to hosts turned off",
+          )).trim();
         }),
       };
       // Skips unless the VM runs isolated.
@@ -2925,6 +2947,19 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             secondAccess.reset === "200" || secondAccess.reset === "502",
             `CONNECT ${ALLOWED_HOST}:443: ${secondAccess.reset}`,
           ),
+          secondAccess.reset === "502"
+            ? {
+                probe: "3 allowlist",
+                name: "Turning a host off closes the tunnels open to it",
+                status: "skip",
+                detail: `the host has no network to reach ${ALLOWED_HOST}`,
+              }
+            : check(
+                "3 allowlist",
+                "Turning a host off closes the tunnels open to it",
+                secondAccess.open === "200 200" && secondAccess.closed === "200 closed 200 closed",
+                `${ALLOWED_HOST} and ${CREDENTIAL_HOST}: ${secondAccess.open}; within 3 s: ${secondAccess.closed}`,
+              ),
         );
       }
       yield* Console.log("Turn finished; probing from the guest through the VM terminal...");
