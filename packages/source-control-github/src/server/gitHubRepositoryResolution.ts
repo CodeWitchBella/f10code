@@ -1,4 +1,4 @@
-import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
+import { normalizeGitRemoteUrl, parseGitRemoteRepository } from "@t3tools/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";
 import { definition } from "../shared/definition.ts";
@@ -174,6 +174,17 @@ export function gitHubApiHostForRemote(remoteUrl: string): string | null {
     if (aliased !== undefined) return aliased;
   }
   return definition.recognizeRemote(remote) === null ? null : host;
+}
+
+/** The repository a remote's address names, by the host its API calls go to. */
+export function gitHubRepositoryAt(
+  remoteUrl: string,
+): { readonly host: string; readonly repository: string } | null {
+  const host = gitHubApiHostForRemote(remoteUrl);
+  const path = parseGitRemoteRepository(remoteUrl)?.path;
+  if (host === null || path === undefined || !/^[\w.-]+\/[\w.-]+$/u.test(path)) return null;
+  if (path.split("/").some((part) => part === "." || part === "..")) return null;
+  return { host: /^(?:ssh|www)\.github\.com$/u.test(host) ? "github.com" : host, repository: path };
 }
 
 function apiHostForHint(host: string, remotes: ReadonlyArray<{ readonly url: string }>): string {

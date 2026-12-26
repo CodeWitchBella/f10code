@@ -359,6 +359,21 @@ export interface ProviderRepositoryRef {
   readonly host: string;
 }
 
+/** A branch and the repository it is in, which need not be the one the change request goes to. */
+export interface ProviderHeadRef {
+  readonly repository: string;
+  readonly branch: string;
+}
+
+export interface ProviderHeadChangeRequest {
+  readonly number: number;
+  readonly url: string;
+  readonly state: PullRequestState;
+  readonly isDraft: boolean;
+  readonly headBranch: string;
+  readonly baseBranch: string;
+}
+
 export type ProviderArtifactsInput = ProviderRepositoryRef &
   Pick<PullRequestArtifactsInput, "number" | "page" | "headSha">;
 
@@ -542,6 +557,33 @@ export interface PullRequestProviderApi {
     input: ProviderRepositoryRef & { readonly number: number },
     mode?: "conversation" | ProviderRemarkCursor,
   ) => Effect.Effect<ProviderChangeRequestActivity, PullRequestProviderError>;
+
+  /**
+   * The repository that a Git remote's address names, and the host its API calls go to. Null when
+   * the address is not one of this kind of host.
+   */
+  readonly repositoryAt?: (
+    address: string,
+  ) => { readonly host: string; readonly repository: string } | null;
+
+  /** The open change request of a branch, or else its newest one. Null when it has none. */
+  readonly findChangeRequestByHead?: (
+    input: ProviderRepositoryRef & { readonly head: ProviderHeadRef },
+  ) => Effect.Effect<ProviderHeadChangeRequest | null, PullRequestProviderError>;
+
+  /**
+   * Opens a change request in the repository named and in no other: neither the environment nor
+   * the config of `cwd` has a say, as they do for `SourceControlProvider.createChangeRequest`.
+   */
+  readonly openChangeRequest?: (
+    input: ProviderRepositoryRef & {
+      readonly head: ProviderHeadRef;
+      readonly base: string;
+      readonly title: string;
+      readonly body: string;
+      readonly draft: boolean;
+    },
+  ) => Effect.Effect<ProviderHeadChangeRequest, PullRequestProviderError>;
 
   readonly getChangeRequestArtifacts?: (
     input: ProviderArtifactsInput,

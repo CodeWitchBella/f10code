@@ -3770,4 +3770,64 @@ layer("GitHubPullRequestApi.layer", (it) => {
       expect(varsAt(2)["_0_pullRequestId"]).toEqual("PR_25");
     }),
   );
+
+  it.effect("finds and opens a branch's pull request in exactly the repository named", () =>
+    Effect.gen(function* () {
+      const api = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const row = (number: number, state: string, repo: string | null, ref = "fix") => ({
+        number,
+        html_url: `https://github.com/acme/web/pull/${number}`,
+        state,
+        draft: false,
+        merged_at: null,
+        base: { ref: "main", repo: { full_name: "acme/new-name" } },
+        head: { ref, repo: repo === null ? null : { full_name: repo } },
+      });
+      let rows = [
+        row(5, "closed", "acme/new-name"),
+        // GitHub filters by owner alone, and not at all by a head it can't read.
+        row(4, "open", "acme/other"),
+        row(3, "open", null),
+        row(2, "open", "acme/new-name", "main"),
+        row(1, "open", "acme/new-name"),
+      ];
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(
+          output(
+            encodeJson(
+              call.kind === "rest" && call.method === "POST"
+                ? row(6, "open", "acme/new-name")
+                : rows,
+            ),
+          ),
+        ),
+      );
+      const input = {
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        head: { repository: "acme/web", branch: "fix" },
+      };
+      expect((yield* api.findPullRequestByHead(input))?.number).toBe(1);
+      const other = { ...input, head: { repository: "Acme/Other", branch: "fix" } };
+      expect((yield* api.findPullRequestByHead(other))?.number).toBe(4);
+      rows = rows.slice(0, 4);
+      expect((yield* api.findPullRequestByHead(input))?.state).toBe("closed");
+
+      const text = { base: "main", title: "Fix", body: "@/etc/passwd", draft: true };
+      expect((yield* api.openPullRequest({ ...input, ...text })).number).toBe(6);
+      yield* api.openPullRequest({ ...other, ...text });
+      expect(
+        mockedExecute.mock.calls
+          .slice(-2)
+          .map(([call]) => call.kind === "rest" && [call.path, call.body]),
+      ).toEqual([
+        ["repos/acme/web/pulls", { ...text, head: "acme:fix", maintainer_can_modify: true }],
+        [
+          "repos/acme/web/pulls",
+          { ...text, head: "Acme:fix", head_repo: "Other", maintainer_can_modify: true },
+        ],
+      ]);
+    }),
+  );
 });

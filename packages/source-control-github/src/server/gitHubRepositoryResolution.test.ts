@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   gitHubApiHostForRemote,
+  gitHubRepositoryAt,
   resolveGitHubRepository,
   parseGitHubRepositorySelector,
   selectGitHubBaseRepository,
@@ -79,6 +80,25 @@ describe("gitHubApiHostForRemote", () => {
     );
     assert.strictEqual(gitHubApiHostForRemote("git@gitlab.com:a/b.git"), null);
   });
+});
+
+it("names the repository of a remote's address, and none for anything else", () => {
+  for (const [url, host, repository] of [
+    ["https://token@github.com/Acme/Web.git", "github.com", "acme/web"],
+    ["ssh://git@ssh.github.com:443/acme/web.git", "github.com", "acme/web"],
+    ["git@github.com-work:acme/web", "github.com", "acme/web"],
+    ["https://github.example.com/acme/web", "github.example.com", "acme/web"],
+  ] as const) {
+    assert.deepStrictEqual(gitHubRepositoryAt(url), { host, repository }, url);
+  }
+  for (const url of [
+    "https://gitlab.com/acme/web.git",
+    "https://github.com/acme/web/more",
+    "https://github.com/acme/web%3Fper_page",
+    "/srv/github.com/acme/web.git",
+  ]) {
+    assert.isNull(gitHubRepositoryAt(url), url);
+  }
 });
 
 describe("github.com-<name> SSH aliases", () => {

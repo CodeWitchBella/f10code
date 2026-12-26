@@ -25,6 +25,7 @@ import {
   type PullRequestProviderApi,
   type ProviderRepositoryRef,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
+import { gitHubRepositoryAt } from "./gitHubRepositoryResolution.ts";
 import { reviewBody, toMergeability } from "./gitHubPullRequestJson.ts";
 import * as Arr from "effect/Array";
 import type {
@@ -822,6 +823,12 @@ export const make = Effect.gen(function* () {
     getCheckLogs: (input) => cli.readCheckLogs(input).pipe(Effect.mapError(fail("getCheckLogs"))),
     rerunChecks: (input) => cli.rerunChecks(input).pipe(Effect.mapError(fail("rerunChecks"))),
 
+    repositoryAt: gitHubRepositoryAt,
+    findChangeRequestByHead: (input) =>
+      cli.findPullRequestByHead(input).pipe(Effect.mapError(fail("findChangeRequestByHead"))),
+    openChangeRequest: (input) =>
+      cli.openPullRequest(input).pipe(Effect.mapError(fail("openChangeRequest"))),
+
     updateChangeRequest: (input) =>
       cli
         .updatePullRequest({
@@ -946,6 +953,8 @@ export const make = Effect.gen(function* () {
     runAction: inRepository(provider.runAction),
     getCheckLogs: inRepository(provider.getCheckLogs),
     rerunChecks: inRepository(provider.rerunChecks),
+    findChangeRequestByHead: inRepository(provider.findChangeRequestByHead),
+    openChangeRequest: inRepository(provider.openChangeRequest),
     updateChangeRequest: inRepository(provider.updateChangeRequest),
     comment: inRepository(provider.comment),
     updateComment: inRepository(provider.updateComment),

@@ -158,6 +158,8 @@ import {
   type ProviderArtifactsInput,
   type ProviderCheckReference,
   type ProviderCheckRerun,
+  type ProviderHeadChangeRequest,
+  type ProviderHeadRef,
   type ProviderListCursor,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 
@@ -972,6 +974,24 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly reacted: boolean;
     }) => Effect.Effect<void, GitHubPullRequestApiError>;
 
+    readonly findPullRequestByHead: (input: {
+      readonly cwd: string;
+      readonly repository: string;
+      readonly host: string;
+      readonly head: ProviderHeadRef;
+    }) => Effect.Effect<ProviderHeadChangeRequest | null, GitHubPullRequestApiError>;
+
+    readonly openPullRequest: (input: {
+      readonly cwd: string;
+      readonly repository: string;
+      readonly host: string;
+      readonly head: ProviderHeadRef;
+      readonly base: string;
+      readonly title: string;
+      readonly body: string;
+      readonly draft: boolean;
+    }) => Effect.Effect<ProviderHeadChangeRequest, GitHubPullRequestApiError>;
+
     readonly updatePullRequest: (input: {
       readonly maintainerCanModify?: boolean | undefined;
       readonly cwd: string;
@@ -993,6 +1013,33 @@ export class GitHubPullRequestApi extends Context.Service<
     }) => Effect.Effect<void, GitHubPullRequestApiError>;
   }
 >()("@t3tools/source-control-github/server/GitHubPullRequestApi") {}
+
+const RestPullRequest = Schema.Struct({
+  number: PositiveInt,
+  html_url: Schema.String,
+  state: Schema.String,
+  draft: Schema.optional(Schema.Boolean),
+  merged_at: Schema.NullOr(Schema.String),
+  base: Schema.Struct({ ref: Schema.String, repo: Schema.Struct({ full_name: Schema.String }) }),
+  head: Schema.Struct({
+    ref: Schema.String,
+    // Null once a fork is deleted.
+    repo: Schema.NullOr(Schema.Struct({ full_name: Schema.String })),
+  }),
+});
+const decodeRestPullRequest = Schema.decodeEffect(Schema.fromJsonString(RestPullRequest));
+const decodeRestPullRequests = Schema.decodeEffect(
+  Schema.fromJsonString(Schema.Array(RestPullRequest)),
+);
+const toHeadPullRequest = (pr: typeof RestPullRequest.Type): ProviderHeadChangeRequest => ({
+  number: pr.number,
+  url: pr.html_url,
+  state: pr.merged_at !== null ? "merged" : pr.state === "open" ? "open" : "closed",
+  isDraft: pr.draft === true,
+  headBranch: pr.head.ref,
+  baseBranch: pr.base.ref,
+});
+const sameRepository = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
 
 const CHECK_LOG_MAX_BYTES = 16 * 1024 * 1024;
 const NOT_A_JOB = "This check is not a GitHub Actions job, so GitHub cannot re-run it.";
@@ -3785,6 +3832,68 @@ export const make = Effect.gen(function* () {
               : client.RemoveReaction(variables).pipe(Effect.asVoid)
           ).pipe(graphql({ ...input, operation: "setReaction" }));
         }),
+      );
+    }),
+
+    findPullRequestByHead: Effect.fn("GitHubPullRequestApi.findPullRequestByHead")(
+      function* (input) {
+        const { owner, name } = parseRepositorySelector(input.repository);
+        const inside = sameRepository(input.head.repository, input.repository);
+        const response = yield* api.rest({
+          host: input.host,
+          operation: "findPullRequestByHead",
+          path: `repos/${owner}/${name}/pulls?${new URLSearchParams({
+            head: `${parseRepositorySelector(input.head.repository).owner}:${input.head.branch}`,
+            state: "all",
+            sort: "created",
+            direction: "desc",
+            per_page: "100",
+          })}`,
+        });
+        const rows = yield* decodeRestPullRequests(response.body).pipe(
+          Effect.mapError((cause) => readError(input.cwd, "findPullRequestByHead", cause)),
+        );
+        // The filter knows only the owner, and GitHub ignores one it can't make sense of. A renamed
+        // repository answers with its new name.
+        const own = rows.filter(
+          ({ head, base }) =>
+            head.ref === input.head.branch &&
+            head.repo !== null &&
+            sameRepository(
+              head.repo.full_name,
+              inside ? base.repo.full_name : input.head.repository,
+            ),
+        );
+        const found = own.find(({ state }) => state === "open") ?? own[0];
+        return found === undefined ? null : toHeadPullRequest(found);
+      },
+    ),
+
+    openPullRequest: Effect.fn("GitHubPullRequestApi.openPullRequest")(function* (input) {
+      const { owner, name } = parseRepositorySelector(input.repository);
+      const head = parseRepositorySelector(input.head.repository);
+      const response = yield* api.rest({
+        host: input.host,
+        operation: "openPullRequest",
+        method: "POST",
+        path: `repos/${owner}/${name}/pulls`,
+        body: {
+          base: input.base,
+          head: `${head.owner}:${input.head.branch}`,
+          // Tells two repositories of one owner apart.
+          ...(sameRepository(input.head.repository, input.repository)
+            ? {}
+            : { head_repo: head.name }),
+          title: input.title,
+          body: input.body,
+          maintainer_can_modify: true,
+          draft: input.draft,
+        },
+      });
+      return toHeadPullRequest(
+        yield* decodeRestPullRequest(response.body).pipe(
+          Effect.mapError((cause) => readError(input.cwd, "openPullRequest", cause)),
+        ),
       );
     }),
 
