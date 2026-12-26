@@ -196,7 +196,9 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   pushed commit once the branch is gone from the remote. What `-o local-only` saved is left out,
   since it was given to the host to keep for that VM alone. The start ref is written before the child
   exists and dropped if it never does; only a server that dies in between leaves one behind.
-- **Its access is a copy of the parent VM's record**, exact, like that of a thread an agent makes. So a
+- **Its access is a copy of the parent VM's record**, like that of a thread an agent makes, without
+  the threads handed over to that VM (`vmAccessForNewVm`): the user gave them to one VM, and the
+  parent can put what matters in the task. So a
   later change of the project's access reaches both VMs, and one of the parent VM's own choices
   doesn't: a parent narrowed by the user can still have a child with more. Following the parent
   instead would let one VM's record decide for another that outlives it and that the user can also
@@ -453,9 +455,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   drop `Content-Length`.
 - **What a VM may reach is resolved in one place.** [`VmAccess`](../../apps/server/src/vm/VmAccess.ts)
   puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
-  the forge choice, and the readable projects, which are stored but which nothing enforces yet, so
-  clients leave them out. The proxy, setup builds, the MCP routes, the forge tools and page drawing
-  ask it per request, and what can't be read gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
+  the forge choice, the readable projects and the threads handed over. The proxy, setup builds, the
+  MCP routes, the forge and thread tools and page drawing ask it per request, and what can't be read
+  gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
   project live for the rest. Never drop a choice because it equals the settings: they can widen
   later, and it, or a copy of it, would widen with them. An off host also beats a wildcard that
   covers it, an off credential a wildcard's, and a credential reaches no host that isn't allowed.
@@ -828,7 +830,19 @@ the guest agent starts.
   later, is denied to VM threads until it is added there.
 - **Add a tool only if it acts on the calling thread, its tasks in the VM or its project's repository,
   and reads nothing on the host.** Other threads, projects, files, previews, devices, settings, and
-  forge credentials are all ways out.
+  forge credentials are all ways out. Threads the user lets the VM read are the one exception.
+- **Only an access change hands over a thread, never a mention.** A chip in the composer looks like
+  the user's act, but a pasted link makes the same one, and the server can't tell them apart. So a
+  handover is an entry in the VM's access (`handedOver`), which needs `providers:manage` on every path,
+  and the composer offers it beside a mention that can't be read.
+- **What a VM may read is a set of thread ids, made before the query**
+  ([`VmThreads`](../../apps/server/src/vm/VmThreads.ts)), for each call. List, search and timelines get
+  the set, since filtering their pages would show in counts, cursors and which hits fit under a limit.
+  A timeline's rows are checked by the thread each came from: a fork shows its source's. Host threads
+  are never in the set, even if one is recorded as handed over, since their text has host paths, files
+  and output. Answers name each field and each item type they give, so new ones stay out until someone
+  adds them, and a refusal reads the same as a thread that doesn't exist. What an agent read is in
+  its own transcript from then on, for whoever can read that.
 - **The forge tools take no repository and no head.** Host threads' `pull_request_*` and `ci_logs`
   take any repository the user's account can reach, and creating one works in the project folder,
   where it could push the user's own commits. A VM gets forms of its own over

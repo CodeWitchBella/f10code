@@ -39,8 +39,8 @@ The VM keeps running while a subagent works, also after the parent's turn has en
 ### A subagent in its own VM
 
 - **Files**: it starts from the last changes its parent pushed, or from where the parent's branch started if it pushed nothing. Commits and files that are only in the parent's VM aren't there, and neither is work the parent [saved without pushing](./vm-threads.md#save-work-without-pushing). The two agents exchange work by pushing their branches.
-- **Access**: it starts with a copy of the choices made for its parent's VM, so it can reach no more than its parent. After that, each VM's access changes on its own. If you narrow the parent's, narrow the subagent's too. Changes to the project's access reach both, except what a VM's own choices override.
-- **Reach**: the parent can check, message and cancel it, and sees its answers and what it pushes. The subagent can't reach the parent's VM or read its conversation.
+- **Access**: it starts with a copy of the choices made for its parent's VM, so it can reach no more than its parent. Threads you [handed over](./vm-threads.md#reading-other-threads) to the parent's VM aren't in the copy. After that, each VM's access changes on its own. If you narrow the parent's, narrow the subagent's too. Changes to the project's access reach both, except what a VM's own choices override.
+- **Reach**: the parent can check, message and cancel it, and sees its answers and what it pushes. The subagent can't reach the parent's VM, and it can read the parent's conversation only if you [let it](./vm-threads.md#reading-other-threads).
 - **Memory and disk**: the VM hibernates a few minutes after the subagent finishes, and its disk stays until you delete the subagent's thread or its VM. Once ten such VMs are kept (five for each one that may run at once), agents can't start another until you delete some.
 - **Stop and delete**: **Stop** on the parent also stops the subagent's turn. **Stop VM**, **Delete VM** and **Force stop** act on one VM only. Deleting the parent's thread deletes its subagents' threads too, and with them their VMs and everything in those that isn't pushed.
 

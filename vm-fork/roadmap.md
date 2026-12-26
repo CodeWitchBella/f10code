@@ -5,9 +5,7 @@ commit records how.
 
 ## Next, in order
 
-1. **More MCP for VM threads**: `request_secret` as a proxy credential, forge tools for the project's
-   own repository, and reading handed-over threads and listed projects.
-2. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
+1. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
    per VM. The site's isolation page says they're coming soon.
 
 ## Later
