@@ -203,6 +203,26 @@ fn shut_down(writer: &mut UnixStream) -> io::Result<()> {
     Ok(())
 }
 
+/// The kernel takes any other process before the agent when the guest runs out of memory: without
+/// the agent, the host can't reach the VM any more.
+pub fn protect_from_oom() -> io::Result<()> {
+    std::fs::write("/proc/self/oom_score_adj", "-1000")
+}
+
+/// Undoes `protect_from_oom` for a forked child. Only root can make the kernel forget the lower
+/// score, so before it becomes the guest user. Async-signal-safe.
+unsafe fn clear_oom_score() -> io::Result<()> {
+    let path = c"/proc/self/oom_score_adj";
+    let file = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+    if file < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let written = unsafe { libc::write(file, c"0".as_ptr().cast(), 1) };
+    let error = io::Error::last_os_error();
+    unsafe { libc::close(file) };
+    if written == 1 { Ok(()) } else { Err(error) }
+}
+
 fn run(
     open: Open,
     identity: Option<Identity>,
@@ -220,10 +240,6 @@ fn run(
         .env_clear()
         .envs(&open.env)
         .current_dir(&open.cwd);
-    if let Some(identity) = identity {
-        // As root, std drops supplementary groups before setgid/setuid.
-        command.uid(identity.uid).gid(identity.gid);
-    }
     let pty = open.pty.is_some();
     let (master, slave) = match open.pty {
         Some(size) => {
@@ -254,6 +270,15 @@ fn run(
             }
             if pty && libc::ioctl(0, libc::TIOCSCTTY, 0) < 0 {
                 return Err(io::Error::last_os_error());
+            }
+            if let Some(identity) = identity {
+                clear_oom_score()?;
+                if libc::setgroups(0, std::ptr::null()) < 0
+                    || libc::setgid(identity.gid) < 0
+                    || libc::setuid(identity.uid) < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
             }
             Ok(())
         });

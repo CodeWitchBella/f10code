@@ -71,6 +71,11 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if options.identity.is_some()
+        && let Err(error) = session::protect_from_oom()
+    {
+        eprintln!("t3-vm-agent: oom score: {error}");
+    }
     session::spawn_reaper(options.reap_after);
     let result = match options.listen {
         Listen::Vsock(port) => serve_vsock(port, options.identity),

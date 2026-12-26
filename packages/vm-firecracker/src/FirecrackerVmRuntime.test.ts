@@ -976,6 +976,14 @@ describe("FirecrackerVmRuntime", () => {
           });
           const [user, system] = ticks.stdout.trim().split(" ").map(Number);
           assert.isBelow(user! + system!, 150, "the idle guest agent used the CPU");
+          const oomScores = yield* restored.exec({
+            command: [
+              "sh",
+              "-c",
+              "cat /proc/$(pgrep -x t3-vm-agent)/oom_score_adj /proc/self/oom_score_adj; echo -1 2>/dev/null >/proc/self/oom_score_adj || echo kept",
+            ],
+          });
+          assert.equal(oomScores.stdout, "-1000\n0\nkept\n");
           assert.isFalse(restored.createdDisk);
           assert.isFalse(yield* fs.exists(vmstate()));
           assert.isTrue(yield* fs.exists(memory()));
