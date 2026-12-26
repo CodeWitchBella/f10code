@@ -270,6 +270,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     if (!originalDraft || originalDraft.promotedTo || !scope) return null;
     const shouldBalance =
       automaticEnvironment &&
+      !originalDraft.vmAccess &&
       originalDraft.loadBalancedEnvironmentId != null &&
       !composerHasAttachments;
     if (
@@ -430,7 +431,8 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     );
     if (!target?.projectId) return;
     const draft = getDraftSession(draftId);
-    if (!draft) return;
+    // Moving would drop the access the user chose.
+    if (!draft || draft.vmAccess) return;
     const projectRef = scopeProjectRef(target.environmentId, target.projectId);
     const moveDraft = (draft: DraftSessionState) => {
       const moved = changesProject(draft, projectRef);
@@ -488,6 +490,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           !latest ||
           sendInFlightRef.current ||
           latest.promotedTo ||
+          latest.vmAccess ||
           latest.branch !== draft.branch ||
           latest.environmentSelection === "manual" ||
           latest.loadBalancedEnvironmentId !== draft.loadBalancedEnvironmentId ||
@@ -542,7 +545,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     return pending !== null && pending.scope === environmentChangeScopeRef.current ? pending : null;
   };
   const onAutoEnvironment = () => {
-    if (envLocked || !draftId || sendInFlightRef.current) return;
+    if (envLocked || !draftId || sendInFlightRef.current || draftThread?.vmAccess) return;
     if (composerHasAttachments) {
       toastManager.add({
         type: "warning",
@@ -584,6 +587,9 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         : loadBalancing.failed
           ? gt`Auto balance unavailable`
           : gt`Auto balance`
+    : undefined;
+  const autoEnvironmentDisabledReason = draftThread?.vmAccess
+    ? gt`Off while this thread's VM access is changed`
     : undefined;
 
   const onEnvironmentChange = (nextEnvironmentId: EnvironmentId) => {
@@ -760,6 +766,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     refreshBeforeSend,
     onAutoEnvironmentStable,
     autoEnvironmentLabel,
+    autoEnvironmentDisabledReason,
     isEnvironmentChanging,
     readPendingEnvironmentChange,
     onEnvironmentChangeStable,

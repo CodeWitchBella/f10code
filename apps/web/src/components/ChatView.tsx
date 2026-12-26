@@ -1700,6 +1700,8 @@ export default function ChatView(props: ChatViewProps) {
   const automaticEnvironment = Boolean(
     clientSettingsHydrated &&
     canAutoBalanceDraft &&
+    // The choices are for this machine's project; a move would drop them.
+    !draftThread?.vmAccess &&
     draftThread?.environmentSelection !== "manual" &&
     (!composerHasAttachments || Boolean(draftThread?.loadBalancedEnvironmentId)) &&
     (!draftThread?.branch || draftThread.environmentSelection === "auto") &&
@@ -2338,6 +2340,7 @@ export default function ChatView(props: ChatViewProps) {
     refreshBeforeSend,
     onAutoEnvironmentStable,
     autoEnvironmentLabel,
+    autoEnvironmentDisabledReason,
     isEnvironmentChanging,
     readPendingEnvironmentChange,
     onEnvironmentChangeStable,
@@ -4737,6 +4740,7 @@ export default function ChatView(props: ChatViewProps) {
                                     ? { onEnvironmentChange: onEnvironmentChangeStable }
                                     : {})}
                                   autoEnvironmentLabel={autoEnvironmentLabel}
+                                  autoEnvironmentDisabledReason={autoEnvironmentDisabledReason}
                                   onAutoEnvironment={
                                     draftId &&
                                     !machineLocked &&
@@ -4889,6 +4893,7 @@ export default function ChatView(props: ChatViewProps) {
                   machineLocked={machineLocked}
                   availableEnvironments={logicalProjectEnvironments}
                   autoEnvironmentLabel={autoEnvironmentLabel}
+                  autoEnvironmentDisabledReason={autoEnvironmentDisabledReason}
                   onAutoEnvironment={
                     draftId &&
                     !machineLocked &&

@@ -423,11 +423,14 @@ it("refreshes a stored automatic choice before sending an unsent draft", async (
   expect(appAtomRegistry.get(destinationSelections)).toEqual(selections);
 });
 
-it.each(["manual", "attachments", "promoted"] as const)(
+it.each(["manual", "attachments", "promoted", "changed access"] as const)(
   "keeps the machine for %s drafts",
   async (kind) => {
     const { a, draftId, input, store } = setup();
     if (kind === "manual") store.setDraftThreadContext(draftId, { environmentSelection: "manual" });
+    // Chosen after the last render, which still balances.
+    const vmAccess = kind === "changed access" ? { network: { "example.org": false } } : undefined;
+    if (vmAccess) store.setDraftThreadContext(draftId, { vmAccess });
     const guardedInput = {
       ...input,
       automaticEnvironment: kind !== "manual",
@@ -444,6 +447,7 @@ it.each(["manual", "attachments", "promoted"] as const)(
     await screen.getByRole("button", { name: "Send" }).click();
     expect(resources.refreshSelection).not.toHaveBeenCalled();
     expect(store.getDraftSession(draftId)?.environmentId).toBe(a);
+    expect(store.getDraftSession(draftId)?.vmAccess).toEqual(vmAccess);
   },
 );
 

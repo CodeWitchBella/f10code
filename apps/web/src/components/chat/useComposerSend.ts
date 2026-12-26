@@ -1484,6 +1484,14 @@ export function useComposerSend(input: ComposerSendInput) {
       usesAttachmentUploads: turnUsesAttachmentUploads,
       draftTarget: composerDraftTarget,
     });
+    // Read when the thread starts, so a choice made while attachments upload counts. A draft that
+    // left this project meanwhile dropped its own, which are still this send's.
+    const readVmAccess = () => {
+      const live = draftId ? useComposerDraftStore.getState().getDraftSession(draftId) : null;
+      return live?.environmentId === environmentId && live.projectId === activeProject.id
+        ? live.vmAccess
+        : draftThread?.vmAccess;
+    };
     if (multipleModelSelections !== null) {
       await sendToMultipleModels({
         threadId: threadIdForSend,
@@ -1499,6 +1507,7 @@ export function useComposerSend(input: ComposerSendInput) {
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
         draftChangedDuringPreparation,
+        readVmAccess,
       });
       return;
     }
@@ -1627,6 +1636,7 @@ export function useComposerSend(input: ComposerSendInput) {
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
+      const vmAccess = readVmAccess();
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
         isLocalDraftThread || prepareWorktree || vmOnExistingBranch
@@ -1643,7 +1653,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
-                      ...(draftThread?.vmAccess ? { vmAccess: draftThread.vmAccess } : {}),
+                      ...(vmAccess ? { vmAccess } : {}),
                     },
                   }
                 : {

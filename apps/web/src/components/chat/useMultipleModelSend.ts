@@ -6,6 +6,7 @@ import {
   type ModelSelection,
   type RuntimeMode,
   type ThreadId,
+  type VmAccessChange,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -101,6 +102,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     buildOutgoingMessageContext,
     isCurrentSend,
     draftChangedDuringPreparation,
+    readVmAccess,
   }: {
     readonly threadId: ThreadId;
     readonly project: EnvironmentProject;
@@ -118,6 +120,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     /** False once a newer send from this composer started. */
     readonly isCurrentSend: () => boolean;
     readonly draftChangedDuringPreparation: () => boolean;
+    readonly readVmAccess: () => VmAccessChange | undefined;
   }) => {
     const { attachments: attachmentsSnapshot } = sendSnapshot;
     const failedSelections: ModelSelection[] = [];
@@ -161,7 +164,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         ? useComposerDraftStore.getState().getDraftSession(draftId)
         : null;
       const group = draftSendGroup(draftSession?.group, environmentId);
-      const vmAccess = draftSession?.vmAccess;
+      const vmAccess = readVmAccess();
       const starts = Promise.all(
         targets.map(async (target) => {
           const started = await startFanoutThread({

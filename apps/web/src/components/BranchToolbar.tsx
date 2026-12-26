@@ -124,6 +124,8 @@ interface BranchToolbarProps {
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
+  /** Why Auto balance can't be picked now. */
+  autoEnvironmentDisabledReason?: string | undefined;
   envLocked: boolean;
   machineLocked?: boolean;
   onCheckoutPullRequestRequest?: (reference: string) => void;
@@ -178,6 +180,8 @@ interface RunContextSelectorProps {
   offersWorkspaceModes: boolean;
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
+  /** Why Auto balance can't be picked now. */
+  autoEnvironmentDisabledReason?: string | undefined;
   envLocked: boolean;
   envModeLocked: boolean;
   environmentId: EnvironmentId;
@@ -202,6 +206,7 @@ const RunContextSelector = memo(function RunContextSelector({
   offersWorkspaceModes,
   autoEnvironmentLabel,
   onAutoEnvironment,
+  autoEnvironmentDisabledReason,
   envLocked,
   envModeLocked,
   environmentId,
@@ -395,7 +400,7 @@ const RunContextSelector = memo(function RunContextSelector({
                 {onAutoEnvironment && (
                   <MenuRadioItem
                     value="auto"
-                    disabled={envLocked}
+                    disabled={envLocked || autoEnvironmentDisabledReason !== undefined}
                     closeOnClick
                     onClick={() => {
                       if (autoEnvironmentLabel) onAutoEnvironment?.();
@@ -407,6 +412,11 @@ const RunContextSelector = memo(function RunContextSelector({
                         {autoEnvironmentLabel ?? gt`Auto balance`}
                       </span>
                     </span>
+                    {autoEnvironmentDisabledReason === undefined ? null : (
+                      <span className="block text-muted-foreground text-xs">
+                        {autoEnvironmentDisabledReason}
+                      </span>
+                    )}
                   </MenuRadioItem>
                 )}
                 {orderedEnvironments.map((env, index) => {
@@ -693,6 +703,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   onActiveThreadBranchOverrideChange,
   autoEnvironmentLabel,
   onAutoEnvironment,
+  autoEnvironmentDisabledReason,
   envLocked,
   machineLocked = envLocked,
   onCheckoutPullRequestRequest,
@@ -742,6 +753,7 @@ export const BranchToolbar = memo(function BranchToolbar({
     workspaceRoot: activeProject.workspaceRoot,
     autoEnvironmentLabel,
     onAutoEnvironment,
+    autoEnvironmentDisabledReason,
     envLocked,
     envModeLocked,
     environmentId,
@@ -826,6 +838,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               <BranchToolbarEnvironmentSelector
                 autoEnvironmentLabel={autoEnvironmentLabel}
                 onAutoEnvironment={onAutoEnvironment}
+                autoEnvironmentDisabledReason={autoEnvironmentDisabledReason}
                 envLocked={machineLocked}
                 environmentId={environmentId}
                 availableEnvironments={availableEnvironments}
