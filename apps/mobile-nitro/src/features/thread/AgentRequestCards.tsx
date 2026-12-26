@@ -290,7 +290,15 @@ function PendingSecretRequest(props: {
         {vmCard.hostWarning === null ? null : <RequestNote>{vmCard.hostWarning}</RequestNote>}
         <RequestNote>{vmCard.consequences}</RequestNote>
         {vmCard.reason === null ? null : (
-          <RequestNote>{`${vmCard.reasonLabel}\n“${vmCard.reason}”`}</RequestNote>
+          <View layout={{ gap: 4 }}>
+            <RequestNote>{vmCard.reasonLabel}</RequestNote>
+            <View layout={{ flexDirection: "row", gap: 10 }}>
+              <View layout={{ width: 2 }} style={{ background: theme.border }} />
+              <Text fontSize={14} lineHeight={20} color={theme.foreground} layout={{ flex: 1 }}>
+                {vmCard.reason}
+              </Text>
+            </View>
+          </View>
         )}
       </>
     );
