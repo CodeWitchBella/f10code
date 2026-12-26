@@ -9,6 +9,7 @@ import {
   SourceControlFailureReason,
   SourceControlProviderKind,
   type ThreadId,
+  type ThreadPullRequestKey,
   threadVmId,
   type VmForgeAccess,
   type VmId,
@@ -41,6 +42,7 @@ import { sshHostNameOf } from "../project/RepositoryIdentityResolver.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { threadPullRequestKeysEqual } from "../sourceControl/threadPullRequests.ts";
 import { accessNow } from "./VmAccess.ts";
 import { VmBranches } from "./VmBranches.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
@@ -172,6 +174,14 @@ export interface VmPullRequestRef {
 }
 
 export class VmForge extends Context.Reference<{
+  /**
+   * Whether the server may read this pull request now to tell a thread's agent about it: the VM has
+   * that access, and it is in the project's repository. `unknown` permits nothing either.
+   */
+  readonly mayRead: (
+    threadId: ThreadId,
+    pullRequest: ThreadPullRequestKey,
+  ) => Effect.Effect<"yes" | "no" | "unknown">;
   readonly list: (
     threadId: ThreadId,
     input: {
@@ -239,7 +249,13 @@ export class VmForge extends Context.Reference<{
   // Fails closed, like the VM runtime.
   defaultValue: () => {
     const refuse = () => Effect.fail(new VmForgeRefusedError({ reason: "unavailable" }));
-    return { list: refuse, read: refuse, checkLogs: refuse, open: refuse };
+    return {
+      mayRead: () => Effect.succeed("no"),
+      list: refuse,
+      read: refuse,
+      checkLogs: refuse,
+      open: refuse,
+    };
   },
 }) {}
 
@@ -407,6 +423,25 @@ const make = Effect.gen(function* () {
   });
 
   return {
+    // The user's own quota isn't spent by asking, so this is outside the VM's limits.
+    mayRead: Effect.fn("VmForge.mayRead")(function* (threadId, { host, repository, number }) {
+      return yield* requireAccess(threadId, "read").pipe(
+        Effect.andThen(locate(threadId)),
+        Effect.map(({ ref }) =>
+          threadPullRequestKeysEqual(
+            { host, repository, number },
+            { host: ref.host, repository: ref.repository, number },
+          )
+            ? ("yes" as const)
+            : ("no" as const),
+        ),
+        Effect.catchTags({
+          VmForgeRefusedError: ({ reason }) =>
+            Effect.succeed(reason === "unavailable" ? ("unknown" as const) : ("no" as const)),
+        }),
+      );
+    }),
+
     list: Effect.fn("VmForge.list")(function (threadId, input) {
       return call(threadId, "read", ({ api, ref }) =>
         api.listChangeRequests({ ...ref, ...input, involvement: "all", viewer: "" }).pipe(

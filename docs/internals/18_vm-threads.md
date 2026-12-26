@@ -875,9 +875,15 @@ the guest agent starts.
   only, and is named in every request to GitHub. A pull request is opened only from the claimed
   thread's recorded branch, where the git route sends it, and only if this VM pushed it; the worst
   a false claim gives is the branch of another thread in the same VM. `base` must be a branch that
-  the remote has. Nothing takes a number or a repository from a linked pull request, since guest
+  the remote has. No tool takes a repository from a linked pull request, since guest
   output can make links. Text the guest sends in a search must stay quoted, and what goes into one
   unquoted (a cursor's date) must have a strict form, or `repo:` in it reads any repository.
+- **A watched pull request is checked again at every read.** A watch lives on a link, clients start
+  them too, and access can change while one runs. So for a VM thread
+  [`PullRequestWatchReactor`](../../apps/server/src/orchestration-v2/PullRequestWatchReactor.ts) asks
+  `VmForge.mayRead` before each read of the forge and again before the wake, and otherwise ends the
+  watch with a fixed notice. A wake puts text in front of the agent that nobody asked for, so it has
+  only the number, the results and the quoted, cut names of checks: no comments, title or URL.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or

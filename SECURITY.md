@@ -87,7 +87,8 @@ what a full-scope session can do once issued.
     that were made for its tasks (within one VM, task depth goes by what the
     caller claims, so it guides agents and stops no hostile guest); reading
     pull requests or CI logs of a repository other than its project's, or any
-    with **Forge** off for its VM; opening a pull request without that right,
+    with **Forge** off for its VM, by a call or by the server watching one for
+    its thread (a turn already queued with check results still starts); opening a pull request without that right,
     from a branch no thread of that VM has or that the VM didn't push, or in
     another repository; changing an existing pull request other than by a push to its branch; or an agent
     widening what its own or another VM may reach, raising those limits, or

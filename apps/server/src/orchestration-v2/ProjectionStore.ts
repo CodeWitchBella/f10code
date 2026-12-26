@@ -264,7 +264,14 @@ type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunM
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
-  "id" | "projectId" | "lineage" | "settledOverride" | "settledAt" | "pullRequests" | "handoff"
+  | "id"
+  | "projectId"
+  | "lineage"
+  | "isolation"
+  | "settledOverride"
+  | "settledAt"
+  | "pullRequests"
+  | "handoff"
 >;
 
 export type ProjectionSettlementCandidate = Pick<
@@ -12679,6 +12686,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   id: thread.id,
                   projectId: thread.projectId,
                   lineage: thread.lineage,
+                  ...(thread.isolation === undefined ? {} : { isolation: thread.isolation }),
                   settledOverride: thread.settledOverride,
                   settledAt: thread.settledAt,
                   ...(thread.handoff === undefined ? {} : { handoff: thread.handoff }),

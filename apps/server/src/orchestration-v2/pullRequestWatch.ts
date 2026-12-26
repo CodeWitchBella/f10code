@@ -7,6 +7,8 @@ import type {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { VM_WATCHING_CLOSING } from "../vm/vmPullRequestWatch.ts";
+
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
@@ -486,7 +488,9 @@ export function combinePullRequestWatchWakes(
   wakes: readonly [PullRequestWatchWake, ...ReadonlyArray<PullRequestWatchWake>],
 ): PullRequestWatchWake {
   if (wakes.length === 1) return wakes[0];
-  const closing = `\n\n${WATCHING_CLOSING}`;
+  // A thread's wakes all have the one or the other.
+  const vm = wakes.some((wake) => wake.text.endsWith(VM_WATCHING_CLOSING));
+  const closing = `\n\n${vm ? VM_WATCHING_CLOSING : WATCHING_CLOSING}`;
   const watching = wakes.some((wake) => wake.text.endsWith(closing));
   const outcomes = wakes.map((wake) => wake.notification.outcome);
   return {
@@ -494,7 +498,7 @@ export function combinePullRequestWatchWakes(
       ...wakes.map((wake) =>
         wake.text.endsWith(closing) ? wake.text.slice(0, -closing.length) : wake.text,
       ),
-      ...(watching ? [WATCHING_CLOSING_PLURAL] : []),
+      ...(watching ? [vm ? VM_WATCHING_CLOSING : WATCHING_CLOSING_PLURAL] : []),
     ].join("\n\n"),
     notification: {
       source: { kind: "monitor" },

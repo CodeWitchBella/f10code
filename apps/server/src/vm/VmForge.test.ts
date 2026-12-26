@@ -228,6 +228,8 @@ const setup = Effect.fnUntraced(function* () {
     calls,
     opened,
     open,
+    mayRead: (from: OrchestrationV2AppThread, repository: string, host = "github.com") =>
+      forge.mayRead(from.id, { host, repository, number: 7 }),
     list: (from: OrchestrationV2AppThread) =>
       reasonOf(forge.list(from.id, { state: "open", limit: 30 })),
     tryOpen: (from: OrchestrationV2AppThread, base?: string) => reasonOf(open(from, base)),
@@ -347,13 +349,21 @@ it.effect("shows nothing of another repository, by a search or an SSH alias", ()
 
 it.effect("goes by the VM's access as it is at each call", () =>
   Effect.gen(function* () {
-    const { calls, list, tryOpen, setAccess } = yield* setup();
+    const { world, calls, list, tryOpen, mayRead, setAccess } = yield* setup();
     expect([yield* list(member), yield* tryOpen(member)]).toEqual(["done", "done"]);
     yield* setAccess("read");
     expect([yield* list(member), yield* tryOpen(member)]).toEqual(["done", "read-only"]);
+    // A linked pull request can be anyone's, and the project's remote can change under a watch.
+    expect(yield* mayRead(member, "Acme/Web")).toBe("yes");
+    expect(yield* mayRead(member, "acme/other")).toBe("no");
+    expect(yield* mayRead(member, "acme/web", "github.example.com")).toBe("no");
+    world.address = "https://github.com/acme/other.git";
+    expect(yield* mayRead(member, "acme/web")).toBe("no");
+    world.address = "https://github.com/acme/web.git";
     yield* setAccess("off");
     const before = calls.length;
     expect([yield* list(member), yield* tryOpen(member)]).toEqual(["off", "off"]);
+    expect(yield* mayRead(member, "acme/web")).toBe("no");
     expect(calls.length).toBe(before);
   }).pipe(Effect.scoped),
 );

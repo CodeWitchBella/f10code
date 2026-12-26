@@ -809,6 +809,12 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
+const layerVmForge = VmForge.layer.pipe(
+  Layer.provide(PullRequestProviderRegistry.layer),
+  Layer.provide(SourceControlRateLimit.layer),
+  Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, VmBranches.layer)),
+);
+
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   layerThreadSettlementWorker,
@@ -838,6 +844,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ).pipe(
     Layer.provide(PullRequestWatchReactor.layer),
+    // A reference: without it, watches of VM threads would end by themselves.
+    Layer.provide(layerVmForge),
     Layer.provide(layerPullRequestService),
     Layer.provide(ProjectionStoreV2.layer),
   ),
@@ -901,15 +909,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   VmTaskAccess.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   VmWorkspaceFiles.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   VmEditorAccess.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-  Layer.mergeAll(
-    VmDelegation.layer,
-    VmCredentials.layer,
-    VmForge.layer.pipe(
-      Layer.provide(PullRequestProviderRegistry.layer),
-      Layer.provide(SourceControlRateLimit.layer),
-    ),
-    VmThreads.layer,
-  ).pipe(Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, VmBranches.layer))),
+  Layer.mergeAll(VmDelegation.layer, VmCredentials.layer, VmThreads.layer).pipe(
+    Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, VmBranches.layer)),
+  ),
+  layerVmForge,
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.

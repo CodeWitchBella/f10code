@@ -1570,3 +1570,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       }),
   );
 });
+
+import "./PullRequestWatchReactor.vm.testkit.ts";
+export { layerWatchSource, modelSelection, orchestrationAdapter, watchedPullRequestDetail };
