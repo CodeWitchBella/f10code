@@ -5,7 +5,7 @@ commit records how.
 
 ## Next, in order
 
-1. **Several threads in one VM**, then agents delegating: to the same VM by default, or to a new one.
+1. **Agents delegating to a new VM**, as they already do within their own.
 2. **More MCP for VM threads**: `request_secret` as a proxy credential, forge tools for the project's
    own repository, and reading handed-over threads and listed projects.
 3. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
