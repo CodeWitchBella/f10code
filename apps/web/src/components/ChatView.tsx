@@ -255,6 +255,7 @@ import {
 import { BranchToolbar, type BranchToolbarHandle } from "./BranchToolbar";
 import { VmBranchNotice } from "./VmBranchNotice";
 import { ComposerContextPermissions } from "./ComposerContextPermissions";
+import { DraftVmAccessMenu } from "./vmAccess/VmAccessMenu";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
 import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
@@ -4758,21 +4759,30 @@ export default function ChatView(props: ChatViewProps) {
                                         }
                                     : {
                                         trailing: (
-                                          <ComposerContextPermissions
-                                            environmentId={environmentId}
-                                            runtimeMode={runtimeMode}
-                                            supportedRuntimeModes={draftSupportedRuntimeModes(
-                                              activeProviderStatus?.supportedRuntimeModes,
-                                              multipleModelSelections,
-                                              providerStatuses,
-                                            )}
-                                            instanceId={draftRuntimeModeLimitsInstance(
-                                              activeProviderStatus?.instanceId,
-                                              multipleModelSelections,
-                                            )}
-                                            cwd={gitCwd}
-                                            onRuntimeModeChange={handleRuntimeModeChangeStable}
-                                          />
+                                          <>
+                                            <ComposerContextPermissions
+                                              environmentId={environmentId}
+                                              runtimeMode={runtimeMode}
+                                              supportedRuntimeModes={draftSupportedRuntimeModes(
+                                                activeProviderStatus?.supportedRuntimeModes,
+                                                multipleModelSelections,
+                                                providerStatuses,
+                                              )}
+                                              instanceId={draftRuntimeModeLimitsInstance(
+                                                activeProviderStatus?.instanceId,
+                                                multipleModelSelections,
+                                              )}
+                                              cwd={gitCwd}
+                                              onRuntimeModeChange={handleRuntimeModeChangeStable}
+                                            />
+                                            {vmRequested && draftId && activeProject ? (
+                                              <DraftVmAccessMenu
+                                                draftId={draftId}
+                                                environmentId={activeProject.environmentId}
+                                                projectId={activeProject.id}
+                                              />
+                                            ) : null}
+                                          </>
                                         ),
                                       })}
                                 />

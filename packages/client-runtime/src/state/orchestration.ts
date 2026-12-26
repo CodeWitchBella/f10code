@@ -45,6 +45,11 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     readonly shellState?: (
       environmentId: EnvironmentId,
     ) => Atom.Atom<Pick<EnvironmentShellState, "removedAt">>;
+    /** Changes with what decides an open access view: the settings, and the thread's own choices. */
+    readonly vmAccessInputs?: (
+      environmentId: EnvironmentId,
+      threadId: ThreadId | null,
+    ) => Atom.Atom<unknown>;
     /** Runs on each turn-range and full-thread diff the server answers. */
     readonly onCheckpointDiffAnswer?: QueryAnswerHandler<
       { readonly ignoreWhitespace?: boolean },
@@ -223,12 +228,14 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       label: "environment-data:orchestration:stop-vm",
       tag: WS_METHODS.threadsStopVm,
     }),
-    /** Read again on opening: what a thread follows changes with its project's settings. */
+    /** Read again on opening, and while open whenever `vmAccessInputs` changes. */
     vmAccess: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:vm-access",
       tag: WS_METHODS.threadsGetVmAccess,
       staleTimeMs: 0,
       idleTtlMs: 0,
+      refreshTrigger: ({ environmentId, input }) =>
+        options.vmAccessInputs?.(environmentId, "threadId" in input ? input.threadId : null),
     }),
     updateVmAccess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:update-vm-access",

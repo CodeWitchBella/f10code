@@ -110,6 +110,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "composer.increaseEffort",
   "composer.decreaseEffort",
   "composer.mode",
+  "composer.access",
   "composer.workspace",
   "composer.branch",
   "chat.new",

@@ -12,6 +12,7 @@ const COMPOSER_SHORTCUT_KEYS = [
   "composer.host",
   "composer.effort",
   "composer.mode",
+  "composer.access",
   "composer.workspace",
   "composer.branch",
 ] as const satisfies readonly KeybindingCommand[];
@@ -46,6 +47,7 @@ export function composerShortcutCommands(
     "composer.host": openControl(composerRef, "composer.host"),
     "composer.effort": openControl(composerRef, "composer.effort"),
     "composer.mode": openControl(composerRef, "composer.mode"),
+    "composer.access": openControl(composerRef, "composer.access"),
     "composer.workspace": openControl(composerRef, "composer.workspace"),
     "composer.branch": ({ event }) => {
       if (!event.repeat) branchToolbarRef.current?.openBranchPicker();

@@ -1,0 +1,696 @@
+import { VM_FORGE_AND_READING_ENFORCED } from "@t3tools/client-runtime/vm-access";
+import type { VmAccessChange, VmAccessView, VmForgeAccess } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import {
+  ChevronRightIcon,
+  FolderSearchIcon,
+  GlobeIcon,
+  KeyRoundIcon,
+  type LucideIcon,
+  PlugIcon,
+  Undo2Icon,
+  XIcon,
+} from "lucide-react";
+import { type ReactNode, type Ref, useState } from "react";
+
+import { cn } from "../../lib/utils";
+import { useProjects } from "../../state/entities";
+import {
+  validateVmAllowlistEntry,
+  VM_CREDENTIAL_KIND_LABELS,
+  vmCredentialKind,
+} from "../settings/VmIsolationSettings.logic";
+import { VmForgeAccessSelect } from "../settings/VmForgeAccessSelect";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { Button, InlineButton } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { Input } from "../ui/input";
+import { MiddleTruncate } from "../ui/middle-truncate";
+import { Switch } from "../ui/switch";
+import { useVmAccess, type VmAccessTarget } from "./useVmAccess";
+
+/** A list this long gets a search field; a shorter one is read at a glance. */
+const SEARCH_FROM = 8;
+
+type SectionId = "reading" | "network" | "credentials" | "mcp";
+
+/**
+ * What a VM thread, a draft or a scheduled task's threads may reach. Every row shows what is in
+ * effect; one chosen here says so and leads back to the project's setting.
+ */
+export function VmAccessPanel({
+  target,
+  onOpenSettings,
+  ref,
+}: {
+  readonly target: VmAccessTarget;
+  /** Absent where the settings are already open. */
+  readonly onOpenSettings?: (() => void) | undefined;
+  /** Takes the popup's first focus: its rows aren't there until the server answers. */
+  readonly ref?: Ref<HTMLDivElement>;
+}) {
+  const gt = useGT();
+  const access = useVmAccess(target);
+  const [section, setSection] = useState<SectionId | null>(null);
+  const { view, change } = access;
+  const canChange = access.canManage;
+  const task = target.kind === "task";
+  // A draft's own choices are only on this device, so it can always drop them.
+  const canReset = canChange || target.kind === "draft";
+
+  const sectionProps = (id: SectionId) => ({
+    open: section === id,
+    onOpenChange: (open: boolean) => setSection(open ? id : null),
+  });
+
+  return (
+    <div ref={ref} tabIndex={-1} className="flex flex-col outline-none" data-vm-access-panel>
+      <div className="px-3 pt-2.5 pb-2">
+        <h2 className="font-medium text-sm">
+          <T>VM access</T>
+        </h2>
+        <p className="mt-0.5 text-muted-foreground text-xs leading-4">
+          {task ? (
+            <T>What the VMs of this task's threads may reach. Agents can't change it.</T>
+          ) : (
+            <T>What this thread's VM and everything in it may reach. Agents can't change it.</T>
+          )}
+        </p>
+      </div>
+      {!access.connected ? (
+        <PanelNote>
+          {access.environmentLabel === null
+            ? gt`Not connected. Access shows again once this environment is back.`
+            : gt`Not connected. Access shows again once ${{ environment: access.environmentLabel }} is back.`}
+        </PanelNote>
+      ) : access.readError !== null ? (
+        <PanelNote role="alert">
+          <span className="text-destructive-foreground">
+            {gt`Couldn't read the access: ${{ error: access.readError }}`}
+          </span>{" "}
+          <InlineButton onClick={access.retry}>
+            <T>Try again</T>
+          </InlineButton>
+        </PanelNote>
+      ) : view === null ? (
+        <PanelNote role="status">
+          <T>Reading access…</T>
+        </PanelNote>
+      ) : (
+        <>
+          {canChange ? null : (
+            <PanelNote>
+              <T>This connection can't change access. That needs permission to manage providers.</T>
+            </PanelNote>
+          )}
+          {access.saveError === null ? null : (
+            <PanelNote role="alert">
+              <span className="text-destructive-foreground">
+                {gt`Not saved: ${{ error: access.saveError }}`}
+              </span>
+            </PanelNote>
+          )}
+          <div className="border-border/70 border-t p-1">
+            {VM_FORGE_AND_READING_ENFORCED ? (
+              <>
+                <ForgeRow view={view} canChange={canChange} change={change} />
+                <ReadingSection
+                  {...sectionProps("reading")}
+                  target={target}
+                  view={view}
+                  canChange={canChange}
+                  change={change}
+                />
+              </>
+            ) : null}
+            <NetworkSection
+              {...sectionProps("network")}
+              task={task}
+              view={view}
+              canChange={canChange}
+              change={change}
+            />
+            <CredentialsSection
+              {...sectionProps("credentials")}
+              task={task}
+              view={view}
+              canChange={canChange}
+              change={change}
+            />
+            <McpSection
+              {...sectionProps("mcp")}
+              task={task}
+              view={view}
+              canChange={canChange}
+              change={change}
+            />
+          </div>
+        </>
+      )}
+      {onOpenSettings !== undefined || (view !== null && hasOwnChoice(view)) ? (
+        <div className="flex items-center justify-between gap-2 border-border/70 border-t px-1.5 py-1.5">
+          {onOpenSettings === undefined ? (
+            <span />
+          ) : (
+            <Button size="xs" variant="ghost-muted" onClick={onOpenSettings}>
+              <T>Project settings</T>
+            </Button>
+          )}
+          {view !== null && hasOwnChoice(view) ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              disabled={!canReset}
+              onClick={() => void change({ reset: true })}
+            >
+              <Undo2Icon />
+              <T>Follow the project</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function hasOwnChoice(view: VmAccessView): boolean {
+  return (
+    view.forge.source === "thread" ||
+    [view.readableProjects, view.network, view.credentials, view.mcpServers].some((rows) =>
+      rows.some((row) => row.source === "thread"),
+    )
+  );
+}
+
+function PanelNote({
+  role,
+  children,
+}: {
+  readonly role?: "alert" | "status";
+  readonly children: ReactNode;
+}) {
+  return (
+    <p role={role} className="px-3 pb-2.5 text-muted-foreground text-xs leading-4">
+      {children}
+    </p>
+  );
+}
+
+interface AccessProps {
+  readonly view: VmAccessView;
+  readonly canChange: boolean;
+  readonly change: (next: VmAccessChange) => Promise<void>;
+}
+
+interface SectionState {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}
+
+const SECTION_ROW = "flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-start text-sm";
+
+function AccessSection({
+  icon: Icon,
+  title,
+  rows,
+  open,
+  onOpenChange,
+  children,
+}: SectionState & {
+  readonly icon: LucideIcon;
+  readonly title: string;
+  readonly rows: ReadonlyArray<{ readonly on: boolean; readonly source: string }>;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  const on = rows.filter((row) => row.on).length;
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange} data-vm-access-section>
+      <CollapsibleTrigger
+        className={cn(
+          SECTION_ROW,
+          "outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        )}
+      >
+        <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {rows.some((row) => row.source === "thread") ? <ChangedMark /> : null}
+        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+          {on === 0
+            ? gt({ context: "nothing in this list is allowed" })`None`
+            : on === rows.length
+              ? on
+              : gt`${{ on }} of ${{ total: rows.length }}`}
+        </span>
+        <ChevronRightIcon
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground transition-transform in-data-panel-open:rotate-90 motion-reduce:transition-none"
+        />
+      </CollapsibleTrigger>
+      <CollapsiblePanel animate={false}>
+        <div className="px-2 pt-0.5 pb-2">{children}</div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function ChangedMark() {
+  return (
+    <span className="shrink-0 text-primary text-xs">
+      <T context="this access differs from the project's settings">Changed</T>
+    </span>
+  );
+}
+
+function AccessList({
+  label,
+  count,
+  search,
+  onSearch,
+  children,
+}: {
+  readonly label: string;
+  readonly count: number;
+  readonly search: string;
+  readonly onSearch: ((next: string) => void) | null;
+  readonly children: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      {onSearch === null || count < SEARCH_FROM ? null : (
+        <Input
+          size="sm"
+          type="search"
+          value={search}
+          placeholder={gt`Search`}
+          aria-label={gt`Search ${{ list: label }}`}
+          onChange={(event) => onSearch(event.target.value)}
+        />
+      )}
+      <ul aria-label={label} className="-mx-1 max-h-60 overflow-y-auto px-1 py-1">
+        {children}
+      </ul>
+    </>
+  );
+}
+
+const matches = (search: string, ...texts: ReadonlyArray<string>) => {
+  const term = search.trim().toLowerCase();
+  return term === "" || texts.some((text) => text.toLowerCase().includes(term));
+};
+
+function AccessRow({
+  name,
+  mono = false,
+  detail,
+  on,
+  disabled,
+  onToggle,
+  own,
+}: {
+  readonly name: string;
+  readonly mono?: boolean;
+  readonly detail: ReactNode;
+  readonly on: boolean;
+  readonly disabled: boolean;
+  /** Absent for a row that can only be dropped. */
+  readonly onToggle?: ((on: boolean) => void) | undefined;
+  /** Set for this thread's own choice: how it goes back to the project's setting. */
+  readonly own: { readonly removes: boolean; readonly reset: () => void } | null;
+}) {
+  const gt = useGT();
+  return (
+    <li className="flex min-h-7 items-center gap-1 py-0.5">
+      <div className="min-w-0 flex-1">
+        <div className={cn("flex text-xs", mono && "font-mono", !on && "text-muted-foreground")}>
+          <MiddleTruncate value={name} />
+        </div>
+        {detail ? <div className="text-2xs text-muted-foreground leading-3.5">{detail}</div> : null}
+      </div>
+      {own === null ? null : (
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          disabled={disabled}
+          aria-label={
+            own.removes ? gt`Remove ${{ name }}` : gt`Use the project's setting for ${{ name }}`
+          }
+          title={own.removes ? gt`Remove` : gt`Use the project's setting`}
+          onClick={(event) => {
+            // This button goes away; its section's own controls stay.
+            const row = event.currentTarget.closest("li");
+            const kept = own.removes ? null : row?.querySelector<HTMLElement>('[role="switch"]');
+            const section = event.currentTarget.closest("[data-vm-access-section]");
+            (kept ?? section?.querySelector<HTMLElement>("input, button"))?.focus();
+            own.reset();
+          }}
+        >
+          {own.removes ? <XIcon /> : <Undo2Icon />}
+        </Button>
+      )}
+      {onToggle === undefined ? null : (
+        <Switch
+          size="sm"
+          checked={on}
+          disabled={disabled}
+          aria-label={name}
+          onCheckedChange={(checked) => onToggle(checked)}
+        />
+      )}
+    </li>
+  );
+}
+
+function OwnChoice({ task, on }: { readonly task: boolean; readonly on: boolean }) {
+  if (on) return task ? <T>Turned on for this task</T> : <T>Turned on for this thread</T>;
+  return task ? <T>Turned off for this task</T> : <T>Turned off for this thread</T>;
+}
+
+/** Back to what the project has follows it again, so its later changes show through. */
+const choice = (on: boolean, row: { readonly inherited: boolean }) =>
+  on === row.inherited ? null : on;
+
+function Empty({ children }: { readonly children: ReactNode }) {
+  return <p className="py-1 text-muted-foreground text-xs leading-4">{children}</p>;
+}
+
+function NetworkSection({
+  task,
+  view,
+  canChange,
+  change,
+  ...state
+}: AccessProps & SectionState & { readonly task: boolean }) {
+  const gt = useGT();
+  const m = useMessages();
+  const [draft, setDraft] = useState("");
+  const [tried, setTried] = useState(false);
+  const rows = view.network;
+  const shown = rows.filter((row) => matches(draft, row.entry));
+  const validation = validateVmAllowlistEntry(
+    draft,
+    rows.filter((row) => row.on).map((row) => row.entry),
+    m,
+  );
+  // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
+  const error = tried || shown.length === 0 ? validation.error : null;
+  const add = () => {
+    if (validation.entry === null) {
+      setTried(true);
+      return;
+    }
+    void change({ network: { [validation.entry]: true } });
+    setDraft("");
+    setTried(false);
+  };
+  return (
+    <AccessSection icon={GlobeIcon} title={gt`Network`} rows={rows} {...state}>
+      {canChange || rows.length >= SEARCH_FROM ? (
+        <div className="flex items-center gap-1.5">
+          <Input
+            size="sm"
+            value={draft}
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder={canChange ? gt`Find or add a host` : gt`Search`}
+            aria-label={canChange ? gt`Find or add a host` : gt`Search hosts`}
+            aria-invalid={canChange && error !== null}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setTried(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.key !== "Enter" || !canChange) return;
+              event.preventDefault();
+              add();
+            }}
+          />
+          {canChange ? (
+            <Button size="sm" variant="outline" disabled={validation.entry === null} onClick={add}>
+              <T context="verb, adds a host to the allowlist">Add</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {canChange && error !== null ? (
+        <p role="alert" className="pt-1 text-destructive-foreground text-xs leading-4">
+          {error}
+        </p>
+      ) : null}
+      {rows.length === 0 ? (
+        <Empty>
+          <T>
+            No hosts allowed. The VM reaches only its provider, the project's Git repository and T3
+            Code.
+          </T>
+        </Empty>
+      ) : (
+        <AccessList label={gt`Hosts`} count={rows.length} search={draft} onSearch={null}>
+          {shown.map((row) => {
+            const own = row.source === "thread";
+            return (
+              <AccessRow
+                key={row.entry}
+                name={row.entry}
+                mono
+                on={row.on}
+                disabled={!canChange}
+                detail={
+                  row.blockedBy !== undefined ? (
+                    gt`Off while ${{ host: row.blockedBy }} is off`
+                  ) : own ? (
+                    <OwnChoice task={task} on={row.on} />
+                  ) : null
+                }
+                onToggle={
+                  row.blockedBy === undefined
+                    ? (on) =>
+                        void change({
+                          // An added host stays listed while it's off; its Remove button drops it.
+                          network: { [row.entry]: row.inherited ? choice(on, row) : on },
+                        })
+                    : undefined
+                }
+                own={
+                  own
+                    ? {
+                        removes: !row.inherited,
+                        reset: () => void change({ network: { [row.entry]: null } }),
+                      }
+                    : null
+                }
+              />
+            );
+          })}
+        </AccessList>
+      )}
+    </AccessSection>
+  );
+}
+
+function CredentialsSection({
+  task,
+  view,
+  canChange,
+  change,
+  ...state
+}: AccessProps & SectionState & { readonly task: boolean }) {
+  const gt = useGT();
+  const m = useMessages();
+  const [search, setSearch] = useState("");
+  const rows = view.credentials;
+  return (
+    <AccessSection icon={KeyRoundIcon} title={gt`Credentials`} rows={rows} {...state}>
+      {rows.length === 0 ? (
+        <Empty>
+          <T>The project has no network credentials.</T>
+        </Empty>
+      ) : (
+        <AccessList
+          label={gt`Credentials`}
+          count={rows.length}
+          search={search}
+          onSearch={setSearch}
+        >
+          {rows
+            .filter((row) => matches(search, row.entry))
+            .map((row) => {
+              const { scheme } = row;
+              const follow = () => void change({ credentials: { [row.entry]: null } });
+              return (
+                <AccessRow
+                  key={row.entry}
+                  name={row.entry}
+                  mono
+                  on={row.on}
+                  disabled={!canChange}
+                  detail={
+                    scheme === undefined ? (
+                      <T>Off, and no longer in the project's settings</T>
+                    ) : row.on && !row.reachable ? (
+                      <T>Not sent: its host isn't allowed</T>
+                    ) : row.source === "thread" ? (
+                      <OwnChoice task={task} on={row.on} />
+                    ) : (
+                      m(
+                        VM_CREDENTIAL_KIND_LABELS[
+                          vmCredentialKind({
+                            scheme,
+                            ...(row.name === undefined ? {} : { name: row.name }),
+                          })
+                        ],
+                      )
+                    )
+                  }
+                  onToggle={
+                    scheme === undefined
+                      ? undefined
+                      : (on) =>
+                          on ? follow() : void change({ credentials: { [row.entry]: false } })
+                  }
+                  own={scheme === undefined ? { removes: true, reset: follow } : null}
+                />
+              );
+            })}
+        </AccessList>
+      )}
+    </AccessSection>
+  );
+}
+
+function McpSection({
+  task,
+  view,
+  canChange,
+  change,
+  ...state
+}: AccessProps & SectionState & { readonly task: boolean }) {
+  const gt = useGT();
+  const [search, setSearch] = useState("");
+  const rows = view.mcpServers;
+  return (
+    <AccessSection icon={PlugIcon} title={gt`MCP servers`} rows={rows} {...state}>
+      {rows.length === 0 ? (
+        <Empty>
+          <T>No MCP server is allowed in VM threads. Allow one in Settings, under VM threads.</T>
+        </Empty>
+      ) : (
+        <AccessList
+          label={gt`MCP servers`}
+          count={rows.length}
+          search={search}
+          onSearch={setSearch}
+        >
+          {rows
+            .filter((row) => matches(search, row.name))
+            .map((row) => {
+              const own = row.source === "thread";
+              return (
+                <AccessRow
+                  key={row.name}
+                  name={row.name}
+                  on={row.on}
+                  disabled={!canChange}
+                  detail={own ? <OwnChoice task={task} on={row.on} /> : null}
+                  onToggle={(on) => void change({ mcpServers: { [row.name]: choice(on, row) } })}
+                  own={
+                    own
+                      ? {
+                          removes: false,
+                          reset: () => void change({ mcpServers: { [row.name]: null } }),
+                        }
+                      : null
+                  }
+                />
+              );
+            })}
+        </AccessList>
+      )}
+    </AccessSection>
+  );
+}
+
+function ForgeRow({ view, canChange, change }: AccessProps) {
+  const gt = useGT();
+  const own = view.forge.source === "thread";
+  return (
+    <div className={SECTION_ROW}>
+      <PullRequestGlyph.pullRequest
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground"
+      />
+      <span className="min-w-0 flex-1 truncate">{gt`Forge`}</span>
+      {own ? (
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          disabled={!canChange}
+          aria-label={gt`Use the project's setting for ${{ name: gt`Forge` }}`}
+          title={gt`Use the project's setting`}
+          onClick={() => void change({ forge: null })}
+        >
+          <Undo2Icon />
+        </Button>
+      ) : null}
+      <VmForgeAccessSelect
+        value={view.forge.value}
+        disabled={!canChange}
+        onChange={(forge: VmForgeAccess) => void change({ forge })}
+      />
+    </div>
+  );
+}
+
+function ReadingSection({
+  target,
+  view,
+  canChange,
+  change,
+  ...state
+}: AccessProps & SectionState & { readonly target: VmAccessTarget }) {
+  const gt = useGT();
+  const [search, setSearch] = useState("");
+  const projects = useProjects().filter(
+    (project) => project.environmentId === target.environmentId,
+  );
+  const known = new Map(view.readableProjects.map((row) => [row.projectId, row]));
+  const rows = projects.map((project) => ({
+    id: project.id,
+    title: project.title,
+    ...(known.get(project.id) ?? { on: false, inherited: false, source: "project" as const }),
+  }));
+  return (
+    <AccessSection icon={FolderSearchIcon} title={gt`Can read`} rows={rows} {...state}>
+      <Empty>
+        <T>Threads you hand over, always. Also every VM thread in these projects:</T>
+      </Empty>
+      <AccessList label={gt`Projects`} count={rows.length} search={search} onSearch={setSearch}>
+        {rows
+          .filter((row) => matches(search, row.title))
+          .map((row) => (
+            <AccessRow
+              key={row.id}
+              name={row.title}
+              on={row.on}
+              disabled={!canChange}
+              detail={
+                row.source === "thread" ? (
+                  <OwnChoice task={target.kind === "task"} on={row.on} />
+                ) : null
+              }
+              onToggle={(on) => void change({ readableProjects: { [row.id]: choice(on, row) } })}
+              own={
+                row.source === "thread"
+                  ? {
+                      removes: false,
+                      reset: () => void change({ readableProjects: { [row.id]: null } }),
+                    }
+                  : null
+              }
+            />
+          ))}
+      </AccessList>
+    </AccessSection>
+  );
+}

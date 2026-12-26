@@ -36,6 +36,7 @@ import {
   RuntimeMode,
   ThreadContextRecord,
   ThreadGroup,
+  VmAccessChange,
   sameThreadGroup,
   EnvironmentContextRecord,
   type ServerProvider,
@@ -492,6 +493,7 @@ const PersistedDraftThreadState = Schema.Struct({
     }),
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
+  vmAccess: Schema.optionalKey(VmAccessChange),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -609,6 +611,8 @@ export interface DraftSessionState {
    * until the user chooses, which leaves the choice to the server's default.
    */
   worktreeRepositories?: ReadonlyArray<string>;
+  /** What the thread's access changes over its project's settings; another project's drops it. */
+  vmAccess?: VmAccessChange;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -732,6 +736,7 @@ interface ComposerDraftStoreState {
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
+      vmAccess?: VmAccessChange | null;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1909,6 +1914,9 @@ function createDraftThreadState(
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
+    ...(!projectChanged && existingThread?.vmAccess !== undefined
+      ? { vmAccess: existingThread.vmAccess }
+      : {}),
     ...(group ? { group } : {}),
     promotedTo: null,
   };
@@ -1984,6 +1992,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.workspaceExplicit === right.workspaceExplicit &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
+    left.vmAccess === right.vmAccess &&
     sameThreadGroup(left.group, right.group) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2182,6 +2191,9 @@ function normalizePersistedDraftThreads(
               ),
             }
           : {}),
+        ...(isVmAccessChange(candidateDraftThread.vmAccess)
+          ? { vmAccess: candidateDraftThread.vmAccess }
+          : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
       };
@@ -2256,6 +2268,7 @@ function normalizePersistedDraftThreads(
 }
 
 const isThreadGroup = Schema.is(ThreadGroup);
+const isVmAccessChange = Schema.is(VmAccessChange);
 const decodePersistedModelSelection = Schema.decodeUnknownOption(ModelSelection);
 
 /** Storage v3-v5 wrote `provider` and object-shaped options; the schema upgrades both. */
@@ -3041,6 +3054,7 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.worktreeRepositories
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
+    ...(persistedDraftThread.vmAccess ? { vmAccess: persistedDraftThread.vmAccess } : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3315,6 +3329,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
+            const vmAccess =
+              options.vmAccess === undefined
+                ? projectChanged
+                  ? undefined
+                  : existing.vmAccess
+                : (options.vmAccess ?? undefined);
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3346,6 +3366,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 : {}),
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
+              ...(vmAccess ? { vmAccess } : {}),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
@@ -3372,6 +3393,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextDraftThread.worktreeRepositories,
                 existing.worktreeRepositories,
               ) &&
+              nextDraftThread.vmAccess === existing.vmAccess &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;

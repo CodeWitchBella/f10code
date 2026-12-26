@@ -768,6 +768,10 @@
       "types": "./src/pullRequestCheckout.ts",
       "default": "./src/pullRequestCheckout.ts"
     },
+    "./vm-access": {
+      "types": "./src/vmAccess.ts",
+      "default": "./src/vmAccess.ts"
+    },
     "./agents-unavailable": {
       "types": "./src/agentsUnavailable.ts",
       "default": "./src/agentsUnavailable.ts"

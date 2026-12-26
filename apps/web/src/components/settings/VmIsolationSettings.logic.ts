@@ -120,7 +120,9 @@ export const VM_CREDENTIAL_KIND_LABELS = {
   header: msg("Custom header"),
 } as const satisfies Record<VmCredentialKind, unknown>;
 
-export function vmCredentialKind(credential: VmNetworkCredential): VmCredentialKind {
+export function vmCredentialKind(
+  credential: Pick<VmNetworkCredential, "scheme" | "name">,
+): VmCredentialKind {
   return credential.scheme === "basic" && credential.name === PYPI_USER
     ? "pypi"
     : credential.scheme;

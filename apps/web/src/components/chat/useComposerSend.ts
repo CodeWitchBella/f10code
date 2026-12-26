@@ -1643,6 +1643,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
+                      ...(draftThread?.vmAccess ? { vmAccess: draftThread.vmAccess } : {}),
                     },
                   }
                 : {
