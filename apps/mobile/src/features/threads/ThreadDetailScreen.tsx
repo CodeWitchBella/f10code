@@ -107,7 +107,7 @@ import {
   useSyncExternalStore,
   type ComponentProps,
 } from "react";
-import { FORCE_STOP_SHARED_VM, sharesVm } from "@t3tools/client-runtime/vm-access";
+import { FORCE_STOP_SHARED_VM, readSharesVm } from "@t3tools/client-runtime/vm-access";
 import { useGT, useLocale, useMessages, plural, part } from "gt-react-native";
 
 import {
@@ -1017,19 +1017,26 @@ function ThreadDetailBody(
                   forceStoppingKey === selectedThreadKey ? gt`Force stopping...` : gt`Force stop`,
                 accessibilityLabel: gt`Force stop the agent`,
                 disabled: forceStoppingKey === selectedThreadKey,
-                onPress: () =>
-                  Dialog.confirm({
-                    title: gt`Force stop the agent?`,
-                    message: sharesVm(
-                      props.selectedThread,
-                      appAtomRegistry.get(environmentThreadShells.threadShellsAtom),
-                    )
-                      ? messages(FORCE_STOP_SHARED_VM)
-                      : gt`It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.`,
-                    confirmText: gt`Force stop`,
-                    destructive: true,
-                    onConfirm: () => void forceStop(runStop.runId),
-                  }),
+                onPress: () => {
+                  const vmState =
+                    props.selectedThread.isolation === "vm"
+                      ? orchestrationEnvironment.vmState({
+                          environmentId: props.environmentId,
+                          input: { threadId: props.selectedThread.id },
+                        })
+                      : null;
+                  void readSharesVm(appAtomRegistry, vmState).then((shared) =>
+                    Dialog.confirm({
+                      title: gt`Force stop the agent?`,
+                      message: shared
+                        ? messages(FORCE_STOP_SHARED_VM)
+                        : gt`It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.`,
+                      confirmText: gt`Force stop`,
+                      destructive: true,
+                      onConfirm: () => void forceStop(runStop.runId),
+                    }),
+                  );
+                },
               }
             : null,
       };

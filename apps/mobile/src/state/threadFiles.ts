@@ -3,12 +3,15 @@ import {
   type EnvironmentId,
   type ThreadId,
   VM_WORKSPACE_PATH,
+  type VmState,
   vmThreadFolder,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { sharesVmFolder } from "@t3tools/client-runtime/vm-access";
+import { AsyncResult, Atom } from "effect/reactivity";
 
+import { orchestrationEnvironment } from "./orchestration";
 import { environmentThreadShells } from "./threads";
 
 const guestFolder = (thread: EnvironmentThreadShell | null) =>
@@ -17,14 +20,19 @@ const guestFolder = (thread: EnvironmentThreadShell | null) =>
 const runsOnHost = (thread: EnvironmentThreadShell | null) =>
   thread !== null && thread.isolation !== "vm";
 
+const isVmThread = (thread: EnvironmentThreadShell | null) => thread?.isolation === "vm";
+
+const NO_VM_STATE = Atom.make(AsyncResult.initial<VmState>());
+
 /** Whether other threads work in the VM thread's folder. */
 export function useSharesVmFolder(environmentId: EnvironmentId, threadId: ThreadId): boolean {
-  const thread = useAtomValue(
+  const inVm = useAtomValue(
     environmentThreadShells.quietThreadShellAtom(scopeThreadRef(environmentId, threadId)),
+    isVmThread,
   );
   return useAtomValue(
-    environmentThreadShells.threadShellsAtom,
-    (threads) => thread !== null && sharesVmFolder(thread, threads),
+    inVm ? orchestrationEnvironment.vmState({ environmentId, input: { threadId } }) : NO_VM_STATE,
+    sharesVmFolder,
   );
 }
 

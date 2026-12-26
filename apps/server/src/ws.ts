@@ -3,7 +3,6 @@ import {
   GitCommandError,
   OrchestrationDispatchCommandError,
   ScheduledTaskError,
-  VmId,
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -363,12 +362,11 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
-import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmFileRpcs from "./vm/VmFileRpcs.ts";
 import * as VmAccess from "./vm/VmAccess.ts";
-import { vmIdOf } from "./vm/VmMembers.ts";
+import { vmThreadState } from "./vm/VmThreadState.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -3384,10 +3382,9 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
 export const layerVmWsRpc = VmWsRpcGroup.toLayer(
   Effect.gen(function* () {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-    const vmRuntime = yield* VmRuntime;
     const vmAvailabilityTracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
     const vmEditorAccess = yield* VmEditorAccess.VmEditorAccess;
-    const vmAccessContext = yield* Effect.context<
+    const vmContext = yield* Effect.context<
       | ProjectionStoreV2
       | ProjectStore.ProjectStoreV2
       | ServerSettings.ServerSettingsService
@@ -3399,19 +3396,13 @@ export const layerVmWsRpc = VmWsRpcGroup.toLayer(
           .removeVmSetup()
           .pipe(Effect.andThen(vmAvailabilityTracker.refresh), Effect.asVoid),
       [WS_METHODS.subscribeVmState]: (input) =>
-        vmIdOf(input.threadId).pipe(
-          // One that can't be read is asked for under its own id, as one not projected yet is.
-          Effect.orElseSucceed(() => VmId.make(input.threadId)),
-          Effect.map(vmRuntime.state),
-          Stream.unwrap,
-          Stream.provideContext(vmAccessContext),
-        ),
+        vmThreadState(input.threadId).pipe(Stream.provideContext(vmContext)),
       [WS_METHODS.threadsDeleteVm]: (input) => threadManagement.deleteVm(input.threadId),
       [WS_METHODS.threadsStopVm]: (input) => threadManagement.stopVm(input.threadId),
       [WS_METHODS.threadsGetVmAccess]: (input) =>
-        VmAccess.view(input).pipe(Effect.provide(vmAccessContext)),
+        VmAccess.view(input).pipe(Effect.provide(vmContext)),
       [WS_METHODS.threadsUpdateVmAccess]: (input) =>
-        VmAccess.update(input).pipe(Effect.provide(vmAccessContext)),
+        VmAccess.update(input).pipe(Effect.provide(vmContext)),
       [WS_METHODS.threadsOpenVmInEditor]: (input) => vmEditorAccess.open(input.threadId),
     });
   }),

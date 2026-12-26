@@ -11,7 +11,7 @@ import {
   macOSMemoryMessage,
   shownHostPressureKinds,
 } from "@t3tools/client-runtime/host-pressure-dismissals";
-import { FORCE_STOP_SHARED_VM, sharesVm } from "@t3tools/client-runtime/vm-access";
+import { FORCE_STOP_SHARED_VM, readSharesVm } from "@t3tools/client-runtime/vm-access";
 import { hostReportsMoveBlockers, threadCanMoveNow } from "@t3tools/client-runtime/state/peerLinks";
 import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -459,18 +459,27 @@ function HostPressureAgentRow(props: {
             const latestRun = thread?.latestRun ?? null;
             const runId =
               latestRun !== null && latestRun.status !== "queued" ? latestRun.runId : null;
-            void confirm({
-              title: m(msg("Force stop the agent?")),
-              message:
-                thread !== null &&
-                sharesVm(thread, appAtomRegistry.get(environmentThreadShells.threadShellsAtom))
-                  ? m(FORCE_STOP_SHARED_VM)
-                  : m(msg`Force stop kills ${{ name }}'s processes and ends its turn.`),
-              confirmText: m(msg("Force stop")),
-              destructive: true,
-            }).then((confirmed) => {
-              if (confirmed) void forceStop(threadId, runId);
-            });
+            const vmState =
+              thread?.isolation === "vm"
+                ? orchestrationEnvironment.vmState({
+                    environmentId: props.environmentId,
+                    input: { threadId },
+                  })
+                : null;
+            void readSharesVm(appAtomRegistry, vmState)
+              .then((shared) =>
+                confirm({
+                  title: m(msg("Force stop the agent?")),
+                  message: shared
+                    ? m(FORCE_STOP_SHARED_VM)
+                    : m(msg`Force stop kills ${{ name }}'s processes and ends its turn.`),
+                  confirmText: m(msg("Force stop")),
+                  destructive: true,
+                }),
+              )
+              .then((confirmed) => {
+                if (confirmed) void forceStop(threadId, runId);
+              });
           }}
           layout={{ minHeight: 48, justifyContent: "center" }}
           style={{ opacity: stopping ? 0.5 : 1 }}

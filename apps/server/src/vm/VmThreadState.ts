@@ -1,0 +1,54 @@
+import { type ThreadId, threadVmId, VmId, type VmState, vmThreadFolder } from "@t3tools/contracts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { vmIdOf, vmMembers } from "./VmMembers.ts";
+
+const sharingOf = Effect.fn("VmThreadState.sharingOf")(function* (threadId: ThreadId, vmId: VmId) {
+  const members = yield* vmMembers(vmId);
+  const others = members.filter(({ id }) => id !== threadId);
+  if (others.length === 0) return undefined;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const thread = yield* projections.findThread(threadId);
+  return thread !== null && others.some((other) => vmThreadFolder(other) === vmThreadFolder(thread))
+    ? ("folder" as const)
+    : ("vm" as const);
+});
+
+/**
+ * A thread's VM as clients see it. Who shares it comes from here, since the threads a client lists
+ * leave out idle subagents.
+ */
+export const vmThreadState = (threadId: ThreadId) =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const runtime = yield* VmRuntime;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const vmId = yield* vmIdOf(threadId).pipe(
+        // One that can't be read is asked for under its own id, as one not projected yet is.
+        Effect.orElseSucceed(() => VmId.make(threadId)),
+      );
+      const joinedOrLeft = threads.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            (event.type === "thread.created" || event.type === "thread.deleted") &&
+            event.payload.isolation === "vm" &&
+            threadVmId(event.payload) === vmId,
+        ),
+        Stream.orElseSucceed(() => undefined),
+      );
+      const shared = Stream.succeed(undefined).pipe(
+        Stream.merge(joinedOrLeft),
+        Stream.mapEffect(() =>
+          sharingOf(threadId, vmId).pipe(Effect.orElseSucceed(() => undefined)),
+        ),
+        Stream.changes,
+      );
+      return Stream.zipLatestWith(runtime.state(vmId), shared, (state, sharing): VmState =>
+        sharing === undefined ? state : { ...state, shared: sharing },
+      );
+    }),
+  );

@@ -606,6 +606,8 @@ export const VmState = Schema.Struct({
   deleted: Schema.optionalKey(Schema.Literal(true)),
   /** The level it runs at, or its disk's home's, once it has one. */
   isolation: Schema.optionalKey(VmIsolationLevel),
+  /** Other threads work in this VM, or also in the thread's `folder`. */
+  shared: Schema.optionalKey(Schema.Literals(["vm", "folder"])),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
   failure: Schema.optionalKey(
     Schema.Struct({

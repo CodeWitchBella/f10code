@@ -5,7 +5,7 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { sharesVm } from "@t3tools/client-runtime/vm-access";
+import { readSharesVm } from "@t3tools/client-runtime/vm-access";
 import {
   type EnvironmentId,
   type ScopedThreadRef,
@@ -19,7 +19,7 @@ import { getMessages, msg } from "gt-react";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readRemoteOpenState } from "../../remoteOpen";
-import { readThreadShell, readThreadShells } from "../../state/entities";
+import { readThreadShell } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { serverEnvironment } from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -33,10 +33,16 @@ const OTHER_THREAD_WORKING = msg(
   "The agent of another thread is working in this VM. Stop its turn first.",
 );
 
-export function threadSharesVm(threadRef: ScopedThreadRef): boolean {
-  const thread = readThreadShell(threadRef);
-  return thread !== null && sharesVm(thread, readThreadShells());
-}
+export const threadSharesVm = (threadRef: ScopedThreadRef): Promise<boolean> =>
+  readSharesVm(
+    appAtomRegistry,
+    readThreadShell(threadRef)?.isolation === "vm"
+      ? orchestrationEnvironment.vmState({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId },
+        })
+      : null,
+  );
 
 export function readCanDeleteThreadVm(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(orchestrationEnvironment.deleteVm.permissionAtom(environmentId));
@@ -115,6 +121,7 @@ export async function confirmAndStopThreadVm(threadRef: ScopedThreadRef, title: 
   const api = readLocalApi();
   if (!api) return;
   const m = await getMessages();
+  const shared = await threadSharesVm(threadRef);
   const confirmed = await settlePromise(() =>
     api.dialogs.confirm(
       [
@@ -124,7 +131,7 @@ export async function confirmAndStopThreadVm(threadRef: ScopedThreadRef, title: 
             "Everything running in the VM ends, including what a hibernated VM saved. Its disk and the conversation stay, and the next turn or terminal starts it again.",
           ),
         ),
-        ...(threadSharesVm(threadRef) ? [m(SHARED_VM)] : []),
+        ...(shared ? [m(SHARED_VM)] : []),
       ].join("\n"),
       { variant: "destructive" },
     ),
@@ -157,6 +164,7 @@ export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title
   const api = readLocalApi();
   if (!api) return;
   const m = await getMessages();
+  const shared = await threadSharesVm(threadRef);
   const confirmed = await settlePromise(() =>
     api.dialogs.confirm(
       [
@@ -166,7 +174,7 @@ export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title
             "Uncommitted or unpushed work in the VM is lost. The conversation stays, and the next turn or terminal starts a fresh VM from the thread's branch.",
           ),
         ),
-        ...(threadSharesVm(threadRef) ? [m(SHARED_VM)] : []),
+        ...(shared ? [m(SHARED_VM)] : []),
       ].join("\n"),
       { variant: "destructive" },
     ),

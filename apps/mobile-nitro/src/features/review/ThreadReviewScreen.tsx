@@ -35,7 +35,7 @@ import {
   pendingReviewCommentsAtom,
   relocateReviewComments,
 } from "../../state/reviewComments.ts";
-import { useSharesVmFolder } from "../../state/threads.ts";
+import { useSharesVmFolder } from "../../state/orchestration.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";

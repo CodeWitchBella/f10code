@@ -9,7 +9,9 @@ import {
   ThreadId,
   WS_METHODS,
   VmId,
+  type VmState,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -19,8 +21,10 @@ import { Headers } from "effect/http";
 import { RpcMessage, RpcServer } from "effect/rpc";
 
 import { makeMcpTestBaseLayer } from "../testkit/McpToolkitSupport.ts";
+import { makeThread, threadCreatedEvent } from "../testkit/PersistenceFixtures.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
+import { EventSinkV2 } from "./orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import {
@@ -85,22 +89,20 @@ it.effect("a search that finds no editors still tells the client it is over", ()
   }),
 );
 
-it.effect("streams a thread's VM state and deletes its VM through the thread service", () =>
+it.effect("streams a thread's VM state, who shares it included, and deletes its VM", () =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread:vm");
     const runtime = yield* VmRuntime;
     const threads = yield* ThreadManagement.ThreadManagementService;
-    const states = yield* Queue.unbounded<string>();
+    const states = yield* Queue.unbounded<VmState>();
     const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
     const server = yield* RpcServer.makeNoSerialization(VmWsRpcGroup, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Chunk"
-          ? Effect.forEach(
-              response.values,
-              (state) => Queue.offer(states, (state as { readonly status: string }).status),
-              { discard: true },
-            )
+          ? Effect.forEach(response.values, (state) => Queue.offer(states, state as VmState), {
+              discard: true,
+            })
           : response._tag === "Exit"
             ? Queue.offer(exits, response.exit)
             : Effect.void,
@@ -126,9 +128,10 @@ it.effect("streams a thread's VM state and deletes its VM through the thread ser
       ),
     );
     const subscription = RpcMessage.RequestId("vm-state");
-    const next = Queue.take(states).pipe(
+    const nextState = Queue.take(states).pipe(
       Effect.tap(() => server.write(0, { _tag: "Ack", requestId: subscription })),
     );
+    const next = Effect.map(nextState, ({ status }) => status);
     yield* server.write(0, {
       _tag: "Request",
       id: subscription,
@@ -150,6 +153,20 @@ it.effect("streams a thread's VM state and deletes its VM through the thread ser
     });
     assert.isTrue(Exit.isSuccess(yield* Queue.take(exits)));
     assert.equal(yield* next, "absent");
+
+    const at = yield* DateTime.now;
+    const events = yield* EventSinkV2;
+    const child = ThreadId.make("thread:child");
+    yield* events.write({
+      events: [
+        threadCreatedEvent("vm-created", makeThread(threadId, at, { isolation: "vm" })),
+        threadCreatedEvent(
+          "child-created",
+          makeThread(child, at, { isolation: "vm", vmId: VmId.make(threadId) }),
+        ),
+      ],
+    });
+    assert.equal((yield* nextState).shared, "folder");
   }).pipe(
     Effect.provide(
       Layer.mergeAll(

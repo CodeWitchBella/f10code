@@ -1,27 +1,26 @@
 import {
   AuthProvidersManageScope,
   EnvironmentAuthorizationError,
-  isProviderNativeSubagentThread,
   isVmInternalHostName,
   normalizeVmHostName,
   type OrchestrationV2AppThread,
   type ProjectId,
   type ScheduledTask,
-  threadVmId,
-  vmThreadFolder,
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
   type VmAccessChange,
   type VmAccessView,
   VmNetworkAllowlist,
+  type VmState,
   type VmNetworkCredential,
 } from "@t3tools/contracts";
 import { applyVmAccessChange, type VmAccessOwner } from "@t3tools/shared/vmAccess";
 import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { type M, mSource, msg } from "gt-i18n";
 
-import type { EnvironmentThreadShell } from "./state/models.ts";
 import { shouldRetryThreadOutboxDelivery } from "./state/threadOutbox.ts";
 
 const isAllowlist = Schema.is(VmNetworkAllowlist);
@@ -45,31 +44,31 @@ export function vmAccessChanged(
   );
 }
 
-type VmThread = Pick<EnvironmentThreadShell, "environmentId" | "source">;
-
-/** Whether other threads work in a thread's VM, so what is done to it is done to them. */
-export function sharesVm(
-  { environmentId, source: thread }: VmThread,
-  threads: ReadonlyArray<VmThread>,
-  sharing: (other: VmThread["source"]) => boolean = () => true,
-): boolean {
-  return (
-    thread.isolation === "vm" &&
-    threads.some(
-      ({ source: other, ...at }) =>
-        other.isolation === "vm" &&
-        other.id !== thread.id &&
-        at.environmentId === environmentId &&
-        threadVmId(other) === threadVmId(thread) &&
-        !isProviderNativeSubagentThread(other) &&
-        sharing(other),
-    )
-  );
-}
-
 /** Whether other threads work in a VM thread's folder, so its diffs can have their changes. */
-export const sharesVmFolder = (thread: VmThread, threads: ReadonlyArray<VmThread>): boolean =>
-  sharesVm(thread, threads, (other) => vmThreadFolder(other) === vmThreadFolder(thread.source));
+export const sharesVmFolder = (state: AsyncResult.AsyncResult<VmState, unknown>): boolean =>
+  AsyncResult.getOrElse(state, () => null)?.shared === "folder";
+
+/**
+ * Whether other threads work in a thread's VM, for a question asked before acting on it. False for
+ * a connection that doesn't answer in time: it can't act on the VM either.
+ */
+export const readSharesVm = <E>(
+  registry: AtomRegistry.AtomRegistry,
+  /** Null for a thread without a VM. */
+  vmState: Atom.Atom<AsyncResult.AsyncResult<VmState, E>> | null,
+): Promise<boolean> =>
+  vmState === null
+    ? Promise.resolve(false)
+    : Effect.runPromise(
+        Effect.scoped(
+          AtomRegistry.mount(registry, vmState).pipe(
+            Effect.andThen(AtomRegistry.getResult(registry, vmState)),
+            Effect.map((state) => state.shared !== undefined),
+            Effect.timeout("3 seconds"),
+            Effect.orElseSucceed(() => false),
+          ),
+        ),
+      );
 
 export const SHARED_VM_FOLDER_DIFF = msg(
   "Other threads work in this folder too, so these diffs can include their changes.",

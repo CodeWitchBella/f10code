@@ -4,7 +4,7 @@ import { BoxIcon } from "lucide-react";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { orchestrationEnvironment } from "../../state/orchestration";
-import { useSharesVm, useVmThreadFolder } from "../../state/vmThread";
+import { useVmThreadFolder } from "../../state/vmThread";
 import { Badge } from "../ui/badge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolveVmIsolationLevel, resolveVmStatus } from "../vmIsolation.logic";
@@ -18,7 +18,6 @@ export function ThreadVmBadge({ threadRef }: { readonly threadRef: ScopedThreadR
       input: { threadId: threadRef.threadId },
     }),
   ).data;
-  const shared = useSharesVm(threadRef);
   const ownWorktree = useVmThreadFolder(threadRef) !== VM_WORKSPACE_PATH;
   const status = resolveVmStatus(state ?? undefined, m);
   const isolation = resolveVmIsolationLevel(state ?? undefined, m);
@@ -42,7 +41,7 @@ export function ThreadVmBadge({ threadRef }: { readonly threadRef: ScopedThreadR
           <span>{status.description}</span>
           {status.failure !== null ? <span>{status.failure}</span> : null}
           {isolation !== null ? <span>{isolation}</span> : null}
-          {shared ? (
+          {state?.shared !== undefined ? (
             <span>
               {ownWorktree ? (
                 <T>Shared with other threads. This one works in its own worktree.</T>
