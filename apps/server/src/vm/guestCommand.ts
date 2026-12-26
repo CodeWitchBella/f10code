@@ -51,11 +51,14 @@ export const runGuestCommand = Effect.fn("runGuestCommand")(function* (
     });
     const stderr = yield* child.stderr.pipe(
       Stream.runFold(
-        () => [] as Uint8Array[],
-        (chunks, chunk) => {
-          const size = chunks.reduce((total, kept) => total + kept.length, 0);
-          if (size < STDERR_BYTES) chunks.push(chunk.subarray(0, STDERR_BYTES - size));
-          return chunks;
+        () => ({ chunks: [] as Uint8Array[], size: 0 }),
+        (kept, chunk) => {
+          if (kept.size < STDERR_BYTES) {
+            const part = chunk.subarray(0, STDERR_BYTES - kept.size);
+            kept.chunks.push(part);
+            kept.size += part.length;
+          }
+          return kept;
         },
       ),
       Effect.forkScoped,
@@ -82,17 +85,17 @@ export const runGuestCommand = Effect.fn("runGuestCommand")(function* (
       return { exitCode: -1, stdout: concat(stdout, size), stderr: "", truncated };
     }
     const exitCode = yield* child.exitCode;
-    const stderrChunks = yield* Fiber.join(stderr);
+    const { chunks: stderrChunks, size: stderrSize } = yield* Fiber.join(stderr);
     return {
       exitCode,
       stdout: concat(stdout, size),
-      stderr: decodeGuestText(
-        concat(
-          stderrChunks,
-          stderrChunks.reduce((total, chunk) => total + chunk.length, 0),
-        ),
-      ),
+      stderr: decodeGuestText(concat(stderrChunks, stderrSize)),
       truncated,
     } satisfies GuestCommandResult;
-  }).pipe(Effect.scoped, Effect.timeoutOption(input.timeout));
+  }).pipe(
+    Effect.scoped,
+    // Callers may run it where they can't be interrupted, and a guest may never answer.
+    Effect.interruptible,
+    Effect.timeoutOption(input.timeout),
+  );
 });
