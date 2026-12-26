@@ -2692,6 +2692,7 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
+  "b44fd20534088d0a": "Autentiseringsuppgifterna du har gett den här VM:en raderas också.",
   "1c872a7568586c24": "Andra trådar arbetar också i den här mappen, så de här diffarna kan innehålla deras ändringar.",
   "0b5bdf15a422cc0a": "Dess VM tas också bort, liksom VM:er som skapats för dess uppgifter, med allt i dem som inte har pushats.",
   "40e818cd4a8adcb3": "En VM som ingen annan tråd arbetar i tas också bort, även en som skapats för en uppgift, med allt i den som inte har pushats. I en VM som andra arbetar i försvinner bara de borttagna trådarnas egna mappar, med filer som Git ignorerar där. En mapp med arbete som inte finns på någon gren blir kvar, och ett meddelande i en annan tråd säger var den finns.",

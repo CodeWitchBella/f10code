@@ -2706,6 +2706,7 @@
   "01072a167f10eb08": "Wird komprimiert…",
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
+  "b44fd20534088d0a": "Die Anmeldedaten, die du dieser VM gegeben hast, werden ebenfalls gelöscht.",
   "1c872a7568586c24": "In diesem Ordner arbeiten auch andere Threads, daher können diese Diffs deren Änderungen enthalten.",
   "0b5bdf15a422cc0a": "Seine VM wird ebenfalls gelöscht, ebenso VMs, die für seine Aufgaben angelegt wurden, mit allem darin, was nicht gepusht ist.",
   "40e818cd4a8adcb3": "Eine VM, in der kein anderer Thread arbeitet, wird ebenfalls gelöscht, auch eine für eine Aufgabe angelegte, mit allem darin, was nicht gepusht ist. In einer VM, in der andere arbeiten, verschwinden nur die eigenen Ordner der gelöschten Threads, samt den Dateien, die Git dort ignoriert. Ein Ordner mit Arbeit, die auf keinem Branch ist, bleibt, und ein Hinweis in einem anderen Thread sagt, wo er liegt.",

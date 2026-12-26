@@ -6908,6 +6908,7 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automáticamente antes de que caducara la caché",
   "29996e99c60908c9": "Contexto compactado antes de enviar",
+  "b44fd20534088d0a": "Las credenciales que diste a esta VM también se eliminan.",
   "1c872a7568586c24": "Otros hilos también trabajan en esta carpeta, así que estos diffs pueden incluir sus cambios.",
   "0b5bdf15a422cc0a": "Su VM también se elimina, igual que las VM creadas para sus tareas, con todo lo que contienen y no se ha subido.",
   "40e818cd4a8adcb3": "Una VM en la que no trabaja ningún otro hilo también se elimina, incluso si se creó para una tarea, con todo lo que contiene y no se ha subido. En una VM en la que trabajan otros, solo se eliminan las carpetas propias de los hilos eliminados, con los archivos que Git ignora allí. Una carpeta con trabajo que no está en ninguna rama se queda, y un aviso en otro hilo indica dónde está.",

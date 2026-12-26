@@ -56,21 +56,20 @@ type VmStateAtom<E> = Atom.Atom<AsyncResult.AsyncResult<VmState, E>>;
 const vmStatesBeingRead = new Set<object>();
 
 /**
- * Whether other threads work in a VM; null when that isn't known in time. Undefined while an
- * earlier tap still waits for the answer, so that only one asks.
+ * A VM's state now; null when it isn't known in time. Undefined while an earlier tap still waits
+ * for the answer, so that only one asks.
  */
-async function readVmSharing<E>(
+async function readVmState<E>(
   registry: AtomRegistry.AtomRegistry,
   vmState: VmStateAtom<E>,
   timeout: Duration.Input,
-): Promise<boolean | null | undefined> {
+): Promise<VmState | null | undefined> {
   if (vmStatesBeingRead.has(vmState)) return undefined;
   vmStatesBeingRead.add(vmState);
   return Effect.runPromise(
     Effect.scoped(
       AtomRegistry.mount(registry, vmState).pipe(
         Effect.andThen(AtomRegistry.getResult(registry, vmState)),
-        Effect.map((state) => state.shared !== undefined),
         Effect.timeout(timeout),
         Effect.orElseSucceed(() => null),
       ),
@@ -89,9 +88,22 @@ export async function readSharesVm<E>(
   vmState: VmStateAtom<E> | null,
 ): Promise<boolean | undefined> {
   if (vmState === null) return false;
-  const shared = await readVmSharing(registry, vmState, "3 seconds");
-  return shared === null ? false : shared;
+  const state = await readVmState(registry, vmState, "3 seconds");
+  return state === undefined ? undefined : state?.shared !== undefined;
 }
+
+/** The same, and whether the user gave the VM credentials, which go when it is deleted. */
+export async function readVmContents<E>(
+  registry: AtomRegistry.AtomRegistry,
+  vmState: VmStateAtom<E>,
+) {
+  const state = await readVmState(registry, vmState, "3 seconds");
+  return state === undefined
+    ? undefined
+    : { shared: state?.shared !== undefined, given: state?.givenCredentials === true };
+}
+
+export const GIVEN_CREDENTIALS_GO = msg("The credentials you gave this VM are deleted too.");
 
 export const SHARED_VM_FOLDER_DIFF = msg(
   "Other threads work in this folder too, so these diffs can include their changes.",
@@ -128,9 +140,10 @@ export async function vmDeletionNotes<E>(
     environmentId: thread.environmentId,
     input: { threadId: thread.id },
   });
-  const shared = await readVmSharing(registry, vmState, "500 millis");
-  if (shared === undefined) return undefined;
-  return [shared === false ? DELETE_ONLY_VM_THREAD : DELETE_VM_THREADS];
+  const state = await readVmState(registry, vmState, "500 millis");
+  if (state === undefined) return undefined;
+  if (state === null || state.shared !== undefined) return [DELETE_VM_THREADS];
+  return [DELETE_ONLY_VM_THREAD, ...(state.givenCredentials ? [GIVEN_CREDENTIALS_GO] : [])];
 }
 
 export const FORCE_STOP_SHARED_VM = msg(

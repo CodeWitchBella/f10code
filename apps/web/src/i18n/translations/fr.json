@@ -2700,6 +2700,7 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
+  "b44fd20534088d0a": "Les identifiants que vous avez donnés à cette VM sont également supprimés.",
   "1c872a7568586c24": "D’autres fils travaillent aussi dans ce dossier, donc ces diffs peuvent inclure leurs modifications.",
   "0b5bdf15a422cc0a": "Sa VM est aussi supprimée, ainsi que les VM créées pour ses tâches, avec tout ce qui n'y a pas été poussé.",
   "40e818cd4a8adcb3": "Une VM dans laquelle aucun autre fil ne travaille est aussi supprimée, même si elle a été créée pour une tâche, avec tout ce qui n'y a pas été poussé. Dans une VM où d'autres travaillent, seuls les dossiers propres aux fils supprimés disparaissent, avec les fichiers que Git y ignore. Un dossier contenant du travail qui n'est sur aucune branche reste, et un avis dans un autre fil indique où il se trouve.",

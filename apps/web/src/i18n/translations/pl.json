@@ -3339,6 +3339,7 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Kontekst skompaktowano przed wysłaniem",
+  "b44fd20534088d0a": "Poświadczenia przekazane tej VM również zostaną usunięte.",
   "1c872a7568586c24": "W tym folderze pracują też inne wątki, więc te różnice mogą zawierać ich zmiany.",
   "0b5bdf15a422cc0a": "Jego VM też zostanie usunięta, podobnie jak VM utworzone dla jego zadań, ze wszystkim, co nie zostało wypchnięte.",
   "40e818cd4a8adcb3": "VM, w której nie pracuje żaden inny wątek, też zostanie usunięta, także utworzona dla zadania, ze wszystkim, co nie zostało wypchnięte. W VM, w której pracują inne wątki, znikną tylko własne foldery usuniętych wątków, wraz z plikami ignorowanymi tam przez Git. Folder z pracą, której nie ma na żadnej gałęzi, zostaje, a powiadomienie w innym wątku podaje, gdzie jest.",

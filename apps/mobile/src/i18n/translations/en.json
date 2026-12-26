@@ -6820,6 +6820,7 @@
   "01072a167f10eb08": "Compacting…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
+  "b44fd20534088d0a": "The credentials you gave this VM are deleted too.",
   "1c872a7568586c24": "Other threads work in this folder too, so these diffs can include their changes.",
   "0b5bdf15a422cc0a": "Its VM is deleted too, and so are VMs made for its tasks, with everything in them that isn't pushed.",
   "40e818cd4a8adcb3": "A VM that no other thread works in is deleted too, also one made for a task, with everything in it that isn't pushed. In a VM that others work in, only the deleted threads' own folders go, with any files Git ignores there. A folder with work that is on no branch stays, and a notice in another thread says where it is.",

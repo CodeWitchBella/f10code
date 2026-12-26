@@ -6903,6 +6903,7 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automaticamente antes de o cache expirar",
   "29996e99c60908c9": "Contexto compactado antes do envio",
+  "b44fd20534088d0a": "As credenciais que você deu a esta VM também são excluídas.",
   "1c872a7568586c24": "Outras threads também trabalham nesta pasta, então estes diffs podem incluir as alterações delas.",
   "0b5bdf15a422cc0a": "A VM dela também é excluída, assim como as VMs criadas para as tarefas dela, com tudo o que não foi enviado por push.",
   "40e818cd4a8adcb3": "Uma VM em que nenhuma outra thread trabalha também é excluída, mesmo que tenha sido criada para uma tarefa, com tudo o que não foi enviado por push. Em uma VM em que outras trabalham, só as pastas próprias das threads excluídas são removidas, com os arquivos que o Git ignora nelas. Uma pasta com trabalho que não está em nenhum branch permanece, e um aviso em outra thread informa onde ela está.",

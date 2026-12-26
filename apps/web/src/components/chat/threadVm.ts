@@ -6,7 +6,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { readSharesVm, vmDeletionNotes } from "@t3tools/client-runtime/vm-access";
+import {
+  GIVEN_CREDENTIALS_GO,
+  readSharesVm,
+  readVmContents,
+  vmDeletionNotes,
+} from "@t3tools/client-runtime/vm-access";
 import {
   type EnvironmentId,
   type ScopedThreadRef,
@@ -170,8 +175,14 @@ export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title
   const api = readLocalApi();
   if (!api) return;
   const m = await getMessages();
-  const shared = await threadSharesVm(threadRef);
-  if (shared === undefined) return;
+  const contents = await readVmContents(
+    appAtomRegistry,
+    orchestrationEnvironment.vmState({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId },
+    }),
+  );
+  if (contents === undefined) return;
   const confirmed = await settlePromise(() =>
     api.dialogs.confirm(
       [
@@ -181,7 +192,8 @@ export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title
             "Uncommitted or unpushed work in the VM is lost. The conversation stays, and the next turn or terminal starts a fresh VM from the thread's branch.",
           ),
         ),
-        ...(shared ? [m(SHARED_VM)] : []),
+        ...(contents.given ? [m(GIVEN_CREDENTIALS_GO)] : []),
+        ...(contents.shared ? [m(SHARED_VM)] : []),
       ].join("\n"),
       { variant: "destructive" },
     ),
