@@ -199,8 +199,8 @@ export const view = Effect.fn("VmAccess.view")(function* (input: VmAccessGetInpu
 });
 
 /**
- * Refuses to turn on a project, server or thread nobody has, rather than keep it for one that appears
- * later, and to hand over a thread outside a VM, which no VM may read. For a person's choice only: a copy of a thread's access is taken as it is.
+ * Refuses what nobody has, or a later one of that name would get it, and threads outside a VM. For a
+ * person's choice only: a copy of a VM's access is taken as it is.
  */
 export const requireKnown = Effect.fn("VmAccess.requireKnown")(function* (
   projectId: ProjectId,
