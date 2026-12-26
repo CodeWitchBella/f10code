@@ -3170,6 +3170,7 @@
   "d4c2ae84e841347e": ["This removes ", ["count"], " grouped project entries."],
   "883dcb0264d65bf1": "Those threads and any archived threads are deleted from T3 Code. Provider sessions are kept.",
   "f8991a490732b907": "Any archived threads are deleted from T3 Code. Provider sessions are kept.",
+  "72fffcd2193c8c3a": "Any VMs of these threads are deleted too, with everything in them that isn't pushed.",
   "bebcd316dae945d9": "This removes only the project entries, not the files on disk.",
   "35dbd4fa0d95b57e": "Other entries in this grouped project are unaffected.",
   "0e54bead1984a4c7": "This action cannot be undone.",

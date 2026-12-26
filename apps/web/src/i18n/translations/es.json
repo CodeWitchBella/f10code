@@ -3241,6 +3241,7 @@
   "d4c2ae84e841347e": ["Esto quita ", ["count"], " entradas de proyecto agrupadas."],
   "883dcb0264d65bf1": "Esos hilos y los hilos archivados se eliminan de T3 Code. Las sesiones del proveedor se conservan.",
   "f8991a490732b907": "Los hilos archivados se eliminan de T3 Code. Las sesiones del proveedor se conservan.",
+  "72fffcd2193c8c3a": "También se eliminan las VM de estos hilos, con todo lo que no se haya subido.",
   "bebcd316dae945d9": "Esto solo quita las entradas del proyecto, no los archivos del disco.",
   "35dbd4fa0d95b57e": "Las demás entradas de este proyecto agrupado no se ven afectadas.",
   "0e54bead1984a4c7": "Esta acción no se puede deshacer.",

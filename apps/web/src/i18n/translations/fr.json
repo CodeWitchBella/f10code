@@ -3250,6 +3250,7 @@
   "d4c2ae84e841347e": ["Cela retire ", ["count"], " entrées de projet regroupées."],
   "883dcb0264d65bf1": "Ces fils et tous les fils archivés sont supprimés de T3 Code. Les sessions du fournisseur sont conservées.",
   "f8991a490732b907": "Tous les fils archivés sont supprimés de T3 Code. Les sessions du fournisseur sont conservées.",
+  "72fffcd2193c8c3a": "Les VM de ces fils sont également supprimées, avec tout ce qui n’y a pas été poussé.",
   "bebcd316dae945d9": "Cela retire uniquement les entrées de projet, pas les fichiers sur le disque.",
   "35dbd4fa0d95b57e": "Les autres entrées de ce projet regroupé ne sont pas affectées.",
   "0e54bead1984a4c7": "Cette action est irréversible.",

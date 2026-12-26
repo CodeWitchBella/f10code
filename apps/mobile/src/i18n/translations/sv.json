@@ -7402,6 +7402,7 @@
   "d4c2ae84e841347e": ["Det här tar bort ", ["count"], " grupperade projektposter."],
   "883dcb0264d65bf1": "De trådarna och eventuella arkiverade trådar tas bort från T3 Code. Leverantörssessioner behålls.",
   "f8991a490732b907": "Eventuella arkiverade trådar tas bort från T3 Code. Leverantörssessioner behålls.",
+  "72fffcd2193c8c3a": "Eventuella VM:er för de här trådarna tas också bort, med allt i dem som inte har pushats.",
   "bebcd316dae945d9": "Det här tar bara bort projektposterna, inte filerna på disken.",
   "35dbd4fa0d95b57e": "Andra poster i det här grupperade projektet påverkas inte.",
   "0e54bead1984a4c7": "Den här åtgärden kan inte ångras.",

@@ -82,6 +82,9 @@ export function planProjectRemoval<
             msg("Any archived threads are deleted from T3 Code. Provider sessions are kept."),
           ),
         ]),
+    resolve(
+      msg("Any VMs of these threads are deleted too, with everything in them that isn't pushed."),
+    ),
     isWholeGroup && !hasOtherMembers
       ? resolve(msg("This removes only the project entries, not the files on disk."))
       : resolve(msg("Other entries in this grouped project are unaffected.")),

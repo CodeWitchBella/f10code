@@ -146,7 +146,7 @@ describe("project removal confirmation", () => {
       snapshotSequence: 7,
     });
     expect(plan.confirmationMessage).toBe(
-      'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from T3 Code. Provider sessions are kept.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
+      `Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from T3 Code. Provider sessions are kept.\nAny VMs of these threads are deleted too, with everything in them that isn't pushed.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.`,
     );
   });
 });
