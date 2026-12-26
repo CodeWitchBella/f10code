@@ -14,8 +14,6 @@ The cut is **everyday VM use**: gaps you hit when working in a VM thread. Agreed
      stops suddenly, whatever the VM hadn't written out yet (up to about half a minute) is lost, a
      fresh commit included. A new VM's repository and finished turns are safe. Having the guest write
      files out every second or two (`vm.dirty_*`) would likely narrow it. Not tried.
-   - **A VM can boot before its instance's version is known.** A VM that boots before its instance's
-     first version check after a server start runs the SDK's pin.
 2. **An agent can wait for a pull request's checks.** Today it can only read them, with the forge tools.
    It would end its turn and be woken when they finish.
 3. **An agent can ask for a higher task limit ahead of time.** A tool for an agent that plans more

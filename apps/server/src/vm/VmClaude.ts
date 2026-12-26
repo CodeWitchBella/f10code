@@ -5,6 +5,7 @@
  * version changes (a provider update) on a server whose VM threads already run.
  */
 import { ProviderDriverKind, type VmId } from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLAUDE_VERSION,
@@ -38,6 +39,9 @@ import { vmMembers } from "./VmMembers.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 
+/** How long a boot waits for its instance's first check since the server started. */
+const FIRST_CHECK_WAIT = "10 seconds";
+
 export class VmClaudeUnavailableError extends Schema.TaggedError<VmClaudeUnavailableError>()(
   "VmClaudeUnavailableError",
   { version: Schema.String, cause: Schema.optional(Schema.Defect()) },
@@ -68,7 +72,7 @@ export class VmClaudeUntrustedError extends Schema.TaggedError<VmClaudeUntrusted
 export interface VmClaudeProviders {
   /** The Claude version that the provider instance of the VM's threads runs on the host, when known. */
   readonly versionFor: (vmId: VmId) => Effect.Effect<string | null>;
-  /** Every Claude instance's host version, now and after each change. */
+  /** Every Claude instance's host version, now and after each change, once all are known. */
   readonly versions: Stream.Stream<ReadonlyArray<string>>;
   /** The config folder of that instance, whose user parts the guest gets. */
   readonly userConfigDirFor: (vmId: VmId) => Effect.Effect<string | null>;
@@ -209,31 +213,63 @@ export const layerUserConfigSource = Layer.effect(
   }),
 );
 
+const awaitsFirstCheck = (instance: ProviderInstance) =>
+  instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false);
+
+/**
+ * An instance's version on the host. Right after the server starts, that takes the check every
+ * instance then gets. It isn't asked for another, which would only start after that one.
+ */
+export const instanceVersion = Effect.fn("VmClaude.instanceVersion")(function* (
+  instance: ProviderInstance,
+  unchecked: Effect.Effect<string | null>,
+) {
+  yield* Stream.merge(Stream.succeed(null), instance.snapshot.streamChanges).pipe(
+    Stream.mapEffect(() => awaitsFirstCheck(instance)),
+    Stream.filter((awaits) => !awaits),
+    Stream.runHead,
+    // A hung check must not hold up a boot.
+    Effect.timeoutOption(FIRST_CHECK_WAIT),
+  );
+  if (yield* awaitsFirstCheck(instance)) return yield* unchecked;
+  return (yield* instance.snapshot.getSnapshot).version;
+});
+
 /** Binds the provider instance of a VM's threads and its host version, from the layers above the VMs. */
 export const layerBind = Layer.effectDiscard(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-    const claudeVersions = (all: ReadonlyArray<{ driver: string; version: string | null }>) =>
-      [
-        ...new Set(
-          all.flatMap((provider) =>
-            provider.driver === CLAUDE_DRIVER && provider.version !== null
-              ? [provider.version]
-              : [],
-          ),
-        ),
-      ].toSorted();
+    // Undefined while a version is missing: preparing sweeps every other version's drive.
+    const claudeVersions = Effect.gen(function* () {
+      const versions = new Set<string>();
+      for (const instance of yield* instances.listInstances) {
+        if (instance.driverKind !== CLAUDE_DRIVER || !instance.enabled) continue;
+        if (yield* awaitsFirstCheck(instance)) return undefined;
+        const { installed, version } = yield* instance.snapshot.getSnapshot;
+        if (version !== null) versions.add(version);
+        else if (installed) return undefined;
+      }
+      return [...versions].toSorted();
+    });
     yield* (yield* VmClaude).bind({
       versionFor: Effect.fn("VmClaude.versionFor")(
         function* (vmId: VmId) {
           const [thread] = yield* vmMembers(vmId);
           if (thread === undefined) return null;
-          const provider = (yield* providers.getProviders).find(
-            (candidate) => candidate.instanceId === thread.providerInstanceId,
+          const instance = yield* instances.getInstance(thread.providerInstanceId);
+          if (instance?.driverKind !== CLAUDE_DRIVER) return null;
+          return yield* instanceVersion(
+            instance,
+            // What the last server on this home found.
+            Effect.map(
+              providers.getProviders,
+              (all) =>
+                all.find((candidate) => candidate.instanceId === instance.instanceId)?.version ??
+                null,
+            ),
           );
-          return provider?.driver === CLAUDE_DRIVER ? provider.version : null;
         },
         Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
         Effect.orElseSucceed(() => null),
@@ -248,10 +284,10 @@ export const layerBind = Layer.effectDiscard(
         Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
         Effect.orElseSucceed(() => null),
       ),
-      versions: Stream.concat(
-        Stream.fromEffect(providers.getProviders),
-        providers.streamChanges,
-      ).pipe(Stream.map(claudeVersions)),
+      versions: Stream.concat(Stream.succeed(null), providers.streamChanges).pipe(
+        Stream.mapEffect(() => claudeVersions),
+        Stream.filter((versions) => versions !== undefined),
+      ),
     });
   }),
 );

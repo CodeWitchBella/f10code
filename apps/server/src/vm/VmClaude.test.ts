@@ -4,7 +4,8 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { VmId } from "@t3tools/contracts";
+import { type ServerProvider, VmId } from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import {
   CLAUDE_RELEASES,
   ClaudeReleaseVerifier,
@@ -13,10 +14,14 @@ import {
 import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
@@ -245,3 +250,31 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
     );
   });
 });
+
+it.effect("a boot waits for its instance's first check, but not for one that hangs", () =>
+  Effect.gen(function* () {
+    const checked = yield* Ref.make(false);
+    const changes = yield* PubSub.unbounded<ServerProvider>();
+    const getSnapshot = Effect.map(
+      Ref.get(checked),
+      (done) => ({ version: done ? "9.9.1" : null }) as ServerProvider,
+    );
+    const instance = {
+      snapshot: {
+        getSnapshot,
+        isAwaitingFirstCheck: Effect.map(Ref.get(checked), (done) => !done),
+        streamChanges: Stream.fromPubSub(changes),
+      },
+    } as unknown as ProviderInstance;
+    const version = VmClaude.instanceVersion(instance, Effect.succeed("9.9.0"));
+
+    const hung = yield* Effect.forkChild(version);
+    yield* TestClock.adjust("10 seconds");
+    assert.equal(yield* Fiber.join(hung), "9.9.0");
+
+    const waiting = yield* Effect.forkChild(version, { startImmediately: true });
+    yield* Ref.set(checked, true);
+    yield* PubSub.publish(changes, yield* getSnapshot);
+    assert.equal(yield* Fiber.join(waiting), "9.9.1");
+  }).pipe(Effect.scoped),
+);
