@@ -970,11 +970,13 @@ any command (idle hibernation, crashes, host reboots, startup reaping), so a per
 would be wrong after each of them until something reconciled it. A derived value can't disagree
 with the process.
 
-A killed server takes its VMs with it, as a power cut would. The guest's ext4 journals names at
-once but writes new files out up to half a minute later, so what isn't synced comes back empty, not
-missing. Provisioning and each checkpoint therefore end in `sync`: a new VM keeps its repository,
-and a finished turn its work. A turn that is still running can lose its last files, a commit's
-objects among them. Git's `core.fsyncMethod=batch` doesn't help, as `/workspace` is an overlay.
+A killed server takes its VMs with it. The guest's ext4 journals names at once but writes new
+files out later, half a minute by default, so files that weren't written yet came back empty and a
+commit left a broken repository. `BOOT_ARGS` makes the guest write them out after a second or two,
+so a killed server costs about the last five seconds, ext4's journal interval. A real power cut is
+untested. Provisioning and each checkpoint therefore end in `sync`: a new VM keeps its repository,
+and a finished turn its work. A turn that is still running can lose its last seconds, a commit
+among them. Git's `core.fsyncMethod=batch` doesn't help, as `/workspace` is an overlay.
 
 **Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while a
 thread in the VM has an active run, keeps the threads and the mirror, and dispatches nothing; the next

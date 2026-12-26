@@ -5,12 +5,18 @@ import * as Schema from "effect/Schema";
 import { GUEST_ARCHITECTURE } from "./guestArchitecture.ts";
 
 /**
+ * By default the guest writes new files out only after 30 s, but ext4 journals their names at
+ * once, so a killed VM's last files came back empty.
+ */
+const WRITEBACK_ARGS =
+  "sysctl.vm.dirty_writeback_centisecs=100 sysctl.vm.dirty_expire_centisecs=100";
+
+/**
  * Guest contract (`../image/*.mount`): no NIC; only data disk vdb is writable. `reboot=k` ends
  * Firecracker on guest shutdown; x86_64's SendCtrlAltDel needs the i8042 keyboard. systemd
  * holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets `SYSTEMD_*` as env.
  */
-export const BOOT_ARGS =
-  "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/lib/systemd/systemd SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=100";
+export const BOOT_ARGS = `console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/lib/systemd/systemd SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=100 ${WRITEBACK_ARGS}`;
 
 /**
  * A VM over its project's setup image (vde, Claude then vdf): `t3-init` makes the root a read-only

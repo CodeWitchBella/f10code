@@ -7,22 +7,17 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 The cut is **everyday VM use**: gaps you hit when working in a VM thread. Agreed on 2026-12-26.
 
-1. **Small fixes.**
-   - **A running turn's last files can come back empty after a crash.** When the server or the computer
-     stops suddenly, whatever the VM hadn't written out yet (up to about half a minute) is lost, a
-     fresh commit included. A new VM's repository and finished turns are safe. Having the guest write
-     files out every second or two (`vm.dirty_*`) would likely narrow it. Not tried.
-2. **An agent can wait for a pull request's checks.** Today it can only read them, with the forge tools.
+1. **An agent can wait for a pull request's checks.** Today it can only read them, with the forge tools.
    It would end its turn and be woken when they finish.
-3. **An agent can ask for a higher task limit ahead of time.** A tool for an agent that plans more
+2. **An agent can ask for a higher task limit ahead of time.** A tool for an agent that plans more
    delegated tasks than its VM allows: it says how many and why, and the user answers once, before the
    work starts, instead of the agent running into the limit midway. Only the user's answer raises it.
-4. **Images, PDFs and video in a VM thread's Files panel**, which is read-only and text-only.
-5. **Starting a VM thread from uncommitted local changes.** A choice on a new thread, off by default. It
+3. **Images, PDFs and video in a VM thread's Files panel**, which is read-only and text-only.
+4. **Starting a VM thread from uncommitted local changes.** A choice on a new thread, off by default. It
    works as if the changes were committed, the VM cloned that commit, and the commit was then reset:
    the VM has the branch with the same changes uncommitted. The project folder stays as it is, and
    ignored files stay out.
-6. **Previews and dev-server detection** for VM threads, through the exec seam. The user opens a VM's
+5. **Previews and dev-server detection** for VM threads, through the exec seam. The user opens a VM's
    preview in the app's browser panel, also from a paired device. A page reaches only its own VM and the
    thread's allowed hosts. Needs a security review.
 
