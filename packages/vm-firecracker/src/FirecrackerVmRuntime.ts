@@ -187,6 +187,8 @@ const AGENT_PING_TIMEOUT = Duration.seconds(2);
 // A setup runs once per setup image; this only bounds one that hangs.
 const SETUP_TIMEOUT = Duration.minutes(30);
 const CAPTURE_TIMEOUT = Duration.minutes(10);
+// The guest runs the other end, and a pull that never ends would keep the VM's next ones waiting.
+const PULL_TIMEOUT = Duration.minutes(2);
 const SETUP_OUTPUT_TAIL = 4096;
 // The setup VM's agent runs commands as root (`t3-setup-generator`).
 const SETUP_ENV: Readonly<Record<string, string>> = {
@@ -2866,6 +2868,10 @@ const make = Effect.gen(function* () {
           }),
         );
       },
+      Effect.timeoutOrElse({
+        duration: PULL_TIMEOUT,
+        orElse: () => Effect.fail(new VmPullError({ vmId: vm.vmId, reason: "timeout" })),
+      }),
       entry.pulls.withPermit,
       provideHost,
     ),

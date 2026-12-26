@@ -276,7 +276,7 @@ export class VmCommandError extends Schema.TaggedError<VmCommandError>()("VmComm
 
 export class VmPullError extends Schema.TaggedError<VmPullError>()("VmPullError", {
   vmId: Schema.String,
-  reason: Schema.Literals(["unsafe-path", "too-large", "invalid-archive"]),
+  reason: Schema.Literals(["unsafe-path", "too-large", "invalid-archive", "timeout"]),
 }) {
   override get message(): string {
     return `Copying files out of the VM of thread ${this.vmId} failed (${this.reason}).`;
