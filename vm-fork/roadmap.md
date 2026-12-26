@@ -13,6 +13,10 @@ commit records how.
 
 ## Later
 
+- **An agent can ask for a higher task limit ahead of time.** A tool for an agent that plans more
+  delegated tasks than its VM allows: it says how many and why, and the user answers once, before the
+  work starts, instead of the agent running into the limit midway. Only the user's answer raises it.
+  Asked for on 2026-12-26.
 - **Download-only hosts on the network allowlist.** Threads and setup need package registries, but
   some take publishes on the same host (`registry.npmjs.org`), so allowing one lets anything in the VM
   publish the project's source. For a host marked download only, the proxy allows just `GET` and
