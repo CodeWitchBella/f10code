@@ -8,6 +8,7 @@ import {
   pushMirrorPrefix,
   remoteHeadRefs,
   vmLocalOnlyRef,
+  vmPushedRef,
   vmStartRef,
 } from "@t3tools/vm-firecracker/git-refs";
 import * as Effect from "effect/Effect";
@@ -86,6 +87,28 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     });
     assert.deepEqual(renamed, { branch: "fix-2" });
     assert.equal(yield* git(project, "rev-parse", vmStartRef(vmId, "fix-2")), pushed);
+
+    // A task's new VM starts where the branch of its parent's would start in one.
+    const child = VmId.make("child");
+    const startsAt = Effect.fnUntraced(function* () {
+      const { branch } = yield* branches.startFromVm({
+        vmId: child,
+        cwd: project,
+        branch: "task",
+        from: { vmId, branch: "fix-2" },
+      });
+      const commit = yield* git(project, "rev-parse", vmStartRef(child, branch));
+      yield* branches.drop({ vmId: child, cwd: project, branch });
+      return commit;
+    });
+    const mirrored = `${mirrorPrefix("origin")}fix-2`;
+    yield* git(project, "update-ref", mirrored, "main");
+    assert.equal(yield* startsAt(), pushed, "someone else's branch of that name");
+    yield* git(project, "update-ref", vmPushedRef(vmId, "fix-2"), "main~1");
+    assert.equal(yield* startsAt(), yield* git(project, "rev-parse", "main"));
+    yield* git(project, "update-ref", "-d", mirrored);
+    assert.equal(yield* startsAt(), pushed, "gone on the remote");
+    yield* git(project, "update-ref", "-d", vmPushedRef(vmId, "fix-2"));
 
     // Nor is one that nobody fetched from the remote, or from where pushes go.
     const fork = path.join(root, "fork.git");

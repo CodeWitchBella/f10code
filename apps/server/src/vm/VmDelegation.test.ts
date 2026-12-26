@@ -12,13 +12,16 @@ import {
   RunId,
   ThreadId,
   VmId,
+  type VmState,
 } from "@t3tools/contracts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
 import { hostGuest } from "../../testkit/hostGuest.ts";
@@ -71,18 +74,39 @@ const layerBranches = VmBranches.layer.pipe(
   Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
 );
 
-const layerDelegation = (settings: Parameters<typeof ServerSettings.layerTest>[0]) =>
+const layerDelegation = (
+  settings: Parameters<typeof ServerSettings.layerTest>[0],
+  states: ReadonlyMap<VmId, VmState["status"]> = new Map(),
+) =>
   VmDelegation.layer.pipe(
+    Layer.provide(
+      Layer.effect(
+        VmRuntime,
+        Effect.map(VmRuntime, (runtime) => ({
+          ...runtime,
+          state: (vmId: VmId) => Stream.make({ status: states.get(vmId) ?? "absent" }),
+        })),
+      ),
+    ),
     Layer.provide(layerBranches),
     Layer.provide(ServerSettings.layerTest(settings)),
     Layer.provideMerge(layerStores),
   );
 
-const options = { worktreeTitle: undefined, isRetry: Effect.succeed(false) };
-const ask = (thread: OrchestrationV2AppThread) =>
+const ask = (thread: OrchestrationV2AppThread, isolation: "shared" | "own-vm" = "shared") =>
   VmDelegation.VmDelegation.pipe(
     Effect.flatMap((delegation) =>
-      delegation.delegate(thread, options, () => Effect.succeed("started")),
+      delegation.delegate(
+        thread,
+        {
+          isolation:
+            isolation === "shared"
+              ? { type: isolation }
+              : { type: isolation, title: "task", vmId: VmId.make("new") },
+          isRetry: Effect.succeed(false),
+        },
+        () => Effect.succeed("started"),
+      ),
     ),
     Effect.catchTags({ VmDelegationRefusedError: ({ reason }) => Effect.succeed(reason) }),
   );
@@ -92,7 +116,7 @@ const send = (thread: OrchestrationV2AppThread, childThreadId: ThreadId, steers?
     Effect.flatMap((delegation) =>
       delegation.followUp(
         thread,
-        childThreadId,
+        { id: childThreadId, vmId: VmId.make(PARENT) },
         {
           steer:
             steers === undefined
@@ -213,6 +237,70 @@ it.effect("limits what a whole VM delegates, whichever of its threads asks", () 
   ),
 );
 
+it.effect("counts what the VMs of tasks delegate against the VM they come from", () => {
+  const states = new Map<VmId, VmState["status"]>();
+  // A task of `by` in a VM of its own.
+  const inOwnVm = (id: string, by: ThreadId) =>
+    makeThread(ThreadId.make(id), START, {
+      isolation: "vm",
+      creationSource: "mcp",
+      lineage: { parentThreadId: by, relationshipToParent: "subagent", rootThreadId: PARENT },
+    });
+  const first = inOwnVm("first", PARENT);
+  const nested = inOwnVm("nested", first.id);
+  const beside = makeThread(ThreadId.make("beside"), START, {
+    isolation: "vm",
+    vmId: VmId.make(nested.id),
+    creationSource: "mcp",
+    lineage: { parentThreadId: nested.id, relationshipToParent: "subagent", rootThreadId: PARENT },
+  });
+  const other = makeThread(ThreadId.make("other"), START, { isolation: "vm" });
+  return Effect.gen(function* () {
+    yield* create([parent, child, first, nested, beside, other]);
+
+    // One shares a VM and two have their own, which are all that may run, whoever asks.
+    yield* setTask(PARENT, CHILD, "running");
+    yield* setTask(PARENT, first.id, "running");
+    yield* setTask(first.id, nested.id, "running");
+    for (const thread of [parent, first, nested, beside]) {
+      expect(yield* ask(thread, "own-vm")).toBe("vms");
+      expect(yield* ask(thread)).toBe("running");
+    }
+    // Neither place is another's, and an unrelated VM has its own.
+    yield* setTask(PARENT, CHILD, "completed");
+    expect(yield* ask(nested)).toBe("started");
+    expect(yield* ask(parent, "own-vm")).toBe("vms");
+    expect(yield* ask(other)).toBe("started");
+    yield* startRun(nested.id, 1, "completed");
+    yield* startRun(beside.id, 1, "completed");
+    expect(yield* ask(nested)).toBe("started");
+
+    // Finished ones keep their VMs, up at first and then on the disk. Without a project the last
+    // step of a start fails, after the limits let it through.
+    yield* setTask(PARENT, first.id, "completed");
+    yield* setTask(first.id, nested.id, "completed");
+    const idle = Array.from({ length: 10 }, (_, index) => inOwnVm(`idle-${index}`, PARENT));
+    yield* create(idle);
+    for (const { id } of idle.slice(0, 4)) states.set(VmId.make(id), "running");
+    expect(yield* ask(parent, "own-vm")).toBe("vms-up");
+    for (const { id } of idle) states.set(VmId.make(id), "stopped");
+    expect(yield* ask(parent, "own-vm")).toBe("vms-kept");
+    states.set(VmId.make(idle[0]!.id), "absent");
+    expect(yield* ask(parent, "own-vm")).toBe("unavailable");
+    // That one counted: with it, three attempts of these agents, and the hour's four are not up.
+    expect(yield* ask(beside)).toBe("started");
+    expect(yield* ask(first)).toBe("rate");
+    expect(yield* ask(other)).toBe("started");
+  }).pipe(
+    Effect.provide(
+      layerDelegation(
+        { vmRunningTasks: 1, vmTaskDepth: 5, vmTaskStartsPerHour: 4, vmTaskVms: 2 },
+        states,
+      ),
+    ),
+  );
+});
+
 it.effect("counts the turns that were started before the server was", () =>
   Effect.gen(function* () {
     yield* create([parent, child]);
@@ -299,8 +387,11 @@ it.effect(
         const delegate = <A, E>(start: (branch: string | undefined) => Effect.Effect<A, E>) =>
           delegation.delegate(
             parent,
-            { worktreeTitle: "Fix it", isRetry: Effect.succeed(false) },
-            (worktree) => start(worktree?.branch),
+            {
+              isolation: { type: "worktree", title: "Fix it" },
+              isRetry: Effect.succeed(false),
+            },
+            (place) => start(place.type === "worktree" ? place.worktree.branch : undefined),
           );
 
         expect(yield* delegate(() => Effect.fail("no" as const)).pipe(Effect.flip)).toBe("no");

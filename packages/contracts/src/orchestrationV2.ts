@@ -4161,6 +4161,8 @@ export const OrchestrationV2Command = Schema.Union([
     vmWorktree: Schema.optional(
       Schema.Struct({ path: VmWorktreePath, branch: TrimmedNonEmptyString }),
     ),
+    /** Only the server sets this: the child gets a VM of its own, on this branch made for it. */
+    ownVmBranch: Schema.optional(TrimmedNonEmptyString),
     // Defaults to settled_only; fire-and-forget wakes require always.
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
     createdAt: Schema.optional(Schema.DateTimeUtc),

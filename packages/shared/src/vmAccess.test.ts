@@ -206,7 +206,12 @@ describe("VM thread access", () => {
   it("notices a raised task limit, also against the one that goes by memory", () => {
     const environment = { vmTaskStartsPerHour: 10 };
     const inherited = withProject({}, environment);
-    for (const raised of [{ vmRunningTasks: 4 }, { vmTaskStartsPerHour: 11 }, { vmTaskDepth: 3 }]) {
+    for (const raised of [
+      { vmRunningTasks: 4 },
+      { vmTaskStartsPerHour: 11 },
+      { vmTaskDepth: 3 },
+      { vmTaskVms: 3 },
+    ]) {
       expect(widensVmAccess(inherited, withProject(raised, environment), project)).toBe(true);
       expect(widensVmAccess(withProject(raised, environment), inherited, project)).toBe(false);
     }

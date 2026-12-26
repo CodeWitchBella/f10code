@@ -225,7 +225,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
 
-/** `delegate_task` in a VM thread: the task runs in the same VM, on the same provider instance. */
+/** `delegate_task` in a VM thread: the task runs on the same provider instance. */
 export const OrchestratorMcpVmDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
   title: Schema.optional(OrchestratorMcpTitle),
@@ -234,9 +234,9 @@ export const OrchestratorMcpVmDelegateTaskInput = Schema.Struct({
     TrimmedNonEmptyString.annotate({ description: "Omit for your own model." }),
   ),
   isolation: Schema.optional(
-    Schema.Literals(["shared", "worktree"]).annotate({
+    Schema.Literals(["shared", "worktree", "vm"]).annotate({
       description:
-        "'shared' (default): your folder, with your uncommitted changes. 'worktree': its own Git worktree and branch in this VM, from your last commit; for tasks that edit at the same time, or a branch per task. Files Git ignores, such as installed dependencies, aren't in it.",
+        "'shared' (default): your folder, with your uncommitted changes. 'worktree': its own Git worktree and branch in this VM, from your last commit; for tasks that edit at the same time, or a branch per task. Files Git ignores, such as installed dependencies, aren't in it. 'vm': a new VM and branch, with a copy of this VM's access; starts from the last pushed changes. Only for work that needs its own processes, ports, memory or installed packages.",
     }),
   ),
   mode: OrchestratorMcpDelegateTaskInput.fields.mode,
@@ -332,11 +332,14 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
-/** A VM thread's agent has no tool for its tasks' questions, and its children can have worktrees. */
+/** A VM thread's agent has no tool for its tasks' questions, and its children can have branches. */
 export const OrchestratorMcpVmDelegateTaskResult = Schema.Struct({
   ...OrchestratorMcpDelegateTaskResult.fields,
   worktreePath: Schema.optional(Schema.String),
-  branch: Schema.optional(Schema.String),
+  branch: Schema.optional(Schema.String).annotate({
+    description:
+      "The child's own branch. With isolation 'vm', `git fetch origin <branch>` has what the child pushed.",
+  }),
   hasPendingQuestion: Schema.Boolean.annotate({
     description:
       "A question blocks the child and ends a wait. Only the user can answer it, in the child's thread.",

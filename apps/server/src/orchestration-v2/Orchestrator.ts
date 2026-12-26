@@ -8602,7 +8602,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   /**
    * Where a VM thread's delegated child works: the same VM, in the parent's folder or a Git worktree
-   * the caller made a branch for. Undefined for a host thread's. The VM's access is not the child's.
+   * the caller made a branch for, or a VM of its own, with a copy of the access of its parent's.
+   * Undefined for a host thread's. The access of the VM it shares is not the child's.
    */
   const childVmPlace = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
@@ -8610,14 +8611,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     if (thread.isolation !== "vm") return undefined;
     // A queued message can name another provider, which the thread may use only while it is alone.
-    const { runs: queued } = yield* projectionStore
-      .getThreadRecords(thread.id, ["runs"], { runStatuses: ["queued"] })
-      .pipe(mapDispatchError(command));
+    const { runs: queued } =
+      command.ownVmBranch !== undefined
+        ? { runs: [] }
+        : yield* projectionStore
+            .getThreadRecords(thread.id, ["runs"], { runStatuses: ["queued"] })
+            .pipe(mapDispatchError(command));
     const refusal =
       thread.deletedAt !== null
         ? "this thread was deleted."
         : command.workspaceStrategy !== undefined
-          ? "a task of a VM thread works in the same VM."
+          ? "where a VM thread's task works is for its own tools to say."
           : command.modelSelection.instanceId !== thread.providerInstanceId ||
               queued.some((run) => run.providerInstanceId !== thread.providerInstanceId)
             ? "the threads of one VM all use one provider instance."
@@ -8633,6 +8637,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandType: command.type,
         cause: `Can't delegate this task: ${refusal}`,
       });
+    }
+    if (command.ownVmBranch !== undefined) {
+      const { vmAccess, toolOverrides } = yield* withVmAccess(thread).pipe(
+        Effect.provideService(ProjectionStoreV2, projectionStore),
+        mapDispatchError(command),
+      );
+      return { vmAccess, toolOverrides, branch: command.ownVmBranch };
     }
     const { mcpServers: _mcpServers, ...toolOverrides } = thread.toolOverrides ?? {};
     const vmWorktreePath = command.vmWorktree?.path ?? thread.vmWorktreePath;

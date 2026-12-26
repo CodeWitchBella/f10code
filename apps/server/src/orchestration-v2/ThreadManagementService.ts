@@ -138,7 +138,7 @@ export function withCreationProvenance(
     case "thread.merge_back":
       return { ...command, ...provenance };
     case "delegated_task.request": {
-      const { vmWorktree: _vmWorktree, ...rest } = command;
+      const { vmWorktree: _vmWorktree, ownVmBranch: _ownVmBranch, ...rest } = command;
       return { ...rest, ...provenance };
     }
     default:

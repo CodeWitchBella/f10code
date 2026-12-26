@@ -1353,7 +1353,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
         };
       };
       const others = [
-        shell(ThreadId.make("thread:other-vm"), callerId, VmId.make("vm:other")),
+        shell(
+          ThreadId.make("thread:sibling-vm-task"),
+          ThreadId.make("thread:sibling"),
+          VmId.make("vm:other"),
+        ),
         shell(ThreadId.make("thread:host"), callerId, "host"),
         shell(ThreadId.make("thread:sibling"), null, vmId),
         shell(ThreadId.make("thread:sibling-task"), ThreadId.make("thread:sibling"), vmId),

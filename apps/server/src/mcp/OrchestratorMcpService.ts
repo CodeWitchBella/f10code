@@ -79,7 +79,7 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
   isProviderNativeSubagentThread,
-  threadVmId,
+  VmId,
 } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
@@ -145,7 +145,8 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { VmDelegation, VmDelegationRefusedError, type VmTaskWorktree } from "../vm/VmDelegation.ts";
+import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
+import { VmDelegation, VmDelegationRefusedError, type VmTaskPlace } from "../vm/VmDelegation.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,
@@ -2388,12 +2389,13 @@ const make = Effect.gen(function* () {
       ),
       ...(childControls.thread.vmWorktreePath === undefined
         ? {}
-        : {
-            worktreePath: childControls.thread.vmWorktreePath,
-            ...(childControls.thread.branch === null
-              ? {}
-              : { branch: childControls.thread.branch }),
-          }),
+        : { worktreePath: childControls.thread.vmWorktreePath }),
+      // One that shares its parent's folder works on its parent's branch.
+      ...(scope.thread.vm === true &&
+      childControls.thread.branch !== null &&
+      (childControls.thread.vmWorktreePath !== undefined || childControls.thread.vmId === undefined)
+        ? { branch: childControls.thread.branch }
+        : {}),
       childRunId: childRun?.id ?? null,
       childNodeId: task.id,
       status,
@@ -2574,10 +2576,10 @@ const make = Effect.gen(function* () {
     readonly runtimeMode: RuntimeMode;
     readonly interactionMode: ProviderInteractionMode;
     readonly workspaceStrategy?: OrchestrationV2ThreadLaunchWorkspaceStrategy;
-    /** For a VM thread's task: starts it within the VM's limits, in the worktree it is given. */
+    /** For a VM thread's task: starts it within the VM's limits, in the place it is given. */
     readonly admitInVm?: (
       start: (
-        worktree: VmTaskWorktree | undefined,
+        place: VmTaskPlace,
       ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorMcpFailure>,
     ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorMcpFailure>;
   }): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
@@ -2589,7 +2591,7 @@ const make = Effect.gen(function* () {
         // ThreadManagementService.dispatch is the chokepoint for this command
         // type's own enablement check, using the same command id and its
         // receipt-replay exemption, so no separate assert runs here.
-        const dispatchTask = (vmWorktree?: VmTaskWorktree) =>
+        const dispatchTask = (place?: VmTaskPlace) =>
           threadManagement
             .dispatch({
               type: "delegated_task.request",
@@ -2599,15 +2601,14 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input, {
-                sharesFolder: admitInVm !== undefined && vmWorktree === undefined,
-              }),
+              task: taskPrompt(input, place?.type),
               ...(title === undefined ? {} : { title }),
               modelSelection,
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              ...(vmWorktree === undefined ? {} : { vmWorktree }),
+              ...(place?.type === "worktree" ? { vmWorktree: place.worktree } : {}),
+              ...(place?.type === "own-vm" ? { ownVmBranch: place.branch } : {}),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -2940,8 +2941,8 @@ const make = Effect.gen(function* () {
   );
 
   /**
-   * Delegates within the caller's VM. The child has the caller's modes and provider instance, and
-   * the VM's access is its own already.
+   * Delegates in the caller's VM, or to a new one that starts with its access. The child has the
+   * caller's modes and provider instance.
    */
   const delegateInVm: OrchestratorMcpService["Service"]["delegateInVm"] = Effect.fn(
     "OrchestratorMcpService.delegateInVm",
@@ -2952,7 +2953,10 @@ const make = Effect.gen(function* () {
     }
     const parentRun = yield* delegatingRun(scope, parent);
     const key = yield* requestKey(input.clientRequestId);
-    const commandId = stableCommandId({ scope, requestKey: key, operation: "delegate-task" });
+    // Hashed: a new VM's refs and folder are named for it, and the caller can choose a long key.
+    const commandId = yield* launchCommandId(scope.requestNamespace, `delegate-task:${key}`).pipe(
+      Effect.provideService(Digest.Digest, digest),
+    );
     const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
     // No probe for a model that isn't known: any process in the VM could ask for one after another.
     const target = yield* resolveTarget({
@@ -2963,6 +2967,7 @@ const make = Effect.gen(function* () {
       skipAgentModeRefusal: isRetryOfAcceptedDelegation,
     });
     const title = firstLineTitle(input.title);
+    const branchTitle = title ?? firstLineTitle(input.task) ?? "task";
     return yield* startTask({
       scope,
       parentRun,
@@ -2978,10 +2983,16 @@ const make = Effect.gen(function* () {
           .delegate(
             parent.thread,
             {
-              worktreeTitle:
+              isolation:
                 input.isolation === "worktree"
-                  ? (title ?? firstLineTitle(input.task) ?? "task")
-                  : undefined,
+                  ? { type: "worktree", title: branchTitle }
+                  : input.isolation === "vm"
+                    ? {
+                        type: "own-vm",
+                        title: branchTitle,
+                        vmId: VmId.make(deriveIds.delegatedTaskThread({ commandId })),
+                      }
+                    : { type: "shared" },
               isRetry: threadManagement.hasReceipt(commandId),
             },
             start,
@@ -2990,7 +3001,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  /** A message to the thread of one of the caller's own tasks in its VM, and to no other. */
+  /** A message to the thread of one of the caller's own tasks, and to no other. */
   const sendToVmTask: OrchestratorMcpService["Service"]["sendToVmTask"] = Effect.fn(
     "OrchestratorMcpService.sendToVmTask",
   )(function* (callerScope, input) {
@@ -3004,7 +3015,6 @@ const make = Effect.gen(function* () {
       target.deletedAt !== null ||
       target.isolation !== "vm" ||
       parent.thread.isolation !== "vm" ||
-      threadVmId(target) !== threadVmId(parent.thread) ||
       target.lineage.relationshipToParent !== "subagent" ||
       target.lineage.parentThreadId !== parent.thread.id ||
       isProviderNativeSubagentThread(target)
@@ -3032,7 +3042,7 @@ const make = Effect.gen(function* () {
     return yield* vmDelegation
       .followUp(
         parent.thread,
-        target.id,
+        target,
         {
           steer: input.mode === "queue" || input.mode === "restart" ? undefined : steer,
           isRetry: threadManagement.hasReceipt(

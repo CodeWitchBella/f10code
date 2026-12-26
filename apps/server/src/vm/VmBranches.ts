@@ -34,6 +34,7 @@ import {
   servedBranches,
   SEVERAL_REMOTES,
   VM_THREAD_REFS,
+  vmPushedRef,
   vmStartBranches,
   vmStartRef,
   vmThreadRefPrefix,
@@ -146,6 +147,16 @@ export class VmBranches extends Context.Reference<{
     readonly anyName: boolean;
     readonly taken?: ReadonlyArray<string>;
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
+  /**
+   * `start` for a branch in a new VM, from where `from`'s branch would start in one: as last pushed,
+   * or from its own start before its first push.
+   */
+  readonly startFromVm: (input: {
+    readonly vmId: VmId;
+    readonly cwd: string;
+    readonly branch: string;
+    readonly from: { readonly vmId: VmId; readonly branch: string };
+  }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
   /** Gives a branch that `start` recorded another name, before the thread works on it. */
   readonly rename: (input: {
     readonly vmId: VmId;
@@ -187,6 +198,7 @@ export class VmBranches extends Context.Reference<{
       fetchedElsewhere: () => Effect.succeed(null),
       lastFetched: () => Effect.succeed(null),
       start: ({ startPoint, branch }) => notProvided(startPoint, branch),
+      startFromVm: ({ from, branch }) => notProvided(from.branch, branch),
       rename: ({ oldBranch, newBranch }) => notProvided(oldBranch, newBranch),
       drop: () => Effect.void,
       forget: () => Effect.void,
@@ -583,6 +595,23 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         if (holders === "") return yield* failed("not-on-remote");
       }
       return yield* naming.withPermit(record(input, commit));
+    }),
+
+    startFromVm: Effect.fn("VmBranches.startFromVm")(function* ({ from, ...input }) {
+      yield* fetchMirror(input.cwd);
+      const { config, commits } = yield* readRepository(input.cwd);
+      const failed = (reason: VmBranchStartError["reason"]) =>
+        new VmBranchStartError({ startPoint: from.branch, branch: input.branch, reason });
+      if (projectRemote(config).kind === "several") return yield* failed("several-remotes");
+      const pushed = commits.get(vmPushedRef(from.vmId, from.branch));
+      // As the git route has it for that VM itself, but for what only it was given to keep.
+      const commit =
+        (pushed === undefined ? commits.get(vmStartRef(from.vmId, from.branch)) : undefined) ??
+        servedBranches(config, commits, { branch: from.branch, pushed }).own;
+      if (commit === undefined) return yield* failed("not-found");
+      return yield* naming.withPermit(
+        record({ ...input, startPoint: from.branch, anyName: true }, commit),
+      );
     }),
 
     rename: Effect.fn("VmBranches.rename")(function* ({

@@ -78,6 +78,45 @@ export const vmMembers = Effect.fn("VmMembers.list")(function* (vmId: VmId) {
   ];
 });
 
+/** A VM, or one made for the task of an agent in it, and so on: what those agents do together. */
+export interface VmTree {
+  /** The first VM. A user started its first thread, or an agent outside any VM. */
+  readonly root: VmId;
+  /** The others. */
+  readonly vmIds: ReadonlySet<VmId>;
+  /** The threads in them all that are not deleted, by the VM they work in. */
+  readonly threads: ReadonlyMap<ThreadId, VmId>;
+}
+
+/**
+ * The tree a VM belongs to. The server alone writes the lineage it goes by and never changes it, so
+ * no guest leaves its tree.
+ */
+export const vmTreeOf = Effect.fn("VmMembers.treeOf")(function* (vmId: VmId) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const links = yield* projections.listVmThreadLinks();
+  const byId = new Map(links.map((link) => [link.id, link]));
+  const vmOf = (link: (typeof links)[number]) => link.vmId ?? VmId.make(link.id);
+  const rootOf = (start: VmId) => {
+    const seen = new Set<VmId>();
+    let vm = start;
+    while (!seen.has(vm)) {
+      seen.add(vm);
+      const madeBy = byId.get(ThreadId.make(vm))?.delegatedBy;
+      const maker = madeBy === undefined ? undefined : byId.get(madeBy);
+      if (maker === undefined) break;
+      vm = vmOf(maker);
+    }
+    return vm;
+  };
+  const root = rootOf(vmId);
+  const members = links.filter((link) => !link.deleted && rootOf(vmOf(link)) === root);
+  const threads = new Map(members.map((link) => [link.id, vmOf(link)]));
+  const vmIds = new Set(threads.values());
+  vmIds.delete(root);
+  return { root, vmIds, threads } satisfies VmTree;
+});
+
 /** The other threads a thread shares its VM with. */
 export const vmMembersBeside = (
   thread: Pick<OrchestrationV2AppThread, "id"> & Parameters<typeof threadVmId>[0],

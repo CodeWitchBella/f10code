@@ -1,5 +1,13 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, NodeId, ProjectId, ThreadId, VmId } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  NodeId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  VmId,
+} from "@t3tools/contracts";
 import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import * as DateTime from "effect/DateTime";
@@ -12,7 +20,7 @@ import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixture
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EffectWorker from "./EffectWorker.ts";
-import { claimedVmMember, vmIdOf, vmRecordOf, withVmAccess } from "../vm/VmMembers.ts";
+import { claimedVmMember, vmIdOf, vmRecordOf, vmTreeOf, withVmAccess } from "../vm/VmMembers.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { layerProjectDeletionTest, modelSelection } from "./runtimeLayer.test.ts";
@@ -185,6 +193,99 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
         yield* remove(second);
         assert.lengthOf(yield* deletions, 1);
         yield* create(ThreadId.make("vm-shared-late"), { vmId }).pipe(Effect.flip);
+      }),
+    );
+
+    it.effect("a task's new VM starts with its parent's access, and goes with the parent", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const vm = yield* FakeVmRuntime;
+        const claude = {
+          instanceId: ProviderInstanceId.make("claude_test"),
+          model: "claude-haiku-4-5",
+        };
+        const first = ThreadId.make("vm-task-first");
+        const parent = ThreadId.make("vm-task-parent");
+        for (const threadId of [first, parent]) {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`${threadId}:create`),
+            createdBy: "user",
+            creationSource: "web",
+            threadId,
+            projectId: ProjectId.make("vm-task-project"),
+            title: "VM thread",
+            modelSelection: claude,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: "t3/vm-task",
+            worktreePath: null,
+            isolation: "vm",
+            ...(threadId === first ? {} : { vmId: VmId.make(first) }),
+          });
+        }
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("vm-task-access"),
+          threadId: first,
+          change: { network: { "registry.npmjs.org": false }, mcpServers: { notes: false } },
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("vm-task-message"),
+          threadId: parent,
+          messageId: MessageId.make("vm-task-message"),
+          text: "Delegate it.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+        const run = (yield* orchestrator.getThreadProjection(parent)).runs[0]!;
+        yield* orchestrator.dispatch({
+          type: "delegated_task.request",
+          createdBy: "agent",
+          creationSource: "mcp",
+          commandId: CommandId.make("vm-task-delegate"),
+          parentThreadId: parent,
+          parentRunId: run.id,
+          parentNodeId: run.rootNodeId!,
+          task: "Build it.",
+          modelSelection: claude,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          ownVmBranch: "f10/build-it",
+        });
+        const { subagents } = yield* orchestrator.getThreadProjection(parent);
+        const child = yield* (yield* ProjectionStore.ProjectionStoreV2).getThread(
+          subagents[0]!.childThreadId!,
+        );
+        assert.isUndefined(child.vmId);
+        assert.equal(child.isolation, "vm");
+        assert.equal(child.branch, "f10/build-it");
+        assert.deepEqual(child.vmAccess, { network: { "registry.npmjs.org": false } });
+        assert.deepEqual(child.toolOverrides, { mcpServers: { notes: false } });
+        const tree = yield* vmTreeOf(VmId.make(child.id));
+        assert.equal(tree.root, VmId.make(first));
+        assert.deepEqual(
+          Array.from(tree.threads.keys()).toSorted(),
+          [first, parent, child.id].toSorted(),
+        );
+
+        yield* orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make("vm-task-delete"),
+          threadId: parent,
+        });
+        yield* worker.drain();
+        assert.deepEqual(
+          (yield* vm.calls).filter(
+            ({ type, vmId }) =>
+              type === "delete" && [first, child.id].some((id) => VmId.make(id) === vmId),
+          ),
+          [{ type: "delete", vmId: VmId.make(child.id) }],
+        );
       }),
     );
 

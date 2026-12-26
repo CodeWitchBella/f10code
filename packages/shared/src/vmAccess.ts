@@ -272,15 +272,18 @@ export interface VmTaskLimits {
   readonly running: number;
   readonly startsPerHour: number;
   readonly depth: number;
+  /** Tasks with a VM of their own. */
+  readonly vms: number;
 }
 
-/** How much the agents in one of a project's VMs may delegate, all of them together. */
+/** How much the agents in one of a project's VMs, and in those made for their tasks, may delegate. */
 export function vmTaskLimits(settings: ServerSettings, projectId: ProjectId | null): VmTaskLimits {
   const { settings: project } = resolveProjectSettings(settings, projectId);
   return {
     running: project.vmRunningTasks ?? automaticVmRunningTasks(project.vm.memoryMib),
     startsPerHour: project.vmTaskStartsPerHour,
     depth: project.vmTaskDepth,
+    vms: project.vmTaskVms,
   };
 }
 
@@ -306,6 +309,7 @@ export function widensVmAccess(
     nextLimits.running > oldLimits.running ||
     nextLimits.startsPerHour > oldLimits.startsPerHour ||
     nextLimits.depth > oldLimits.depth ||
+    nextLimits.vms > oldLimits.vms ||
     forgeRank[next.forge] > forgeRank[old.forge] ||
     [...next.readableProjects].some((project) => !old.readableProjects.has(project)) ||
     next.allowlist.some(

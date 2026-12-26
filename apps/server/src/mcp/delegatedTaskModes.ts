@@ -152,17 +152,21 @@ export const providerOptionDescriptors = (
 const SHARED_FOLDER =
   "You work in the folder of the agent that gave you this task, and others may edit its files meanwhile: don't stash, reset, or switch branches.";
 
+/** What a child is told that got a VM of its own. */
+const OWN_VM =
+  "You work in a VM of your own. The agent that gave you this task sees only your final answer and what you push, so commit and push your branch if you changed files.";
+
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(
   input: OrchestratorMcpDelegateTaskInput,
-  { sharesFolder = false }: { readonly sharesFolder?: boolean } = {},
+  vmPlace?: "shared" | "worktree" | "own-vm",
 ): string {
   return [
     input.role === undefined || input.role === "general"
       ? undefined
       : `Act as the ${input.role} sub-agent for this task.`,
     input.task,
-    sharesFolder ? SHARED_FOLDER : undefined,
+    vmPlace === "shared" ? SHARED_FOLDER : vmPlace === "own-vm" ? OWN_VM : undefined,
   ]
     .filter((part) => part !== undefined)
     .join("\n\n");

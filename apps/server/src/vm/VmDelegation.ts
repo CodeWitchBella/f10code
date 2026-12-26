@@ -1,7 +1,7 @@
 /**
- * What an agent in a VM may delegate within it. Any process in the guest can call the tools, and say
- * it is any of the VM's threads, so what runs at once and what starts in an hour count for the whole
- * VM. How deep tasks go is by the thread the caller says it is: a rule for agents that keep to it.
+ * What an agent in a VM may delegate. Any process in the guest can call the tools as any of the VM's
+ * threads, and so can one in a VM made for a task, so its limits count for all of those VMs
+ * together. Depth is by the claimed thread: only between VMs does it hold for a hostile guest.
  */
 import {
   type OrchestrationV2AppThread,
@@ -15,6 +15,7 @@ import { formatGeneratedBranchName, sanitizeBranchFragment } from "@t3tools/shar
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { vmTaskLimits, type VmTaskLimits } from "@t3tools/shared/vmAccess";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -22,15 +23,21 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { VmBranches } from "./VmBranches.ts";
+import { VmBranches, VmBranchStartError } from "./VmBranches.ts";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
-import { vmMembers } from "./VmMembers.ts";
+import { vmMembers, type VmTree, vmTreeOf } from "./VmMembers.ts";
 import { VM_START_WINDOW, vmStartRefusal } from "./vmTaskStarts.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
+
+/** A finished task's VM stays up until it hibernates; so many are up for each that may work. */
+const UP_VMS_PER_TASK_VM = 2;
+/** Every VM keeps its disk until its last thread is deleted. */
+const KEPT_VMS_PER_TASK_VM = 5;
 
 const FOLDER_MAX_BYTES = 64 * 1024;
 const COMMAND_TIMEOUT = Duration.seconds(30);
@@ -54,6 +61,9 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
   {
     reason: Schema.Literals([
       "running",
+      "vms",
+      "vms-up",
+      "vms-kept",
       "depth",
       "rate",
       "queue",
@@ -62,7 +72,7 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
       "unavailable",
     ]),
     limit: Schema.optionalKey(Schema.Int),
-    /** With `running`: whether one of them is the caller's, whose end wakes it. */
+    /** With `running` and `vms`: whether one of them is the caller's, whose end wakes it. */
     own: Schema.optionalKey(Schema.Boolean),
     detail: Schema.optionalKey(Schema.String),
     cause: Schema.optionalKey(Schema.Defect()),
@@ -72,15 +82,19 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
     const limit = this.limit ?? 0;
     switch (this.reason) {
       case "running":
-        return `Not started: ${limit === 1 ? "a delegated task already runs" : `${limit} delegated tasks already run`} in this VM, the most allowed. ${
-          this.own === true
-            ? "Do the work here, stop a task of yours with task_cancel, or end your turn: a finished task of yours wakes you, and you can start this one then."
-            : "None is yours, so nothing wakes you when one ends. Do the work here, or tell the user."
-        }`;
+        return `Not started: ${limit === 1 ? "a delegated task already runs" : `${limit} delegated tasks already run`}, the most allowed. ${whenFull(this.own)}`;
+      case "vms":
+        return limit === 0
+          ? "Not started: the user's settings allow no task a VM of its own. Use isolation 'shared' or 'worktree', or do the work here."
+          : `Not started: ${limit === 1 ? "a task already runs in a VM of its own" : `${limit} tasks already run in VMs of their own`}, the most allowed. ${whenFull(this.own)}`;
+      case "vms-up":
+        return "Not started: the VMs of finished tasks are still up. They stop within a few minutes. Do the work here meanwhile, or use isolation 'shared' or 'worktree'.";
+      case "vms-kept":
+        return `Not started: ${limit} VMs of earlier tasks are kept, the most allowed. Use isolation 'shared' or 'worktree', or tell the user, who can delete those tasks' threads.`;
       case "depth":
-        return `Not started: in this VM, tasks go ${limit === 1 ? "one level" : `${limit} levels`} deep, and this thread is at the last. Do the work here.`;
+        return `Not started: tasks go ${limit === 1 ? "one level" : `${limit} levels`} deep, and this thread is at the last. Do the work here.`;
       case "rate":
-        return `Not started: agents in this VM started ${limit === 1 ? "one task or follow-up" : `${limit} tasks and follow-ups`} within the last hour, the most allowed. Do the work here, or tell the user, who can raise it in Settings.`;
+        return `Not started: this VM's agents and their tasks started ${limit === 1 ? "one task or follow-up" : `${limit} tasks and follow-ups`} within the last hour, the most allowed. Do the work here, or tell the user, who can raise it in Settings.`;
       case "queue":
         return `Nothing was sent: ${limit} messages already wait in that thread, the most allowed. Wait for its answer, or send plain text with mode 'steer' to reach the running turn.`;
       case "no-commit":
@@ -93,28 +107,46 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
   }
 }
 
+const whenFull = (own: boolean | undefined) =>
+  own === true
+    ? "Do the work here, stop a task of yours with task_cancel, or end your turn: a finished task of yours wakes you, and you can start this one then."
+    : "None is yours, so nothing wakes you when one ends. Do the work here, or tell the user.";
+
 const isRefusal = Schema.is(VmDelegationRefusedError);
+const isBranchStartError = Schema.is(VmBranchStartError);
 
 export interface VmTaskWorktree {
   readonly path: string;
   readonly branch: string;
 }
 
+/** Where a child works: its parent's folder, a Git worktree beside it, or a VM made for it. */
+export type VmTaskPlace =
+  | { readonly type: "shared" }
+  | { readonly type: "worktree"; readonly worktree: VmTaskWorktree }
+  | { readonly type: "own-vm"; readonly branch: string };
+
+export type VmTaskIsolation =
+  | { readonly type: "shared" }
+  | { readonly type: "worktree"; readonly title: string }
+  /** `vmId`: what the child's VM will be called. */
+  | { readonly type: "own-vm"; readonly title: string; readonly vmId: VmId };
+
 export class VmDelegation extends Context.Reference<{
   /**
-   * Starts a task within its VM's limits, for `worktreeTitle` with a branch from the last commit in
-   * the thread's folder and the folder for its worktree, which the child's first turn makes. One at
-   * a time per VM, so that two calls can't both take the last place, or one request start twice.
+   * Starts a task within the VM's limits. A worktree gets a branch from the last commit in the
+   * thread's folder, and a folder that the child's first turn makes; a VM of its own a branch from
+   * what the thread pushed last. One at a time for a VM and those of its tasks, so that two calls
+   * can't both take the last place, or one request start twice.
    */
   readonly delegate: <A, E, R>(
     thread: OrchestrationV2AppThread,
     options: {
-      /** Without one the child works in the thread's folder. */
-      readonly worktreeTitle: string | undefined;
+      readonly isolation: VmTaskIsolation;
       /** Whether an earlier call with this request already started it. */
       readonly isRetry: Effect.Effect<boolean>;
     },
-    start: (worktree: VmTaskWorktree | undefined) => Effect.Effect<A, E, R>,
+    start: (place: VmTaskPlace) => Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E | VmDelegationRefusedError, R>;
   /**
    * Sends a message to a task's thread. `steer` reaches the running turn or is none, when it would
@@ -122,7 +154,7 @@ export class VmDelegation extends Context.Reference<{
    */
   readonly followUp: <A, E, R>(
     thread: OrchestrationV2AppThread,
-    childThreadId: ThreadId,
+    child: Parameters<typeof threadVmId>[0],
     options: {
       /** Without one the message asks for a turn of its own. */
       readonly steer: Effect.Effect<Option.Option<A>, E, R> | undefined;
@@ -144,7 +176,9 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const workspace = yield* VmThreadWorkspace;
   const branches = yield* VmBranches;
-  const vmLocks = yield* KeyedLock.make<VmId>();
+  const runtime = yield* VmRuntime;
+  // Both by the first VM of a tree.
+  const treeLocks = yield* KeyedLock.make<VmId>();
   // Every start since the server did, also those that failed or restarted a turn, which leave no
   // turn of their own to count.
   const attempts = new Map<VmId, ReadonlyArray<number>>();
@@ -153,64 +187,90 @@ const make = Effect.gen(function* () {
     new VmDelegationRefusedError({ reason: "unavailable", cause });
   const members = (vmId: VmId) =>
     vmMembers(vmId).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projections));
+  const treeOf = (thread: OrchestrationV2AppThread) =>
+    vmTreeOf(threadVmId(thread)).pipe(
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+    );
 
-  /** How many delegations lead to the thread within its VM. */
+  /** How many delegations lead to the thread from one that no agent in a VM made. */
   const depthOf = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
     const seen = new Set<ThreadId>();
-    let current: OrchestrationV2AppThread | null = thread;
+    let current = thread;
     while (
-      current !== null &&
       current.lineage.relationshipToParent === "subagent" &&
       current.lineage.parentThreadId !== null &&
-      current.vmId !== undefined &&
       !seen.has(current.id)
     ) {
+      const parent: OrchestrationV2AppThread | null = yield* projections.findThread(
+        current.lineage.parentThreadId,
+      );
+      if (parent?.isolation !== "vm") break;
       seen.add(current.id);
-      current = yield* projections.findThread(current.lineage.parentThreadId);
+      current = parent;
     }
     return seen.size;
   });
 
-  const recentAttempts = Effect.fnUntraced(function* (vmId: VmId) {
+  const recentAttempts = Effect.fnUntraced(function* (root: VmId) {
     const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(VM_START_WINDOW);
-    const recent = (attempts.get(vmId) ?? []).filter((at) => at > since);
-    if (recent.length === 0) attempts.delete(vmId);
-    else attempts.set(vmId, recent);
+    const recent = (attempts.get(root) ?? []).filter((at) => at > since);
+    if (recent.length === 0) attempts.delete(root);
+    else attempts.set(root, recent);
     return recent;
   });
-  const recordAttempt = Effect.fnUntraced(function* (vmId: VmId) {
+  const recordAttempt = Effect.fnUntraced(function* (root: VmId) {
     const now = yield* Clock.currentTimeMillis;
-    attempts.set(vmId, [...(yield* recentAttempts(vmId)), now]);
+    attempts.set(root, [...(yield* recentAttempts(root)), now]);
   });
 
-  /**
-   * Takes one of the VM's starts. `childThreadId` names the thread of a follow-up, which takes no
-   * other place while it works.
-   */
+  /** Whether this machine has room for one more of the tree's VMs up, and for a new one kept. */
+  const vmRefusal = Effect.fn("VmDelegation.vmRefusal")(function* (
+    tree: VmTree,
+    limits: VmTaskLimits,
+    vmId: VmId,
+  ) {
+    const states = yield* Effect.forEach(
+      Array.from(tree.vmIds).filter((id) => id !== vmId),
+      (id) => Stream.runHead(runtime.state(id)),
+      { concurrency: 8 },
+    );
+    const statuses = states.flatMap((state) => (Option.isSome(state) ? [state.value.status] : []));
+    const up = statuses.filter((status) => status !== "absent" && status !== "stopped").length;
+    if (up >= limits.vms * UP_VMS_PER_TASK_VM) return { reason: "vms-up" as const, limit: up };
+    const kept = statuses.filter((status) => status !== "absent").length;
+    return !tree.vmIds.has(vmId) && kept >= limits.vms * KEPT_VMS_PER_TASK_VM
+      ? { reason: "vms-kept" as const, limit: kept }
+      : undefined;
+  });
+
+  /** Takes one of the starts that the tree's agents have, for the VM the turn would bring up. */
   const takeStart = Effect.fn("VmDelegation.takeStart")(function* (
     thread: OrchestrationV2AppThread,
-    threads: ReadonlyArray<OrchestrationV2AppThread>,
+    tree: VmTree,
     limits: VmTaskLimits,
-    childThreadId?: ThreadId,
+    start: Parameters<typeof vmStartRefusal>[0]["start"],
+    vmId: VmId,
   ) {
-    const vmId = threadVmId(thread);
-    const refusal = yield* vmStartRefusal({
-      limits,
-      threads,
-      ...(childThreadId === undefined ? {} : { followUpIn: childThreadId }),
-    }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projections));
+    const refusal = yield* vmStartRefusal({ limits, tree, start }).pipe(
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+    );
     if (refusal !== undefined) {
-      const { reason, limit } = refusal;
       return yield* new VmDelegationRefusedError({
-        reason,
-        limit,
-        ...(reason === "running" ? { own: refusal.parentThreadIds.includes(thread.id) } : {}),
+        reason: refusal.reason,
+        limit: refusal.limit,
+        ...(refusal.parentThreadIds === undefined
+          ? {}
+          : { own: refusal.parentThreadIds.includes(thread.id) }),
       });
     }
-    if ((yield* recentAttempts(vmId)).length >= limits.startsPerHour) {
+    if ((yield* recentAttempts(tree.root)).length >= limits.startsPerHour) {
       return yield* new VmDelegationRefusedError({ reason: "rate", limit: limits.startsPerHour });
     }
-    yield* recordAttempt(vmId);
+    if (vmId !== threadVmId(thread)) {
+      const full = yield* vmRefusal(tree, limits, vmId);
+      if (full !== undefined) return yield* new VmDelegationRefusedError(full);
+    }
+    yield* recordAttempt(tree.root);
   });
 
   const limitsOf = (thread: OrchestrationV2AppThread) =>
@@ -243,140 +303,186 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /** The project's folder, and the name a task's branch gets when it is free. */
+  const branchFor = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread, title: string) {
+    // Titles often name files, whose slashes would nest the branch.
+    const name = title.replaceAll("/", " ");
+    const project = yield* projects.get(thread.projectId);
+    if (Option.isNone(project)) return yield* unavailable("The project is gone.");
+    const { settings: projectSettings } = resolveProjectSettings(
+      yield* settings.getSettings,
+      thread.projectId,
+    );
+    const wanted =
+      projectSettings.branchNamingMode === "static"
+        ? formatGeneratedBranchName(name, {
+            mode: "static",
+            prefix: projectSettings.branchNamePrefix,
+            instructions: "",
+          })
+        : sanitizeBranchFragment(name);
+    return { cwd: project.value.workspaceRoot, wanted };
+  });
+
+  /** The branch of a VM made for a task. */
+  const makeVmBranch = Effect.fn("VmDelegation.makeVmBranch")(function* (
+    thread: OrchestrationV2AppThread,
+    { title, vmId }: Extract<VmTaskIsolation, { readonly type: "own-vm" }>,
+  ) {
+    const { cwd, wanted } = yield* branchFor(thread, title);
+    if (thread.branch === null) {
+      return yield* new VmDelegationRefusedError({
+        reason: "no-branch",
+        detail: "This thread has none to start from.",
+      });
+    }
+    const { branch } = yield* branches.startFromVm({
+      vmId,
+      cwd,
+      branch: wanted,
+      from: { vmId: threadVmId(thread), branch: thread.branch },
+    });
+    return {
+      place: { type: "own-vm", branch } as const,
+      undo: branches.drop({ vmId, cwd, branch }).pipe(Effect.ignoreCause({ log: true })),
+    };
+  });
+
   /** The branch, and the folder that no other of the VM's threads works in. */
-  const makeWorktree = Effect.fn("VmDelegation.makeWorktree")(
-    function* (
-      thread: OrchestrationV2AppThread,
-      threads: ReadonlyArray<OrchestrationV2AppThread>,
-      title: string,
-    ) {
-      // Titles often name files, whose slashes would nest the branch.
-      const name = title.replaceAll("/", " ");
-      const vmId = threadVmId(thread);
-      const project = yield* projects.get(thread.projectId);
-      if (Option.isNone(project)) return yield* unavailable("The project is gone.");
-      const cwd = project.value.workspaceRoot;
-      const { settings: projectSettings } = resolveProjectSettings(
-        yield* settings.getSettings,
-        thread.projectId,
-      );
-      const wanted =
-        projectSettings.branchNamingMode === "static"
-          ? formatGeneratedBranchName(name, {
-              mode: "static",
-              prefix: projectSettings.branchNamePrefix,
-              instructions: "",
-            })
-          : sanitizeBranchFragment(name);
-      const folder = yield* readFolder(thread, wanted);
-      const others = threads.filter(({ id }) => id !== thread.id);
-      const start = (startPoint: string) =>
-        branches.start({
-          vmId,
-          cwd,
-          branch: wanted,
-          startPoint,
-          anyName: true,
-          taken: [...folder.names, ...threads.flatMap((member) => member.branch ?? [])],
-        });
-      // The start is only for a VM made anew, whose guest gets the branch from the host again: a
-      // commit that is in this VM alone is lost with it, so the newest one on the remote has to do.
-      const fallback = branches
-        .defaultBranch(cwd)
-        .pipe(
-          Effect.flatMap((found) =>
-            start(
-              found === null
-                ? "HEAD"
-                : found.remote === null
-                  ? found.branch
-                  : `refs/remotes/${found.remote}/${found.branch}`,
-            ),
+  const makeWorktree = Effect.fn("VmDelegation.makeWorktree")(function* (
+    thread: OrchestrationV2AppThread,
+    title: string,
+  ) {
+    const vmId = threadVmId(thread);
+    const threads = yield* members(vmId);
+    const { cwd, wanted } = yield* branchFor(thread, title);
+    const folder = yield* readFolder(thread, wanted);
+    const others = threads.filter(({ id }) => id !== thread.id);
+    const start = (startPoint: string) =>
+      branches.start({
+        vmId,
+        cwd,
+        branch: wanted,
+        startPoint,
+        anyName: true,
+        taken: [...folder.names, ...threads.flatMap((member) => member.branch ?? [])],
+      });
+    // The start is only for a VM made anew, whose guest gets the branch from the host again: a
+    // commit that is in this VM alone is lost with it, so the newest one on the remote has to do.
+    const fallback = branches
+      .defaultBranch(cwd)
+      .pipe(
+        Effect.flatMap((found) =>
+          start(
+            found === null
+              ? "HEAD"
+              : found.remote === null
+                ? found.branch
+                : `refs/remotes/${found.remote}/${found.branch}`,
           ),
-        );
-      const { branch } = yield* folder.base === undefined
-        ? fallback
-        : start(folder.base).pipe(Effect.catchTags({ VmBranchStartError: () => fallback }));
-      const undo = branches.drop({ vmId, cwd, branch }).pipe(Effect.ignoreCause({ log: true }));
-      yield* runGuestCommand(folder.handle, {
-        command: ["git", "branch", "--no-track", branch, folder.head],
-        maxOutputBytes: FOLDER_MAX_BYTES,
-        timeout: COMMAND_TIMEOUT,
-      }).pipe(
-        Effect.flatMap((made) => {
-          if (Option.isNone(made)) return Effect.fail(unavailable("git branch didn't end."));
-          if (made.value.exitCode === 0) return Effect.void;
-          return Effect.fail(
-            new VmDelegationRefusedError({
-              reason: "no-branch",
-              detail: made.value.stderr.trim().slice(0, 500),
-            }),
-          );
-        }),
-        Effect.onError(() => undo),
+        ),
       );
-      const taken = new Set([thread, ...others].map(vmThreadFolder));
-      const slug = sanitizeBranchFragment(branch)
-        .replaceAll(/[^A-Za-z0-9]+/gu, "-")
-        .slice(0, 80);
-      let path = `${VM_WORKTREES_PATH}/${slug}`;
-      for (let suffix = 2; taken.has(path); suffix += 1) {
-        path = `${VM_WORKTREES_PATH}/${slug}-${suffix}`;
-      }
-      return { worktree: { path, branch }, undo };
-    },
-    Effect.catchTags({
-      VmBranchStartError: (error) =>
-        Effect.fail(new VmDelegationRefusedError({ reason: "no-branch", detail: error.message })),
-    }),
-  );
+    const { branch } = yield* folder.base === undefined
+      ? fallback
+      : start(folder.base).pipe(Effect.catchTags({ VmBranchStartError: () => fallback }));
+    const undo = branches.drop({ vmId, cwd, branch }).pipe(Effect.ignoreCause({ log: true }));
+    yield* runGuestCommand(folder.handle, {
+      command: ["git", "branch", "--no-track", branch, folder.head],
+      maxOutputBytes: FOLDER_MAX_BYTES,
+      timeout: COMMAND_TIMEOUT,
+    }).pipe(
+      Effect.flatMap((made) => {
+        if (Option.isNone(made)) return Effect.fail(unavailable("git branch didn't end."));
+        if (made.value.exitCode === 0) return Effect.void;
+        return Effect.fail(
+          new VmDelegationRefusedError({
+            reason: "no-branch",
+            detail: made.value.stderr.trim().slice(0, 500),
+          }),
+        );
+      }),
+      Effect.onError(() => undo),
+    );
+    const taken = new Set([thread, ...others].map(vmThreadFolder));
+    const slug = sanitizeBranchFragment(branch)
+      .replaceAll(/[^A-Za-z0-9]+/gu, "-")
+      .slice(0, 80);
+    let path = `${VM_WORKTREES_PATH}/${slug}`;
+    for (let suffix = 2; taken.has(path); suffix += 1) {
+      path = `${VM_WORKTREES_PATH}/${slug}-${suffix}`;
+    }
+    return { place: { type: "worktree", worktree: { path, branch } } as const, undo };
+  });
 
   const refuse = <A, E extends { readonly _tag: string }, R>(
     effect: Effect.Effect<A, E | VmDelegationRefusedError, R>,
-  ) => effect.pipe(Effect.mapError((error) => (isRefusal(error) ? error : unavailable(error))));
+  ) =>
+    effect.pipe(
+      Effect.mapError((error) =>
+        isRefusal(error)
+          ? error
+          : isBranchStartError(error)
+            ? new VmDelegationRefusedError({ reason: "no-branch", detail: error.message })
+            : unavailable(error),
+      ),
+    );
+
+  /** Runs one at a time for all the VMs whose limits it counts against. */
+  const inTree = <A, E, R>(
+    thread: OrchestrationV2AppThread,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E | VmDelegationRefusedError, R> =>
+    treeOf(thread).pipe(
+      refuse,
+      Effect.flatMap(({ root }) => treeLocks.withLock(root, effect)),
+    );
 
   return VmDelegation.of({
-    delegate: Effect.fn("VmDelegation.delegate")((thread, { worktreeTitle, isRetry }, start) =>
-      vmLocks.withLock(
-        threadVmId(thread),
+    delegate: Effect.fn("VmDelegation.delegate")((thread, { isolation, isRetry }, start) =>
+      inTree(
+        thread,
         Effect.gen(function* () {
-          if (yield* isRetry) return yield* start(undefined);
-          const threads = yield* Effect.gen(function* () {
+          if (yield* isRetry) return yield* start({ type: "shared" });
+          yield* Effect.gen(function* () {
             const limits = yield* limitsOf(thread);
             if ((yield* depthOf(thread)) >= limits.depth) {
               return yield* new VmDelegationRefusedError({ reason: "depth", limit: limits.depth });
             }
-            const found = yield* members(threadVmId(thread));
-            yield* takeStart(thread, found, limits);
-            return found;
+            yield* takeStart(
+              thread,
+              yield* treeOf(thread),
+              limits,
+              { type: isolation.type === "own-vm" ? "own-vm" : "shared" },
+              isolation.type === "own-vm" ? isolation.vmId : threadVmId(thread),
+            );
           }).pipe(refuse);
-          if (worktreeTitle === undefined) return yield* start(undefined);
-          const { worktree, undo } = yield* makeWorktree(thread, threads, worktreeTitle).pipe(
-            refuse,
-          );
-          return yield* start(worktree).pipe(Effect.onError(() => undo));
+          if (isolation.type === "shared") return yield* start(isolation);
+          const { place, undo } = yield* isolation.type === "own-vm"
+            ? makeVmBranch(thread, isolation).pipe(refuse)
+            : makeWorktree(thread, isolation.title).pipe(refuse);
+          return yield* start(place).pipe(Effect.onError(() => undo));
         }),
       ),
     ),
-    followUp: Effect.fn("VmDelegation.followUp")(
-      (thread, childThreadId, { steer, isRetry }, send) =>
-        vmLocks.withLock(
-          threadVmId(thread),
-          Effect.gen(function* () {
-            if (yield* isRetry) return yield* send;
-            const steered = steer === undefined ? Option.none() : yield* steer;
-            if (Option.isSome(steered)) return steered.value;
-            yield* Effect.gen(function* () {
-              yield* takeStart(
-                thread,
-                yield* members(threadVmId(thread)),
-                yield* limitsOf(thread),
-                childThreadId,
-              );
-            }).pipe(refuse);
-            return yield* send;
-          }),
-        ),
+    followUp: Effect.fn("VmDelegation.followUp")((thread, child, { steer, isRetry }, send) =>
+      inTree(
+        thread,
+        Effect.gen(function* () {
+          if (yield* isRetry) return yield* send;
+          const steered = steer === undefined ? Option.none() : yield* steer;
+          if (Option.isSome(steered)) return steered.value;
+          yield* Effect.gen(function* () {
+            yield* takeStart(
+              thread,
+              yield* treeOf(thread),
+              yield* limitsOf(thread),
+              { type: "follow-up", threadId: child.id },
+              threadVmId(child),
+            );
+          }).pipe(refuse);
+          return yield* send;
+        }),
+      ),
     ),
   });
 });

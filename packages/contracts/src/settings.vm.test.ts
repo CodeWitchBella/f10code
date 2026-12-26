@@ -162,11 +162,13 @@ describe("ServerSettings VM isolation", () => {
       vmRunningTasks: null,
       vmTaskStartsPerHour: 30,
       vmTaskDepth: 2,
+      vmTaskVms: 2,
     });
     for (const change of [
       { vmRunningTasks: null },
       { vmTaskStartsPerHour: 100 },
       { vmTaskDepth: 1 },
+      { vmTaskVms: 0 },
     ] as const) {
       expect(requiredScopesForServerSettingsPatch(change)).toEqual([AuthProvidersManageScope]);
       expect(

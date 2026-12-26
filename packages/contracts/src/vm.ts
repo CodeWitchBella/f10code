@@ -86,15 +86,22 @@ export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
 export const VM_MAX_RUNNING_TASKS = 32;
 export const VM_MAX_TASK_STARTS_PER_HOUR = 1_000;
 export const VM_MAX_TASK_DEPTH = 5;
+export const VM_MAX_TASK_VMS = 16;
 
 const limit = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 1, maximum }));
 
-/** Tasks that agents in one VM may have running at once; null goes by the VM's memory. */
+// "Together" below: the agents of one VM, and those of every VM that was made for their tasks.
+
+/** Tasks in their parent's VM that agents together may have running; null goes by a VM's memory. */
 export const VmRunningTasks = Schema.NullOr(limit(VM_MAX_RUNNING_TASKS));
-/** Tasks and follow-ups that agents in one VM may start in an hour. */
+/** Tasks and follow-ups that agents together may start in an hour. */
 export const VmTaskStartsPerHour = limit(VM_MAX_TASK_STARTS_PER_HOUR);
 /** How many delegations deep a VM's tasks may go: with 1, a task can't delegate. */
 export const VmTaskDepth = limit(VM_MAX_TASK_DEPTH);
+/** Tasks with a VM of their own that agents together may have running; with 0, none get one. */
+export const VmTaskVms = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: VM_MAX_TASK_VMS }),
+);
 
 export const VM_SETUP_SCRIPT_MAX_LENGTH = 65_536;
 

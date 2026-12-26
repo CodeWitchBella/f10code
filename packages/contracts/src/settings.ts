@@ -39,6 +39,7 @@ import {
   VmSetupScript,
   VmTaskDepth,
   VmTaskStartsPerHour,
+  VmTaskVms,
 } from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
@@ -1309,6 +1310,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "vmRunningTasks",
   "vmTaskStartsPerHour",
   "vmTaskDepth",
+  "vmTaskVms",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1365,6 +1367,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   vmRunningTasks: Schema.optionalKey(VmRunningTasks),
   vmTaskStartsPerHour: Schema.optionalKey(VmTaskStartsPerHour),
   vmTaskDepth: Schema.optionalKey(VmTaskDepth),
+  vmTaskVms: Schema.optionalKey(VmTaskVms),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1810,6 +1813,7 @@ export const ServerSettings = Schema.Struct({
   vmRunningTasks: VmRunningTasks.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   vmTaskStartsPerHour: VmTaskStartsPerHour.pipe(Schema.withDecodingDefault(Effect.succeed(30))),
   vmTaskDepth: VmTaskDepth.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
+  vmTaskVms: VmTaskVms.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2545,6 +2549,7 @@ export const ServerSettingsPatch = Schema.Struct({
   vmRunningTasks: Schema.optionalKey(VmRunningTasks),
   vmTaskStartsPerHour: Schema.optionalKey(VmTaskStartsPerHour),
   vmTaskDepth: Schema.optionalKey(VmTaskDepth),
+  vmTaskVms: Schema.optionalKey(VmTaskVms),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2608,7 +2613,8 @@ export function requiredScopesForServerSettingsPatch(
       // How much of the user's plan and this machine an agent in a VM may use up by delegating.
       key === "vmRunningTasks" ||
       key === "vmTaskStartsPerHour" ||
-      key === "vmTaskDepth"
+      key === "vmTaskDepth" ||
+      key === "vmTaskVms"
     ) {
       changesProviders = true;
     } else {
@@ -2634,6 +2640,7 @@ export function requiredScopesForServerSettingsPatch(
         entry?.vmRunningTasks !== undefined ||
         entry?.vmTaskStartsPerHour !== undefined ||
         entry?.vmTaskDepth !== undefined ||
+        entry?.vmTaskVms !== undefined ||
         Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
   ) {

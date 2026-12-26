@@ -271,6 +271,9 @@ const claudeProviderInstance = {
   driverKind: claudeDriver,
   continuationIdentity: { driverKind: claudeDriver, continuationKey: "claude:test" },
   displayName: "Claude test",
+  snapshot: {
+    getSnapshot: Effect.succeed({ supportsVmIsolation: true }),
+  } as unknown as ProviderInstance["snapshot"],
   orchestrationAdapter: {
     ...orchestrationAdapter,
     instanceId: claudeInstanceId,

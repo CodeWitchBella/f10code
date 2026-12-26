@@ -97,7 +97,7 @@ import {
   CheckpointId,
   EnvironmentId,
   ThreadId,
-  type VmId,
+  VmId,
   TurnItemId,
   NodeId,
   ProjectId,
@@ -898,6 +898,19 @@ export interface ProjectionStoreV2Shape {
   readonly listThreadIdsOfVm: (
     vmId: VmId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  /**
+   * Every VM thread, deleted ones included since others can descend from them: the VM it works in
+   * when that is another's, and the thread whose task it is.
+   */
+  readonly listVmThreadLinks: () => Effect.Effect<
+    ReadonlyArray<{
+      readonly id: ThreadId;
+      readonly vmId: VmId | undefined;
+      readonly delegatedBy: ThreadId | undefined;
+      readonly deleted: boolean;
+    }>,
+    ProjectionStoreV2Error
+  >;
   /** What agents delegated between threads, which a VM's limits go by. */
   readonly getDelegationLoad: (input: {
     readonly parentThreadIds: ReadonlyArray<ThreadId>;
@@ -13355,6 +13368,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return rows.map((row) => ThreadId.make(row.thread_id));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const listVmThreadLinks = Effect.fn("ProjectionStore.listVmThreadLinks")(function* () {
+      const rows = yield* sql<{
+        readonly thread_id: string;
+        readonly vm_id: string | null;
+        readonly delegated_by: string | null;
+        readonly deleted_at: string | null;
+      }>`
+        SELECT
+          thread_id,
+          json_extract(payload_json, '$.vmId') AS vm_id,
+          CASE json_extract(payload_json, '$.lineage.relationshipToParent')
+            WHEN 'subagent' THEN json_extract(payload_json, '$.lineage.parentThreadId')
+          END AS delegated_by,
+          deleted_at
+        FROM orchestration_v2_projection_threads
+        WHERE json_extract(payload_json, '$.isolation') = 'vm'
+      `;
+      return rows.map((row) => ({
+        id: ThreadId.make(row.thread_id),
+        vmId: row.vm_id === null ? undefined : VmId.make(row.vm_id),
+        delegatedBy: row.delegated_by === null ? undefined : ThreadId.make(row.delegated_by),
+        deleted: row.deleted_at !== null,
+      }));
+    }, Effect.mapError(shellSnapshotReadError));
+
     const getDelegationLoad = Effect.fn("ProjectionStore.getDelegationLoad")(function* ({
       parentThreadIds,
       childThreadIds,
@@ -13702,6 +13740,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       findWelcomeThreadId: readOnReader(findWelcomeThreadId),
       listVmThreadIds: readOnReader(listVmThreadIds),
       listThreadIdsOfVm: readOnReader(listThreadIdsOfVm),
+      listVmThreadLinks: readOnReader(listVmThreadLinks),
       getDelegationLoad: readOnReader(getDelegationLoad),
       listActiveShellIndex: readOnReader(listActiveShellIndex),
       listActiveThreads: readOnReader(listActiveThreads),
