@@ -2041,7 +2041,7 @@ const make = Effect.gen(function* () {
 
   /**
    * Under the locks of all the VM's threads, so none can start a run between the check and the
-   * action. One that joined while they were being taken has no lock yet: it is refused like a run.
+   * action. One that joined while they were being taken has no lock yet, so they are taken again.
    */
   const whenVmIdle = Effect.fn("ThreadManagementService.whenVmIdle")(function* <E>(
     threadId: ThreadId,
@@ -2052,27 +2052,30 @@ const make = Effect.gen(function* () {
     onError: (cause: unknown) => E,
   ) {
     const getVm = orchestrator.getThreadVm(threadId).pipe(Effect.mapError(onError));
-    const locked = vmThreadIds(threadId, yield* getVm);
-    yield* withThreadLocks(
-      locked,
-      Effect.gen(function* () {
-        const vm = yield* getVm;
-        for (const { id } of vm.members) {
-          const running =
-            !locked.includes(id) ||
-            latestActiveRun(
-              yield* orchestrator.getThreadRecords(id, ["runs"]).pipe(Effect.mapError(onError)),
-            ) !== undefined;
-          if (running) {
-            return yield* new ThreadVmRunActiveError({
-              threadId,
-              ...(id === threadId ? {} : { otherThread: true }),
-            });
+    const attempt = Effect.gen(function* () {
+      const locked = vmThreadIds(threadId, yield* getVm);
+      return yield* withThreadLocks(
+        locked,
+        Effect.gen(function* () {
+          const vm = yield* getVm;
+          if (vm.members.some(({ id }) => !locked.includes(id))) return false;
+          for (const { id } of vm.members) {
+            const { runs } = yield* orchestrator
+              .getThreadRecords(id, ["runs"])
+              .pipe(Effect.mapError(onError));
+            if (latestActiveRun({ runs }) !== undefined) {
+              return yield* new ThreadVmRunActiveError({
+                threadId,
+                ...(id === threadId ? {} : { otherThread: true }),
+              });
+            }
           }
-        }
-        yield* action(vm);
-      }),
-    );
+          yield* action(vm);
+          return true;
+        }),
+      );
+    });
+    yield* attempt.pipe(Effect.repeat({ until: (acted) => acted }));
   });
 
   const deleteVm: ThreadManagementServiceShape["deleteVm"] = Effect.fn(
