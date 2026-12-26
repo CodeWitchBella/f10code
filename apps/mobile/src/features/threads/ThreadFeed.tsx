@@ -3611,9 +3611,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const openThreadLink = useOpenThreadLink(props.environmentId);
   const openLocalPreview = useOpenLocalPreview();
   const previewTunnelOff = useEnvironmentPreviewTunnelOff(props.environmentId);
-  // Without the tunnel, loopback links fall through to the system browser like any other link.
-  const deviceLoopbackUrl = (href: string) =>
-    previewTunnelOff ? null : loopbackUrlForDevice(href);
   // Recycling a row disposes its native audio player, so a started clip's row stays rendered.
   const [retainedMediaRowId, setRetainedMediaRowId] = useState<string | null>(null);
   const focused = useIsFocused();
@@ -3776,6 +3773,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     guestRoot,
     workspaceRoot: linkRoot,
   } = useThreadLinkRoot(props.environmentId, props.threadId, props.workspaceRoot);
+  // Without the tunnel, loopback links fall through to the system browser like any other link.
+  // So do a VM thread's: they name the guest's localhost, and the tunnel reaches the host's.
+  const deviceLoopbackUrl = (href: string) =>
+    previewTunnelOff || !hostFiles ? null : loopbackUrlForDevice(href);
   const openSkillInstructions = (path: string) => {
     void Haptics.selectionAsync();
     navigation.navigate("ThreadFile", {

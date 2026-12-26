@@ -94,6 +94,7 @@ import {
   type MessageLinkMenuItemId,
   type MessageLinkTarget,
   messageLinkMenuItems,
+  isLoopbackOff,
   messageLinkTarget,
   threadLinkRef,
   threadLinkStep,
@@ -245,6 +246,13 @@ async function findReplyFile(
     pickWorkspaceLinkMatch(relativePath, workspaceRoot, own.entries) ??
     pickCaseInsensitiveLinkMatch(relativePath, own, []);
   return match === null ? null : resolveWorkspaceFilePath(match, workspaceRoot);
+}
+
+function readLoopbackOff(threadRef: ScopedThreadRef): boolean {
+  return isLoopbackOff(
+    appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection.thread,
+    readEnvironmentPreviewTunnelOff(threadRef.environmentId),
+  );
 }
 
 /** The thread's folder on the host; null for a VM thread and for one that isn't loaded. */
@@ -417,7 +425,7 @@ function openMessageLink(
 ) {
   const target = messageLinkTarget(
     href,
-    readEnvironmentPreviewTunnelOff(threadRef.environmentId),
+    readLoopbackOff(threadRef),
     readEnvironmentAppOrigins(threadRef.environmentId),
   );
   switch (target.kind) {
@@ -598,12 +606,12 @@ function threadLinkMenusJson(
     }
   }
   if (urls.size === 0) return "";
-  const tunnelOff = readEnvironmentPreviewTunnelOff(threadRef.environmentId);
+  const loopbackOff = readLoopbackOff(threadRef);
   const appOrigins = readEnvironmentAppOrigins(threadRef.environmentId);
   const homeDirectory = environmentHomeDirectory(threadRef.environmentId);
   const menus = [];
   for (const [url, kindUrl] of urls) {
-    const target = messageLinkTarget(kindUrl, tunnelOff, appOrigins);
+    const target = messageLinkTarget(kindUrl, loopbackOff, appOrigins);
     const ids = messageLinkMenuItems(
       target,
       fileLinkPaths(threadRef, target, directory, workspaceRoot, homeDirectory),
@@ -624,16 +632,16 @@ function runLinkMenuAction(
   directory: string | null,
   open: (url: string) => void,
 ) {
-  const tunnelOff = readEnvironmentPreviewTunnelOff(threadRef.environmentId);
+  const loopbackOff = readLoopbackOff(threadRef);
   const appOrigins = readEnvironmentAppOrigins(threadRef.environmentId);
   // A bare thread URL can arrive with the sentence's punctuation still on it (see the menus).
   const trimmed = url.replace(/[.,;:!?]+$/, "");
-  const written = messageLinkTarget(url, tunnelOff, appOrigins);
+  const written = messageLinkTarget(url, loopbackOff, appOrigins);
   const target =
     written.kind !== "thread" &&
     trimmed !== url &&
     parseThreadLinkHref(trimmed, appOrigins) !== null
-      ? messageLinkTarget(trimmed, tunnelOff, appOrigins)
+      ? messageLinkTarget(trimmed, loopbackOff, appOrigins)
       : written;
   switch (id as MessageLinkMenuItemId) {
     case "open-thread":

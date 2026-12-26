@@ -1,7 +1,7 @@
 import { EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
-import { messageLinkTarget, threadLinkRef } from "./messageLinks.ts";
+import { isLoopbackOff, messageLinkTarget, threadLinkRef } from "./messageLinks.ts";
 
 const here = EnvironmentId.make("env-here");
 const there = EnvironmentId.make("env-there");
@@ -72,11 +72,13 @@ describe("messageLinkTarget", () => {
     ]);
   });
 
-  it("opens a localhost page as a web link when the preview tunnel is off", () => {
-    expect(messageLinkTarget("http://localhost:3000/page", true)).toEqual({
-      kind: "web",
-      url: "http://localhost:3000/page",
-    });
+  it("reaches the host's localhost only for a host thread, with the preview tunnel on", () => {
+    const opens = (...thread: Parameters<typeof isLoopbackOff>) =>
+      messageLinkTarget("http://localhost:3000/page", isLoopbackOff(...thread)).kind;
+    expect(opens({}, false)).toBe("loopback");
+    expect(opens({}, true)).toBe("web");
+    expect(opens({ isolation: "vm" }, false)).toBe("web");
+    expect(opens(undefined, false)).toBe("web");
   });
 });
 

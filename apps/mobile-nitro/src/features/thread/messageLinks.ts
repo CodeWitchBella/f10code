@@ -1,4 +1,4 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, OrchestrationV2AppThread, ScopedThreadRef } from "@t3tools/contracts";
 import {
   normalizeMarkdownLinkDestination,
   parseMarkdownFileLink,
@@ -30,12 +30,23 @@ export type MessageLinkTarget =
   | { readonly kind: "none" };
 
 /**
- * `tunnelOff`: the environment's preview tunnel is disabled, so its localhost pages open as web.
+ * Whether a thread's localhost links can't open on this device. A VM thread's name the guest's
+ * localhost, and the tunnel reaches the host's; a thread that can't be read counts as a VM's.
+ */
+export function isLoopbackOff(
+  thread: Pick<OrchestrationV2AppThread, "isolation"> | undefined,
+  tunnelOff: boolean,
+): boolean {
+  return tunnelOff || thread === undefined || thread.isolation === "vm";
+}
+
+/**
+ * `loopbackOff`: this device can't reach the thread's localhost pages, so they open as web.
  * `appOrigins`: the environment's own server, whose thread routes open in the app.
  */
 export function messageLinkTarget(
   href: string,
-  tunnelOff = false,
+  loopbackOff = false,
   appOrigins: ReadonlyArray<string> = [],
 ): MessageLinkTarget {
   const url = normalizeMarkdownLinkDestination(href);
@@ -46,7 +57,7 @@ export function messageLinkTarget(
   if (run !== null) return { kind: "workflowRun", run };
   if (WEB_URL.test(url)) {
     const web = url.startsWith("//") ? `https:${url}` : url;
-    const loopback = tunnelOff ? null : loopbackUrlForDevice(web);
+    const loopback = loopbackOff ? null : loopbackUrlForDevice(web);
     return loopback === null ? { kind: "web", url: web } : { kind: "loopback", url: loopback };
   }
   if (EXTERNAL_URL.test(url)) return { kind: "external", url };
