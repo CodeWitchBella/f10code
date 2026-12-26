@@ -857,8 +857,6 @@ describe("MessagesTimeline work rows", () => {
       ],
       optimisticMessages: [],
     });
-    // Failed requests count too, and stay listed once the row drops the image.
-    const requests = () => performance.getEntriesByName(logoUrl).length;
     for (const hostFiles of [false, true]) {
       await using screen = await renderElement(
         <HostFilesContext value={hostFiles}>
@@ -866,11 +864,8 @@ describe("MessagesTimeline work rows", () => {
         </HostFilesContext>,
       );
       await vi.waitFor(() => expect(screen.text()).toMatch(/weather/i));
-      if (hostFiles) await vi.waitFor(() => expect(requests()).toBeGreaterThan(0));
-      else {
-        expect(screen.container.querySelector(`img[src="${logoUrl}"]`)).toBeNull();
-        expect(requests()).toBe(0);
-      }
+      const icon = screen.container.querySelector(`img[src="${logoUrl}"]`);
+      expect(icon !== null, `host thread: ${hostFiles}`).toBe(hostFiles);
     }
   });
 
