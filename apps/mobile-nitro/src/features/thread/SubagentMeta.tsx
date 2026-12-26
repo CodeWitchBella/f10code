@@ -376,11 +376,12 @@ function ResolvedSubagentMetadataSegments(props: {
     },
     m,
   );
-  // The line has no room for "Its own worktree" beside the branch, which says as much.
-  const places =
-    child?.vmWorktreePath !== undefined && workspace.some(({ icon }) => icon === "branch")
-      ? workspace.filter(({ icon }) => icon === "branch")
-      : workspace;
+  // The line has room for one: a worktree's branch says as much, but a VM's doesn't say it's a VM.
+  const fits =
+    child?.vmWorktreePath !== undefined ? "branch" : child?.isolation === "vm" ? "folder" : null;
+  const places = workspace.some(({ icon }) => icon === fits)
+    ? workspace.filter(({ icon }) => icon === fits)
+    : workspace;
   const effort = formatSubagentEffort({ modelSlug, modelSelection: selection, provider });
   return (
     <>
@@ -389,7 +390,11 @@ function ResolvedSubagentMetadataSegments(props: {
         labels={[modelLabel, ...(effort ? [effort] : [])]}
       />
       {places.map(({ label, value, icon }) => (
-        <View key={label} layout={SEGMENT_LAYOUT}>
+        <View
+          key={label}
+          // Fixed and short, so the model's name gives way.
+          layout={fits === "folder" ? { ...SEGMENT_LAYOUT, flexShrink: 0 } : SEGMENT_LAYOUT}
+        >
           <MetaSeparator />
           <Icon
             name={icon === "branch" ? "arrow.triangle.branch" : "folder"}
