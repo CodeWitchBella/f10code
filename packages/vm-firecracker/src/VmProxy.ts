@@ -514,8 +514,8 @@ class CheckedAgent extends NodeHttps.Agent {
 /** An established `CONNECT` or one still dialing, which `recheck` closes. */
 interface OpenConnection {
   readonly hostname: string;
-  /** The credential its last request went out with; a plain tunnel has none. */
-  sent?: VmHostCredential["header"];
+  /** Every credential its requests went out with: an earlier one may still be answered. */
+  readonly sent: Array<VmHostCredential["header"]>;
   readonly close: () => void;
 }
 
@@ -846,11 +846,11 @@ export const make = Effect.fnUntraced(function* (
     );
     for (const connection of openConnections.get(threadId) ?? []) {
       const { hostname, sent } = connection;
+      const credential = credentialFor(policy?.credentials ?? [], hostname)?.header;
       if (
         policy === undefined ||
         !isAllowlisted(policy.allowlist, hostname) ||
-        (sent !== undefined &&
-          !sameHeader(sent, credentialFor(policy.credentials, hostname)?.header))
+        sent.some((header) => !sameHeader(header, credential))
       ) {
         connection.close();
       }
@@ -901,8 +901,12 @@ export const make = Effect.fnUntraced(function* (
         "host",
         ...(credential === undefined ? [] : [credential.name.toLowerCase()]),
       ]);
-      if (credential !== undefined) headers[credential.name] = credential.value;
-      tunnel.sent = credential;
+      if (credential !== undefined) {
+        headers[credential.name] = credential.value;
+        if (!tunnel.sent.some((header) => sameHeader(header, credential))) {
+          tunnel.sent.push(credential);
+        }
+      }
       const answer = yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>(
         (resume) => {
           const upstream = NodeHttps.request(
@@ -971,6 +975,7 @@ export const make = Effect.fnUntraced(function* (
       setup: input.setup,
       hostname,
       agent,
+      sent: [],
       close: () => tls.destroy(),
     };
     tunnels.set(tls, tunnel);
@@ -1029,7 +1034,7 @@ export const make = Effect.fnUntraced(function* (
     } else {
       const upstream = dial({ hostname, port: TUNNEL_PORT, addresses });
       joinTunnel({ hostname, upstream, socket, head });
-      trackConnection(threadId, { hostname, close: () => socket.destroy() }, socket);
+      trackConnection(threadId, { hostname, sent: [], close: () => socket.destroy() }, socket);
     }
     // A recheck meanwhile didn't see this connection.
     if (readAt !== rechecks) yield* recheckThread(threadId);

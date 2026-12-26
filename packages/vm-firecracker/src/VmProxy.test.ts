@@ -316,12 +316,16 @@ describe("VmProxy", () => {
           Effect.exit,
           Effect.forkScoped({ startImmediately: true }),
         );
+      let sendMore = (_data: string) => {};
       const [plain, other, intercepted] = [
         yield* open("plain.example.net"),
         yield* open("kept.example.net"),
         yield* open("allowed.example", {
           ca,
           request: "GET /held HTTP/1.1\r\nHost: allowed.example\r\n\r\n",
+          onSent: (send: (data: string) => void) => {
+            sendMore = send;
+          },
         }),
       ];
       yield* Effect.forEach([1, 2, 3], () => Queue.take(upstream.requests));
@@ -337,6 +341,9 @@ describe("VmProxy", () => {
         allowlist: ["allowed.example", "kept.example.net"],
         credentials: [kept, { host: "allowed.example" }],
       });
+      // Sent without the credential while the answer to the one that had it still comes in.
+      sendMore("GET /next HTTP/1.1\r\nHost: allowed.example\r\n\r\n");
+      yield* Queue.take(upstream.requests);
       yield* proxy.recheck;
       yield* Fiber.join(plain);
       yield* Fiber.join(intercepted);

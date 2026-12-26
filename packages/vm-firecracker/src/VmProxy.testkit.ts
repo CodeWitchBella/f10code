@@ -264,7 +264,12 @@ export const guestTunnel = (
   socketPath: string,
   authority: string,
   servername: string,
-  options: { readonly ca?: string; readonly request?: string } = {},
+  options: {
+    readonly ca?: string;
+    readonly request?: string;
+    /** Gets a way to send more in the tunnel, once the first request is out. */
+    readonly onSent?: (send: (data: string) => void) => void;
+  } = {},
 ) =>
   Effect.callback<{ readonly connect: string; readonly tunneled: string | undefined }, Error>(
     (resume) => {
@@ -291,12 +296,13 @@ export const guestTunnel = (
           );
           return;
         }
-        const tls = NodeTls.connect({ socket, servername, ca: options.ca ?? TEST_CERT }, () =>
+        const tls = NodeTls.connect({ socket, servername, ca: options.ca ?? TEST_CERT }, () => {
           tls.write(
             options.request ??
               `GET /through HTTP/1.1\r\nHost: ${servername}\r\nConnection: close\r\n\r\n`,
-          ),
-        );
+          );
+          options.onSent?.((data) => void tls.write(data));
+        });
         const tunneled: Array<Buffer> = [];
         tls.on("data", (chunk: Buffer) => tunneled.push(chunk));
         tls.on("error", (error: Error) => resume(Effect.fail(error)));
