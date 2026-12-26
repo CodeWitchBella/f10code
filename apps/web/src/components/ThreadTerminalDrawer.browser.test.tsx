@@ -348,6 +348,7 @@ vi.mock("../editorPreferences", () => ({
 }));
 vi.mock("../state/vmThread", () => ({
   useHostFiles: (ref: ScopedThreadRef) => !fixture.vmThreadIds.has(ref.threadId),
+  useVmThreadFolder: () => "/workspace",
 }));
 vi.mock("./preview/openTerminalLinkInPreview", () => ({ openTerminalLinkInPreview: () => {} }));
 vi.mock("~/localApi", () => ({ readLocalApi: () => null }));

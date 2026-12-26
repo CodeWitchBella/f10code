@@ -87,6 +87,7 @@ vi.mock("~/state/entities", () => ({
 }));
 vi.mock("~/state/vmThread", () => ({
   useIsVmThread: () => state.thread?.isolation === "vm",
+  useSharesVmFolder: () => false,
 }));
 vi.mock("~/state/filesystem", () => ({
   useFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false, error: null }),
