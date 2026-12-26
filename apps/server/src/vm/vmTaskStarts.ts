@@ -22,7 +22,7 @@ const hasOwnVm = (tree: VmTree, threadId: ThreadId) =>
   tree.threads.get(threadId) === VmId.make(threadId);
 
 /** The VMs made for tasks that tasks still work in, but for `except`. */
-export const busyTaskVms = (
+const busyTaskVms = (
   tree: VmTree,
   working: ReadonlyArray<{ readonly childThreadId: ThreadId }>,
   except: VmId | undefined,
