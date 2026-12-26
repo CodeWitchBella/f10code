@@ -1538,6 +1538,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       // Sending the redacted credential back keeps the secret.
       yield* serverSettings.updateSettings(withCredential(credentialOf(forClient)!));
       assert.equal(credentialOf(yield* serverSettings.getSettings)?.value, "pypi-secret");
+
+      // A project that takes over the environment's credentials gets their secrets too.
+      const host = "npm.example.com";
+      yield* serverSettings.updateSettings({
+        vmNetworkCredentials: { [host]: { scheme: "bearer", value: "npm-secret" } },
+      });
+      const taken = yield* serverSettings.updateSettings({
+        projectSettingsOverrides: {
+          [project]: {
+            vmNetworkCredentials: {
+              [host]: { scheme: "bearer", value: "", valueRedacted: true },
+            },
+          },
+        },
+      });
+      const own = taken.projectSettingsOverrides[project]?.vmNetworkCredentials;
+      assert.equal(own?.[host]?.value, "npm-secret");
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 

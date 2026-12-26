@@ -287,7 +287,7 @@ export function planMcpServerSecrets(
       return redacted;
     }
     if (!site.variable.valueRedacted) return plain;
-    const from =
+    const named =
       storedAs === undefined
         ? secretName
         : siteSecretName({
@@ -295,6 +295,11 @@ export function planMcpServerSecrets(
             server: storedAs.server,
             variable: { ...plain, name: storedAs.variable },
           });
+    // A project's first own VM credentials start as a copy of the environment's it replaces.
+    const from =
+      site.variableKind === "vm" && !stored.has(named)
+        ? siteSecretName({ ...site, owner: { kind: "environment" } })
+        : named;
     const previous = stored.get(from);
     if (previous === undefined) return plain;
     kept.add(secretName);
