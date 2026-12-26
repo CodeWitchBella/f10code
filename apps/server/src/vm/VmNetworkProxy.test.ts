@@ -68,7 +68,7 @@ describe("VmNetworkProxy", () => {
         const policyFor = yield* VmNetworkProxy.makeVmNetworkPolicy;
         const policy = yield* policyFor(ThreadId.make("thread-vm"));
         assert.deepEqual(policy.allowlist, ["registry.npmjs.org"]);
-        // The project's credentials replace the environment's; one with no value sends nothing.
+        // The project's credentials replace the environment's; one with no value sends nothing, nor does a wider entry there.
         assert.deepEqual(policy.credentials, [
           {
             host: "pypi.example.com",
@@ -79,6 +79,7 @@ describe("VmNetworkProxy", () => {
           },
           { host: "*.example.org", header: { name: "authorization", value: "Bearer ghp_x" } },
           { host: "gitlab.example.com", header: { name: "PRIVATE-TOKEN", value: "glpat" } },
+          { host: "missing.example.com" },
         ]);
         assert.deepEqual(yield* policy.providerCredential({ refresh: true }), {
           type: "oauth",

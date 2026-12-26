@@ -8,6 +8,7 @@ import * as NodeChildProcess from "node:child_process";
 import { ThreadId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -277,6 +278,75 @@ describe("VmProxy", () => {
         "allowed.example",
       ]);
       assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("closes open connections to hosts and credentials the thread has lost", () =>
+    Effect.gen(function* () {
+      const held = yield* Deferred.make<void>();
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["part", held] }));
+      const kept = { host: "kept.example", header: { name: "x-token", value: "kept" } };
+      const lost = { host: "allowed.example", header: { name: "x-token", value: "lost" } };
+      const policy = yield* Ref.make<VmProxy.VmNetworkPolicy>({
+        ...denyAll,
+        allowlist: ["*.example", "plain.example.net", "kept.example.net"],
+        credentials: [lost],
+      });
+      const connected = yield* Deferred.make<void>();
+      const looked = yield* Deferred.make<void>();
+      const proxy = yield* VmProxy.make({
+        policy: () => Ref.get(policy),
+        lookup: (hostname) =>
+          (hostname === "late.example"
+            ? Deferred.succeed(looked, undefined).pipe(Effect.andThen(Deferred.await(connected)))
+            : Effect.void
+          ).pipe(Effect.as([{ address: PUBLIC_ADDRESS, family: 4 }])),
+        dial: () => NodeNet.connect(upstream.port, "127.0.0.1"),
+        upstreamCa: TEST_CERT,
+      });
+      const socketPath = yield* serveProxy(proxy, threadId);
+      const ca = body(
+        yield* guestRequest(
+          socketPath,
+          "GET /ca.pem HTTP/1.1\r\nHost: ca.t3.internal\r\nConnection: close\r\n\r\n",
+        ),
+      );
+      const open = (hostname: string, options = {}) =>
+        guestTunnel(socketPath, `${hostname}:443`, "allowed.example", options).pipe(
+          Effect.exit,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+      const [plain, other, intercepted] = [
+        yield* open("plain.example.net"),
+        yield* open("kept.example.net"),
+        yield* open("allowed.example", {
+          ca,
+          request: "GET /held HTTP/1.1\r\nHost: allowed.example\r\n\r\n",
+        }),
+      ];
+      yield* Effect.forEach([1, 2, 3], () => Queue.take(upstream.requests));
+      // Checked before the change, and connected only after it.
+      const late = yield* guestRequest(
+        socketPath,
+        "CONNECT late.example:443 HTTP/1.1\r\n\r\n",
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Deferred.await(looked);
+
+      yield* Ref.set(policy, {
+        ...denyAll,
+        allowlist: ["allowed.example", "kept.example.net"],
+        credentials: [kept, { host: "allowed.example" }],
+      });
+      yield* proxy.recheck;
+      yield* Fiber.join(plain);
+      yield* Fiber.join(intercepted);
+      yield* Deferred.succeed(connected, undefined);
+      assert.equal(yield* Fiber.join(late), "");
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+      assert.isUndefined(other.pollUnsafe());
+      yield* Deferred.succeed(held, undefined);
+      const finished = yield* Fiber.join(other).pipe(Effect.flatten);
+      assert.include(finished.tunneled, "part");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -1115,12 +1185,14 @@ const gitFixture = Effect.gen(function* () {
 
   const branch = yield* Ref.make<string | null>(THREAD_BRANCH);
   const allowlist = yield* Ref.make<ReadonlyArray<string>>([]);
+  const credentials = yield* Ref.make<ReadonlyArray<VmProxy.VmHostCredential>>([]);
   const proxy = yield* VmProxy.make({
     policy: () =>
-      Effect.all([Ref.get(branch), Ref.get(allowlist)]).pipe(
-        Effect.map(([current, allowed]) => ({
+      Effect.all([Ref.get(branch), Ref.get(allowlist), Ref.get(credentials)]).pipe(
+        Effect.map(([current, allowed, added]) => ({
           ...denyAll,
           allowlist: allowed,
+          credentials: added,
           git: {
             workspaceRoot: project,
             branch: current,
@@ -1152,6 +1224,7 @@ const gitFixture = Effect.gen(function* () {
     proxy,
     branch,
     allowlist,
+    credentials,
     routeGitLog,
     blocked,
     socketPath: yield* serveProxy(proxy, threadId),
@@ -1936,7 +2009,7 @@ describe("VmProxy git route", () => {
 
   it.live("takes the shared setup from the project's own default branch, never a fork's", () =>
     Effect.gen(function* () {
-      const { root, project, proxy, git, branch, allowlist } = yield* gitFixture;
+      const { root, project, proxy, git, branch, allowlist, credentials } = yield* gitFixture;
       for (const remote of ["origin", "fork"]) {
         yield* git(root, "init", "-q", "--bare", "-b", "main", `${root}/${remote}.git`);
         yield* git(project, "remote", "add", remote, `${root}/${remote}.git`);
@@ -1957,16 +2030,24 @@ describe("VmProxy git route", () => {
       // Its image is for threads with the same network, so only if the setup kept to that.
       const setupSocket = yield* serveProxy(proxy, threadId, () => {}, true);
       const connect = guestRequest(setupSocket, "CONNECT npm.example:443 HTTP/1.1\r\n\r\n");
+      const before = yield* repository!.setup!.access;
       yield* connect;
-      assert.isTrue(yield* repository!.setup!.keptAccess);
+      assert.isTrue(yield* before.kept);
       yield* Ref.set(allowlist, ["pypi.example"]);
       yield* connect;
       yield* Ref.set(allowlist, []);
-      assert.isFalse(yield* repository!.setup!.keptAccess);
-      const access = Effect.map(proxy.repository(threadId), (found) => found!.setup!.access);
-      assert.equal(yield* access, repository!.setup!.access);
-      yield* Ref.set(allowlist, ["pypi.example"]);
-      assert.notEqual(yield* access, repository!.setup!.access);
+      assert.isFalse(yield* before.kept);
+      const key = Effect.map(repository!.setup!.access, (access) => access.key);
+      assert.equal(yield* key, before.key);
+      const wildcard = { host: "*.example", header: { name: "x-token", value: "hunter2" } };
+      const keys = [before.key];
+      // A host that goes without the wildcard's credential is another access than one with it.
+      for (const added of [[], [wildcard], [wildcard, { host: "pypi.example" }]]) {
+        yield* Ref.set(allowlist, ["pypi.example"]);
+        yield* Ref.set(credentials, added);
+        keys.push(yield* key);
+      }
+      assert.lengthOf(new Set(keys), 4);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

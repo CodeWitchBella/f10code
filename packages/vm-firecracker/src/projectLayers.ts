@@ -364,9 +364,11 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     const shared =
       defaultBranch !== undefined &&
       (yield* committedScript(repository, tools, defaultBranch)) === script;
+    const access = yield* setup.access;
     return {
+      access,
       commit: shared ? defaultBranch : start,
-      suffix: shared && setup.ownAccess !== true ? ".setup" : BRANCH_SETUP_SUFFIX,
+      suffix: shared && !access.own ? ".setup" : BRANCH_SETUP_SUFFIX,
       key: sha256(
         [
           setup.projectId,
@@ -374,7 +376,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
           script ?? "",
           setup.script ?? "",
           shared ? "" : start,
-          setup.access,
+          access.key,
         ].join("\0"),
       ),
     };
@@ -386,18 +388,20 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     store: string,
     tools: ProjectLayerTools,
     setup: ProjectLayerSetup,
-    { commit, key, suffix }: NonNullable<Effect.Success<ReturnType<typeof setupOf>>>,
+    { access, commit, key, suffix }: NonNullable<Effect.Success<ReturnType<typeof setupOf>>>,
     target: string,
   ) {
     const { staging, image } = yield* stage(repository, store, tools, commit);
     const output = path.join(staging, "setup.img");
-    yield* setup.run({ workspace: image, script: repository.setup?.script, output });
+    yield* setup
+      .run({ workspace: image, script: repository.setup?.script, output })
+      .pipe(Effect.onError(() => access.kept));
     yield* fs.chmod(output, 0o444).pipe(Effect.mapError(storeError));
     yield* fs
       .link(output, target)
       .pipe(Effect.mapError((cause) => new ProjectLayerError({ step: "link", cause })));
     // Its key names the access it started with. Built partly with other access, it stays this thread's.
-    if (repository.setup !== undefined && !(yield* repository.setup.keptAccess)) return;
+    if (!(yield* access.kept)) return;
     const stored = path.join(store, yield* newName(`-${sha256(setup.image)}-${key}${suffix}`));
     yield* fs.rename(output, stored).pipe(Effect.mapError(storeError));
   }, Effect.scoped);
@@ -541,50 +545,63 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
         new ProjectLayerError({ step: "link", cause });
       // Replaced in one step, so a failed build leaves a thread's old image in place.
       const pending = `${input.target}.pending`;
-      yield* fs.remove(pending, { force: true }).pipe(Effect.mapError(linkError));
-      const setup = yield* setupOf(
-        input.repository,
-        input.tools,
-        input.setup.image,
-        input.existingDisk,
-      );
-      if (setup === undefined) {
-        return yield* fs.remove(input.target, { force: true }).pipe(Effect.mapError(linkError));
-      }
-      const linkNewest = withRepositoryLock(
-        store,
-        retryOnceIfSwept(
+      /** Links one for the thread's access as it starts; false if that is no longer its access. */
+      const linkOnce = Effect.gen(function* () {
+        yield* fs.remove(pending, { force: true }).pipe(Effect.mapError(linkError));
+        const setup = yield* setupOf(
+          input.repository,
+          input.tools,
+          input.setup.image,
+          input.existingDisk,
+        );
+        if (setup === undefined) {
+          yield* fs.remove(input.target, { force: true }).pipe(Effect.mapError(linkError));
+          return true;
+        }
+        const linkNewest = withRepositoryLock(
+          store,
+          retryOnceIfSwept(
+            Effect.gen(function* () {
+              const now = yield* Clock.currentTimeMillis;
+              const newest = newestFirst(
+                yield* fs
+                  .readDirectory(store)
+                  .pipe(Effect.catchIf(isNotFound, () => Effect.succeed([]))),
+                SETUP_NAME,
+              ).find((name) => setupKeyOf(name) === setup.key);
+              if (newest === undefined || !isFresh(newest, now)) return false;
+              yield* fs.link(path.join(store, newest), pending);
+              return true;
+            }),
+          ),
+        );
+        // A build holds only its own setup's lock: other disks of the repository go on meanwhile.
+        if (!(yield* linkNewest)) {
+          yield* withRepositoryLock(
+            `${store}\0${setup.key}`,
+            Effect.gen(function* () {
+              if (yield* linkNewest) return;
+              yield* buildSetup(input.repository, store, input.tools, input.setup, setup, pending);
+            }),
+          );
+        }
+        return yield* withRepositoryLock(
+          store,
           Effect.gen(function* () {
-            const now = yield* Clock.currentTimeMillis;
-            const newest = newestFirst(
-              yield* fs
-                .readDirectory(store)
-                .pipe(Effect.catchIf(isNotFound, () => Effect.succeed([]))),
-              SETUP_NAME,
-            ).find((name) => setupKeyOf(name) === setup.key);
-            if (newest === undefined || !isFresh(newest, now)) return false;
-            yield* fs.link(path.join(store, newest), pending);
+            // Waiting for a build, this thread's or another's, takes minutes.
+            const access = yield* input.repository.setup?.access ?? Effect.undefined;
+            if (access?.key !== setup.access.key) return false;
+            yield* fs.rename(pending, input.target).pipe(Effect.mapError(linkError));
+            yield* sweepRepository(store).pipe(Effect.ignore);
             return true;
           }),
-        ),
-      );
-      // A build holds only its own setup's lock: other disks of the repository go on meanwhile.
-      if (!(yield* linkNewest)) {
-        yield* withRepositoryLock(
-          `${store}\0${setup.key}`,
-          Effect.gen(function* () {
-            if (yield* linkNewest) return;
-            yield* buildSetup(input.repository, store, input.tools, input.setup, setup, pending);
-          }),
+        );
+      });
+      while (!(yield* linkOnce)) {
+        yield* Effect.logInfo(
+          "A thread's access changed while its VM setup was made; starting over",
         );
       }
-      yield* withRepositoryLock(
-        store,
-        Effect.gen(function* () {
-          yield* fs.rename(pending, input.target).pipe(Effect.mapError(linkError));
-          yield* sweepRepository(store).pipe(Effect.ignore);
-        }),
-      );
     }),
 
     /**

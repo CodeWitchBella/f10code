@@ -358,15 +358,20 @@ export interface VmProjectSetup {
   readonly commits: Effect.Effect<VmSetupCommits>;
   /** The project settings' setup, run after the committed one. */
   readonly script?: string;
+  /** What the setup may reach for this thread now; it can change while one is made. */
+  readonly access: Effect.Effect<VmSetupAccess>;
+}
+
+export interface VmSetupAccess {
   /**
-   * What the setup may reach for this thread, in one string. Keys its images too: one made with
+   * Keyed by a secret, since it stands for credentials too. Keys images as well: one made with
    * more hosts or credentials must not reach a thread with less, nor one with less stand in for it.
    */
-  readonly access: string;
-  /** That access is the thread's own, so few other threads would ever get its images. */
-  readonly ownAccess?: true;
-  /** Whether everything the setup did so far went out with `access`, which can change meanwhile. */
-  readonly keptAccess: Effect.Effect<boolean>;
+  readonly key: string;
+  /** The access is the thread's own, so few other threads would ever get its images. */
+  readonly own: boolean;
+  /** Whether all the setup sent since went out with this access. Forgets what it sent. */
+  readonly kept: Effect.Effect<boolean>;
 }
 
 /**

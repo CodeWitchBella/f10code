@@ -355,7 +355,9 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
     yield* Effect.forEach(
       open,
       Effect.fnUntraced(function* ({ threadId, name, bridge }) {
-        const transport = yield* options.allowed(threadId, name);
+        const transport = yield* options
+          .allowed(threadId, name)
+          .pipe(Effect.catchCause(() => Effect.undefined));
         if (transport === undefined || transportKey(transport) !== bridge.key) bridge.close();
       }),
       { concurrency: "unbounded", discard: true },

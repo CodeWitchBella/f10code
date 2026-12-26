@@ -61,6 +61,7 @@ export class VmNetworkProxy extends Context.Service<
     readonly caMadeAt: number;
     readonly blocked: VmProxy.VmProxy["blocked"];
     readonly repository: VmProxy.VmProxy["repository"];
+    readonly recheck: VmProxy.VmProxy["recheck"];
     readonly refreshBranches: VmProxy.VmProxy["refreshBranches"];
     /**
      * A proxy to the thread's allowlist, as it is for each connection, for one page the host draws
@@ -162,14 +163,13 @@ const credentialHeader = (
   }
 };
 
-/** One the thread turned off keeps its place without a header, so no wider entry stands in for it. */
+/** One without a header keeps its place, so no wider entry stands in for it. */
 const hostCredentials = (
   credentials: ResolvedVmAccess["credentials"],
 ): ReadonlyArray<VmProxy.VmHostCredential> =>
-  credentials.flatMap(({ entry, credential }) => {
-    if (credential === null) return [{ host: entry }];
-    const header = credentialHeader(credential);
-    return header === undefined ? [] : [{ host: entry, header }];
+  credentials.map(({ entry, credential }) => {
+    const header = credential === null ? undefined : credentialHeader(credential);
+    return { host: entry, ...(header === undefined ? {} : { header }) };
   });
 
 /**
@@ -352,7 +352,7 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
   yield* blocked.pipe(Stream.runForEach(report));
 });
 
-/** Binds the policy and reports denials; build it where the projection and registry exist. */
+/** Binds the policy, applies its changes to open connections and reports denials; build it where the projection and registry exist. */
 export const layerPolicy = Layer.effectDiscard(
   Effect.gen(function* () {
     const proxy = yield* VmNetworkProxy;
@@ -360,6 +360,11 @@ export const layerPolicy = Layer.effectDiscard(
     yield* proxy.bindPolicy(
       yield* makeVmNetworkPolicy,
       yield* makeReplayFor(replay === undefined ? undefined : yield* replay.makeAnswer),
+    );
+    const vmAccess = yield* VmAccess.VmAccess;
+    yield* vmAccess.changes.pipe(
+      Stream.runForEach(() => proxy.recheck),
+      Effect.forkScoped,
     );
     yield* forkParked(reportBlockedRequests(proxy.blocked));
   }),

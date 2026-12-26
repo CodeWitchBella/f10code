@@ -294,7 +294,7 @@ describe("project layers", () => {
           readonly script?: string;
           readonly image?: string;
           readonly projectId?: string;
-          readonly access?: string;
+          readonly access?: string | Effect.Effect<string>;
           readonly accessChanged?: boolean;
           readonly target?: string;
           readonly existingDisk?: boolean;
@@ -313,8 +313,16 @@ describe("project layers", () => {
                   defaultBranch: "defaultBranch" in input ? input.defaultBranch : bare,
                 }),
                 ...(input.script === undefined ? {} : { script: input.script }),
-                access: input.access ?? "npm",
-                keptAccess: Effect.succeed(input.accessChanged !== true),
+                access: Effect.map(
+                  Effect.isEffect(input.access)
+                    ? input.access
+                    : Effect.succeed(input.access ?? "npm"),
+                  (key) => ({
+                    key,
+                    own: false,
+                    kept: Effect.succeed(input.accessChanged !== true),
+                  }),
+                ),
               },
             };
             yield* layers.linkSetup({
@@ -355,6 +363,13 @@ describe("project layers", () => {
         assert.notEqual(widerNext?.ino, widerFirst?.ino);
         assert.equal((yield* link(wider))?.ino, widerNext?.ino);
         assert.equal((yield* link({ start: bare, script }))?.ino, configured?.ino);
+        // Narrowed after it asked for the wider image: it starts over and gets the narrower one.
+        const seen = ["npm and pypi"];
+        const narrowed = Effect.sync(() => seen.pop() ?? "npm");
+        assert.equal(
+          (yield* link({ start: bare, script, access: narrowed }))?.ino,
+          configured?.ino,
+        );
         assert.lengthOf(runs, 4);
 
         // A branch with the default branch's script can change only what no image shows.
