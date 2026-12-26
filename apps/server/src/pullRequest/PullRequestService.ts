@@ -806,6 +806,13 @@ function withRateLimitBackoff(
     replyToThread: interactive("replyToThread", api.replyToThread),
     setReaction: interactive("setReaction", api.setReaction),
     setThreadResolution: interactive("setThreadResolution", api.setThreadResolution),
+    ...(api.repositoryAt === undefined ? {} : { repositoryAt: api.repositoryAt }),
+    ...(api.findChangeRequestByHead === undefined
+      ? {}
+      : { findChangeRequestByHead: wrap("findChangeRequestByHead", api.findChangeRequestByHead) }),
+    ...(api.openChangeRequest === undefined
+      ? {}
+      : { openChangeRequest: interactive("openChangeRequest", api.openChangeRequest) }),
   };
   // Optional provider methods must be forwarded too; returning the interface alone permits omissions.
   return wrapped satisfies PullRequestProviderApi &
