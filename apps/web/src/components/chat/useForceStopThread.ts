@@ -4,7 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { FORCE_STOP_SHARED_VM } from "@t3tools/client-runtime/vm-access";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useServerConfigs } from "../../state/entities";
@@ -27,19 +27,23 @@ export function useForceStopThread(environmentId: EnvironmentId) {
   const supported =
     useServerConfigs().get(environmentId)?.environment.capabilities.threadForceStop === true;
   const canForceStop = permitted && supported;
+  /** Dialogs queue, so a second click would ask again once the first is answered. */
+  const askingRef = useRef(false);
   const [stoppingThreadId, setStoppingThreadId] = useState<ThreadId | null>(null);
   /** Pass the run that ignored Stop, so a Force stop left open cannot hit a newer run. */
   const forceStopThread = async (threadId: ThreadId, runId?: RunId) => {
-    if (!canForceStop || stoppingThreadId !== null) return;
+    if (!canForceStop || stoppingThreadId !== null || askingRef.current) return;
+    askingRef.current = true;
     const shared = await threadSharesVm({ environmentId, threadId });
-    if (shared === undefined) return;
-    if (shared) {
-      const confirmed = await requestConfirmDialog(
-        [m(msg("Force stop the agent?")), m(FORCE_STOP_SHARED_VM)].join("\n"),
-        { variant: "destructive" },
-      );
-      if (confirmed !== true) return;
-    }
+    const confirmed =
+      shared === true
+        ? await requestConfirmDialog(
+            [m(msg("Force stop the agent?")), m(FORCE_STOP_SHARED_VM)].join("\n"),
+            { variant: "destructive" },
+          )
+        : shared === false;
+    askingRef.current = false;
+    if (confirmed !== true) return;
     setStoppingThreadId(threadId);
     const result = await forceStop({
       environmentId,
