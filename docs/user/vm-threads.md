@@ -81,18 +81,29 @@ The agent can push to the default branch unless your remote protects it from you
 
 ## Isolated VMs on Ubuntu
 
-Ubuntu restricts user namespaces with AppArmor, doesn't install `newuidmap` and `newgidmap`, and opens `/dev/kvm` only to the `kvm` group, so out of the box VMs can't run isolated there, and not contained either. F10 Code's VM launcher package, `f10code-vm-launcher`, sets it up. It needs Ubuntu 26.04 or newer; 24.04 isn't supported.
+VMs need a small package on Ubuntu, `f10code-vm-launcher`. It needs Ubuntu 26.04 or newer; 24.04 isn't supported.
 
-The apt package `f10code-server` installs it too. For any other install, such as the Flatpak or a server installed with `install.sh`, add F10 Code's apt repository (`nightly.sources` for Nightly) and install the launcher by itself:
+The apt package `f10code-server` brings it along. With any other install, such as the Flatpak or a server installed with `install.sh`, add F10 Code's apt repository (`nightly.sources` for Nightly) and install it yourself:
 
 ```sh
 sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/stable.sources
 sudo apt update && sudo apt install f10code-vm-launcher
 ```
 
-The package installs F10 Code's VM launcher as `/usr/libexec/f10-vm/f10-vm-launch`, an AppArmor profile that lets that launcher make user namespaces, a udev rule that opens `/dev/kvm` to every user (as Fedora does, so each VM's own user ID can use it), and the `uidmap` and `acl` packages it needs. `sudo apt upgrade` keeps it current. If **Availability** says the launcher doesn't match, run `sudo apt update && sudo apt upgrade`, so the app and the launcher come from the same release; with an install that isn't from apt, also update F10 Code itself. To remove it, run `sudo apt purge f10code-vm-launcher`; that leaves the repository and the `uidmap` and `acl` packages in place.
+`sudo apt upgrade` keeps it current. If **Availability** says the launcher doesn't match, run `sudo apt update && sudo apt upgrade`, and update F10 Code itself if it isn't from apt.
 
-The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. Its `/dev/kvm` rule likewise lets every account on the host use KVM, as Fedora does by default: each VM's own user ID has no groups, so the `kvm` group can't grant it. If you rely on Ubuntu's restriction or on the `kvm` group, don't install it: VM threads then can't run on that host. `f10code-server` needs it, so that leaves out the server package too.
+To remove it, run `sudo apt purge f10code-vm-launcher`. The repository and the `uidmap` and `acl` packages stay.
+
+### What the Ubuntu package changes
+
+It loosens two of Ubuntu's defaults, to about what Fedora has:
+
+- **User namespaces.** Ubuntu lets a program use them fully only if an AppArmor profile allows it. The package adds a profile for F10 Code's launcher, `/usr/libexec/f10-vm/f10-vm-launch`. This reaches further than VMs: any program run by a user who starts the launcher can get the same access through it.
+- **`/dev/kvm`.** Ubuntu opens it only to the `kvm` group. The package opens it to every account on the computer, because each VM runs as a user ID of its own, which has no groups.
+
+It also installs `uidmap` and `acl`, which the launcher needs.
+
+These limits are defense in depth, not a security boundary: they make bugs in Linux harder to reach. We think loosening them is a better tradeoff than running a service as root. To keep them, don't install the package. VM threads then can't run on that computer, and you can't use `f10code-server` there either, since it needs the package.
 
 ## Start a VM thread
 
