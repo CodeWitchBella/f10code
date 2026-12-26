@@ -5,12 +5,10 @@ commit records how.
 
 ## Next, in order
 
-1. **Access per project and thread.** One menu for forge access, readable threads, network,
-   credentials and MCP servers.
-2. **Several threads in one VM**, then agents delegating: to the same VM by default, or to a new one.
-3. **More MCP for VM threads**: `request_secret` as a proxy credential, forge tools for the project's
+1. **Several threads in one VM**, then agents delegating: to the same VM by default, or to a new one.
+2. **More MCP for VM threads**: `request_secret` as a proxy credential, forge tools for the project's
    own repository, and reading handed-over threads and listed projects.
-4. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
+3. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
    per VM. The site's isolation page says they're coming soon.
 
 ## Later
