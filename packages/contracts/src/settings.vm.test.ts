@@ -8,7 +8,7 @@ import {
   ServerSettings,
   ServerSettingsPatch,
 } from "./settings.ts";
-import type { VmNetworkCredentials } from "./vm.ts";
+import { VmAccessChange, type VmNetworkCredentials } from "./vm.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
@@ -140,5 +140,27 @@ describe("ServerSettings VM isolation", () => {
         projectSettingsOverrides: { [project]: { vmSetupScript: "true" } },
       }),
     ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+  });
+
+  it("lets VM threads open pull requests and read no project, until a provider manager says otherwise", () => {
+    const project = ProjectId.make("vm-project");
+    expect(decodeServerSettings({})).toMatchObject({
+      vmForgeAccess: "open-pull-requests",
+      vmReadableProjects: [],
+    });
+    for (const change of [{ vmForgeAccess: "read" }, { vmReadableProjects: [project] }] as const) {
+      expect(requiredScopesForServerSettingsPatch(change)).toEqual([AuthProvidersManageScope]);
+      expect(
+        requiredScopesForServerSettingsPatch({ projectSettingsOverrides: { [project]: change } }),
+      ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+    }
+  });
+
+  it("refuses a thread's access change for something that is no host", () => {
+    const isChange = Schema.is(VmAccessChange);
+    expect(isChange({ network: { "*.example.com": true, "api.example.com": null } })).toBe(true);
+    for (const entry of ["127.0.0.1", "localhost", "API.example.com", "a.example.com:22"]) {
+      expect(isChange({ network: { [entry]: true } }), entry).toBe(false);
+    }
   });
 });

@@ -166,6 +166,7 @@ import * as VmHost from "@t3tools/vm-firecracker/host";
 import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as VmBranches from "./vm/VmBranches.ts";
+import * as VmAccess from "./vm/VmAccess.ts";
 import * as VmClaude from "./vm/VmClaude.ts";
 import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
@@ -877,6 +878,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   VmNetworkProxy.layerPolicy.pipe(
     Layer.provide(VmUserMcp.layer),
+    Layer.provide(VmAccess.layer),
     Layer.provide(
       Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer, IdAllocator.layer),
     ),
@@ -886,6 +888,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(
       Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer, IdAllocator.layer),
     ),
+  ),
+  VmAccess.layer.pipe(
+    Layer.provide(Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer)),
   ),
   VmWorkspaceFiles.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   VmEditorAccess.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),

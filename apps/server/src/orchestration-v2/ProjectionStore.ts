@@ -1478,6 +1478,7 @@ export function applyToProjection(
     case "thread.active-reordered":
     case "thread.tags-updated":
     case "thread.tool-overrides-updated":
+    case "thread.vm-access-updated":
     case "thread.pull-request-synced":
     case "thread.issue-synced":
       return {
@@ -3123,6 +3124,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.active-reordered":
             case "thread.tags-updated":
             case "thread.tool-overrides-updated":
+            case "thread.vm-access-updated":
             case "thread.visited":
             case "thread.marked-unread":
             case "thread.metadata-updated":
@@ -4102,6 +4104,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.active-reordered" &&
             event.type !== "thread.tags-updated" &&
             event.type !== "thread.tool-overrides-updated" &&
+            event.type !== "thread.vm-access-updated" &&
             event.type !== "thread.visited" &&
             event.type !== "thread.visit-recorded" &&
             event.type !== "thread.marked-unread" &&

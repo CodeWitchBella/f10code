@@ -136,6 +136,7 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
+  ProjectId,
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
@@ -200,6 +201,7 @@ import { shellReplayFromChanges } from "./orchestration-v2/ShellChangeLog.ts";
 import {
   ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
   ProjectionStoreThreadNotFoundError,
+  ProjectionStoreV2,
 } from "./orchestration-v2/ProjectionStore.ts";
 import {
   coalesceLiveUpdatedEvents,
@@ -348,6 +350,8 @@ import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
 } from "@t3tools/shared/socketFrameParts";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
+import { widensVmAccess } from "@t3tools/shared/vmAccess";
 import { isTelemetryIdHash } from "@t3tools/shared/telemetryId";
 import {
   sameUsageLimitCommandCoverage,
@@ -361,6 +365,7 @@ import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmFileRpcs from "./vm/VmFileRpcs.ts";
+import * as VmAccess from "./vm/VmAccess.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -1315,6 +1320,8 @@ const VM_WS_RPC_TAGS = [
   WS_METHODS.subscribeVmState,
   WS_METHODS.threadsDeleteVm,
   WS_METHODS.threadsStopVm,
+  WS_METHODS.threadsGetVmAccess,
+  WS_METHODS.threadsUpdateVmAccess,
   WS_METHODS.threadsOpenVmInEditor,
 ] as const;
 export const VmWsRpcGroup = pickServerWsRpcGroup(VM_WS_RPC_TAGS);
@@ -2498,6 +2505,18 @@ export const layerServerConfigWsRpc = (options: {
                   Effect.provide(deviceHostContext),
                 )
               : undefined;
+            // A project override can also widen by going away, which the patch alone doesn't show.
+            if (!canManageProviders && patch.projectSettingsOverrides !== undefined) {
+              const before = yield* serverSettings.getSettings;
+              const after = applyServerSettingsPatch(before, patch);
+              if (
+                Object.keys(patch.projectSettingsOverrides).some((projectId) =>
+                  widensVmAccess(before, after, ProjectId.make(projectId)),
+                )
+              ) {
+                return yield* rpcAuthorizationError(AuthProvidersManageScope);
+              }
+            }
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
@@ -3365,6 +3384,12 @@ export const layerVmWsRpc = VmWsRpcGroup.toLayer(
     const vmRuntime = yield* VmRuntime;
     const vmAvailabilityTracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
     const vmEditorAccess = yield* VmEditorAccess.VmEditorAccess;
+    const vmAccessContext = yield* Effect.context<
+      | ProjectionStoreV2
+      | ProjectStore.ProjectStoreV2
+      | ServerSettings.ServerSettingsService
+      | ThreadManagementService.ThreadManagementService
+    >();
     return VmWsRpcGroup.of({
       [WS_METHODS.serverRemoveVmSetup]: (_input) =>
         threadManagement
@@ -3373,6 +3398,10 @@ export const layerVmWsRpc = VmWsRpcGroup.toLayer(
       [WS_METHODS.subscribeVmState]: (input) => vmRuntime.state(input.threadId),
       [WS_METHODS.threadsDeleteVm]: (input) => threadManagement.deleteVm(input.threadId),
       [WS_METHODS.threadsStopVm]: (input) => threadManagement.stopVm(input.threadId),
+      [WS_METHODS.threadsGetVmAccess]: (input) =>
+        VmAccess.view(input).pipe(Effect.provide(vmAccessContext)),
+      [WS_METHODS.threadsUpdateVmAccess]: (input) =>
+        VmAccess.update(input).pipe(Effect.provide(vmAccessContext)),
       [WS_METHODS.threadsOpenVmInEditor]: (input) => vmEditorAccess.open(input.threadId),
     });
   }),
@@ -3868,6 +3897,7 @@ const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
+                        ...(input.vmAccess === undefined ? {} : { vmAccess: input.vmAccess }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {

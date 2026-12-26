@@ -78,7 +78,7 @@ import {
   ThreadPullRequestWatch,
   PullRequestWatchUntil,
 } from "./threadPullRequest.ts";
-import { VmSetupMissing } from "./vm.ts";
+import { VmAccessChange, VmAccessOverrides, VmSetupMissing } from "./vm.ts";
 import {
   ProviderApprovalDecision,
   ProviderApprovalFullAccessOverride,
@@ -657,6 +657,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   toolOverrides: Schema.optional(ThreadToolOverrides),
   /** Set by the server when the thread is created and never changed. Absent: a host thread. */
   isolation: Schema.optional(Schema.Literal("vm")),
+  /** What a VM thread's access changes over its project's settings; not in shells. */
+  vmAccess: Schema.optional(VmAccessOverrides),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -2556,6 +2558,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.vm-access-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.metadata-updated",
@@ -3443,6 +3446,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.vm-access-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.pull-request-synced",
@@ -3615,6 +3619,8 @@ export const OrchestrationV2Command = Schema.Union([
     group: Schema.optional(ThreadGroup),
     /** Only the server sets this, for a launch that created the thread's branch for a VM. */
     isolation: Schema.optional(Schema.Literal("vm")),
+    /** Only the server sets this, for a launch allowed to choose a VM thread's access. */
+    vmAccess: Schema.optional(VmAccessChange),
     /** Only the server sets this; a client's thread.create never carries one. */
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
@@ -3803,6 +3809,8 @@ export const OrchestrationV2Command = Schema.Union([
      * on the launch's own branch updates, the only ones a VM thread accepts.
      */
     isolation: Schema.optional(Schema.Literal("vm")),
+    /** Only the server sets this, with `isolation` for a launch that claims an empty thread. */
+    vmAccess: Schema.optional(VmAccessChange),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -4210,6 +4218,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     expectedProjectId: ProjectId,
     expectedWorktreePath: Schema.NullOr(TrimmedNonEmptyString),
   }),
+  /** Changes a VM thread's access, which its running VM gets at once; a client's comes over its own RPC. */
+  Schema.Struct({
+    type: Schema.Literal("thread.vm-access.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    change: VmAccessChange,
+  }),
   /** Moves a thread to a project rooted at the folder it already works in, so its cwd never changes. */
   Schema.Struct({
     type: Schema.Literal("thread.project.adopt-folder"),
@@ -4604,6 +4619,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   ]),
   /** The group a new thread starts in. Ignored for an existing thread or while Thread groups is off. */
   group: Schema.optional(ThreadGroup),
+  /** What this VM thread's access changes over its project's settings. Refused for a host thread. */
+  vmAccess: Schema.optional(VmAccessChange),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

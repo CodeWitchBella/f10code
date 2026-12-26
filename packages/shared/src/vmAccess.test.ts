@@ -1,0 +1,171 @@
+import {
+  DEFAULT_SERVER_SETTINGS,
+  ProjectId,
+  type ProjectSettingsOverrides,
+  type ServerSettings,
+  type VmAccessChange,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  applyVmAccessChange,
+  resolveVmAccess,
+  widensVmAccess,
+  withoutInheritedValues,
+} from "./vmAccess.ts";
+
+const project = ProjectId.make("project-vm");
+const shared = ProjectId.make("project-shared");
+
+const withProject = (
+  overrides: ProjectSettingsOverrides,
+  environment: Partial<ServerSettings> = {},
+): ServerSettings => ({
+  ...DEFAULT_SERVER_SETTINGS,
+  ...environment,
+  projectSettingsOverrides: { [project]: overrides },
+});
+
+/** What a thread stores after a change made while `settings` applied. */
+const stored = (settings: ServerSettings, change: VmAccessChange) =>
+  applyVmAccessChange({}, withoutInheritedValues(settings, project, {}, change));
+
+describe("VM thread access", () => {
+  it("keeps what the thread changed and follows the settings for the rest", () => {
+    const before = withProject({ vmNetworkAllowlist: ["npm.example.com", "pypi.example.com"] });
+    const owner = stored(before, {
+      forge: "read",
+      readableProjects: { [shared]: true },
+      network: { "pypi.example.com": false, "api.example.com": true },
+    });
+    expect(resolveVmAccess(before, project, owner).allowlist).toEqual([
+      "npm.example.com",
+      "api.example.com",
+    ]);
+
+    // The project drops a host the thread kept, adds the one it added, and adds another.
+    const after = withProject({
+      vmNetworkAllowlist: ["pypi.example.com", "api.example.com", "new.example.com"],
+      vmForgeAccess: "off",
+      vmReadableProjects: [project],
+    });
+    const access = resolveVmAccess(after, project, owner);
+    expect(access.allowlist).toEqual(["api.example.com", "new.example.com"]);
+    expect(access.forge).toBe("read");
+    expect([...access.readableProjects]).toEqual([project, shared]);
+    expect(access.view.network).toEqual([
+      { entry: "pypi.example.com", on: false, inherited: true, source: "thread" },
+      { entry: "api.example.com", on: true, inherited: true, source: "thread" },
+      { entry: "new.example.com", on: true, inherited: true, source: "project" },
+    ]);
+    // The host it added stays when the project no longer has it; reset follows the project again.
+    expect(resolveVmAccess(withProject({}), project, owner).allowlist).toEqual(["api.example.com"]);
+    expect(applyVmAccessChange(owner, { reset: true })).toEqual({});
+  });
+
+  it("stores nothing for a choice the settings already make", () => {
+    const settings = withProject(
+      { vmNetworkAllowlist: ["*.example.com"] },
+      {
+        mcpServers: {
+          docs: {
+            enabled: true,
+            vmThreads: true,
+            transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
+          },
+        },
+      },
+    );
+    expect(
+      stored(settings, {
+        forge: "open-pull-requests",
+        readableProjects: { [shared]: false },
+        network: { "*.example.com": true, "elsewhere.example.net": false },
+        mcpServers: { docs: true, unknown: true },
+      }),
+    ).toEqual({});
+    // Covered by the wildcard, so turning it off means something.
+    expect(stored(settings, { network: { "a.example.com": false } }).vmAccess).toEqual({
+      network: { "a.example.com": false },
+    });
+  });
+
+  it("never reaches a host the thread turned off, whatever wildcard covers it", () => {
+    const settings = withProject({
+      vmNetworkAllowlist: ["*.example.com", "exact.example.com", "npm.example.net"],
+    });
+    const access = resolveVmAccess(settings, project, {
+      vmAccess: { network: { "bad.example.com": false, "*.com.example.com": true } },
+    });
+    expect(access.allowlist).toEqual(["exact.example.com", "npm.example.net", "*.com.example.com"]);
+    expect(access.view.network[0]).toEqual({
+      entry: "*.example.com",
+      on: false,
+      inherited: true,
+      source: "project",
+      blockedBy: "bad.example.com",
+    });
+  });
+
+  it("shows credentials without their values, and whether the network lets them be used", () => {
+    const settings = withProject({
+      vmNetworkAllowlist: ["*.example.com"],
+      vmNetworkCredentials: {
+        "npm.example.com": { scheme: "bearer", value: "npm-secret" },
+        "git.example.net": { scheme: "header", name: "PRIVATE-TOKEN", value: "git-secret" },
+      },
+    });
+    const access = resolveVmAccess(settings, project, {
+      vmAccess: { credentials: { "npm.example.com": false } },
+    });
+    expect(access.credentials.map(({ entry, credential }) => [entry, credential?.value])).toEqual([
+      ["npm.example.com", undefined],
+      ["git.example.net", "git-secret"],
+    ]);
+    expect(access.view.credentials).toMatchObject([
+      { entry: "npm.example.com", on: false, source: "thread", reachable: true },
+      { entry: "git.example.net", name: "PRIVATE-TOKEN", on: true, reachable: false },
+    ]);
+    expect(JSON.stringify(access.view)).not.toContain("secret");
+  });
+
+  // Each name is a command the host runs for the guest, so only an explicit opt-in counts.
+  it("gives a VM thread only stdio servers the environment opted in and the thread has on", () => {
+    const stdio = (command: string) => ({ type: "stdio" as const, command, args: [], env: [] });
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: {
+        docs: { enabled: true, vmThreads: true, transport: stdio("docs-mcp") },
+        notes: { enabled: true, transport: stdio("notes-mcp") },
+        off: { enabled: false, vmThreads: true, transport: stdio("off-mcp") },
+        tracker: { enabled: true, vmThreads: true, transport: stdio("tracker-mcp") },
+        remote: {
+          enabled: true,
+          vmThreads: true,
+          transport: { type: "http", url: "https://api.example.com/mcp", headers: [] },
+        },
+      },
+      projectSettingsOverrides: {
+        // The project's own `tracker` is another command, so the environment's opt-in stays behind.
+        [project]: { mcpServers: { tracker: { enabled: true, transport: stdio("other") } } },
+      },
+    };
+    const names = (projectId: ProjectId | null, mcpServers: Record<string, boolean> = {}) =>
+      [
+        ...resolveVmAccess(settings, projectId, { toolOverrides: { mcpServers } }).mcpServers,
+      ].toSorted();
+    expect(names(null)).toEqual(["docs", "tracker"]);
+    expect(names(project)).toEqual(["docs"]);
+    // A thread switches servers off, or on, but never opts one in.
+    expect(names(null, { docs: false, off: true, notes: true })).toEqual(["off", "tracker"]);
+  });
+
+  it("notices a project setting that widens by going away", () => {
+    const environment = { vmNetworkAllowlist: ["npm.example.com"] };
+    const narrowed = withProject({ vmNetworkAllowlist: [] }, environment);
+    const inherited = withProject({}, environment);
+    expect(widensVmAccess(narrowed, inherited, project)).toBe(true);
+    expect(widensVmAccess(inherited, narrowed, project)).toBe(false);
+    expect(widensVmAccess(inherited, inherited, project)).toBe(false);
+  });
+});

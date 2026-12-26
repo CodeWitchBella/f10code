@@ -25,6 +25,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
+  type ScheduledTaskUpsertInput,
   AuthTerminalReadScope,
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
@@ -102,6 +103,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetDatabaseStorage]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetSettings]: AuthOrchestrationReadScope,
   [WS_METHODS.toolsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.threadsGetVmAccess]: AuthOrchestrationReadScope,
   // Other agents' configs can name private URLs and commands; only someone who manages agents sees them.
   [WS_METHODS.toolsAgentMcpServers]: AuthProvidersManageScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
@@ -333,6 +335,25 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   }
 };
 
+/**
+ * Choosing what a VM thread may reach takes what changing its settings does, wherever it is
+ * chosen. Tool switches count since they turn on servers that run on the host.
+ */
+const choosesVmAccess = (method: string, payload: unknown): boolean => {
+  if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
+    return (payload as OrchestrationV2ThreadLaunchInput).vmAccess !== undefined;
+  }
+  if (method === WS_METHODS.scheduledTasksUpsert) {
+    return (payload as ScheduledTaskUpsertInput).vmAccess !== undefined;
+  }
+  if (method !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand) return false;
+  const command = payload as OrchestrationV2Command;
+  return (
+    command.type === "thread.tool-overrides.set" ||
+    (command.type === "thread.create" && command.toolOverrides !== undefined)
+  );
+};
+
 const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
@@ -375,7 +396,7 @@ const requiredScopesForRpcCall = (
   const guarded = clientRpcRequiredScopes(method, payload);
   const declared = requiredScopeForRpcMethod(method);
   const scopes = guarded.length > 0 ? guarded : declared === null ? [] : [declared];
-  return sendsProviderSignOutPrompt(method, payload)
+  return sendsProviderSignOutPrompt(method, payload) || choosesVmAccess(method, payload)
     ? [...scopes, AuthProvidersManageScope]
     : scopes;
 };

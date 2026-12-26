@@ -443,6 +443,19 @@ const launchesThread = McpToolAccess.startsThreads(
               ),
             );
       }
+      if (caller?.isolation === "vm" && caller.projectId !== projectId) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "A VM thread starts threads only in its own project, whose access it has. No thread was created.",
+        });
+      }
+      const vmAccess =
+        caller?.isolation === "vm"
+          ? (yield* context.threads
+              .getThreadRecords(caller.id, [])
+              .pipe(Effect.mapError(unavailable))).thread.vmAccess
+          : undefined;
       const projectSettings =
         replaying || project === undefined
           ? undefined
@@ -556,6 +569,8 @@ const launchesThread = McpToolAccess.startsThreads(
         interactionMode,
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
         ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),
+        // With the same project, checked above, a VM caller's own access and so never more.
+        ...(vmAccess === undefined ? {} : { vmAccess }),
         workspaceStrategy: strategy,
         // A blank message is no message: clients that fill every optional field send "".
         ...(!input.message?.trim() && attachments.length === 0

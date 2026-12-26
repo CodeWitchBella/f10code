@@ -29,9 +29,7 @@ import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { vmThreadMcpServerNames } from "../mcp/resolveAgentTools.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as VmAccess from "./VmAccess.ts";
 
 export class VmUserMcp extends Context.Service<
   VmUserMcp,
@@ -412,18 +410,14 @@ const VM_NOT_RUNNING = new Set<VmState["status"]>(["stopping", "stopped", "absen
 export const layer = Layer.effect(
   VmUserMcp,
   Effect.gen(function* () {
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const settings = yield* ServerSettings.ServerSettingsService;
+    const vmAccess = yield* VmAccess.VmAccess;
     const sessions = yield* McpProviderSessions.McpProviderSessions;
     const vms = yield* VmRuntime;
     return yield* make({
       allowed: Effect.fn("VmUserMcp.allowed")(
         function* (threadId: ThreadId, name: string) {
-          const thread = yield* projections.findThread(threadId);
-          if (thread === null || thread.isolation !== "vm") return undefined;
-          const current = yield* settings.getSettings;
-          const names = vmThreadMcpServerNames(current, thread.projectId, thread.toolOverrides);
-          if (!names.has(name)) return undefined;
+          const resolved = yield* vmAccess.forThread(threadId);
+          if (resolved?.access.mcpServers.has(name) !== true) return undefined;
           const server = (yield* sessions.read(threadId))?.tools?.servers.find(
             (candidate) => candidate.name === name,
           );
@@ -438,7 +432,7 @@ export const layer = Layer.effect(
           Stream.take(1),
           Stream.runDrain,
         ),
-      policyChanges: settings.streamChanges,
+      policyChanges: vmAccess.changes,
     });
   }),
 );

@@ -1,7 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedString } from "./baseSchemas.ts";
+import { McpServerName } from "./agentTools.ts";
+import { ProjectId, ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 
 const VmVcpuCount = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }));
 const VmMemoryMib = Schema.Int.check(Schema.isBetween({ minimum: 512, maximum: 1_048_576 }));
@@ -197,6 +198,169 @@ export const VmNetworkCredentials = Schema.Record(Schema.String, VmNetworkCreden
   }),
 );
 export type VmNetworkCredentials = typeof VmNetworkCredentials.Type;
+
+/**
+ * What a VM thread may do on its project's forge: nothing, read, or also open pull requests.
+ * Stored and shown, but nothing acts on it yet.
+ */
+export const VmForgeAccess = Schema.Literals(["off", "read", "open-pull-requests"]);
+export type VmForgeAccess = typeof VmForgeAccess.Type;
+
+const VM_ACCESS_MAX_ENTRIES = 200;
+
+/**
+ * Projects whose threads a VM thread may read; its own is one only when listed. Stored and shown,
+ * but nothing acts on it yet.
+ */
+export const VmReadableProjects = Schema.Array(ProjectId).check(
+  Schema.isMaxLength(VM_ACCESS_MAX_ENTRIES),
+);
+
+const boundedEntries = <Value>() =>
+  Schema.makeFilter(
+    (entries: Readonly<Record<string, Value>>) =>
+      Object.keys(entries).length <= VM_ACCESS_MAX_ENTRIES ||
+      `At most ${VM_ACCESS_MAX_ENTRIES} entries.`,
+  );
+
+/** By allowlist entry, in lower case. Checked here since a key schema would drop a bad one silently. */
+const byAllowlistEntry = <Value extends Schema.Top>(value: Value) =>
+  Schema.Record(Schema.String, value).check(
+    boundedEntries<Value["Type"]>(),
+    Schema.makeFilter((entries) => {
+      const invalid = Object.keys(entries).find(
+        (entry) =>
+          entry.length > VM_HOST_NAME_MAX_LENGTH ||
+          entry !== entry.toLowerCase() ||
+          !VM_NETWORK_HOST_PATTERN.test(entry),
+      );
+      return invalid === undefined || `${invalid} is not a lower-case host name or *.domain.`;
+    }),
+  );
+
+/**
+ * What a VM thread's access changes over its project's settings: `true` is on for this thread,
+ * `false` off, and everything absent follows the settings as they are now. Its MCP server switches
+ * are its `toolOverrides.mcpServers`, as on every thread.
+ */
+export const VmAccessOverrides = Schema.Struct({
+  forge: Schema.optionalKey(VmForgeAccess),
+  readableProjects: Schema.optionalKey(
+    Schema.Record(ProjectId, Schema.Boolean).check(boundedEntries<boolean>()),
+  ),
+  /** A host that is off is never reachable, so a wildcard that covers it is off for the thread too. */
+  network: Schema.optionalKey(byAllowlistEntry(Schema.Boolean)),
+  /** Settings' credentials the thread's requests go without. */
+  credentials: Schema.optionalKey(byAllowlistEntry(Schema.Literal(false))),
+});
+export type VmAccessOverrides = typeof VmAccessOverrides.Type;
+
+/**
+ * A change to a thread's access, entry by entry, so two clients never undo each other's. `null`
+ * follows the settings again, as does a value the settings already give.
+ */
+export const VmAccessChange = Schema.Struct({
+  /** Everything follows the settings again, before the rest applies. */
+  reset: Schema.optionalKey(Schema.Literal(true)),
+  forge: Schema.optionalKey(Schema.NullOr(VmForgeAccess)),
+  readableProjects: Schema.optionalKey(
+    Schema.Record(ProjectId, Schema.NullOr(Schema.Boolean)).check(boundedEntries<boolean | null>()),
+  ),
+  network: Schema.optionalKey(byAllowlistEntry(Schema.NullOr(Schema.Boolean))),
+  credentials: Schema.optionalKey(byAllowlistEntry(Schema.NullOr(Schema.Literal(false)))),
+  /** Only servers opted into VM threads can be turned on. */
+  mcpServers: Schema.optionalKey(
+    Schema.Record(McpServerName, Schema.NullOr(Schema.Boolean)).check(
+      boundedEntries<boolean | null>(),
+    ),
+  ),
+});
+export type VmAccessChange = typeof VmAccessChange.Type;
+
+/** Where a value comes from: the environment's settings, the project's, or the thread's own. */
+export const VmAccessSource = Schema.Literals(["environment", "project", "thread"]);
+export type VmAccessSource = typeof VmAccessSource.Type;
+
+const VmAccessSwitch = {
+  on: Schema.Boolean,
+  /** What the settings give, which the entry returns to when the thread's change is reset. */
+  inherited: Schema.Boolean,
+  source: VmAccessSource,
+};
+
+/** What a VM thread may reach now, or what a new one in the project would, with every value's source. */
+export const VmAccessView = Schema.Struct({
+  /** Not enforced yet. */
+  forge: Schema.Struct({
+    value: VmForgeAccess,
+    inherited: VmForgeAccess,
+    source: VmAccessSource,
+  }),
+  /** Not enforced yet. */
+  readableProjects: Schema.Array(Schema.Struct({ projectId: ProjectId, ...VmAccessSwitch })),
+  network: Schema.Array(
+    Schema.Struct({
+      entry: Schema.String,
+      ...VmAccessSwitch,
+      /** A wildcard that is off because it covers this entry, which the thread turned off. */
+      blockedBy: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  credentials: Schema.Array(
+    Schema.Struct({
+      entry: Schema.String,
+      scheme: VmNetworkCredentialScheme,
+      name: Schema.optionalKey(Schema.String),
+      ...VmAccessSwitch,
+      /** False while the network rows let nothing it is for through, so it is never sent. */
+      reachable: Schema.Boolean,
+    }),
+  ),
+  /** The servers opted into VM threads. */
+  mcpServers: Schema.Array(Schema.Struct({ name: McpServerName, ...VmAccessSwitch })),
+});
+export type VmAccessView = typeof VmAccessView.Type;
+
+export const VmAccessGetInput = Schema.Union([
+  Schema.Struct({ threadId: ThreadId }),
+  /** What a new thread in the project gets, with a draft's own change applied. */
+  Schema.Struct({ projectId: ProjectId, change: Schema.optionalKey(VmAccessChange) }),
+]);
+export type VmAccessGetInput = typeof VmAccessGetInput.Type;
+
+export const VmAccessUpdateInput = Schema.Struct({ threadId: ThreadId, change: VmAccessChange });
+export type VmAccessUpdateInput = typeof VmAccessUpdateInput.Type;
+
+export class VmAccessError extends Schema.TaggedError<VmAccessError>()("VmAccessError", {
+  reason: Schema.Literals([
+    "not-vm",
+    "not-found",
+    "unknown-project",
+    "unknown-mcp-server",
+    "too-many-entries",
+    "failed",
+  ]),
+  /** The project or server that isn't known. */
+  detail: Schema.optionalKey(TrimmedNonEmptyString),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not-vm":
+        return "Only a VM thread has its own access.";
+      case "not-found":
+        return "This thread no longer exists.";
+      case "unknown-project":
+        return `There is no project ${this.detail ?? ""} to read.`;
+      case "unknown-mcp-server":
+        return `VM threads may not use an MCP server called ${this.detail ?? ""}.`;
+      case "too-many-entries":
+        return "This thread changes too many access entries.";
+      case "failed":
+        return "Could not read or change the thread's access.";
+    }
+  }
+}
 
 /**
  * Why VMs can't run here. `flatpak-sandbox`: this server runs in the Flatpak sandbox and can't use

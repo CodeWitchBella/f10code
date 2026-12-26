@@ -259,6 +259,10 @@
       "types": "./src/agentTools.ts",
       "import": "./src/agentTools.ts"
     },
+    "./vmAccess": {
+      "types": "./src/vmAccess.ts",
+      "import": "./src/vmAccess.ts"
+    },
     "./backgroundActivitySettings": {
       "types": "./src/backgroundActivitySettings.ts",
       "import": "./src/backgroundActivitySettings.ts"

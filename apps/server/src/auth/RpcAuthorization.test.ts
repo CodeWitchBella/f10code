@@ -838,6 +838,100 @@ it.effect("requires task permission before attaching a prepared worktree to a th
   }),
 );
 
+it.effect("choosing a VM thread's access needs provider management on every path", () =>
+  Effect.gen(function* () {
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          tag,
+        ): tag is Exclude<
+          keyof typeof RPC_REQUIRED_SCOPES,
+          | typeof WS_METHODS.threadsUpdateVmAccess
+          | typeof WS_METHODS.scheduledTasksUpsert
+          | typeof ORCHESTRATION_V2_WS_METHODS.launchThread
+          | typeof ORCHESTRATION_V2_WS_METHODS.dispatchCommand
+        > =>
+          tag !== WS_METHODS.threadsUpdateVmAccess &&
+          tag !== WS_METHODS.scheduledTasksUpsert &&
+          tag !== ORCHESTRATION_V2_WS_METHODS.launchThread &&
+          tag !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+      ),
+    );
+    const reached = Effect.die("the handler ran");
+    const client = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          group.toLayer({
+            [WS_METHODS.threadsUpdateVmAccess]: () => reached,
+            [WS_METHODS.scheduledTasksUpsert]: () => reached,
+            [ORCHESTRATION_V2_WS_METHODS.launchThread]: () => reached,
+            [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: () => reached,
+          }),
+          RpcAuthorization.layer([
+            AuthOrchestrationReadScope,
+            AuthOrchestrationOperateScope,
+            AuthSettingsWriteScope,
+          ]),
+        ),
+      ),
+    );
+    const start = {
+      title: "VM",
+      projectId: ProjectId.make("project"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-haiku-4-5",
+      },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+    } as const;
+    const threadId = ThreadId.make("thread");
+    const commandId = CommandId.make("command");
+    const toolOverrides = { mcpServers: { docs: true } };
+    for (const refused of [
+      // Narrowing too: whoever may turn a host off could turn it on again by a reset.
+      client[WS_METHODS.threadsUpdateVmAccess]({ threadId, change: { forge: "off" } }).pipe(
+        Effect.flip,
+      ),
+      client[ORCHESTRATION_V2_WS_METHODS.launchThread]({
+        ...start,
+        commandId,
+        workspaceStrategy: { type: "root" },
+        vmAccess: { network: { "api.example.com": true } },
+      }).pipe(Effect.flip),
+      client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+        type: "thread.tool-overrides.set",
+        commandId,
+        threadId,
+        toolOverrides,
+      }).pipe(Effect.flip),
+      client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+        ...start,
+        type: "thread.create",
+        commandId,
+        threadId,
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+        toolOverrides,
+      }).pipe(Effect.flip),
+      client[WS_METHODS.scheduledTasksUpsert]({
+        ...start,
+        prompt: "Look",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        workspaceStrategy: { type: "root" },
+        vmAccess: null,
+      }).pipe(Effect.flip),
+    ]) {
+      expect(yield* refused).toMatchObject({
+        requiredPermission: AuthProvidersManageScope,
+      });
+    }
+  }),
+);
+
 describe("thread context authorization", () => {
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(

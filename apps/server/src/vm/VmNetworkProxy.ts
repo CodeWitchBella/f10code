@@ -5,15 +5,10 @@
  * wait for them.
  */
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import type {
-  RunId,
-  ThreadId,
-  VmNetworkCredential,
-  VmNetworkCredentials,
-} from "@t3tools/contracts";
+import type { RunId, ThreadId, VmNetworkCredential } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import type { VmAccess as ResolvedVmAccess } from "@t3tools/shared/vmAccess";
 import * as VmProxy from "@t3tools/vm-firecracker/proxy";
 import {
   VmProxyCaMadeAt,
@@ -40,7 +35,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerConfig from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as VmAccess from "./VmAccess.ts";
 import { VmMirrorFetch } from "./VmBranches.ts";
 import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 import * as VmUserMcp from "./VmUserMcp.ts";
@@ -167,21 +162,26 @@ const credentialHeader = (
   }
 };
 
-const hostCredentials = (credentials: VmNetworkCredentials) =>
-  Object.entries(credentials).flatMap(([host, credential]) => {
+/** One the thread turned off keeps its place without a header, so no wider entry stands in for it. */
+const hostCredentials = (
+  credentials: ResolvedVmAccess["credentials"],
+): ReadonlyArray<VmProxy.VmHostCredential> =>
+  credentials.flatMap(({ entry, credential }) => {
+    if (credential === null) return [{ host: entry }];
     const header = credentialHeader(credential);
-    return header === undefined ? [] : [{ host, header }];
+    return header === undefined ? [] : [{ host: entry, header }];
   });
 
 /**
- * A thread reaches its own project's allowlist and repository with its own provider instance's
- * credential, its own T3 MCP session, and its own processes of the user's MCP servers opted into VM
- * threads. Its project's VM setup comes with it, from the server's settings only.
+ * A thread reaches the hosts its access allows and its own project's repository, with its own
+ * provider instance's credential, its own T3 MCP session, and its own processes of the user's MCP
+ * servers opted into VM threads. Its project's VM setup comes with it, from the server's settings
+ * only.
  */
 export const makeVmNetworkPolicy = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
-  const settings = yield* ServerSettings.ServerSettingsService;
+  const vmAccess = yield* VmAccess.VmAccess;
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const mcpRegistry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -216,12 +216,13 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
     function* (threadId: ThreadId) {
       const thread = yield* projections.findThread(threadId);
       if (thread === null) return DENY_ALL;
-      const current = yield* settings.getSettings;
+      const resolved = yield* vmAccess.forThread(threadId);
+      if (resolved === undefined) return DENY_ALL;
+      const { access, settings } = resolved;
       const project = yield* projects.get(thread.projectId);
-      const resolved = resolveProjectSettings(current, thread.projectId).settings;
       return {
-        allowlist: resolved.vmNetworkAllowlist,
-        credentials: hostCredentials(resolved.vmNetworkCredentials),
+        allowlist: access.allowlist,
+        credentials: hostCredentials(access.credentials),
         providerCredential: ({ refresh }) =>
           registry
             .getInstance(thread.providerInstanceId)
@@ -241,7 +242,13 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
         mcp: () => mcpSession(threadId),
         userMcp: (name) =>
           Option.isNone(userMcp) ? Effect.undefined : userMcp.value.handler(threadId, name),
-        setup: { projectId: thread.projectId, script: resolved.vmSetupScript },
+        setup: {
+          projectId: thread.projectId,
+          script: settings.vmSetupScript,
+          ownAccess: [...access.view.network, ...access.view.credentials].some(
+            ({ source }) => source === "thread",
+          ),
+        },
       };
     },
     Effect.orElseSucceed(() => DENY_ALL),

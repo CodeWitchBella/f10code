@@ -188,6 +188,10 @@ const decodeTaskId = Schema.decodeUnknownOption(ScheduledTaskId);
 const decodeScheduleJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.schedule),
 );
+// The fork adds no column to upstream's tables, so a task's VM access is kept in its launch's JSON.
+const decodeStoredVmAccess = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ vmAccess: ScheduledTask.fields.vmAccess })),
+);
 const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.workspaceStrategy),
 );
@@ -435,6 +439,7 @@ const decodeRow = Effect.fnUntraced(
     const schedule = yield* decodeScheduleJson(row.schedule_json);
     const webhook = schedule.type === "webhook" ? webhookEndpoint(row) : undefined;
     const workspaceStrategy = yield* decodeWorkspaceStrategyJson(row.workspace_strategy_json);
+    const { vmAccess } = yield* decodeStoredVmAccess(row.workspace_strategy_json);
     const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
     return yield* decodeTask({
       id: row.task_id,
@@ -462,6 +467,7 @@ const decodeRow = Effect.fnUntraced(
       ...(row.pending_outcome_message_id === null ? {} : { lastRunInProgress: true }),
       runCount: row.run_count,
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
+      ...(vmAccess === undefined ? {} : { vmAccess }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -772,7 +778,7 @@ export const layer = Layer.effect(
           ${task.threadId},
           ${scheduledTaskThreadMode(task)},
           ${task.sendMode},
-          ${JSON.stringify(task.workspaceStrategy)},
+          ${JSON.stringify({ ...task.workspaceStrategy, vmAccess: task.vmAccess })},
           ${JSON.stringify(task.modelSelection)},
           ${task.runtimeMode},
           ${task.interactionMode},
@@ -1553,6 +1559,7 @@ export const layer = Layer.effect(
                       runtimeMode: active.runtimeMode,
                       interactionMode: active.interactionMode,
                       workspaceStrategy,
+                      ...(active.vmAccess === undefined ? {} : { vmAccess: active.vmAccess }),
                       initialMessage: {
                         messageId,
                         scheduledTaskId: active.id,
@@ -2184,6 +2191,13 @@ export const layer = Layer.effect(
         !hostThreads || input.gateScript !== undefined
           ? input.gateScript
           : existingTask?.gateScript;
+      // Access was chosen for the project's threads, so a move to another starts from its settings.
+      const vmAccess =
+        input.vmAccess === undefined
+          ? existingTask?.projectId === input.projectId
+            ? existingTask.vmAccess
+            : undefined
+          : (input.vmAccess ?? undefined);
       const task: ScheduledTask = {
         id,
         title: input.title,
@@ -2213,6 +2227,7 @@ export const layer = Layer.effect(
         ...(existingTask?.lastRunInProgress === true ? { lastRunInProgress: true } : {}),
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
+        ...(vmAccess === undefined ? {} : { vmAccess }),
       };
       yield* saveTask(
         task,
@@ -2350,7 +2365,8 @@ export const layer = Layer.effect(
     )(function* (input) {
       if (input.threadIds.length === 0) return;
       const moved = yield* sql<{ task_id: ScheduledTaskId }>`
-        UPDATE scheduled_tasks SET project_id = ${input.projectId}
+        UPDATE scheduled_tasks SET project_id = ${input.projectId},
+          workspace_strategy_json = json_remove(workspace_strategy_json, '$.vmAccess')
         WHERE project_id != ${input.projectId} AND thread_id IN ${sql.in(input.threadIds)}
         RETURNING task_id
       `.pipe(

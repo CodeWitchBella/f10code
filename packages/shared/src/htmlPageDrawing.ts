@@ -55,7 +55,7 @@ const MAX_REFUSED_HOSTS = 10;
 const NO_NETWORK_NOTE =
   "html_preview has no network, so remote fonts, images, styles, and scripts did not load. Inline them.";
 const blockedHostsNote = (hosts: ReadonlySet<string>) =>
-  `html_preview reaches only HTTPS hosts on the project's VM network allowlist, so these were blocked: ${[...hosts].join(", ")}. Inline what they provide, or ask the user to allow them.`;
+  `html_preview reaches only HTTPS hosts on this VM thread's network allowlist, so these were blocked: ${[...hosts].join(", ")}. Inline what they provide, or ask the user to allow them.`;
 const MEASURE_CONCURRENCY = 3;
 
 // Pages reach 25 MiB; use Node's encoder.

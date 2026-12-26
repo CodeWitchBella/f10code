@@ -10,6 +10,10 @@ import {
   ThreadVmDeleteError,
   ThreadVmRunActiveError,
   ThreadVmStopError,
+  VmAccessError,
+  VmAccessGetInput,
+  VmAccessUpdateInput,
+  VmAccessView,
   ThreadVmEditorError,
   VmSetupRemoveError,
   VmState,
@@ -830,6 +834,8 @@ export const WS_METHODS = {
   subscribeVmState: "subscribeVmState",
   threadsDeleteVm: "threads.deleteVm",
   threadsStopVm: "threads.stopVm",
+  threadsGetVmAccess: "threads.getVmAccess",
+  threadsUpdateVmAccess: "threads.updateVmAccess",
   threadsOpenVmInEditor: "threads.openVmInEditor",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
@@ -2158,6 +2164,19 @@ const WsThreadsStopVmRpc = Rpc.make(WS_METHODS.threadsStopVm, {
   error: Schema.Union([ThreadVmStopError, ThreadVmRunActiveError, EnvironmentAuthorizationError]),
 });
 
+const WsThreadsGetVmAccessRpc = Rpc.make(WS_METHODS.threadsGetVmAccess, {
+  payload: VmAccessGetInput,
+  success: VmAccessView,
+  error: Schema.Union([VmAccessError, EnvironmentAuthorizationError]),
+});
+
+/** Answers with the access as changed; the thread's running VM has it already. */
+const WsThreadsUpdateVmAccessRpc = Rpc.make(WS_METHODS.threadsUpdateVmAccess, {
+  payload: VmAccessUpdateInput,
+  success: VmAccessView,
+  error: Schema.Union([VmAccessError, EnvironmentAuthorizationError]),
+});
+
 /** Opens the thread's VM in the user's Zed on the server's machine, over SSH. */
 const WsThreadsOpenVmInEditorRpc = Rpc.make(WS_METHODS.threadsOpenVmInEditor, {
   payload: VmThreadInput,
@@ -3066,6 +3085,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeVmStateRpc,
   WsThreadsDeleteVmRpc,
   WsThreadsStopVmRpc,
+  WsThreadsGetVmAccessRpc,
+  WsThreadsUpdateVmAccessRpc,
   WsThreadsOpenVmInEditorRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,

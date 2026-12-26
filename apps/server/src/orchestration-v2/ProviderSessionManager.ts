@@ -67,8 +67,9 @@ import {
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveVmAccess } from "@t3tools/shared/vmAccess";
 import * as McpGateway from "../mcp/McpGateway.ts";
-import { agentTools, resolveAgentTools, vmThreadMcpServerNames } from "../mcp/resolveAgentTools.ts";
+import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -575,11 +576,11 @@ export const layerWithOptions = (
         if (Option.isNone(settings) || Option.isNone(thread)) {
           return agentTools([], tools.disabledSkills, tools.disabledAgentMcpServers);
         }
-        const names = vmThreadMcpServerNames(
+        const names = resolveVmAccess(
           settings.value,
           thread.value.projectId,
-          thread.value.toolOverrides,
-        );
+          thread.value,
+        ).mcpServers;
         const allowed = (servers: ReadonlyArray<ResolvedMcpServer>) =>
           servers.filter((server) => names.has(server.name));
         return {
@@ -601,7 +602,7 @@ export const layerWithOptions = (
           if (Option.isNone(serverSettings)) return;
           const settings = yield* serverSettings.value.getSettings;
           const { projectId, toolOverrides } = yield* projectionStore.getThread(threadId);
-          const names = vmThreadMcpServerNames(settings, projectId, toolOverrides);
+          const names = resolveVmAccess(settings, projectId, { toolOverrides }).mcpServers;
           const allowed = resolveAgentTools(settings, projectId, toolOverrides).servers.filter(
             (server) => names.has(server.name),
           );
@@ -686,7 +687,7 @@ export const layerWithOptions = (
           const { isolation, projectId, toolOverrides } =
             yield* projectionStore.getThread(threadId);
           if (isolation !== "vm") return;
-          const names = vmThreadMcpServerNames(settings, projectId, toolOverrides);
+          const names = resolveVmAccess(settings, projectId, { toolOverrides }).mcpServers;
           if (known.every(({ name }) => names.has(name))) return;
           yield* mcpPrepareLock.withLock(
             threadId,
@@ -3804,6 +3805,22 @@ export const layerWithOptions = (
                 { discard: true },
               );
             }),
+          ),
+          Effect.forkIn(layerScope),
+        );
+        const { getSettings } = serverSettings.value;
+        yield* Stream.unwrap(
+          Effect.map(eventSink.latestSequence(), (afterSequence) =>
+            eventSink.stream({ afterSequence, eventType: "thread.vm-access-updated" }),
+          ),
+        ).pipe(
+          Stream.runForEach(({ event }) =>
+            Effect.flatMap(getSettings, (settings) =>
+              forgetVariablesOfServersTurnedOff(event.threadId, settings),
+            ),
+          ),
+          Effect.catch((cause) =>
+            Effect.logWarning("Stopped following VM threads' access changes.", { cause }),
           ),
           Effect.forkIn(layerScope),
         );

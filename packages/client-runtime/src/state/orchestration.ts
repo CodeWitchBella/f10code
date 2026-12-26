@@ -223,6 +223,17 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       label: "environment-data:orchestration:stop-vm",
       tag: WS_METHODS.threadsStopVm,
     }),
+    /** Read again on opening: what a thread follows changes with its project's settings. */
+    vmAccess: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:orchestration:vm-access",
+      tag: WS_METHODS.threadsGetVmAccess,
+      staleTimeMs: 0,
+      idleTtlMs: 0,
+    }),
+    updateVmAccess: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:update-vm-access",
+      tag: WS_METHODS.threadsUpdateVmAccess,
+    }),
     openVmInEditor: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:open-vm-in-editor",
       tag: WS_METHODS.threadsOpenVmInEditor,

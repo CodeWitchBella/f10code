@@ -103,6 +103,7 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
+import { applyVmAccessChange, isStorableVmAccess } from "@t3tools/shared/vmAccess";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -788,6 +789,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.tag.set":
     case "thread.group.set":
     case "thread.tool-overrides.set":
+    case "thread.vm-access.update":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":
@@ -4761,6 +4763,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       branch: command.branch,
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
+      ...(command.vmAccess === undefined
+        ? {}
+        : applyVmAccessChange({ toolOverrides: command.toolOverrides }, command.vmAccess)),
       ...(group === undefined ? {} : { group }),
       ...(command.isolation === undefined ? {} : { isolation: command.isolation }),
       activeProviderThreadId: null,
@@ -5138,6 +5143,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.tag.set"
           | "thread.group.set"
           | "thread.tool-overrides.set"
+          | "thread.vm-access.update"
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
@@ -5231,6 +5237,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           commandType: command.type,
           cause: `Thread ${command.threadId} was stopped.`,
+        });
+      }
+    }
+    if (command.type === "thread.vm-access.update") {
+      // A native subagent works in its parent's VM, with its parent's access.
+      const refusal =
+        thread.isolation !== "vm"
+          ? "Only a VM thread has its own access."
+          : isProviderNativeSubagentThread(thread)
+            ? "A subagent works in its parent thread's VM. Change the parent's access."
+            : isStorableVmAccess(applyVmAccessChange(thread, command.change).vmAccess)
+              ? undefined
+              : "This thread changes too many access entries.";
+      if (refusal !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: refusal,
         });
       }
     }
@@ -6048,6 +6072,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.tool-overrides.set":
           return { ...thread, toolOverrides: command.toolOverrides };
+        // Not activity, like the tools: it changes what the thread may do, not what it did.
+        case "thread.vm-access.update":
+          return { ...thread, ...applyVmAccessChange(thread, command.change) };
         case "thread.group.set":
           return groupSnoozedUntil === null
             ? { ...thread, group: command.group }
@@ -6132,6 +6159,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
             ...(command.isolation === undefined ? {} : { isolation: command.isolation }),
+            ...(command.vmAccess === undefined
+              ? {}
+              : applyVmAccessChange(thread, command.vmAccess)),
             ...(command.linkedPullRequest === undefined
               ? {}
               : {
@@ -6615,6 +6645,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tags-updated" as const;
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
+        case "thread.vm-access.update":
+          return "thread.vm-access-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
         case "thread.workspace.move":
@@ -18736,6 +18768,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.tag.set":
       case "thread.group.set":
       case "thread.tool-overrides.set":
+      case "thread.vm-access.update":
       case "thread.mark-unread":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":

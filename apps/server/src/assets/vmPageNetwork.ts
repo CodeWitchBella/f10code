@@ -1,9 +1,8 @@
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
 
 import { isHtmlRenderAttachmentId } from "../attachmentStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
+import * as VmAccess from "../vm/VmAccess.ts";
 
 /**
  * The hosts that a VM thread's `html_render` page may reach in its reader's browser: the thread's
@@ -15,8 +14,7 @@ export const vmPageAllowlist = Effect.fn("AssetAccess.vmPageAllowlist")(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const thread = yield* projections.findAttachmentThread(attachmentId);
     if (thread?.isolation !== "vm") return undefined;
-    const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
-    return resolveProjectSettings(settings, thread.projectId).settings.vmNetworkAllowlist;
+    return (yield* (yield* VmAccess.VmAccess).forThread(thread.id))?.access.allowlist ?? [];
   },
   Effect.tapError((cause) =>
     Effect.logWarning("Could not read a page's network allowlist; it stays offline.", { cause }),

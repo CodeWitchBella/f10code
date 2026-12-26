@@ -113,6 +113,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadsDeleteVm]: AuthOrchestrationOperateScope,
   // Stopping a VM ends what the agent left running in it, hibernated or not.
   [WS_METHODS.threadsStopVm]: AuthOrchestrationOperateScope,
+  // Hosts, credentials and commands inside the sandbox: as strong as the settings they change.
+  [WS_METHODS.threadsUpdateVmAccess]: AuthProvidersManageScope,
   [WS_METHODS.threadsOpenVmInEditor]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,

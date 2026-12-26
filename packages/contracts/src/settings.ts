@@ -33,6 +33,8 @@ import {
   VmNetworkCredentials,
   VmSettings,
   VmSettingsPatch,
+  VmForgeAccess,
+  VmReadableProjects,
   VmSetupScript,
 } from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
@@ -1299,6 +1301,8 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "vmNetworkAllowlist",
   "vmNetworkCredentials",
   "vmSetupScript",
+  "vmForgeAccess",
+  "vmReadableProjects",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1349,6 +1353,9 @@ export const ProjectSettingsOverrides = Schema.Struct({
   vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
   // Runs as root in the project's VMs, so it changes what they hold; never in t3.json either.
   vmSetupScript: Schema.optionalKey(VmSetupScript),
+  // What its VM threads may do on the forge and read here; the same rule as their network.
+  vmForgeAccess: Schema.optionalKey(VmForgeAccess),
+  vmReadableProjects: Schema.optionalKey(VmReadableProjects),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1785,6 +1792,11 @@ export const ServerSettings = Schema.Struct({
   vmNetworkAllowlist: VmNetworkAllowlist.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   vmNetworkCredentials: VmNetworkCredentials.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   vmSetupScript: VmSetupScript.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Not enforced yet, like `vmReadableProjects`. */
+  vmForgeAccess: VmForgeAccess.pipe(
+    Schema.withDecodingDefault(Effect.succeed("open-pull-requests" as const)),
+  ),
+  vmReadableProjects: VmReadableProjects.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2515,6 +2527,8 @@ export const ServerSettingsPatch = Schema.Struct({
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
   vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
   vmSetupScript: Schema.optionalKey(VmSetupScript),
+  vmForgeAccess: Schema.optionalKey(VmForgeAccess),
+  vmReadableProjects: Schema.optionalKey(VmReadableProjects),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2571,7 +2585,10 @@ export function requiredScopesForServerSettingsPatch(
       // Every VM thread's requests to these hosts carry them.
       key === "vmNetworkCredentials" ||
       // Runs as root in the VM that makes a project's setup image.
-      key === "vmSetupScript"
+      key === "vmSetupScript" ||
+      // What every VM thread may do on the forge, and whose threads it may read.
+      key === "vmForgeAccess" ||
+      key === "vmReadableProjects"
     ) {
       changesProviders = true;
     } else {
@@ -2592,6 +2609,8 @@ export function requiredScopesForServerSettingsPatch(
         entry?.vmNetworkAllowlist !== undefined ||
         entry?.vmNetworkCredentials !== undefined ||
         entry?.vmSetupScript !== undefined ||
+        entry?.vmForgeAccess !== undefined ||
+        entry?.vmReadableProjects !== undefined ||
         Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
   ) {

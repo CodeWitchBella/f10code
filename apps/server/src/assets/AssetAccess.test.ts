@@ -66,6 +66,7 @@ import { fakeSourceControlDriverInstance } from "@t3tools/source-control-testing
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HttpClient from "effect/http/HttpClient";
+import * as VmAccess from "../vm/VmAccess.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { sourceControlMediaResponse } from "./sourceControlMediaResponse.ts";
@@ -198,6 +199,7 @@ const layerOrchestrator = Layer.effectDiscard(
     });
   }),
 ).pipe(
+  Layer.merge(VmAccess.layer),
   Layer.provideMerge(
     ProviderReplayHarness.layerWithRegistry(
       { name: "asset-access" },
@@ -237,7 +239,8 @@ const layerTest = Layer.mergeAll(
 type RouteServices =
   | Orchestrator.OrchestratorV2
   | ProjectionStore.ProjectionStoreV2
-  | ServerSettings.ServerSettingsService;
+  | ServerSettings.ServerSettingsService
+  | VmAccess.VmAccess;
 
 it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) => {
   describe("readMcpAppHtml", () => {
@@ -2297,6 +2300,22 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         expect((yield* load(framed(render))).allowlist).toBe(
           '(response-origin "https://api.example.net/*")',
         );
+        // The thread's own change over the project's list.
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("asset-access:change-access"),
+          threadId: vmThread,
+          change: { network: { "api.example.net": false, "own.example.com": true } },
+        });
+        expect((yield* load(framed(render))).allowlist).toBe(
+          '(response-origin "https://own.example.com/*")',
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("asset-access:reset-access"),
+          threadId: vmThread,
+          change: { reset: true },
+        });
         yield* allow([]);
         expect(yield* load(framed(render))).toMatchObject(offline);
       }),

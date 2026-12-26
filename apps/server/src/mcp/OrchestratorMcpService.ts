@@ -3851,6 +3851,9 @@ const make = Effect.gen(function* () {
                     ...(parent.thread.toolOverrides === undefined
                       ? {}
                       : { toolOverrides: parent.thread.toolOverrides }),
+                    ...(parent.thread.vmAccess === undefined
+                      ? {}
+                      : { vmAccess: parent.thread.vmAccess }),
                     ...(parent.thread.linkOrigin === undefined
                       ? {}
                       : { linkOrigin: parent.thread.linkOrigin }),

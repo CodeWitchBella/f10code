@@ -46,6 +46,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as VmAccess from "./VmAccess.ts";
 import * as VmNetworkProxy from "./VmNetworkProxy.ts";
 import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 
@@ -87,12 +88,24 @@ describe("VmNetworkProxy", () => {
         assert.equal(policy.git?.branch, "t3/vm-thread");
         // Without a VM to ask, a push may not rewrite a branch.
         assert.isFalse(yield* policy.git!.guestHasCommit("0".repeat(40)));
-        assert.deepEqual(policy.setup, { projectId: project, script: "apt-get install -y jq" });
+        assert.deepEqual(policy.setup, {
+          projectId: project,
+          script: "apt-get install -y jq",
+          ownAccess: false,
+        });
         assert.deepEqual(yield* policy.mcp(), { authorization: "Bearer vm-token" });
         // Only a VM thread's credential leaves through the MCP route.
         assert.isUndefined(
           yield* (yield* policyFor(ThreadId.make("thread-host-credential"))).mcp(),
         );
+
+        // Another thread of the project with access of its own, which a subagent in its VM shares.
+        for (const id of ["thread-narrowed", "thread-narrowed-subagent"]) {
+          const narrowed = yield* policyFor(ThreadId.make(id));
+          assert.deepEqual(narrowed.allowlist, ["api.example.com"]);
+          assert.deepEqual(narrowed.credentials[1], { host: "*.example.org" });
+          assert.isTrue(narrowed.setup?.ownAccess);
+        }
 
         const unknown = yield* policyFor(ThreadId.make("thread-missing"));
         assert.deepEqual(unknown.allowlist, []);
@@ -103,90 +116,117 @@ describe("VmNetworkProxy", () => {
         assert.isUndefined(yield* unknown.mcp());
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(
-            ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-policy-" }).pipe(
-              Layer.provideMerge(NodeServices.layer),
-            ),
-            Layer.mock(McpProviderSessions.McpProviderSessions)({
-              read: (threadId) =>
-                Effect.succeed(
-                  threadId === "thread-missing"
-                    ? undefined
-                    : ({
-                        endpoint: "http://127.0.0.1:3773/mcp",
-                        authorizationHeader:
-                          threadId === "thread-vm" ? "Bearer vm-token" : "Bearer host-token",
-                      } as McpProviderSessionConfig),
-                ),
-            }),
-            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
-              resolve: (token) =>
-                Effect.succeed({
-                  thread: {
-                    threadId: ThreadId.make(
-                      token === "vm-token" ? "thread-vm" : "thread-host-credential",
-                    ),
-                    vm: token === "vm-token",
-                  },
-                } as McpInvocationContext.McpThreadInvocationScope),
-            }),
-            ServerSettings.layerTest({
-              vmNetworkAllowlist: ["environment.example"],
-              vmNetworkCredentials: {
-                "environment.example": { scheme: "bearer", value: "environment-token" },
-              },
-              projectSettingsOverrides: {
-                [project]: {
-                  vmNetworkAllowlist: ["registry.npmjs.org"],
-                  vmSetupScript: "apt-get install -y jq",
-                  vmNetworkCredentials: {
-                    "pypi.example.com": { scheme: "basic", name: "__token__", value: "pypi-AgEI" },
-                    "*.example.org": { scheme: "bearer", value: "ghp_x" },
-                    "gitlab.example.com": {
-                      scheme: "header",
-                      name: "PRIVATE-TOKEN",
-                      value: "glpat",
+          Layer.provideMerge(
+            VmAccess.layer,
+            Layer.mergeAll(
+              Layer.mock(EventSink.EventSinkV2)({}),
+              ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-policy-" }).pipe(
+                Layer.provideMerge(NodeServices.layer),
+              ),
+              Layer.mock(McpProviderSessions.McpProviderSessions)({
+                read: (threadId) =>
+                  Effect.succeed(
+                    threadId === "thread-missing"
+                      ? undefined
+                      : ({
+                          endpoint: "http://127.0.0.1:3773/mcp",
+                          authorizationHeader:
+                            threadId === "thread-vm" ? "Bearer vm-token" : "Bearer host-token",
+                        } as McpProviderSessionConfig),
+                  ),
+              }),
+              Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+                resolve: (token) =>
+                  Effect.succeed({
+                    thread: {
+                      threadId: ThreadId.make(
+                        token === "vm-token" ? "thread-vm" : "thread-host-credential",
+                      ),
+                      vm: token === "vm-token",
                     },
-                    "missing.example.com": { scheme: "bearer", value: "", valueRedacted: true },
-                  },
+                  } as McpInvocationContext.McpThreadInvocationScope),
+              }),
+              ServerSettings.layerTest({
+                vmNetworkAllowlist: ["environment.example"],
+                vmNetworkCredentials: {
+                  "environment.example": { scheme: "bearer", value: "environment-token" },
                 },
-                [otherProject]: { vmNetworkAllowlist: ["other.example"] },
-              },
-            }),
-            Layer.mock(ProjectionStore.ProjectionStoreV2)({
-              findThread: (threadId) =>
-                Effect.succeed(
-                  threadId !== "thread-missing"
-                    ? ({
-                        projectId: project,
-                        providerInstanceId: instance,
-                        branch: "t3/vm-thread",
-                      } as OrchestrationV2AppThread)
-                    : null,
-                ),
-            }),
-            Layer.mock(ProjectStore.ProjectStoreV2)({
-              get: (projectId) =>
-                Effect.succeed(
-                  projectId === project
-                    ? Option.some({ workspaceRoot: "/repos/vm" } as ProjectStore.ProjectRow)
-                    : Option.none(),
-                ),
-            }),
-            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-              getInstance: (id) =>
-                Effect.succeed(
-                  id === instance
-                    ? ({
-                        vmApiCredential: ({ refresh }) =>
-                          Effect.succeed({
-                            type: "oauth",
-                            accessToken: refresh ? "instance-token-refreshed" : "instance-token",
-                          }),
-                      } as ProviderInstance)
-                    : undefined,
-                ),
-            }),
+                projectSettingsOverrides: {
+                  [project]: {
+                    vmNetworkAllowlist: ["registry.npmjs.org"],
+                    vmSetupScript: "apt-get install -y jq",
+                    vmNetworkCredentials: {
+                      "pypi.example.com": {
+                        scheme: "basic",
+                        name: "__token__",
+                        value: "pypi-AgEI",
+                      },
+                      "*.example.org": { scheme: "bearer", value: "ghp_x" },
+                      "gitlab.example.com": {
+                        scheme: "header",
+                        name: "PRIVATE-TOKEN",
+                        value: "glpat",
+                      },
+                      "missing.example.com": { scheme: "bearer", value: "", valueRedacted: true },
+                    },
+                  },
+                  [otherProject]: { vmNetworkAllowlist: ["other.example"] },
+                },
+              }),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                findThread: (threadId) =>
+                  Effect.succeed(
+                    threadId !== "thread-missing"
+                      ? ({
+                          projectId: project,
+                          providerInstanceId: instance,
+                          branch: "t3/vm-thread",
+                          isolation: "vm",
+                          lineage: { parentThreadId: null, relationshipToParent: null },
+                          ...(threadId === "thread-narrowed"
+                            ? {
+                                vmAccess: {
+                                  network: { "registry.npmjs.org": false, "api.example.com": true },
+                                  credentials: { "*.example.org": false },
+                                },
+                              }
+                            : {}),
+                          ...(threadId === "thread-narrowed-subagent"
+                            ? {
+                                creationSource: "provider",
+                                lineage: {
+                                  parentThreadId: ThreadId.make("thread-narrowed"),
+                                  relationshipToParent: "subagent",
+                                },
+                              }
+                            : {}),
+                        } as unknown as OrchestrationV2AppThread)
+                      : null,
+                  ),
+              }),
+              Layer.mock(ProjectStore.ProjectStoreV2)({
+                get: (projectId) =>
+                  Effect.succeed(
+                    projectId === project
+                      ? Option.some({ workspaceRoot: "/repos/vm" } as ProjectStore.ProjectRow)
+                      : Option.none(),
+                  ),
+              }),
+              Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+                getInstance: (id) =>
+                  Effect.succeed(
+                    id === instance
+                      ? ({
+                          vmApiCredential: ({ refresh }) =>
+                            Effect.succeed({
+                              type: "oauth",
+                              accessToken: refresh ? "instance-token-refreshed" : "instance-token",
+                            }),
+                        } as ProviderInstance)
+                      : undefined,
+                  ),
+              }),
+            ),
           ),
         ),
       ),

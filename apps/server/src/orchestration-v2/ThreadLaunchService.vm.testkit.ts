@@ -29,6 +29,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as VmAccess from "../vm/VmAccess.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
@@ -715,6 +717,96 @@ it.effect(
 );
 
 // The launches above go through thread.create with isolation "vm" and are let through.
+it.effect("a VM thread keeps the access its launch or task chose, until someone changes it", () => {
+  const harness = vmHarness({ vmOnly: true, defaultBranch: "main" });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const tasks = yield* ScheduledTasks.ScheduledTaskService;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ vmNetworkAllowlist: ["npm.example.com"] });
+    const vmAccess = { network: { "npm.example.com": true, "api.example.com": true } };
+    const networkOf = (threadId: ThreadId) =>
+      Effect.map(VmAccess.view({ threadId }), ({ network }) =>
+        network.filter(({ on }) => on).map(({ entry }) => entry),
+      );
+
+    const input = launchInput({ command: "launch:access", thread: "thread:access" });
+    const { threadId } = yield* launches.launch({ ...input, vmAccess });
+    const plain = yield* launches.launch(
+      launchInput({ command: "launch:plain", thread: "thread:plain" }),
+    );
+    // Only what differs from the settings is the thread's own.
+    assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread.vmAccess, {
+      network: { "api.example.com": true },
+    });
+    assert.deepEqual(yield* networkOf(threadId), ["npm.example.com", "api.example.com"]);
+    assert.deepEqual(yield* networkOf(plain.threadId), ["npm.example.com"]);
+    // An empty thread that a launch claims takes that launch's choice, not an earlier one.
+    yield* launches.launch({
+      ...input,
+      commandId: CommandId.make("launch:claim"),
+      reuseExistingThread: true,
+      vmAccess: { network: { "npm.example.com": false } },
+    });
+    assert.deepEqual(yield* networkOf(threadId), []);
+
+    const changed = yield* VmAccess.update({
+      threadId,
+      change: { reset: true, forge: "read", readableProjects: { [projectId]: false } },
+    });
+    assert.deepEqual(changed.forge, {
+      value: "read",
+      inherited: "open-pull-requests",
+      source: "thread",
+    });
+    assert.deepEqual((yield* threads.getThreadProjection(threadId)).thread.vmAccess, {
+      forge: "read",
+    });
+    for (const [change, reason] of [
+      [{ readableProjects: { [ProjectId.make("gone")]: true } }, "unknown-project"],
+      [{ mcpServers: { docs: true } }, "unknown-mcp-server"],
+    ] as const) {
+      const refused = yield* VmAccess.update({ threadId, change }).pipe(Effect.flip);
+      assert.equal(refused.reason, reason);
+    }
+
+    // What ends the thread's MCP processes at once hears of its own changes, not only of settings'.
+    yield* Effect.gen(function* () {
+      const access = yield* VmAccess.VmAccess;
+      yield* Effect.raceFirst(
+        Stream.runHead(access.changes),
+        Effect.forever(VmAccess.update({ threadId, change: { reset: true } })),
+      );
+      assert.deepEqual((yield* access.forThread(threadId))?.access.allowlist, ["npm.example.com"]);
+    }).pipe(Effect.provide(VmAccess.layer));
+
+    const task = {
+      id: ScheduledTaskId.make("scheduled-task:access"),
+      title: "Daily summary",
+      prompt: "Summarize the day.",
+      enabled: false,
+      schedule: { type: "interval" as const, everyMs: 60_000 },
+      projectId,
+      modelSelection,
+      runtimeMode: "full-access" as const,
+      interactionMode: "default" as const,
+      workspaceStrategy: { type: "root" as const },
+    };
+    yield* tasks.upsert({ ...task, vmAccess });
+    // A save by a client that doesn't know of access keeps it.
+    assert.deepEqual((yield* tasks.upsert(task)).task.vmAccess, vmAccess);
+    yield* tasks.runNow({ id: task.id });
+    const started = (yield* threads.listProjectThreads({
+      projectId,
+      includeSubagents: false,
+    })).find(({ id }) => id !== threadId && id !== plain.threadId);
+    assert.deepEqual(yield* networkOf(started!.id), ["npm.example.com", "api.example.com"]);
+    const moved = yield* tasks.upsert({ ...task, projectId: ProjectId.make("elsewhere") });
+    assert.isUndefined(moved.task.vmAccess);
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect("a client's own thread.create of a host thread is refused", () => {
   const harness = vmHarness({ vmOnly: true });
   return Effect.gen(function* () {

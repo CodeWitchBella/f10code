@@ -118,13 +118,14 @@ export function withCreationProvenance(
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
         isolation: _isolation,
+        vmAccess: _vmAccess,
         ...rest
       } = command;
       return { ...rest, ...provenance };
     }
     case "thread.metadata.update": {
       // A launch marks the thread it claims as a VM thread, after creating its branch.
-      const { isolation: _isolation, ...rest } = command;
+      const { isolation: _isolation, vmAccess: _vmAccess, ...rest } = command;
       return rest;
     }
     case "message.dispatch":

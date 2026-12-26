@@ -34,6 +34,7 @@ import {
   TaskFolderError,
   TextGenerationError,
   ThreadId,
+  type VmAccessChange,
   isVmWorkspaceStrategy,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -60,6 +61,7 @@ import {
   formatGeneratedBranchName,
   isTemporaryWorktreeBranch,
 } from "@t3tools/shared/git";
+import { withoutInheritedValues } from "@t3tools/shared/vmAccess";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
@@ -160,6 +162,11 @@ export interface ThreadLaunchInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
+  /**
+   * What the VM thread's access changes over its project's settings. The caller checks who chose
+   * it: a person allowed to, or the thread an agent launches from.
+   */
+  readonly vmAccess?: VmAccessChange | undefined;
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
@@ -1905,6 +1912,12 @@ const make = Effect.gen(function* () {
         launchReceipt.value.commandType === "thread.create"
           ? launchReceipt.value
           : undefined;
+      if (input.vmAccess !== undefined && !vm) {
+        return yield* mapError(
+          input,
+          "create-thread",
+        )("Only a VM thread has its own access, and this launch starts no VM.");
+      }
       const candidateThreadId =
         input.threadId ??
         reusableLaunchReceipt?.threadId ??
@@ -1982,6 +1995,17 @@ const make = Effect.gen(function* () {
                 : { outputSchema: input.initialMessage.outputSchema }),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };
+      const vmAccess =
+        input.vmAccess === undefined
+          ? undefined
+          : withoutInheritedValues(
+              yield* serverSettings.getSettings.pipe(
+                Effect.mapError(mapError(input, "create-thread", candidateThreadId)),
+              ),
+              input.projectId,
+              {},
+              input.vmAccess,
+            );
       const claimDispatch =
         input.reuseExistingThread === true
           ? threads.dispatch({
@@ -1990,6 +2014,7 @@ const make = Effect.gen(function* () {
               threadId: candidateThreadId,
               expectedEmpty: true,
               ...(vm ? { isolation: "vm", branch: initialBranch } : {}),
+              ...(vmAccess === undefined ? {} : { vmAccess: { reset: true, ...vmAccess } }),
             })
           : threads.dispatch({
               type: "thread.create",
@@ -2008,6 +2033,7 @@ const make = Effect.gen(function* () {
                 : { reviewPullRequest: input.reviewPullRequest }),
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
               ...(vm ? { isolation: "vm" } : {}),
+              ...(vmAccess === undefined ? {} : { vmAccess }),
               ...(input.group === undefined ? {} : { group: input.group }),
               ...(input.importedNativeThread === undefined
                 ? {}
