@@ -11,6 +11,7 @@ import {
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
   type VmAccessChange,
   type VmAccessView,
+  type VmForgeAccess,
   VmNetworkAllowlist,
   type VmState,
   type VmNetworkCredential,
@@ -29,10 +30,21 @@ import { shouldRetryThreadOutboxDelivery } from "./state/threadOutbox.ts";
 const isAllowlist = Schema.is(VmNetworkAllowlist);
 
 /**
- * Nothing acts on the forge and readable-project choices yet, so clients leave their rows out:
- * a control that does nothing misleads. Turn this on with the steps that enforce them.
+ * Nothing acts on the readable-project choices yet, so clients leave their rows out: a control
+ * that does nothing misleads. Turn this on with the step that enforces them.
  */
-export const VM_FORGE_AND_READING_ENFORCED: boolean = false;
+export const VM_READING_ENFORCED: boolean = false;
+
+/** From the narrowest to the widest. */
+export const VM_FORGE_ACCESS_LABELS = {
+  off: msg({ context: "no access" })`Off`,
+  read: msg({ context: "verb, access level" })`Read`,
+  "open-pull-requests": msg("Read + open PRs"),
+} as const satisfies Record<VmForgeAccess, unknown>;
+
+export const VM_FORGE_ACCESS_OPTIONS = Object.keys(
+  VM_FORGE_ACCESS_LABELS,
+) as ReadonlyArray<VmForgeAccess>;
 
 /**
  * Whether a VM thread's access differs from its project's. Undefined when it works in another

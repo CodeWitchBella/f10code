@@ -4,7 +4,7 @@ import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/uti
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
-import { VM_FORGE_AND_READING_ENFORCED } from "@t3tools/client-runtime/vm-access";
+import { VM_READING_ENFORCED } from "@t3tools/client-runtime/vm-access";
 import {
   sourceControlClients,
   type SourceControlDefinition,
@@ -461,29 +461,29 @@ const SETTINGS_SEARCH_ITEMS = [
     vmIsolationOnly: true,
     searchTerms: [msg("virtual machine delegated subagents nested levels limit")],
   },
-  ...(VM_FORGE_AND_READING_ENFORCED
+  {
+    id: "vm-default-forge-access",
+    title: msg("Default forge access for VMs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine github pull request pr ci logs read open off")],
+  },
+  {
+    id: "vm-forge-access",
+    title: msg("VM forge access"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine github pull request pr ci logs read open off")],
+  },
+  ...(VM_READING_ENFORCED
     ? ([
-        {
-          id: "vm-default-forge-access",
-          title: msg("Default forge access for VMs"),
-          to: "/settings/vm-threads",
-          vmIsolationOnly: true,
-          searchTerms: [msg("virtual machine github gitlab pull request issues read open off")],
-        },
         {
           id: "vm-default-readable-projects",
           title: msg("Projects VMs can read by default"),
           to: "/settings/vm-threads",
           vmIsolationOnly: true,
           searchTerms: [msg("virtual machine threads transcripts access")],
-        },
-        {
-          id: "vm-forge-access",
-          title: msg("VM forge access"),
-          to: "/settings/projects",
-          scope: "project",
-          vmIsolationOnly: true,
-          searchTerms: [msg("virtual machine github gitlab pull request issues read open off")],
         },
         {
           id: "vm-readable-projects",

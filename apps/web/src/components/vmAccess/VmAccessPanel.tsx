@@ -1,7 +1,7 @@
 import {
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
-  VM_FORGE_AND_READING_ENFORCED,
+  VM_READING_ENFORCED,
   vmCredentialKind,
   vmGivenCredentialDetail,
 } from "@t3tools/client-runtime/vm-access";
@@ -130,17 +130,15 @@ export function VmAccessPanel({
             </PanelNote>
           )}
           <div className="border-border/70 border-t p-1">
-            {VM_FORGE_AND_READING_ENFORCED ? (
-              <>
-                <ForgeRow view={view} canChange={canChange} change={change} />
-                <ReadingSection
-                  {...sectionProps("reading")}
-                  target={target}
-                  view={view}
-                  canChange={canChange}
-                  change={change}
-                />
-              </>
+            <ForgeRow view={view} canChange={canChange} change={change} />
+            {VM_READING_ENFORCED ? (
+              <ReadingSection
+                {...sectionProps("reading")}
+                target={target}
+                view={view}
+                canChange={canChange}
+                change={change}
+              />
             ) : null}
             <NetworkSection
               {...sectionProps("network")}
@@ -667,12 +665,17 @@ function ForgeRow({ view, canChange, change }: AccessProps) {
   const gt = useGT();
   const own = view.forge.source === "thread";
   return (
-    <div className={SECTION_ROW}>
+    <div className={cn(SECTION_ROW, "py-1")}>
       <PullRequestGlyph.pullRequest
         aria-hidden="true"
         className="size-4 shrink-0 text-muted-foreground"
       />
-      <span className="min-w-0 flex-1 truncate">{gt`Forge`}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{gt`Forge`}</span>
+        <span className="block text-muted-foreground text-xs leading-4">
+          <T>GitHub pull requests and CI logs, with your account</T>
+        </span>
+      </span>
       {own ? (
         <Button
           size="icon-xs"
@@ -688,7 +691,9 @@ function ForgeRow({ view, canChange, change }: AccessProps) {
       <VmForgeAccessSelect
         value={view.forge.value}
         disabled={!canChange}
-        onChange={(forge: VmForgeAccess) => void change({ forge })}
+        onChange={(forge: VmForgeAccess) =>
+          void change({ forge: forge === view.forge.inherited ? null : forge })
+        }
       />
     </div>
   );

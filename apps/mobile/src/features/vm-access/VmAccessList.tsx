@@ -2,6 +2,8 @@ import { LegendList } from "@legendapp/list/react-native";
 import {
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
+  VM_FORGE_ACCESS_LABELS,
+  VM_FORGE_ACCESS_OPTIONS,
   vmCredentialKind,
   vmGivenCredentialDetail,
 } from "@t3tools/client-runtime/vm-access";
@@ -17,18 +19,20 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { groupedListInsets, READABLE_WIDTH_STYLE } from "../../components/ui/listMetrics";
+import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { LIST_SECTION_RADIUS } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
 import { SearchField } from "../../components/ui/SearchField";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { useVmAccess, type VmAccessTarget } from "./useVmAccess";
 
 /** A list this long gets a search field; a shorter one is read at a glance. */
 const SEARCH_FROM = 8;
 
-type SectionId = "network" | "credentials" | "mcp";
+type SectionId = "forge" | "network" | "credentials" | "mcp";
 
 interface AccessRow {
   readonly id: string;
@@ -49,11 +53,13 @@ interface AccessSection {
   readonly title: string;
   readonly empty: string;
   readonly rows: ReadonlyArray<AccessRow>;
+  /** Rows of which one is on. The header names it instead of counting. */
+  readonly oneOf?: { readonly chosen: string; readonly about: string };
 }
 
 type Item = { readonly key: string; readonly section: AccessSection } & (
   | { readonly kind: "section" }
-  | { readonly kind: "field" | "empty"; readonly last: boolean }
+  | { readonly kind: "field" | "empty" | "about"; readonly last: boolean }
   | { readonly kind: "row"; readonly last: boolean; readonly row: AccessRow }
 );
 
@@ -111,6 +117,24 @@ export function VmAccessList({
     view === null
       ? []
       : [
+          {
+            id: "forge",
+            icon: PullRequestGlyph.pullRequest,
+            title: gt`Forge`,
+            empty: "",
+            oneOf: {
+              chosen: m(VM_FORGE_ACCESS_LABELS[view.forge.value]),
+              about: gt`GitHub pull requests and CI logs, with your account`,
+            },
+            rows: VM_FORGE_ACCESS_OPTIONS.map((option) => ({
+              id: m(VM_FORGE_ACCESS_LABELS[option]),
+              on: option === view.forge.value,
+              own: option === view.forge.value && view.forge.source === "thread",
+              detail: option === view.forge.inherited ? gt`The project's setting` : undefined,
+              onToggle: () =>
+                void change({ forge: option === view.forge.inherited ? null : option }),
+            })),
+          },
           {
             id: "network",
             icon: "globe",
@@ -244,6 +268,9 @@ export function VmAccessList({
     const empty = section.rows.length === 0;
     return [
       head,
+      ...(section.oneOf === undefined
+        ? []
+        : [{ key: `about:${section.id}`, kind: "about", section, last: false } as const]),
       ...(field
         ? [
             {
@@ -343,13 +370,21 @@ export function VmAccessList({
     }
     return (
       <SectionBody last={item.last}>
-        {item.kind === "row" ? (
+        {item.kind === "row" && item.section.oneOf !== undefined ? (
+          <ListChoiceRow
+            label={item.row.id}
+            {...(item.row.detail === undefined ? {} : { description: item.row.detail })}
+            selected={item.row.on}
+            disabled={!canManage}
+            onPress={() => item.row.onToggle?.(true)}
+          />
+        ) : item.kind === "row" ? (
           <Row row={item.row} disabled={!canManage} />
         ) : item.kind === "field" ? (
           renderField(item.section)
         ) : (
           <Text textRole="footnote" className="px-4 pt-1 pb-2 text-foreground-muted">
-            {item.section.empty}
+            {item.kind === "about" ? item.section.oneOf?.about : item.section.empty}
           </Text>
         )}
       </SectionBody>
@@ -458,11 +493,13 @@ function SectionHeader({
   const gt = useGT();
   const on = section.rows.filter((row) => row.on).length;
   const count =
-    on === 0
-      ? gt({ context: "nothing in this list is allowed" })`None`
-      : on === section.rows.length
-        ? String(on)
-        : gt`${{ on }} of ${{ total: section.rows.length }}`;
+    section.oneOf !== undefined
+      ? section.oneOf.chosen
+      : on === 0
+        ? gt({ context: "nothing in this list is allowed" })`None`
+        : on === section.rows.length
+          ? String(on)
+          : gt`${{ on }} of ${{ total: section.rows.length }}`;
   const changed = section.rows.some((row) => row.own)
     ? gt({ context: "this access differs from the project's settings" })`Changed`
     : null;

@@ -26,8 +26,8 @@ export interface VmAccessOwner {
 /** A VM thread's access as it is now, which everything that enforces a part of it reads. */
 export interface VmAccess {
   readonly view: VmAccessView;
-  /** Stored, but nothing acts on it yet, like `readableProjects`. */
   readonly forge: VmForgeAccess;
+  /** Stored, but nothing acts on it yet. */
   readonly readableProjects: ReadonlySet<ProjectId>;
   /** Every entry the thread may reach; a host it turned off matches none of them. */
   readonly allowlist: ReadonlyArray<string>;

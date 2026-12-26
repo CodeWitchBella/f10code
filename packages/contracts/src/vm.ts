@@ -326,8 +326,8 @@ export const VM_CREDENTIAL_USER_FIELD = "user";
 export const VM_CREDENTIAL_PASSWORD_FIELD = "password";
 
 /**
- * What a VM thread may do on its project's forge: nothing, read, or also open pull requests.
- * Stored, but nothing acts on it yet, so clients leave it out.
+ * What a VM thread may do on its project's forge with the user's account: nothing, read, or also
+ * open pull requests.
  */
 export const VmForgeAccess = Schema.Literals(["off", "read", "open-pull-requests"]);
 export type VmForgeAccess = typeof VmForgeAccess.Type;
@@ -419,7 +419,6 @@ const VmAccessSwitch = {
 export const VmAccessView = Schema.Struct({
   /** The access is a VM's: `threads` others work in it too, and `changed` says it has own choices. */
   shared: Schema.optionalKey(Schema.Struct({ threads: Schema.Int, changed: Schema.Boolean })),
-  /** Not enforced yet. */
   forge: Schema.Struct({
     value: VmForgeAccess,
     inherited: VmForgeAccess,
@@ -539,9 +538,9 @@ export type VmUnavailableReason = typeof VmUnavailableReason.Type;
 
 /**
  * Every T3 MCP tool a VM thread may list or call; the rest, any added later included, are refused.
- * Each acts on the caller and on its own tasks in its VM, and gives it nothing of the host's: a task
- * tool that could do more has a form for VM threads, `VmOrchestratorToolkit`. HTML pages are drawn
- * from the guest's files in the host's sandboxed browser.
+ * Each acts on the caller, its own tasks in its VM, or its project's repository. A tool that could
+ * do more has a form for VM threads (`VmOrchestratorToolkit`, `VmPullRequestsToolkit`). HTML pages
+ * are drawn from the guest's files in the host's sandboxed browser.
  */
 export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "send_to_user",

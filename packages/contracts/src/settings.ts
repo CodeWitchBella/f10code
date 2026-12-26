@@ -1805,10 +1805,10 @@ export const ServerSettings = Schema.Struct({
   vmNetworkAllowlist: VmNetworkAllowlist.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   vmNetworkCredentials: VmNetworkCredentials.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   vmSetupScript: VmSetupScript.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  /** Not enforced yet, like `vmReadableProjects`. */
   vmForgeAccess: VmForgeAccess.pipe(
     Schema.withDecodingDefault(Effect.succeed("open-pull-requests" as const)),
   ),
+  /** Not enforced yet. */
   vmReadableProjects: VmReadableProjects.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   vmRunningTasks: VmRunningTasks.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   vmTaskStartsPerHour: VmTaskStartsPerHour.pipe(Schema.withDecodingDefault(Effect.succeed(30))),
