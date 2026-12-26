@@ -161,7 +161,7 @@ The **Access** button, beside the model in a VM thread's composer and beside the
 
 A thread follows its project's settings until you change something here for this thread:
 
-- **Network**: turn a host off, or type one to add it. Turning off `pypi.org` also turns off a wildcard that covers it, such as `*.org`.
+- **Network**: turn a host off, or type one to add it. Turning off `files.pythonhosted.org` also turns off a wildcard that covers it, such as `*.pythonhosted.org`.
 - **Credentials**: turn off one the project has. New ones are added in Settings.
 - **MCP servers**: turn off an allowed one. A server you haven't allowed in Settings isn't listed. One you turned on for a new thread and then stopped allowing in Settings is listed as not allowed: remove it, or the thread can't start.
 
@@ -212,7 +212,7 @@ To add the credential, T3 Code decrypts that host's HTTPS: it ends the VM's TLS 
 
 A host that echoes request headers back (some debugging endpoints do) shows the credential to the VM, so add credentials only for hosts you trust with them.
 
-When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host you turned off for the thread, it opens the thread's [access](#access) at that host instead. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
+When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host that is off because of what you turned off for the thread, it opens the thread's [access](#access) at that host instead. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
 
 ## Git and pushes
 

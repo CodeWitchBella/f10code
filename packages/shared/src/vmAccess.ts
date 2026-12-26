@@ -39,12 +39,23 @@ export interface VmAccess {
   readonly mcpServers: ReadonlySet<string>;
 }
 
-/** The entry a thread turned off that keeps it from `host`, if that is what does. */
-export function vmHostTurnedOff(owner: VmAccessOwner, host: string): string | null {
-  const own = Object.entries(owner.vmAccess?.network ?? {});
-  if (own.some(([entry, on]) => on && entry === host)) return null;
-  const off = own.flatMap(([entry, on]) => (on ? [] : [entry]));
-  return off.find((entry) => entry === host) ?? off.find((entry) => covers(entry, host)) ?? null;
+/**
+ * Where in a thread's access to allow `host`, when its own choices are what block it: the entry it
+ * turned off, or `host` itself under a wildcard that is only off because of another entry.
+ */
+export function vmHostTurnedOff(
+  settings: ServerSettings,
+  projectId: ProjectId,
+  owner: VmAccessOwner,
+  host: string,
+): string | null {
+  const rows = resolveVmAccess(settings, projectId, owner).view.network.filter(
+    ({ entry }) => entry === host || covers(entry, host),
+  );
+  if (rows.some(({ on }) => on)) return null;
+  const off = rows.filter(({ blockedBy }) => blockedBy === undefined);
+  const chosen = off.find(({ entry }) => entry === host) ?? off[0];
+  return chosen?.entry ?? (rows.length === 0 ? null : host);
 }
 
 /** Whether `wildcard` lets through `entry`, a host or a wildcard itself. */

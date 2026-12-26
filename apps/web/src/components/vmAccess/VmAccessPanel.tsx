@@ -410,7 +410,8 @@ function NetworkSection({
   };
   return (
     <AccessSection icon={GlobeIcon} title={gt`Network`} rows={rows} {...state}>
-      {canChange || rows.length >= SEARCH_FROM ? (
+      {/* A filter needs its field, or a short list hides rows with no way back. */}
+      {canChange || rows.length >= SEARCH_FROM || draft !== "" || findHost !== "" ? (
         <div className="flex items-center gap-1.5">
           <Input
             size="sm"

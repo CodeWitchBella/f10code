@@ -6,7 +6,12 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyVmAccessChange, resolveVmAccess, widensVmAccess } from "./vmAccess.ts";
+import {
+  applyVmAccessChange,
+  resolveVmAccess,
+  vmHostTurnedOff,
+  widensVmAccess,
+} from "./vmAccess.ts";
 
 const project = ProjectId.make("project-vm");
 const shared = ProjectId.make("project-shared");
@@ -116,6 +121,13 @@ describe("VM thread access", () => {
       source: "project",
       blockedBy: "bad.example.com",
     });
+    const own = { vmAccess: { network: { "bad.example.com": false } } };
+    const allowAt = (host: string) => vmHostTurnedOff(settings, project, own, host);
+    expect(allowAt("bad.example.com")).toBe("bad.example.com");
+    // Under the wildcard that entry keeps off, so allowing it is up to the thread.
+    expect(allowAt("other.example.com")).toBe("other.example.com");
+    expect(allowAt("exact.example.com")).toBeNull();
+    expect(allowAt("example.org")).toBeNull();
   });
 
   it("shows credentials without their values, and whether the network lets them be used", () => {

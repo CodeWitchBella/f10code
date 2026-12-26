@@ -6,12 +6,14 @@ import {
 import { hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { readProject, readThreadShell, useQuietThreadProjection } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { VmAccessPanel } from "../vmAccess/VmAccessPanel";
@@ -36,11 +38,18 @@ export function NetworkBlockedAllowAction({
   const grouping = useClientSettings(selectProjectGroupingSettings);
   const host = allowlistCandidateHost(hostname);
   const thread = useQuietThreadProjection(threadRef)?.projection.thread;
+  const settings = useAtomValue(
+    serverEnvironment.configValueAtom(threadRef.environmentId),
+  )?.settings;
   const panelRef = useRef<HTMLDivElement>(null);
   // Kept while open: allowing the host there must not close it.
   const [openAt, setOpenAt] = useState<string | null>(null);
   if (host === null) return null;
-  const turnedOff = openAt ?? (thread === undefined ? null : vmHostTurnedOff(thread, host));
+  const turnedOff =
+    openAt ??
+    (thread === undefined || !settings
+      ? null
+      : vmHostTurnedOff(settings, thread.projectId, thread, host));
   if (thread !== undefined && turnedOff !== null) {
     return (
       <Popover open={openAt !== null} onOpenChange={(open) => setOpenAt(open ? turnedOff : null)}>
