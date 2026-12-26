@@ -178,16 +178,18 @@ describe("scheduled task worktree base", () => {
     const worktree = editDraft({
       ...rootTask,
       workspaceStrategy: { type: "worktree", baseRef: "release", startFromOrigin: false },
+      vmAccess: { network: { "example.com": false } },
     });
     expect(changeDraftProject(worktree, rootTask.projectId)).toBe(worktree);
     expect(changeDraftProject(worktree, other)).toMatchObject({
       projectId: other,
       workspace: "new-branch",
       branch: "",
+      vmAccess: undefined,
     });
-    expect(changeDraftProject(changeDraftProject(worktree, other), rootTask.projectId).branch).toBe(
-      "release",
-    );
+    expect(
+      changeDraftProject(changeDraftProject(worktree, other), rootTask.projectId),
+    ).toMatchObject({ branch: "release", vmAccess: worktree.vmAccess });
     const bound = editDraft({
       ...rootTask,
       threadId: ThreadId.make("thread-bound"),

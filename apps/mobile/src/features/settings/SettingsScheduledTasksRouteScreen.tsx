@@ -52,6 +52,7 @@ import {
   scheduledTaskWorkspaceStrategy,
   scheduledTaskBranch,
 } from "@t3tools/client-runtime/scheduled-task-worktree";
+import { vmAccessInput } from "@t3tools/client-runtime/vm-access";
 import type { MessageResolver } from "../../i18n/messages";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -125,6 +126,7 @@ type ScheduledTaskRoutes = {
   SettingsScheduledTaskModel: undefined;
   SettingsScheduledTaskBranch: undefined;
   SettingsScheduledTaskThread: undefined;
+  SettingsScheduledTaskVmAccess: undefined;
 };
 
 const DAYS = [1, 2, 3, 4, 5, 6, 0].map((index) => ({ index }));
@@ -909,6 +911,9 @@ function TaskForm({
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
+      ...(draft.threadId === null
+        ? vmAccessInput(draft.vmAccess, draft.projectId, draft.task)
+        : {}),
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: draft.task?.creationSource ?? "mobile",
     };
@@ -1148,6 +1153,20 @@ function TaskForm({
             disabled={!draft.projectId || saving || dictationPending || environmentUnavailable}
             onPress={() => navigation.navigate("SettingsScheduledTaskBranch")}
           />
+          {/* A task bound to a thread runs with that thread's own access. */}
+          {draft.threadId === null && draft.projectId !== null ? (
+            <PickerRow
+              label={gt`VM access`}
+              value={
+                draft.vmAccess === undefined
+                  ? gt({ context: "a scheduled task's VM access" })`Same as the project`
+                  : gt({ context: "a scheduled task's VM access" })`Changed for this task`
+              }
+              borderTop
+              disabled={saving || dictationPending}
+              onPress={() => navigation.navigate("SettingsScheduledTaskVmAccess")}
+            />
+          ) : null}
         </SettingsSection>
 
         <SettingsSection title={gt({ context: "noun, section heading" })`Schedule`}>

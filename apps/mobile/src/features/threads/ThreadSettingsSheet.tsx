@@ -24,6 +24,7 @@ import type {
   ServerSettings,
   ThreadId,
 } from "@t3tools/contracts";
+import { hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
 import type { LegendListRenderItemProps } from "@legendapp/list/react-native";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -272,6 +273,42 @@ function OptionMenu(props: {
   );
 }
 
+function VmAccessOption(props: VmAccessRow) {
+  const gt = useGT();
+  const label = gt`VM access`;
+  const value = props.changed
+    ? gt({ context: "this access differs from the project's settings" })`Changed`
+    : gt({ context: "a thread's VM access" })`Same as the project`;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${value}`}
+      className="min-h-[48px] flex-row items-center gap-2 ml-[16px] pr-[14px] py-[10px] active:opacity-60"
+      onPress={props.onPress}
+    >
+      <Text className="shrink-0 text-base text-foreground" numberOfLines={1}>
+        {label}
+      </Text>
+      <View className="grow" />
+      <Text
+        className={cn(
+          "shrink text-[15px]",
+          props.changed ? "text-primary-text" : "text-foreground-muted",
+        )}
+        numberOfLines={1}
+      >
+        {value}
+      </Text>
+      <SymbolView
+        name="chevron.right"
+        size={12}
+        tintColorClassName="accent-icon-subtle"
+        type="monochrome"
+      />
+    </Pressable>
+  );
+}
+
 function SwitchRow(props: {
   readonly label: string;
   readonly value: boolean;
@@ -307,7 +344,11 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  /** Set for a VM thread, whose access opens on a page of its own. */
+  readonly vmAccess?: VmAccessRow | undefined;
 };
+
+type VmAccessRow = { readonly changed: boolean; readonly onPress: () => void };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
 export type ExistingThreadSettingsRouteParams = {
@@ -326,6 +367,7 @@ type ThreadSettingsSessionValue = {
   readonly runtimeMode: RuntimeMode;
   readonly runtimeModeChoices: ReadonlyArray<RuntimeModeChoice>;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly vmAccess: VmAccessRow | undefined;
   readonly displayedDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly promptTraits: ReturnType<typeof getPromptControlledTraits>;
   readonly displayedModelSelection: ModelSelection | null;
@@ -589,6 +631,7 @@ function ThreadSettingsSessionProvider(
     runtimeMode: compatibleRuntimeMode,
     runtimeModeChoices,
     onUpdateRuntimeMode: props.onUpdateRuntimeMode,
+    vmAccess: props.vmAccess,
     displayedDescriptors,
     promptTraits,
     displayedModelSelection: props.selectedModel,
@@ -916,7 +959,7 @@ function ThreadSettingsOptionsItem(props: {
         })}
         <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
           <OptionMenu
-            isLast
+            isLast={session.vmAccess === undefined}
             label={gt({ context: "agent permission mode setting" })`Runtime`}
             value={(() => {
               const label = session.runtimeModeChoices.find(
@@ -934,6 +977,11 @@ function ThreadSettingsOptionsItem(props: {
             }))}
           />
         </Animated.View>
+        {session.vmAccess === undefined ? null : (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <VmAccessOption {...session.vmAccess} />
+          </Animated.View>
+        )}
       </Animated.View>
     </View>
   );
@@ -1322,6 +1370,7 @@ export function ExistingThreadSettingsRouteScreen({
     lockedProviderInstanceId,
     selectedThread.projectId,
   );
+  const vmThread = structure?.projection.thread;
   const updateModelSelection = (selection: ModelSelection) =>
     selectThreadModel(route.params, selection, m);
 
@@ -1349,6 +1398,18 @@ export function ExistingThreadSettingsRouteScreen({
       }}
       runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
       onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
+      vmAccess={
+        vmThread?.isolation === "vm"
+          ? {
+              changed: hasOwnVmAccess(vmThread),
+              onPress: () =>
+                navigation.navigate("ThreadVmAccess", {
+                  environmentId: route.params.environmentId,
+                  threadId: route.params.threadId,
+                }),
+            }
+          : undefined
+      }
       onClose={() => navigation.goBack()}
     />
   );

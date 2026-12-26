@@ -136,9 +136,14 @@ import {
 } from "./features/settings/SettingsScheduledTasksRouteScreen";
 import {
   ScheduledTaskModelPickerRouteScreen,
+  ScheduledTaskVmAccessRouteScreen,
   ScheduledTaskBranchPickerRouteScreen,
   ScheduledTaskThreadPickerRouteScreen,
 } from "./features/settings/ScheduledTaskPickerScreens";
+import {
+  NewTaskVmAccessRouteScreen,
+  ThreadVmAccessRouteScreen,
+} from "./features/vm-access/VmAccessRouteScreens";
 import { SettingsKeyboardRouteScreen } from "./features/settings/SettingsKeyboardRouteScreen";
 import {
   SettingsVoiceAdvancedRouteScreen,
@@ -214,6 +219,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
   SettingsScheduledTaskBranch: msg("Branch"),
   SettingsScheduledTaskThread: msg("Destination"),
+  SettingsScheduledTaskVmAccess: msg("VM access"),
   SettingsClientStorage: msg("Client Storage"),
   SettingsDiagnostics: msg("Diagnostics"),
   SettingsAuth: msg("Account"),
@@ -226,6 +232,8 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskProject: msg("Choose project"),
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
+  NewTaskVmAccess: msg("VM access"),
+  ThreadVmAccess: msg("VM access"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
@@ -420,6 +428,10 @@ const SETTINGS_SCREENS = {
   }),
   SettingsScheduledTaskThread: createNativeStackScreen({
     screen: ScheduledTaskThreadPickerRouteScreen,
+    options: settingsPage(),
+  }),
+  SettingsScheduledTaskVmAccess: createNativeStackScreen({
+    screen: ScheduledTaskVmAccessRouteScreen,
     options: settingsPage(),
   }),
   SettingsScheduledTaskModel: createNativeStackScreen({
@@ -706,6 +718,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: NewTaskBranchPickerRouteScreen,
       options: pageRoute(),
     }),
+    NewTaskVmAccess: createNativeStackScreen({
+      linking: "new/draft/access",
+      screen: NewTaskVmAccessRouteScreen,
+      options: pageRoute(),
+    }),
     AddProject: createNativeStackScreen({
       linking: "new/add-project",
       screen: AddProjectSourceRoute,
@@ -809,6 +826,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadSettingsSheet: createNativeStackScreen({
       screen: ExistingThreadSettingsRouteScreen,
       options: THREAD_SETTINGS_ROUTE,
+    }),
+    ThreadVmAccess: createNativeStackScreen({
+      screen: ThreadVmAccessRouteScreen,
+      options: SEARCH_SHEET_ROUTE,
     }),
     ThreadQueue: createNativeStackScreen({
       screen: ThreadQueueSheet,

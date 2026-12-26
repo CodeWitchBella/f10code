@@ -4,6 +4,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
 import { scheduledTaskDestinationRows } from "@t3tools/client-runtime/scheduled-task-destination";
 import { scheduledTaskBranch } from "@t3tools/client-runtime/scheduled-task-worktree";
+import { mergeVmAccessChange } from "@t3tools/client-runtime/vm-access";
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import { refSearchMatches } from "@t3tools/shared/git";
 import * as Haptics from "expo-haptics";
@@ -23,6 +24,7 @@ import {
 import { useDebouncedValue, usePaginatedBranches, useThreadSearch } from "../../state/queries";
 import { BranchPickerScreen } from "../threads/NewTaskContextPickerScreens";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
+import { VmAccessList } from "../vm-access/VmAccessList";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useScheduledTaskDestinationLabel, useScheduledTaskEditor } from "./scheduled-task-editor";
 
@@ -252,6 +254,39 @@ export function ScheduledTaskThreadPickerRouteScreen() {
             }}
           />
         )}
+      />
+    </SettingsScreen>
+  );
+}
+
+/** What the VMs of the task's threads may reach. */
+export function ScheduledTaskVmAccessRouteScreen() {
+  const gt = useGT();
+  const { editor, setEditor } = useScheduledTaskEditor();
+  const projectId = editor?.draft.projectId ?? null;
+  if (!editor || projectId === null) return <MissingTaskDraft />;
+  return (
+    <SettingsScreen title={gt`VM access`}>
+      <VmAccessList
+        key={`${editor.environmentId}:${projectId}`}
+        target={{
+          kind: "task",
+          environmentId: editor.environmentId,
+          projectId,
+          change: editor.draft.vmAccess,
+          onChange: (change) =>
+            setEditor((current) =>
+              current
+                ? {
+                    ...current,
+                    draft: {
+                      ...current.draft,
+                      vmAccess: mergeVmAccessChange(current.draft.vmAccess, change),
+                    },
+                  }
+                : current,
+            ),
+        }}
       />
     </SettingsScreen>
   );

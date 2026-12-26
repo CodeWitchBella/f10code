@@ -10,6 +10,7 @@ import type {
   ScheduledTaskUpsertSchedule,
   ScheduledTaskWebhookSignature,
   ThreadId,
+  VmAccessChange,
 } from "@t3tools/contracts";
 
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
@@ -218,6 +219,8 @@ export type ScheduledTaskDraft = {
   readonly runtimeMode: RuntimeMode;
   readonly sendMode: ScheduledTaskSendMode;
   readonly gateScript: string;
+  /** What its threads' VMs may reach; undefined follows the project. */
+  readonly vmAccess: VmAccessChange | undefined;
 };
 
 function draftSignature(draft: ScheduledTaskDraft): string {
@@ -248,6 +251,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.runtimeMode,
     draft.sendMode,
     draft.gateScript,
+    draft.vmAccess,
   ]);
 }
 
@@ -281,10 +285,11 @@ export function changeDraftProject(
       ...workspaceDraft(saved.workspaceStrategy),
       projectId,
       threadId: saved.threadId,
+      vmAccess: saved.vmAccess,
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, branch: "" };
+  return { ...unbindDraftFromThread(draft), projectId, branch: "", vmAccess: undefined };
 }
 
 export function createDraft(
@@ -307,6 +312,7 @@ export function createDraft(
     runtimeMode: "full-access",
     sendMode: "queue",
     gateScript: "",
+    vmAccess: undefined,
   };
 }
 
@@ -326,5 +332,6 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     runtimeMode: task.runtimeMode,
     sendMode: task.sendMode,
     gateScript: task.gateScript ?? "",
+    vmAccess: task.vmAccess,
   };
 }

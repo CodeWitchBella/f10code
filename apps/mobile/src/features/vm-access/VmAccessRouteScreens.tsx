@@ -1,0 +1,88 @@
+import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { T, useGT } from "gt-react-native";
+import { type ReactNode } from "react";
+import { View } from "react-native";
+
+import { AppBar } from "../../components/ui/AppBar";
+import { AppText as Text } from "../../components/ui/AppText";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { changeComposerDraftVmAccess } from "../../state/use-composer-drafts";
+import { useQuietThreadStructure } from "../../state/use-thread-detail";
+import { useNewTaskFlow } from "../threads/new-task-flow-provider";
+import { VmAccessList } from "./VmAccessList";
+
+function VmAccessScreen({ children }: { readonly children: ReactNode }) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  return (
+    <View className="flex-1 bg-sheet" collapsable={false}>
+      <AppBar title={gt`VM access`} hideBottomBorder onBack={() => navigation.goBack()} />
+      <ScreenContent>{children}</ScreenContent>
+    </View>
+  );
+}
+
+function Unavailable() {
+  return (
+    <Text className="p-5 text-base text-foreground-muted">
+      <T>This thread has no VM access to show.</T>
+    </Text>
+  );
+}
+
+/** A new thread's access. The draft keeps the choices until its launch takes them. */
+export function NewTaskVmAccessRouteScreen() {
+  const { draftKey, selectedProject, submitting, vmAccess } = useNewTaskFlow();
+  return (
+    <VmAccessScreen>
+      {selectedProject === null || draftKey === null || submitting ? (
+        <Unavailable />
+      ) : (
+        <VmAccessList
+          key={`${selectedProject.environmentId}:${selectedProject.id}`}
+          target={{
+            kind: "draft",
+            environmentId: selectedProject.environmentId,
+            projectId: selectedProject.id,
+            change: vmAccess,
+            onChange: (change) => changeComposerDraftVmAccess(draftKey, change),
+          }}
+        />
+      )}
+    </VmAccessScreen>
+  );
+}
+
+export type ThreadVmAccessRouteParams = {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  /** Opens the hosts at this one, for a blocked request. */
+  readonly findHost?: string;
+};
+
+export function ThreadVmAccessRouteScreen({ route }: StaticScreenProps<ThreadVmAccessRouteParams>) {
+  const { environmentId, threadId, findHost } = route.params;
+  const thread = useQuietThreadStructure(scopeThreadRef(environmentId, threadId))?.projection
+    .thread;
+  return (
+    <VmAccessScreen>
+      {thread?.isolation === "vm" ? (
+        <VmAccessList
+          findHost={findHost}
+          target={{
+            kind: "thread",
+            environmentId,
+            threadId,
+            projectId: thread.projectId,
+            changed: hasOwnVmAccess(thread),
+          }}
+        />
+      ) : (
+        <Unavailable />
+      )}
+    </VmAccessScreen>
+  );
+}

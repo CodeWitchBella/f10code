@@ -771,7 +771,9 @@ export function NewTaskDraftScreen(props: {
     void KeyboardController.dismiss({ animated: true });
     navigation.navigate("NewTaskProject", { incomingShareId: props.incomingShareId });
   };
-  const openContextPicker = (routeName: "NewTaskBranch" | "NewTaskEnvironment") => {
+  const openContextPicker = (
+    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskVmAccess",
+  ) => {
     if (isComposerInteractionLocked) {
       return;
     }
@@ -939,6 +941,25 @@ export function NewTaskDraftScreen(props: {
     </View>
   );
 
+  const accessChanged = flow.vmAccess !== undefined;
+  const accessControl = (
+    <ComposerInlineControl
+      accessibilityLabel={accessChanged ? gt`VM access, changed for this thread` : gt`VM access`}
+      chevronDirection="right"
+      disabled={isComposerInteractionLocked}
+      icon="globe"
+      label={
+        accessChanged
+          ? gt({
+              context: "closed access menu of a VM thread that differs from its project",
+            })`Access · Changed`
+          : gt({ context: "noun, what a VM may reach" })`Access`
+      }
+      maxWidth="100%"
+      onPress={() => openContextPicker("NewTaskVmAccess")}
+      selected={accessChanged}
+    />
+  );
   const startsNewWorktree = flow.workspaceMode === "worktree";
   const workspaceControls = (
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
@@ -969,6 +990,7 @@ export function NewTaskDraftScreen(props: {
           onPress={() => openContextPicker("NewTaskBranch")}
         />
       </View>
+      {accessControl}
     </View>
   );
 
@@ -1013,7 +1035,9 @@ export function NewTaskDraftScreen(props: {
             pullRequest={flow.pullRequestReference !== undefined}
           />
         </>
-      ) : null}
+      ) : (
+        <View className="flex-row px-2">{accessControl}</View>
+      )}
     </View>
   );
 
