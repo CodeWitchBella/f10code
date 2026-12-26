@@ -18,13 +18,44 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
 const decodeThreadId = Schema.decodeOption(ThreadId);
 
+/** What a thread in another's VM may reach can't be known without the record of that VM. */
+export class VmRecordMissingError extends Schema.TaggedError<VmRecordMissingError>()(
+  "VmRecordMissingError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return `The access of the VM that thread ${this.threadId} works in could not be found.`;
+  }
+}
+
+/**
+ * The thread that says which VM a thread works in: itself, or for a native subagent from before
+ * those named their VM, the closest parent that does.
+ */
+const vmNamer = Effect.fn("VmMembers.vmNamer")(function* (threadId: ThreadId) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const seen = new Set<ThreadId>();
+  let thread = yield* projections.findThread(threadId);
+  while (
+    thread !== null &&
+    thread.vmId === undefined &&
+    isProviderNativeSubagentThread(thread) &&
+    thread.lineage.parentThreadId !== null &&
+    !seen.has(thread.id)
+  ) {
+    seen.add(thread.id);
+    thread = yield* projections.findThread(thread.lineage.parentThreadId);
+  }
+  return thread;
+});
+
 /**
  * The VM a thread works in, also once the thread is deleted. A thread nobody knows yet, and one
  * that runs on the host, can only have its own.
  */
 export const vmIdOf = Effect.fn("VmMembers.vmIdOf")(function* (threadId: ThreadId) {
-  const thread = yield* (yield* ProjectionStore.ProjectionStoreV2).findThread(threadId);
-  return thread === null ? VmId.make(threadId) : threadVmId(thread);
+  const namer = yield* vmNamer(threadId);
+  return namer === null ? VmId.make(threadId) : threadVmId(namer);
 });
 
 /**
@@ -59,14 +90,16 @@ export const vmMembersBeside = (
 export const withVmAccess = Effect.fn("VmMembers.withAccess")(function* (
   thread: OrchestrationV2AppThread,
 ) {
-  if (thread.isolation !== "vm" || thread.vmId === undefined) return thread;
+  if (thread.isolation !== "vm") return thread;
+  if (thread.vmId === undefined && !isProviderNativeSubagentThread(thread)) return thread;
   const record = yield* vmRecordOf(thread.id);
+  if (record === undefined) return yield* new VmRecordMissingError({ threadId: thread.id });
   const { vmAccess: _vmAccess, toolOverrides, ...own } = thread;
   const { mcpServers: _mcpServers, ...tools } = toolOverrides ?? {};
-  const mcpServers = record?.toolOverrides?.mcpServers;
+  const mcpServers = record.toolOverrides?.mcpServers;
   return {
     ...own,
-    ...(record?.vmAccess === undefined ? {} : { vmAccess: record.vmAccess }),
+    ...(record.vmAccess === undefined ? {} : { vmAccess: record.vmAccess }),
     toolOverrides: { ...tools, ...(mcpServers === undefined ? {} : { mcpServers }) },
   };
 });
@@ -101,12 +134,9 @@ export const claimedVmMember = Effect.fn("VmMembers.claimed")(function* (
  */
 export const vmRecordOf = Effect.fn("VmMembers.recordOf")(function* (threadId: ThreadId) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const thread = yield* projections.findThread(threadId);
-  if (thread?.isolation !== "vm") return undefined;
-  if (thread.vmId === undefined) {
-    // One from before subagents named their parent's VM; it has no access of its own.
-    return isProviderNativeSubagentThread(thread) ? undefined : thread;
-  }
-  const record = yield* projections.findThread(ThreadId.make(thread.vmId));
-  return record?.isolation === "vm" ? record : undefined;
+  const namer = yield* vmNamer(threadId);
+  if (namer?.isolation !== "vm") return undefined;
+  const record =
+    namer.vmId === undefined ? namer : yield* projections.findThread(ThreadId.make(namer.vmId));
+  return record?.isolation === "vm" && !isProviderNativeSubagentThread(record) ? record : undefined;
 });

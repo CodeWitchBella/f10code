@@ -90,8 +90,9 @@ export const layer = Layer.effect(
       cleanupVm: Effect.fn("ResourceCleanupService.cleanupVm")(
         function* (threadId: ThreadId) {
           const thread = yield* projections.findThread(threadId);
-          // A native subagent's work is its parent's, whose VM may still be in use.
-          if (thread !== null && isProviderNativeSubagentThread(thread)) return;
+          // A native subagent's work is its parent's, whose VM may still be in use. One from before
+          // those named that VM can have one of its own, made by a terminal.
+          if (thread?.vmId !== undefined && isProviderNativeSubagentThread(thread)) return;
           const vmId = thread === null ? VmId.make(threadId) : threadVmId(thread);
           // Read after the deletion was recorded, so of threads deleted together the last one sees
           // that no other is left.

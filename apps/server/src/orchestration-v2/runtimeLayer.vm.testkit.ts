@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, ProjectId, ThreadId, VmId } from "@t3tools/contracts";
+import { CommandId, NodeId, ProjectId, ThreadId, VmId } from "@t3tools/contracts";
+import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -11,7 +12,7 @@ import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixture
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EffectWorker from "./EffectWorker.ts";
-import { claimedVmMember, withVmAccess } from "../vm/VmMembers.ts";
+import { claimedVmMember, vmIdOf, vmRecordOf, withVmAccess } from "../vm/VmMembers.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { layerProjectDeletionTest, modelSelection } from "./runtimeLayer.test.ts";
@@ -116,26 +117,42 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
 
         // A native subagent's thread ends without its parent's VM.
         const subagent = ThreadId.make("vm-shared-subagent");
+        // One from before native subagents named their VM, and one it starts now.
+        const older = ThreadId.make("vm-shared-older-subagent");
+        const nested = ThreadId.make("vm-shared-nested-subagent");
         const now = yield* DateTime.now;
+        const subagentThread = (id: ThreadId, parentThreadId: ThreadId, ownVmId?: VmId) =>
+          makeThread(id, now, {
+            projectId,
+            creationSource: "provider",
+            isolation: "vm",
+            ...(ownVmId === undefined ? {} : { vmId: ownVmId }),
+            lineage: { parentThreadId, relationshipToParent: "subagent", rootThreadId: first },
+          });
+        const olderThread = subagentThread(older, second);
+        const threads = [
+          subagentThread(subagent, second, vmId),
+          olderThread,
+          makeSubagentChildThread({
+            parentThread: olderThread,
+            childThreadId: nested,
+            parentNodeId: NodeId.make("node:vm-shared-nested"),
+            activeProviderThreadId: null,
+            providerInstanceId: modelSelection.instanceId,
+            modelSelection,
+            title: "Nested",
+            now,
+            createdBy: "agent",
+            creationSource: "provider",
+          }),
+        ];
         yield* (yield* EventSink.EventSinkV2).write({
-          events: [
-            threadCreatedEvent(
-              "vm-shared-subagent-created",
-              makeThread(subagent, now, {
-                projectId,
-                creationSource: "provider",
-                isolation: "vm",
-                vmId,
-                lineage: {
-                  parentThreadId: first,
-                  relationshipToParent: "subagent",
-                  rootThreadId: first,
-                },
-              }),
-              now,
-            ),
-          ],
+          events: threads.map((thread) => threadCreatedEvent(`${thread.id}-created`, thread, now)),
         });
+        for (const { id } of threads) {
+          assert.equal(yield* vmIdOf(id), vmId);
+          assert.equal((yield* vmRecordOf(id))?.id, first);
+        }
         assert.isUndefined(yield* claimedVmMember(vmId, subagent));
         yield* remove(subagent);
         assert.deepEqual(yield* deletions, []);

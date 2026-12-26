@@ -28,6 +28,7 @@ import * as Struct from "effect/Struct";
 import { derive } from "./IdAllocator.ts";
 import {
   isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
   latestProviderTurnForAttempt,
   threadVmId,
 } from "@t3tools/contracts";
@@ -81,12 +82,15 @@ export function makeSubagentChildThread(input: {
   return {
     ...inherited,
     // A native one works in its parent's VM, whose access is not kept with it. Any other gets a VM
-    // of its own, which may reach no more than its parent's.
+    // of its own, which may reach no more than its parent's. A parent from before native ones named
+    // their VM can't name it here either; the lineage still leads to it.
     ...(input.creationSource !== "provider"
       ? vmAccess === undefined
         ? {}
         : { vmAccess }
-      : input.parentThread.isolation === "vm"
+      : input.parentThread.isolation === "vm" &&
+          (input.parentThread.vmId !== undefined ||
+            !isProviderNativeSubagentThread(input.parentThread))
         ? { vmId: threadVmId(input.parentThread) }
         : {}),
     createdBy: input.createdBy,
