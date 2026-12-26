@@ -1,3 +1,4 @@
+import { DELETE_VM_WORKTREE } from "@t3tools/client-runtime/vm-access";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -3603,6 +3604,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   [
                     gt`Delete thread "${{ title: thread.title }}"?`,
                     gt`This permanently clears conversation history for this thread.`,
+                    ...(thread.vmWorktreePath === undefined ? [] : [messages(DELETE_VM_WORKTREE)]),
                   ].join("\n"),
                   { variant: "destructive" },
                 ),

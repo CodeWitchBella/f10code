@@ -1,3 +1,4 @@
+import { DELETE_VM_WORKTREE } from "@t3tools/client-runtime/vm-access";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -346,14 +347,20 @@ export function archiveThread(thread: Thread) {
   return executeAction("archive", liveThread(thread));
 }
 
+export const threadDeletionMessage = (thread: Pick<Thread, "title" | "vmWorktreePath">) =>
+  [
+    m(
+      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
+    ),
+    ...(thread.vmWorktreePath === undefined ? [] : [m(DELETE_VM_WORKTREE)]),
+  ].join("\n\n");
+
 export async function confirmDeleteThread(thread: Thread) {
   const live = liveThread(thread);
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
-    message: m(
-      msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
-    ),
+    message: threadDeletionMessage(live),
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });
@@ -1567,9 +1574,7 @@ export async function confirmDeleteThreads(
             ),
       message:
         only !== null
-          ? m(
-              msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
-            )
+          ? threadDeletionMessage(only)
           : m(
               msg`${plural(
                 { count },

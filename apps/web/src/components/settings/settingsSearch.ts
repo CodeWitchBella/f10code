@@ -433,6 +433,27 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("virtual machine access every project environment token password registry proxy"),
     ],
   },
+  {
+    id: "vm-default-running-tasks",
+    title: msg("Default VM tasks at once"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine delegated subagents parallel running limit")],
+  },
+  {
+    id: "vm-default-task-starts",
+    title: msg("Default VM task starts per hour"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine delegated subagents rate limit")],
+  },
+  {
+    id: "vm-default-task-depth",
+    title: msg("Default VM task depth"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine delegated subagents nested levels limit")],
+  },
   ...(VM_FORGE_AND_READING_ENFORCED
     ? ([
         {
@@ -494,6 +515,30 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project",
     vmIsolationOnly: true,
     searchTerms: [msg("virtual machine install toolchain packages apt script root image")],
+  },
+  {
+    id: "vm-running-tasks",
+    title: msg("VM tasks at once"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine delegated subagents parallel running limit")],
+  },
+  {
+    id: "vm-task-starts",
+    title: msg("VM task starts per hour"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine delegated subagents rate limit")],
+  },
+  {
+    id: "vm-task-depth",
+    title: msg("VM task depth"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine delegated subagents nested levels limit")],
   },
   {
     id: "storage-artifacts",

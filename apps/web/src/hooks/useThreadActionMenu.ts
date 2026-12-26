@@ -4,6 +4,7 @@ import {
   ungrouped,
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
+import { DELETE_VM_WORKTREE } from "@t3tools/client-runtime/vm-access";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
@@ -438,6 +439,7 @@ export function useThreadActionMenu(input: {
                 [
                   m(msg`Delete thread "${{ title: thread.title }}"?`),
                   m(msg("This permanently clears conversation history for this thread.")),
+                  ...(thread.vmWorktreePath === undefined ? [] : [m(DELETE_VM_WORKTREE)]),
                 ].join("\n"),
                 { variant: "destructive" },
               ),

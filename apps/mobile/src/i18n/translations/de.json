@@ -6879,6 +6879,7 @@
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
   "1c872a7568586c24": "In diesem Ordner arbeiten auch andere Threads, daher können diese Diffs deren Änderungen enthalten.",
+  "16d46c5b75dec751": "Sein Ordner in der VM wird ebenfalls gelöscht, samt der Dateien, die Git dort ignoriert. Enthält er Arbeit, die auf keinem Branch ist, bleibt er erhalten, und ein Hinweis im Thread, der diesen gestartet hat, sagt, wo er ist.",
   "ee1d51844574a8f1": "In dieser VM arbeiten auch andere Threads. Erzwungenes Stoppen stoppt die ganze VM, und deren Runden enden damit.",
   "889f626cd79e0c33": "Lass den Port weg. VM-Threads erreichen erlaubte Hosts nur über Port 443.",
   "9272831df5f1077f": "Verwende einen Hostnamen. VM-Threads können keine IP-Adressen erreichen.",
@@ -8055,6 +8056,37 @@
   ],
   "443115f88fc1b6d5": "Die VM ist ohne die Einrichtung des Projekts gestartet: Das Setup-Skript hat zu lange gedauert.",
   "1f8d7c0902051c5d": "Die VM ist ohne die Einrichtung des Projekts gestartet, weil sie nicht erstellt werden konnte.",
+  "82c99c8ecc1db0da": [
+    "Der Ordner des gelöschten Threads „",
+    ["title"],
+    "“ ist noch in dieser VM, weil er nicht committete Änderungen hat: ",
+    ["path"]
+  ],
+  "acbefca3dc5e9623": [
+    "Der Ordner des gelöschten Threads „",
+    ["title"],
+    "“ ist noch in dieser VM, weil er Commits hat, die auf keinem Branch sind: ",
+    ["path"]
+  ],
+  "b6f48dcd4e3b0007": [
+    "Der Ordner des gelöschten Threads „",
+    ["title"],
+    "“ ist noch in dieser VM, weil dort ein Rebase, Merge oder Ähnliches noch nicht beendet ist: ",
+    ["path"]
+  ],
+  "e8e83d650d6000a1": [
+    "Der Ordner des gelöschten Threads „",
+    ["title"],
+    "“ ist noch in dieser VM, weil er nicht entfernt werden konnte: ",
+    ["path"]
+  ],
+  "8fc34e6d8803a114": [
+    "Um an die Arbeit zu kommen, öffne ein Terminal in diesem Thread und führe „cd ",
+    ["path"],
+    "“ aus. Um ihn stattdessen zu löschen, führe „git worktree remove --force ",
+    ["path"],
+    "“ aus."
+  ],
   "296c5fe93457b38b": "Bei einem späteren Start war sie wieder da.",
   "e21c125eb4b3a316": "Beim nächsten Booten der VM wird es erneut versucht.",
   "e8f8c6d9d4065968": [

@@ -6806,6 +6806,7 @@
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
   "1c872a7568586c24": "Other threads work in this folder too, so these diffs can include their changes.",
+  "16d46c5b75dec751": "Its folder in the VM is deleted too, with any files Git ignores there. If that folder has work that is on no branch, it stays, and a notice in the thread that started this one says where it is.",
   "ee1d51844574a8f1": "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",
   "889f626cd79e0c33": "Leave out the port. VM threads reach allowed hosts on port 443 only.",
   "9272831df5f1077f": "Use a host name. VM threads can't reach IP addresses.",
@@ -7927,6 +7928,37 @@
   ],
   "443115f88fc1b6d5": "The VM started without the project's setup: the setup script took too long.",
   "1f8d7c0902051c5d": "The VM started without the project's setup, which couldn't be made.",
+  "82c99c8ecc1db0da": [
+    "The folder of the deleted thread \"",
+    ["title"],
+    "\" is still in this VM, because it has changes that aren't committed: ",
+    ["path"]
+  ],
+  "acbefca3dc5e9623": [
+    "The folder of the deleted thread \"",
+    ["title"],
+    "\" is still in this VM, because it has commits that are on no branch: ",
+    ["path"]
+  ],
+  "b6f48dcd4e3b0007": [
+    "The folder of the deleted thread \"",
+    ["title"],
+    "\" is still in this VM, because a rebase, merge or similar hasn't ended there: ",
+    ["path"]
+  ],
+  "e8e83d650d6000a1": [
+    "The folder of the deleted thread \"",
+    ["title"],
+    "\" is still in this VM, because it couldn't be removed: ",
+    ["path"]
+  ],
+  "8fc34e6d8803a114": [
+    "To get the work, open a terminal in this thread and run \"cd ",
+    ["path"],
+    "\". To delete it instead, run \"git worktree remove --force ",
+    ["path"],
+    "\"."
+  ],
   "296c5fe93457b38b": "A later boot got it.",
   "e21c125eb4b3a316": "It's tried again the next time the VM boots.",
   "e8f8c6d9d4065968": [

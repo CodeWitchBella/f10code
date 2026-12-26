@@ -6889,6 +6889,7 @@
   "cd7b04b6cf312a8e": "Compactado automaticamente antes de o cache expirar",
   "29996e99c60908c9": "Contexto compactado antes do envio",
   "1c872a7568586c24": "Outras threads também trabalham nesta pasta, então estes diffs podem incluir as alterações delas.",
+  "16d46c5b75dec751": "A pasta dela na VM também é excluída, com os arquivos que o Git ignora ali. Se essa pasta tiver trabalho que não está em nenhum branch, ela permanece, e um aviso na thread que iniciou esta diz onde está.",
   "ee1d51844574a8f1": "Outras threads também trabalham nesta VM. Forçar parada para a VM inteira, e os turnos delas terminam junto.",
   "889f626cd79e0c33": "Omita a porta. As threads em VM só acessam os hosts permitidos pela porta 443.",
   "9272831df5f1077f": "Use um nome de host. As threads em VM não conseguem acessar endereços IP.",
@@ -8071,6 +8072,37 @@
   ],
   "443115f88fc1b6d5": "A VM iniciou sem a configuração inicial do projeto: o script de configuração demorou demais.",
   "1f8d7c0902051c5d": "A VM iniciou sem a configuração inicial do projeto, que não pôde ser criada.",
+  "82c99c8ecc1db0da": [
+    "A pasta da thread excluída \"",
+    ["title"],
+    "\" ainda está nesta VM, porque tem alterações sem commit: ",
+    ["path"]
+  ],
+  "acbefca3dc5e9623": [
+    "A pasta da thread excluída \"",
+    ["title"],
+    "\" ainda está nesta VM, porque tem commits que não estão em nenhum branch: ",
+    ["path"]
+  ],
+  "b6f48dcd4e3b0007": [
+    "A pasta da thread excluída \"",
+    ["title"],
+    "\" ainda está nesta VM, porque um rebase, merge ou algo similar não terminou ali: ",
+    ["path"]
+  ],
+  "e8e83d650d6000a1": [
+    "A pasta da thread excluída \"",
+    ["title"],
+    "\" ainda está nesta VM, porque não foi possível removê-la: ",
+    ["path"]
+  ],
+  "8fc34e6d8803a114": [
+    "Para recuperar o trabalho, abra um terminal nesta thread e execute \"cd ",
+    ["path"],
+    "\". Para excluí-la, execute \"git worktree remove --force ",
+    ["path"],
+    "\"."
+  ],
   "296c5fe93457b38b": "Uma inicialização posterior já a teve.",
   "e21c125eb4b3a316": "Haverá uma nova tentativa na próxima vez que a VM for inicializada.",
   "e8f8c6d9d4065968": [

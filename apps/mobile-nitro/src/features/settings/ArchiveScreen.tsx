@@ -1,3 +1,4 @@
+import { threadDeletionMessage } from "../home/threadListActions.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { createOrchestrationEnvironmentAtoms } from "@t3tools/client-runtime/state/orchestration";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
@@ -168,9 +169,7 @@ async function runThreadAction(
 async function confirmDelete(thread: EnvironmentThreadShell): Promise<boolean> {
   const confirmed = await confirmAlert({
     title: mNow(msg("Delete thread?")),
-    message: mNow(
-      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
-    ),
+    message: threadDeletionMessage(thread),
     confirmTitle: mNow(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });

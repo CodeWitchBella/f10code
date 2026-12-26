@@ -18,6 +18,7 @@ import { VmMcpServersRow } from "./VmMcpServersSettings";
 import { VmNetworkAllowlistRow } from "./VmNetworkAllowlistSettings";
 import { VmNetworkCredentialsRow } from "./VmNetworkCredentialsSettings";
 import { VmSetupScriptRow } from "./VmSetupScriptSettings";
+import { VmTaskLimitRows } from "./VmTaskLimitSettings";
 
 /** What VM threads may reach while neither their project nor the thread says otherwise. */
 export function VmAccessDefaultsSection({
@@ -35,6 +36,19 @@ export function VmAccessDefaultsSection({
       <VmNetworkAllowlistRow />
       <VmNetworkCredentialsRow />
       <VmMcpServersRow offered={offered} />
+    </SettingsSection>
+  );
+}
+
+/** How much a VM's agents may start by themselves. */
+export function VmTaskLimitsSection() {
+  const gt = useGT();
+  return (
+    <SettingsSection
+      title={gt`Delegated tasks in VMs`}
+      description={gt`An agent in a VM can hand work to other agents in that VM. Agents can't change these limits.`}
+    >
+      <VmTaskLimitRows />
     </SettingsSection>
   );
 }
@@ -83,6 +97,7 @@ export function ProjectVmSettings() {
       <SettingsSection title={gt`VM threads`}>
         <VmSetupScriptRow />
       </SettingsSection>
+      <VmTaskLimitsSection />
     </>
   );
 }

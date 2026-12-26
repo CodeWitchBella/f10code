@@ -1,3 +1,4 @@
+import { DELETE_VM_WORKTREE } from "@t3tools/client-runtime/vm-access";
 import {
   markedTextEnglish,
   type MarkedText,
@@ -1220,8 +1221,8 @@ export function useThreadActions() {
     const resolved = resolveThreadTarget(target);
 
     if (confirmThreadDelete && localApi) {
-      const title =
-        resolved?.thread.title ?? knownTitle ?? readArchivedThreadShell(target)?.title ?? null;
+      const shell = resolved?.thread ?? readArchivedThreadShell(target);
+      const title = resolved?.thread.title ?? knownTitle ?? shell?.title ?? null;
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
           [
@@ -1229,6 +1230,7 @@ export function useThreadActions() {
               ? m(msg('Delete thread "this thread"?'))
               : m(msg`Delete thread "${{ title }}"?`),
             m(msg("This permanently clears conversation history for this thread.")),
+            ...(shell?.vmWorktreePath === undefined ? [] : [m(DELETE_VM_WORKTREE)]),
           ].join("\n"),
           { variant: "destructive" },
         ),

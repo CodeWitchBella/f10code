@@ -74,6 +74,11 @@ export const SHARED_VM_FOLDER_DIFF = msg(
   "Other threads work in this folder too, so these diffs can include their changes.",
 );
 
+/** Said before deleting a thread that works in a worktree of a VM that stays. */
+export const DELETE_VM_WORKTREE = msg(
+  "Its folder in the VM is deleted too, with any files Git ignores there. If that folder has work that is on no branch, it stays, and a notice in the thread that started this one says where it is.",
+);
+
 export const FORCE_STOP_SHARED_VM = msg(
   "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",
 );

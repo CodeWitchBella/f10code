@@ -6894,6 +6894,7 @@
   "cd7b04b6cf312a8e": "Compactado automáticamente antes de que caducara la caché",
   "29996e99c60908c9": "Contexto compactado antes de enviar",
   "1c872a7568586c24": "Otros hilos también trabajan en esta carpeta, así que estos diffs pueden incluir sus cambios.",
+  "16d46c5b75dec751": "También se elimina su carpeta en la VM, con los archivos que Git ignora allí. Si esa carpeta tiene trabajo que no está en ninguna rama, se conserva, y un aviso en el hilo que inició este indica dónde está.",
   "ee1d51844574a8f1": "Otros hilos también trabajan en esta VM. Forzar la detención detiene toda la VM, y sus turnos terminan con ella.",
   "889f626cd79e0c33": "Omite el puerto. Los hilos en VM solo acceden a los hosts permitidos por el puerto 443.",
   "9272831df5f1077f": "Usa un nombre de host. Los hilos en VM no pueden acceder a direcciones IP.",
@@ -8068,6 +8069,37 @@
   ],
   "443115f88fc1b6d5": "La VM se inició sin la configuración inicial del proyecto: el script de configuración tardó demasiado.",
   "1f8d7c0902051c5d": "La VM se inició sin la configuración inicial del proyecto, que no se pudo crear.",
+  "82c99c8ecc1db0da": [
+    "La carpeta del hilo eliminado \"",
+    ["title"],
+    "\" sigue en esta VM porque tiene cambios sin confirmar: ",
+    ["path"]
+  ],
+  "acbefca3dc5e9623": [
+    "La carpeta del hilo eliminado \"",
+    ["title"],
+    "\" sigue en esta VM porque tiene commits que no están en ninguna rama: ",
+    ["path"]
+  ],
+  "b6f48dcd4e3b0007": [
+    "La carpeta del hilo eliminado \"",
+    ["title"],
+    "\" sigue en esta VM porque allí no ha terminado un rebase, un merge o algo similar: ",
+    ["path"]
+  ],
+  "e8e83d650d6000a1": [
+    "La carpeta del hilo eliminado \"",
+    ["title"],
+    "\" sigue en esta VM porque no se pudo eliminar: ",
+    ["path"]
+  ],
+  "8fc34e6d8803a114": [
+    "Para recuperar el trabajo, abre un terminal en este hilo y ejecuta \"cd ",
+    ["path"],
+    "\". Para eliminarla, ejecuta \"git worktree remove --force ",
+    ["path"],
+    "\"."
+  ],
   "296c5fe93457b38b": "Un arranque posterior ya la tuvo.",
   "e21c125eb4b3a316": "Se volverá a intentar la próxima vez que arranque la VM.",
   "e8f8c6d9d4065968": [

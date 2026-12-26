@@ -59,7 +59,7 @@ import {
   vmSettingsReadOnlyReason,
 } from "./VmIsolationSettings.logic";
 import { VmEditorSshRow } from "./VmEditorSshSettings";
-import { VmAccessDefaultsSection } from "./VmAccessSettings";
+import { VmAccessDefaultsSection, VmTaskLimitsSection } from "./VmAccessSettings";
 
 /** Install writes it outside the sandbox; it works after `flatpak uninstall` too (05). */
 const VM_SETUP_UNINSTALL_SCRIPT = "~/.local/share/f10code-vm/uninstall";
@@ -475,6 +475,7 @@ export function VmThreadsSettingsPanel() {
         <>
           <VmIsolationSection offered={offered} />
           <VmAccessDefaultsSection offered={offered} />
+          <VmTaskLimitsSection />
         </>
       )}
     </SettingsPageContainer>

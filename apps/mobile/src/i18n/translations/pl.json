@@ -7613,6 +7613,7 @@
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
   "1c872a7568586c24": "W tym folderze pracują też inne wątki, więc te różnice mogą zawierać ich zmiany.",
+  "16d46c5b75dec751": "Usunięty zostanie też jego folder w VM, razem z plikami, które Git tam ignoruje. Jeśli jest w nim praca, której nie ma na żadnej gałęzi, folder zostanie, a powiadomienie w wątku, który uruchomił ten, poda, gdzie jest.",
   "ee1d51844574a8f1": "W tej VM pracują też inne wątki. Wymuszone zatrzymanie zatrzymuje całą VM, a ich tury kończą się razem z nią.",
   "889f626cd79e0c33": "Pomiń port. Wątki VM łączą się z dozwolonymi hostami tylko na porcie 443.",
   "9272831df5f1077f": "Użyj nazwy hosta. Wątki VM nie mogą łączyć się z adresami IP.",
@@ -8842,6 +8843,37 @@
   ],
   "443115f88fc1b6d5": "VM uruchomiła się bez konfiguracji projektu: skrypt konfiguracji działał zbyt długo.",
   "1f8d7c0902051c5d": "VM uruchomiła się bez konfiguracji projektu, bo nie udało się jej utworzyć.",
+  "82c99c8ecc1db0da": [
+    "Folder usuniętego wątku \"",
+    ["title"],
+    "\" nadal jest w tej VM, ponieważ ma niezatwierdzone zmiany: ",
+    ["path"]
+  ],
+  "acbefca3dc5e9623": [
+    "Folder usuniętego wątku \"",
+    ["title"],
+    "\" nadal jest w tej VM, ponieważ ma commity, których nie ma na żadnej gałęzi: ",
+    ["path"]
+  ],
+  "b6f48dcd4e3b0007": [
+    "Folder usuniętego wątku \"",
+    ["title"],
+    "\" nadal jest w tej VM, ponieważ nie zakończył się tam rebase, merge lub podobna operacja: ",
+    ["path"]
+  ],
+  "e8e83d650d6000a1": [
+    "Folder usuniętego wątku \"",
+    ["title"],
+    "\" nadal jest w tej VM, ponieważ nie udało się go usunąć: ",
+    ["path"]
+  ],
+  "8fc34e6d8803a114": [
+    "Aby odzyskać pracę, otwórz terminal w tym wątku i uruchom \"cd ",
+    ["path"],
+    "\". Aby go usunąć, uruchom \"git worktree remove --force ",
+    ["path"],
+    "\"."
+  ],
   "296c5fe93457b38b": "Przy późniejszym rozruchu już była.",
   "e21c125eb4b3a316": "Kolejna próba nastąpi przy następnym rozruchu VM.",
   "e8f8c6d9d4065968": [

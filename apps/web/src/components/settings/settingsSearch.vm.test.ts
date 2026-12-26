@@ -13,6 +13,7 @@ describe("searchSettings", () => {
       ["VM network allowlist", "vm-network-allowlist"],
       ["VM network credentials", "vm-network-credentials"],
       ["VM setup", "vm-setup-script"],
+      ["VM tasks at once", "vm-running-tasks"],
     ] as const) {
       expect(searchSettings(title)[0]?.id, title).toBe(id);
     }
