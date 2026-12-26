@@ -6,10 +6,10 @@ something else.
 
 The code behind each entry is still there; **Where** names the condition that hides it.
 
-## Commit, push and pull request buttons on a new thread
+## Commit, push, pull and pull request buttons on a new thread
 
 - **What:** Git actions in the thread details of a thread that hasn't started, on web and desktop, also
-  for each of the project's repositories. That includes **Publish repository**. **Initialize Git** stays,
+  for each of the project's repositories. That includes **Pull** and **Publish repository**. **Initialize Git** stays,
   since a VM needs a repository.
 - **Why:** they act on the project folder, while the thread's VM works on its own copy of the branch.
 - **To bring it back:** make them act on the VM's copy, or present them as the project's and not the

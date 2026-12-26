@@ -212,7 +212,13 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   The VMs below follow the settings themselves, but a choice they copied can outlast what their
   parent has: it had the choice too, and dropped it since. The settings file can change while no
   server runs, so what it last gave is stored, without secrets, and replaced only once the VMs below
-  are done. A server that dies before that does it again.
+  are done. A server that dies before that does it again. A file that can't be read took nothing: its
+  defaults would, and the choices would be gone once it is repaired. Clients change access
+  through `VmTaskAccess.changing`, tool switches included, or a user's change and one of the settings
+  could each leave a loss to the other.
+- **Nothing refuses or holds up a loss.** The limit on entries is for what a user adds
+  (`addsTooManyVmEntries`), never for a stored record, and a VM below that fails keeps no other from
+  losing its access.
 - **The limits are the server's** ([`VmDelegation`](../../apps/server/src/vm/VmDelegation.ts)). Any
   guest process can call the tools during a run, so what the model is told limits nothing. Running
   tasks and starts are counted for the whole tree of VMs (`vmTreeOf`): the first one, those made for
@@ -372,7 +378,8 @@ a failed launch would work on the old one.
   in, download, previews by path, markdown images) must check `vmWorkspaceThreadId` first; a
   thread whose VM is chosen but not started has no guest and gets no files at all. Clients don't offer
   files until a new VM has the thread's branch (`VmState.checkingOut`): before that its folder holds the
-  project layer's checkout, another commit.
+  project layer's checkout, another commit. The title can boot the VM first, so what runs before the
+  checkout uses `VmThreadWorkspace.boot`, not the runtime.
 - **A path a guest chose never reaches a host API.** Links, images and terminal output name guest
   files, and the host can have another file at the same path. Each client has one check for whose
   files a chat's paths name, web's `useHostFiles` and mobile's `useThreadLinkRoot`, and a thread it
