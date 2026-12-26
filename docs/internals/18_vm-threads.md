@@ -883,7 +883,9 @@ the guest agent starts.
   [`PullRequestWatchReactor`](../../apps/server/src/orchestration-v2/PullRequestWatchReactor.ts) asks
   `VmForge.mayRead` before each read of the forge and again before the wake, and otherwise ends the
   watch with a fixed notice. A wake puts text in front of the agent that nobody asked for, so it has
-  only the number, the results and the quoted, cut names of checks: no comments, title or URL.
+  only the number, the results and the quoted, cut names of checks: no comments, title or URL. An
+  agent that pushes on each failure would go on without anyone looking, so watches end after a number
+  of wakes since the user last wrote, and a VM and those of its tasks have a few at once.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or

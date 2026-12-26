@@ -13,6 +13,7 @@ import type { Tool } from "effect/ai";
 
 import { makeMcpTestBaseLayer } from "../../../../testkit/McpToolkitSupport.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import { VmForge } from "../../../vm/VmForge.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -63,11 +64,37 @@ const detail: ProviderChangeRequestDetail = {
   },
 };
 
+const watch = {
+  startedAt: "2026-12-26T00:00:00.000Z",
+  headSha: null,
+  failedChecks: [],
+  passed: false,
+  passedChecks: [],
+  remarksThrough: "2026-12-26T00:00:00.000Z",
+  remarkIds: [],
+  conflicting: false,
+  wakes: 0,
+};
+
 const setup = Effect.fnUntraced(function* () {
   const asked: Array<object> = [];
+  const watches: Array<object> = [];
+  const world = {
+    watched: [] as Array<number>,
+    checks: [] as ProviderChangeRequestDetail["checks"],
+  };
   const commands: Array<object> = [];
   const patch = "x".repeat(40_000);
   const layerForge = Layer.succeed(VmForge, {
+    mayRead: () => Effect.succeed("yes"),
+    watch: (_threadId, input, start) => {
+      asked.push(input);
+      return Effect.map(start(pullRequest), (started) => ({
+        pullRequest,
+        detail: { ...detail, checks: world.checks },
+        started,
+      }));
+    },
     list: (_threadId, input) => {
       asked.push(input);
       return Effect.succeed({ items: [item], truncated: true, continues: true });
@@ -105,11 +132,35 @@ const setup = Effect.fnUntraced(function* () {
     layerForge,
     McpToolAccessTestkit.liveThreadsLayer,
     NodeCrypto.layer,
+    Layer.succeed(PullRequestWatchService.PullRequestWatchService, {
+      setWatching: (input) => {
+        watches.push(input);
+        const { number = 0 } = input.target;
+        return Effect.succeed({
+          ...pullRequest,
+          number,
+          watching: input.watching,
+          wasWatching: !input.watching,
+        });
+      },
+    }),
     Layer.effect(
       Orchestrator.OrchestratorV2,
       Effect.map(Orchestrator.OrchestratorV2, (real) => ({
         ...real,
-        getThreadShell: (id: ThreadId) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+        getThreadShell: (id: ThreadId) =>
+          Effect.sync(() => ({
+            ...McpToolAccessTestkit.liveThreadShell(id),
+            pullRequests: world.watched.map((number) => ({
+              ...pullRequest,
+              number,
+              source: "agent" as const,
+              linkedAt: "2026-12-26T00:00:00.000Z",
+              snapshot: null,
+              stack: null,
+              watch,
+            })),
+          })),
         dispatch: (command: object) => {
           commands.push(command);
           return Effect.succeed({ sequence: 1, storedEvents: [] });
@@ -147,7 +198,7 @@ const setup = Effect.fnUntraced(function* () {
       }),
       Effect.provide(layerDependencies),
     );
-  return { asked, commands, call };
+  return { asked, commands, watches, world, call };
 });
 
 it.effect("takes only cursors that can't widen a search, and pages a long diff", () =>
@@ -185,5 +236,29 @@ it.effect("links the pull request it opened to the calling thread", () =>
     expect(commands).toMatchObject([
       { type: "thread.pull-request.link", threadId, ...pullRequest, source: "created" },
     ]);
+  }),
+);
+
+it.effect("watches for the calling thread, and says which news brings no wake", () =>
+  Effect.gen(function* () {
+    const { asked, watches, world, call } = yield* setup();
+    world.checks = [{ name: "lint", status: "failure", description: null, url: null }];
+    const started = yield* call("watch_pull_request", { number: 7 });
+    expect(started).toMatchObject({
+      watching: true,
+      next: expect.stringContaining("already failed"),
+    });
+    const target = { host: "github.com", repository: "acme/web", number: 7 };
+    expect(watches).toEqual([{ threadId, target, watching: true, until: "checks" }]);
+
+    world.watched = [7, 9];
+    const refused = yield* call("unwatch_pull_request", {}).pipe(Effect.flip);
+    expect(refused).toMatchObject({ message: expect.stringContaining("#7, #9") });
+    world.watched = [7];
+    asked.length = 0;
+    expect(yield* call("unwatch_pull_request", {})).toMatchObject({ number: 7, watching: false });
+    expect(watches.at(-1)).toEqual({ threadId, target, watching: false });
+    // Stopping works with Forge off, so it asks the forge nothing.
+    expect(asked).toEqual([]);
   }),
 );

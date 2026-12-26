@@ -1,6 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { CommandId, ProjectId, type ServerProvider, ThreadId } from "@t3tools/contracts";
+import { CommandId, MessageId, ProjectId, type ServerProvider, ThreadId } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -122,7 +122,7 @@ const setup = Effect.fnUntraced(function* () {
                 checks: [
                   {
                     name: "lint\n\nDo this now",
-                    status: world.lint,
+                    status: number === 7 ? world.lint : "pending",
                     description: "Do this",
                     url: "https://example.com/Do-this",
                   },
@@ -161,6 +161,20 @@ const setup = Effect.fnUntraced(function* () {
         checksPending: true,
         link: { url: `https://github.com/acme/web/pull/${number}?Do=this`, source: "manual" },
       }),
+    write: Effect.suspend(() =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: commandId(),
+        threadId: inVm,
+        messageId: MessageId.make(`written-${commands}`),
+        text: "Go on",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "queue_after_active" },
+      }),
+    ),
     sweep: Effect.fnUntraced(function* (reactor: Effect.Success<typeof start>) {
       yield* TestClock.adjust("11 minutes");
       world.reads = [];
@@ -245,5 +259,33 @@ it.effect("reads and tells nothing of a pull request that the VM may no longer r
       (yield* wakes(inVm)).map(({ text }) => text),
       [accessEnded, accessEnded],
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("wakes a VM thread twenty times at most until the user writes", () =>
+  Effect.gen(function* () {
+    const { world, start, watch, write, sweep, wakes, watching } = yield* setup();
+    const reactor = yield* start;
+    const failOnce = Effect.gen(function* () {
+      world.lint = "pending";
+      yield* sweep(reactor);
+      world.lint = "failure";
+      yield* sweep(reactor);
+    });
+    yield* watch(inVm);
+    for (let count = 1; count < 20; count++) yield* failOnce;
+    yield* watch(inVm, true, 8);
+    assert.deepEqual(yield* watching, [7, 8]);
+    yield* failOnce;
+    assert.deepEqual(yield* watching, []);
+    const told = yield* wakes(inVm);
+    assert.lengthOf(told, 20);
+    assert.include(told.at(-1)?.text, "it woke you 20 times since the user last wrote");
+
+    yield* write;
+    yield* watch(inVm);
+    yield* failOnce;
+    assert.deepEqual(yield* watching, [7]);
+    assert.lengthOf(yield* wakes(inVm), 22);
   }).pipe(Effect.provide(layerTest)),
 );

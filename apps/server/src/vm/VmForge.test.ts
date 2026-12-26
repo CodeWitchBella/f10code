@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import {
   type ProviderChangeRequest,
+  type ProviderChangeRequestDetail,
   type ProviderHeadChangeRequest,
   type PullRequestProviderApi,
   PullRequestProviderError,
@@ -112,6 +113,11 @@ const setup = Effect.fnUntraced(function* () {
       }),
     findChangeRequestByHead: (input) =>
       Effect.suspend(() => answer("find", input, world.open ?? null)),
+    getChangeRequest: (input) =>
+      answer("get", input, {
+        ...pr({ number: input.number }),
+        checks: [],
+      } as unknown as ProviderChangeRequestDetail),
     openChangeRequest: (input) =>
       Effect.andThen(
         Effect.suspend(() => world.beforeOpen),
@@ -228,6 +234,49 @@ const setup = Effect.fnUntraced(function* () {
     calls,
     opened,
     open,
+    /** Watches as the engine would: the thread's link then has a watch. */
+    tryWatch: (from: OrchestrationV2AppThread, number: number) =>
+      reasonOf(
+        forge.watch(from.id, { number }, ({ host, repository, url }) =>
+          run(
+            Effect.gen(function* () {
+              const projections = yield* ProjectionStore.ProjectionStoreV2;
+              const { thread: current } = yield* projections.getThreadProjection(from.id);
+              const at = "2026-12-26T00:00:00.000Z";
+              yield* projections.apply({
+                ...threadCreatedEvent(`watch:${from.id}:${number}`, {
+                  ...current,
+                  pullRequests: [
+                    ...(current.pullRequests ?? []).filter((link) => link.number !== number),
+                    {
+                      host,
+                      repository,
+                      number,
+                      url,
+                      source: "agent",
+                      linkedAt: at,
+                      snapshot: null,
+                      stack: null,
+                      watch: {
+                        startedAt: at,
+                        headSha: null,
+                        failedChecks: [],
+                        passed: false,
+                        passedChecks: [],
+                        remarksThrough: at,
+                        remarkIds: [],
+                        conflicting: false,
+                        wakes: 0,
+                      },
+                    },
+                  ],
+                }),
+                type: "thread.metadata-updated",
+              });
+            }).pipe(Effect.orDie),
+          ),
+        ),
+      ),
     mayRead: (from: OrchestrationV2AppThread, repository: string, host = "github.com") =>
       forge.mayRead(from.id, { host, repository, number: 7 }),
     list: (from: OrchestrationV2AppThread) =>
@@ -386,5 +435,20 @@ it.effect("limits a VM and those of its tasks together, and counts what failed",
     world.fails = undefined;
     yield* TestClock.adjust("61 minutes");
     expect([yield* list(member), yield* tryOpen(member)]).toEqual(["done", "done"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("lets a VM and those of its tasks watch five pull requests together", () =>
+  Effect.gen(function* () {
+    const { tryWatch, setAccess } = yield* setup();
+    yield* setAccess("read");
+    for (const number of [1, 2, 3]) expect(yield* tryWatch(thread, number)).toBe("done");
+    expect(yield* tryWatch(member, 3)).toBe("done");
+    const last = [tryWatch(elsewhere, 4), tryWatch(member, 5)];
+    expect((yield* Effect.all(last, { concurrency: 2 })).toSorted()).toEqual(["done", "watches"]);
+    // One it watches already takes no other place.
+    expect([yield* tryWatch(thread, 1), yield* tryWatch(thread, 6)]).toEqual(["done", "watches"]);
+    yield* setAccess("off");
+    expect(yield* tryWatch(thread, 1)).toBe("off");
   }).pipe(Effect.scoped),
 );

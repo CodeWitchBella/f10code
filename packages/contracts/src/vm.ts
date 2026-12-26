@@ -585,6 +585,8 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "pull_request_read",
   "pull_request_create",
   "ci_logs",
+  "watch_pull_request",
+  "unwatch_pull_request",
 ]);
 
 /**

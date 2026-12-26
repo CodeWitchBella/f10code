@@ -7,23 +7,21 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 The cut is **everyday VM use**: gaps you hit when working in a VM thread. Agreed on 2026-12-26.
 
-1. **An agent can wait for a pull request's checks.** Today it can only read them, with the forge tools.
-   It would end its turn and be woken when they finish.
-2. **An agent can ask for a higher task limit ahead of time.** A tool for an agent that plans more
+1. **An agent can ask for a higher task limit ahead of time.** A tool for an agent that plans more
    delegated tasks than its VM allows: it says how many and why, and the user answers once, before the
    work starts, instead of the agent running into the limit midway. Only the user's answer raises it.
-3. **Images, PDFs and video in a VM thread's Files panel**, which is read-only and text-only.
-4. **Starting a VM thread from uncommitted local changes.** A choice on a new thread, off by default. It
+2. **Images, PDFs and video in a VM thread's Files panel**, which is read-only and text-only.
+3. **Starting a VM thread from uncommitted local changes.** A choice on a new thread, off by default. It
    works as if the changes were committed, the VM cloned that commit, and the commit was then reset:
    the VM has the branch with the same changes uncommitted. The project folder stays as it is, and
    ignored files stay out.
-5. **Previews and dev-server detection** for VM threads, through the exec seam. The user opens a VM's
+4. **Previews and dev-server detection** for VM threads, through the exec seam. The user opens a VM's
    preview in the app's browser panel, also from a paired device. A page reaches only its own VM and the
    thread's allowed hosts. Needs a security review.
 
 ## Later
 
-- **Agents can control a VM thread's preview.** The first version of previews (Next, 6) is for the user
+- **Agents can control a VM thread's preview.** The first version of previews (Next, 4) is for the user
   only; this lets the thread's agent open, read and click in one.
 - **More providers.** ACP providers and Codex, which needs one app-server per VM. Codex may be the easier
   first: one login for the proxy to add, where each ACP agent has its own.

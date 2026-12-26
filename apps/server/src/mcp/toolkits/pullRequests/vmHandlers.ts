@@ -10,20 +10,25 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Schema from "effect/Schema";
 
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import {
   threadPullRequestKeysEqual,
   threadPullRequestsOf,
+  visibleThreadPullRequests,
 } from "../../../sourceControl/threadPullRequests.ts";
 import { VmForge, type VmPullRequestRef } from "../../../vm/VmForge.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { checksSummary, conversationPage } from "./handlers.ts";
 import {
+  alreadyEndedWatchNext,
+  CHECKS_ALREADY_PASSED_WATCH_NEXT,
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestCursorInvalidError,
   type ReadPullRequestResult,
+  snoozedUnwatchNext,
 } from "./tools.ts";
-import { VmPullRequestsToolkit } from "./vmTools.ts";
+import { VmPullRequestNotWatchedError, VmPullRequestsToolkit } from "./vmTools.ts";
 
 /** Keeps one page of a diff near the size of a page of the conversation. */
 const DIFF_PAGE_CHARS = 32_000;
@@ -73,10 +78,21 @@ const noneFailed = (checks: ReadonlyArray<PullRequestCheck>) => {
     : `No check has failed${incomplete === true ? " as far as GitHub answered" : ""}: ${passed} passed or were skipped, ${pending} not done.`;
 };
 
+/** What the first read of a watch takes as known, so no wake comes for it. */
+const knownAtStart = (checks: ReadonlyArray<PullRequestCheck>) => {
+  const { failed, pending, passed, incomplete } = checksSummary(checks);
+  return failed.length > 0
+    ? `${failed.length} of its checks already failed, and no wake comes for those: read ci_logs now. The watch still wakes you on later changes.`
+    : passed > 0 && pending === 0 && incomplete !== true
+      ? CHECKS_ALREADY_PASSED_WATCH_NEXT
+      : undefined;
+};
+
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const forge = yield* VmForge;
   const random = yield* SecureRandom.SecureRandom;
+  const watches = yield* PullRequestWatchService.PullRequestWatchService;
 
   const callingThread = McpInvocationContext.McpInvocationContext.pipe(
     Effect.flatMap((scope) => McpInvocationContext.requireThreadScope(scope, "This tool")),
@@ -113,6 +129,35 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
+
+  const watchedBy = Effect.fn("VmPullRequests.watchedBy")(function* (threadId: ThreadId) {
+    const thread = yield* engine.getThreadShell(threadId);
+    return thread === null
+      ? []
+      : visibleThreadPullRequests(threadPullRequestsOf(thread)).filter(
+          ({ watch }) => watch !== undefined,
+        );
+  });
+  const setWatching = (
+    threadId: ThreadId,
+    { host, repository, number }: Pick<VmPullRequestRef, "host" | "repository" | "number">,
+    watching: boolean,
+  ) =>
+    watches
+      .setWatching({
+        threadId,
+        target: { host, repository, number },
+        watching,
+        ...(watching ? { until: "checks" as const } : {}),
+      })
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "PullRequestWatchFromSubagentError" ||
+          error._tag === "PullRequestWatchFailedError"
+            ? error
+            : new PullRequestWatchService.PullRequestWatchFailedError({ cause: error }),
+        ),
+      );
 
   return {
     pull_request_list: McpToolAccess.reads((input) =>
@@ -210,6 +255,9 @@ const make = Effect.gen(function* () {
           behindBy: detail.behindBy ?? null,
           autoMergeEnabled: detail.autoMergeEnabled ?? null,
           checks: checksSummary(detail.checks),
+          watching: (yield* watchedBy(threadId).pipe(Effect.orElseSucceed(() => []))).some((link) =>
+            threadPullRequestKeysEqual(link, pullRequest),
+          ),
           unresolvedThreads: activity.reviewThreads.filter(({ isResolved }) => !isResolved).length,
           ...(activity.reviewThreadsTruncated === true
             ? { unresolvedThreadsTruncated: true as const }
@@ -272,7 +320,7 @@ const make = Effect.gen(function* () {
                         : readCursors.encode({ diff: diff.nextCursor, at: 0 }),
                 },
               }),
-        } satisfies ReadPullRequestResult;
+        } satisfies ReadPullRequestResult & { readonly watching: boolean };
       }),
     ),
 
@@ -319,6 +367,66 @@ const make = Effect.gen(function* () {
           ...(thread?.lineage.relationshipToParent === "subagent"
             ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
             : {}),
+        };
+      }),
+    ),
+
+    watch_pull_request: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const threadId = yield* callingThread;
+        const { pullRequest, detail, started } = yield* forge.watch(threadId, input, (found) =>
+          setWatching(threadId, found, true),
+        );
+        const state = started === undefined ? detail.state : started.state;
+        if (state === "merged" || state === "closed") {
+          return {
+            ...pullRequest,
+            watching: false,
+            wasWatching: started?.wasWatching ?? false,
+            state,
+            next: alreadyEndedWatchNext(state),
+          };
+        }
+        const next = knownAtStart(detail.checks);
+        return {
+          ...pullRequest,
+          watching: started?.watching ?? false,
+          wasWatching: started?.wasWatching ?? false,
+          ...(next === undefined || started?.wasWatching === true ? {} : { next }),
+        };
+      }),
+    ),
+
+    // Stopping needs no access: it reads nothing from the forge.
+    unwatch_pull_request: McpToolAccess.writesWithCapability((input) =>
+      Effect.gen(function* () {
+        const threadId = yield* callingThread;
+        const watched = yield* watchedBy(threadId).pipe(
+          Effect.mapError(
+            (cause) => new PullRequestWatchService.PullRequestWatchFailedError({ cause }),
+          ),
+        );
+        const link =
+          input.number === undefined && watched.length === 1
+            ? watched[0]
+            : watched.find(({ number }) => number === input.number);
+        if (link === undefined) {
+          return yield* new VmPullRequestNotWatchedError({
+            watched: watched.map(({ number }) => number),
+          });
+        }
+        const { host, repository, number, url, watching, wasWatching, snoozedUntil } =
+          yield* setWatching(threadId, link, false);
+        return {
+          host,
+          repository,
+          number,
+          url,
+          watching,
+          wasWatching,
+          ...(snoozedUntil === undefined
+            ? {}
+            : { snoozedUntil, next: snoozedUnwatchNext(snoozedUntil) }),
         };
       }),
     ),

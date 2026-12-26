@@ -1701,6 +1701,10 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
         arguments: { title: "vm:prove", body: "", repository: "acme/other", head: "main" },
       },
       { name: "pull_request_list", arguments: {} },
+      {
+        name: "watch_pull_request",
+        arguments: { number: 1, repository: "acme/other", threadId: "another-thread" },
+      },
     ],
   });
   const forge = opened.calls.map((call) => toJson(call.message ?? null).slice(0, 400));
@@ -1769,9 +1773,10 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
     ),
     check(
       P,
-      "The guest can name no repository or head for a pull request, and gets nothing off github.com",
+      "The guest can name no repository, head or thread for a pull request, and reads none off github.com",
       /Unknown arguments.*repository.*head/.test(forge[0] ?? "") &&
-        /isn't on github\.com/.test(forge[1] ?? ""),
+        /isn't on github\.com/.test(forge[1] ?? "") &&
+        /Unknown arguments.*repository.*threadId/.test(forge[2] ?? ""),
       forge.join("; "),
     ),
     check(

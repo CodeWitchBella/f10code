@@ -42,11 +42,15 @@ import { sshHostNameOf } from "../project/RepositoryIdentityResolver.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { threadPullRequestKeysEqual } from "../sourceControl/threadPullRequests.ts";
+import {
+  threadPullRequestKeysEqual,
+  visibleThreadPullRequests,
+} from "../sourceControl/threadPullRequests.ts";
 import { accessNow } from "./VmAccess.ts";
 import { VmBranches } from "./VmBranches.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
-import { makeVmRootOf } from "./VmMembers.ts";
+import { makeVmRootOf, vmTreeOf } from "./VmMembers.ts";
+import { VM_WATCH_LIMIT, VM_WATCH_WAKE_LIMIT } from "./vmPullRequestWatch.ts";
 
 const GITHUB = SourceControlProviderKind.make("github");
 const HOST = "github.com";
@@ -94,10 +98,12 @@ export class VmForgeRefusedError extends Schema.TaggedError<VmForgeRefusedError>
       "elsewhere",
       "calls",
       "opens",
+      "watches",
+      "wakes",
       "unavailable",
       "forge",
     ]),
-    /** The branch or check it is about. */
+    /** The branch, check or watches it is about. */
     about: Schema.optionalKey(Schema.String),
     forge: Schema.optionalKey(SourceControlFailureReason),
     detail: Schema.optionalKey(Schema.String),
@@ -143,6 +149,10 @@ export class VmForgeRefusedError extends Schema.TaggedError<VmForgeRefusedError>
         return `Refused: this VM's agents and their tasks made ${CALLS_PER_WINDOW} pull request calls within the last hour, the most allowed. Go on without them, or end your turn and say what you wait for.`;
       case "opens":
         return `Not opened: this VM's agents and their tasks tried to open ${OPENS_PER_WINDOW} pull requests within the last hour, the most allowed. Tell the user which branches are ready.`;
+      case "watches":
+        return `Not watched: this VM's agents and their tasks watch ${VM_WATCH_LIMIT} pull requests, the most at once. ${name === "" ? "This thread watches none of them." : `This thread watches ${name}: stop one you no longer need with unwatch_pull_request.`}`;
+      case "wakes":
+        return `Not watched: T3 Code woke this thread ${VM_WATCH_WAKE_LIMIT} times for pull requests since the user last wrote, the most allowed. Tell the user where the work stands. You can watch again once they wrote.`;
       case "unavailable":
         return "T3 Code couldn't read this thread's project. Try again.";
       case "forge":
@@ -224,6 +234,23 @@ export class VmForge extends Context.Reference<{
     VmForgeRefusedError
   >;
   /**
+   * Has `start` watch a pull request, whose checks the server then reads for the thread. Not for one
+   * that ended, nor beyond the VM's limits.
+   */
+  readonly watch: <A, E>(
+    threadId: ThreadId,
+    input: { readonly number?: number | undefined },
+    start: (pullRequest: VmPullRequestRef) => Effect.Effect<A, E>,
+  ) => Effect.Effect<
+    {
+      readonly pullRequest: VmPullRequestRef;
+      readonly detail: ProviderChangeRequestDetail;
+      /** Undefined for one that ended. */
+      readonly started: A | undefined;
+    },
+    E | VmForgeRefusedError
+  >;
+  /**
    * Opens a pull request from the thread's branch, which this VM pushed, or answers with the open
    * one it has, left as it is. Once the request to open one can go out, a caller that leaves stops
    * neither it nor `opened`, or a guest could have one opened that the user isn't shown.
@@ -254,6 +281,7 @@ export class VmForge extends Context.Reference<{
       list: refuse,
       read: refuse,
       checkLogs: refuse,
+      watch: refuse,
       open: refuse,
     };
   },
@@ -283,6 +311,8 @@ const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const sshClientArgs = yield* SshClientArgs;
   const logs = yield* Semaphore.make(LOGS_AT_ONCE);
+  // Two starts must not both count the watches before either is one.
+  const watching = yield* Semaphore.make(1);
   const rootOf = yield* makeVmRootOf;
 
   // By the first VM of a tree. Counted before the work, so a call that fails counts too.
@@ -384,10 +414,10 @@ const make = Effect.gen(function* () {
   ): VmPullRequestRef => ({ host: HOST, repository: place.ref.repository, number, url });
 
   /** Runs a call within the VM's access and limits. */
-  const call = Effect.fn("VmForge.call")(function* <A>(
+  const call = Effect.fn("VmForge.call")(function* <A, E = never>(
     threadId: ThreadId,
     needed: VmForgeAccess,
-    use: (place: Place, root: VmId) => Effect.Effect<A, VmForgeRefusedError>,
+    use: (place: Place, root: VmId) => Effect.Effect<A, E | VmForgeRefusedError>,
   ) {
     yield* requireAccess(threadId, needed);
     const thread = yield* projections.findThread(threadId).pipe(Effect.mapError(unavailable));
@@ -420,6 +450,37 @@ const make = Effect.gen(function* () {
     const found = yield* findByHead(place);
     if (found === null) return yield* new VmForgeRefusedError({ reason: "no-pull-request" });
     return found.number;
+  });
+
+  /** Refuses a thread another watch that its VM has no place for. */
+  const requireWatchPlace = Effect.fn("VmForge.requireWatchPlace")(function* (
+    threadId: ThreadId,
+    vmId: VmId,
+    pullRequest: VmPullRequestRef,
+  ) {
+    if ((yield* projections.countPullRequestWakes(threadId)) >= VM_WATCH_WAKE_LIMIT) {
+      return yield* new VmForgeRefusedError({ reason: "wakes" });
+    }
+    const { threads } = yield* vmTreeOf(vmId).pipe(
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+    );
+    const watched = (yield* projections.getThreadsWithPullRequests()).flatMap((thread) =>
+      threads.has(thread.id)
+        ? visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) =>
+            link.watch === undefined ? [] : [{ link, own: thread.id === threadId }],
+          )
+        : [],
+    );
+    const own = watched.flatMap(({ link, own }) => (own ? [link] : []));
+    if (
+      watched.length >= VM_WATCH_LIMIT &&
+      !own.some((link) => threadPullRequestKeysEqual(link, pullRequest))
+    ) {
+      return yield* new VmForgeRefusedError({
+        reason: "watches",
+        about: own.map(({ number }) => `#${number}`).join(", "),
+      });
+    }
   });
 
   return {
@@ -524,6 +585,25 @@ const make = Effect.gen(function* () {
               })),
             ],
           };
+        }),
+      );
+    }),
+
+    watch: Effect.fn("VmForge.watch")(function (threadId, input, start) {
+      return call(threadId, "read", (place) =>
+        Effect.gen(function* () {
+          const detail = yield* place.api
+            .getChangeRequest({ ...place.ref, number: yield* numberOf(place, input.number) })
+            .pipe(Effect.mapError(refusedByForge));
+          const pullRequest = identity(place, detail);
+          if (detail.state !== "open") return { pullRequest, detail, started: undefined };
+          const started = yield* watching.withPermit(
+            requireWatchPlace(threadId, place.vmId, pullRequest).pipe(
+              Effect.mapError((cause) => (isRefusal(cause) ? cause : unavailable(cause))),
+              Effect.andThen(start(pullRequest)),
+            ),
+          );
+          return { pullRequest, detail, started };
         }),
       );
     }),

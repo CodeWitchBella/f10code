@@ -1594,13 +1594,15 @@ const withVmToolForms =
       const server = yield* McpServer.McpServer;
       const forms = yield* VmToolForms;
       const formFor = (options: ToolRegistration) =>
-        Effect.map(Effect.serviceOption(McpInvocationContext.McpInvocationContext), (scope) =>
-          Option.getOrUndefined(scope)?.thread?.vm === true
-            ? forms.get(options.tool.name)
-            : isToolRegistrationEnabled(options.annotations)
-              ? options
-              : undefined,
-        );
+        Effect.map(Effect.serviceOption(McpInvocationContext.McpInvocationContext), (scope) => {
+          const form =
+            Option.getOrUndefined(scope)?.thread?.vm === true
+              ? forms.get(options.tool.name)
+              : options;
+          return form !== undefined && isToolRegistrationEnabled(form.annotations)
+            ? form
+            : undefined;
+        });
       return yield* registration.pipe(
         Effect.provideService(
           McpServer.McpServer,
