@@ -3897,6 +3897,7 @@
     "\" ainda está nesta VM, porque não foi possível removê-la: ",
     ["path"]
   ],
+  "ae7590412a558704": "O trabalho de uma thread excluída ainda está nesta VM.",
   "8fc34e6d8803a114": [
     "Para recuperar o trabalho, abra um terminal nesta thread e execute \"cd ",
     ["path"],

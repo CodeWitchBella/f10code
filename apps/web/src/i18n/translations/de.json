@@ -3912,6 +3912,7 @@
     "“ ist noch in dieser VM, weil er nicht entfernt werden konnte: ",
     ["path"]
   ],
+  "ae7590412a558704": "Die Arbeit eines gelöschten Threads ist noch in dieser VM.",
   "8fc34e6d8803a114": [
     "Um an die Arbeit zu kommen, öffne ein Terminal in diesem Thread und führe „cd ",
     ["path"],

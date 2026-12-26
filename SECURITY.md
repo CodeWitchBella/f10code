@@ -81,7 +81,8 @@ what a full-scope session can do once issued.
     thread outside that VM, or having more delegated tasks at once or started in
     an hour than the settings allow (task depth goes by what the caller claims,
     so it guides agents and stops no hostile guest); or an agent widening what
-    its own or another VM may reach, raising those limits, or starting a thread that may reach more than its own.
+    its own or another VM may reach, raising those limits, or starting a thread
+    that may reach more than its own.
 
 ## Intended, not vulnerabilities
 

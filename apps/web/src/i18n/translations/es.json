@@ -3895,6 +3895,7 @@
     "\" sigue en esta VM porque no se pudo eliminar: ",
     ["path"]
   ],
+  "ae7590412a558704": "El trabajo de un hilo eliminado sigue en esta VM.",
   "8fc34e6d8803a114": [
     "Para recuperar el trabajo, abre un terminal en este hilo y ejecuta \"cd ",
     ["path"],

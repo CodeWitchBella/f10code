@@ -4597,6 +4597,7 @@
     "\" nadal jest w tej VM, ponieważ nie udało się go usunąć: ",
     ["path"]
   ],
+  "ae7590412a558704": "Praca usuniętego wątku jest nadal w tej VM.",
   "8fc34e6d8803a114": [
     "Aby odzyskać pracę, otwórz terminal w tym wątku i uruchom \"cd ",
     ["path"],

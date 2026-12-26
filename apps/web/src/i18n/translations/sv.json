@@ -3866,6 +3866,7 @@
     "” finns kvar i den här VM:en, eftersom den inte kunde tas bort: ",
     ["path"]
   ],
+  "ae7590412a558704": "En borttagen tråds arbete finns kvar i den här VM:en.",
   "8fc34e6d8803a114": [
     "Öppna en terminal i den här tråden och kör ”cd ",
     ["path"],

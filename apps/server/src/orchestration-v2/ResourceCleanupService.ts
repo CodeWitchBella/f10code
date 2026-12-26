@@ -126,7 +126,7 @@ export const layer = Layer.effect(
               yield* writeVmNotice((parent ?? members[0]!).id, {
                 id: TurnItemId.make(`turn-item:vm-worktree-kept:${threadId}`),
                 title: "Kept a deleted thread's folder",
-                message: `The folder of the deleted thread "${thread?.title ?? threadId}" is still in this VM: ${folder}.`,
+                message: `A deleted thread's work is still in this VM. The folder of "${thread?.title ?? threadId}": ${folder}`,
                 vmWorktreeKept: {
                   title: thread?.title ?? threadId,
                   path: folder,

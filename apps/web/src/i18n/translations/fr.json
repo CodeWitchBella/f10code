@@ -3904,6 +3904,7 @@
     " » est encore dans cette VM, car il n’a pas pu être supprimé : ",
     ["path"]
   ],
+  "ae7590412a558704": "Le travail d’un fil supprimé est encore dans cette VM.",
   "8fc34e6d8803a114": [
     "Pour récupérer le travail, ouvrez un terminal dans ce fil et exécutez « cd ",
     ["path"],

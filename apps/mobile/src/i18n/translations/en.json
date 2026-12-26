@@ -7952,6 +7952,7 @@
     "\" is still in this VM, because it couldn't be removed: ",
     ["path"]
   ],
+  "ae7590412a558704": "A deleted thread's work is still in this VM.",
   "8fc34e6d8803a114": [
     "To get the work, open a terminal in this thread and run \"cd ",
     ["path"],
