@@ -117,7 +117,7 @@ function QuestionText(props: {
             appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))
               ?.homeDirectory,
           )
-        : guest.relativePath;
+        : guest.file;
     if (path === null) {
       if (guest !== null) copyTextWithHaptic(guest.path);
       return;

@@ -237,7 +237,7 @@ export function FileMarkdownPreview(props: {
               appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))
                 ?.homeDirectory,
             )
-          : guest.relativePath;
+          : guest.file;
       if (target === null) {
         if (guest === null) return false;
         copyTextWithHaptic(guest.path);

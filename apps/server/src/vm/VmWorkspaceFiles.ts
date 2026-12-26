@@ -7,6 +7,7 @@ import {
   ProjectEntriesFailure,
   type ProjectEntry,
   ProjectFileFailure,
+  isVmThreadFolderFile,
   type ProjectListEntriesInput,
   type ProjectListEntriesResult,
   type ProjectReadFileInput,
@@ -46,6 +47,7 @@ import {
   searchContentsWithGitGrep,
 } from "../workspace/WorkspaceSearchIndex.ts";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
+import { vmIdOf, vmMembers } from "./VmMembers.ts";
 
 export class VmWorkspaceEntriesError extends Schema.TaggedError<VmWorkspaceEntriesError>()(
   "VmWorkspaceEntriesError",
@@ -551,11 +553,28 @@ export const make = Effect.gen(function* () {
     return result.value;
   });
 
+  /** The folder of another thread of the VM that has the file: all of a VM's threads share it. */
+  const otherMemberFolder = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    path: string,
+    own: string,
+  ) {
+    if (!isVmThreadFolderFile(path) || path.startsWith(`${own}/`)) return undefined;
+    const members = yield* vmIdOf(threadId).pipe(
+      Effect.flatMap(vmMembers),
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+      Effect.orElseSucceed(() => []),
+    );
+    return members.map(vmThreadFolder).find((folder) => path.startsWith(`${folder}/`));
+  });
+
   const readFile: VmWorkspaceFilesShape["readFile"] = Effect.fn("VmWorkspaceFiles.readFile")(
     function* (threadId, input) {
       const readFailure = (message: string, cause?: unknown) =>
         fileError("operation_failed", message, cause);
-      const handle = yield* guest(threadId, readFailure);
+      const own = yield* guest(threadId, readFailure);
+      const other = yield* otherMemberFolder(threadId, input.relativePath, own.folder);
+      const handle = other === undefined ? own : { ...own, folder: other };
       const path = guestWorkspacePath(input.relativePath, handle.folder);
       if (path === undefined) {
         return yield* fileError(
@@ -609,7 +628,7 @@ export const make = Effect.gen(function* () {
         catch: binary,
       });
       return {
-        relativePath: path,
+        relativePath: other === undefined ? path : input.relativePath,
         contents,
         byteLength: Math.max(byteLength, bytes.length),
         truncated,

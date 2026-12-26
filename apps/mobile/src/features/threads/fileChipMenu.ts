@@ -21,6 +21,8 @@ export interface FileChipTarget {
   readonly relativePath?: string;
   /** The path is a VM guest's, so the host can't save or share it. */
   readonly guest?: true;
+  /** What the file viewer opens for a guest's path; without it, it can't. */
+  readonly file?: string;
 }
 
 export function fileChipClipboardPath(
@@ -40,11 +42,16 @@ export function resolveFileChipTarget(
   const presentation = resolveMarkdownLinkPresentation(href);
   if (presentation.kind !== "file") return null;
   if (!hostFiles) {
-    const { path, relativePath } = resolveGuestFileLink(
+    const { path, relativePath, file } = resolveGuestFileLink(
       presentation.path,
       workspaceRoot ?? VM_WORKSPACE_PATH,
     );
-    return { guest: true, fullPath: path, ...(relativePath === null ? {} : { relativePath }) };
+    return {
+      guest: true,
+      fullPath: path,
+      ...(relativePath === null ? {} : { relativePath }),
+      ...(file === null ? {} : { file }),
+    };
   }
   const path = resolveFileLinkPath(workspaceRoot, presentation.path, homeDirectory);
   if (path === null) return null;
@@ -96,7 +103,7 @@ export function fileChipMenu(
       ...(target.relativePath
         ? [{ id: "copy-relative-path", title: resolve(msg("Copy relative path")) }]
         : []),
-      ...(target.guest && !target.relativePath
+      ...(target.guest && target.file === undefined
         ? []
         : [{ id: "open-file", title: resolve(msg("Open in file viewer")) }]),
       ...(libraryKind !== null

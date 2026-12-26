@@ -146,8 +146,8 @@ export function ViewedImages(props: {
   }));
   const openGuestFile = (path: string) => {
     const guest = resolveGuestFileLink(path, vmThreadFolder(thread?.projection.thread ?? {}));
-    if (guest.relativePath === null) copyText(guest.path);
-    else navigation.push("ThreadFile", { environmentId, threadId, path: guest.relativePath });
+    if (guest.file === null) copyText(guest.path);
+    else navigation.push("ThreadFile", { environmentId, threadId, path: guest.file });
   };
   const galleryItems: ReadonlyArray<ImageGalleryItem> = resolved.flatMap((entry) =>
     entry.asset !== null && !/\.svg$/i.test(entry.path)

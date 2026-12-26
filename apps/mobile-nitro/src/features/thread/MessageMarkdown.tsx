@@ -136,7 +136,7 @@ function threadFilePaths(
   if (workspaceRoot === null) {
     const guest = resolveGuestFileLink(path, threadGuestFolder(threadRef));
     return {
-      open: guest.relativePath,
+      open: guest.file,
       fullPath: guest.path,
       relativePath: guest.relativePath,
       shareable: false,

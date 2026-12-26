@@ -1,3 +1,5 @@
+import { isVmThreadFolderFile } from "@t3tools/contracts";
+
 import {
   fileBasename,
   isAbsolutePath,
@@ -196,23 +198,29 @@ export function resolveMarkdownLinkPath(path: string, baseDir: string): string {
 }
 
 /**
- * Resolves a path a VM thread's guest wrote. `relativePath` names the workspace file the Files
- * panel can read; without one the link has only its guest `path` to copy.
+ * Resolves a path a VM thread's guest wrote. `file` names the file the Files panel can read, by its
+ * absolute path when it is in the folder of another thread of the VM; without one the link has only
+ * its guest `path` to copy.
  */
 export function resolveGuestFileLink(
   path: string,
   /** The thread's folder in the guest. */
   root: string,
   baseDir: string = root,
-): { readonly path: string; readonly relativePath: string | null } {
+): {
+  readonly path: string;
+  readonly relativePath: string | null;
+  readonly file: string | null;
+} {
   // A guest is Linux, where `\` belongs to a file name.
-  if (path.startsWith("~/")) return { path, relativePath: null };
+  if (path.startsWith("~/")) return { path, relativePath: null, file: null };
   const absolute = path.startsWith("/");
   const resolved = resolveMarkdownLinkPath(absolute ? `.${path}` : path, absolute ? "/" : baseDir);
-  const relativePath = resolved.split("/").includes("..")
-    ? null
-    : workspaceRelativeFilePath(resolved, root);
-  return { path: resolved, relativePath: relativePath === "." ? null : relativePath };
+  const outside = resolved.split("/").includes("..");
+  const inRoot = outside ? null : workspaceRelativeFilePath(resolved, root);
+  const relativePath = inRoot === "." ? null : inRoot;
+  const file = relativePath ?? (!outside && isVmThreadFolderFile(resolved) ? resolved : null);
+  return { path: resolved, relativePath, file };
 }
 
 function fileLinkPathKey(path: string): string {

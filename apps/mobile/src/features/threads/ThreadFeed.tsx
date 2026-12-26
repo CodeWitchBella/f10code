@@ -4076,11 +4076,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const presentation = resolveMarkdownLinkPresentation(href);
     if (presentation.kind === "file" && !hostFiles) {
       const guest = resolveGuestFileLink(presentation.path, guestRoot);
-      if (guest.relativePath === null) {
+      if (guest.file === null) {
         copyTextWithHaptic(guest.path);
         return;
       }
-      void findGuestFile(guest.relativePath, request.signal).then((target) => {
+      void findGuestFile(guest.file, request.signal).then((target) => {
         if (request.signal.aborted) return;
         void Haptics.selectionAsync();
         navigation.navigate("ThreadFile", {

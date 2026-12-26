@@ -23,7 +23,20 @@ describe("resolveGuestFileLink", () => {
     ["~/notes.md", "~/notes.md", null],
     ["C:\\Users\\me\\a.ts", "C:\\Users\\me\\a.ts", null],
   ])("resolves %s", (path, resolved, relativePath) => {
-    expect(resolveGuestFileLink(path, "/workspace")).toEqual({ path: resolved, relativePath });
+    expect(resolveGuestFileLink(path, "/workspace")).toEqual({
+      path: resolved,
+      relativePath,
+      file: relativePath,
+    });
+  });
+
+  it("opens a file in another thread's folder by its absolute path", () => {
+    const path = "/home/agent/worktrees/f10-fix/src/a.ts";
+    expect(resolveGuestFileLink(path, "/workspace")).toEqual({
+      path,
+      relativePath: null,
+      file: path,
+    });
   });
 });
 

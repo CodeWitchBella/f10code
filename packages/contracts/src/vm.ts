@@ -560,6 +560,10 @@ export const VmWorktreePath = Schema.String.check(
 export const vmThreadFolder = (thread: { readonly vmWorktreePath?: string | undefined }): string =>
   thread.vmWorktreePath ?? VM_WORKSPACE_PATH;
 
+const VM_MEMBER_FILE = /^(?:\/workspace|\/home\/agent\/worktrees\/[^/]+)\/./u;
+/** Whether an absolute guest path can be a file in the folder of one of a VM's threads. */
+export const isVmThreadFolderFile = (path: string): boolean => VM_MEMBER_FILE.test(path);
+
 const VM_WORKSPACE_CWD = /^vm-thread:(.+)$/su;
 const VM_WORKTREE_CWD = /^vm-worktree:([A-Za-z0-9-]+):(.+)$/su;
 const isThreadId = Schema.is(ThreadId);

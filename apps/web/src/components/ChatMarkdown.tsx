@@ -28,6 +28,7 @@ import {
   AuthOrchestrationOperateScope,
   SOURCE_CONTROL_MEDIA_ASSET,
   vmWorkspaceCwd,
+  isVmThreadFolderFile,
 } from "@t3tools/contracts";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
 import { useAtomValue } from "@effect/atom-react";
@@ -1325,7 +1326,8 @@ function useChatMarkdownState(
       ? (fileLinkMeta.workspaceRelativePath ??
         (!canPreviewMedia && isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null))
       : ownsPanel()
-        ? fileLinkMeta.workspaceRelativePath
+        ? (fileLinkMeta.workspaceRelativePath ??
+          (isVmThreadFolderFile(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null))
         : null;
 
     return (
