@@ -95,6 +95,7 @@ import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as GatewayLink from "../src/gateway/GatewayLink.ts";
 import { HostThreads } from "../src/hostThreads.ts";
 import * as VcsStatusBroadcaster from "../src/vcs/VcsStatusBroadcaster.ts";
+import { VmTaskAccess } from "../src/vm/VmTaskAccess.ts";
 import * as Ws from "../src/ws.ts";
 import {
   diffWebSocketTransferTotals,
@@ -1098,6 +1099,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const server = yield* Layer.build(
         HttpRouter.serve(layerRoutes, { disableListenLog: true }).pipe(
           Layer.provide(Layer.succeedContext(serviceContext)),
+          Layer.provide(Layer.succeed(VmTaskAccess, { changing: (change) => change })),
           Layer.provideMerge(
             NodeHttpServer.layer(NodeHttp.createServer, {
               host: "127.0.0.1",

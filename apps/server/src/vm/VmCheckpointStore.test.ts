@@ -77,6 +77,7 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
           Layer.succeed(VmThreadWorkspace, {
             prepare: (input) =>
               input.vmId === vmId ? Effect.succeed(handle) : Effect.die(`VM ${input.vmId}`),
+            boot: () => Effect.die("nothing here boots a VM alone"),
             removeWorktree: () => Effect.succeedNone,
             checkingOut: () => Stream.succeed(false),
           }),

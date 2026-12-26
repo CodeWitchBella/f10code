@@ -411,6 +411,7 @@ it.effect(
             Layer.provide(
               Layer.succeed(VmThreadWorkspace, {
                 prepare: () => Effect.succeed(handle),
+                boot: () => Effect.succeed(handle),
                 removeWorktree: () => Effect.succeedNone,
                 checkingOut: () => Stream.succeed(false),
               }),
