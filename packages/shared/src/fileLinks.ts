@@ -1,5 +1,3 @@
-import { VM_WORKSPACE_PATH } from "@t3tools/contracts";
-
 import {
   fileBasename,
   isAbsolutePath,
@@ -203,7 +201,9 @@ export function resolveMarkdownLinkPath(path: string, baseDir: string): string {
  */
 export function resolveGuestFileLink(
   path: string,
-  baseDir: string = VM_WORKSPACE_PATH,
+  /** The thread's folder in the guest. */
+  root: string,
+  baseDir: string = root,
 ): { readonly path: string; readonly relativePath: string | null } {
   // A guest is Linux, where `\` belongs to a file name.
   if (path.startsWith("~/")) return { path, relativePath: null };
@@ -211,7 +211,7 @@ export function resolveGuestFileLink(
   const resolved = resolveMarkdownLinkPath(absolute ? `.${path}` : path, absolute ? "/" : baseDir);
   const relativePath = resolved.split("/").includes("..")
     ? null
-    : workspaceRelativeFilePath(resolved, VM_WORKSPACE_PATH);
+    : workspaceRelativeFilePath(resolved, root);
   return { path: resolved, relativePath: relativePath === "." ? null : relativePath };
 }
 

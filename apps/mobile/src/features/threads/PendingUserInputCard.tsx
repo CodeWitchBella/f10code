@@ -97,7 +97,7 @@ function QuestionText(props: {
   const markdown = useLiveThreadLinkLabels(props.markdown, props.environmentId);
   const navigation = useNavigation();
   const openPullRequest = useOpenPullRequest();
-  const { hostFiles, workspaceRoot } = useThreadLinkRoot(
+  const { hostFiles, guestRoot, workspaceRoot } = useThreadLinkRoot(
     props.environmentId,
     props.threadId,
     props.workspaceRoot,
@@ -108,7 +108,7 @@ function QuestionText(props: {
       void openPullRequest(href);
       return;
     }
-    const guest = hostFiles ? null : resolveGuestFileLink(link.path);
+    const guest = hostFiles ? null : resolveGuestFileLink(link.path, guestRoot);
     const path =
       guest === null
         ? resolveFileLinkPath(

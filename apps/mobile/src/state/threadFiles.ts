@@ -1,9 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
-import { type EnvironmentId, type ThreadId, VM_WORKSPACE_PATH } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ThreadId,
+  VM_WORKSPACE_PATH,
+  vmThreadFolder,
+} from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
 import { environmentThreadShells } from "./threads";
+
+const guestFolder = (thread: EnvironmentThreadShell | null) =>
+  thread === null ? VM_WORKSPACE_PATH : vmThreadFolder(thread);
 
 const runsOnHost = (thread: EnvironmentThreadShell | null) =>
   thread !== null && thread.isolation !== "vm";
@@ -17,9 +25,10 @@ export function useThreadLinkRoot(
   threadId: ThreadId,
   hostRoot: string | null | undefined,
 ) {
-  const hostFiles = useAtomValue(
-    environmentThreadShells.threadShellAtom(scopeThreadRef(environmentId, threadId)),
-    runsOnHost,
+  const shellAtom = environmentThreadShells.threadShellAtom(
+    scopeThreadRef(environmentId, threadId),
   );
-  return { hostFiles, workspaceRoot: hostFiles ? hostRoot : VM_WORKSPACE_PATH };
+  const hostFiles = useAtomValue(shellAtom, runsOnHost);
+  const guestRoot = useAtomValue(shellAtom, guestFolder);
+  return { hostFiles, guestRoot, workspaceRoot: hostFiles ? hostRoot : guestRoot };
 }

@@ -258,6 +258,7 @@ export function resolveThreadFolders(
     | {
         readonly id: ThreadId;
         readonly isolation?: string | undefined;
+        readonly vmWorktreePath?: string | undefined;
         readonly latestRun: object | null;
       }
     | null
@@ -265,7 +266,9 @@ export function resolveThreadFolders(
   hostCwd: string | null,
 ): { readonly git: string | null; readonly files: string | null } {
   if (!thread) return { git: hostCwd, files: null };
-  if (thread.isolation === "vm") return { git: null, files: vmWorkspaceCwd(thread.id) };
+  if (thread.isolation === "vm") {
+    return { git: null, files: vmWorkspaceCwd(thread.id, thread.vmWorktreePath) };
+  }
   return { git: hostCwd, files: thread.latestRun === null ? null : hostCwd };
 }
 

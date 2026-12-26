@@ -100,7 +100,6 @@ import {
   type RunId,
   type ScheduledTaskId,
   type ScopedThreadRef,
-  VM_WORKSPACE_PATH,
   vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
@@ -3772,11 +3771,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const screenColor = theme["--color-screen"];
   const userBubbleColor = theme["--color-user-bubble"];
-  const { hostFiles, workspaceRoot: linkRoot } = useThreadLinkRoot(
-    props.environmentId,
-    props.threadId,
-    props.workspaceRoot,
-  );
+  const {
+    hostFiles,
+    guestRoot,
+    workspaceRoot: linkRoot,
+  } = useThreadLinkRoot(props.environmentId, props.threadId, props.workspaceRoot);
   const openSkillInstructions = (path: string) => {
     void Haptics.selectionAsync();
     navigation.navigate("ThreadFile", {
@@ -3811,7 +3810,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))?.homeDirectory;
   // The guest's own files only: no metadata, other project or agent folder, which are the host's.
   const findGuestFile = async (relativePath: string, signal: AbortSignal): Promise<string> => {
-    const query = workspaceLinkLookupQuery(relativePath, VM_WORKSPACE_PATH);
+    const query = workspaceLinkLookupQuery(relativePath, guestRoot);
     if (query === null || !needsWorkspaceBasenameLookup(relativePath)) return relativePath;
     const result = await executeAtomQuery(
       appAtomRegistry,
@@ -3827,7 +3826,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       { signal, reportFailure: false, reportDefect: false },
     );
     const entries = result._tag === "Success" ? result.value.entries : [];
-    return pickWorkspaceLinkMatch(relativePath, VM_WORKSPACE_PATH, entries) ?? relativePath;
+    return pickWorkspaceLinkMatch(relativePath, guestRoot, entries) ?? relativePath;
   };
   // Prefer the thread workspace before looking across projects or in agent directories.
   const findFileLinkTarget = async (
@@ -4076,7 +4075,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
 
     const presentation = resolveMarkdownLinkPresentation(href);
     if (presentation.kind === "file" && !hostFiles) {
-      const guest = resolveGuestFileLink(presentation.path);
+      const guest = resolveGuestFileLink(presentation.path, guestRoot);
       if (guest.relativePath === null) {
         copyTextWithHaptic(guest.path);
         return;

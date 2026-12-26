@@ -3,7 +3,7 @@ import {
   ProjectReadFileError,
   type AssetResource,
   type ScopedThreadRef,
-  VM_WORKSPACE_PATH,
+  vmWorkspaceCwdFolder,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
@@ -422,10 +422,7 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
     navigation.push("ThreadReviewComment", { ...threadRef });
   };
   const quoteIcon = Platform.OS === "ios" ? "quote.bubble" : "text.bubble";
-  const absolutePath = resolveWorkspaceFilePath(
-    path,
-    vmWorkspaceThreadId(cwd) === undefined ? cwd : VM_WORKSPACE_PATH,
-  );
+  const absolutePath = resolveWorkspaceFilePath(path, vmWorkspaceCwdFolder(cwd) ?? cwd);
   const slash = absolutePath.lastIndexOf("/");
   const separator = isWindowsAbsolutePath(absolutePath)
     ? Math.max(slash, absolutePath.lastIndexOf("\\"))

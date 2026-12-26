@@ -118,7 +118,7 @@ import {
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
-  VM_WORKSPACE_PATH,
+  vmThreadFolder,
   vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import {
@@ -2899,7 +2899,7 @@ export default function ChatView(props: ChatViewProps) {
   const filesWorkspaceRoot = vmThread
     ? activeThreadId === null
       ? undefined
-      : vmWorkspaceCwd(activeThreadId)
+      : vmWorkspaceCwd(activeThreadId, activeThread?.vmWorktreePath)
     : vmRequested
       ? undefined
       : activeWorkspaceRoot;
@@ -3025,7 +3025,9 @@ export default function ChatView(props: ChatViewProps) {
   const readActiveThreadReferenceCopyTarget = useActiveCopyReferenceReader({
     panelRef: embedded ? null : activeThreadRef,
     // Not yet started, the thread still gets its files in a VM.
-    workspaceRoot: hostThreadLocked ? (gitCwd ?? activeProjectCwd) : VM_WORKSPACE_PATH,
+    workspaceRoot: hostThreadLocked
+      ? (gitCwd ?? activeProjectCwd)
+      : vmThreadFolder(activeThread ?? {}),
     thread:
       activeThreadRef === null || !isServerThread
         ? null
@@ -3094,7 +3096,7 @@ export default function ChatView(props: ChatViewProps) {
     pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
     subagentsSurfaceAvailable,
     // Not yet started, the thread still gets its files in a VM.
-    filesRoot: hostThreadLocked ? (gitCwd ?? activeProjectCwd) : VM_WORKSPACE_PATH,
+    filesRoot: hostThreadLocked ? (gitCwd ?? activeProjectCwd) : vmThreadFolder(activeThread ?? {}),
     onDiffPanelOpen,
   });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;

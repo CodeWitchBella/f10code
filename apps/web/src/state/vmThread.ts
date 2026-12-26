@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef, VM_WORKSPACE_PATH, vmThreadFolder } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { createContext, useContext } from "react";
 
@@ -17,6 +17,17 @@ export function useIsVmThread(ref: ScopedThreadRef | null | undefined): boolean 
   return useAtomValue(
     ref == null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.quietThreadShellAtom(ref),
     selectIsVmThread,
+  );
+}
+
+const selectVmFolder = (shell: EnvironmentThreadShell | null) =>
+  shell === null ? VM_WORKSPACE_PATH : vmThreadFolder(shell);
+
+/** The guest folder a VM thread works in. */
+export function useVmThreadFolder(ref: ScopedThreadRef | null | undefined): string {
+  return useAtomValue(
+    ref == null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.quietThreadShellAtom(ref),
+    selectVmFolder,
   );
 }
 

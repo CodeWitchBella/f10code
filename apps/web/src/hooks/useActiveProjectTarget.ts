@@ -34,7 +34,10 @@ export function useActiveProjectTarget(): ActiveProjectTarget | "vm-thread" | nu
 
   return {
     environmentId: project.environmentId,
-    cwd: activeThread.isolation === "vm" ? vmWorkspaceCwd(activeThread.id) : cwd,
+    cwd:
+      activeThread.isolation === "vm"
+        ? vmWorkspaceCwd(activeThread.id, activeThread.vmWorktreePath)
+        : cwd,
     projectName: project.title,
     threadRef: scopeThreadRef(thread.environmentId, threadId),
   };

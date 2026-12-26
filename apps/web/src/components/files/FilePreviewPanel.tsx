@@ -28,7 +28,7 @@ import {
 import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
 import {
   AuthFilesystemWriteScope,
-  VM_WORKSPACE_PATH,
+  vmWorkspaceCwdFolder,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import {
@@ -2227,7 +2227,7 @@ function FilePreviewPanelContent({
                     <T>
                       Workspace folder:{" "}
                       <code className="break-all font-mono select-all">
-                        <Var>{vmFiles ? VM_WORKSPACE_PATH : (file.readError?.cwd ?? cwd)}</Var>
+                        <Var>{vmWorkspaceCwdFolder(cwd) ?? file.readError?.cwd ?? cwd}</Var>
                       </code>
                       . Check the link's path or locate the file in Files.
                     </T>

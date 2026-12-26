@@ -6,7 +6,7 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { VM_WORKSPACE_PATH, vmWorkspaceThreadId } from "@t3tools/contracts";
+import { vmThreadFolder, vmWorkspaceThreadId } from "@t3tools/contracts";
 import { markdownImageSizeKey } from "@t3tools/shared/markdownLinks";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
@@ -128,12 +128,13 @@ const CAPTION_LAYOUT = { flexShrink: 1 } as const;
  * on the host the path is a VM guest's, and nothing on the host may be asked about it.
  */
 function threadFilePaths(
+  threadRef: ScopedThreadRef,
   path: string,
   workspaceRoot: string | null,
   homeDirectory: string | undefined,
 ) {
   if (workspaceRoot === null) {
-    const guest = resolveGuestFileLink(path);
+    const guest = resolveGuestFileLink(path, threadGuestFolder(threadRef));
     return {
       open: guest.relativePath,
       fullPath: guest.path,
@@ -258,6 +259,10 @@ function threadWorkspaceRoot(threadRef: ScopedThreadRef): string | null {
     null
   );
 }
+
+/** The guest folder a VM thread works in, which never changes. */
+const threadGuestFolder = (threadRef: ScopedThreadRef): string =>
+  vmThreadFolder(appAtomRegistry.get(environmentThreadShells.threadShellAtom(threadRef)) ?? {});
 
 function environmentHomeDirectory(environmentId: EnvironmentId): string | undefined {
   return appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.homeDirectory;
@@ -456,6 +461,7 @@ function openMessageLink(
         directory === null ? target.path : resolveMarkdownLinkPath(target.path, directory);
       const workspaceRoot = threadWorkspaceRoot(threadRef);
       const paths = threadFilePaths(
+        threadRef,
         path,
         workspaceRoot,
         environmentHomeDirectory(threadRef.environmentId),
@@ -551,6 +557,7 @@ function menuItemLabel(id: MessageLinkMenuItemId, resolve: MessageResolver): str
 
 /** The path a file link names from the thread's workspace, as its menu copies it. */
 function fileLinkPaths(
+  threadRef: ScopedThreadRef,
   target: MessageLinkTarget,
   directory: string | null,
   workspaceRoot: string | null,
@@ -558,6 +565,7 @@ function fileLinkPaths(
 ) {
   if (target.kind !== "file") return null;
   return threadFilePaths(
+    threadRef,
     directory === null ? target.path : resolveMarkdownLinkPath(target.path, directory),
     workspaceRoot,
     homeDirectory,
@@ -598,7 +606,7 @@ function threadLinkMenusJson(
     const target = messageLinkTarget(kindUrl, tunnelOff, appOrigins);
     const ids = messageLinkMenuItems(
       target,
-      fileLinkPaths(target, directory, workspaceRoot, homeDirectory),
+      fileLinkPaths(threadRef, target, directory, workspaceRoot, homeDirectory),
     );
     if (ids.length === 0) continue;
     menus.push({
@@ -646,6 +654,7 @@ function runLinkMenuAction(
     case "copy-full-path":
     case "copy-relative-path": {
       const paths = fileLinkPaths(
+        threadRef,
         target,
         directory,
         threadWorkspaceRoot(threadRef),
@@ -657,6 +666,7 @@ function runLinkMenuAction(
     }
     case "save": {
       const fullPath = fileLinkPaths(
+        threadRef,
         target,
         directory,
         threadWorkspaceRoot(threadRef),
@@ -910,6 +920,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     props.workspaceRoot !== null && vmWorkspaceThreadId(props.workspaceRoot) === undefined
       ? props.workspaceRoot
       : null;
+  const guestFolder = threadGuestFolder(threadRef);
   const navigation = useNavigation<Navigation>();
   const m = useMessages();
   const windowsDrivePaths = useAtomValue(
@@ -927,6 +938,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
         void showAlert(mention.title, mention.details);
       } else if (mention.instructionsPath !== undefined) {
         const paths = threadFilePaths(
+          threadRef,
           mention.instructionsPath,
           threadWorkspaceRoot(threadRef),
           environmentHomeDirectory(threadRef.environmentId),
@@ -944,11 +956,11 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     () => ({
       environmentId: threadRef.environmentId,
       threadId: threadRef.threadId,
-      workspaceRoot: workspaceRoot ?? VM_WORKSPACE_PATH,
+      workspaceRoot: workspaceRoot ?? guestFolder,
       hostFiles: workspaceRoot !== null,
       directory,
     }),
-    [threadRef.environmentId, threadRef.threadId, workspaceRoot, directory],
+    [threadRef.environmentId, threadRef.threadId, workspaceRoot, guestFolder, directory],
   );
 
   const { gallery, inlineAssets, videoLinks } = useMemo(() => {

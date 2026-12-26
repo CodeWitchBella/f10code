@@ -2,7 +2,7 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
   type ThreadId,
-  VM_WORKSPACE_PATH,
+  vmWorkspaceCwdFolder,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
@@ -122,8 +122,9 @@ export function FileMarkdownPreview(props: {
     setIsPullRefreshing(false);
   };
   const hostFiles = vmWorkspaceThreadId(props.cwd) === undefined;
+  const root = vmWorkspaceCwdFolder(props.cwd) ?? props.cwd;
   const markdownDirectory = getBrowseDirectoryPath(
-    resolveWorkspaceFilePath(hostFiles ? props.cwd : VM_WORKSPACE_PATH, props.relativePath),
+    resolveWorkspaceFilePath(root, props.relativePath),
   );
   const renderImage: MarkdownImageRenderer = (image) => {
     const media = resolveMobileMarkdownMediaSource(image.href, {
@@ -226,7 +227,7 @@ export function FileMarkdownPreview(props: {
     if (!media || media.kind === "file") {
       const fileLink = resolveMarkdownLinkPresentation(href);
       if (props.captured || fileLink.kind !== "file") return false;
-      const guest = hostFiles ? null : resolveGuestFileLink(fileLink.path, markdownDirectory);
+      const guest = hostFiles ? null : resolveGuestFileLink(fileLink.path, root, markdownDirectory);
       const target =
         guest === null
           ? resolveMarkdownFileLinkPath(

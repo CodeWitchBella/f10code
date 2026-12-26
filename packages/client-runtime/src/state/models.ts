@@ -207,6 +207,8 @@ export interface EnvironmentThreadShell {
   readonly worktreePath: string | null;
   /** `vm`: the agent works in the thread's VM, so the project folder is not its workspace. */
   readonly isolation?: "vm" | undefined;
+  /** The Git worktree in the VM that a VM thread works in, when it isn't `/workspace`. */
+  readonly vmWorktreePath?: string | undefined;
   readonly lineage: OrchestrationV2ThreadShell["lineage"];
   readonly forkedFrom: OrchestrationV2ThreadShell["forkedFrom"];
   readonly linkOrigin: OrchestrationV2ThreadShell["linkOrigin"] | null;
@@ -397,6 +399,7 @@ export function presentThreadShell(
     branch: thread.branch,
     worktreePath: thread.worktreePath,
     ...(thread.isolation === "vm" ? { isolation: "vm" as const } : {}),
+    ...(thread.vmWorktreePath === undefined ? {} : { vmWorktreePath: thread.vmWorktreePath }),
     pullRequests,
     linkedPullRequest: thread.linkedPullRequest ?? null,
     branchPullRequest:

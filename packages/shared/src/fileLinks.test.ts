@@ -23,7 +23,7 @@ describe("resolveGuestFileLink", () => {
     ["~/notes.md", "~/notes.md", null],
     ["C:\\Users\\me\\a.ts", "C:\\Users\\me\\a.ts", null],
   ])("resolves %s", (path, resolved, relativePath) => {
-    expect(resolveGuestFileLink(path)).toEqual({ path: resolved, relativePath });
+    expect(resolveGuestFileLink(path, "/workspace")).toEqual({ path: resolved, relativePath });
   });
 });
 

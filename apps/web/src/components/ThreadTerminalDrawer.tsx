@@ -107,7 +107,7 @@ import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
 import { terminalInputWriter } from "./terminal/terminalInputWriter";
 import { vmTerminalLink, vmTerminalLinkExists } from "./terminal/vmTerminalLinks";
 import { projectEnvironment } from "../state/projects";
-import { useHostFiles } from "../state/vmThread";
+import { useHostFiles, useVmThreadFolder } from "../state/vmThread";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 import { useAtomCommand } from "../state/use-atom-command";
 import { preventTerminalCloseShortcut } from "../lib/terminalCloseShortcut";
@@ -599,6 +599,7 @@ function TerminalSessionViewport({
   // A VM terminal's paths are in its guest: only the guest is asked for them, and the Files panel
   // opens them.
   const hostFiles = useHostFiles(threadRef);
+  const vmFolder = useVmThreadFolder(threadRef);
   const linkMetadataQueries = (hoveredLink ?? []).map((text) =>
     hostFiles && canOpenHostEditor && canReadFilesystem
       ? getFileMetadataQueryAtom(
@@ -613,7 +614,7 @@ function TerminalSessionViewport({
   const opensPanel =
     hostFiles || scopedThreadKey(rightPanelHostRef(threadRef)) === scopedThreadKey(threadRef);
   const vmLinkQuery = (text: string) => {
-    const link = opensPanel && canReadFilesystem ? vmTerminalLink(text) : null;
+    const link = opensPanel && canReadFilesystem ? vmTerminalLink(text, vmFolder) : null;
     return link === null
       ? null
       : {
@@ -684,7 +685,7 @@ function TerminalSessionViewport({
   });
   const openVmTerminalLink = useEffectEvent((text: string) => {
     if (hostFiles) return false;
-    const link = opensPanel ? vmTerminalLink(text) : null;
+    const link = opensPanel ? vmTerminalLink(text, vmFolder) : null;
     if (link !== null) {
       useRightPanelStore.getState().openFile(threadRef, link.relativePath, link.line);
     }

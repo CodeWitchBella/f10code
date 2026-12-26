@@ -27,7 +27,6 @@ import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   SOURCE_CONTROL_MEDIA_ASSET,
-  VM_WORKSPACE_PATH,
   vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
@@ -162,7 +161,7 @@ import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { HostFilesContext, useHostFiles } from "../state/vmThread";
+import { HostFilesContext, useHostFiles, useVmThreadFolder } from "../state/vmThread";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
@@ -787,11 +786,12 @@ function useChatMarkdownState(
   // A VM thread's paths are in its guest; the same path on the host is another file. So whichever
   // host folder the caller names, they resolve in the guest's workspace.
   const hostFiles = useHostFiles(threadRef);
-  const cwd = hostFiles || callerCwd === undefined ? callerCwd : VM_WORKSPACE_PATH;
+  const guestFolder = useVmThreadFolder(threadRef);
+  const cwd = hostFiles || callerCwd === undefined ? callerCwd : guestFolder;
   const imageBaseDir =
     hostFiles ||
     (callerImageBaseDir !== undefined &&
-      workspaceRelativeFilePath(callerImageBaseDir, VM_WORKSPACE_PATH) !== null)
+      workspaceRelativeFilePath(callerImageBaseDir, guestFolder) !== null)
       ? callerImageBaseDir
       : undefined;
   const resolvedTheme = useRenderedAppearance();
@@ -1206,7 +1206,7 @@ function useChatMarkdownState(
     );
   };
   const threadPanelRoot = (ref: ScopedThreadRef) => {
-    if (!hostFiles) return VM_WORKSPACE_PATH;
+    if (!hostFiles) return guestFolder;
     const shell = readThreadShell(ref);
     return (
       shell?.worktreePath ??

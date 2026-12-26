@@ -60,7 +60,7 @@ import {
   type Project,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
-  VM_WORKSPACE_PATH,
+  vmThreadFolder,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
@@ -634,7 +634,7 @@ function OpenCommandPaletteDialog(props: {
           // files yet, and gets them in a VM.
           activeThread && activeThread.isolation !== "vm" && activeThread.latestRun !== null
           ? (activeThread.worktreePath ?? activeCopyProject?.workspaceRoot ?? null)
-          : VM_WORKSPACE_PATH,
+          : vmThreadFolder(activeThread ?? {}),
     thread:
       pathname === "/pull-requests" || pathname === "/issues" || !activeThread
         ? null

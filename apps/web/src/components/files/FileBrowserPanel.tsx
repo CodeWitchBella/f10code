@@ -10,7 +10,7 @@ import {
   type ContextMenuSource,
   type EnvironmentId,
   type ProjectEntry,
-  VM_WORKSPACE_PATH,
+  vmWorkspaceCwdFolder,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
@@ -306,7 +306,7 @@ export default function FileBrowserPanel({
           const copyingPath = clicked === "copy-path";
           try {
             await writeTextToClipboard(
-              copyingPath ? joinHostPath(vmFiles ? VM_WORKSPACE_PATH : cwd, relativePath) : mention,
+              copyingPath ? joinHostPath(vmWorkspaceCwdFolder(cwd) ?? cwd, relativePath) : mention,
             );
           } catch (error) {
             toastManager.add({

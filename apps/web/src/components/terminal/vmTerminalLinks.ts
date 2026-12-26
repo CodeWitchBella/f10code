@@ -1,4 +1,4 @@
-import { type ProjectListEntriesResult, VM_WORKSPACE_PATH } from "@t3tools/contracts";
+import type { ProjectListEntriesResult } from "@t3tools/contracts";
 import { parseFileUrlHref, splitFilePathPosition } from "@t3tools/shared/fileLinks";
 import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
@@ -10,12 +10,13 @@ export interface VmTerminalLink {
   readonly line: number | undefined;
 }
 
-/** The workspace file a VM terminal's path names, or null for one the Files panel can't read. */
-export function vmTerminalLink(text: string): VmTerminalLink | null {
-  const { path, line } = guestPath(text);
-  const relativePath = path.startsWith("~")
-    ? null
-    : workspaceRelativeFilePath(path, VM_WORKSPACE_PATH);
+/**
+ * The file in the thread's guest `folder` that a VM terminal's path names, or null for one the
+ * Files panel can't read.
+ */
+export function vmTerminalLink(text: string, folder: string): VmTerminalLink | null {
+  const { path, line } = guestPath(text, folder);
+  const relativePath = path.startsWith("~") ? null : workspaceRelativeFilePath(path, folder);
   if (relativePath === null || relativePath === ".") return null;
   const slash = relativePath.lastIndexOf("/");
   return {
@@ -32,10 +33,10 @@ export function vmTerminalLinkExists(
   return entries.some((entry) => entry.kind === "file" && entry.path === link.relativePath);
 }
 
-function guestPath(text: string) {
+function guestPath(text: string, folder: string) {
   if (!/^file:\/\//iu.test(text)) {
     if (text.startsWith("~")) return { path: text, line: undefined };
-    return splitFilePathPosition(resolveTerminalLinkTarget(text, VM_WORKSPACE_PATH));
+    return splitFilePathPosition(resolveTerminalLinkTarget(text, folder));
   }
   // The URI names the guest as its host, so whatever name it gives is this terminal's machine.
   const uri = URL.canParse(text) ? parseFileUrlHref(text, new URL(text).hostname) : null;

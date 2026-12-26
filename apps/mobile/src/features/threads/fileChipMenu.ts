@@ -1,7 +1,7 @@
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
 import { fileBasename } from "@t3tools/shared/path";
-import type { ThreadId } from "@t3tools/contracts";
+import { type ThreadId, VM_WORKSPACE_PATH } from "@t3tools/contracts";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import type { MarkdownFileContextMenu } from "../../native/SelectableMarkdownText.types";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
@@ -40,7 +40,10 @@ export function resolveFileChipTarget(
   const presentation = resolveMarkdownLinkPresentation(href);
   if (presentation.kind !== "file") return null;
   if (!hostFiles) {
-    const { path, relativePath } = resolveGuestFileLink(presentation.path);
+    const { path, relativePath } = resolveGuestFileLink(
+      presentation.path,
+      workspaceRoot ?? VM_WORKSPACE_PATH,
+    );
     return { guest: true, fullPath: path, ...(relativePath === null ? {} : { relativePath }) };
   }
   const path = resolveFileLinkPath(workspaceRoot, presentation.path, homeDirectory);

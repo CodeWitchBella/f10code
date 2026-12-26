@@ -20,7 +20,7 @@ import {
   ProjectReadFileError,
   type ProjectReadFileResult,
   ThreadId,
-  VM_WORKSPACE_PATH,
+  vmWorkspaceCwdFolder,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -1043,7 +1043,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
                     relativePath,
                     resolvePathLinkTarget(
                       relativePath,
-                      guestFiles ? VM_WORKSPACE_PATH : (cwd ?? ""),
+                      (cwd === null ? undefined : vmWorkspaceCwdFolder(cwd)) ?? cwd ?? "",
                     ),
                   ),
                 ),

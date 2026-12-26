@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveViewedImageAsset } from "@t3tools/client-runtime/work-log/presentation";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { type EnvironmentId, type ScopedThreadRef, vmThreadFolder } from "@t3tools/contracts";
 import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
 import { fileBasename } from "@t3tools/shared/path";
 import { msg } from "gt-i18n";
@@ -145,7 +145,7 @@ export function ViewedImages(props: {
         : resolveViewedImageAsset(entry.path, { threadId, workspaceRoot }),
   }));
   const openGuestFile = (path: string) => {
-    const guest = resolveGuestFileLink(path);
+    const guest = resolveGuestFileLink(path, vmThreadFolder(thread?.projection.thread ?? {}));
     if (guest.relativePath === null) copyText(guest.path);
     else navigation.push("ThreadFile", { environmentId, threadId, path: guest.relativePath });
   };

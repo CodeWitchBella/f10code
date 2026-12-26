@@ -1,4 +1,8 @@
-import { type ScopedThreadRef, VM_WORKSPACE_PATH, vmWorkspaceThreadId } from "@t3tools/contracts";
+import {
+  type ScopedThreadRef,
+  vmWorkspaceCwdFolder,
+  vmWorkspaceThreadId,
+} from "@t3tools/contracts";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { HostFilesContext } from "~/state/vmThread";
@@ -9,7 +13,7 @@ import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 
 /** The folder a file's links resolve in: a VM's file RPC key stands for its guest workspace. */
 export function fileMarkdownRoot(cwd: string): string {
-  return vmWorkspaceThreadId(cwd) === undefined ? cwd : VM_WORKSPACE_PATH;
+  return vmWorkspaceCwdFolder(cwd) ?? cwd;
 }
 
 /** The folder a Markdown file's relative links and images resolve from. */
