@@ -393,13 +393,15 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
   ) {
     const { staging, image } = yield* stage(repository, store, tools, commit);
     const output = path.join(staging, "setup.img");
-    yield* setup
-      .run({ workspace: image, script: repository.setup?.script, output })
-      .pipe(Effect.onError(() => access.kept));
-    yield* fs.chmod(output, 0o444).pipe(Effect.mapError(storeError));
-    yield* fs
-      .link(output, target)
-      .pipe(Effect.mapError((cause) => new ProjectLayerError({ step: "link", cause })));
+    yield* setup.run({ workspace: image, script: repository.setup?.script, output }).pipe(
+      Effect.andThen(fs.chmod(output, 0o444).pipe(Effect.mapError(storeError))),
+      Effect.andThen(
+        fs
+          .link(output, target)
+          .pipe(Effect.mapError((cause) => new ProjectLayerError({ step: "link", cause }))),
+      ),
+      Effect.onError(() => access.kept),
+    );
     // Its key names the access it started with. Built partly with other access, it stays this thread's.
     if (!(yield* access.kept)) return;
     const stored = path.join(store, yield* newName(`-${sha256(setup.image)}-${key}${suffix}`));
