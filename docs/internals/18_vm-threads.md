@@ -191,7 +191,10 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   guest process can call the tools during a run, so what the model is told limits nothing. Running
   tasks and starts are counted for the whole VM, whichever member a caller claims to be, and a start
   is every run an agent causes: a follow-up, a queued message and an attempt that fails count too.
-  Only a steer into a running turn starts nothing.
+  Only a steer into a running turn starts nothing, and only the orchestrator knows at the moment it
+  dispatches whether a message is one. So a message without a place goes out as `SteerOnly`, which it
+  refuses to make a turn of, and it asks again when a steer it accepted misses its turn. What a counted
+  run causes isn't counted: the parent's wake for a result, a question or a lost steer.
 - **Depth is guidance, not a limit on a hostile guest.** It goes by the caller's claim, and a process
   can claim to be the VM's first thread. Running tasks and starts are what bound such a guest.
 - **The guest's repository is never listed on the host.** Its refs are the guest's to name, in any
