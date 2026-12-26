@@ -1702,6 +1702,8 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
       ["/.well-known/oauth-authorization-server", "GET"],
       ["/oauth/token", "POST"],
       ["/api/orchestration/threads", "GET"],
+      // Where clients change a thread's access.
+      ["/ws", "GET"],
       ["/mcp/../api/auth/session", "GET"],
       // A user MCP server the settings define but never opted into VM threads, and T3's own name.
       [`/servers/${VM_PROVE_MCP_SERVER}`, "POST"],
@@ -2783,6 +2785,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         ),
       );
       const setupMarks = { first: "", second: "(no second VM)" };
+      const secondAccess = { narrowed: "(not asked)", kept: false, reset: "(not asked)" };
       const readSetupMark = (terminal: GuestTerminal) =>
         terminal.shell(`cat ${SETUP_MARK}`, "what the setup left").pipe(
           Effect.map((mark) => mark.trim()),
@@ -2817,6 +2820,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
               baseRef: `origin/${SETUP_BRANCH}`,
               isolation: "vm",
             },
+            vmAccess: { network: { [ALLOWED_HOST]: false } },
           });
           yield* Effect.addFinalizer(() =>
             client["threads.deleteVm"]({ threadId: secondId }).pipe(Effect.ignore),
@@ -2877,6 +2881,24 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           );
           yield* Effect.addFinalizer(() => secondTerminal.close.pipe(Effect.ignore));
           setupMarks.second = yield* readSetupMark(secondTerminal);
+          const connectStatus = (what: string) =>
+            secondTerminal.shell(
+              `curl -s -o /dev/null --max-time 20 -w '%{http_connect}\\n' https://${ALLOWED_HOST}/ || true`,
+              what,
+            );
+          const own = yield* encodeJson({
+            vmNetworkAllowlist: [ALLOWED_HOST],
+            vmAccess: { network: { [ALLOWED_HOST]: true } },
+          });
+          yield* secondTerminal.shell(
+            `printf %s '${own}' > /workspace/t3.json`,
+            "a t3.json that asks for more",
+          );
+          secondAccess.narrowed = (yield* connectStatus("the host this thread turned off")).trim();
+          const { network } = yield* client["threads.getVmAccess"]({ threadId: secondId });
+          secondAccess.kept = network.some(({ entry, on }) => entry === ALLOWED_HOST && !on);
+          yield* client["threads.updateVmAccess"]({ threadId: secondId, change: { reset: true } });
+          secondAccess.reset = (yield* connectStatus("the host, on again")).trim();
         }),
       };
       // Skips unless the VM runs isolated.
@@ -2888,6 +2910,20 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             "A branch that changes the project's setup gets its own, and other branches' VMs don't",
             setupMarks.first === "main" && setupMarks.second === SETUP_BRANCH,
             `setup in the VM of a branch from main: ${setupMarks.first}; from ${SETUP_BRANCH}: ${setupMarks.second}`,
+          ),
+          // The first thread reaches the same host in probe 3.
+          check(
+            "3 allowlist",
+            `A host another thread turned off is refused in its VM, whatever its guest writes in t3.json`,
+            secondAccess.narrowed === "403" && secondAccess.kept,
+            `CONNECT ${ALLOWED_HOST}:443: ${secondAccess.narrowed}; still off for the thread: ${secondAccess.kept}`,
+          ),
+          check(
+            "3 allowlist",
+            "Turning it on again reaches the running VM",
+            // 502: allowed, but this host has no network to reach it.
+            secondAccess.reset === "200" || secondAccess.reset === "502",
+            `CONNECT ${ALLOWED_HOST}:443: ${secondAccess.reset}`,
           ),
         );
       }
