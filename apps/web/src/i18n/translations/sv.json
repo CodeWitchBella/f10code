@@ -19777,7 +19777,7 @@
   "691e61bc9929d332": "Åtkomst",
   "fe62b12f836c7486": "Vad VM-trådar får nå. Ett projekt kan ha egna inställningar under Projekt, och en tråd i menyn Åtkomst vid sitt inmatningsfält. Agenter kan inte ändra det.",
   "d67bcefa65534389": "Delegerade uppgifter i VM:ar",
-  "d3733b9555ac89af": "An agent in a VM can hand work to other agents, in that VM or in new ones. Agents can't change these limits.",
+  "d3733b9555ac89af": "En agent i en VM kan lämna över arbete till andra agenter, i den VM:en eller i nya. Agenter kan inte ändra de här gränserna.",
   "7d7ede19a4070006": "Vad det här projektets VM-trådar får nå. En tråd kan ha egna inställningar i menyn Åtkomst vid sitt inmatningsfält. Agenter kan inte ändra det.",
   "e275aed0e7d75023": "Tillåts för hela miljön. En tråd kan stänga av dem i sin Åtkomst-meny.",
   "d4d5c3f7ad6081dc": "Auto",
