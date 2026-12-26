@@ -18,6 +18,7 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { readProject, useQuietThreadProjection } from "../../state/entities";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { HiddenThreadContext } from "../chat/backgroundThread";
+import { draftLaunchingAtom } from "../chat/chatViewSend";
 import {
   ComposerControl,
   ComposerControlIcon,
@@ -48,6 +49,7 @@ export function DraftVmAccessMenu({
     <ComposerVmAccessMenu
       strip
       size="xs"
+      disabled={useAtomValue(draftLaunchingAtom(draftId))}
       hidden={use(HiddenThreadContext)}
       changed={change !== undefined}
       target={{
@@ -100,12 +102,14 @@ function ComposerVmAccessMenu({
   hidden,
   size,
   strip = false,
+  disabled = false,
 }: {
   readonly target: VmAccessTarget;
   readonly changed: boolean;
   readonly hidden: boolean;
   readonly size: ComposerControlSize;
   readonly strip?: boolean;
+  readonly disabled?: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -116,7 +120,7 @@ function ComposerVmAccessMenu({
   );
   const panelRef = useRef<HTMLDivElement>(null);
   const menuProps = useComposerMenuProps();
-  const [open, setOpen] = useComposerMenuState(hidden);
+  const [open, setOpen] = useComposerMenuState(hidden || disabled);
   const label = changed ? (
     <T context="closed access menu of a VM thread that differs from its project">
       Access · Changed
@@ -132,6 +136,7 @@ function ComposerVmAccessMenu({
             render={
               <ComposerControl
                 size={size}
+                disabled={disabled}
                 className="min-w-0 shrink-0"
                 aria-label={changed ? gt`VM access, changed for this thread` : gt`VM access`}
                 data-composer-shortcut="composer.access"

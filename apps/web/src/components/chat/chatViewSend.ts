@@ -68,6 +68,14 @@ import { formatInlineContextReference } from "@t3tools/client-runtime/composer-e
 export const draftFanoutSelectionsAtom = Atom.family((_routeKey: string) =>
   Atom.make<ReadonlyArray<ModelSelection> | null>(null).pipe(Atom.keepAlive),
 );
+
+/**
+ * True once a draft's thread is being started with the draft's choices, until that fails: later
+ * ones would reach nothing.
+ */
+export const draftLaunchingAtom = Atom.family((_draftId: DraftId) =>
+  Atom.make(false).pipe(Atom.keepAlive),
+);
 const draftSendStateByRouteKey = new Map<
   string,
   {

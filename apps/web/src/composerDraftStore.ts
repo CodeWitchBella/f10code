@@ -698,6 +698,7 @@ interface ComposerDraftStoreState {
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       /** Omitted keeps the draft's group. */
       group?: ThreadGroup | null;
+      vmAccess?: VmAccessChange;
     },
   ) => void;
   setProjectDraftThreadId: (
@@ -1850,6 +1851,7 @@ function createDraftThreadState(
     loadBalancedEnvironmentId?: EnvironmentId | null;
     checkoutPullRequest?: DraftCheckoutPullRequest | null;
     group?: ThreadGroup | null;
+    vmAccess?: VmAccessChange;
   },
 ): DraftThreadState {
   const projectChanged =
@@ -1880,6 +1882,7 @@ function createDraftThreadState(
     projectChanged,
   );
   const group = options?.group === undefined ? existingThread?.group : options.group;
+  const vmAccess = options?.vmAccess ?? (projectChanged ? undefined : existingThread?.vmAccess);
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1914,9 +1917,7 @@ function createDraftThreadState(
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
-    ...(!projectChanged && existingThread?.vmAccess !== undefined
-      ? { vmAccess: existingThread.vmAccess }
-      : {}),
+    ...(vmAccess ? { vmAccess } : {}),
     ...(group ? { group } : {}),
     promotedTo: null,
   };

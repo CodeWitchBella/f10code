@@ -166,6 +166,7 @@ import {
   resolveMultipleModelTargets,
   prepareTurnAttachments,
   restoreComposerDraft,
+  draftLaunchingAtom,
 } from "./chatViewSend";
 import type {
   EnvironmentProject,
@@ -1637,6 +1638,7 @@ export function useComposerSend(input: ComposerSendInput) {
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const vmAccess = readVmAccess();
+      if (isLocalDraftThread && draftId) appAtomRegistry.set(draftLaunchingAtom(draftId), true);
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
         isLocalDraftThread || prepareWorktree || vmOnExistingBranch
@@ -1723,13 +1725,13 @@ export function useComposerSend(input: ComposerSendInput) {
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(
-            await handleNewThread(
-              scopeProjectRef(activeProject.environmentId, activeProject.id),
-              resolveBackgroundDraftWorkspaceOptions({
+            await handleNewThread(scopeProjectRef(activeProject.environmentId, activeProject.id), {
+              ...resolveBackgroundDraftWorkspaceOptions({
                 envMode: sendEnvMode,
                 branch: activeThreadBranch,
               }),
-            ),
+              ...(vmAccess ? { vmAccess } : {}),
+            }),
           );
         } catch (error) {
           clearBackgroundDraftSubmissionByRef(backgroundThreadRef);
@@ -1805,6 +1807,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     if (failure !== null) {
       if (isLocalDraftThread && draftId && draftThread) {
+        appAtomRegistry.set(draftLaunchingAtom(draftId), false);
         const failureError = squashAtomCommandFailure(failure);
         restoreFailedDraftThread(
           draftId,
