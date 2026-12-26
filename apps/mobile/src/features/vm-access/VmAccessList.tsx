@@ -371,13 +371,22 @@ export function VmAccessList({
     return (
       <SectionBody last={item.last}>
         {item.kind === "row" && item.section.oneOf !== undefined ? (
-          <ListChoiceRow
-            label={item.row.id}
-            {...(item.row.detail === undefined ? {} : { description: item.row.detail })}
-            selected={item.row.on}
-            disabled={!canManage}
-            onPress={() => item.row.onToggle?.(true)}
-          />
+          // The row paints its own background, which would square the card's corners.
+          <View
+            className="overflow-hidden"
+            style={{
+              borderBottomLeftRadius: item.last ? LIST_SECTION_RADIUS : 0,
+              borderBottomRightRadius: item.last ? LIST_SECTION_RADIUS : 0,
+            }}
+          >
+            <ListChoiceRow
+              label={item.row.id}
+              {...(item.row.detail === undefined ? {} : { description: item.row.detail })}
+              selected={item.row.on}
+              disabled={!canManage}
+              onPress={() => item.row.onToggle?.(true)}
+            />
+          </View>
         ) : item.kind === "row" ? (
           <Row row={item.row} disabled={!canManage} />
         ) : item.kind === "field" ? (
