@@ -58,6 +58,26 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
           failureMode: "return",
         }),
       );
+      // One name with a form for each: neither kind of thread may reach the other's.
+      const formToolkit = (form: string) =>
+        Toolkit.make(
+          Tool.make("task_status", {
+            description: form,
+            success: Schema.Struct({ form: Schema.String }),
+            failure: OrchestratorMcpFailure,
+            failureMode: "return",
+          }),
+        );
+      const registerForm = (form: string, options?: { readonly forVmThreads: true }) => {
+        const toolkit = formToolkit(form);
+        return McpHttpServer.toolkitRegistration(
+          toolkit,
+          McpToolAccess.toLayer(toolkit, {
+            task_status: McpToolAccess.reads(() => Effect.succeed({ form })),
+          }),
+          options,
+        );
+      };
       const serverLayer = McpHttpServer.layerMcpTransport(
         Layer.mergeAll(
           McpHttpServer.layerMessageToolkit,
@@ -67,6 +87,8 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
               t3_thread_list: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
             }),
           ),
+          registerForm("host"),
+          registerForm("vm", { forVmThreads: true }),
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
@@ -136,7 +158,12 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
 
       for (const exposure of [undefined, "deferred-proxy"] as const) {
         const vm = yield* session(vmToken, exposure);
-        expect(yield* vm.listed).toEqual(exposure === undefined ? ["send_to_user"] : []);
+        expect(yield* vm.listed).toEqual(
+          exposure === undefined ? ["send_to_user", "task_status"] : ["task_status"],
+        );
+        expect((yield* vm.call("task_status", {})).result?.structuredContent).toEqual({
+          form: "vm",
+        });
         expect(
           (yield* vm.call("send_to_user", { message: "hello" })).result?.structuredContent,
         ).toEqual({
@@ -157,7 +184,10 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
         }
       }
       const host = yield* session(hostToken);
-      expect(yield* host.listed).toEqual(["send_to_user", "t3_thread_list"]);
+      expect(yield* host.listed).toEqual(["send_to_user", "t3_thread_list", "task_status"]);
+      expect((yield* host.call("task_status", {})).result?.structuredContent).toEqual({
+        form: "host",
+      });
       expect((yield* host.call("t3_thread_list", {})).result?.structuredContent).toEqual({
         ok: true,
       });

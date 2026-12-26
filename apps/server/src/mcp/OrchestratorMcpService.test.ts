@@ -37,6 +37,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  VmId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
@@ -1328,6 +1329,75 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
                   stopDescendants(() => Effect.die("No remote descendants in this test")).pipe(
                     Effect.andThen(Ref.update(dispatched, (commands) => [...commands, command])),
                   ),
+              }),
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("lets a VM thread message only the threads of its own tasks", () =>
+    Effect.gen(function* () {
+      const callerId = ThreadId.make("thread:vm-caller");
+      const vmId = VmId.make(callerId);
+      const shell = (id: ThreadId, parentThreadId: ThreadId | null, vm: VmId | "host") => {
+        const base = liveThreadShell(id);
+        return {
+          ...base,
+          ...(vm === "host" ? {} : { isolation: "vm" as const, vmId: vm }),
+          lineage: {
+            ...base.lineage,
+            parentThreadId,
+            relationshipToParent: parentThreadId === null ? null : ("subagent" as const),
+          },
+        };
+      };
+      const others = [
+        shell(ThreadId.make("thread:other-vm"), callerId, VmId.make("vm:other")),
+        shell(ThreadId.make("thread:host"), callerId, "host"),
+        shell(ThreadId.make("thread:sibling"), null, vmId),
+        shell(ThreadId.make("thread:sibling-task"), ThreadId.make("thread:sibling"), vmId),
+      ];
+      const missing = ThreadId.make("thread:missing");
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:vm-send"),
+        requestNamespace: "provider-session:vm-send",
+        thread: {
+          threadId: callerId,
+          providerSessionId: "provider-session:vm-send",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          vm: true,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        for (const threadId of [missing, callerId, ...others.map(({ id }) => id)]) {
+          const error = yield* service
+            .sendToVmTask(scope, { threadId, message: "hello", mode: "auto" })
+            .pipe(Effect.flip);
+          assert.equal(error.code, "thread_not_found", threadId);
+          assert.include(error.message, "is not the thread of a task you delegated");
+        }
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(
+                    makeThreadProjection(threadId, { thread: { isolation: "vm", vmId } }),
+                  ),
+                getThreadShell: (threadId) =>
+                  Effect.succeed(
+                    threadId === callerId
+                      ? shell(callerId, null, vmId)
+                      : (others.find(({ id }) => id === threadId) ?? null),
+                  ),
+                dispatch: () => Effect.die("Nothing may be sent"),
               }),
           }),
         ),

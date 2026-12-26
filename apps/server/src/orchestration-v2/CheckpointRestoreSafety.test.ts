@@ -565,7 +565,7 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
   }).pipe(Effect.scoped, Effect.provide(makeIsolationStoreLayer())),
 );
 
-it.effect("restores files in a VM only while no other thread works there", () =>
+it.effect("restores files in a VM only while no other thread works in the folder", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const own = makeThread(ThreadId.make("restore-vm"), NOW, { isolation: "vm" });
@@ -576,6 +576,14 @@ it.effect("restores files in a VM only while no other thread works there", () =>
     const isolated = (thread: typeof own) => checkIsolated(thread, { cwd: "/workspace" });
     yield* projections.apply(threadCreatedEvent("restore-vm-created", own));
     assert.isTrue(yield* isolated(own));
+    const worktree = makeThread(ThreadId.make("restore-vm-worktree"), NOW, {
+      isolation: "vm",
+      vmId: threadVmId(own),
+      vmWorktreePath: "/home/agent/worktrees/f10-fix",
+    });
+    yield* projections.apply(threadCreatedEvent("restore-vm-worktree-created", worktree));
+    assert.isTrue(yield* isolated(own));
+    assert.isTrue(yield* isolated(worktree));
     yield* projections.apply(threadCreatedEvent("restore-vm-other-created", other));
     assert.isFalse(yield* isolated(own));
     assert.isFalse(yield* isolated(other));
