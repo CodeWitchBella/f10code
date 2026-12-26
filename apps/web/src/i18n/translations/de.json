@@ -2711,6 +2711,45 @@
   "0b5bdf15a422cc0a": "Seine VM wird ebenfalls gelöscht, ebenso VMs, die für seine Aufgaben angelegt wurden, mit allem darin, was nicht gepusht ist.",
   "40e818cd4a8adcb3": "Eine VM, in der kein anderer Thread arbeitet, wird ebenfalls gelöscht, auch eine für eine Aufgabe angelegte, mit allem darin, was nicht gepusht ist. In einer VM, in der andere arbeiten, verschwinden nur die eigenen Ordner der gelöschten Threads, samt den Dateien, die Git dort ignoriert. Ein Ordner mit Arbeit, die auf keinem Branch ist, bleibt, und ein Hinweis in einem anderen Thread sagt, wo er liegt.",
   "ee1d51844574a8f1": "In dieser VM arbeiten auch andere Threads. Erzwungenes Stoppen stoppt die ganze VM, und deren Runden enden damit.",
+  "1817df95df610181": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " Thread"],
+        "other": [["threads"], " Threads"]
+      }
+    ]
+  ],
+  "36204bc112e1157c": [
+    [
+      "projects",
+      "plural",
+      {
+        "one": [["projects"], " Projekt"],
+        "other": [["projects"], " Projekte"]
+      }
+    ]
+  ],
+  "16e093b48d628d43": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " Thread"],
+        "other": [["threads"], " Threads"]
+      }
+    ],
+    ", ",
+    [
+      "projects",
+      "plural",
+      {
+        "one": [["projects"], " Projekt"],
+        "other": [["projects"], " Projekte"]
+      }
+    ]
+  ],
   "5dd0ec63bc5ec858": "Gelöschter Thread",
   "a509d35b313aae1c": "Nicht lesbar: Er läuft nicht in einer VM",
   "a87323d3ec4384ac": "Thread, übergeben",
@@ -6396,6 +6435,7 @@
   "0297b10c5409b96b": "Um ihn einen lesen zu lassen, ist die Berechtigung zum Verwalten von Anbietern nötig.",
   "9fbaad9250ddc3d0": "Eine VM kann nur Threads auf ihrem eigenen Rechner lesen.",
   "a756de2e0e11f8b9": "Er wurde gelöscht.",
+  "0ccc733302551a18": "Sie wurden gelöscht.",
   "ff804b8da354441b": "Eine VM kann nur Threads lesen, die selbst in einer VM laufen.",
   "51739a26cade1165": "Pull Request kann nicht verknüpft werden",
   "18d85c7136c84604": "Verknüpfung des Pull Requests kann nicht gelöst werden",

@@ -24,7 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { type M, mSource, msg } from "gt-i18n";
+import { type M, mSource, msg, part, plural } from "gt-i18n";
 
 import { shouldRetryThreadOutboxDelivery } from "./state/threadOutbox.ts";
 
@@ -289,6 +289,36 @@ export interface VmReadingRow {
 
 const FOUND_THREADS = 6;
 
+/** What a closed list says it lets a VM read. Undefined when that is nothing. */
+function vmReadingSummary(threads: number, projects: number, resolve: M) {
+  if (threads === 0 && projects === 0) return undefined;
+  if (projects === 0) {
+    return resolve(
+      msg`${plural(
+        { threads },
+        { one: part`${{ threads }} thread`, other: part`${{ threads }} threads` },
+      )}`,
+    );
+  }
+  if (threads === 0) {
+    return resolve(
+      msg`${plural(
+        { projects },
+        { one: part`${{ projects }} project`, other: part`${{ projects }} projects` },
+      )}`,
+    );
+  }
+  return resolve(
+    msg`${plural(
+      { threads },
+      { one: part`${{ threads }} thread`, other: part`${{ threads }} threads` },
+    )}, ${plural(
+      { projects },
+      { one: part`${{ projects }} project`, other: part`${{ projects }} projects` },
+    )}`,
+  );
+}
+
 /**
  * What a VM can read: threads handed over to it, projects whose VM threads it reads, and while
  * the user searches, other threads they can hand over.
@@ -309,6 +339,7 @@ export function vmReadingRows(
 ): {
   readonly rows: ReadonlyArray<VmReadingRow>;
   readonly shown: ReadonlyArray<VmReadingRow>;
+  readonly summary: string | undefined;
 } {
   const threads = lists.threads.filter((thread) => thread.environmentId === target.environmentId);
   const projects = lists.projects.filter(
@@ -316,56 +347,60 @@ export function vmReadingRows(
   );
   const titleOf = new Map(projects.map((project) => [project.id, project.title]));
   const chosen = new Map(view.readableProjects.map((row) => [row.projectId, row]));
-  const rows = [
-    ...view.handedOver.map(({ threadId, title, unreadable }): VmReadingRow => ({
-      key: `thread:${threadId}`,
-      title:
-        unreadable === "deleted"
-          ? resolve(msg("Deleted thread"))
-          : (title ?? threads.find(({ id }) => id === threadId)?.title ?? threadId),
-      detail:
-        unreadable === "host"
-          ? resolve(msg("Can't be read: it doesn't run in a VM"))
-          : resolve(msg("Thread, handed over")),
-      on: unreadable === undefined,
-      own: true,
-      undo: { removes: true, change: { handedOver: { [threadId]: null } } },
-    })),
-    ...[
-      ...projects.map(({ id }) => id),
-      ...view.readableProjects
-        .filter((row) => row.source === "thread" && !titleOf.has(row.projectId))
-        .map((row) => row.projectId),
-    ].map((id): VmReadingRow => {
-      const title = titleOf.get(id);
-      const row = chosen.get(id) ?? { on: false, inherited: false, source: "project" as const };
-      const own = row.source === "thread";
-      return {
-        key: `project:${id}`,
-        title: title ?? resolve(msg("Deleted project")),
-        detail: undefined,
-        on: row.on && title !== undefined,
-        own,
-        ...(title === undefined
-          ? {}
-          : {
-              toggle: (on: boolean) => ({
-                readableProjects: { [id]: on === row.inherited ? null : on },
-              }),
+  const handedOver = view.handedOver.map(({ threadId, title, unreadable }): VmReadingRow => ({
+    key: `thread:${threadId}`,
+    title:
+      unreadable === "deleted"
+        ? resolve(msg("Deleted thread"))
+        : (title ?? threads.find(({ id }) => id === threadId)?.title ?? threadId),
+    detail:
+      unreadable === "host"
+        ? resolve(msg("Can't be read: it doesn't run in a VM"))
+        : resolve(msg("Thread, handed over")),
+    on: unreadable === undefined,
+    own: true,
+    undo: { removes: true, change: { handedOver: { [threadId]: null } } },
+  }));
+  const projectRows = [
+    ...projects.map(({ id }) => id),
+    ...view.readableProjects
+      .filter((row) => row.source === "thread" && !titleOf.has(row.projectId))
+      .map((row) => row.projectId),
+  ].map((id): VmReadingRow => {
+    const title = titleOf.get(id);
+    const row = chosen.get(id) ?? { on: false, inherited: false, source: "project" as const };
+    const own = row.source === "thread";
+    return {
+      key: `project:${id}`,
+      title: title ?? resolve(msg("Deleted project")),
+      detail: undefined,
+      on: row.on && title !== undefined,
+      own,
+      ...(title === undefined
+        ? {}
+        : {
+            toggle: (on: boolean) => ({
+              readableProjects: { [id]: on === row.inherited ? null : on },
             }),
-        ...(own
-          ? {
-              undo: {
-                removes: title === undefined,
-                change: { readableProjects: { [id]: null } },
-              },
-            }
-          : {}),
-      };
-    }),
-  ];
+          }),
+      ...(own
+        ? {
+            undo: {
+              removes: title === undefined,
+              change: { readableProjects: { [id]: null } },
+            },
+          }
+        : {}),
+    };
+  });
+  const rows = [...handedOver, ...projectRows];
+  const summary = vmReadingSummary(
+    handedOver.filter((row) => row.on).length,
+    projectRows.filter((row) => row.on).length,
+    resolve,
+  );
   const term = search.trim().toLowerCase();
-  if (term === "") return { rows, shown: rows };
+  if (term === "") return { rows, shown: rows, summary };
   const matches = ({ title }: { readonly title: string }) => title.toLowerCase().includes(term);
   const own = threads.find(({ id }) => id === target.threadId);
   const found = threads
@@ -388,7 +423,7 @@ export function vmReadingRows(
         toggle: (on) => ({ handedOver: { [thread.id]: on ? true : null } }),
       };
     });
-  return { rows, shown: [...rows.filter(matches), ...found] };
+  return { rows, shown: [...rows.filter(matches), ...found], summary };
 }
 
 /** Whether a VM can read a thread, and if not, whether the user can let it. */
@@ -449,7 +484,9 @@ export function vmMentionNotice(
         : about.every(({ reading }) => reading === "elsewhere")
           ? resolve(msg("A VM can only read threads on its own machine."))
           : about.every(({ reading }) => reading === "deleted")
-            ? resolve(msg("It was deleted."))
+            ? about.length === 1
+              ? resolve(msg("It was deleted."))
+              : resolve(msg("They were deleted."))
             : resolve(msg("A VM can only read threads that run in one.")),
     change:
       askable.length > 0 && canManage

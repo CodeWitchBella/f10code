@@ -222,6 +222,7 @@ function AccessSection({
   icon: Icon,
   title,
   rows,
+  summary,
   open,
   onOpenChange,
   children,
@@ -229,6 +230,8 @@ function AccessSection({
   readonly icon: LucideIcon;
   readonly title: string;
   readonly rows: ReadonlyArray<{ readonly on: boolean; readonly source: string }>;
+  /** Says what is on, for rows of more than one kind. */
+  readonly summary?: string | undefined;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -247,9 +250,7 @@ function AccessSection({
         <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
           {on === 0
             ? gt({ context: "nothing in this list is allowed" })`None`
-            : on === rows.length
-              ? on
-              : gt`${{ on }} of ${{ total: rows.length }}`}
+            : (summary ?? (on === rows.length ? on : gt`${{ on }} of ${{ total: rows.length }}`))}
         </span>
         <ChevronRightIcon
           aria-hidden="true"
@@ -712,7 +713,7 @@ function ReadingSection({
   const threads = useDestinationThreadShells(state.open);
   // Mounts older settled threads matching the query, which shells may leave out.
   useThreadSearch(state.open ? [target.environmentId] : [], search, { titlesOnly: true });
-  const { rows, shown } = vmReadingRows(
+  const { rows, shown, summary } = vmReadingRows(
     view,
     {
       environmentId: target.environmentId,
@@ -727,6 +728,7 @@ function ReadingSection({
       icon={FolderSearchIcon}
       title={gt({ context: "what a VM's agents can read" })`Can read`}
       rows={rows.map(({ on, own }) => ({ on, source: own ? "thread" : "project" }))}
+      summary={summary}
       {...state}
     >
       <Empty>

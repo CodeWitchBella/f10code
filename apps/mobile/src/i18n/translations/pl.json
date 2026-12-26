@@ -7635,6 +7635,53 @@
   "0b5bdf15a422cc0a": "Jego VM też zostanie usunięta, podobnie jak VM utworzone dla jego zadań, ze wszystkim, co nie zostało wypchnięte.",
   "40e818cd4a8adcb3": "VM, w której nie pracuje żaden inny wątek, też zostanie usunięta, także utworzona dla zadania, ze wszystkim, co nie zostało wypchnięte. W VM, w której pracują inne wątki, znikną tylko własne foldery usuniętych wątków, wraz z plikami ignorowanymi tam przez Git. Folder z pracą, której nie ma na żadnej gałęzi, zostaje, a powiadomienie w innym wątku podaje, gdzie jest.",
   "ee1d51844574a8f1": "W tej VM pracują też inne wątki. Wymuszone zatrzymanie zatrzymuje całą VM, a ich tury kończą się razem z nią.",
+  "1817df95df610181": [
+    [
+      "threads",
+      "plural",
+      {
+        "few": [["threads"], " wątki"],
+        "many": [["threads"], " wątków"],
+        "one": [["threads"], " wątek"],
+        "other": [["threads"], " wątku"]
+      }
+    ]
+  ],
+  "36204bc112e1157c": [
+    [
+      "projects",
+      "plural",
+      {
+        "few": [["projects"], " projekty"],
+        "many": [["projects"], " projektów"],
+        "one": [["projects"], " projekt"],
+        "other": [["projects"], " projektu"]
+      }
+    ]
+  ],
+  "16e093b48d628d43": [
+    [
+      "threads",
+      "plural",
+      {
+        "few": [["threads"], " wątki"],
+        "many": [["threads"], " wątków"],
+        "one": [["threads"], " wątek"],
+        "other": [["threads"], " wątku"]
+      }
+    ],
+    ", ",
+    [
+      "projects",
+      "plural",
+      {
+        "few": [["projects"], " projekty"],
+        "many": [["projects"], " projektów"],
+        "one": [["projects"], " projekt"],
+        "other": [["projects"], " projektu"]
+      }
+    ]
+  ],
   "5dd0ec63bc5ec858": "Usunięty wątek",
   "a509d35b313aae1c": "Nie można czytać: nie działa w VM",
   "a87323d3ec4384ac": "Wątek, przekazany",
@@ -7646,6 +7693,7 @@
   "0297b10c5409b96b": "Aby pozwolić mu czytać wątek, potrzebne jest uprawnienie do zarządzania dostawcami.",
   "9fbaad9250ddc3d0": "VM może czytać tylko wątki na własnym komputerze.",
   "a756de2e0e11f8b9": "Został usunięty.",
+  "0ccc733302551a18": "Zostały usunięte.",
   "ff804b8da354441b": "VM może czytać tylko wątki, które działają w VM.",
   "889f626cd79e0c33": "Pomiń port. Wątki VM łączą się z dozwolonymi hostami tylko na porcie 443.",
   "9272831df5f1077f": "Użyj nazwy hosta. Wątki VM nie mogą łączyć się z adresami IP.",

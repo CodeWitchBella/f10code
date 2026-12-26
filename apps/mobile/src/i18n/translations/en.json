@@ -6828,6 +6828,45 @@
   "0b5bdf15a422cc0a": "Its VM is deleted too, and so are VMs made for its tasks, with everything in them that isn't pushed.",
   "40e818cd4a8adcb3": "A VM that no other thread works in is deleted too, also one made for a task, with everything in it that isn't pushed. In a VM that others work in, only the deleted threads' own folders go, with any files Git ignores there. A folder with work that is on no branch stays, and a notice in another thread says where it is.",
   "ee1d51844574a8f1": "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",
+  "1817df95df610181": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " thread"],
+        "other": [["threads"], " threads"]
+      }
+    ]
+  ],
+  "36204bc112e1157c": [
+    [
+      "projects",
+      "plural",
+      {
+        "one": [["projects"], " project"],
+        "other": [["projects"], " projects"]
+      }
+    ]
+  ],
+  "16e093b48d628d43": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " thread"],
+        "other": [["threads"], " threads"]
+      }
+    ],
+    ", ",
+    [
+      "projects",
+      "plural",
+      {
+        "one": [["projects"], " project"],
+        "other": [["projects"], " projects"]
+      }
+    ]
+  ],
   "5dd0ec63bc5ec858": "Deleted thread",
   "a509d35b313aae1c": "Can't be read: it doesn't run in a VM",
   "a87323d3ec4384ac": "Thread, handed over",
@@ -6839,6 +6878,7 @@
   "0297b10c5409b96b": "Letting it read one needs permission to manage providers.",
   "9fbaad9250ddc3d0": "A VM can only read threads on its own machine.",
   "a756de2e0e11f8b9": "It was deleted.",
+  "0ccc733302551a18": "They were deleted.",
   "ff804b8da354441b": "A VM can only read threads that run in one.",
   "889f626cd79e0c33": "Leave out the port. VM threads reach allowed hosts on port 443 only.",
   "9272831df5f1077f": "Use a host name. VM threads can't reach IP addresses.",

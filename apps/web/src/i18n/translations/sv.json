@@ -2697,6 +2697,45 @@
   "0b5bdf15a422cc0a": "Dess VM tas också bort, liksom VM:er som skapats för dess uppgifter, med allt i dem som inte har pushats.",
   "40e818cd4a8adcb3": "En VM som ingen annan tråd arbetar i tas också bort, även en som skapats för en uppgift, med allt i den som inte har pushats. I en VM som andra arbetar i försvinner bara de borttagna trådarnas egna mappar, med filer som Git ignorerar där. En mapp med arbete som inte finns på någon gren blir kvar, och ett meddelande i en annan tråd säger var den finns.",
   "ee1d51844574a8f1": "Andra trådar arbetar också i den här VM:en. Tvångsstopp stoppar hela VM:en, och deras omgångar avslutas med den.",
+  "1817df95df610181": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " tråd"],
+        "other": [["threads"], " trådar"]
+      }
+    ]
+  ],
+  "36204bc112e1157c": [
+    [
+      "projects",
+      "plural",
+      {
+        "one": [["projects"], " projekt"],
+        "other": [["projects"], " projekt"]
+      }
+    ]
+  ],
+  "16e093b48d628d43": [
+    [
+      "threads",
+      "plural",
+      {
+        "one": [["threads"], " tråd"],
+        "other": [["threads"], " trådar"]
+      }
+    ],
+    ", ",
+    [
+      "projects",
+      "plural",
+      {
+        "one": [["projects"], " projekt"],
+        "other": [["projects"], " projekt"]
+      }
+    ]
+  ],
   "5dd0ec63bc5ec858": "Borttagen tråd",
   "a509d35b313aae1c": "Kan inte läsas: den körs inte i en VM",
   "a87323d3ec4384ac": "Tråd, överlämnad",
@@ -6298,6 +6337,7 @@
   "0297b10c5409b96b": "För att låta den läsa en krävs behörighet att hantera leverantörer.",
   "9fbaad9250ddc3d0": "En VM kan bara läsa trådar på sin egen dator.",
   "a756de2e0e11f8b9": "Den har tagits bort.",
+  "0ccc733302551a18": "De har tagits bort.",
   "ff804b8da354441b": "En VM kan bara läsa trådar som körs i en VM.",
   "51739a26cade1165": "Det gick inte att länka pull request",
   "18d85c7136c84604": "Det gick inte att ta bort länken till pull request",

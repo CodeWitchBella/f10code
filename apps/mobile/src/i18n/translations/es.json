@@ -6916,6 +6916,49 @@
   "0b5bdf15a422cc0a": "Su VM también se elimina, igual que las VM creadas para sus tareas, con todo lo que contienen y no se ha subido.",
   "40e818cd4a8adcb3": "Una VM en la que no trabaja ningún otro hilo también se elimina, incluso si se creó para una tarea, con todo lo que contiene y no se ha subido. En una VM en la que trabajan otros, solo se eliminan las carpetas propias de los hilos eliminados, con los archivos que Git ignora allí. Una carpeta con trabajo que no está en ninguna rama se queda, y un aviso en otro hilo indica dónde está.",
   "ee1d51844574a8f1": "Otros hilos también trabajan en esta VM. Forzar la detención detiene toda la VM, y sus turnos terminan con ella.",
+  "1817df95df610181": [
+    [
+      "threads",
+      "plural",
+      {
+        "many": [["threads"], " hilos"],
+        "one": [["threads"], " hilo"],
+        "other": [["threads"], " hilos"]
+      }
+    ]
+  ],
+  "36204bc112e1157c": [
+    [
+      "projects",
+      "plural",
+      {
+        "many": [["projects"], " proyectos"],
+        "one": [["projects"], " proyecto"],
+        "other": [["projects"], " proyectos"]
+      }
+    ]
+  ],
+  "16e093b48d628d43": [
+    [
+      "threads",
+      "plural",
+      {
+        "many": [["threads"], " hilos"],
+        "one": [["threads"], " hilo"],
+        "other": [["threads"], " hilos"]
+      }
+    ],
+    ", ",
+    [
+      "projects",
+      "plural",
+      {
+        "many": [["projects"], " proyectos"],
+        "one": [["projects"], " proyecto"],
+        "other": [["projects"], " proyectos"]
+      }
+    ]
+  ],
   "5dd0ec63bc5ec858": "Hilo eliminado",
   "a509d35b313aae1c": "No se puede leer: no se ejecuta en una VM",
   "a87323d3ec4384ac": "Hilo, entregado",
@@ -6927,6 +6970,7 @@
   "0297b10c5409b96b": "Para permitirle leer uno se necesita permiso para gestionar proveedores.",
   "9fbaad9250ddc3d0": "Una VM solo puede leer hilos de su propia máquina.",
   "a756de2e0e11f8b9": "Se eliminó.",
+  "0ccc733302551a18": "Se eliminaron.",
   "ff804b8da354441b": "Una VM solo puede leer hilos que se ejecutan en una VM.",
   "889f626cd79e0c33": "Omite el puerto. Los hilos en VM solo acceden a los hosts permitidos por el puerto 443.",
   "9272831df5f1077f": "Usa un nombre de host. Los hilos en VM no pueden acceder a direcciones IP.",

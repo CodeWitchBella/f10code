@@ -442,7 +442,7 @@ export const VmAccessView = Schema.Struct({
       /** Why it can't be read all the same. */
       unreadable: Schema.optionalKey(Schema.Literals(["deleted", "host"])),
     }),
-  ),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   network: Schema.Array(
     Schema.Struct({
       entry: Schema.String,

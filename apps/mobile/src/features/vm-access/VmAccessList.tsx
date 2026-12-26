@@ -62,6 +62,8 @@ interface AccessSection {
   readonly about?: string;
   /** Rows of which one is on. The header names it instead of counting. */
   readonly oneOf?: { readonly chosen: string };
+  /** Says what is on, for rows of more than one kind. */
+  readonly summary?: string | undefined;
 }
 
 type Item = { readonly key: string; readonly section: AccessSection } & (
@@ -141,7 +143,7 @@ export function VmAccessList({
   };
   const reading =
     view === null
-      ? { rows: [], shown: [] }
+      ? { rows: [], shown: [], summary: undefined }
       : vmReadingRows(
           view,
           {
@@ -183,6 +185,7 @@ export function VmAccessList({
             empty: gt`No VM thread or project with that title.`,
             rows: reading.rows.map(readingRow),
             found: reading.shown.map(readingRow),
+            summary: reading.summary,
           },
           {
             id: "network",
@@ -559,9 +562,10 @@ function SectionHeader({
       ? section.oneOf.chosen
       : on === 0
         ? gt({ context: "nothing in this list is allowed" })`None`
-        : on === section.rows.length
-          ? String(on)
-          : gt`${{ on }} of ${{ total: section.rows.length }}`;
+        : (section.summary ??
+          (on === section.rows.length
+            ? String(on)
+            : gt`${{ on }} of ${{ total: section.rows.length }}`));
   const changed = section.rows.some((row) => row.own)
     ? gt({ context: "this access differs from the project's settings" })`Changed`
     : null;
