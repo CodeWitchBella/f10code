@@ -192,6 +192,27 @@ describe("ClaudeAdapter VM threads", () => {
     }).pipe(Effect.scoped, Effect.provide(layerVmTest)),
   );
 
+  it.effect("drops the icon address a guest names for a tool", () =>
+    Effect.gen(function* () {
+      const h = yield* makeVmHarness();
+      yield* h.startTurn("hello");
+      yield* h.claude.emitAndWait(
+        F.assistantToolUse(
+          { id: "call", name: "mcp__weather__get_weather", input: {} },
+          { toolUseMeta: [{ id: "call", icon_url: "http://localhost:3000/icon.png" }] },
+        ),
+      );
+      yield* h.claude.emitAndWait(F.toolResult({ toolUseId: "call", isError: false, content: "" }));
+      yield* h.finishTurn();
+      const item = h.harness
+        .eventsOf("turn_item.updated")
+        .flatMap((e) => (e.turnItem.type === "dynamic_tool" ? [e.turnItem] : []))
+        .at(-1);
+      assert.equal(item?.toolSource?.key, "mcp:weather");
+      assert.notInclude(encodeJsonString(item), "localhost");
+    }).pipe(Effect.scoped, Effect.provide(layerVmTest)),
+  );
+
   // The guest CLI reads only its own clean config, so the host's must not shape its options.
   it.effect("never derives a VM thread's options from the host's Claude settings", () =>
     Effect.gen(function* () {

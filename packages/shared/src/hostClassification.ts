@@ -183,10 +183,22 @@ export const isPublicFaviconHost = (host: string): boolean => {
   return true;
 };
 
+// `localhost`, and what Linux distributions call it in /etc/hosts.
+const LOOPBACK_NAME =
+  /^(?:(?:localhost[46]?|ip6-localhost|ip6-loopback)(?:\.localdomain[46]?)?|.*\.localhost)$/u;
+
+const WEB_SCHEME = /^(?:https?|wss?|ftp)$/iu;
+
+/** Whether a URL is plainly not a web one, without reading the megabytes a `data:` URL may hold. */
+const hasOtherScheme = (url: string): boolean => {
+  const scheme = /^([a-z][a-z\d+.-]*):/iu.exec(url)?.[1];
+  return scheme !== undefined && !WEB_SCHEME.test(scheme);
+};
+
 /** Whether a hostname in the form a URL parser returns names the device that opens it. */
 const isDeviceLoopbackHostname = (hostname: string): boolean => {
   const host = normalizeHostname(hostname);
-  if (host === "localhost" || host.endsWith(".localhost") || host === "0.0.0.0") return true;
+  if (LOOPBACK_NAME.test(host) || host === "0.0.0.0") return true;
   if (!host.includes(":")) return parseIpv4Address(host)?.[0] === 127;
   const ipv6 = parseIpv6Address(host);
   if (ipv6 === null) return true;
@@ -201,16 +213,14 @@ const isDeviceLoopbackHostname = (hostname: string): boolean => {
  * `base` is what the link or element resolves against.
  */
 export const deviceLoopbackAddress = (url: string, base?: string): string | null => {
-  // These name no host, and may hold megabytes.
-  if (/^(?:data|blob):/iu.test(url)) return null;
+  if (hasOtherScheme(url)) return null;
   let parsed: URL;
   try {
     parsed = new URL(url, base);
   } catch {
     return url;
   }
-  return /^(?:https?|wss?|ftp):$/u.test(parsed.protocol) &&
-    isDeviceLoopbackHostname(parsed.hostname)
+  return WEB_SCHEME.test(parsed.protocol.slice(0, -1)) && isDeviceLoopbackHostname(parsed.hostname)
     ? parsed.host
     : null;
 };
@@ -222,10 +232,13 @@ const isPlainlyRemoteHost = (host: string): boolean => {
   if (/^\[[\da-f:]+\]$/iu.test(host)) return !isDeviceLoopbackHostname(host);
   const name = host.normalize("NFKC").toLowerCase().replaceAll("\u3002", ".");
   const ascii = name.replace(/[^\0-\x7f]/gu, "");
-  if (name === "" || !/^[a-z\d.-]*$/u.test(ascii)) return false;
-  const last = ascii.split(".").findLast((label) => label !== "");
+  if (name === "" || !/^[a-z\d._-]*$/u.test(ascii)) return false;
+  const labels = ascii.split(".").filter((label) => label !== "");
+  const last = labels.at(-1);
   if (last === undefined) return ascii !== name;
-  if (!/^(?:0x[\da-f]*|\d+)$/u.test(last)) return last !== "localhost";
+  if (!/^(?:0x[\da-f]*|\d+)$/u.test(last)) {
+    return !isDeviceLoopbackHostname(labels.join("."));
+  }
   // Stacks disagree on short, octal and hex forms.
   return (
     /^(?:(?:0|[1-9]\d{0,2})(?:\.(?!$)|$)){4}$/u.test(host) &&
@@ -239,11 +252,17 @@ const isPlainlyRemoteHost = (host: string): boolean => {
  * that then loads it. So it also names every web address whose host isn't plainly another machine's.
  */
 export const nativeDeviceLoopbackAddress = (url: string): string | null => {
+  if (hasOtherScheme(url)) return null;
   const isWeb = /^(?:(?:https?|wss?|ftp):|[\\/]{2})/iu.test(url.replace(/[^\x21-\x7e]/gu, ""));
   if (!isWeb) return null;
   const authority = /^(?:(?:https?|wss?|ftp):)?\/\/([^\\/?#]*)(?:[/?#]|$)/iu.exec(url)?.[1];
   if (authority === undefined) return url;
-  const address = authority.replace(/^[^@]*@/u, "");
+  let address = authority.replace(/^[^@]*@/u, "");
+  try {
+    address = decodeURIComponent(address);
+  } catch {
+    return address;
+  }
   return isPlainlyRemoteHost(address.replace(/:\d*$/u, "")) ? null : address;
 };
 

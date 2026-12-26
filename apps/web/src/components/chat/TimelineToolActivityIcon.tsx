@@ -24,6 +24,8 @@ import {
   XIcon,
   ZapIcon,
 } from "lucide-react";
+import { guestLoopbackAddress } from "../../browser/guestLoopback";
+import { useHostFiles } from "../../state/vmThread";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "~/lib/utils";
 import { useWebsiteIconsAllowed } from "../../state/entities";
@@ -62,6 +64,9 @@ export function ToolActivityIconView(props: {
   muted: boolean;
 }) {
   const iconsAllowed = useWebsiteIconsAllowed();
+  const hostFiles = useHostFiles(null);
+  // The address can come from a VM's guest, and loads without a click.
+  const mayLoad = (src: string) => hostFiles || guestLoopbackAddress(src) === null;
   const fallbackClassName = cn(props.className, props.muted && "opacity-70 light:brightness-60");
   if (!props.icon) {
     return <WorkEntryIcon name={props.fallbackName} className={fallbackClassName} />;
@@ -69,7 +74,7 @@ export function ToolActivityIconView(props: {
   if (props.icon._tag === "website") {
     const { resolvedTheme } = use(TimelineRowCtx);
     const src = iconsAllowed ? toolActivityFaviconUrl(props.icon, resolvedTheme, 32) : null;
-    return src ? (
+    return src && mayLoad(src) ? (
       <ToolActivityImageIcon
         key={src}
         cacheKey={src}
@@ -88,6 +93,9 @@ export function ToolActivityIconView(props: {
       resolvedTheme === "dark"
         ? (props.icon.logoUrlDark ?? props.icon.logoUrl)
         : props.icon.logoUrl;
+    if (!mayLoad(src)) {
+      return <WorkEntryIcon name={props.fallbackName} className={fallbackClassName} />;
+    }
     return (
       <ToolActivityImageIcon
         key={src}

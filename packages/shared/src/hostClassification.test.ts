@@ -91,6 +91,11 @@ describe("deviceLoopbackAddress", () => {
     "http://%5B::1%5D:3000/x",
     "http://ｌｏｃａｌｈｏｓｔ",
     "http://127。0。0。1",
+    "http://localhost.localdomain:3000",
+    "http://localhost4.localdomain4",
+    "http://localhost6",
+    "http://IP6-localhost",
+    "http://ip6-loopback.",
   ];
   const ELSEWHERE = [
     "https://example.com/?next=http://localhost",
@@ -104,6 +109,9 @@ describe("deviceLoopbackAddress", () => {
     "http://[2001:db8::1]:80",
     "https://例え.テスト/a",
     "https://bücher.example",
+    "https://b%C3%BCcher.example",
+    "https://my_bucket.s3.amazonaws.com/a.png",
+    "https://localhost4.example.com",
     "https://παράδειγμα.рф",
     "data:image/png;base64,AAAA",
     "mailto:a@localhost",

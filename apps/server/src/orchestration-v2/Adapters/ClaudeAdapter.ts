@@ -5134,6 +5134,7 @@ type ClaudeToolPresentation = ReturnType<typeof mcpToolPresentation>;
 
 function claudeToolPresentationsFromAssistantMessage(
   message: SDKMessage,
+  vm: boolean,
 ): ReadonlyMap<string, ClaudeToolPresentation> {
   const presentations = new Map<string, ClaudeToolPresentation>();
   const meta = message.type === "assistant" ? Reflect.get(message, "tool_use_meta") : undefined;
@@ -5154,7 +5155,8 @@ function claudeToolPresentationsFromAssistantMessage(
         toolName: toolNames.get(id),
         title: Reflect.get(entry, "display_name"),
         serverDisplayName: Reflect.get(entry, "server_display_name"),
-        iconUrl: Reflect.get(entry, "icon_url"),
+        // Every reader's client loads it unasked, and a guest can write any address here.
+        iconUrl: vm ? undefined : Reflect.get(entry, "icon_url"),
       }),
     );
   }
@@ -10769,7 +10771,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const at =
             Option.getOrUndefined(DateTime.make(text(field(line, "timestamp")) ?? "")) ??
             (yield* DateTime.now);
-          const presentations = claudeToolPresentationsFromAssistantMessage(line);
+          const presentations = claudeToolPresentationsFromAssistantMessage(
+            line,
+            vmExecution !== undefined,
+          );
           for (const toolUse of claudeToolUseBlocksFromAssistantMessage(line)) {
             if (target.toolCalls.has(toolUse.id)) continue;
             yield* startSubagentToolCall(target, {
@@ -14025,7 +14030,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
           }
 
-          const toolPresentations = claudeToolPresentationsFromAssistantMessage(message);
+          const toolPresentations = claudeToolPresentationsFromAssistantMessage(
+            message,
+            vmExecution !== undefined,
+          );
           const toolUses = claudeToolUseBlocksFromAssistantMessage(message);
           for (const toolUse of toolUses) {
             const nativeToolInput = claudeNativeToolInputFromUnknown(toolUse.input);

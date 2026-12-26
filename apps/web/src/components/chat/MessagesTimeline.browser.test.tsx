@@ -842,6 +842,38 @@ describe("MessagesTimeline work rows", () => {
     expect(screen.container.contains(output)).toBe(false);
   });
 
+  it("loads a tool icon from this computer for a host thread only", async () => {
+    setup();
+    const logoUrl = "http://localhost:47999/icon.png";
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        v2Item("dynamic_tool", {
+          runId: null,
+          toolName: "mcp__weather__get",
+          input: {},
+          toolIcon: { _tag: "themed-logo", logoUrl },
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+      ],
+      optimisticMessages: [],
+    });
+    // Failed requests count too, and stay listed once the row drops the image.
+    const requests = () => performance.getEntriesByName(logoUrl).length;
+    for (const hostFiles of [false, true]) {
+      await using screen = await renderElement(
+        <HostFilesContext value={hostFiles}>
+          <MessagesTimeline {...baseProps()} timelineEntries={entries} />
+        </HostFilesContext>,
+      );
+      await vi.waitFor(() => expect(screen.text()).toMatch(/weather/i));
+      if (hostFiles) await vi.waitFor(() => expect(requests()).toBeGreaterThan(0));
+      else {
+        expect(screen.container.querySelector(`img[src="${logoUrl}"]`)).toBeNull();
+        expect(requests()).toBe(0);
+      }
+    }
+  });
+
   it("shows the absolute path once in an expanded missing-file error", async () => {
     setup();
     const relativePath = "opencode/missing.txt";
