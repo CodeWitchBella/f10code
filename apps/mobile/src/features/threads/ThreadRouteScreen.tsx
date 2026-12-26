@@ -135,7 +135,10 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
-import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
+import {
+  ThreadFileNavigatorPane,
+  ThreadFilesPendingPane,
+} from "../files/thread-file-navigator-pane";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import type { InspectorContent } from "../layout/inspector-panes";
 import {
@@ -747,7 +750,7 @@ function ThreadRouteContent(
   );
   const selectedThreadDetail = useSelectedQuietThreadStructure()?.projection ?? null;
   const detailHistory = useSelectedThreadDetailHistory();
-  const { selectedThreadCwd, selectedThreadFilesCwd, selectedThreadWorktreePath } =
+  const { selectedThreadCwd, selectedThreadFilesCwd, selectedThreadWorktreePath, vmThread } =
     useSelectedThreadWorktree();
   const startSideChat = useStartSideChat();
   const missingWorkspace = useMissingWorkspace(selectedThread);
@@ -895,7 +898,8 @@ function ThreadRouteContent(
         : chosenInspectorMode === null || chosenInspectorMode === "route"
           ? "route"
           : chosenInspectorMode;
-    return mode === "files" && selectedThreadFilesCwd === null ? null : mode;
+    // An open Files panel waits for a new VM, instead of closing and later opening over the chat.
+    return mode === "files" && selectedThreadFilesCwd === null && !vmThread ? null : mode;
   })();
   const revealPreview = useEffectEvent(() => showInspector());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the workspace navigator's inspector pane when route params bring a preview target
@@ -1027,7 +1031,7 @@ function ThreadRouteContent(
       />
     ) : null;
   const renderFilesInspector = () =>
-    selectedThread !== null && selectedThreadFilesCwd !== null ? (
+    selectedThread === null ? null : selectedThreadFilesCwd !== null ? (
       <InspectorSheetContext.Consumer>
         {(closeInspectorSheet) => (
           <ThreadFileNavigatorPane
@@ -1043,6 +1047,8 @@ function ThreadRouteContent(
           />
         )}
       </InspectorSheetContext.Consumer>
+    ) : vmThread ? (
+      <ThreadFilesPendingPane projectName={selectedThreadProject?.title ?? gt`Files`} />
     ) : null;
   const renderPreviewInspector = () =>
     previewTarget ? (

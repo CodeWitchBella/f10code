@@ -2,9 +2,11 @@ import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/files
 import { environmentSession } from "../../state/session";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AppBar } from "../../components/ui/AppBar";
+import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
+import { View } from "react-native";
 import { SheetPane } from "../../components/ui/SheetPane";
 
 import { useEnvironmentQuery } from "../../state/query";
@@ -100,6 +102,27 @@ export function ThreadFileNavigatorPane(props: {
         refresh={{ accessibilityLabel: gt`Refresh files`, onPress: entriesQuery.refresh }}
       />
       <ScreenContent insetHorizontal>{fileTree}</ScreenContent>
+    </SheetPane>
+  );
+}
+
+/** Stands in for the files of a VM that doesn't have the thread's branch yet. */
+export function ThreadFilesPendingPane(props: { readonly projectName: string }) {
+  const gt = useGT();
+  return (
+    <SheetPane>
+      <AppBar
+        title={gt({ context: "screen title, workspace files" })`Files`}
+        subtitle={props.projectName}
+      />
+      <ScreenContent>
+        <View className="px-4 pt-4">
+          <EmptyState
+            title={gt`Files unavailable`}
+            detail={gt`Files show here once the VM has the thread's branch.`}
+          />
+        </View>
+      </ScreenContent>
     </SheetPane>
   );
 }
