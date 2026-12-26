@@ -5,24 +5,42 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 ## Next, in order
 
-1. **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
-   per VM. The site's isolation page says they're coming soon.
+The cut is **everyday VM use**: gaps you hit when working in a VM thread. Agreed on 2026-12-26.
+
+1. **Small fixes.**
+   - **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge brought in
+     (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
+   - **A running turn's last files can come back empty after a crash.** When the server or the computer
+     stops suddenly, whatever the VM hadn't written out yet (up to about half a minute) is lost, a
+     fresh commit included. A new VM's repository and finished turns are safe. Having the guest write
+     files out every second or two (`vm.dirty_*`) would likely narrow it. Not tried.
+   - **A VM can boot before its instance's version is known.** A VM that boots before its instance's
+     first version check after a server start runs the SDK's pin.
+2. **An agent can wait for a pull request's checks.** Today it can only read them, with the forge tools.
+   It would end its turn and be woken when they finish.
+3. **An agent can ask for a higher task limit ahead of time.** A tool for an agent that plans more
+   delegated tasks than its VM allows: it says how many and why, and the user answers once, before the
+   work starts, instead of the agent running into the limit midway. Only the user's answer raises it.
+4. **Images, PDFs and video in a VM thread's Files panel**, which is read-only and text-only.
+5. **Starting a VM thread from uncommitted local changes.** A choice on a new thread, off by default. It
+   works as if the changes were committed, the VM cloned that commit, and the commit was then reset:
+   the VM has the branch with the same changes uncommitted. The project folder stays as it is, and
+   ignored files stay out.
+6. **Previews and dev-server detection** for VM threads, through the exec seam. The user opens a VM's
+   preview in the app's browser panel, also from a paired device. A page reaches only its own VM and the
+   thread's allowed hosts. Needs a security review.
 
 ## Later
 
-- **An agent can ask for a higher task limit ahead of time.** A tool for an agent that plans more
-  delegated tasks than its VM allows: it says how many and why, and the user answers once, before the
-  work starts, instead of the agent running into the limit midway. Only the user's answer raises it.
-  Asked for on 2026-12-26.
-- **An agent can wait for a pull request's checks.** Today it can only read them, with the forge tools.
-  It would end its turn and be woken when they finish. Asked for on 2026-12-26.
+- **Agents can control a VM thread's preview.** The first version of previews (Next, 6) is for the user
+  only; this lets the thread's agent open, read and click in one.
+- **More providers.** ACP providers and Codex, which needs one app-server per VM. Codex may be the easier
+  first: one login for the proxy to add, where each ACP agent has its own.
 - **Download-only hosts on the network allowlist.** Threads and setup need package registries, but
   some take publishes on the same host (`registry.npmjs.org`), so allowing one lets anything in the VM
   publish the project's source. For a host marked download only, the proxy allows just `GET` and
   `HEAD`. That means intercepting its TLS, which the proxy does today only to add a credential. A
   `GET` can still carry data out in its URL.
-- **A VM can boot before its instance's version is known.** A VM that boots before its instance's
-  first version check after a server start runs the SDK's pin.
 
 - **Machine linking is off** until it works over WebRTC (`MachineLinking` in
   `apps/server/src/machineLinking.ts`). Before turning it on, settle VM launches on a linked
@@ -31,11 +49,6 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 - **Untested surfaces.** The packaged desktop app. In the Flatpak, what the sandbox work's manual
   checks (its ticket 23) still have to prove: Ubuntu, a real Claude turn, the actual **Open in**
   opens, and the X11 refusal.
-- **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge
-  brought in (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
-- **Previews and dev-server detection** for VM threads, through the exec seam.
-- **A VM thread's Files panel** is read-only and text-only; images, PDFs and video don't preview.
-- **Starting a VM thread from uncommitted local changes.**
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **CI.** `vm:prove` in CI on KVM-capable runners.
@@ -130,8 +143,3 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   disk (about 135 MiB for `main` against a 9 MiB thread on the layer's branch in this repository).
   A second shared read-only layer for installed dependencies (`node_modules` and the like), keyed by
   the lockfile, would spare threads installing them.
-
-- **A running turn's last files can come back empty after a crash.** When the server or the computer
-  stops suddenly, whatever the VM hadn't written out yet (up to about half a minute) is lost, a fresh
-  commit included. A new VM's repository and finished turns are safe. Having the guest write files
-  out every second or two (`vm.dirty_*`) would likely narrow it. Not tried. Found 2026-12-26.
