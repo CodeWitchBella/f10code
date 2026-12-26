@@ -130,6 +130,40 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /**
+   * Waits until the launch of a message's VM ends, and says whether it did well. The VM's branch is
+   * recorded late in a launch, and a title that asks for the VM earlier shows it as failed to start.
+   */
+  const launchOfVm = Effect.fn("ThreadTitleRegenerationService.launchOfVm")(function* (
+    threadId: ThreadId,
+    messageId: MessageId,
+  ) {
+    const { thread, messages } = yield* threads.getThreadRecords(threadId, ["messages"], {
+      messageIds: [messageId],
+    });
+    const runId = messages.find(({ id }) => id === messageId)?.runId;
+    if (thread.isolation !== "vm" || runId == null) return true;
+    const afterSequence = yield* threads.getThreadEventSequence(threadId);
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
+    const now = runs.find(({ id }) => id === runId)?.status;
+    const status =
+      now !== "preparing"
+        ? now
+        : yield* threads
+            .streamStoredEventsFrom({ threadId, afterSequence, eventType: "run.updated" })
+            .pipe(
+              Stream.map(({ event }) =>
+                event.type === "run.updated" && event.payload.id === runId
+                  ? event.payload.status
+                  : "preparing",
+              ),
+              Stream.filter((next) => next !== "preparing"),
+              Stream.runHead,
+              Effect.map(Option.getOrUndefined),
+            );
+    return status !== "failed" && status !== "interrupted" && status !== "cancelled";
+  });
+
   // A fork starts with no messages of its own, so its subject lives in the history it inherited.
   const forkSource = Effect.fn("ThreadTitleRegenerationService.forkSource")(function* (
     thread: OrchestrationV2AppThread,
@@ -160,6 +194,9 @@ const make = Effect.gen(function* () {
   const execute: ThreadTitleRegenerationService["Service"]["execute"] = Effect.fn(
     "ThreadTitleRegenerationService.execute",
   )(function* (input) {
+    // Before the time limit below: fetching a repository can take longer.
+    const launched =
+      input.kind.type !== "initial" || (yield* launchOfVm(input.threadId, input.kind.messageId));
     const outcome: Outcome | { readonly status: "stale" } = yield* Effect.gen(function* () {
       const projection = yield* threads.getThreadRecords(
         input.threadId,
@@ -223,8 +260,9 @@ const make = Effect.gen(function* () {
       ).settings;
       // A VM thread's title runs in its guest, with its own model: nothing of it runs on the host.
       const vm = projection.thread.isolation === "vm";
-      // The first title boots the VM its turn needs anyway; a regeneration never makes a disk.
-      if (vm && input.kind.type === "regenerate") {
+      // The first title boots the VM its turn needs anyway. A regeneration, or a title after a
+      // failed launch, never makes a disk.
+      if (vm && (input.kind.type === "regenerate" || !launched)) {
         const state = yield* Stream.runHead(vmRuntime.state(threadVmId(projection.thread)));
         if (Option.isNone(state) || state.value.status === "absent") {
           return {

@@ -106,6 +106,7 @@ function createThread(input: {
   readonly command: string;
   readonly thread: string;
   readonly worktreePath?: string;
+  readonly isolation?: "vm";
 }) {
   return Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
@@ -121,6 +122,7 @@ function createThread(input: {
       interactionMode: "default",
       branch: null,
       worktreePath: input.worktreePath ?? null,
+      ...(input.isolation === undefined ? {} : { isolation: input.isolation }),
       createdBy: "user",
       creationSource: "web",
     });
@@ -563,6 +565,61 @@ describe("ThreadTitleRegenerationService", () => {
         });
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect.each([{ launch: "starting" }, { launch: "failed" }] as const)(
+    "asks a new thread's VM for a title only after its launch ends ($launch)",
+    ({ launch }) =>
+      Effect.gen(function* () {
+        const harness = makeHarness();
+        yield* Effect.gen(function* () {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const eventSink = yield* EventSink.EventSinkV2;
+          const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threadId = yield* createThread({
+            command: "command:title:vm:create",
+            thread: "thread:title:vm",
+            isolation: "vm",
+          });
+          const message = "command:title:vm:message";
+          yield* dispatchUserMessage({ command: message, threadId, text: "Fix the login test" });
+          const requestId = yield* armRegeneration({ command: "command:title:vm", threadId });
+          const [run] = (yield* threads.getThreadProjection(threadId)).runs;
+          assert.equal(run?.status, "preparing");
+          if (run === undefined) return;
+
+          const fiber = yield* Effect.forkChild(
+            service.execute({
+              threadId,
+              requestId,
+              kind: { type: "initial", messageId: MessageId.make(`${message}:message`) },
+            }),
+          );
+          // A long launch, which a title that didn't wait would overtake.
+          yield* TestClock.adjust("10 minutes");
+          assert.equal(harness.generateThreadTitle.mock.calls.length, 0);
+          yield* eventSink.write({
+            events: [
+              {
+                id: EventId.make("event:title:vm:launched"),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: run.requestedAt,
+                payload: { ...run, status: launch },
+              },
+            ],
+          });
+          yield* Fiber.join(fiber);
+
+          const { thread } = yield* threads.getThreadProjection(threadId);
+          assert.equal(
+            harness.generateThreadTitle.mock.calls.length,
+            launch === "starting" ? 1 : 0,
+          );
+          assert.isNotOk(thread.titleRegeneration);
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.effect("retries an initial title after a transient failure", () =>
