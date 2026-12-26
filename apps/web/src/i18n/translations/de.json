@@ -19886,7 +19886,7 @@
   "691e61bc9929d332": "Zugriff",
   "fe62b12f836c7486": "Was VM-Threads erreichen dürfen. Ein Projekt kann unter „Projekte“ eigene Einstellungen haben, ein Thread im Zugriffsmenü seines Eingabefelds. Agenten können das nicht ändern.",
   "d67bcefa65534389": "Delegierte Aufgaben in VMs",
-  "5d2b1e1dadcae278": "Ein Agent in einer VM kann Arbeit an andere Agenten in dieser VM abgeben. Agenten können diese Grenzen nicht ändern.",
+  "d3733b9555ac89af": "An agent in a VM can hand work to other agents, in that VM or in new ones. Agents can't change these limits.",
   "7d7ede19a4070006": "Was die VM-Threads dieses Projekts erreichen dürfen. Ein Thread kann im Zugriffsmenü seines Eingabefelds eigene Einstellungen haben. Agenten können das nicht ändern.",
   "e275aed0e7d75023": "Für die ganze Umgebung erlaubt. Ein Thread kann sie in seinem Zugriffsmenü ausschalten.",
   "d4d5c3f7ad6081dc": "Automatisch",

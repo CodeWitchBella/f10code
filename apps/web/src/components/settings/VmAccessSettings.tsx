@@ -46,7 +46,7 @@ export function VmTaskLimitsSection() {
   return (
     <SettingsSection
       title={gt`Delegated tasks in VMs`}
-      description={gt`An agent in a VM can hand work to other agents in that VM. Agents can't change these limits.`}
+      description={gt`An agent in a VM can hand work to other agents, in that VM or in new ones. Agents can't change these limits.`}
     >
       <VmTaskLimitRows />
     </SettingsSection>
