@@ -46,6 +46,17 @@ const serverRefsRevisionAtom = Atom.family((_key: string) => Atom.make(0).pipe(A
 const refsRevisionKey = (environmentId: EnvironmentId, cwd: string) =>
   `${environmentId.length}:${environmentId}${cwd}`;
 
+interface SeenRefs {
+  readonly revision: number | undefined;
+  readonly headSha: string | undefined;
+  readonly refName: string | null;
+}
+
+// Outlives the status stream, which ends before the lists do: a commit made in between still counts.
+const seenRefsAtom = Atom.family((_key: string) =>
+  Atom.make<SeenRefs | null>(null).pipe(Atom.keepAlive),
+);
+
 type VcsRefsTarget = {
   readonly environmentId: EnvironmentId;
   readonly input: { readonly cwd: string };
@@ -273,25 +284,29 @@ const reloadRefsWhenTheyMove =
     Stream.unwrap(
       Effect.gen(function* () {
         const registry = yield* AtomRegistry.AtomRegistry;
-        let started = false;
-        let revision: number | undefined;
-        let headSha: string | undefined;
-        let refName: string | null = null;
+        const seenAtom = seenRefsAtom(refsRevisionKey(environmentId, cwd));
         return statuses.pipe(
-          Stream.tap((status) => {
-            const previous = { revision, headSha, refName };
-            // A status cached before any poll has no revision, so the first one can follow a fetch.
-            revision = status.refsRevision ?? previous.revision;
-            headSha = status.headSha ?? previous.headSha;
-            refName = status.refName;
-            const moved =
-              started &&
-              (revision !== previous.revision ||
-                headSha !== previous.headSha ||
-                refName !== previous.refName);
-            started = true;
-            return moved ? invalidateCachedVcsRefs(registry, { environmentId, cwd }) : Effect.void;
-          }),
+          Stream.tap((status) =>
+            // Uninterruptible: a move noted as seen must reach the lists even if its reader leaves.
+            Effect.uninterruptible(
+              Effect.suspend(() => {
+                const previous = registry.get(seenAtom);
+                const seen = {
+                  revision: status.refsRevision ?? previous?.revision,
+                  headSha: status.headSha ?? previous?.headSha,
+                  refName: status.refName,
+                };
+                registry.set(seenAtom, seen);
+                // A status cached before any poll has no revision, so the first one can follow a fetch.
+                return previous !== null &&
+                  (seen.revision !== previous.revision ||
+                    seen.headSha !== previous.headSha ||
+                    seen.refName !== previous.refName)
+                  ? invalidateCachedVcsRefs(registry, { environmentId, cwd })
+                  : Effect.void;
+              }),
+            ),
+          ),
         );
       }),
     );
@@ -340,10 +355,8 @@ export function createVcsEnvironmentAtoms<R, E>(
   const vmBranchState = Atom.family((key: string) => {
     const [environmentId, cwd, branch] = JSON.parse(key) as [EnvironmentId, string, string];
     const input = { cwd, query: branch, refKind: "vm" as const, limit: 1 };
-    // `VcsStatuses` joins it with a checkout's other readers. On its own it starts no remote polling.
-    const folderStatus = statusReader(
-      JSON.stringify([{ environmentId, cwd, includeRemote: false }]),
-    );
+    // With the remote, since a push made outside the app shows only through the server's poll of it.
+    const folderStatus = statusReader(JSON.stringify([{ environmentId, cwd }]));
     const refsState = vcsRefsCacheStateAtom({ environmentId });
     const loadedRevision = serverRefsRevisionAtom(refsRevisionKey(environmentId, cwd));
     return Atom.make((get): VmBranchState | null => {
