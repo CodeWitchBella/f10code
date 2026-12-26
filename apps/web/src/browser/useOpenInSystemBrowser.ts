@@ -36,10 +36,12 @@ export function loopbackWebPort(url: string): number | null {
 /**
  * Opens a URL from an environment's output in the system browser. That browser reaches another
  * machine's loopback only through a desktop forward or the environment's private address, so
- * those URLs open through one or not at all.
+ * those URLs open through one or not at all. `hostLoopback` is `useHostFiles` of the thread the URL
+ * is from: a VM thread's localhost is its guest's, and every route here ends at the host's.
  */
 export function useOpenInSystemBrowser(
   environmentId: EnvironmentId | null,
+  hostLoopback: boolean,
 ): (url: string) => Promise<void> {
   const m = useMessages();
   // Select flags, not the presentation: its server config changes on every provider or settings push.
@@ -59,6 +61,13 @@ export function useOpenInSystemBrowser(
     const api = readLocalApi();
     if (!api) throw new Error(m(msg("Link opening is unavailable.")));
     const port = loopbackWebPort(url);
+    if (port !== null && !hostLoopback) {
+      throw new Error(
+        m(
+          msg`localhost:${{ port }} is inside this thread's VM, and can't be opened from here yet.`,
+        ),
+      );
+    }
     if (environmentId === null || port === null) {
       await api.shell.openExternal(url);
       return;

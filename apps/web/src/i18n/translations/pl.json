@@ -6932,6 +6932,11 @@
   "1559aff73eae2b24": "Nie udało się wczytać zapisanych ustawień przeglądarki.",
   "34c59c18996e6305": "Zintegrowana przeglądarka jest niedostępna w tym środowisku uruchomieniowym.",
   "1045cbe6ba1ca0f2": "Otwieranie linków jest niedostępne.",
+  "549de65b92f27e7d": [
+    "localhost:",
+    ["port"],
+    " jest wewnątrz VM tego wątku i nie można go jeszcze stąd otworzyć."
+  ],
   "d59edc0d2a9000c6": [
     "localhost:",
     ["port"],

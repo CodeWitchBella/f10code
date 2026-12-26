@@ -6096,6 +6096,11 @@
   "1559aff73eae2b24": "Saved browser settings could not be loaded.",
   "34c59c18996e6305": "The integrated browser is unavailable in this runtime.",
   "1045cbe6ba1ca0f2": "Link opening is unavailable.",
+  "549de65b92f27e7d": [
+    "localhost:",
+    ["port"],
+    " is inside this thread's VM, and can't be opened from here yet."
+  ],
   "d59edc0d2a9000c6": [
     "localhost:",
     ["port"],

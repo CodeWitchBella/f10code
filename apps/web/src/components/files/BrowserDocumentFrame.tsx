@@ -28,6 +28,8 @@ import {
   matchesKeybindingShortcut,
   normalizeEventKey,
 } from "@t3tools/shared/keybindings";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { useGT, useMessages } from "gt-react";
 import { lazy, type ReactNode, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import {
@@ -41,6 +43,7 @@ import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
 import type { PdfViewState } from "./PdfViewer";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
 import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
@@ -48,7 +51,6 @@ import { shortcutConflictKey } from "~/keybindings";
 import { useOpenIssueLink } from "~/lib/openIssueLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useIsVmThread } from "~/state/vmThread";
@@ -313,13 +315,9 @@ function useOpenPageLink(threadRef: ScopedThreadRef | undefined) {
   const openChangeRequestLink = useOpenChangeRequestLink(threadRef);
   const openIssueLink = useOpenIssueLink(threadRef);
   const openLink = useOpenLink(threadRef);
+  const gt = useGT();
+  const m = useMessages();
   return (url: string, modifiers: { readonly metaKey: boolean; readonly ctrlKey: boolean }) => {
-    if (modifiers.metaKey || modifiers.ctrlKey) {
-      void readLocalApi()
-        ?.shell.openExternal(url)
-        .catch((cause: unknown) => console.error(cause));
-      return;
-    }
     const event = {
       ...modifiers,
       preventDefault: () => undefined,
@@ -327,12 +325,23 @@ function useOpenPageLink(threadRef: ScopedThreadRef | undefined) {
     };
     if (
       threadRef !== undefined &&
+      !modifiers.metaKey &&
+      !modifiers.ctrlKey &&
       (openChangeRequestLink(event, url, undefined, threadRef.environmentId) ||
         openIssueLink(event, url, threadRef.environmentId))
     ) {
       return;
     }
-    void openLink(url, { event: modifiers }).catch((cause: unknown) => console.error(cause));
+    void openLink(url, { event: modifiers }).catch((cause: unknown) => {
+      console.error(cause);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Unable to open in browser`,
+          description: thrownErrorMessage(cause, m) ?? gt`An error occurred.`,
+        }),
+      );
+    });
   };
 }
 

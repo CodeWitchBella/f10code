@@ -6159,6 +6159,11 @@
   "1559aff73eae2b24": "Sparade webbläsarinställningar kunde inte läsas in.",
   "34c59c18996e6305": "Den integrerade webbläsaren är inte tillgänglig i den här körmiljön.",
   "1045cbe6ba1ca0f2": "Det går inte att öppna länkar.",
+  "549de65b92f27e7d": [
+    "localhost:",
+    ["port"],
+    " finns i den här trådens VM och kan inte öppnas härifrån än."
+  ],
   "d59edc0d2a9000c6": [
     "localhost:",
     ["port"],

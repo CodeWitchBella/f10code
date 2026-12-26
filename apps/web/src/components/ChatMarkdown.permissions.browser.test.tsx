@@ -25,6 +25,11 @@ const state = vi.hoisted(() => ({
   choose: vi.fn(),
   openFile: vi.fn(),
   openExternal: vi.fn(),
+  forward: vi.fn(async (environmentId: EnvironmentId, remotePort: number) => ({
+    environmentId,
+    remotePort,
+    localPort: 45000,
+  })),
   copy: vi.fn(),
   download: vi.fn(),
   pullRequests: [] as ThreadPullRequestLink[],
@@ -113,11 +118,7 @@ vi.mock(import("../state/portForwards"), async (original) => ({
   canForwardPorts: () => true,
   useForwardLocality: () => "remote" as const,
   usePortForwards: () => [],
-  forwardPort: (async (environmentId: string, remotePort: number) => ({
-    environmentId,
-    remotePort,
-    localPort: 45000,
-  })) as never,
+  forwardPort: state.forward,
 }));
 vi.mock(import("../state/presentation"), async (original) => {
   const actual = await original();
@@ -144,6 +145,7 @@ vi.mock(import("@t3tools/client-runtime/change-request-links"), async (original)
 }));
 
 import ChatMarkdown from "./ChatMarkdown";
+import { toastManager } from "./ui/toast";
 
 const threadRef = {
   environmentId: EnvironmentId.make("selected"),
@@ -179,6 +181,7 @@ function setup() {
   state.choose.mockReset().mockResolvedValue(null);
   state.openFile.mockReset();
   state.openExternal.mockReset().mockResolvedValue(undefined);
+  state.forward.mockClear();
   state.copy.mockReset().mockResolvedValue(undefined);
   state.download.mockReset();
   const { openFile } = useRightPanelStore.getState();
@@ -194,9 +197,9 @@ function setup() {
   return stack.move();
 }
 
-async function renderMarkdown(text: string) {
+async function renderMarkdown(text: string, onHost = true) {
   const screen = await render(
-    <HostFilesContext value>
+    <HostFilesContext value={onHost}>
       <ChatMarkdown cwd="/work" threadRef={threadRef} text={text} />
     </HostFilesContext>,
   );
@@ -321,4 +324,18 @@ it("opens a remote environment's localhost link in the system browser through a 
     expect(state.openExternal).toHaveBeenCalledWith("http://localhost:45000/docs?x=1#top"),
   );
   expect(state.openExternal).not.toHaveBeenCalledWith("http://localhost:3000/docs?x=1#top");
+});
+
+it("opens a VM thread's localhost link nowhere, as every route ends at the host's", async () => {
+  using _setup = setup();
+  using addToast = vi.spyOn(toastManager, "add");
+  await using screen = await renderMarkdown("[App](http://localhost:3000/docs)", false);
+  state.choose.mockResolvedValue("open-external");
+  await userEvent.click(screen.anchor());
+  await userEvent.click(screen.anchor(), { button: "middle" });
+  await screen.openContextMenu();
+  expect(offeredActions()).not.toContain("open-in-preview");
+  await vi.waitFor(() => expect(addToast).toHaveBeenCalledTimes(3));
+  expect(state.forward).not.toHaveBeenCalled();
+  expect(state.openExternal).not.toHaveBeenCalled();
 });

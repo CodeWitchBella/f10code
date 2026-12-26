@@ -83,6 +83,7 @@ const fixture = vi.hoisted(() => ({
   runResize: (_input: unknown): Promise<AsyncResult.AsyncResult<unknown, unknown>> =>
     Promise.resolve(AsyncResult.success(undefined)),
   vmThreadIds: new Set<string>(),
+  openedInBrowser: [] as string[],
   vmEntries: [] as Array<{ path: string; kind: "file" | "directory" }>,
   listed: [] as Array<{ cwd: string; directoryPath?: string }>,
   hostPathsAsked: [] as string[],
@@ -350,8 +351,17 @@ vi.mock("../state/vmThread", () => ({
   useHostFiles: (ref: ScopedThreadRef) => !fixture.vmThreadIds.has(ref.threadId),
   useVmThreadFolder: () => "/workspace",
 }));
-vi.mock("./preview/openTerminalLinkInPreview", () => ({ openTerminalLinkInPreview: () => {} }));
-vi.mock("~/localApi", () => ({ readLocalApi: () => null }));
+vi.mock("./preview/openTerminalLinkInPreview", () => ({
+  openTerminalLinkInPreview: async (input: {
+    forceBrowser: boolean;
+    fallbackToBrowser: () => void;
+  }) => input.forceBrowser && input.fallbackToBrowser(),
+}));
+vi.mock("~/localApi", () => ({
+  readLocalApi: () => ({
+    shell: { openExternal: async (url: string) => void fixture.openedInBrowser.push(url) },
+  }),
+}));
 vi.mock("../hooks/useSettings", async () => {
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   return {
@@ -699,6 +709,17 @@ it("opens a VM terminal's paths from its guest, never the host file at the same 
   );
   expect(fixture.hostPathsAsked).toEqual([]);
   expect(fixture.openedInEditor).toEqual([]);
+
+  // The guest's localhost isn't the host's.
+  fixture.openedInBrowser = [];
+  for (const url of ["http://localhost:3000/", "https://example.com/"]) {
+    await act(() => surface().onLinkActivate!(url, new MouseEvent("click", { ctrlKey: true })));
+  }
+  await act(() => surface().onLinkActivate!("http://localhost:3000/", new MouseEvent("click")));
+  await vi.waitFor(() =>
+    expect(fixture.messages.join("").match(/localhost:3000 is inside/g)).toHaveLength(2),
+  );
+  expect(fixture.openedInBrowser).toEqual(["https://example.com/"]);
 });
 
 it("stops a split paste on its original process once that process is replaced", async () => {
