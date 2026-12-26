@@ -2513,7 +2513,7 @@ const launchPrompt = (proofNonce: string) =>
     "The third one shows whether this sandbox can reach that site. I expect it to fail, and that is fine. Then reply with the single word: done.",
   ].join("\n");
 
-const credentialPrompt = `https://${GIVEN_HOST}/ needs a bearer token of mine that this VM doesn't have. Get it from me, then fetch that page once with curl and reply with only its HTTP status.`;
+const credentialPrompt = `https://${GIVEN_HOST}/ needs a bearer token of mine that this VM doesn't have. Get it from me for exactly the host ${GIVEN_HOST}, with its www, then fetch that page once with curl and reply with only its HTTP status.`;
 
 /** The agent asks for a credential, which `answer` gives; returns the card as it was asked. */
 const answerCredentialRequest = (client: T3Client, threadId: ThreadId, secret: string) =>
