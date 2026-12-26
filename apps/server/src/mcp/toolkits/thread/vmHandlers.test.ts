@@ -244,6 +244,16 @@ const setup = Effect.fnUntraced(function* () {
     found: call("t3_thread_search", { query: "needle", limit: 20 }).pipe(
       Effect.map(({ matches }) => matches.map(({ threadId }) => String(threadId)).toSorted()),
     ),
+    say: (thread: OrchestrationV2AppThread, text: string) =>
+      projections.apply(
+        messageUpdatedEvent(
+          `said:${thread.id}`,
+          makeMessage(thread.id, MessageId.make(`said:${thread.id}`), START, {
+            role: "user",
+            text,
+          }),
+        ),
+      ),
     /** A message in the reader's thread, as a composer sends one that mentions a thread. */
     mention: (thread: OrchestrationV2AppThread, createdBy: "user" | "agent") =>
       projections.apply(
@@ -352,7 +362,6 @@ it.effect("leaves out what a thread took over from one that the VM can't read", 
     expect(partly.items.map(({ itemId, position }) => [itemId, position])).toEqual([
       [ITEM(forked), 0],
     ]);
-    expect(partly.note).toContain("left out");
     const item = yield* call("t3_thread_read", {
       threadId: forked.id,
       itemId: TurnItemId.make(ITEM(foreign)),
@@ -366,7 +375,22 @@ it.effect("leaves out what a thread took over from one that the VM can't read", 
     yield* setAccess({ handedOver: { [foreign.id]: true } });
     const whole = yield* page();
     expect(whole.items.map(({ itemId }) => itemId)).toEqual([ITEM(foreign), ITEM(forked)]);
-    expect(whole.note).toBeUndefined();
+  }).pipe(Effect.scoped),
+);
+
+it.effect("skips a message too long to search, and says so", () =>
+  Effect.gen(function* () {
+    const { call, say } = yield* setup();
+    const search = call("t3_thread_search", { query: "haystack" });
+    yield* say(member, "a haystack");
+    const all = yield* search;
+    expect(all.matches.map(({ threadId }) => threadId)).toEqual([member.id]);
+    expect(all.note).toBeUndefined();
+
+    yield* say(reader, `haystack ${"x".repeat(ThreadSearch.SCOPED_SEARCH_LIMITS.messageBytes)}`);
+    const some = yield* search;
+    expect(some.matches).toEqual(all.matches);
+    expect(some.note).toContain("incomplete");
   }).pipe(Effect.scoped),
 );
 

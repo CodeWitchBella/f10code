@@ -701,8 +701,6 @@ export interface ProjectionTimelinePage {
   readonly hasMore: boolean;
   /** Matches exist before the page. */
   readonly hasEarlier: boolean;
-  /** The thread has items that `inheritedFrom` left out, whether or not this page would hold them. */
-  readonly leftOut?: true;
 }
 
 export interface VmReadScope {
@@ -11484,7 +11482,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               const pageStart = page[0]?.position ?? (options.afterPosition ?? -1) + 1;
               return {
                 page,
-                leftOut: readable.length < index.visible.length,
                 totalItems: readable.length,
                 hasMore:
                   options.beforePosition === undefined
@@ -11493,10 +11490,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 hasEarlier: (inView[0]?.position ?? Number.POSITIVE_INFINITY) < pageStart,
               };
             });
-            const { page, totalItems, hasMore, hasEarlier, leftOut } =
-              local === null
-                ? yield* whole
-                : { ...(yield* readLocalTimelinePage(local, options)), leftOut: false };
+            const { page, totalItems, hasMore, hasEarlier } =
+              local === null ? yield* whole : yield* readLocalTimelinePage(local, options);
             const sources = yield* encodeTimelineSources(
               page
                 .filter((row) => row.synthetic === undefined)
@@ -11550,7 +11545,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               totalItems,
               hasMore,
               hasEarlier,
-              ...(leftOut ? { leftOut: true as const } : {}),
             };
           }),
         )

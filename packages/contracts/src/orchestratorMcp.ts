@@ -707,6 +707,7 @@ export const OrchestratorMcpVmThreadSearchResult = Schema.Struct({
       messageCreatedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
     }),
   ),
+  note: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpVmThreadSearchResult = typeof OrchestratorMcpVmThreadSearchResult.Type;
 

@@ -18,8 +18,8 @@ const DEFAULT_ITEM_MAX_CHARS = 500;
 /** Titles have no limit of their own, and each result has one. */
 const NAME_MAX_LENGTH = 200;
 
-const LEFT_OUT_NOTE =
-  "This thread continues another one that you can't read. The items it took over from there are left out.";
+const INCOMPLETE_SEARCH_NOTE =
+  "May be incomplete: only the newest messages were searched, and no very long ones. Look for older ones with t3_thread_read.";
 
 const cut = (name: string) => name.slice(0, NAME_MAX_LENGTH);
 
@@ -60,7 +60,7 @@ const make = Effect.gen(function* () {
 
     t3_thread_search: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
-        const matches = yield* threads.search(yield* callingThread, {
+        const { matches, incomplete } = yield* threads.search(yield* callingThread, {
           query: input.query,
           limit: input.limit ?? DEFAULT_SEARCH_LIMIT,
         });
@@ -72,6 +72,7 @@ const make = Effect.gen(function* () {
             ...(snippet === undefined ? {} : { snippet }),
             ...(messageCreatedAt === undefined ? {} : { messageCreatedAt }),
           })),
+          ...(incomplete ? { note: INCOMPLETE_SEARCH_NOTE } : {}),
         };
       }),
     ),
@@ -92,7 +93,7 @@ const make = Effect.gen(function* () {
         );
         const described = describe(thread);
         const { items, start } = timelineItemsWithinBudget(
-          { thread: described, note: `${THREAD_READ_TRUNCATED_NOTE} ${LEFT_OUT_NOTE}` },
+          { thread: described, note: THREAD_READ_TRUNCATED_NOTE },
           timeline.items.map((row) => ({
             row:
               // The files a person answered with are on the host.
@@ -115,10 +116,6 @@ const make = Effect.gen(function* () {
         const whole = items.length === timeline.items.length;
         const first = whole || start === 0 ? span?.first : items[0]?.position;
         const last = whole || newestFirst ? span?.last : items.at(-1)?.position;
-        const notes = [
-          ...(items.some((item) => item.textTruncated) ? [THREAD_READ_TRUNCATED_NOTE] : []),
-          ...(timeline.leftOut === true ? [LEFT_OUT_NOTE] : []),
-        ];
         return {
           thread: described,
           items: items.map((item) => ({
@@ -138,7 +135,7 @@ const make = Effect.gen(function* () {
           nextPosition: last ?? null,
           hasMore: timeline.hasMore || (!newestFirst && !whole),
           earlierPosition: timeline.hasEarlier || start > 0 ? (first ?? null) : null,
-          ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
+          ...(items.some((item) => item.textTruncated) ? { note: THREAD_READ_TRUNCATED_NOTE } : {}),
         };
       }),
     ),

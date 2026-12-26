@@ -92,7 +92,13 @@ export class VmThreads extends Context.Reference<{
   readonly search: (
     threadId: ThreadId,
     input: { readonly query: string; readonly limit: number },
-  ) => Effect.Effect<ReadonlyArray<ThreadSearch.ThreadSearchHit>, VmThreadsRefusedError>;
+  ) => Effect.Effect<
+    {
+      readonly matches: ReadonlyArray<ThreadSearch.ThreadSearchHit>;
+      readonly incomplete: boolean;
+    },
+    VmThreadsRefusedError
+  >;
   readonly read: (
     threadId: ThreadId,
     target: ThreadId,
@@ -237,10 +243,9 @@ const make = Effect.gen(function* () {
     }),
     search: Effect.fn("VmThreads.search")(function (threadId, input) {
       return call(threadId, (readable) =>
-        threadSearch.searchThreads({ ...input, threadIds: [...readable.threads.keys()] }).pipe(
-          Effect.map(({ matches }) => matches),
-          Effect.mapError(unavailable),
-        ),
+        threadSearch
+          .searchThreads({ ...input, threadIds: [...readable.threads.keys()] })
+          .pipe(Effect.mapError(unavailable)),
       );
     }),
     read: Effect.fn("VmThreads.read")(function (threadId, target, { view, limit, ...at }) {
