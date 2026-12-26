@@ -18,12 +18,18 @@
       :root {
         color-scheme: dark;
         --blue: #0000aa;
+        --cyan: #00aaaa;
         --grey: #c3c3c3;
         --white: #ffffff;
         --yellow: #ffff55;
         --red: #aa0000;
         --black: #000000;
         --page: var(--blue);
+        --band: var(--page);
+        --ink: var(--white);
+        --accent: var(--yellow);
+        --vm: var(--cyan);
+        --vm-ink: var(--black);
         --shadow: #00004a;
         --bar: var(--grey);
         --bar-ink: var(--black);
@@ -38,6 +44,8 @@
       @media (prefers-color-scheme: dark) {
         :root {
           --page: var(--black);
+          --vm: #004f4f;
+          --vm-ink: var(--white);
           --shadow: #2e2e2e;
           --bar: #262626;
           --bar-ink: #dddddd;
@@ -68,7 +76,7 @@
         text-decoration-thickness: 2px;
       }
       :focus-visible {
-        outline: 3px solid var(--yellow);
+        outline: 3px solid var(--accent);
         outline-offset: 3px;
       }
       header {
@@ -93,7 +101,7 @@
         font-size: 15px;
       }
       .wrap {
-        max-width: 900px;
+        max-width: 1120px;
         margin: 0 auto;
         padding: 0 20px;
       }
@@ -112,73 +120,256 @@
         font-weight: 400;
         text-wrap: balance;
       }
+
       h1 {
-        margin: 64px 0 24px;
-        font-size: clamp(88px, 18vw, 178px);
+        margin: 0 0 40px;
+        font-size: min((100vw - 40px) / 2.2, 220px);
         line-height: 0.7;
       }
       h2 {
-        margin: 64px 0 24px;
-        font-size: clamp(46px, 8vw, 72px);
+        margin-bottom: 24px;
+        font-size: clamp(46px, 8vw, 88px);
         line-height: 0.85;
       }
-      h2:first-child {
-        margin-top: 0;
-      }
       h3 {
-        margin: 40px 0 8px;
-        color: var(--window-head);
+        margin-bottom: 16px;
         font-size: 32px;
         line-height: 1;
       }
-      p,
-      ul {
+      p {
         margin: 0 0 16px;
         text-wrap: pretty;
       }
-      ul {
-        padding-left: 24px;
-        list-style: square;
-      }
-      li {
-        margin-bottom: 16px;
-        padding-left: 4px;
-      }
-      li strong {
-        color: var(--window-head);
+      section p {
+        max-width: 72ch;
       }
       .lede {
         font-size: 19px;
       }
       .date {
+        margin: 0;
         color: var(--yellow);
       }
-      .dialog {
+      /* Each section is a band of its own colour, with a dithered edge onto the one above. */
+      section {
         position: relative;
-        margin: 64px 0 96px;
-        padding: 48px 56px 32px;
+        padding: 64px 0 88px;
+        background: var(--band);
+        color: var(--ink);
+      }
+      section:not(.intro)::before {
+        content: "";
+        position: absolute;
+        inset: -32px 0 auto;
+        height: 32px;
+        pointer-events: none;
+        background: repeating-conic-gradient(var(--band) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+      }
+      #privacy {
+        --band: var(--window);
+        --ink: var(--window-ink);
+        --accent: var(--window-head);
+        --shadow: rgb(0 0 0 / 0.35);
+      }
+      .fine {
+        --band: var(--vm);
+        --ink: var(--vm-ink);
+        --accent: var(--vm-ink);
+      }
+      #terms {
+        --band: var(--black);
+        --shadow: #2e2e2e;
+      }
+      .last {
+        --band: var(--blue);
+        --shadow: #00004a;
+      }
+      .intro {
+        /* The swinging gavel reaches past the page on phones. */
+        overflow-x: clip;
+        padding: 56px 0 96px;
+      }
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 40px 56px;
+        align-items: center;
+      }
+      .defs {
+        position: absolute;
+      }
+      .px {
+        flex: none;
+        shape-rendering: crispEdges;
+      }
+      .bench {
+        padding: 24px 32px;
+        background: var(--cyan);
+        box-shadow: 12px 12px 0 var(--shadow);
+      }
+      .judge {
+        display: block;
+        overflow: visible;
+        max-width: 100%;
+        height: auto;
+      }
+      .frame {
+        position: relative;
+        width: fit-content;
+        margin-top: 56px;
+        padding: 40px 48px 24px;
         background: var(--window);
         box-shadow: 16px 16px 0 var(--shadow);
         color: var(--window-ink);
       }
-      .dialog::before {
+      .frame::before {
         content: "";
         position: absolute;
         inset: 8px;
         border: 6px double;
         pointer-events: none;
       }
-      .dialog :focus-visible {
-        outline-color: var(--window-ink);
+      .two {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 56px;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        min-height: 80px;
+        margin-bottom: 24px;
+      }
+      .head h2,
+      .head h3 {
+        margin: 0;
+      }
+      .last h2 {
+        font-size: clamp(46px, 6vw, 68px);
+      }
+      ul {
+        margin: 40px 0;
+        padding: 0;
+        list-style: none;
+      }
+      strong {
+        color: var(--accent);
+      }
+      .cell {
+        display: grid;
+        place-items: center;
+        width: 144px;
+        height: 112px;
+        background: var(--cyan);
+        box-shadow: 8px 8px 0 var(--shadow);
+      }
+      .rows {
+        display: grid;
+        gap: 40px;
+      }
+      .rows li {
+        display: grid;
+        grid-template-columns: 144px minmax(0, 72ch);
+        gap: 40px;
+        align-items: start;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 48px 56px;
+        margin-bottom: 0;
+      }
+      .grid .cell {
+        margin-bottom: 28px;
+      }
+      .keys {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        display: flex;
+        background: var(--black);
+      }
+      .keys a {
+        display: flex;
+        flex: 1;
+        color: var(--black);
+        font-size: 15px;
+        line-height: 28px;
+        text-decoration: none;
+      }
+      .keys kbd {
+        padding: 0 4px 0 8px;
+        background: var(--black);
+        color: var(--white);
+        font: inherit;
+      }
+      .keys span {
+        flex: 1;
+        padding: 0 6px;
+        background: var(--cyan);
+      }
+      .keys a:hover span {
+        background: var(--yellow);
+      }
+      .keys :focus-visible {
+        outline-offset: -3px;
       }
 
-      @media (max-width: 760px) {
-        h1 {
-          margin-top: 40px;
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
         }
-        .dialog {
-          margin-block: 40px 64px;
-          padding-inline: 24px;
+        .gavel {
+          transform-box: fill-box;
+          transform-origin: 50% 100%;
+          animation: bang 0.7s 0.6s 3;
+        }
+      }
+      @keyframes bang {
+        0%,
+        100% {
+          transform: none;
+        }
+        45% {
+          transform: translate(1px, -2px) rotate(28deg);
+          animation-timing-function: ease-in;
+        }
+        65% {
+          transform: translateY(1px);
+        }
+      }
+      @media (max-width: 860px) {
+        .hero,
+        .two,
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .bench {
+          justify-self: start;
+        }
+        .judge {
+          width: 252px;
+        }
+      }
+      @media (max-width: 760px) {
+        .frame {
+          padding: 32px 24px 16px;
+        }
+        .rows li {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 28px;
+        }
+      }
+      @media (max-width: 420px) {
+        .head {
+          flex-direction: column;
+          align-items: flex-start;
+        }
+      }
+      @media (max-width: 980px), (hover: none) {
+        .keys {
+          display: none;
         }
       }
     </style>
@@ -204,146 +395,460 @@
       </div>
     </header>
 
-    <main class="wrap">
-      <h1>Legal</h1>
-      <p class="lede">
-        F10 Code runs on your hardware. It has no accounts and no telemetry, and we can't see your
-        code, prompts or threads.
-      </p>
-      <p class="date">Last updated 23 December 2026</p>
-      <div class="dialog">
-        <p>
-          F10 Code is run by the owner of the f10code.app domain (“we”), who is also the controller
-          of the little personal data described below.
-        </p>
-
-        <h2 id="privacy">Privacy</h2>
-        <p>
-          We try hard not to collect anything, and where we can, we build F10 Code so that we
-          couldn't if we wanted to. There is no account to create and no telemetry. Your threads,
-          code and settings are kept on the machines you run it on, and what an agent needs goes
-          from there to the AI provider you chose, not through us. Remote access is encrypted
-          between your own devices, so our servers can't read it.
-        </p>
-        <p>
-          What we can't avoid is what any server sees when something connects to it. That is the
-          only personal data that reaches us:
-        </p>
-        <ul>
-          <li>
-            <strong>This website and downloads</strong> (f10code.app, dl.f10code.app). Installing
-            F10 Code, checking for updates, and downloading VM images, speech models, spellcheck
-            dictionaries and lists of models and prices come here. Cloudflare serves them, so it
-            processes your IP address, browser or app type, and which file you asked for, and shows
-            us traffic statistics. The site sets no cookies and has no analytics scripts.
-          </li>
-          <li>
-            <strong>Signaling</strong>, only if you turn on encrypted remote access. It helps your
-            devices find each other through any
-            <a
-              href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md#ntfy-server"
-              >ntfy server</a
-            >: your own, a public one such as <a href="https://ntfy.sh">ntfy.sh</a>, or the one we
-            host for convenience at ntfy.f10code.app. Ours is standard ntfy, set up not to log
-            connections or store messages. It sees IP addresses and timing, but can't read the
-            messages. It limits requests per IP address without logging them.
-          </li>
-          <li>
-            <strong>STUN</strong> (stun.f10code.app), also only for encrypted remote access. It
-            tells your device its own public IP address, and keeps no logs. You can use any other
-            STUN server instead.
-          </li>
-        </ul>
-        <p>
-          Our signaling and STUN servers run at Hetzner. Once two devices are connected, their
-          traffic goes directly between them, not through us.
-        </p>
-        <p>
-          We use this data only to deliver what you asked for and to keep the servers working and
-          safe from abuse, which is our legitimate interest under the GDPR. We don't sell it, build
-          profiles from it or train AI on it.
-        </p>
-
-        <h3>Services that aren't ours</h3>
-        <p>
-          What an agent reads and writes goes to the AI provider you chose, under that provider's
-          terms and your account with it. The Git hosts and other integrations you connect are
-          contacted directly too.
-        </p>
-        <p>
-          We host downloads on dl.f10code.app where we're allowed to and it's practical. Everything
-          else comes straight from whoever makes it, for example Claude and Codex, the headless
-          browser from Google, and some speech models from Hugging Face. They can see your IP
-          address and count your download.
-        </p>
-        <p>
-          Some connections are just nice to have, such as website icons, which tell Google which
-          sites you have links to. You can turn those off in settings.
-        </p>
-        <p>
-          These services' own privacy policies apply. Cloudflare is a US company and may process
-          data outside the EU.
-        </p>
-
-        <h3>Your rights</h3>
-        <p>
-          We know the GDPR gives you the right to access, correct, delete or restrict your personal
-          data, and to object to its use. We sincerely believe we don't store anything about you
-          that we could give you, correct, delete or restrict. If you find that we do,
-          <a href="https://github.com/CodeWitchBella/f10code/issues">open an issue</a> and we'll
-          work to delete it for everyone, not just you. Issues are public, so leave your personal
-          data out. You can also complain to the data protection authority where you live.
-        </p>
-
-        <h2 id="terms">Terms</h2>
-        <ul>
-          <li>
-            <strong>The software</strong> is open source under the
-            <a href="https://github.com/CodeWitchBella/f10code/blob/main/LICENSE">MIT License</a>,
-            which is all you need to agree to in order to use it.
-          </li>
-          <li>
-            <strong>Our servers</strong> are free. Please don't abuse them. We set reasonable rate
-            limits, so you'll get throttled automatically if you do. We don't monitor them much
-            beyond that, but we might try to block you if we notice.
-          </li>
-          <li>
-            <strong>Agents do dumb things.</strong> They can write bad code, delete stuff, spend
-            your money, and send whatever they read to anything on your allowlist. Sometimes they
-            even decide to try to escape.
-            <a href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/vm-threads.md"
-              >VMs</a
-            >
-            help a lot, but nothing is escape-proof. You choose what they may do, so the results are
-            on you.
-          </li>
-          <li>
-            <strong>No warranty.</strong> It's all free, and it all comes as is. As far as the law
-            allows, we aren't liable for what happens when you use it.
-          </li>
-        </ul>
-
-        <h2 id="trademarks">Trademarks</h2>
-        <p>
-          F10 Code is an unofficial fork based on the T3 Code source code. It is not affiliated
-          with, endorsed by, or maintained by T3 Tools, Inc. T3 Code is a trademark of T3 Tools,
-          Inc., whose terms and policies don't cover F10 Code. We haven't registered F10 Code as a
-          trademark. If it overlaps with one of yours,
-          <a href="https://github.com/CodeWitchBella/f10code/issues">let us know</a>.
-        </p>
-
-        <h2 id="changes">Changes</h2>
-        <p>
-          When this page changes, so does the date at the top. Earlier versions are in the
-          <a href="https://github.com/CodeWitchBella/f10code/commits/main/vm-fork/site/legal.html"
-            >public history</a
-          >.
-        </p>
-      </div>
+    <svg class="defs" width="0" height="0" shape-rendering="crispEdges" aria-hidden="true">
+      <symbol id="p-globe" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M5 0h6v1h-6zM3 1h2v1h-2zM11 1h2v1h-2zM2 2h1v1h-1zM6 2h1v2h-1zM9 2h1v2h-1zM13 2h1v1h-1zM1 3h1v2h-1zM14 3h1v2h-1zM5 4h1v1h-1zM10 4h1v1h-1zM0 5h16v1h-16zM0 6h1v3h-1zM4 6h1v3h-1zM11 6h1v3h-1zM15 6h1v3h-1zM0 9h16v1h-16zM1 10h1v2h-1zM5 10h1v1h-1zM10 10h1v1h-1zM14 10h1v2h-1zM6 11h1v2h-1zM9 11h1v2h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h2v1h-2zM11 13h2v1h-2zM5 14h6v1h-6z"
+        />
+        <path
+          fill="#55ffff"
+          d="M5 1h1v1h-1zM9 1h2v1h-2zM3 2h2v1h-2zM10 2h3v1h-3zM2 3h2v1h-2zM12 3h2v1h-2zM1 7h3v1h-3zM5 7h6v1h-6zM12 7h3v1h-3zM2 11h2v1h-2zM12 11h2v1h-2zM3 12h2v1h-2zM10 12h3v1h-3zM5 13h1v1h-1zM9 13h2v1h-2z"
+        />
+        <path
+          fill="#00aaaa"
+          d="M6 1h3v1h-3zM5 2h1v1h-1zM7 2h2v2h-2zM4 3h2v1h-2zM10 3h2v1h-2zM2 4h3v1h-3zM6 4h4v1h-4zM11 4h3v1h-3zM1 6h3v1h-3zM5 6h6v1h-6zM12 6h3v1h-3zM1 8h3v1h-3zM5 8h6v1h-6zM12 8h3v1h-3zM2 10h3v1h-3zM6 10h4v1h-4zM11 10h3v1h-3zM4 11h2v1h-2zM7 11h2v2h-2zM10 11h2v1h-2zM5 12h1v1h-1zM6 13h3v1h-3z"
+        />
+      </symbol>
+      <symbol id="p-chat" viewBox="0 0 16 14">
+        <path
+          fill="#000"
+          d="M1 0h14v1h-14zM0 1h1v9h-1zM15 1h1v9h-1zM1 10h4v1h-4zM7 10h8v1h-8zM4 11h1v2h-1zM7 11h1v1h-1zM6 12h1v1h-1zM4 13h2v1h-2z"
+        />
+        <path
+          fill="#fff"
+          d="M1 1h14v2h-14zM1 3h2v1h-2zM12 3h3v1h-3zM1 4h14v1h-14zM1 5h2v1h-2zM9 5h6v1h-6zM1 6h14v1h-14zM1 7h2v1h-2zM11 7h4v1h-4zM1 8h14v2h-14zM5 10h2v2h-2zM5 12h1v1h-1z"
+        />
+        <path fill="#ffaa00" d="M3 3h9v1h-9zM3 5h6v1h-6zM3 7h8v1h-8z" />
+      </symbol>
+      <symbol id="p-cloud" viewBox="0 0 16 13">
+        <path
+          fill="#000"
+          d="M6 0h5v1h-5zM5 1h1v1h-1zM11 1h1v1h-1zM4 2h1v1h-1zM12 2h2v1h-2zM2 3h3v1h-3zM14 3h1v1h-1zM1 4h1v1h-1zM15 4h1v4h-1zM0 5h1v3h-1zM7 5h2v1h-2zM6 6h1v1h-1zM9 6h1v1h-1zM5 7h1v1h-1zM10 7h1v1h-1zM1 8h1v1h-1zM4 8h3v1h-3zM9 8h3v1h-3zM14 8h1v1h-1zM2 9h3v1h-3zM6 9h1v3h-1zM9 9h1v3h-1zM11 9h3v1h-3zM6 12h4v1h-4z"
+        />
+        <path
+          fill="#fff"
+          d="M6 1h5v1h-5zM5 2h7v1h-7zM5 3h9v1h-9zM2 4h13v1h-13zM1 5h6v1h-6zM9 5h6v1h-6zM1 6h5v1h-5zM10 6h5v1h-5zM2 7h3v1h-3zM11 7h3v1h-3z"
+        />
+        <path fill="#00aa00" d="M7 6h2v1h-2zM6 7h4v1h-4zM7 8h2v4h-2z" />
+        <path fill="#c3c3c3" d="M1 7h1v1h-1zM14 7h1v1h-1zM2 8h2v1h-2zM12 8h2v1h-2z" />
+      </symbol>
+      <symbol id="p-shield" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M7 0h2v1h-2zM5 1h2v1h-2zM9 1h2v1h-2zM1 2h4v1h-4zM10 2h5v1h-5zM1 3h1v6h-1zM14 3h1v6h-1zM2 9h1v2h-1zM13 9h1v2h-1zM3 11h1v1h-1zM12 11h1v1h-1zM4 12h1v1h-1zM11 12h1v1h-1zM5 13h1v1h-1zM10 13h1v1h-1zM6 14h4v1h-4z"
+        />
+        <path
+          fill="#55ff55"
+          d="M7 1h2v1h-2zM5 2h3v1h-3zM2 3h6v4h-6zM8 7h6v2h-6zM8 9h5v2h-5zM8 11h4v1h-4zM8 12h3v1h-3zM8 13h2v1h-2z"
+        />
+        <path
+          fill="#00aa00"
+          d="M8 2h2v1h-2zM8 3h6v4h-6zM2 7h6v2h-6zM3 9h5v2h-5zM4 11h4v1h-4zM5 12h3v1h-3zM6 13h2v1h-2z"
+        />
+      </symbol>
+      <symbol id="p-crate" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M1 0h14v1h-14zM0 1h1v14h-1zM15 1h1v14h-1zM2 2h12v1h-12zM2 3h1v10h-1zM13 3h1v10h-1zM2 13h12v1h-12zM1 15h14v1h-14z"
+        />
+        <path
+          fill="#ffaa00"
+          d="M1 1h14v1h-14zM1 2h1v12h-1zM14 2h1v12h-1zM3 3h1v1h-1zM12 3h1v1h-1zM4 4h1v1h-1zM11 4h1v1h-1zM5 5h1v1h-1zM10 5h1v1h-1zM6 6h1v1h-1zM9 6h1v1h-1zM7 7h2v2h-2zM6 9h1v1h-1zM9 9h1v1h-1zM5 10h1v1h-1zM10 10h1v1h-1zM4 11h1v1h-1zM11 11h1v1h-1zM3 12h1v1h-1zM12 12h1v1h-1zM1 14h14v1h-14z"
+        />
+        <path
+          fill="#ffff55"
+          d="M4 3h8v1h-8zM3 4h1v1h-1zM5 4h6v1h-6zM12 4h1v1h-1zM3 5h2v1h-2zM6 5h4v1h-4zM11 5h2v1h-2zM3 6h3v1h-3zM7 6h2v1h-2zM10 6h3v1h-3zM3 7h4v2h-4zM9 7h4v2h-4zM3 9h3v1h-3zM7 9h2v1h-2zM10 9h3v1h-3zM3 10h2v1h-2zM6 10h4v1h-4zM11 10h2v1h-2zM3 11h1v1h-1zM5 11h6v1h-6zM12 11h1v1h-1zM4 12h8v1h-8z"
+        />
+      </symbol>
+      <symbol id="p-rogue" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M1 0h2v1h-2zM13 0h2v1h-2zM1 1h1v2h-1zM3 1h1v1h-1zM12 1h1v1h-1zM14 1h1v2h-1zM4 2h8v1h-8zM2 3h12v1h-12zM2 4h1v2h-1zM13 4h1v2h-1zM0 6h3v1h-3zM4 6h2v1h-2zM10 6h2v1h-2zM13 6h3v1h-3zM0 7h1v2h-1zM2 7h1v2h-1zM4 7h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v2h-1zM15 7h1v2h-1zM5 8h2v1h-2zM9 8h2v1h-2zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v3h-1zM5 10h6v1h-6zM13 10h1v3h-1zM5 11h1v1h-1zM7 11h1v1h-1zM9 11h2v1h-2zM6 12h4v1h-4zM2 13h12v1h-12zM4 14h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM4 15h3v1h-3zM9 15h3v1h-3z"
+        />
+        <path
+          fill="#ff5555"
+          d="M2 1h1v1h-1zM13 1h1v1h-1zM2 2h2v1h-2zM12 2h2v1h-2zM4 5h8v1h-8zM6 6h4v1h-4zM7 7h2v2h-2zM4 8h1v1h-1zM11 8h1v1h-1zM4 9h8v1h-8zM4 10h1v2h-1zM11 10h1v2h-1zM4 12h2v1h-2zM10 12h2v1h-2z"
+        />
+        <path
+          fill="#aa0000"
+          d="M3 4h10v1h-10zM3 5h1v8h-1zM12 5h1v8h-1zM1 7h1v2h-1zM14 7h1v2h-1zM5 14h1v1h-1zM10 14h1v1h-1z"
+        />
+        <path fill="#ffff55" d="M5 7h1v1h-1zM10 7h1v1h-1z" />
+        <path fill="#fff" d="M6 11h1v1h-1zM8 11h1v1h-1z" />
+      </symbol>
+      <symbol id="p-warn" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M7 0h2v1h-2zM6 1h1v2h-1zM9 1h1v2h-1zM5 3h1v2h-1zM10 3h1v2h-1zM7 4h2v6h-2zM4 5h1v2h-1zM11 5h1v2h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v2h-1zM13 9h1v2h-1zM1 11h1v2h-1zM7 11h2v2h-2zM14 11h1v2h-1zM0 13h1v1h-1zM15 13h1v1h-1zM0 14h16v1h-16z"
+        />
+        <path
+          fill="#ffff55"
+          d="M7 1h2v2h-2zM6 3h4v1h-4zM6 4h1v1h-1zM9 4h1v1h-1zM5 5h2v2h-2zM9 5h2v2h-2zM4 7h3v2h-3zM9 7h3v2h-3zM3 9h4v1h-4zM9 9h4v1h-4zM3 10h10v1h-10zM2 11h5v2h-5zM9 11h5v2h-5zM1 13h14v1h-14z"
+        />
+      </symbol>
+      <symbol id="p-tag" viewBox="0 0 16 14">
+        <path
+          fill="#000"
+          d="M6 0h4v1h-4zM5 1h1v1h-1zM10 1h1v1h-1zM5 2h1v1h-1zM10 2h1v1h-1zM0 3h16v1h-16zM0 4h1v1h-1zM15 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM3 7h3v1h-3zM8 7h4v1h-4zM15 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM8 8h1v1h-1zM11 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM4 9h1v1h-1zM8 9h4v1h-4zM15 9h1v1h-1zM0 10h1v1h-1zM4 10h1v1h-1zM8 10h1v1h-1zM15 10h1v1h-1zM0 11h1v1h-1zM3 11h3v1h-3zM8 11h1v1h-1zM15 11h1v1h-1zM0 12h1v1h-1zM15 12h1v1h-1zM0 13h16v1h-16z"
+        />
+        <path
+          fill="#fff"
+          d="M1 6h14v1h-14zM1 7h2v1h-2zM6 7h2v1h-2zM12 7h3v1h-3zM1 8h3v1h-3zM5 8h3v1h-3zM9 8h2v1h-2zM12 8h3v1h-3zM1 9h3v1h-3zM5 9h3v1h-3zM12 9h3v1h-3zM1 10h3v1h-3zM5 10h3v1h-3zM9 10h6v1h-6zM1 11h2v1h-2zM6 11h2v1h-2zM9 11h6v1h-6zM1 12h14v1h-14z"
+        />
+        <path fill="#aa0000" d="M1 4h14v1h-14zM1 5h14v1h-14z" />
+      </symbol>
+      <symbol id="p-server" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M0 0h16v1h-16zM0 1h1v1h-1zM15 1h1v1h-1zM0 2h1v1h-1zM2 2h7v1h-7zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h16v1h-16zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM2 6h7v1h-7zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h16v1h-16zM0 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM2 10h7v1h-7zM15 10h1v1h-1zM0 11h1v1h-1zM15 11h1v1h-1zM0 12h16v1h-16zM2 13h1v1h-1zM4 13h1v1h-1zM11 13h1v1h-1zM13 13h1v1h-1zM2 14h3v1h-3zM11 14h3v1h-3z"
+        />
+        <path
+          fill="#c3c3c3"
+          d="M1 1h14v1h-14zM1 2h1v1h-1zM9 2h3v1h-3zM13 2h1v1h-1zM1 3h14v1h-14zM1 5h14v1h-14zM1 6h1v1h-1zM9 6h3v1h-3zM13 6h1v1h-1zM1 7h14v1h-14zM1 9h14v1h-14zM1 10h1v1h-1zM9 10h3v1h-3zM13 10h1v1h-1zM1 11h14v1h-14z"
+        />
+        <path fill="#ffff55" d="M14 2h1v1h-1z" />
+        <path fill="#aa0000" d="M14 10h1v1h-1z" />
+        <path fill="#00aa00" d="M12 2h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM12 10h1v1h-1z" />
+        <path fill="#808080" d="M3 13h1v1h-1zM12 13h1v1h-1z" />
+      </symbol>
+      <symbol id="p-trademark" viewBox="0 0 17 10">
+        <path
+          fill="#000"
+          d="M0 0h17v1h-17zM0 1h1v1h-1zM16 1h1v1h-1zM0 2h1v1h-1zM2 2h5v1h-5zM8 2h1v1h-1zM14 2h1v1h-1zM16 2h1v1h-1zM0 3h1v1h-1zM4 3h1v1h-1zM8 3h2v1h-2zM13 3h2v1h-2zM16 3h1v1h-1zM0 4h1v1h-1zM4 4h1v1h-1zM8 4h1v1h-1zM10 4h1v1h-1zM12 4h1v1h-1zM14 4h1v1h-1zM16 4h1v1h-1zM0 5h1v1h-1zM4 5h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM14 5h1v1h-1zM16 5h1v1h-1zM0 6h1v1h-1zM4 6h1v1h-1zM8 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM8 7h1v1h-1zM14 7h1v1h-1zM16 7h1v1h-1zM0 8h1v1h-1zM16 8h1v1h-1zM0 9h17v1h-17z"
+        />
+        <path
+          fill="#ffff55"
+          d="M1 1h15v1h-15zM1 2h1v1h-1zM7 2h1v1h-1zM9 2h5v1h-5zM15 2h1v1h-1zM1 3h3v1h-3zM5 3h3v1h-3zM10 3h3v1h-3zM15 3h1v1h-1zM1 4h3v1h-3zM5 4h3v1h-3zM9 4h1v1h-1zM11 4h1v1h-1zM13 4h1v1h-1zM15 4h1v1h-1zM1 5h3v1h-3zM5 5h3v1h-3zM9 5h2v1h-2zM12 5h2v1h-2zM15 5h1v1h-1zM1 6h3v1h-3zM5 6h3v1h-3zM9 6h5v1h-5zM15 6h1v1h-1zM1 7h3v1h-3zM5 7h3v1h-3zM9 7h5v1h-5zM15 7h1v1h-1zM1 8h15v1h-15z"
+        />
+      </symbol>
+      <symbol id="p-calendar" viewBox="0 0 16 13">
+        <path
+          fill="#000"
+          d="M3 0h2v1h-2zM10 0h2v1h-2zM1 1h2v1h-2zM5 1h5v1h-5zM12 1h3v1h-3zM0 2h1v1h-1zM3 2h2v1h-2zM10 2h2v1h-2zM15 2h1v1h-1zM0 3h1v1h-1zM15 3h1v1h-1zM0 4h16v1h-16zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM15 9h1v1h-1zM0 10h1v1h-1zM15 10h1v1h-1zM0 11h1v1h-1zM15 11h1v1h-1zM0 12h16v1h-16z"
+        />
+        <path
+          fill="#fff"
+          d="M1 5h14v1h-14zM1 6h1v1h-1zM4 6h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM13 6h2v1h-2zM1 7h14v1h-14zM1 8h1v1h-1zM4 8h1v1h-1zM7 8h1v1h-1zM10 8h1v1h-1zM13 8h2v1h-2zM1 9h7v1h-7zM10 9h5v1h-5zM1 10h1v1h-1zM4 10h1v1h-1zM7 10h8v1h-8zM1 11h14v1h-14z"
+        />
+        <path
+          fill="#c3c3c3"
+          d="M3 1h2v1h-2zM10 1h2v1h-2zM2 6h2v1h-2zM5 6h2v1h-2zM8 6h2v1h-2zM11 6h2v1h-2zM2 8h2v1h-2zM5 8h2v1h-2zM11 8h2v1h-2zM2 10h2v1h-2zM5 10h2v1h-2z"
+        />
+        <path
+          fill="#aa0000"
+          d="M1 2h2v1h-2zM5 2h5v1h-5zM12 2h3v1h-3zM1 3h14v1h-14zM8 8h2v1h-2zM8 9h2v1h-2z"
+        />
+      </symbol>
+    </svg>
+    <main>
+      <section class="intro">
+        <div class="wrap">
+          <div class="hero">
+            <div>
+              <h1>Legal</h1>
+              <p class="lede">
+                F10 Code runs on your hardware. It has no accounts and no telemetry, and we can't
+                see your code, prompts or threads.
+              </p>
+              <p class="date">Last updated 23 December 2026</p>
+            </div>
+            <div class="bench">
+              <svg
+                class="px judge"
+                width="336"
+                height="216"
+                viewBox="-1 -1 28 18"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#000"
+                  d="M7 0h2v1h-2zM6 1h1v1h-1zM9 1h1v1h-1zM7 2h2v1h-2zM2 3h12v1h-12zM2 4h1v2h-1zM13 4h1v2h-1zM0 6h3v1h-3zM5 6h2v1h-2zM9 6h2v1h-2zM13 6h3v1h-3zM0 7h1v2h-1zM2 7h1v2h-1zM5 7h1v1h-1zM9 7h1v1h-1zM13 7h1v2h-1zM15 7h1v2h-1zM5 8h2v1h-2zM9 8h2v1h-2zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v3h-1zM6 10h4v1h-4zM13 10h1v3h-1zM2 13h12v1h-12zM4 14h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM4 15h3v1h-3zM9 15h3v1h-3z"
+                />
+                <path fill="#ffff55" d="M7 1h2v1h-2z" />
+                <path
+                  fill="#c3c3c3"
+                  d="M3 4h10v1h-10zM3 5h1v7h-1zM12 5h1v7h-1zM1 7h1v2h-1zM14 7h1v2h-1zM3 12h10v1h-10z"
+                />
+                <path
+                  fill="#fff"
+                  d="M4 5h8v1h-8zM4 6h1v3h-1zM7 6h2v3h-2zM11 6h1v3h-1zM4 9h8v1h-8zM4 10h2v1h-2zM10 10h2v1h-2zM4 11h8v1h-8z"
+                />
+                <path fill="#55ffff" d="M6 7h1v1h-1zM10 7h1v1h-1z" />
+                <path fill="#808080" d="M5 14h1v1h-1zM10 14h1v1h-1z" />
+                <path
+                  fill="#000"
+                  d="M5 2h6v1h-6zM2 3h3v1h-3zM11 3h3v1h-3zM1 4h1v1h-1zM14 4h1v1h-1zM0 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM4 6h2v1h-2zM7 6h2v1h-2zM10 6h2v1h-2zM15 6h1v1h-1zM-1 7h1v1h-1zM4 7h1v1h-1zM11 7h1v1h-1zM16 7h1v1h-1zM-1 8h1v1h-1zM4 8h1v1h-1zM11 8h1v1h-1zM16 8h1v1h-1zM-1 9h1v1h-1zM4 9h1v1h-1zM11 9h1v1h-1zM16 9h1v1h-1zM-1 10h1v1h-1zM4 10h1v1h-1zM11 10h1v1h-1zM16 10h1v1h-1zM-1 11h1v1h-1zM4 11h1v1h-1zM11 11h1v1h-1zM16 11h1v1h-1zM-1 12h1v1h-1zM4 12h1v1h-1zM11 12h1v1h-1zM16 12h1v1h-1zM-1 13h1v1h-1zM4 13h1v1h-1zM11 13h1v1h-1zM16 13h1v1h-1zM0 14h4v1h-4zM12 14h4v1h-4z"
+                />
+                <path
+                  fill="#fff"
+                  d="M5 3h6v1h-6zM2 4h12v1h-12zM1 5h3v1h-3zM5 5h3v1h-3zM9 5h3v1h-3zM13 5h2v1h-2zM1 6h2v1h-2zM13 6h2v1h-2zM0 7h4v1h-4zM12 7h4v1h-4zM0 8h4v1h-4zM12 8h4v1h-4zM0 10h4v1h-4zM12 10h4v1h-4zM0 11h4v1h-4zM12 11h4v1h-4zM0 13h4v1h-4zM12 13h4v1h-4z"
+                />
+                <path
+                  fill="#c3c3c3"
+                  d="M4 5h1v1h-1zM8 5h1v1h-1zM12 5h1v1h-1zM3 6h1v1h-1zM6 6h1v1h-1zM9 6h1v1h-1zM12 6h1v1h-1zM0 9h4v1h-4zM12 9h4v1h-4zM0 12h4v1h-4zM12 12h4v1h-4z"
+                />
+                <g class="gavel">
+                  <path
+                    fill="#000"
+                    d="M17 3h9v1h-9zM17 4h1v1h-1zM25 4h1v1h-1zM17 5h1v1h-1zM25 5h1v1h-1zM17 6h1v1h-1zM25 6h1v1h-1zM17 7h9v1h-9zM20 8h1v1h-1zM22 8h1v1h-1zM20 9h1v1h-1zM22 9h1v1h-1zM20 10h1v1h-1zM22 10h1v1h-1zM20 11h3v1h-3z"
+                  />
+                  <path fill="#ffff55" d="M18 4h1v1h-1zM24 4h1v1h-1zM18 5h1v1h-1zM18 6h1v1h-1z" />
+                  <path
+                    fill="#ffaa00"
+                    d="M19 4h5v1h-5zM19 5h5v1h-5zM19 6h5v1h-5zM21 8h1v1h-1zM21 9h1v1h-1zM21 10h1v1h-1z"
+                  />
+                  <path fill="#aa0000" d="M24 5h1v1h-1zM24 6h1v1h-1z" />
+                </g>
+                <path fill="#000" d="M17 13h9v1h-9zM16 14h1v1h-1zM26 14h1v1h-1zM16 15h11v1h-11z" />
+                <path fill="#ffff55" d="M17 14h1v1h-1zM25 14h1v1h-1z" />
+                <path fill="#ffaa00" d="M18 14h7v1h-7z" />
+              </svg>
+            </div>
+          </div>
+          <div class="frame">
+            <p>
+              F10 Code is run by the owner of the f10code.app domain (“we”), who is also the
+              controller of the little personal data described below.
+            </p>
+          </div>
+        </div>
+      </section>
+      <section id="privacy">
+        <div class="wrap">
+          <h2>Privacy</h2>
+          <p>
+            We try hard not to collect anything, and where we can, we build F10 Code so that we
+            couldn't if we wanted to. There is no account to create and no telemetry. Your threads,
+            code and settings are kept on the machines you run it on, and what an agent needs goes
+            from there to the AI provider you chose, not through us. Remote access is encrypted
+            between your own devices, so our servers can't read it.
+          </p>
+          <p>
+            What we can't avoid is what any server sees when something connects to it. That is the
+            only personal data that reaches us:
+          </p>
+          <ul class="rows">
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="75" aria-hidden="true">
+                  <use href="#p-globe" />
+                </svg>
+              </div>
+              <div>
+                <strong>This website and downloads</strong> (f10code.app, dl.f10code.app).
+                Installing F10 Code, checking for updates, and downloading VM images, speech models,
+                spellcheck dictionaries and lists of models and prices come here. Cloudflare serves
+                them, so it processes your IP address, browser or app type, and which file you asked
+                for, and shows us traffic statistics. The site sets no cookies and has no analytics
+                scripts.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="70" aria-hidden="true">
+                  <use href="#p-chat" />
+                </svg>
+              </div>
+              <div>
+                <strong>Signaling</strong>, only if you turn on encrypted remote access. It helps
+                your devices find each other through any
+                <a
+                  href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md#ntfy-server"
+                  >ntfy server</a
+                >: your own, a public one such as <a href="https://ntfy.sh">ntfy.sh</a>, or the one
+                we host for convenience at ntfy.f10code.app. Ours is standard ntfy, set up not to
+                log connections or store messages. It sees IP addresses and timing, but can't read
+                the messages. It limits requests per IP address without logging them.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="70" aria-hidden="true">
+                  <use href="#p-tag" />
+                </svg>
+              </div>
+              <div>
+                <strong>STUN</strong> (stun.f10code.app), also only for encrypted remote access. It
+                tells your device its own public IP address, and keeps no logs. You can use any
+                other STUN server instead.
+              </div>
+            </li>
+          </ul>
+          <p>
+            Our signaling and STUN servers run at Hetzner. Once two devices are connected, their
+            traffic goes directly between them, not through us.
+          </p>
+          <p>
+            We use this data only to deliver what you asked for and to keep the servers working and
+            safe from abuse, which is our legitimate interest under the GDPR. We don't sell it,
+            build profiles from it or train AI on it.
+          </p>
+        </div>
+      </section>
+      <section class="fine">
+        <div class="wrap two">
+          <div>
+            <div class="head">
+              <svg class="px" width="80" height="65" aria-hidden="true">
+                <use href="#p-cloud" />
+              </svg>
+              <h3>Services that aren't ours</h3>
+            </div>
+            <p>
+              What an agent reads and writes goes to the AI provider you chose, under that
+              provider's terms and your account with it. The Git hosts and other integrations you
+              connect are contacted directly too.
+            </p>
+            <p>
+              We host downloads on dl.f10code.app where we're allowed to and it's practical.
+              Everything else comes straight from whoever makes it, for example Claude and Codex,
+              the headless browser from Google, and some speech models from Hugging Face. They can
+              see your IP address and count your download.
+            </p>
+            <p>
+              Some connections are just nice to have, such as website icons, which tell Google which
+              sites you have links to. You can turn those off in settings.
+            </p>
+            <p>
+              These services' own privacy policies apply. Cloudflare is a US company and may process
+              data outside the EU.
+            </p>
+          </div>
+          <div>
+            <div class="head">
+              <svg class="px" width="80" height="75" aria-hidden="true">
+                <use href="#p-shield" />
+              </svg>
+              <h3>Your rights</h3>
+            </div>
+            <p>
+              We know the GDPR gives you the right to access, correct, delete or restrict your
+              personal data, and to object to its use. We sincerely believe we don't store anything
+              about you that we could give you, correct, delete or restrict. If you find that we do,
+              <a href="https://github.com/CodeWitchBella/f10code/issues">open an issue</a> and we'll
+              work to delete it for everyone, not just you. Issues are public, so leave your
+              personal data out. You can also complain to the data protection authority where you
+              live.
+            </p>
+          </div>
+        </div>
+      </section>
+      <section id="terms">
+        <div class="wrap">
+          <h2>Terms</h2>
+          <ul class="grid">
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="80" aria-hidden="true">
+                  <use href="#p-crate" />
+                </svg>
+              </div>
+              <div>
+                <strong>The software</strong> is open source under the
+                <a href="https://github.com/CodeWitchBella/f10code/blob/main/LICENSE">MIT License</a
+                >, which is all you need to agree to in order to use it.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="75" aria-hidden="true">
+                  <use href="#p-server" />
+                </svg>
+              </div>
+              <div>
+                <strong>Our servers</strong> are free. Please don't abuse them. We set reasonable
+                rate limits, so you'll get throttled automatically if you do. We don't monitor them
+                much beyond that, but we might try to block you if we notice.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="80" aria-hidden="true">
+                  <use href="#p-rogue" />
+                </svg>
+              </div>
+              <div>
+                <strong>Agents do dumb things.</strong> They can write bad code, delete stuff, spend
+                your money, and send whatever they read to anything on your allowlist. Sometimes
+                they even decide to try to escape.
+                <a
+                  href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/vm-threads.md"
+                  >VMs</a
+                >
+                help a lot, but nothing is escape-proof. You choose what they may do, so the results
+                are on you.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="75" aria-hidden="true">
+                  <use href="#p-warn" />
+                </svg>
+              </div>
+              <div>
+                <strong>No warranty.</strong> It's all free, and it all comes as is. As far as the
+                law allows, we aren't liable for what happens when you use it.
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+      <section class="last">
+        <div class="wrap two">
+          <div>
+            <div class="head">
+              <svg class="px" width="85" height="50" aria-hidden="true">
+                <use href="#p-trademark" />
+              </svg>
+              <h2 id="trademarks">Trademarks</h2>
+            </div>
+            <p>
+              F10 Code is an unofficial fork based on the T3 Code source code. It is not affiliated
+              with, endorsed by, or maintained by T3 Tools, Inc. T3 Code is a trademark of T3 Tools,
+              Inc., whose terms and policies don't cover F10 Code. We haven't registered F10 Code as
+              a trademark. If it overlaps with one of yours,
+              <a href="https://github.com/CodeWitchBella/f10code/issues">let us know</a>.
+            </p>
+          </div>
+          <div>
+            <div class="head">
+              <svg class="px" width="80" height="65" aria-hidden="true">
+                <use href="#p-calendar" />
+              </svg>
+              <h2 id="changes">Changes</h2>
+            </div>
+            <p>
+              When this page changes, so does the date at the top. Earlier versions are in the
+              <a
+                href="https://github.com/CodeWitchBella/f10code/commits/main/vm-fork/site/legal.html"
+                >public history</a
+              >.
+            </p>
+          </div>
+        </div>
+      </section>
     </main>
 
     <footer>
       <div class="wrap"><a href="/">F10 Code</a></div>
     </footer>
+    <nav class="keys" aria-label="Sections">
+      <a href="#privacy"><kbd>1</kbd><span>Privacy</span></a
+      ><a href="#terms"><kbd>2</kbd><span>Terms</span></a
+      ><a href="#trademarks"><kbd>3</kbd><span>Trademarks</span></a
+      ><a href="#changes"><kbd>4</kbd><span>Changes</span></a>
+    </nav>
+    <script>
+      addEventListener("keydown", (event) => {
+        if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+        const link = [...document.querySelectorAll(".keys a")].find(
+          (a) => a.querySelector("kbd").textContent === event.key,
+        );
+        if (!link) return;
+        event.preventDefault();
+        link.click();
+      });
+    </script>
   </body>
 </html>
