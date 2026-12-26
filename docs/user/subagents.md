@@ -18,13 +18,19 @@ F10 Code runs agents in [VM threads](./vm-threads.md), and there an agent delega
 A delegated subagent works in the same VM as the thread that started it, on the same Claude instance and with the same [access](./vm-threads.md#access). The agent picks where:
 
 - **Shared folder**: the parent's own `/workspace`, uncommitted changes included. Good for reading and for one change at a time. Every thread there sees and changes the same files, so each one's diffs can include the others' changes, and you can't restore files by rewinding while another thread works there.
-- **Its own worktree**: a separate folder in the VM with a branch of its own, from the parent's last commit. The subagent commits and pushes that branch itself, for example for a pull request per task. Files Git ignores, such as `node_modules`, aren't in it, so the subagent installs what it needs.
+- **Its own worktree**: a separate folder in the VM with a branch of its own, from the parent's last commit. The subagent commits to that branch or pushes it only if its task says so, so ask for that in your prompt, for example for a pull request per task. Files Git ignores, such as `node_modules`, aren't in it, so the subagent installs what it needs.
 
 The subagent's details say which one it is. Ask for it in your prompt if it matters: "delegate these three fixes, each on its own branch".
 
-T3 Code limits what agents start in one VM: as many delegated tasks at once as its memory is meant for (3 with the default 4096 MiB, one more for each further GiB, 8 at most), 30 an hour, and a subagent's own subagents can't delegate further. An agent that reaches a limit is told so. For more at once, raise **Memory** in [**Settings → VM threads**](./vm-threads.md#settings).
+T3 Code limits what agents start in one VM: how many delegated tasks run at once (automatic, from the VM's memory: 3 with the default 4096 MiB, one more for each further GiB, 8 at most), how many tasks and follow-up messages they start an hour (30), and how many levels deep tasks go (2: a subagent's own subagents can't delegate further). An agent that reaches a limit is told so. Change them in [**Settings → VM threads**](./vm-threads.md#settings), or for one project in **Settings → Projects**; they apply to the next task. Agents can't change them.
 
-The VM keeps running while a subagent works, also after the parent's turn has ended; the result starts the parent's next turn. Deleting a subagent's thread removes its worktree, unless that has uncommitted changes: then it stays in the VM. The branch stays either way. **Delete VM** removes all of them, with anything not pushed, and a subagent you message again gets a new worktree from its branch as last pushed.
+If a subagent asks a question, its parent can't answer it. The parent tells you, and you answer in the subagent's thread.
+
+The VM keeps running while a subagent works, also after the parent's turn has ended; the result starts the parent's next turn. **Delete VM** removes the worktrees of all its threads, with anything not pushed, and a subagent you message again gets a new worktree from its branch as last pushed.
+
+### Delete a subagent's thread
+
+Deleting a subagent's thread also deletes its worktree in the VM, with any files Git ignores there. T3 Code keeps the worktree if it has work that is on no branch: uncommitted changes, commits outside every branch and tag, or a rebase or merge that hasn't ended. A notice in the parent's thread then says where the folder is and how to get the work or delete it. The subagent's branch stays either way.
 
 ## Follow and manage subagents
 

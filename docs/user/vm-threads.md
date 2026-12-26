@@ -306,6 +306,7 @@ The mobile app can change a thread's [access](#access), but VM settings and the 
 - **Require isolation**: VMs never run contained. It turns on by itself the first time the server sees VMs can run isolated; while it's on and they can't, starting a VM fails and **Availability** shows the fix. Turning it off asks for confirmation. Until you turn it off yourself, VMs also don't run contained while the `f10code-vm-launcher` package is installed but doesn't match F10 Code. Either way, a VM that ran isolated never runs contained.
 - **Your Claude config in VMs** (on by default): see [Your Claude config](#your-claude-config).
 - **Access**: the [network allowlist](#network-allowlist) and [credentials](#network-credentials) for projects without their own, and **MCP servers in VMs** (all off by default, see [MCP servers](#mcp-servers)).
+- **Delegated tasks in VMs**: how much agents may [delegate](./subagents.md#delegation-in-a-vm) in one VM. **Tasks at once** (automatic from the VM's memory), **Task starts per hour** (default 30) and **Task depth** (default 2). A project can have its own in **Settings → Projects**.
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 2 minutes).

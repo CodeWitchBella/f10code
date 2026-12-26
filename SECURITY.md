@@ -78,8 +78,10 @@ what a full-scope session can do once issued.
     VM threads, the process of one that belongs to a thread of another VM, or its
     command, environment or secrets; having a request count as a thread that
     doesn't work in the VM it comes from; delegating to, reading or messaging a
-    thread outside that VM, or past the server's limits on delegated tasks; or an agent widening what its own or
-    another VM may reach, or starting a thread that may reach more than its own.
+    thread outside that VM, or having more delegated tasks at once or started in
+    an hour than the settings allow (task depth goes by what the caller claims,
+    so it guides agents and stops no hostile guest); or an agent widening what
+    its own or another VM may reach, raising those limits, or starting a thread that may reach more than its own.
 
 ## Intended, not vulnerabilities
 

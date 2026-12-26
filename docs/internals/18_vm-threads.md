@@ -189,13 +189,22 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   has, and modes no broader than its parent's.
 - **The limits are the server's** ([`VmDelegation`](../../apps/server/src/vm/VmDelegation.ts)). Any
   guest process can call the tools during a run, so what the model is told limits nothing. Running
-  tasks, depth and launch rate are counted per VM from the stored tasks, which a claim of another
-  member's name can't reset, and a follow-up to a finished task counts as a launch.
-- **Running tasks go by the VM's memory**, which all its agents, builds and tests share. An idle
-  Claude is small; what it runs is not.
+  tasks and starts are counted for the whole VM, whichever member a caller claims to be, and a start
+  is every run an agent causes: a follow-up, a queued message and an attempt that fails count too.
+  Only a steer into a running turn starts nothing.
+- **Depth is guidance, not a limit on a hostile guest.** It goes by the caller's claim, and a process
+  can claim to be the VM's first thread. Running tasks and starts are what bound such a guest.
+- **The guest's repository is never listed on the host.** Its refs are the guest's to name, in any
+  number and length, so the host asks the guest about the one name it wants, with a bounded answer.
+- **Running tasks go by the VM's memory** unless a setting says otherwise: all its agents, builds and
+  tests share it. An idle Claude is small; what it runs is not.
 - **A caller reaches only its own tasks.** Anything else in `t3_thread_send`, `task_status` and
   `task_cancel` gets the answer a thread that doesn't exist gets. A process that claims another
   member can reach that member's tasks, which one trust domain allows.
+- **A deleted child's worktree goes only if a branch, tag or remote has its work.** `git worktree
+  remove` refuses for uncommitted files alone, and drops a detached HEAD's commits and an unfinished
+  rebase without a word. What is kept is said in the parent's thread: nobody else would find it.
+- **Who shares a VM is on its `VmState`.** Clients list no idle subagents, so they can't tell.
 - **Tools that differ for a VM caller have a form of their own** (`VmOrchestratorToolkit`), listed
   under the same name. A schema with fields that are refused in a VM costs a turn each time a model
   tries one. The caller's text (`T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS`) names only tools it can call.
