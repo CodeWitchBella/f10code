@@ -2966,8 +2966,9 @@ const make = Effect.gen(function* () {
       skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
       skipAgentModeRefusal: isRetryOfAcceptedDelegation,
     });
-    const title = firstLineTitle(input.title);
-    const branchTitle = title ?? firstLineTitle(input.task) ?? "task";
+    // Named after the task alone: the prompt the child gets also says where it works.
+    const title = firstLineTitle(input.title) ?? (promptTitle(input.task) || undefined);
+    const branchTitle = title ?? "task";
     return yield* startTask({
       scope,
       parentRun,

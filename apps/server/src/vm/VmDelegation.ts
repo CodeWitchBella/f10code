@@ -88,7 +88,7 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
           ? "Not started: the user's settings allow no task a VM of its own. Use isolation 'shared' or 'worktree', or do the work here."
           : `Not started: ${limit === 1 ? "a task already runs in a VM of its own" : `${limit} tasks already run in VMs of their own`}, the most allowed. ${whenFull(this.own)}`;
       case "vms-up":
-        return "Not started: the VMs of finished tasks are still up. They stop within a few minutes. Do the work here meanwhile, or use isolation 'shared' or 'worktree'.";
+        return "Not started: the VMs of finished tasks are still up. They stop on their own after a while. Do the work here meanwhile, or use isolation 'shared' or 'worktree'.";
       case "vms-kept":
         return `Not started: ${limit} VMs of earlier tasks are kept, the most allowed. Use isolation 'shared' or 'worktree', or tell the user, who can delete those tasks' threads.`;
       case "depth":
