@@ -464,6 +464,20 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   change that gives VM threads another server, command or environment for one. Never back it with
   `t3.json` or anything else in the repository: the guest edits and pushes repository files, so that
   would let the agent widen its own sandbox.
+- **A credential the user gives one VM is not a choice of its access.** A guest asks with its own form
+  of `request_secret`, and the answer goes to
+  [`VmGivenCredentials`](../../apps/server/src/vm/VmGivenCredentials.ts), in the secret store by VM.
+  Keep it out of the thread's record: that is copied to threads an agent starts, sent to clients and
+  replayed from events. It ranks below every credential of the settings, off ones and wildcards
+  included, so neither the guest nor a hasty answer can swap one the user set up; a setup build and
+  its image's key leave it out (`vmOnly`), or VMs would stop sharing images and one VM's credential
+  would end up in another's; and it goes before its VM does, so a failed delete can't leave it to a
+  VM made again under the same id.
+- **Any process in the guest can open that card.** So the server writes every word but the reason,
+  the limits count for the VM and the VMs it started rather than for a thread, and a declined host
+  stays declined until the user, not the agent, writes there. The answer is checked again when it
+  comes, against the access of that moment and the card's own host, and takes `providers:manage`,
+  as other changes of access do. The host shows as it is on the wire (`xn--`), never decoded.
 - **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP
   literals or `*.t3.internal`. The name is resolved once, refused if any address is local
   (`isLocalAddress`), and dialed only at the checked addresses so a rebinding answer can't slip

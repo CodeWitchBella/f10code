@@ -7,7 +7,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 ## What a VM thread isolates
 
 - **Files**: The VM has its own disk holding a clone of the thread's branch at `/workspace`. Your home folder, Claude and T3 Code settings, other projects, and anything in your project folder that you haven't pushed are not in it.
-- **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, adds the project's [network credentials](#network-credentials) to requests for their hosts, and pushes upstream with your Git credentials on the host.
+- **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, adds the project's [network credentials](#network-credentials), and those you [gave this VM](#when-an-agent-asks-for-a-credential), to requests for their hosts, and pushes upstream with your Git credentials on the host.
 - **Network**: The VM has no network card and no DNS. Every request goes through T3 Code, which blocks everything except Claude, the project's repository, T3 Code's tools for the thread, [MCP servers you allow](#mcp-servers), and HTTPS to hosts on the project's [network allowlist](#network-allowlist). Your computer, your local network, and the T3 Code server are not reachable from the VM.
 - **Agent configuration**: Claude gets no MCP server configuration, settings (`settings.json` holds hooks, permissions and environment values), login, or history from your machine, and none of the provider instance's launch arguments. Unless you turn off [**Your Claude config in VMs**](#your-claude-config), it gets a read-only copy of your `CLAUDE.md`, skills and plugins. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
 - **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), wait for its own background work (`t3_background_wait`), and check and show [visuals](./html-renders.md) (`html_preview`, `html_render`), which T3 Code draws on your machine in Chromium's sandbox. It can also [delegate tasks](./subagents.md#delegation-in-a-vm) that run in the same VM or a new one, and check, cancel and message those (`delegate_task`, `task_status`, `task_cancel`, `t3_thread_send`). It can't start, read, or control any other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are available only if you [allow them](#mcp-servers).
@@ -20,7 +20,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
   Either way, the VM still runs on your computer. For code you expect to attack the VM itself, such as malware, use a separate machine.
 
-- **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow. A page the agent previews reaches the same hosts from your machine, without those credentials.
+- **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use its network credentials for anything their hosts allow. A page the agent previews reaches the same hosts from your machine, without those credentials.
 - **Chromium's sandbox**: A page the agent makes is drawn by a browser outside the VM, on your machine. Code that gets out of the browser's sandbox runs as your user. On Linux with systemd, a page that uses more than 2 GB of memory is stopped; elsewhere, including the Flatpak, a page can use up your machine's memory.
 - **MCP servers you allow**: The agent can call any tool of an [MCP server you allow in VM threads](#mcp-servers), with the credentials you gave it, and send what the tools return wherever the VM can reach.
 - **Your repository**: The VM can fetch every branch on the project's Git remote, and push to any of them as you, the default branch included, as far as the remote's own rules let you. Protect the branches it must not change on the remote, with rules that you can't bypass either, and treat what it pushed like work from an untrusted contributor, including any CI it triggers and any script in it you run. Your local branches, stashes and tags stay out of its reach. See [Git and pushes](#git-and-pushes).
@@ -162,16 +162,16 @@ The **Access** button, beside the model in a VM thread's composer and beside the
 A thread follows its project's settings until you change something here for this thread:
 
 - **Network**: turn a host off, or type one to add it. Turning off `files.pythonhosted.org` also turns off a wildcard that covers it, such as `*.pythonhosted.org`.
-- **Credentials**: turn off one the project has. New ones are added in Settings.
+- **Credentials**: turn off one the project has, or remove one you [gave this VM](#when-an-agent-asks-for-a-credential). New ones for the project are added in Settings.
 - **MCP servers**: turn off an allowed one. A server you haven't allowed in Settings isn't listed. One you turned on for a new thread and then stopped allowing in Settings is listed as not allowed: remove it, or the thread can't start.
 
-Changes apply to a running VM at once, and taking a host away closes the connections open to it. What you chose for the thread is marked, and the button reads **Access · Changed**. Take one choice back with the arrow beside it, or all of them with **Follow the project**. Everything you didn't change keeps following the project, including later changes to it.
+Changes apply to a running VM at once, and taking a host away closes the connections open to it. What you chose for the thread is marked, and the button reads **Access · Changed**. Take one choice back with the arrow beside it, or all of them with **Follow the project**, which leaves credentials you gave the VM. Everything you didn't change keeps following the project, including later changes to it.
 
 A new thread keeps your choices with its draft and starts with them. Moving the draft to another project or machine drops them, so **Auto balance** is off while a draft has any. A scheduled task has the same choices under **VM access**, for the threads it starts.
 
 On your phone, a new thread has **Access** above the message field, a VM thread has **VM access** in its model settings, and a scheduled task has it too. A thread you queue while offline starts with the choices you made for it. The project's own access is set from web or desktop.
 
-An agent can't change its access, or any other thread's: it can only tell you what it couldn't reach. Changing access needs provider management permission; without it, you can see it.
+An agent can't change its access, or any other thread's: it can only tell you what it couldn't reach, or [ask for a credential](#when-an-agent-asks-for-a-credential). Changing access needs provider management permission; without it, you can see it.
 
 ## MCP servers
 
@@ -213,6 +213,19 @@ The host must also be on the allowlist. `*.example.com` covers the names below `
 To add the credential, T3 Code decrypts that host's HTTPS: it ends the VM's TLS connection with a certificate from its own certificate authority, which every VM trusts, and makes a new verified connection to the host. VM threads trust that authority through the system certificate store, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `NODE_EXTRA_CA_CERTS`; a tool with its own fixed list of certificates fails for these hosts only. Hosts without a credential stay tunnels T3 Code doesn't decrypt.
 
 A host that echoes request headers back (some debugging endpoints do) shows the credential to the VM, so add credentials only for hosts you trust with them.
+
+### When an agent asks for a credential
+
+When a request needs a login the VM lacks, its agent can ask you with a card in the thread. The card names one host and how the credential is sent there. Type it in and press **Give to this VM**, or **Decline**.
+
+T3 Code then adds it to the VM's HTTPS requests to that exact host, as it does with the project's credentials. The agent only learns that it's there. Everything in the VM can use it on that host, other threads in the same VM too, so give one that allows no more than the task needs. No other VM gets it, not even one the agent starts, and neither does the [project setup](#project-setup).
+
+It lasts until you remove it under **Access → Credentials** or delete the VM or its last thread. Stopping the VM or archiving the thread keeps it.
+
+- Any program in the VM can ask, not only the agent, and the reason on the card is its own words. Go by the host. A name that starts with `xn--`, or has a part that does, can be made to look like another in a browser, so the card shows it as it's written and warns you.
+- The host must already be on the allowlist, and a credential of the project always goes first, even one you add later or turned off for this thread. For the project's Git remote the agent needs none.
+- One card at a time can be open in a VM, and five an hour together with VMs its agents start. After you decline, the VM can't ask for that host again until you write in one of its threads, or for an hour.
+- Answering needs provider management permission. Without it, you see the card but can't answer.
 
 When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host that is off because of what you turned off for the thread, it opens the thread's [access](#access) at that host instead. On your phone it always opens the thread's access. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
 
@@ -281,7 +294,7 @@ To end everything running in a VM but keep its disk, choose **Stop VM…** from 
 
 Archiving a VM thread stops its VM the same way, ending a turn that's still running, and keeps its disk. After you unarchive the thread, the next turn or terminal starts the VM fresh, with the agent's files as it left them.
 
-**Delete VM…**, in the same menus, removes the VM and its disk, so uncommitted or unpushed work in the VM is lost. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch as last pushed, or [saved](#save-work-without-pushing), and Claude continues the same conversation. Earlier turns' diffs go with the disk, and rewinding to an earlier message then keeps only the conversation, not the files. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
+**Delete VM…**, in the same menus, removes the VM and its disk, so uncommitted or unpushed work in the VM is lost, and credentials you [gave it](#when-an-agent-asks-for-a-credential) are deleted. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch as last pushed, or [saved](#save-work-without-pushing), and Claude continues the same conversation. Earlier turns' diffs go with the disk, and rewinding to an earlier message then keeps only the conversation, not the files. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
 
 Deleting the thread deletes its VM as well.
 
