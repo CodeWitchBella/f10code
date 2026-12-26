@@ -200,7 +200,9 @@ const make = Effect.gen(function* () {
   });
 
   const startWorktree = Effect.fn("VmDelegation.startWorktree")(
-    function* (thread: OrchestrationV2AppThread, name: string) {
+    function* (thread: OrchestrationV2AppThread, title: string) {
+      // Titles often name files, whose slashes would nest the branch.
+      const name = title.replaceAll("/", " ");
       const vmId = threadVmId(thread);
       const project = yield* projects.get(thread.projectId);
       if (Option.isNone(project)) return yield* unavailable("The project is gone.");
