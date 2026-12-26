@@ -10,7 +10,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, adds the project's [network credentials](#network-credentials), and those you [gave this VM](#when-an-agent-asks-for-a-credential), to requests for their hosts, and pushes upstream with your Git credentials on the host.
 - **Network**: The VM has no network card and no DNS. Every request goes through T3 Code, which blocks everything except Claude, the project's repository, T3 Code's tools for the thread, [MCP servers you allow](#mcp-servers), and HTTPS to hosts on the project's [network allowlist](#network-allowlist). Your computer, your local network, and the T3 Code server are not reachable from the VM.
 - **Agent configuration**: Claude gets no MCP server configuration, settings (`settings.json` holds hooks, permissions and environment values), login, or history from your machine, and none of the provider instance's launch arguments. Unless you turn off [**Your Claude config in VMs**](#your-claude-config), it gets a read-only copy of your `CLAUDE.md`, skills and plugins. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
-- **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), wait for its own background work (`t3_background_wait`), [ask you for a credential](#when-an-agent-asks-for-a-credential) it never sees (`request_secret`), and check and show [visuals](./html-renders.md) (`html_preview`, `html_render`), which T3 Code draws on your machine in Chromium's sandbox. It can also [delegate tasks](./subagents.md#delegation-in-a-vm) that run in the same VM or a new one, and check, cancel and message those (`delegate_task`, `task_status`, `task_cancel`, `t3_thread_send`). It can't start, read, or control any other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are available only if you [allow them](#mcp-servers).
+- **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), wait for its own background work (`t3_background_wait`), [ask you for a credential](#when-an-agent-asks-for-a-credential) it never sees (`request_secret`), and check and show [visuals](./html-renders.md) (`html_preview`, `html_render`), which T3 Code draws on your machine in Chromium's sandbox. It can also [delegate tasks](./subagents.md#delegation-in-a-vm) that run in the same VM or a new one, and check, cancel and message those (`delegate_task`, `task_status`, `task_cancel`, `t3_thread_send`). For a project on github.com it can read [pull requests and CI logs, and open pull requests](#pull-requests-and-ci) (`pull_request_list`, `pull_request_read`, `ci_logs`, `pull_request_create`). It can't start, read, or control any other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are available only if you [allow them](#mcp-servers).
 
 ## What a VM thread doesn't isolate
 
@@ -157,10 +157,11 @@ The agent can read these files and, like anything else it reads, send them to th
 
 ## Access
 
-The **Access** button, beside the model in a VM thread's composer and beside the permissions of a new thread, shows what the thread's VM may reach: hosts on the [network](#network-allowlist), [credentials](#network-credentials) and [MCP servers](#mcp-servers). It covers the whole VM, terminals included, not one agent. Permissions are separate: they decide what the agent asks you about.
+The **Access** button, beside the model in a VM thread's composer and beside the permissions of a new thread, shows what the thread's VM may reach: the project's [pull requests](#pull-requests-and-ci), hosts on the [network](#network-allowlist), [credentials](#network-credentials) and [MCP servers](#mcp-servers). It covers the whole VM, terminals included, not one agent. Permissions are separate: they decide what the agent asks you about.
 
 A thread follows its project's settings until you change something here for this thread:
 
+- **Forge**: what agents may do with the project's pull requests on GitHub: **Off**, **Read**, or **Read + open PRs**, the default.
 - **Network**: turn a host off, or type one to add it. Turning off `files.pythonhosted.org` also turns off a wildcard that covers it, such as `*.pythonhosted.org`.
 - **Credentials**: turn off one the project has, or remove one you [gave this VM](#when-an-agent-asks-for-a-credential). New ones for the project are added in Settings.
 - **MCP servers**: turn off an allowed one. A server you haven't allowed in Settings isn't listed. One you turned on for a new thread and then stopped allowing in Settings is listed as not allowed: remove it, or the thread can't start.
@@ -244,6 +245,23 @@ The agent works with your project's Git remote, through T3 Code: it fetches the 
 - Commits made in the VM use the global Git name and email of the server's user.
 - Git LFS files that an agent adds or changes in a VM aren't uploaded to your remote: only the commits arrive there, and whoever checks them out gets an error for the missing files. Add such files from your own machine instead.
 - The Git panel, **Commit & push**, and **Create PR** are hidden for VM threads: the agent pushes from its VM.
+
+### Pull requests and CI
+
+If the project's remote is on github.com, agents in its VM threads can use your GitHub sign-in through T3 Code, which keeps it outside the VM. **Forge** in the thread's [**Access**](#access) menu sets how much, and so do **Settings → VM threads** and the project's settings for all their threads:
+
+- **Read**: list the pull requests of the project's repository, and read their description, diff, reviews, comments, checks and CI logs.
+- **Read + open PRs** (the default): also open a pull request from the thread's branch, once the agent pushed it. The agent writes the title and description, and picks a base among the repository's branches, or a draft. Anyone it mentions is notified.
+- **Off**: none of it. The agent can still push.
+
+A pull request an agent opens is yours on GitHub, and T3 Code links it to the thread. If the branch has an open one already, the agent gets that one, unchanged. Agents in VMs can't comment, review, merge, close, edit, or rerun checks.
+
+A change to **Forge** applies to the agent's next call. The VMs its agents start for their [tasks](./subagents.md#delegation-in-a-vm) begin with the same choice and then have their own.
+
+- If `origin` is your fork, pull requests are listed and opened in the fork, never in the repository it comes from.
+- Only the thread's own branch gets a pull request this way. For another branch the agent pushed, open it yourself.
+- A VM and those started for its tasks can make 200 of these calls an hour together, and try to open 10 pull requests.
+- What others write in a pull request reaches the agent, which could follow it. Choose **Off** if you don't want that.
 
 ### Save work without pushing
 

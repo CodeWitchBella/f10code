@@ -453,9 +453,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   drop `Content-Length`.
 - **What a VM may reach is resolved in one place.** [`VmAccess`](../../apps/server/src/vm/VmAccess.ts)
   puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
-  and the forge and readable-project choices, which are stored but which nothing enforces yet, so
-  clients leave them out. The proxy, setup builds, the MCP routes and page drawing ask it per
-  request, and what can't be read gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
+  the forge choice, and the readable projects, which are stored but which nothing enforces yet, so
+  clients leave them out. The proxy, setup builds, the MCP routes, the forge tools and page drawing
+  ask it per request, and what can't be read gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
   project live for the rest. Never drop a choice because it equals the settings: they can widen
   later, and it, or a copy of it, would widen with them. An off host also beats a wildcard that
   covers it, an off credential a wildcard's, and a credential reaches no host that isn't allowed.
@@ -826,8 +826,20 @@ the guest agent starts.
   global visibility on the MCP HTTP transport, covering list and call, `tool_search`, `tool_call`,
   resources and prompts, plus a refusal in `McpToolAccess.routed`. Every tool, including any added
   later, is denied to VM threads until it is added there.
-- **Add a tool only if it acts on the calling thread or its tasks in the VM, and reads nothing on the
-  host.** Other threads, projects, files, previews, devices, settings, and forge credentials are all ways out.
+- **Add a tool only if it acts on the calling thread, its tasks in the VM or its project's repository,
+  and reads nothing on the host.** Other threads, projects, files, previews, devices, settings, and
+  forge credentials are all ways out.
+- **The forge tools take no repository and no head.** Host threads' `pull_request_*` and `ci_logs`
+  take any repository the user's account can reach, and creating one works in the project folder,
+  where it could push the user's own commits. A VM gets forms of its own over
+  [`VmForge`](../../apps/server/src/vm/VmForge.ts): the repository is the project's remote as the git
+  route picks it (never `upstream`, `GH_REPO` or what `gh` has set as default there), on github.com
+  only, and is named in every request to GitHub. A pull request is opened only from the claimed
+  thread's recorded branch, where the git route sends it, and only if this VM pushed it; the worst
+  a false claim gives is the branch of another thread in the same VM. `base` must be a branch that
+  the remote has. Nothing takes a number or a repository from a linked pull request, since guest
+  output can make links. Text the guest sends in a search must stay quoted, and what goes into one
+  unquoted (a cursor's date) must have a strict form, or `repo:` in it reads any repository.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or
