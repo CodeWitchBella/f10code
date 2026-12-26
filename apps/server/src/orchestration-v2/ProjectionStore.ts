@@ -910,7 +910,7 @@ export interface ProjectionStoreV2Shape {
         readonly parentThreadId: ThreadId;
         readonly childThreadId: ThreadId;
       }>;
-      /** Turns that agents asked for in the children since then: tasks and follow-ups. */
+      /** Turns that agents asked for in the children since then: tasks, follow-ups and restarts. */
       readonly started: number;
     },
     ProjectionStoreV2Error
@@ -13376,7 +13376,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           AND child_thread_id IS NOT NULL
       `;
       const [started] = yield* sql<{ readonly count: number }>`
-        SELECT COUNT(*) AS count
+        SELECT COALESCE(SUM(1 + (
+          SELECT COUNT(*) FROM orchestration_v2_projection_run_attempts attempt
+          WHERE attempt.run_id = run.run_id
+            AND json_extract(attempt.payload_json, '$.reason') = 'steering_restart'
+        )), 0) AS count
         FROM orchestration_v2_projection_runs run
         JOIN orchestration_v2_projection_messages message
           ON message.message_id = json_extract(run.payload_json, '$.userMessageId')

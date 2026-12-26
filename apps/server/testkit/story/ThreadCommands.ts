@@ -18,6 +18,7 @@ import {
   type RuntimeMode,
   RuntimeRequestId,
   ThreadId,
+  type VmId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -40,6 +41,8 @@ interface CommandBuilderBase {
   readonly _tag: "CommandBuilder";
   readonly label: string;
   readonly threadId: ThreadId;
+  /** Sent as a message that may join the running turn, but not start one. */
+  readonly steerOnly?: boolean;
   /** Binds a story alias to the thread this command created once it commits. */
   readonly bindAlias?: (
     stored: ReadonlyArray<OrchestrationV2StoredEvent>,
@@ -113,6 +116,7 @@ interface SendOptions {
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly notification?: OrchestrationV2Notification;
   readonly explicitQueue?: true;
+  readonly steerOnly?: boolean;
 }
 
 const dispatchMessage = (
@@ -160,6 +164,9 @@ export const Thread = {
       readonly interactionMode?: ProviderInteractionMode;
       readonly branch?: string;
       readonly worktreePath?: string;
+      readonly isolation?: "vm";
+      /** Joins the VM of the thread with this id. */
+      readonly vmId?: VmId;
     } = {},
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
@@ -177,6 +184,8 @@ export const Thread = {
         interactionMode: options.interactionMode ?? "default",
         branch: options.branch ?? null,
         worktreePath: options.worktreePath ?? null,
+        ...(options.isolation === undefined ? {} : { isolation: options.isolation }),
+        ...(options.vmId === undefined ? {} : { vmId: options.vmId }),
         createdBy: "user",
         creationSource: "web",
       }),
@@ -223,6 +232,7 @@ export const Thread = {
     _tag: "CommandBuilder",
     label: `steer ${quote(text)}`,
     threadId,
+    ...(options.steerOnly === undefined ? {} : { steerOnly: options.steerOnly }),
     build: Effect.fn("Story.Thread.steer")(function* (ctx, tid) {
       const runId = yield* orFail(
         activeRunId(yield* projectionOf(ctx.orchestrator, tid)),

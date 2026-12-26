@@ -5,7 +5,6 @@
  */
 import {
   type OrchestrationV2AppThread,
-  type OrchestratorMcpThreadSendInput,
   ThreadId,
   threadVmId,
   VM_WORKTREES_PATH,
@@ -18,7 +17,6 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { vmTaskLimits, type VmTaskLimits } from "@t3tools/shared/vmAccess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -31,11 +29,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import { VmBranches } from "./VmBranches.ts";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
 import { vmMembers } from "./VmMembers.ts";
+import { VM_START_WINDOW, vmStartRefusal } from "./vmTaskStarts.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
-
-/** Turns that may wait in one task's thread; each holds its message, and starts by itself. */
-const MAX_QUEUED_FOLLOW_UPS = 5;
-const LAUNCH_WINDOW = Duration.hours(1);
 
 const FOLDER_MAX_BYTES = 64 * 1024;
 const COMMAND_TIMEOUT = Duration.seconds(30);
@@ -121,12 +116,16 @@ export class VmDelegation extends Context.Reference<{
     },
     start: (worktree: VmTaskWorktree | undefined) => Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E | VmDelegationRefusedError, R>;
-  /** Sends a message to a task's thread, within the VM's limits unless it joins the running turn. */
-  readonly followUp: <A extends { readonly delivery: string }, E, R>(
+  /**
+   * Sends a message to a task's thread. `steer` reaches the running turn or is none, when it would
+   * have to start one; only that needs no place within the VM's limits.
+   */
+  readonly followUp: <A, E, R>(
     thread: OrchestrationV2AppThread,
     childThreadId: ThreadId,
     options: {
-      readonly mode: OrchestratorMcpThreadSendInput["mode"];
+      /** Without one the message asks for a turn of its own. */
+      readonly steer: Effect.Effect<Option.Option<A>, E, R> | undefined;
       readonly isRetry: Effect.Effect<boolean>;
     },
     send: Effect.Effect<A, E, R>,
@@ -173,7 +172,7 @@ const make = Effect.gen(function* () {
   });
 
   const recentAttempts = Effect.fnUntraced(function* (vmId: VmId) {
-    const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(LAUNCH_WINDOW);
+    const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(VM_START_WINDOW);
     const recent = (attempts.get(vmId) ?? []).filter((at) => at > since);
     if (recent.length === 0) attempts.delete(vmId);
     else attempts.set(vmId, recent);
@@ -195,20 +194,20 @@ const make = Effect.gen(function* () {
     childThreadId?: ThreadId,
   ) {
     const vmId = threadVmId(thread);
-    const { working, started } = yield* projections.getDelegationLoad({
-      parentThreadIds: threads.map(({ id }) => id),
-      childThreadIds: threads.flatMap((member) => (member.vmId === undefined ? [] : [member.id])),
-      since: DateTime.subtractDuration(yield* DateTime.now, LAUNCH_WINDOW),
-    });
-    const others = working.filter((task) => task.childThreadId !== childThreadId);
-    if (others.length >= limits.running) {
+    const refusal = yield* vmStartRefusal({
+      limits,
+      threads,
+      ...(childThreadId === undefined ? {} : { followUpIn: childThreadId }),
+    }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projections));
+    if (refusal !== undefined) {
+      const { reason, limit } = refusal;
       return yield* new VmDelegationRefusedError({
-        reason: "running",
-        limit: limits.running,
-        own: others.some(({ parentThreadId }) => parentThreadId === thread.id),
+        reason,
+        limit,
+        ...(reason === "running" ? { own: refusal.parentThreadIds.includes(thread.id) } : {}),
       });
     }
-    if (Math.max(started, (yield* recentAttempts(vmId)).length) >= limits.startsPerHour) {
+    if ((yield* recentAttempts(vmId)).length >= limits.startsPerHour) {
       return yield* new VmDelegationRefusedError({ reason: "rate", limit: limits.startsPerHour });
     }
     yield* recordAttempt(vmId);
@@ -359,45 +358,25 @@ const make = Effect.gen(function* () {
         }),
       ),
     ),
-    followUp: Effect.fn("VmDelegation.followUp")((thread, childThreadId, { mode, isRetry }, send) =>
-      vmLocks.withLock(
-        threadVmId(thread),
-        Effect.gen(function* () {
-          if (yield* isRetry) return yield* send;
-          const steers = yield* Effect.gen(function* () {
-            // Read here, since a turn that ended while this waited for the lock can't be joined.
-            const { runs } = yield* projections.getThreadRecords(childThreadId, ["runs"], {
-              runStatuses: ["running", "queued"],
-            });
-            const queued = runs.filter(({ status }) => status === "queued").length;
-            const running = runs.length > queued;
-            // An automatic send waits behind earlier ones, and then is a turn of its own.
-            if (
-              mode === "steer" ||
-              (mode !== "queue" && mode !== "restart" && running && queued === 0)
-            ) {
-              return true;
-            }
-            if (queued >= MAX_QUEUED_FOLLOW_UPS) {
-              return yield* new VmDelegationRefusedError({
-                reason: "queue",
-                limit: MAX_QUEUED_FOLLOW_UPS,
-              });
-            }
-            yield* takeStart(
-              thread,
-              yield* members(threadVmId(thread)),
-              yield* limitsOf(thread),
-              childThreadId,
-            );
-            return false;
-          }).pipe(refuse);
-          const sent = yield* send;
-          // The turn ended just then, or couldn't be joined.
-          if (steers && sent.delivery !== "steered") yield* recordAttempt(threadVmId(thread));
-          return sent;
-        }),
-      ),
+    followUp: Effect.fn("VmDelegation.followUp")(
+      (thread, childThreadId, { steer, isRetry }, send) =>
+        vmLocks.withLock(
+          threadVmId(thread),
+          Effect.gen(function* () {
+            if (yield* isRetry) return yield* send;
+            const steered = steer === undefined ? Option.none() : yield* steer;
+            if (Option.isSome(steered)) return steered.value;
+            yield* Effect.gen(function* () {
+              yield* takeStart(
+                thread,
+                yield* members(threadVmId(thread)),
+                yield* limitsOf(thread),
+                childThreadId,
+              );
+            }).pipe(refuse);
+            return yield* send;
+          }),
+        ),
     ),
   });
 });

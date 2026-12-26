@@ -17,6 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { TestClock } from "effect/testing";
 
@@ -85,22 +86,23 @@ const ask = (thread: OrchestrationV2AppThread) =>
     ),
     Effect.catchTags({ VmDelegationRefusedError: ({ reason }) => Effect.succeed(reason) }),
   );
-const send = (
-  thread: OrchestrationV2AppThread,
-  childThreadId: ThreadId,
-  delivery: "started" | "queued" | "steered" | "restarted",
-  mode?: "auto" | "queue" | "steer" | "restart",
-) =>
+/** `steers`: whether the message can join the running turn, as the orchestrator would say. */
+const send = (thread: OrchestrationV2AppThread, childThreadId: ThreadId, steers?: boolean) =>
   VmDelegation.VmDelegation.pipe(
     Effect.flatMap((delegation) =>
       delegation.followUp(
         thread,
         childThreadId,
-        { mode, isRetry: Effect.succeed(false) },
-        Effect.succeed({ delivery }),
+        {
+          steer:
+            steers === undefined
+              ? undefined
+              : Effect.succeed(steers ? Option.some("steered") : Option.none()),
+          isRetry: Effect.succeed(false),
+        },
+        Effect.succeed("started"),
       ),
     ),
-    Effect.map((sent) => sent.delivery),
     Effect.catchTags({ VmDelegationRefusedError: ({ reason }) => Effect.succeed(reason) }),
   );
 const setTask = Effect.fnUntraced(function* (
@@ -182,23 +184,22 @@ it.effect("limits what a whole VM delegates, whichever of its threads asks", () 
     expect(yield* ask(parent)).toBe("running");
     expect(yield* ask(child)).toBe("running");
     // It has its place already.
-    expect(yield* send(parent, CHILD, "started")).toBe("started");
+    expect(yield* send(parent, CHILD)).toBe("started");
     yield* setTask(CHILD, GRANDCHILD, "completed");
 
     // Three starts so far, of the ten in an hour that the project may have.
     yield* startRun(CHILD, 1, "running");
     for (let sent = 0; sent < 20; sent += 1) {
-      expect(yield* send(parent, CHILD, "steered")).toBe("steered");
+      expect(yield* send(parent, CHILD, true)).toBe("steered");
     }
-    // One that came too late to steer is a start.
-    expect(yield* send(parent, CHILD, "queued")).toBe("queued");
-    for (let sent = 0; sent < 6; sent += 1) {
-      expect(yield* send(parent, CHILD, "restarted", "restart")).toBe("restarted");
+    for (let sent = 0; sent < 7; sent += 1) {
+      expect(yield* send(parent, CHILD, false)).toBe("started");
     }
-    expect(yield* send(parent, CHILD, "restarted", "restart")).toBe("rate");
-    expect(yield* send(parent, CHILD, "queued", "queue")).toBe("rate");
+    // A command can't join a turn, nor can what comes too late: each would be one of its own.
+    expect(yield* send(parent, CHILD, false)).toBe("rate");
+    expect(yield* send(parent, CHILD)).toBe("rate");
     expect(yield* ask(parent)).toBe("rate");
-    expect(yield* send(parent, CHILD, "steered", "steer")).toBe("steered");
+    expect(yield* send(parent, CHILD, true)).toBe("steered");
 
     yield* TestClock.adjust("61 minutes");
     expect(yield* ask(parent)).toBe("started");
@@ -225,10 +226,9 @@ it.effect("lets only a few messages wait in a task's thread", () =>
     yield* create([parent, child]);
     yield* startRun(CHILD, 1, "running");
     for (let ordinal = 2; ordinal <= 6; ordinal += 1) yield* startRun(CHILD, ordinal, "queued");
-    expect(yield* send(parent, CHILD, "queued", "queue")).toBe("queue");
-    // Behind a waiting message, an automatic send waits too.
-    expect(yield* send(parent, CHILD, "queued")).toBe("queue");
-    expect(yield* send(parent, CHILD, "steered", "steer")).toBe("steered");
+    expect(yield* send(parent, CHILD)).toBe("queue");
+    expect(yield* send(parent, CHILD, false)).toBe("queue");
+    expect(yield* send(parent, CHILD, true)).toBe("steered");
   }).pipe(Effect.provide(layerDelegation({}))),
 );
 

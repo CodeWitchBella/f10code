@@ -19,12 +19,14 @@ import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../../src/persistence/Sqlite.ts";
 import * as PreviewAgentActivity from "../../src/preview/PreviewAgentActivity.ts";
+import { SteerOnly } from "../../src/orchestration-v2/DispatchModeLimit.ts";
 import * as EffectWorker from "../../src/orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
@@ -53,10 +55,14 @@ export interface StoryOptions extends Pick<
   | "continueThreadsAfterServerUpdate"
   | "responseStreamingMode"
   | "wrapProjectionStore"
+  | "providerInstances"
 > {
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
-  readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
+  readonly settings?: {
+    readonly backgroundCompactionEnabled?: boolean;
+    readonly vmTaskStartsPerHour?: number;
+  };
 }
 
 export interface StoryRunner<Key extends string> {
@@ -238,7 +244,10 @@ const run = Effect.fn("Story.run")(function* (
             builder.peerId === undefined
               ? yield* builder.build(commandContext, threadId)
               : yield* builder.build(commandContext, threadId, resolve(builder.peerId));
-          const result = yield* orchestrator.dispatch(command).pipe(Effect.result);
+          const steerOnly = builder.steerOnly ? { refused: yield* Ref.make(false) } : undefined;
+          const result = yield* orchestrator
+            .dispatch(command)
+            .pipe(Effect.provideService(SteerOnly, steerOnly), Effect.result);
           if (result._tag === "Success") {
             lastOutcome = { _tag: "Accepted" };
             const bound = builder.bindAlias?.(result.success.storedEvents);

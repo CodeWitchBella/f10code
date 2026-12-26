@@ -224,6 +224,7 @@ import {
   narrowToCeiling,
   type RuntimeModeCeiling,
   runtimeModeCeilingRefusal,
+  SteerOnly,
   threadsStartingWork,
 } from "./DispatchModeLimit.ts";
 import {
@@ -274,6 +275,7 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { lateSteerFits } from "../vm/vmTaskStarts.ts";
 import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import { vmIdOf, vmMembers, withVmAccess } from "../vm/VmMembers.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
@@ -425,6 +427,16 @@ export class OrchestratorSteerBlockedByQuestionError extends Schema.TaggedError<
   }
 }
 
+/** A `SteerOnly` message that the running turn can't take as it is. */
+export class OrchestratorSteerNeedsTurnError extends Schema.TaggedError<OrchestratorSteerNeedsTurnError>()(
+  "OrchestratorSteerNeedsTurnError",
+  { commandId: CommandId, threadId: ThreadId },
+) {
+  override get message(): string {
+    return `Thread ${this.threadId} has no running turn that can take this message.`;
+  }
+}
+
 const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 
 /** The ceiling refusal under however many dispatch errors wrapped it on the way out. */
@@ -493,6 +505,7 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
   OrchestratorSteerBlockedByQuestionError,
+  OrchestratorSteerNeedsTurnError,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -721,7 +734,9 @@ export const droppedSteerText = (steer: {
   /** The sender's agent works in a VM, where it can't read other threads. */
   readonly vm: boolean;
 }) =>
-  `Your steer to thread ${steer.threadId} may not have been delivered: Stop ended its turn before the agent confirmed reading it, though the agent may already have acted on it. ${steer.vm ? "Check what it did, with task_status or in its files," : "Read that thread with t3_thread_read"} before you send it again with t3_thread_send: "${steer.text}"`;
+  steer.vm
+    ? `Your steer to thread ${steer.threadId} may not have been delivered: its turn ended before the agent confirmed reading it, though the agent may already have acted on it. The same goes for any others you sent into that turn. Check what it did, with task_status or in its files, before you send it again with t3_thread_send: "${steer.text}"`
+    : `Your steer to thread ${steer.threadId} may not have been delivered: Stop ended its turn before the agent confirmed reading it, though the agent may already have acted on it. Read that thread with t3_thread_read before you send it again with t3_thread_send: "${steer.text}"`;
 
 /** Run ordinals can skip values: a queued run moves past newer runs when it starts. */
 function nextRunOrdinal(projection: Pick<OrchestrationV2ThreadProjection, "runs">): number {
@@ -7151,6 +7166,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
 
+  const refuseSteerOnly = Effect.fn("Orchestrator.refuseSteerOnly")(function* (
+    command: Pick<OrchestrationV2ServerCommand, "commandId">,
+    threadId: ThreadId,
+  ) {
+    const steerOnly = yield* SteerOnly;
+    if (steerOnly === undefined) return;
+    yield* Ref.set(steerOnly.refused, true);
+    return yield* new OrchestratorSteerNeedsTurnError({ commandId: command.commandId, threadId });
+  });
+
   const refuseAboveDispatchModeLimit = Effect.fn("orchestrationV2.dispatch.refuseAboveModeLimit")(
     function* (
       command: OrchestrationV2ServerCommand,
@@ -8003,6 +8028,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       return;
     }
+    yield* refuseSteerOnly(input.command, input.command.threadId);
 
     const currentAttempt = input.projection.attempts.find(
       (candidate) => candidate.id === targetRun.activeAttemptId,
@@ -8687,6 +8713,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           occurredAt: yield* DateTime.now,
           payload: projection.thread,
+        });
+        return;
+      }
+      // A VM's agent sent it without taking one of the VM's starts. It may become a turn when there
+      // is one left; otherwise its sender hears that it was dropped.
+      const steer = projection.turnItems.find(
+        (item) => item.type === "user_message" && item.messageId === command.messageId,
+      );
+      if (
+        steer !== undefined &&
+        command.createdBy === "agent" &&
+        command.creationSource === "mcp" &&
+        !(yield* lateSteerFits(projection.thread, command.senderThreadId).pipe(
+          Effect.provideService(ProjectionStoreV2, projectionStore),
+          Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
+          mapDispatchError(command),
+        ))
+      ) {
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId: source.id,
+          ...(steer.nodeId === null ? {} : { nodeId: steer.nodeId }),
+          providerInstanceId: source.providerInstanceId,
+          occurredAt: now,
+          payload: { ...steer, status: "cancelled", completedAt: now, updatedAt: now },
         });
         return;
       }
@@ -9459,6 +9515,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       }
     }
+    if (dispatchMode.type !== "steer_active") yield* refuseSteerOnly(command, command.threadId);
     if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
       yield* ensureGoalCommandSupported(command, command, modelSelection.instanceId);
       yield* dispatchSteerIntoRun({
@@ -19469,7 +19526,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
-            cause._tag === "OrchestratorSteerBlockedByQuestionError"
+            cause._tag === "OrchestratorSteerBlockedByQuestionError" ||
+            cause._tag === "OrchestratorSteerNeedsTurnError"
           ) {
             return yield* cause;
           }
@@ -19694,6 +19752,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* mapDispatchError(command)(
         startNextQueuedRun(command.threadId, { latestRunEnded: true }),
       );
+    }
+    if (command.type === "message.dispatch" && command.steerFollowUpOfRunId !== undefined) {
+      const { steerFollowUpOfRunId } = command;
+      if (
+        committed.storedEvents.some(
+          ({ event }) => event.type === "turn-item.updated" && event.payload.status === "cancelled",
+        )
+      ) {
+        // Outside this thread's lock: the notice takes the sender's.
+        yield* threadReactions.run(
+          command.threadId,
+          notifyDroppedSteerSenders(command.threadId, steerFollowUpOfRunId).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to tell a sender its steer was dropped", {
+                threadId: command.threadId,
+                cause,
+              }),
+            ),
+          ),
+        );
+      }
     }
 
     // A read after a push releases the wakes held for it, as does a stopped or unlinked watch. The
@@ -19950,13 +20029,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (senderThreadId === undefined || senderThreadId === threadId) continue;
       const sender = yield* projectionStore.getThreadShell(senderThreadId);
       if (sender === null || sender.archivedAt !== null) continue;
-      const key = `${threadId}:${message.id}`;
+      const vm = sender.isolation === "vm";
+      // Each notice is a turn no limit counts, so a VM's agent gets one for a turn, not a message.
+      const key = `${threadId}:${vm ? `${senderThreadId}:${runId}` : message.id}`;
       yield* dispatchWithReceipt({
         type: "message.dispatch",
         commandId: CommandId.make(`server:dropped-steer:${key}`),
         threadId: senderThreadId,
         messageId: MessageId.make(`message:dropped-steer:${key}`),
-        text: droppedSteerText({ threadId, text: message.text, vm: sender.isolation === "vm" }),
+        text: droppedSteerText({ threadId, text: message.text, vm }),
         notification: {
           source: { kind: "system" },
           outcome: "unknown",

@@ -4,8 +4,11 @@ import {
   ProviderInstanceId,
   RuntimeRequestId,
   ScheduledTaskId,
+  type ServerProvider,
+  VmId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
@@ -949,4 +952,53 @@ describe("Regressions: Steering & Stop Safety", () => {
       );
     },
   );
+
+  it.effect("a VM's agent can't turn a steer into a turn its VM has no place for", () => {
+    const parent = Thread.ref("vm-parent");
+    const child = Thread.ref("vm-child");
+    const vmId = VmId.make(parent);
+    const fromParent = {
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: parent,
+    } as const;
+    return Story.make({
+      name: "vm-steer-only",
+      settings: { vmTaskStartsPerHour: 1 },
+      providerInstances: {
+        getInstance: () =>
+          Effect.succeed({
+            snapshot: {
+              getSnapshot: Effect.succeed({ supportsVmIsolation: true } as ServerProvider),
+            },
+          } as ProviderInstance),
+      },
+    })(
+      Story.when(Thread.create(parent, { isolation: "vm", worktreePath: "/work" })),
+      Story.when(Thread.create(child, { isolation: "vm", vmId, worktreePath: "/work" })),
+      // The one turn that the VM's agents may start in this hour.
+      Story.when(Thread.send(child, "first", fromParent)),
+      Story.turnStarts(child, /first/),
+
+      Story.when(Thread.steer(child, "/goal more", { ...fromParent, steerOnly: true })),
+      Story.rejected("OrchestratorSteerNeedsTurnError"),
+      Story.runs(child, ["running"]),
+
+      Story.when(Thread.steer(child, "one", { ...fromParent, steerOnly: true })),
+      Story.call(Provider.steerTurn, { threadId: child, text: /one/ }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.when(Thread.steer(child, "two", { ...fromParent, steerOnly: true })),
+      Story.call(Provider.steerTurn, { threadId: child, text: /two/ }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.runs(child, ["running"]),
+      // One notice for both.
+      Story.turnStarts(parent, /may not have been delivered.*"one"/s),
+      Story.runs(parent, ["running"]),
+
+      Story.emit(Provider.turnCompleted(child)),
+      Story.when(Thread.steer(child, "late", { ...fromParent, steerOnly: true })),
+      Story.rejected("OrchestratorSteerNeedsTurnError"),
+      Story.runs(child, ["completed"]),
+    );
+  });
 });

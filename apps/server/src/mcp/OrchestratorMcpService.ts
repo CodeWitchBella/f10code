@@ -120,6 +120,7 @@ import {
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
+  SteerOnly,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import type {
   ProjectionRecordField,
@@ -3015,17 +3016,30 @@ const make = Effect.gen(function* () {
     }
     // One key for the send and the check, or a send without one could never be a retry of itself.
     const key = yield* requestKey(input.clientRequestId);
+    const send = sendToThread(callerScope, { ...input, clientRequestId: key });
+    const steer = Effect.gen(function* () {
+      const refused = yield* Ref.make(false);
+      return yield* send.pipe(
+        Effect.provideService(SteerOnly, { refused }),
+        Effect.asSome,
+        Effect.catch((error) =>
+          Effect.flatMap(Ref.get(refused), (needsTurn) =>
+            needsTurn ? Effect.succeedNone : Effect.fail(error),
+          ),
+        ),
+      );
+    });
     return yield* vmDelegation
       .followUp(
         parent.thread,
         target.id,
         {
-          mode: input.mode,
+          steer: input.mode === "queue" || input.mode === "restart" ? undefined : steer,
           isRetry: threadManagement.hasReceipt(
             stableCommandId({ scope: callerScope, requestKey: key, operation: "thread-send" }),
           ),
         },
-        sendToThread(callerScope, { ...input, clientRequestId: key }),
+        send,
       )
       .pipe(vmRefusal);
   });
