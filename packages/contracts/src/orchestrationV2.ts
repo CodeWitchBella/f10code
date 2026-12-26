@@ -78,7 +78,7 @@ import {
   ThreadPullRequestWatch,
   PullRequestWatchUntil,
 } from "./threadPullRequest.ts";
-import { VmAccessChange, VmAccessOverrides, VmId, VmSetupMissing } from "./vm.ts";
+import { VmAccessChange, VmAccessOverrides, VmId, VmWorktreePath, VmSetupMissing } from "./vm.ts";
 import {
   ProviderApprovalDecision,
   ProviderApprovalFullAccessOverride,
@@ -659,6 +659,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   isolation: Schema.optional(Schema.Literal("vm")),
   /** The VM it works in, when that is another thread's. Set by the server only, at creation. */
   vmId: Schema.optional(VmId),
+  /** The Git worktree in that VM it works in, set with `vmId`; absent for one in `/workspace`. */
+  vmWorktreePath: Schema.optional(VmWorktreePath),
   /**
    * What a VM's access changes over its project's settings; not in shells. Only the thread the VM is
    * named for has it, also once deleted: a thread with a `vmId` stores none of its own.
@@ -2851,6 +2853,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   isolation: Schema.optional(Schema.Literal("vm")),
   /** The VM it works in, when that is another thread's. */
   vmId: Schema.optional(VmId),
+  /** The Git worktree in that VM it works in; absent for one in `/workspace`. */
+  vmWorktreePath: Schema.optional(VmWorktreePath),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -2879,6 +2883,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   worktreePath: Schema.optionalKey(OrchestrationV2ThreadShell.fields.worktreePath),
   isolation: OrchestrationV2ThreadShell.fields.isolation,
   vmId: OrchestrationV2ThreadShell.fields.vmId,
+  vmWorktreePath: OrchestrationV2ThreadShell.fields.vmWorktreePath,
   linkedPullRequest: OrchestrationV2ThreadShell.fields.linkedPullRequest,
   pullRequests: OrchestrationV2ThreadShell.fields.pullRequests,
   branchPullRequest: OrchestrationV2ThreadShell.fields.branchPullRequest,
@@ -4141,6 +4146,13 @@ export const OrchestrationV2Command = Schema.Union([
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
     workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+    /**
+     * Only the server sets this, for a VM thread's child that gets its own Git worktree in the VM.
+     * Without it the child works in its parent's folder.
+     */
+    vmWorktree: Schema.optional(
+      Schema.Struct({ path: VmWorktreePath, branch: TrimmedNonEmptyString }),
+    ),
     // Defaults to settled_only; fire-and-forget wakes require always.
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
     createdAt: Schema.optional(Schema.DateTimeUtc),

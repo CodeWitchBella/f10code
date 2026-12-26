@@ -313,7 +313,13 @@ describe("Claude in a thread's VM", () => {
         providerSessionId: ProviderSessionId.make("session-vm"),
         ...(input.resume ? { resume: true } : {}),
         vm: {
-          execution: { threadId, vmId, mirrorDir: input.mirrorDir, guestAuth: "oauth" },
+          execution: {
+            threadId,
+            vmId,
+            folder: "/workspace",
+            mirrorDir: input.mirrorDir,
+            guestAuth: "oauth",
+          },
           branch: "t3/vm-thread",
         },
         options: {
@@ -515,7 +521,10 @@ describe("Claude in a thread's VM", () => {
       const fake = yield* FakeVmRuntime;
       fake.guestFiles(vmId).set("/home/agent/outside/forged", new TextEncoder().encode("x"));
 
-      yield* syncClaudeVmMirror({ threadId, vmId, mirrorDir, guestAuth: "oauth" }, "../outside");
+      yield* syncClaudeVmMirror(
+        { threadId, vmId, folder: "/workspace", mirrorDir, guestAuth: "oauth" },
+        "../outside",
+      );
 
       assert.deepEqual(yield* fileSystem.readDirectory(outside), ["keep"]);
     }).pipe(Effect.provide(vmLayer)),

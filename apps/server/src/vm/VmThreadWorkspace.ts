@@ -1,10 +1,17 @@
 /**
  * A VM thread's guest, made ready for whoever works in it: an agent or a terminal. A fresh data
- * disk gets the thread's branch checked out over its project layer and the host user's git
- * identity, and the transcript mirror goes back into a guest without transcripts, so Claude can
+ * disk gets the thread's branch checked out over its project layer, or in the thread's own Git
+ * worktree beside it, and the host user's git identity, and the transcript mirror goes back into a guest without transcripts, so Claude can
  * resume after its disk was deleted.
  */
-import { ThreadId, VmId } from "@t3tools/contracts";
+import {
+  type OrchestrationV2AppThread,
+  ThreadId,
+  threadVmId,
+  VM_WORKSPACE_PATH,
+  VmId,
+  vmThreadFolder,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import {
@@ -20,8 +27,10 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -75,11 +84,22 @@ export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscr
   }
 }
 
+/** The thread's own Git worktree can't be made, such as when another folder has its branch. */
+export class VmThreadWorktreeError extends Schema.TaggedError<VmThreadWorktreeError>()(
+  "VmThreadWorktreeError",
+  { threadId: ThreadId, folder: Schema.String, detail: Schema.String },
+) {
+  override get message(): string {
+    return `T3 Code could not make this thread's Git worktree ${this.folder} in its VM. ${this.detail}`;
+  }
+}
+
 export type VmThreadPrepareError =
   | VmThreadNoBranchError
   | VmThreadCloneError
   | VmThreadCheckoutError
   | VmThreadUncommittedError
+  | VmThreadWorktreeError
   | VmThreadTranscriptsError;
 
 // A fresh disk shows its layer's detached checkout: fetch what changed since the layer was built
@@ -127,18 +147,78 @@ const PROVISION_SCRIPT = [
   `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
 ].join("\n");
 
+// A thread's worktree is made when it is missing: at its first turn, after the VM was made anew, and
+// when the agent removed it. Its branch is still in the VM's repository, or on a fresh disk comes
+// from where the git route says it starts. `/workspace` stays as it is.
+const WORKTREE_EXIT = 5;
+const WORKTREE_PROVISION_SCRIPT = [
+  "set -e",
+  '[ -z "$2" ] || git config --global user.name "$2"',
+  '[ -z "$3" ] || git config --global user.email "$3"',
+  "git config --global push.autoSetupRemote true",
+  'if [ "$(git -C "$4" rev-parse --show-toplevel 2>/dev/null || true)" != "$4" ]; then',
+  "  cd /workspace",
+  `  git rev-parse --git-dir >/dev/null || exit ${NO_REPOSITORY_EXIT}`,
+  '  if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
+  "    git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/t3/start:refs/t3/start' >&2",
+  '    git branch --quiet --no-track "$1" refs/t3/start >&2',
+  '    if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then',
+  '      git branch --quiet --set-upstream-to "origin/$1" "$1" >&2',
+  "    fi",
+  "    git update-ref -d refs/t3/start",
+  "  fi",
+  "  git worktree prune",
+  '  mkdir -p "${4%/*}"',
+  `  git worktree add --quiet "$4" "$1" >&2 || exit ${WORKTREE_EXIT}`,
+  "  sync",
+  "fi",
+  `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
+].join("\n");
+
+const REMOVE_WORKTREE_SCRIPT = `cd /workspace
+[ -e "$1" ] || { git worktree prune; exit 0; }
+git worktree remove -- "$1"
+`;
+
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
+
+/** What a thread works on in which VM. */
+export interface VmThreadPlace {
+  readonly threadId: ThreadId;
+  readonly vmId: VmId;
+  readonly branch: string | null;
+  /** `/workspace`, or the thread's own Git worktree. */
+  readonly folder: string;
+}
+
+export const vmThreadPlace = (
+  thread: Pick<OrchestrationV2AppThread, "id" | "vmId" | "vmWorktreePath" | "branch">,
+): VmThreadPlace => ({
+  threadId: thread.id,
+  vmId: threadVmId(thread),
+  branch: thread.branch,
+  folder: vmThreadFolder(thread),
+});
 
 export class VmThreadWorkspace extends Context.Reference<{
   /** Boots the thread's VM, or reuses it, and provisions what its disk is missing. */
-  readonly prepare: (input: {
-    readonly threadId: ThreadId;
+  readonly prepare: (
+    input: VmThreadPlace,
+  ) => Effect.Effect<VmHandle, VmError | VmThreadPrepareError>;
+  /**
+   * Removes a deleted thread's Git worktree from a VM that others still work in. One with changes
+   * that aren't committed stays, and its branch does in any case.
+   */
+  readonly removeWorktree: (input: {
     readonly vmId: VmId;
-    readonly branch: string | null;
-  }) => Effect.Effect<VmHandle, VmError | VmThreadPrepareError>;
+    readonly folder: string;
+  }) => Effect.Effect<void, VmError>;
 }>("t3/vm/VmThreadWorkspace", {
   // Fails closed, like the runtime: a server or harness without it prepares no guest.
-  defaultValue: () => ({ prepare: () => Effect.fail(notProvided) }),
+  defaultValue: () => ({
+    prepare: () => Effect.fail(notProvided),
+    removeWorktree: () => Effect.void,
+  }),
 }) {}
 
 const make = Effect.gen(function* () {
@@ -170,19 +250,23 @@ const make = Effect.gen(function* () {
   // fresh disk would race for its index.
   const vmLocks = yield* KeyedLock.make<VmId>();
 
-  const provision = Effect.fnUntraced(function* (threadId: ThreadId, vmId: VmId, branch: string) {
+  const provision = Effect.fnUntraced(function* (
+    { threadId, vmId, folder }: VmThreadPlace,
+    branch: string,
+  ) {
+    const ownWorktree = folder !== VM_WORKSPACE_PATH;
     const handle = yield* runtime.ensure(vmId);
     const identity = yield* hostGitIdentity;
     const provisioned = yield* handle.exec({
       command: [
         "/bin/sh",
         "-c",
-        PROVISION_SCRIPT,
+        ownWorktree ? WORKTREE_PROVISION_SCRIPT : PROVISION_SCRIPT,
         "sh",
         branch,
         identity.name ?? "",
         identity.email ?? "",
-        VmId.make(threadId) === vmId ? "" : "shared",
+        ownWorktree ? folder : VmId.make(threadId) === vmId ? "" : "shared",
       ],
       cwd: VM_GUEST_HOME,
       // The branch it fetches is this thread's.
@@ -193,6 +277,13 @@ const make = Effect.gen(function* () {
     }
     if (provisioned.exitCode === NO_REPOSITORY_EXIT) {
       return yield* new VmThreadCheckoutError({ threadId, cause: provisioned.stderr });
+    }
+    if (ownWorktree && provisioned.exitCode === WORKTREE_EXIT) {
+      return yield* new VmThreadWorktreeError({
+        threadId,
+        folder,
+        detail: provisioned.stderr.trim().slice(0, 500),
+      });
     }
     if (provisioned.exitCode !== 0) {
       return yield* new VmThreadCloneError({ threadId, cause: provisioned.stderr });
@@ -209,17 +300,30 @@ const make = Effect.gen(function* () {
   });
 
   return {
-    prepare: Effect.fn("VmThreadWorkspace.prepare")(function* (input: {
-      readonly threadId: ThreadId;
-      readonly vmId: VmId;
-      readonly branch: string | null;
-    }) {
+    prepare: Effect.fn("VmThreadWorkspace.prepare")(function* (input: VmThreadPlace) {
       if (input.branch === null) {
         return yield* new VmThreadNoBranchError({ threadId: input.threadId });
       }
-      return yield* vmLocks.withLock(
-        input.vmId,
-        provision(input.threadId, input.vmId, input.branch),
+      return yield* vmLocks.withLock(input.vmId, provision(input, input.branch));
+    }),
+    removeWorktree: Effect.fn("VmThreadWorkspace.removeWorktree")(function* ({ vmId, folder }) {
+      const state = yield* Stream.runHead(runtime.state(vmId));
+      if (Option.isNone(state) || state.value.status === "absent") return;
+      yield* vmLocks.withLock(
+        vmId,
+        Effect.gen(function* () {
+          const handle = yield* runtime.ensure(vmId);
+          const removed = yield* handle.exec({
+            command: ["/bin/sh", "-c", REMOVE_WORKTREE_SCRIPT, "sh", folder],
+            cwd: VM_GUEST_HOME,
+          });
+          if (removed.exitCode === 0) return;
+          yield* Effect.logInfo("Kept a deleted thread's Git worktree in its VM", {
+            vmId,
+            folder,
+            detail: removed.stderr.trim().slice(0, 500),
+          });
+        }),
       );
     }),
   };

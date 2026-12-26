@@ -179,6 +179,7 @@ import {
   resolveIdleCompaction,
   isDelegatedAppThread,
   threadVmId,
+  VM_WORKSPACE_PATH,
 } from "@t3tools/contracts";
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
@@ -282,6 +283,7 @@ import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapsh
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+  T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS,
   t3CodeOrchestrationInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -3013,9 +3015,11 @@ export function makeClaudeQueryOptions(hostInput: {
         }) +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
-            : t3CodeOrchestrationInstructions({
-                widgetRouting: input.homeWidgetsAvailable === true,
-              }) +
+            : (input.vm === true
+                ? T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS
+                : t3CodeOrchestrationInstructions({
+                    widgetRouting: input.homeWidgetsAvailable === true,
+                  })) +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
               CLAUDE_SEND_TO_USER_INSTRUCTIONS +
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
@@ -7007,6 +7011,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : {
                   threadId: input.threadId,
                   vmId,
+                  folder: input.runtimePolicy.cwd ?? VM_WORKSPACE_PATH,
                   mirrorDir: vmMirrorDirectory(path, adapterOptions.vm.baseDir, vmId),
                   guestAuth: yield* adapterOptions.vm.guestAuth,
                 };
@@ -7032,6 +7037,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 Effect.provideService(Path.Path, path),
                 Effect.provideService(VmRuntime, vmRuntime),
               );
+        const syncVmSubagents = (sessionId: string) =>
+          vmExecution === undefined
+            ? Effect.void
+            : syncVmMirror(claudeVmSubagentsPath(vmExecution, sessionId));
         // A VM thread's uploads are copied into its guest so its prompt can name them there.
         const stageVmAttachments = Effect.fn("ClaudeAdapter.stageVmAttachments")(
           function* (attachments: ReadonlyArray<ChatAttachment>) {
@@ -9008,7 +9017,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ) {
             return undefined;
           }
-          yield* syncVmMirror(claudeVmSubagentsPath(nativeThreadId));
+          yield* syncVmSubagents(nativeThreadId);
           const model = yield* queryRunner
             .subagentModel({
               sessionId: nativeThreadId,
@@ -9046,7 +9055,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           ) {
             return;
           }
-          yield* syncVmMirror(claudeVmSubagentsPath(resume.nativeThreadId));
+          yield* syncVmSubagents(resume.nativeThreadId);
           const launchToolUseId = yield* queryRunner
             .subagentLaunchToolUseId({
               sessionId: resume.nativeThreadId,
@@ -9641,7 +9650,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           // A VM guest chooses the task id; never probe a host path it names.
           const transcriptName = workflowAgentTranscriptName(taskId);
           if (cwd === null || transcriptName === undefined) return undefined;
-          yield* syncVmMirror(claudeVmSubagentsPath(context.nativeThreadId));
+          yield* syncVmSubagents(context.nativeThreadId);
           const configured = stateEnvironment.CLAUDE_CONFIG_DIR?.trim();
           const configDir = configured ? path.resolve(cwd, configured) : undefined;
           const projectsDir = path.join(

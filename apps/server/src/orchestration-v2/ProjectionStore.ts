@@ -2529,6 +2529,9 @@ export function threadShellFromProjection(
       ? {}
       : { toolOverrides: projection.thread.toolOverrides }),
     ...(projection.thread.vmId === undefined ? {} : { vmId: projection.thread.vmId }),
+    ...(projection.thread.vmWorktreePath === undefined
+      ? {}
+      : { vmWorktreePath: projection.thread.vmWorktreePath }),
     ...(projection.thread.isolation === undefined
       ? {}
       : { isolation: projection.thread.isolation }),
@@ -2816,6 +2819,9 @@ function shellFromState(input: {
       ? {}
       : { toolOverrides: input.state.thread.toolOverrides }),
     ...(input.state.thread.vmId === undefined ? {} : { vmId: input.state.thread.vmId }),
+    ...(input.state.thread.vmWorktreePath === undefined
+      ? {}
+      : { vmWorktreePath: input.state.thread.vmWorktreePath }),
     ...(input.state.thread.isolation === undefined
       ? {}
       : { isolation: input.state.thread.isolation }),

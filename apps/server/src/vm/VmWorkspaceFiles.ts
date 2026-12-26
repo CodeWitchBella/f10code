@@ -1,5 +1,5 @@
 /**
- * The Files panel and file search for a VM thread: its guest's `/workspace`, read by commands run
+ * The Files panel and file search for a VM thread: its folder in the guest, read by commands run
  * in the guest. The host checkout is never read for it. Client paths are checked here before they
  * reach the guest, and the guest's answers are bounded and parsed as untrusted.
  */
@@ -16,8 +16,8 @@ import {
   type ProjectSearchEntriesInput,
   type ProjectSearchEntriesResult,
   type ThreadId,
-  VM_WORKSPACE_PATH,
   threadVmId,
+  vmThreadFolder,
 } from "@t3tools/contracts";
 import { isProjectFaviconPath } from "@t3tools/shared/projectFavicon";
 import {
@@ -82,6 +82,11 @@ const fileError = (failure: ProjectFileFailure, message: string, cause?: unknown
 
 const notProvided = "VM threads aren't available on this server.";
 
+interface ThreadGuest {
+  readonly handle: VmHandle;
+  readonly folder: string;
+}
+
 export interface VmWorkspaceFilesShape {
   readonly list: (
     threadId: ThreadId,
@@ -102,7 +107,8 @@ export interface VmWorkspaceFilesShape {
   ) => Effect.Effect<ProjectReadFileResult, VmWorkspaceFileError>;
   /**
    * The first `maxBytes` of a regular guest file the thread's own agent names by absolute path,
-   * and the size the guest gave. Its real path must be in `/workspace` or `/tmp`.
+   * and the size the guest gave. Its real path must be in `/workspace`, the thread's own worktree
+   * or `/tmp`.
    */
   readonly readAgentFile: (
     threadId: ThreadId,
@@ -140,7 +146,7 @@ const OUTPUT_MAX_BYTES = 4 * 1024 * 1024;
 const FILE_LIST_TTL = Duration.seconds(5);
 
 // Client paths reach these scripts as arguments, never as script text. A path that resolves out of
-// /workspace (through a link) is refused in the guest, and so is a folder that is its own ancestor.
+// the thread's folder (through a link) is refused in the guest, and so is a folder that is its own ancestor.
 const LIST_SCRIPT = `root=$(pwd -P) || exit 2
 dir=$(realpath -e -- "./$1") || exit 3
 case "$dir" in "$root" | "$root"/*) ;; *) exit 4 ;; esac
@@ -180,7 +186,7 @@ const READ_AGENT_FILE_SCRIPT = `[ -e "$1" ] || exit 3
 [ -r "$1" ] || exit 3
 exec 3<"$1" || exit 3
 file=$(readlink /proc/self/fd/3) || exit 2
-case "$file" in /workspace/*|/tmp/*) ;; *) exit 4 ;; esac
+case "$file" in /workspace/*|"$3"/*|/tmp/*) ;; *) exit 4 ;; esac
 [ -f /proc/self/fd/3 ] || exit 5
 stat -L -c %s /proc/self/fd/3 || exit 2
 exec head -c "$2" <&3
@@ -203,15 +209,13 @@ const script = (body: string, ...args: ReadonlyArray<string>) => [
 
 /**
  * A request path as a path below the guest's workspace: `""` for the workspace itself, undefined
- * when it leads out of it. Absolute paths count only under `/workspace`.
+ * when it leads out of it. Absolute paths count only under `folder`, where the thread works.
  */
-const guestWorkspacePath = (requested: string): string | undefined => {
+const guestWorkspacePath = (requested: string, folder: string): string | undefined => {
   let relative = requested;
   if (relative.startsWith("/")) {
-    if (relative !== VM_WORKSPACE_PATH && !relative.startsWith(`${VM_WORKSPACE_PATH}/`)) {
-      return undefined;
-    }
-    relative = relative.slice(VM_WORKSPACE_PATH.length);
+    if (relative !== folder && !relative.startsWith(`${folder}/`)) return undefined;
+    relative = relative.slice(folder.length);
   } else if (relative.startsWith("~")) {
     return undefined;
   }
@@ -408,18 +412,24 @@ export const make = Effect.gen(function* () {
         onError("This thread's VM is stopped. Its next turn or terminal starts it."),
       );
     }
-    return yield* runtime
+    const handle = yield* runtime
       .ensure(threadVmId(thread))
       .pipe(Effect.mapError((cause) => onError(cause.message, cause)));
+    return { handle, folder: vmThreadFolder(thread) } satisfies ThreadGuest;
   });
 
   const run = <E>(
-    handle: VmHandle,
+    { handle, folder }: ThreadGuest,
     command: ReadonlyArray<string>,
     maxOutputBytes: number,
     onError: (message: string, cause?: unknown) => E,
   ) =>
-    runGuestCommand(handle, { command, maxOutputBytes, timeout: COMMAND_TIMEOUT }).pipe(
+    runGuestCommand(handle, {
+      command,
+      cwd: folder,
+      maxOutputBytes,
+      timeout: COMMAND_TIMEOUT,
+    }).pipe(
       Effect.mapError((cause) => onError(cause.message, cause)),
       Effect.flatMap((result) =>
         Effect.fromOption(result).pipe(
@@ -433,7 +443,7 @@ export const make = Effect.gen(function* () {
   const searchFailure = (message: string, cause?: unknown) =>
     entriesError("search_index_search_failed", message, cause);
 
-  const listFiles = Effect.fn("VmWorkspaceFiles.listFiles")(function* (handle: VmHandle) {
+  const listFiles = Effect.fn("VmWorkspaceFiles.listFiles")(function* (handle: ThreadGuest) {
     const result = yield* run(
       handle,
       script(FILES_SCRIPT, String(SEARCH_MAX_FILES + 1)),
@@ -473,11 +483,11 @@ export const make = Effect.gen(function* () {
         );
         return { entries: workspaceEntries(files.paths), truncated: files.truncated };
       }
-      const directory = guestWorkspacePath(input.directoryPath);
+      const handle = yield* guest(threadId, listFailure);
+      const directory = guestWorkspacePath(input.directoryPath, handle.folder);
       if (directory === undefined || directory.split("/").includes(".git")) {
         return yield* listFailure("That folder is outside the VM's workspace.");
       }
-      const handle = yield* guest(threadId, listFailure);
       const result = yield* run(
         handle,
         script(LIST_SCRIPT, directory, String(LIST_MAX_ENTRIES + 1)),
@@ -542,7 +552,10 @@ export const make = Effect.gen(function* () {
 
   const readFile: VmWorkspaceFilesShape["readFile"] = Effect.fn("VmWorkspaceFiles.readFile")(
     function* (threadId, input) {
-      const path = guestWorkspacePath(input.relativePath);
+      const readFailure = (message: string, cause?: unknown) =>
+        fileError("operation_failed", message, cause);
+      const handle = yield* guest(threadId, readFailure);
+      const path = guestWorkspacePath(input.relativePath, handle.folder);
       if (path === undefined) {
         return yield* fileError(
           "workspace_path_outside_root",
@@ -552,9 +565,6 @@ export const make = Effect.gen(function* () {
       if (path === "") {
         return yield* fileError("path_not_file", "That path is the VM's workspace folder.");
       }
-      const readFailure = (message: string, cause?: unknown) =>
-        fileError("operation_failed", message, cause);
-      const handle = yield* guest(threadId, readFailure);
       const result = yield* run(
         handle,
         script(READ_SCRIPT, path, String(READ_MAX_BYTES)),
@@ -625,7 +635,7 @@ export const make = Effect.gen(function* () {
     const handle = yield* guest(threadId, unavailable);
     const result = yield* run(
       handle,
-      script(READ_AGENT_FILE_SCRIPT, path, String(maxBytes)),
+      script(READ_AGENT_FILE_SCRIPT, path, String(maxBytes), handle.folder),
       maxBytes + SIZE_HEADER_BYTES,
       unavailable,
     );
@@ -635,7 +645,7 @@ export const make = Effect.gen(function* () {
       case 3:
         return yield* failure("not-found")("It doesn't exist or can't be opened.");
       case 4:
-        return yield* refused("Only files in /workspace and /tmp can be used.");
+        return yield* refused(`Only files in ${handle.folder} and /tmp can be used.`);
       case 5:
         return yield* refused("It isn't a regular file.");
       default:

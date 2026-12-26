@@ -391,9 +391,10 @@ export const VmUnavailableReason = Schema.Literals([
 export type VmUnavailableReason = typeof VmUnavailableReason.Type;
 
 /**
- * Every T3 MCP tool a VM thread may list or call. Each acts on the calling thread alone and gives
- * it nothing of the host's: the HTML tools read the page's files in the guest and draw them with
- * the host's sandboxed browser. Every other tool, including any added later, is refused.
+ * Every T3 MCP tool a VM thread may list or call; the rest, any added later included, are refused.
+ * Each acts on the caller and on its own tasks in its VM, and gives it nothing of the host's: a task
+ * tool that could do more has a form for VM threads, `VmOrchestratorToolkit`. HTML pages are drawn
+ * from the guest's files in the host's sandboxed browser.
  */
 export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "send_to_user",
@@ -401,6 +402,10 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "t3_background_wait",
   "html_preview",
   "html_render",
+  "delegate_task",
+  "task_status",
+  "task_cancel",
+  "t3_thread_send",
 ]);
 
 /**
@@ -518,23 +523,45 @@ export const threadVmId = (thread: {
   readonly vmId?: VmId | undefined;
 }): VmId => thread.vmId ?? VmId.make(thread.id);
 
-/** Where a VM thread's repository is in its guest. */
+/** Where a VM's repository is in its guest. */
 export const VM_WORKSPACE_PATH = "/workspace";
-const VM_WORKSPACE_CWD_PREFIX = "vm-thread:";
+
+/** The guest folder for the Git worktrees of a VM's threads, on its persistent disk. */
+export const VM_WORKTREES_PATH = "/home/agent/worktrees";
+/** The server names the folder, in characters that need no quoting anywhere. */
+export const VmWorktreePath = Schema.String.check(
+  Schema.isPattern(/^\/home\/agent\/worktrees\/[A-Za-z0-9][A-Za-z0-9-]{0,99}$/u),
+);
+
+/** The guest folder a VM thread works in: `/workspace`, or its own Git worktree. */
+export const vmThreadFolder = (thread: { readonly vmWorktreePath?: string | undefined }): string =>
+  thread.vmWorktreePath ?? VM_WORKSPACE_PATH;
+
+const VM_WORKSPACE_CWD = /^vm-thread:(.+)$/su;
+const VM_WORKTREE_CWD = /^vm-worktree:([A-Za-z0-9-]+):(.+)$/su;
 const isThreadId = Schema.is(ThreadId);
 
 /**
- * The `cwd` that names a VM thread's guest workspace to the file RPCs. No host path matches it,
- * so a host service handed it fails instead of reading the project folder.
+ * The `cwd` that names a VM thread's guest folder to the file RPCs. No host path matches it, so a
+ * host service handed it fails instead of reading the project folder. The worktree in it is for
+ * clients to show; the server goes by the thread.
  */
-export const vmWorkspaceCwd = (threadId: ThreadId): string =>
-  `${VM_WORKSPACE_CWD_PREFIX}${threadId}`;
+export const vmWorkspaceCwd = (threadId: ThreadId, vmWorktreePath?: string): string =>
+  vmWorktreePath === undefined
+    ? `vm-thread:${threadId}`
+    : `vm-worktree:${vmWorktreePath.slice(VM_WORKTREES_PATH.length + 1)}:${threadId}`;
 
 /** The thread whose guest workspace `cwd` names, if it names one. */
 export const vmWorkspaceThreadId = (cwd: string): ThreadId | undefined => {
-  if (!cwd.startsWith(VM_WORKSPACE_CWD_PREFIX)) return undefined;
-  const threadId = cwd.slice(VM_WORKSPACE_CWD_PREFIX.length);
+  const threadId = VM_WORKSPACE_CWD.exec(cwd)?.[1] ?? VM_WORKTREE_CWD.exec(cwd)?.[2];
   return isThreadId(threadId) ? threadId : undefined;
+};
+
+/** The guest folder `cwd` stands for, if it names a VM thread's. */
+export const vmWorkspaceCwdFolder = (cwd: string): string | undefined => {
+  if (vmWorkspaceThreadId(cwd) === undefined) return undefined;
+  const worktree = VM_WORKTREE_CWD.exec(cwd)?.[1];
+  return worktree === undefined ? VM_WORKSPACE_PATH : `${VM_WORKTREES_PATH}/${worktree}`;
 };
 
 /**

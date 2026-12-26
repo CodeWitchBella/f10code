@@ -6,6 +6,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadShell,
   type TaskFolder,
+  vmThreadFolder,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -23,12 +24,15 @@ export const SHARED_WORKSPACE_RESTORE_MESSAGE =
   "File restore requires an isolated worktree. This workspace may contain changes from another thread or a side chat. Rewind the conversation without restoring files instead, or delete side chats you no longer need.";
 
 export const SHARED_VM_RESTORE_MESSAGE =
-  "Other threads work in this thread's VM, so restoring files would undo their changes too. Rewind the conversation without restoring files instead.";
+  "Other threads work in this thread's folder in the VM, so restoring files would undo their changes too. Rewind the conversation without restoring files instead.";
 
 // Check isolation at admission and rollback; checkpoints restore whole checkouts, which may become shared.
 export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpointRestoreIsolated")(
   function* (
-    thread: Pick<OrchestrationV2AppThread, "id" | "worktreePath" | "isolation" | "vmId">,
+    thread: Pick<
+      OrchestrationV2AppThread,
+      "id" | "worktreePath" | "isolation" | "vmId" | "vmWorktreePath"
+    >,
     scope: Pick<OrchestrationV2CheckpointScope, "cwd">,
     /** The task folder the thread works in: a file restore reaches its repository worktrees too. */
     taskFolder: Pick<TaskFolder, "repositories"> | null,
@@ -40,12 +44,12 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
     },
   ) {
     const { fileSystem, projections, projects, path } = dependencies;
-    // The threads of one VM all work in its one folder; a VM of its own is as good as a worktree.
+    // Threads of one VM that work in the same folder of it can't be told apart there.
     if (thread.isolation === "vm") {
       const beside = yield* vmMembersBeside(thread).pipe(
         Effect.provideService(ProjectionStoreV2, projections),
       );
-      return beside.length === 0;
+      return !beside.some((other) => vmThreadFolder(other) === vmThreadFolder(thread));
     }
     const contains = (parent: string, child: string) => {
       const relative = path.relative(parent, child);

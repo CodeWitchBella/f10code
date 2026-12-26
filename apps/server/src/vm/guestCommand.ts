@@ -36,6 +36,8 @@ export const runGuestCommand = Effect.fn("runGuestCommand")(function* (
   handle: VmHandle,
   input: {
     readonly command: ReadonlyArray<string>;
+    /** A guest folder; `/workspace` without one. */
+    readonly cwd?: string;
     readonly env?: Readonly<Record<string, string>>;
     readonly maxOutputBytes: number;
     readonly timeout: Duration.Duration;
@@ -44,6 +46,7 @@ export const runGuestCommand = Effect.fn("runGuestCommand")(function* (
   return yield* Effect.gen(function* () {
     const child = yield* handle.spawn({
       command: input.command,
+      ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
       ...(input.env === undefined ? {} : { env: input.env }),
     });
     const stderr = yield* child.stderr.pipe(

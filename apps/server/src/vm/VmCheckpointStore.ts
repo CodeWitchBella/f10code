@@ -6,12 +6,12 @@
 import {
   type CheckpointRef,
   ThreadId,
-  threadVmId,
   VcsProcessExitError,
   VcsProcessOutputLimitError,
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
   VcsUnsupportedOperationError,
+  vmThreadFolder,
   vmWorkspaceCwd,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
@@ -28,7 +28,7 @@ import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES, type VcsCheckpointRange } from "../vc
 import { PATCH_RENDER_PREFIX_ARGS } from "../vcs/GitVcsDriverCore.ts";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
 import { vmIdOf } from "./VmMembers.ts";
-import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
+import { vmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
 /** The checkpoint folder of a VM thread: its guest's workspace, as the checkpoint store's `cwd`. */
 export const vmCheckpointCwd = vmWorkspaceCwd;
@@ -159,7 +159,9 @@ export const make = Effect.gen(function* () {
   const preparedGuest = (threadId: ThreadId, operation: string) =>
     projections.getThread(threadId).pipe(
       Effect.flatMap((thread) =>
-        workspace.prepare({ threadId, vmId: threadVmId(thread), branch: thread.branch }),
+        workspace
+          .prepare(vmThreadPlace(thread))
+          .pipe(Effect.map((handle) => ({ handle, folder: vmThreadFolder(thread) }))),
       ),
       Effect.mapError(spawnFailure(operation, vmCheckpointCwd(threadId))),
     );
@@ -182,6 +184,8 @@ export const make = Effect.gen(function* () {
     input: {
       readonly operation: string;
       readonly command: ReadonlyArray<string>;
+      /** For what reads or writes the thread's files; the refs are those of the whole VM. */
+      readonly folder?: string;
       readonly maxOutputBytes?: number;
       readonly timeout?: Duration.Duration;
     },
@@ -190,6 +194,7 @@ export const make = Effect.gen(function* () {
     const timeout = input.timeout ?? COMMAND_TIMEOUT;
     const result = yield* runGuestCommand(handle, {
       command: input.command,
+      ...(input.folder === undefined ? {} : { cwd: input.folder }),
       env: GIT_ENV,
       maxOutputBytes: input.maxOutputBytes ?? SMALL_OUTPUT_BYTES,
       timeout,
@@ -226,9 +231,10 @@ export const make = Effect.gen(function* () {
     threadId: ThreadId,
   ) {
     const operation = "VmCheckpointStore.isGitRepository";
-    const handle = yield* preparedGuest(threadId, operation);
+    const { handle, folder } = yield* preparedGuest(threadId, operation);
     const result = yield* run(handle, {
       operation,
+      folder,
       command: ["git", "rev-parse", "--is-inside-work-tree"],
     });
     return result.exitCode === 0 && result.stdout.trim() === "true";
@@ -239,9 +245,10 @@ export const make = Effect.gen(function* () {
     input: CheckpointStore.CaptureCheckpointInput,
   ) {
     const operation = "VmCheckpointStore.captureCheckpoint";
-    const handle = yield* preparedGuest(threadId, operation);
+    const { handle, folder } = yield* preparedGuest(threadId, operation);
     const result = yield* run(handle, {
       operation,
+      folder,
       command: script(CAPTURE_SCRIPT, input.checkpointRef, input.previousCheckpointRef ?? ""),
       timeout: CAPTURE_TIMEOUT,
     });
@@ -292,10 +299,11 @@ export const make = Effect.gen(function* () {
     input: CheckpointStore.RestoreCheckpointInput,
   ) {
     const operation = "VmCheckpointStore.restoreCheckpoint";
-    const handle = yield* existingGuest(threadId, operation);
-    if (Option.isNone(handle)) return false;
-    const result = yield* run(handle.value, {
+    if (Option.isNone(yield* existingGuest(threadId, operation))) return false;
+    const { handle, folder } = yield* preparedGuest(threadId, operation);
+    const result = yield* run(handle, {
       operation,
+      folder,
       command: script(RESTORE_SCRIPT, input.checkpointRef),
       timeout: CAPTURE_TIMEOUT,
     });

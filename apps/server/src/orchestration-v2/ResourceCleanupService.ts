@@ -21,6 +21,7 @@ import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
+import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
 import { vmMembers } from "../vm/VmMembers.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -83,6 +84,7 @@ export const layer = Layer.effect(
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     const vmRuntime = yield* VmRuntime;
     const vmBranches = yield* VmBranches;
+    const vmWorkspace = yield* VmThreadWorkspace;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const path = yield* Path.Path;
@@ -96,7 +98,18 @@ export const layer = Layer.effect(
           const vmId = thread === null ? VmId.make(threadId) : threadVmId(thread);
           // Read after the deletion was recorded, so of threads deleted together the last one sees
           // that no other is left.
-          const last = (yield* vmMembers(vmId)).length === 0;
+          const members = yield* vmMembers(vmId);
+          const last = members.length === 0;
+          const folder = thread?.vmWorktreePath;
+          if (
+            !last &&
+            folder !== undefined &&
+            !members.some(({ vmWorktreePath }) => vmWorktreePath === folder)
+          ) {
+            yield* vmWorkspace
+              .removeWorktree({ vmId, folder })
+              .pipe(Effect.ignoreCause({ log: true }));
+          }
           if (last) {
             yield* vmRuntime.delete(vmId, { forget: true });
             yield* fileSystem.remove(vmMirrorDirectory(path, config.baseDir, vmId), {

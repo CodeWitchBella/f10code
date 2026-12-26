@@ -60,17 +60,18 @@ export type ClaudeVmGuestAuth = ProviderVmApiCredential["type"];
 export interface ClaudeVmExecution {
   readonly threadId: ThreadId;
   readonly vmId: VmId;
+  /** The guest folder it runs in. */
+  readonly folder: string;
   /** Host copy of the guest's `~/.claude` (`projects/`, `tasks/`). Its content is untrusted. */
   readonly mirrorDir: string;
   readonly guestAuth: ClaudeVmGuestAuth;
 }
 
-/**
- * A subagent's transcripts in the mirror. The guest CLI runs in `/workspace`, which Claude names
- * `-workspace` under `projects/`.
- */
-export const claudeVmSubagentsPath = (sessionId: string) =>
-  `projects/${VM_GUEST_WORKSPACE.replaceAll("/", "-")}/${sessionId}/subagents`;
+/** A subagent's transcripts in the mirror. Claude names a session's folder by the one it runs in. */
+export const claudeVmSubagentsPath = (
+  { folder }: Pick<ClaudeVmExecution, "folder">,
+  sessionId: string,
+) => `projects/${folder.replaceAll(/[^A-Za-z0-9]/gu, "-")}/${sessionId}/subagents`;
 
 const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 

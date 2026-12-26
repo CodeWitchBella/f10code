@@ -48,12 +48,17 @@ it.effect(
           assert.isTrue(fake.guestFiles(vmId).has(guestTranscript));
         });
 
-      yield* workspace.prepare({ threadId, vmId, branch: "t3/vm-thread" });
+      yield* workspace.prepare({ threadId, vmId, branch: "t3/vm-thread", folder: "/workspace" });
       yield* provisioned();
 
       yield* (yield* VmRuntime).delete(vmId);
       assert.isFalse(fake.guestFiles(vmId).has(guestTranscript));
-      const handle = yield* workspace.prepare({ threadId, vmId, branch: "t3/vm-thread" });
+      const handle = yield* workspace.prepare({
+        threadId,
+        vmId,
+        branch: "t3/vm-thread",
+        folder: "/workspace",
+      });
       assert.isTrue(handle.createdDisk);
       yield* provisioned();
       assert.isTrue(yield* fileSystem.exists(mirror));
@@ -61,7 +66,12 @@ it.effect(
       // Refused before the VM boots, so no disk is created for nothing.
       const branchless = ThreadId.make("thread-vm-no-branch");
       const error = yield* Effect.flip(
-        workspace.prepare({ threadId: branchless, vmId: VmId.make(branchless), branch: null }),
+        workspace.prepare({
+          threadId: branchless,
+          vmId: VmId.make(branchless),
+          branch: null,
+          folder: "/workspace",
+        }),
       );
       assert.equal(error._tag, "VmThreadNoBranchError");
       assert.deepEqual(

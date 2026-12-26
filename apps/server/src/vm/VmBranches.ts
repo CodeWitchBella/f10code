@@ -135,7 +135,8 @@ export class VmBranches extends Context.Reference<{
   }) => Effect.Effect<string | null, GitCommandError>;
   /**
    * Records where a VM's new branch starts and answers with its name, which differs from the
-   * asked one only when `anyName` and that was taken.
+   * asked one only when `anyName` and that was taken. A VM's own names are free, so that a retried
+   * launch gets the same one, except those in `taken`.
    */
   readonly start: (input: {
     readonly vmId: VmId;
@@ -143,6 +144,7 @@ export class VmBranches extends Context.Reference<{
     readonly branch: string;
     readonly startPoint: string;
     readonly anyName: boolean;
+    readonly taken?: ReadonlyArray<string>;
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
   /** Gives a branch that `start` recorded another name, before the thread works on it. */
   readonly rename: (input: {
@@ -376,7 +378,6 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     }
   });
 
-  // A VM's own earlier names don't count as taken, so a retried launch can record its start again.
   const record = Effect.fn("VmBranches.record")(function* (
     input: {
       readonly vmId: VmId;
@@ -384,6 +385,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       readonly branch: string;
       readonly startPoint: string;
       readonly anyName: boolean;
+      readonly taken?: ReadonlyArray<string>;
     },
     commit: string,
   ) {
@@ -391,6 +393,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     const own = vmThreadRefPrefix(input.vmId);
     const project = projectRemote(config);
     const taken = [
+      ...(input.taken ?? []),
       ...branchesUnder(commits, "refs/heads/").keys(),
       ...vmStartBranches(Array.from(commits.keys()).filter((ref) => !ref.startsWith(own))),
       ...(project.kind === "remote"

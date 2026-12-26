@@ -77,6 +77,7 @@ export function makeSubagentChildThread(input: {
     group: _group,
     vmAccess,
     vmId: _vmId,
+    vmWorktreePath,
     ...inherited
   } = input.parentThread;
   return {
@@ -91,7 +92,10 @@ export function makeSubagentChildThread(input: {
       : input.parentThread.isolation === "vm" &&
           (input.parentThread.vmId !== undefined ||
             !isProviderNativeSubagentThread(input.parentThread))
-        ? { vmId: threadVmId(input.parentThread) }
+        ? {
+            vmId: threadVmId(input.parentThread),
+            ...(vmWorktreePath === undefined ? {} : { vmWorktreePath }),
+          }
         : {}),
     createdBy: input.createdBy,
     creationSource: input.creationSource,

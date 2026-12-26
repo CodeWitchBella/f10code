@@ -136,8 +136,11 @@ export function withCreationProvenance(
     case "runtime-request.respond":
     case "thread.fork":
     case "thread.merge_back":
-    case "delegated_task.request":
       return { ...command, ...provenance };
+    case "delegated_task.request": {
+      const { vmWorktree: _vmWorktree, ...rest } = command;
+      return { ...rest, ...provenance };
+    }
     default:
       return command;
   }

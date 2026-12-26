@@ -260,6 +260,7 @@ const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem
 /** Hosts, credentials and MCP servers the owner chose, and other threads, are not part of the conversation. */
 const withoutAccess = ({
   vmId: _vmId,
+  vmWorktreePath: _vmWorktreePath,
   vmAccess: _vmAccess,
   toolOverrides: _toolOverrides,
   ...shown

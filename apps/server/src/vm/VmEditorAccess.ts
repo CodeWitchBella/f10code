@@ -1,5 +1,5 @@
 /**
- * Opens a VM thread's `/workspace` in the user's Zed over SSH. Each VM thread gets a loopback
+ * Opens a VM thread's folder in the user's Zed over SSH. Each VM thread gets a loopback
  * address on the server's machine; every connection to it runs `sshd -i` in the guest through the
  * guest agent, so the guest gets no new route to the host. Zed signs in with the user's own keys:
  * the guest accepts the ones the user confirmed after Zed first offered them.
@@ -10,7 +10,7 @@ import {
   type VmEditorSshKey,
   ThreadVmEditorError,
   type VmId,
-  threadVmId,
+  vmThreadFolder,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { shortHash, VM_GUEST_HOME, vmGuestProxyEnv } from "@t3tools/vm-firecracker/runtime";
@@ -37,7 +37,7 @@ import * as SourceControlDiscovery from "../sourceControl/SourceControlDiscovery
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
-import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
+import { vmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
 class VmEditorSetupError extends Schema.TaggedError<VmEditorSetupError>()("VmEditorSetupError", {
   message: Schema.String,
@@ -111,7 +111,8 @@ const keyFingerprint = Effect.fn("VmEditorAccess.keyFingerprint")(function* (pub
 
 const isThreadVmEditorError = Schema.is(ThreadVmEditorError);
 
-const editorUrl = (address: string) => `zed://ssh/${VM_GUEST_USER}@${address}:${PORT}/workspace`;
+const editorUrl = (address: string, folder: string) =>
+  `zed://ssh/${VM_GUEST_USER}@${address}:${PORT}${folder}`;
 
 export class VmEditorAccess extends Context.Reference<{
   /** Whether this server can open VM threads in Zed at all (Linux only, outside any fence). */
@@ -268,11 +269,7 @@ const make = Effect.gen(function* () {
       let signedIn = false;
       const offeredKeys: string[] = [];
       const authorizedKeys = keys.map((key) => `${key.publicKey}\n`).join("");
-      const vm = yield* workspace.prepare({
-        threadId,
-        vmId: threadVmId(thread),
-        branch: thread.branch,
-      });
+      const vm = yield* workspace.prepare(vmThreadPlace(thread));
       const installed = yield* vm.exec({
         command: ["/bin/sh", "-c", INSTALL_KEYS, "sh", GUEST_DIRECTORY, authorizedKeys],
         stdin: yield* hostKey,
@@ -434,13 +431,13 @@ const make = Effect.gen(function* () {
     if (thread === null) return yield* new ThreadVmEditorError({ threadId, reason: "not-vm" });
     yield* hostKey.pipe(Effect.mapError(failed));
     // Started here, so a VM that can't start says so instead of the editor's retries.
-    yield* workspace
-      .prepare({ threadId, vmId: threadVmId(thread), branch: thread.branch })
-      .pipe(Effect.mapError(failed));
+    yield* workspace.prepare(vmThreadPlace(thread)).pipe(Effect.mapError(failed));
     const address = yield* listen(threadId).pipe(Effect.mapError(failed));
     const signIn = yield* Deferred.make<ReadonlyArray<string> | null, ThreadVmEditorError>();
     signIns.set(threadId, signIn);
-    yield* launcher.launchBrowser(editorUrl(address)).pipe(Effect.mapError(failed));
+    yield* launcher
+      .launchBrowser(editorUrl(address, vmThreadFolder(thread)))
+      .pipe(Effect.mapError(failed));
     const outcome = yield* Deferred.await(signIn).pipe(
       Effect.timeoutOption(SIGN_IN_WAIT),
       Effect.ensuring(

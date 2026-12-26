@@ -98,6 +98,7 @@ import {
   ThreadLinkedPullRequest,
   ThreadId,
   threadVmId,
+  vmThreadFolder,
   type VmId,
   TurnItemId,
   TrimmedNonEmptyString,
@@ -5371,7 +5372,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.branch !== thread.branch &&
         (command.isolation === undefined ||
           thread.vmId !== undefined ||
-          (yield* sharesVm(command, thread)))
+          (yield* vmMembersBesideNow(command, thread)).some(
+            (member) => vmThreadFolder(member) === vmThreadFolder(thread),
+          ))
       ) {
         yield* refuseInVmThread(command, thread, "Changing the branch");
       }
@@ -8501,16 +8504,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const vmMembersNow = (vmId: VmId) =>
     vmMembers(vmId).pipe(Effect.provideService(ProjectionStoreV2, projectionStore));
 
-  const sharesVm = (
+  const vmMembersBesideNow = (
     command: Pick<OrchestrationV2Command, "commandId" | "type">,
     thread: OrchestrationV2AppThread,
   ) =>
     thread.isolation === "vm"
       ? vmMembersNow(threadVmId(thread)).pipe(
-          Effect.map((members) => members.some(({ id }) => id !== thread.id)),
+          Effect.map((members) => members.filter(({ id }) => id !== thread.id)),
           mapDispatchError(command),
         )
-      : Effect.succeed(false);
+      : Effect.succeed([]);
 
   /** The guest's Claude and its credentials are one provider instance's, for all of a VM's threads. */
   const refuseOtherProviderInSharedVm = Effect.fnUntraced(function* (
@@ -8518,7 +8521,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     thread: OrchestrationV2AppThread,
     instanceId: ProviderInstanceId,
   ) {
-    if (instanceId === thread.providerInstanceId || !(yield* sharesVm(command, thread))) return;
+    if (
+      instanceId === thread.providerInstanceId ||
+      (yield* vmMembersBesideNow(command, thread)).length === 0
+    ) {
+      return;
+    }
     return yield* new OrchestratorCommandRejectedError({
       commandId: command.commandId,
       commandType: command.type,
@@ -8528,17 +8536,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   /**
-   * A thread joins a VM only while another works there, in the same project, on the same provider
-   * instance, and on the branch its shared folder has. So a VM without threads never gets one again.
+   * A thread joins a VM only while another works in its shared folder, in the same project, on the
+   * same provider instance and on the folder's branch. So a VM without threads never gets one again.
    */
   const requireVmToJoin = Effect.fnUntraced(function* (
     command: Extract<OrchestrationV2Command, { readonly type: "thread.create" }>,
     vmId: VmId,
   ) {
-    const [member] = yield* vmMembersNow(vmId).pipe(mapDispatchError(command));
+    const member = (yield* vmMembersNow(vmId).pipe(mapDispatchError(command))).find(
+      ({ vmWorktreePath }) => vmWorktreePath === undefined,
+    );
     const refusal =
       command.isolation !== "vm" || member === undefined
-        ? "no thread works in it."
+        ? "no thread works in its folder."
         : member.projectId !== command.projectId
           ? "it belongs to another project."
           : member.providerInstanceId !== command.modelSelection.instanceId
@@ -8554,6 +8564,51 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       commandType: command.type,
       cause: `Thread ${command.threadId} can't work in the VM ${vmId}: ${refusal}`,
     });
+  });
+
+  /**
+   * Where a VM thread's delegated child works: the same VM, in the parent's folder or a Git worktree
+   * the caller made a branch for. Undefined for a host thread's. The VM's access is not the child's.
+   */
+  const childVmPlace = Effect.fnUntraced(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "delegated_task.request" }>,
+    thread: OrchestrationV2AppThread,
+  ) {
+    if (thread.isolation !== "vm") return undefined;
+    // A queued message can name another provider, which the thread may use only while it is alone.
+    const { runs: queued } = yield* projectionStore
+      .getThreadRecords(thread.id, ["runs"], { runStatuses: ["queued"] })
+      .pipe(mapDispatchError(command));
+    const refusal =
+      thread.deletedAt !== null
+        ? "this thread was deleted."
+        : command.workspaceStrategy !== undefined
+          ? "a task of a VM thread works in the same VM."
+          : command.modelSelection.instanceId !== thread.providerInstanceId ||
+              queued.some((run) => run.providerInstanceId !== thread.providerInstanceId)
+            ? "the threads of one VM all use one provider instance."
+            : command.vmWorktree !== undefined &&
+                (yield* vmMembersNow(threadVmId(thread)).pipe(mapDispatchError(command))).some(
+                  (member) => vmThreadFolder(member) === command.vmWorktree?.path,
+                )
+              ? "another thread already works in that folder."
+              : undefined;
+    if (refusal !== undefined) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Can't delegate this task: ${refusal}`,
+      });
+    }
+    const { mcpServers: _mcpServers, ...toolOverrides } = thread.toolOverrides ?? {};
+    const vmWorktreePath = command.vmWorktree?.path ?? thread.vmWorktreePath;
+    return {
+      vmId: threadVmId(thread),
+      vmAccess: undefined,
+      ...(vmWorktreePath === undefined ? {} : { vmWorktreePath }),
+      branch: command.vmWorktree?.branch ?? thread.branch,
+      ...(thread.toolOverrides === undefined ? {} : { toolOverrides }),
+    };
   });
 
   /** Names the reason before a missing provider or model would. */
@@ -11564,9 +11619,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Parent node ${command.parentNodeId} is not part of active run ${parentRun.id}.`,
         });
       }
-      // A task shares or branches from its parent's checkout, which a VM thread keeps in its VM.
-      yield* refuseInVmThread(command, parentProjection.thread, "Delegating tasks");
-      if (!hostThreads) {
+      const vmPlace = yield* childVmPlace(command, parentProjection.thread);
+      if (vmPlace === undefined && !hostThreads) {
         return yield* new OrchestratorCommandRejectedError({
           commandId: command.commandId,
           commandType: command.type,
@@ -11624,6 +11678,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
         ...(isVmWorkspaceStrategy(command.workspaceStrategy) ? { isolation: "vm" } : {}),
+        ...vmPlace,
       };
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,
@@ -19717,8 +19772,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         dispatch,
       );
     }
-    // The threads that make its VM one to join must still be there once it is in.
-    if (command.type === "thread.create" && command.vmId !== undefined) {
+    // The threads that make its VM one to join must still be there once it is in. The deletion lock
+    // comes before the parent's, as for a deletion.
+    if (
+      (command.type === "thread.create" && command.vmId !== undefined) ||
+      (command.type === "delegated_task.request" &&
+        (yield* findThread(command.parentThreadId))?.isolation === "vm")
+    ) {
       return yield* threadDispatch.withDeletionLock(dispatch);
     }
     // A fork holds its source's lock, so a source deletion and its fork never interleave. A

@@ -7,13 +7,13 @@ import {
   ProviderInstanceId,
   RuntimeMode,
   ThreadId,
+  vmThreadFolder,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { VM_GUEST_WORKSPACE } from "@t3tools/vm-firecracker/runtime";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -149,7 +149,7 @@ const refuseHostThread = (thread: OrchestrationV2AppThread, hostThreads: boolean
     : Effect.fail(new RuntimePolicyHostThreadRefusedError({ threadId: thread.id }));
 
 /**
- * A VM thread runs in its guest's workspace and nowhere else: no host folder, no fallback to the
+ * A VM thread runs in its folder in the guest and nowhere else: no host folder, no fallback to the
  * project root, and only on an instance whose snapshot says it can run inside a VM. A startup
  * placeholder snapshot refuses nothing until a turn start waits for the real check.
  */
@@ -178,7 +178,7 @@ const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(funct
   return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode: providerRuntimeMode(input.thread.runtimeMode, snapshot?.supportedRuntimeModes),
     interactionMode: input.thread.interactionMode,
-    cwd: VM_GUEST_WORKSPACE,
+    cwd: vmThreadFolder(input.thread),
     isolation: "vm",
     ...(input.thread.vmId === undefined ? {} : { vmId: input.thread.vmId }),
     ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
