@@ -96,6 +96,8 @@ export function vmCredentialObstacle(
   return entry.credential === null ? "turned-off" : "in-settings";
 }
 
+const FORGE_RANK: Record<VmForgeAccess, number> = { off: 0, read: 1, "open-pull-requests": 2 };
+
 const ownBoolean = (switches: Readonly<Record<string, boolean>>, name: string) =>
   Object.hasOwn(switches, name) ? switches[name] : undefined;
 
@@ -278,6 +280,126 @@ export function vmAccessForNewVm(
   return Object.keys(copied).length === 0 ? undefined : copied;
 }
 
+const within = (entries: ReadonlyArray<string>, entry: string) =>
+  entries.some((other) => other === entry || covers(other, entry));
+
+/** Whether requests to `entry` get a credential of the settings. */
+const sendsCredential = (access: VmAccess, entry: string) =>
+  entryFor(
+    access.credentials.filter(({ vmOnly }) => vmOnly !== true),
+    entry,
+  )?.credential != null;
+
+const offFor = (names: ReadonlyArray<string>) =>
+  Object.fromEntries(names.map((name) => [name, false as const]));
+
+/**
+ * What a VM made for a task must turn off once the VM it comes from went from `before` to `after`:
+ * what that one lost and this one still has. Undefined when that is nothing. It never gives any, and
+ * what the user gave only this one stays.
+ */
+export function vmAccessLostWith(
+  before: VmAccess,
+  after: VmAccess,
+  access: VmAccess,
+): VmAccessChange | undefined {
+  const lost = before.allowlist.filter((entry) => !within(after.allowlist, entry));
+  const network = [
+    ...access.allowlist.filter((entry) => within(lost, entry) && !within(after.allowlist, entry)),
+    // Under a wildcard only this VM has, which an off host turns off.
+    ...lost.filter((entry) => access.allowlist.some((wildcard) => covers(wildcard, entry))),
+  ];
+  const credentials = [
+    ...new Set([...before.credentials, ...after.credentials].map(({ entry }) => entry)),
+  ].filter(
+    (entry) =>
+      sendsCredential(before, entry) &&
+      !sendsCredential(after, entry) &&
+      sendsCredential(access, entry),
+  );
+  const readableProjects = [...before.readableProjects].filter(
+    (id) => !after.readableProjects.has(id) && access.readableProjects.has(id),
+  );
+  const mcpServers = [...before.mcpServers].filter(
+    (name) => !after.mcpServers.has(name) && access.mcpServers.has(name),
+  );
+  const forge =
+    FORGE_RANK[after.forge] < FORGE_RANK[before.forge] &&
+    FORGE_RANK[after.forge] < FORGE_RANK[access.forge];
+  const change: VmAccessChange = {
+    ...(forge ? { forge: after.forge } : {}),
+    ...(readableProjects.length === 0 ? {} : { readableProjects: offFor(readableProjects) }),
+    ...(network.length === 0 ? {} : { network: offFor(network) }),
+    ...(credentials.length === 0 ? {} : { credentials: offFor(credentials) }),
+    ...(mcpServers.length === 0 ? {} : { mcpServers: offFor(mcpServers) }),
+  };
+  return Object.keys(change).length === 0 ? undefined : change;
+}
+
+/** The settings that VM threads' access comes from. */
+export type VmAccessSettings = Pick<
+  ServerSettings,
+  | "vmForgeAccess"
+  | "vmReadableProjects"
+  | "vmNetworkAllowlist"
+  | "vmNetworkCredentials"
+  | "mcpServers"
+  | "projectSettingsOverrides"
+>;
+
+/**
+ * What says how much access `settings` give, to compare later ones with. No secret, and nothing of
+ * a server but whether it is on: this gets stored.
+ */
+export function vmAccessSettings(settings: VmAccessSettings): VmAccessSettings {
+  const transport = { type: "stdio" as const, command: "-", args: [], env: [] };
+  const bare = (credentials: ServerSettings["vmNetworkCredentials"]) =>
+    Object.fromEntries(
+      Object.keys(credentials).map((host) => [host, { scheme: "bearer" as const, value: "-" }]),
+    );
+  return {
+    vmForgeAccess: settings.vmForgeAccess,
+    vmReadableProjects: settings.vmReadableProjects,
+    vmNetworkAllowlist: settings.vmNetworkAllowlist,
+    vmNetworkCredentials: bare(settings.vmNetworkCredentials),
+    mcpServers: Object.fromEntries(
+      Object.entries(settings.mcpServers)
+        .filter(([, server]) => server.vmThreads === true && server.transport.type === "stdio")
+        .map(([name, { enabled }]) => [name, { enabled, vmThreads: true, transport }]),
+    ),
+    projectSettingsOverrides: Object.fromEntries(
+      Object.entries(settings.projectSettingsOverrides).map(([projectId, own]) => [
+        projectId,
+        {
+          ...(own.vmForgeAccess === undefined ? {} : { vmForgeAccess: own.vmForgeAccess }),
+          ...(own.vmReadableProjects === undefined
+            ? {}
+            : { vmReadableProjects: own.vmReadableProjects }),
+          ...(own.vmNetworkAllowlist === undefined
+            ? {}
+            : { vmNetworkAllowlist: own.vmNetworkAllowlist }),
+          ...(own.vmNetworkCredentials === undefined
+            ? {}
+            : { vmNetworkCredentials: bare(own.vmNetworkCredentials) }),
+          ...(own.mcpServers === undefined
+            ? {}
+            : {
+                mcpServers: Object.fromEntries(
+                  Object.entries(own.mcpServers).map(([name, server]) => [
+                    name,
+                    {
+                      enabled: server.enabled,
+                      ...(server.transport === undefined ? {} : { transport }),
+                    },
+                  ]),
+                ),
+              }),
+        },
+      ]),
+    ),
+  };
+}
+
 function applySwitches<Value>(
   current: Readonly<Record<string, Value>> | undefined,
   change: Readonly<Record<string, Value | null>> | undefined,
@@ -377,7 +499,6 @@ export function widensVmAccess(
   const next = resolveVmAccess(after, projectId, {});
   const oldLimits = vmTaskLimits(before, projectId);
   const nextLimits = vmTaskLimits(after, projectId);
-  const forgeRank: Record<VmForgeAccess, number> = { off: 0, read: 1, "open-pull-requests": 2 };
   const oldHosts = new Set(old.allowlist);
   const oldCredentials = new Set(old.credentials.map((entry) => JSON.stringify(entry)));
   return (
@@ -385,7 +506,7 @@ export function widensVmAccess(
     nextLimits.startsPerHour > oldLimits.startsPerHour ||
     nextLimits.depth > oldLimits.depth ||
     nextLimits.vms > oldLimits.vms ||
-    forgeRank[next.forge] > forgeRank[old.forge] ||
+    FORGE_RANK[next.forge] > FORGE_RANK[old.forge] ||
     [...next.readableProjects].some((project) => !old.readableProjects.has(project)) ||
     next.allowlist.some(
       (entry) => !oldHosts.has(entry) && !old.allowlist.some((wildcard) => covers(wildcard, entry)),

@@ -366,6 +366,7 @@ import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmFileRpcs from "./vm/VmFileRpcs.ts";
 import * as VmAccess from "./vm/VmAccess.ts";
+import * as VmTaskAccess from "./vm/VmTaskAccess.ts";
 import { vmThreadState } from "./vm/VmThreadState.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 
@@ -3389,6 +3390,7 @@ export const layerVmWsRpc = VmWsRpcGroup.toLayer(
       | ProjectStore.ProjectStoreV2
       | ServerSettings.ServerSettingsService
       | ThreadManagementService.ThreadManagementService
+      | VmTaskAccess.VmTaskAccess
     >();
     return VmWsRpcGroup.of({
       [WS_METHODS.serverRemoveVmSetup]: (_input) =>

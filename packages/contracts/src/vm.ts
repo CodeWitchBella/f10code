@@ -428,6 +428,8 @@ const VmAccessSwitch = {
 export const VmAccessView = Schema.Struct({
   /** The access is a VM's: `threads` others work in it too, and `changed` says it has own choices. */
   shared: Schema.optionalKey(Schema.Struct({ threads: Schema.Int, changed: Schema.Boolean })),
+  /** VMs were made for its tasks, which lose what this one loses. */
+  startedVms: Schema.optionalKey(Schema.Literal(true)),
   forge: Schema.Struct({
     value: VmForgeAccess,
     inherited: VmForgeAccess,

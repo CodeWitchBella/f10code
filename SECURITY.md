@@ -93,9 +93,10 @@ what a full-scope session can do once issued.
     widening what its own or another VM may reach, raising those limits, or
     starting a thread that may reach more than its own does then. A task's new VM
     copies the access choices of the VM it was delegated from, without the threads
-    handed over to it: narrowing those
-    later doesn't narrow the task's, which the user changes in its own thread,
-    while a change to the project's or environment's settings reaches both.
+    handed over to it. What a VM loses later, in its own thread or through the
+    settings, the VMs made for its tasks and for theirs lose too; one that keeps
+    it is a vulnerability. The user can give such a VM more again in its own
+    thread. A credential the user gave one VM alone stays until it is removed there.
 
 ## Intended, not vulnerabilities
 

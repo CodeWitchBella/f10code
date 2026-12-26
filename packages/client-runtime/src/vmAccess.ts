@@ -217,6 +217,7 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
   const forge = change.forge === undefined && reset ? null : change.forge;
   return {
     ...(view.shared === undefined ? {} : { shared: view.shared }),
+    ...(view.startedVms === undefined ? {} : { startedVms: view.startedVms }),
     forge:
       forge === undefined || (forge === null && view.forge.source !== "thread")
         ? view.forge

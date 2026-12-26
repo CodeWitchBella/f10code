@@ -33,6 +33,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as VmAccess from "../vm/VmAccess.ts";
+import { VmTaskAccess } from "../vm/VmTaskAccess.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -817,7 +818,10 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
     ]);
     const moved = yield* tasks.upsert({ ...task, projectId: ProjectId.make("elsewhere") });
     assert.isUndefined(moved.task.vmAccess);
-  }).pipe(Effect.provide(harness.layer));
+  }).pipe(
+    Effect.provideService(VmTaskAccess, VmTaskAccess.of({ catchUp: Effect.void })),
+    Effect.provide(harness.layer),
+  );
 });
 
 it.effect("a client's own thread.create of a host thread is refused", () => {

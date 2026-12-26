@@ -198,11 +198,21 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   exists and dropped if it never does; only a server that dies in between leaves one behind.
 - **Its access is a copy of the parent VM's record**, like that of a thread an agent makes, without
   the threads handed over to that VM (`vmAccessForNewVm`): the user gave them to one VM, and the
-  parent can put what matters in the task. So a
-  later change of the project's access reaches both VMs, and one of the parent VM's own choices
-  doesn't: a parent narrowed by the user can still have a child with more. Following the parent
-  instead would let one VM's record decide for another that outlives it and that the user can also
-  change.
+  parent can put what matters in the task.
+- **What a VM loses, every VM below it loses, at that moment.** `vmAccessLostWith` compares the VM's
+  access before and after and turns off, in the records below, what it lost and they still have.
+  Nothing is given: a wider parent widens no child. Don't resolve a child against its parent live
+  instead. The user can give a child more than its parent has, and that choice would do nothing
+  while the menu shows it as on; a widened parent would widen its children too; and one VM's record
+  would decide for another that outlives it. So a child's own record always says what it has.
+- **A user's change is one commit with the changes below it.** The orchestrator makes both under the
+  deletion lock, which tasks also start under, so none starts with the access from before. The chain
+  goes through deleted threads (`vmRecordsBelow`).
+- **A change of settings is caught up with** ([`VmTaskAccess`](../../apps/server/src/vm/VmTaskAccess.ts)).
+  The VMs below follow the settings themselves, but a choice they copied can outlast what their
+  parent has: it had the choice too, and dropped it since. The settings file can change while no
+  server runs, so what it last gave is stored, without secrets, and replaced only once the VMs below
+  are done. A server that dies before that does it again.
 - **The limits are the server's** ([`VmDelegation`](../../apps/server/src/vm/VmDelegation.ts)). Any
   guest process can call the tools during a run, so what the model is told limits nothing. Running
   tasks and starts are counted for the whole tree of VMs (`vmTreeOf`): the first one, those made for
@@ -475,7 +485,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   old project, and moving it back doesn't return it. Its threads then follow their project. Agents
   can't change access: no tool takes it, a thread an agent makes from a VM starts with an exact copy
   of its maker's, an agent in a VM can't schedule tasks, and `t3_mcp_server_update` refuses any
-  change that gives VM threads another server, command or environment for one. Never back it with
+  change that gives VM threads another server, command or environment for one. What a reduction
+  takes from the VMs below is the server's doing, on the authority of the change that caused it.
+  Never back access with
   `t3.json` or anything else in the repository: the guest edits and pushes repository files, so that
   would let the agent widen its own sandbox.
 - **A credential the user gives one VM is not a choice of its access.** A guest asks with its own form

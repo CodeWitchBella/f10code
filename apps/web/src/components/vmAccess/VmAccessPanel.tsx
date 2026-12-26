@@ -99,6 +99,11 @@ export function VmAccessPanel({
           <T>Other threads work in this VM too, with the same access.</T>
         </PanelNote>
       ) : null}
+      {view?.startedVms === true ? (
+        <PanelNote>
+          <T>What you turn off here also goes off in the VMs this one started.</T>
+        </PanelNote>
+      ) : null}
       {access.saveError === null ? null : (
         <PanelNote role="alert">
           <span className="text-destructive-foreground">{access.saveError}</span>

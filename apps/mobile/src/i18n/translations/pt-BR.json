@@ -13084,6 +13084,7 @@
   "a96c514513f8783e": "O que as VMs das threads desta tarefa podem acessar. Os agentes não podem alterar isso.",
   "6fadd0371fb86b8e": "O que a VM desta thread e tudo nela podem acessar. Os agentes não podem alterar isso.",
   "4903f428ad54c48f": "Outras threads também trabalham nesta VM, com o mesmo acesso.",
+  "2409926e0e679296": "O que você desativar aqui também será desativado nas VMs que esta iniciou.",
   "158b89b13ef8a92c": "Lendo o acesso…",
   "7c785ec68fc205f5": "Salvando…",
   "84bfbbe7fc4874e4": "Esta thread não tem acesso de VM para mostrar.",

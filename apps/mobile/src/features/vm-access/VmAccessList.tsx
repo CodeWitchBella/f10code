@@ -494,6 +494,11 @@ export function VmAccessList({
               <T>Other threads work in this VM too, with the same access.</T>
             </Text>
           ) : null}
+          {view?.startedVms === true ? (
+            <Text textRole="footnote" className="px-4 text-foreground-muted">
+              <T>What you turn off here also goes off in the VMs this one started.</T>
+            </Text>
+          ) : null}
           {!access.connected ? (
             <Notice
               icon="info.circle"

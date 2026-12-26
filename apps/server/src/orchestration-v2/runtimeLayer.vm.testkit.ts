@@ -3,26 +3,37 @@ import {
   CommandId,
   MessageId,
   NodeId,
+  type OrchestrationV2ServerCommand,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  type VmAccessChange,
+  type VmAccessOverrides,
   VmId,
 } from "@t3tools/contracts";
 import { makeSubagentChildThread } from "@t3tools/provider-core/server/subagentProjection";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import { vi } from "vite-plus/test";
 
 import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as VmTaskAccess from "../vm/VmTaskAccess.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import { claimedVmMember, vmIdOf, vmRecordOf, vmTreeOf, withVmAccess } from "../vm/VmMembers.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as ThreadManagement from "./ThreadManagementService.ts";
 import { layerProjectDeletionTest, modelSelection } from "./runtimeLayer.test.ts";
 
 // Suspended: `layerProjectDeletionTest` is not yet initialized while runtimeLayer.test.ts imports this module.
@@ -248,20 +259,22 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
           dispatchMode: { type: "start_immediately" },
         });
         const run = (yield* orchestrator.getThreadProjection(parent)).runs[0]!;
-        yield* orchestrator.dispatch({
-          type: "delegated_task.request",
-          createdBy: "agent",
-          creationSource: "mcp",
-          commandId: CommandId.make("vm-task-delegate"),
-          parentThreadId: parent,
-          parentRunId: run.id,
-          parentNodeId: run.rootNodeId!,
-          task: "Build it.",
-          modelSelection: claude,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          ownVmBranch: "f10/build-it",
-        });
+        const delegate = (name: string) =>
+          orchestrator.dispatch({
+            type: "delegated_task.request",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId: CommandId.make(`vm-task-delegate:${name}`),
+            parentThreadId: parent,
+            parentRunId: run.id,
+            parentNodeId: run.rootNodeId!,
+            task: "Build it.",
+            modelSelection: claude,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            ownVmBranch: `f10/${name}`,
+          });
+        yield* delegate("build-it");
         const { subagents } = yield* orchestrator.getThreadProjection(parent);
         const child = yield* (yield* ProjectionStore.ProjectionStoreV2).getThread(
           subagents[0]!.childThreadId!,
@@ -278,6 +291,64 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
           [first, parent, child.id].toSorted(),
         );
 
+        // A task that has copied the access when it is taken away doesn't keep it.
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const sink = yield* EventSink.EventSinkV2;
+        const { withDeletionLock } = executor;
+        const { commitCommand } = sink;
+        const copied = yield* Deferred.make<void>();
+        const waits = yield* Deferred.make<void>();
+        const commits = yield* Deferred.make<void>();
+        const commitSpy = vi
+          .spyOn(sink, "commitCommand")
+          .mockImplementation((input) =>
+            input.commandType === "delegated_task.request"
+              ? Deferred.succeed(copied, undefined).pipe(
+                  Effect.andThen(Deferred.await(commits)),
+                  Effect.andThen(commitCommand(input)),
+                )
+              : commitCommand(input),
+          );
+        const observeLock: typeof withDeletionLock = (effect) =>
+          Deferred.isDone(copied).pipe(
+            Effect.andThen((late) => (late ? Deferred.succeed(waits, undefined) : Effect.void)),
+            Effect.andThen(withDeletionLock(effect)),
+          );
+        const lockSpy = vi.spyOn(executor, "withDeletionLock").mockImplementation(observeLock);
+        yield* Effect.gen(function* () {
+          const task = yield* delegate("while-narrowed").pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          yield* Deferred.await(copied);
+          const narrowed = yield* orchestrator
+            .dispatch({
+              type: "thread.vm-access.update",
+              commandId: CommandId.make("vm-task-narrow"),
+              threadId: first,
+              change: { forge: "off" },
+            })
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          yield* Effect.raceFirst(Deferred.await(waits), Fiber.await(narrowed));
+          yield* Deferred.succeed(commits, undefined);
+          yield* Fiber.join(task);
+          yield* Fiber.join(narrowed);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              commitSpy.mockRestore();
+              lockSpy.mockRestore();
+            }),
+          ),
+        );
+        const started = (yield* orchestrator.getThreadProjection(parent)).subagents.map(
+          ({ childThreadId }) => childThreadId!,
+        );
+        assert.lengthOf(started, 2);
+        for (const id of started) {
+          const task = yield* (yield* ProjectionStore.ProjectionStoreV2).getThread(id);
+          assert.equal(task.vmAccess?.forge, "off");
+        }
+
         yield* orchestrator.dispatch({
           type: "thread.delete",
           commandId: CommandId.make("vm-task-delete"),
@@ -291,6 +362,139 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
           ),
           [{ type: "delete", vmId: VmId.make(child.id) }],
         );
+      }),
+    );
+
+    /** A VM, one made for a task of another thread in it, since deleted, and one made for its task. */
+    const startVms = Effect.fnUntraced(function* (name: string, vmAccess: VmAccessOverrides) {
+      const now = yield* DateTime.now;
+      const id = (suffix: string) => ThreadId.make(`${name}-${suffix}`);
+      const vmThread = (
+        thread: ThreadId,
+        maker: ThreadId | null,
+        fields: Parameters<typeof makeThread>[2],
+      ) =>
+        makeThread(thread, now, {
+          projectId: ProjectId.make(`${name}-project`),
+          creationSource: "mcp",
+          isolation: "vm",
+          lineage: {
+            parentThreadId: maker,
+            relationshipToParent: maker === null ? null : "subagent",
+            rootThreadId: id("first"),
+          },
+          ...fields,
+        });
+      const threads = [
+        vmThread(id("first"), null, { vmAccess }),
+        vmThread(id("member"), id("first"), { vmId: VmId.make(id("first")) }),
+        vmThread(id("task"), id("member"), { vmAccess, deletedAt: now }),
+        vmThread(id("nested"), id("task"), { vmAccess }),
+      ];
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: threads.map((thread) => threadCreatedEvent(`${thread.id}-created`, thread, now)),
+      });
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      return {
+        first: id("first"),
+        nested: id("nested"),
+        accessOf: (thread: ThreadId) =>
+          Effect.map(projections.getThread(thread), ({ vmAccess, toolOverrides }) => ({
+            ...vmAccess,
+            ...toolOverrides,
+          })),
+      };
+    });
+
+    it.effect("what a VM loses, every VM started from it loses, and nobody gains", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const network = { "a.test": true, "b.test": true };
+        const { first, nested, accessOf } = yield* startVms("vm-below", { network });
+        const update = (step: string, threadId: ThreadId, change: VmAccessChange) =>
+          orchestrator.dispatch({
+            type: "thread.vm-access.update",
+            commandId: CommandId.make(`vm-below:${step}`),
+            threadId,
+            change,
+          });
+
+        yield* update("extra", nested, { network: { "extra.test": true } });
+        yield* update("narrow", first, { network: { "a.test": false }, forge: "off" });
+        const narrowed = {
+          forge: "off" as const,
+          network: { "a.test": false, "b.test": true, "extra.test": true },
+        };
+        assert.deepEqual(yield* accessOf(nested), narrowed);
+
+        yield* update("widen", first, { network: { "a.test": true, "c.test": true }, forge: null });
+        assert.deepEqual(yield* accessOf(nested), narrowed);
+
+        // The user gives it back to that one, and it goes only when it is taken again.
+        yield* update("again", nested, { network: { "a.test": true } });
+        yield* update("other", first, { network: { "c.test": false } });
+        assert.isTrue((yield* accessOf(nested)).network?.["a.test"]);
+        yield* update("follow", first, { reset: true });
+        assert.deepEqual((yield* accessOf(nested)).network, {
+          "a.test": false,
+          "b.test": false,
+          "extra.test": true,
+        });
+      }),
+    );
+
+    it.effect("what the settings take from a VM goes from those below, also after a crash", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const { first, nested, accessOf } = yield* startVms("vm-settings", {
+          network: { "a.test": true },
+          readableProjects: { [ProjectId.make("vm-settings-shared")]: true },
+        });
+        // It follows its project again, which gives the same: nothing is lost yet.
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("vm-settings:follow"),
+          threadId: first,
+          change: { network: { "a.test": null } },
+        });
+        // The orchestrator's own settings don't have the host, so that took it. Give it back.
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("vm-settings:give"),
+          threadId: nested,
+          change: { network: { "a.test": true } },
+        });
+        const server = (allowlist: ReadonlyArray<string>, dies = false) =>
+          Effect.flatMap(VmTaskAccess.VmTaskAccess, ({ catchUp }) => catchUp).pipe(
+            Effect.provide(
+              VmTaskAccess.layer.pipe(
+                Layer.provide(
+                  Layer.mergeAll(
+                    ServerSettings.layerTest({
+                      projectSettingsOverrides: {
+                        [ProjectId.make("vm-settings-project")]: { vmNetworkAllowlist: allowlist },
+                      },
+                    }),
+                    Layer.succeed(ThreadManagement.ThreadManagementService, {
+                      dispatch: (command: OrchestrationV2ServerCommand) =>
+                        dies ? Effect.die("the server died") : orchestrator.dispatch(command),
+                    } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+                  ),
+                ),
+              ),
+            ),
+          );
+        yield* Effect.gen(function* () {
+          yield* server(["a.test"]);
+          assert.isTrue((yield* accessOf(nested)).network?.["a.test"]);
+          yield* Effect.exit(server([], true));
+          assert.isTrue((yield* accessOf(nested)).network?.["a.test"]);
+          yield* server([]);
+          assert.deepEqual(yield* accessOf(nested), {
+            network: { "a.test": false },
+            readableProjects: { [ProjectId.make("vm-settings-shared")]: true },
+          });
+        }).pipe(Effect.provide(SqlitePersistence.layerMemory));
       }),
     );
 

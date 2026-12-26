@@ -4,6 +4,7 @@ import {
   type ProjectSettingsOverrides,
   type ServerSettings,
   ThreadId,
+  type VmAccessChange,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -11,6 +12,8 @@ import {
   applyVmAccessChange,
   resolveVmAccess,
   vmAccessForNewVm,
+  vmAccessLostWith,
+  vmAccessSettings,
   type VmAccessOwner,
   vmCredentialObstacle,
   vmHostTurnedOff,
@@ -82,6 +85,70 @@ describe("VM thread access", () => {
     const taken = applyVmAccessChange(owner, { handedOver: { [given]: null } });
     expect([...resolveVmAccess(settings, project, taken).handedOver]).toEqual([other]);
     expect(applyVmAccessChange(taken, { reset: true })).toEqual({});
+  });
+
+  it("takes from a task's VM what the VM it comes from lost, and nothing else", () => {
+    const settings = withProject({
+      vmForgeAccess: "open-pull-requests",
+      vmReadableProjects: [shared],
+      vmNetworkAllowlist: ["*.example.com", "npm.test"],
+      vmNetworkCredentials: { "*.example.com": { scheme: "bearer", value: "hunter2" } },
+    });
+    const lose = (change: VmAccessChange, own: VmAccessChange = {}, started: VmAccessChange = {}) =>
+      vmAccessLostWith(
+        resolveVmAccess(settings, project, applyVmAccessChange({}, started)),
+        resolveVmAccess(
+          settings,
+          project,
+          applyVmAccessChange(applyVmAccessChange({}, started), change),
+        ),
+        resolveVmAccess(settings, project, applyVmAccessChange({}, own)),
+      );
+
+    expect(lose({ forge: "read", readableProjects: { [shared]: false } })).toEqual({
+      forge: "read",
+      readableProjects: { [shared]: false },
+    });
+    // It already has less, or something the other never had.
+    expect(lose({ forge: "read" }, { forge: "off" })).toBeUndefined();
+    expect(lose({ network: { "npm.test": false } }, { network: { "extra.test": true } })).toEqual({
+      network: { "npm.test": false },
+    });
+    // One host off takes the wildcard from both, and what only the wildcard gave.
+    expect(
+      lose(
+        { network: { "git.example.com": false } },
+        { network: { "git.example.com": true, "api.example.com": true } },
+      )?.network,
+    ).toEqual({ "*.example.com": false, "git.example.com": false, "api.example.com": false });
+    // A wider wildcard that only the task's VM has can't keep it reachable.
+    expect(lose({ network: { "npm.test": false } }, { network: { "*.test": true } })).toEqual({
+      network: { "npm.test": false },
+    });
+    // The settings have no such entry, but the wildcard's credential went there.
+    expect(lose({ credentials: { "git.example.com": false } })).toEqual({
+      credentials: { "git.example.com": false },
+    });
+    // Following the project again takes what only the thread had.
+    expect(
+      lose(
+        { reset: true },
+        { network: { "own.test": true } },
+        { forge: "off", network: { "own.test": true } },
+      ),
+    ).toEqual({ network: { "own.test": false } });
+    expect(lose({ network: { "new.test": true } })).toBeUndefined();
+
+    // Stored to compare with, so it says the same without the secrets.
+    const stored = { ...settings, ...vmAccessSettings(settings) };
+    expect(JSON.stringify(stored)).not.toContain("hunter2");
+    expect(
+      vmAccessLostWith(
+        resolveVmAccess(settings, project, {}),
+        resolveVmAccess(stored, project, {}),
+        resolveVmAccess(settings, project, {}),
+      ),
+    ).toBeUndefined();
   });
 
   it("stays as narrow as it was chosen when the settings widen later", () => {
@@ -172,7 +239,7 @@ describe("VM thread access", () => {
       { entry: "npm.example.com", on: false, source: "thread", reachable: true },
       { entry: "git.example.net", name: "PRIVATE-TOKEN", on: true, reachable: false },
     ]);
-    expect(JSON.stringify(access.view)).not.toContain("secret");
+    expect(JSON.stringify(access.view)).not.toContain("hunter2");
   });
 
   it("uses a given credential only where the settings have none, on or off", () => {
@@ -191,7 +258,7 @@ describe("VM thread access", () => {
         { vmAccess },
         given,
       );
-      expect(JSON.stringify(access.view)).not.toContain("secret");
+      expect(JSON.stringify(access.view)).not.toContain("hunter2");
       const [row] = access.view.given!;
       return {
         obstacle: vmCredentialObstacle(access, "api.example.com"),

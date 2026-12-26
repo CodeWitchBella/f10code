@@ -169,6 +169,8 @@ A thread follows its project's settings until you change something here for this
 
 Changes apply to a running VM at once, and taking a host away closes the connections open to it. What you chose for the thread is marked, and the button reads **Access · Changed**. Take one choice back with the arrow beside it, or all of them with **Follow the project**, which leaves credentials you gave the VM. Everything you didn't change keeps following the project, including later changes to it.
 
+What you take away also goes away in the VMs that the thread's agents started for their [tasks](./subagents.md#a-subagent-in-its-own-vm), and in the ones those started. That includes what the thread loses because the project's access changes or because you choose **Follow the project**. What you add stays with the thread you add it to. To give a subagent's VM more, change its own **Access**. A credential you gave a subagent's VM stays there until you remove it.
+
 A new thread keeps your choices with its draft and starts with them. Moving the draft to another project or machine drops them, so **Auto balance** is off while a draft has any. A scheduled task has the same choices under **VM access**, for the threads it starts.
 
 On your phone, a new thread has **Access** above the message field, a VM thread has **VM access** in its model settings, and a scheduled task has it too. A thread you queue while offline starts with the choices you made for it. The project's own access is set from web or desktop.
@@ -268,7 +270,7 @@ If the project's remote is on github.com, agents in its VM threads can use your 
 
 A pull request an agent opens is yours on GitHub, and T3 Code links it to the thread. If the branch has an open one already, the agent gets that one, unchanged. Agents in VMs can't comment, review, merge, close, edit, or rerun checks.
 
-A change to **Forge** applies to the agent's next call. The VMs its agents start for their [tasks](./subagents.md#delegation-in-a-vm) begin with the same choice and then have their own.
+A change to **Forge** applies to the agent's next call. The VMs its agents start for their [tasks](./subagents.md#delegation-in-a-vm) begin with the same choice, and [lose](#access) what the thread loses.
 
 - If `origin` is your fork, pull requests are listed and opened in the fork, never in the repository it comes from.
 - Only the thread's own branch gets a pull request this way. For another branch the agent pushed, open it yourself.

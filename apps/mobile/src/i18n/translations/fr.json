@@ -13100,6 +13100,7 @@
   "a96c514513f8783e": "Ce que les VM des fils de cette tâche peuvent joindre. Les agents ne peuvent pas le modifier.",
   "6fadd0371fb86b8e": "Ce que la VM de ce fil et tout ce qu’elle contient peuvent joindre. Les agents ne peuvent pas le modifier.",
   "4903f428ad54c48f": "D’autres fils travaillent aussi dans cette VM, avec le même accès.",
+  "2409926e0e679296": "Ce que vous désactivez ici est aussi désactivé dans les VM que celle-ci a démarrées.",
   "158b89b13ef8a92c": "Lecture de l’accès…",
   "7c785ec68fc205f5": "Enregistrement…",
   "84bfbbe7fc4874e4": "Ce fil n’a aucun accès de VM à afficher.",

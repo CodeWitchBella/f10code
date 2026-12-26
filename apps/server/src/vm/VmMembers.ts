@@ -92,6 +92,67 @@ export interface VmTree {
   readonly threads: ReadonlyMap<ThreadId, VmId>;
 }
 
+type VmThreadLink = Effect.Success<
+  ReturnType<ProjectionStore.ProjectionStoreV2["Service"]["listVmThreadLinks"]>
+>[number];
+
+const vmOf = (link: VmThreadLink) => link.vmId ?? VmId.make(link.id);
+
+/** The VMs that a VM comes from, nearest first: the one whose agent asked for it, and so on. */
+const vmMakers = (links: ReadonlyArray<VmThreadLink>) => {
+  const byId = new Map(links.map((link) => [link.id, link]));
+  return (vmId: VmId): ReadonlyArray<VmId> => {
+    const makers = new Set<VmId>();
+    let vm = vmId;
+    while (true) {
+      const madeBy = byId.get(ThreadId.make(vm))?.delegatedBy;
+      const maker = madeBy === undefined ? undefined : byId.get(madeBy);
+      if (maker === undefined) break;
+      vm = vmOf(maker);
+      if (vm === vmId || makers.has(vm)) break;
+      makers.add(vm);
+    }
+    return [...makers];
+  };
+};
+
+/**
+ * The VMs that come from another, with the ones they come from. The nearest to a first VM go first.
+ * Deleted threads still link them, and only VMs that a thread is left in count.
+ */
+export const vmsFromOthers = Effect.fn("VmMembers.fromOthers")(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const links = yield* projections.listVmThreadLinks();
+  const makersOf = vmMakers(links);
+  return [...new Set(links.filter((link) => !link.deleted).map(vmOf))]
+    .map((vmId) => ({ vmId, makers: makersOf(vmId) }))
+    .filter(({ makers }) => makers.length > 0)
+    .toSorted((left, right) => left.makers.length - right.makers.length);
+});
+
+/** Whether a thread's record is the one that holds a VM's access. */
+export const holdsVmAccess = (
+  thread: OrchestrationV2AppThread | null,
+): thread is OrchestrationV2AppThread =>
+  thread?.isolation === "vm" &&
+  thread.vmId === undefined &&
+  !isProviderNativeSubagentThread(thread);
+
+/** The records of the VMs that come from a thread's, the nearest first. */
+export const vmRecordsBelow = Effect.fn("VmMembers.recordsBelow")(function* (
+  record: OrchestrationV2AppThread,
+) {
+  if (!holdsVmAccess(record)) return [];
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const below = (yield* vmsFromOthers()).filter(({ makers }) =>
+    makers.includes(threadVmId(record)),
+  );
+  const records = yield* Effect.forEach(below, ({ vmId }) =>
+    projections.findThread(ThreadId.make(vmId)),
+  );
+  return records.filter(holdsVmAccess);
+});
+
 /**
  * The tree a VM belongs to. The server alone writes the lineage it goes by and never changes it, so
  * no guest leaves its tree.
@@ -99,20 +160,8 @@ export interface VmTree {
 export const vmTreeOf = Effect.fn("VmMembers.treeOf")(function* (vmId: VmId) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const links = yield* projections.listVmThreadLinks();
-  const byId = new Map(links.map((link) => [link.id, link]));
-  const vmOf = (link: (typeof links)[number]) => link.vmId ?? VmId.make(link.id);
-  const rootOf = (start: VmId) => {
-    const seen = new Set<VmId>();
-    let vm = start;
-    while (!seen.has(vm)) {
-      seen.add(vm);
-      const madeBy = byId.get(ThreadId.make(vm))?.delegatedBy;
-      const maker = madeBy === undefined ? undefined : byId.get(madeBy);
-      if (maker === undefined) break;
-      vm = vmOf(maker);
-    }
-    return vm;
-  };
+  const makersOf = vmMakers(links);
+  const rootOf = (start: VmId) => makersOf(start).at(-1) ?? start;
   const root = rootOf(vmId);
   const members = links.filter((link) => !link.deleted && rootOf(vmOf(link)) === root);
   const threads = new Map(members.map((link) => [link.id, vmOf(link)]));

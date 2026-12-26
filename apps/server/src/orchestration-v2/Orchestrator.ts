@@ -106,7 +106,12 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import { applyVmAccessChange, isStorableVmAccess } from "@t3tools/shared/vmAccess";
+import {
+  applyVmAccessChange,
+  isStorableVmAccess,
+  resolveVmAccess,
+  vmAccessLostWith,
+} from "@t3tools/shared/vmAccess";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -277,7 +282,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ServerSettings from "../serverSettings.ts";
 import { lateSteerFits } from "../vm/vmTaskStarts.ts";
 import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
-import { vmIdOf, vmMembers, withVmAccess } from "../vm/VmMembers.ts";
+import { holdsVmAccess, vmIdOf, vmMembers, vmRecordsBelow, withVmAccess } from "../vm/VmMembers.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -7038,6 +7043,55 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
     }
   });
+
+  /**
+   * What a VM's access loses, the VMs made for its tasks lose with it, in one commit: a copy of the
+   * access was theirs, and nobody would think to look for it there.
+   */
+  const takeAccessFromVmsBelow = Effect.fn("orchestrationV2.dispatch.takeAccessFromVmsBelow")(
+    function* (
+      command: Extract<
+        OrchestrationV2ServerCommand,
+        { readonly type: "thread.tool-overrides.set" | "thread.vm-access.update" }
+      >,
+      recordIds: ReadonlyArray<ThreadId>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+    ) {
+      if (recordIds.length === 0) return;
+      const settings = yield* serverSettings.getSettings.pipe(mapDispatchError(command));
+      const thread = yield* projectionStore
+        .getThread(command.threadId)
+        .pipe(mapDispatchError(command));
+      const before = resolveVmAccess(settings, thread.projectId, thread);
+      const after = resolveVmAccess(
+        settings,
+        thread.projectId,
+        command.type === "thread.vm-access.update"
+          ? applyVmAccessChange(thread, command.change)
+          : { ...thread, toolOverrides: command.toolOverrides },
+      );
+      for (const threadId of recordIds) {
+        const record = yield* projectionStore.getThread(threadId).pipe(mapDispatchError(command));
+        const change = vmAccessLostWith(
+          before,
+          after,
+          resolveVmAccess(settings, record.projectId, record),
+        );
+        if (change === undefined) continue;
+        yield* dispatchThreadMutation(
+          {
+            type: "thread.vm-access.update",
+            commandId: CommandId.make(`${command.commandId}:vm:${threadId}`),
+            threadId,
+            change,
+          },
+          events,
+          effects,
+        );
+      }
+    },
+  );
 
   const dispatchProviderSessionDetach = Effect.fn("orchestrationV2.dispatch.providerSessionDetach")(
     function* (
@@ -18979,6 +19033,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         break;
       }
+      case "thread.tool-overrides.set":
+      case "thread.vm-access.update":
+        yield* dispatchThreadMutation(command, events, effects);
+        yield* takeAccessFromVmsBelow(command, cascadeIds, events, effects);
+        break;
       case "thread.settle":
       case "thread.unsettle":
       case "thread.snooze":
@@ -18990,8 +19049,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.active.reorder":
       case "thread.tag.set":
       case "thread.group.set":
-      case "thread.tool-overrides.set":
-      case "thread.vm-access.update":
       case "thread.mark-unread":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":
@@ -19439,7 +19496,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   /**
    * `cascadeIds` are the live threads a command cascades to, read under their locks: side chats and
-   * subagents for a delete, side chats for an archive or unarchive.
+   * subagents for a delete, side chats for an archive or unarchive. For a change of access, the
+   * records of the VMs below, whose threads can be deleted.
    */
   const dispatchCommandWithReceipt = Effect.fn("orchestrationV2.dispatch.withReceipt")(function* (
     command: DispatchCommand,
@@ -19897,6 +19955,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* skipsSourceLock
         ? dispatch
         : threadDispatch.withLock(command.sourceThreadId, dispatch);
+    }
+    // The deletion lock also holds off tasks, whose new VM would copy the access from before.
+    if (
+      command.type === "thread.vm-access.update" ||
+      command.type === "thread.tool-overrides.set"
+    ) {
+      const thread = yield* findThread(command.threadId);
+      if (thread === null || !holdsVmAccess(thread)) return yield* dispatch;
+      return yield* threadDispatch.withDeletionLock(
+        threadDispatch.withLock(
+          command.threadId,
+          vmRecordsBelow(thread).pipe(
+            Effect.provideService(ProjectionStoreV2, projectionStore),
+            mapDispatchError(command),
+            Effect.flatMap((records) => {
+              const recordIds = records.map(({ id }) => id);
+              return recordIds.reduceRight(
+                (locked, recordId) => threadDispatch.withLock(recordId, locked),
+                dispatchWithReceiptEffect(command, recordIds),
+              );
+            }),
+          ),
+        ),
+      );
     }
     if (
       command.type === "thread.delete" ||

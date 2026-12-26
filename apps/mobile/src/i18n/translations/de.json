@@ -13096,6 +13096,7 @@
   "a96c514513f8783e": "Was die VMs der Threads dieser Aufgabe erreichen dürfen. Agenten können das nicht ändern.",
   "6fadd0371fb86b8e": "Was die VM dieses Threads und alles darin erreichen darf. Agenten können das nicht ändern.",
   "4903f428ad54c48f": "In dieser VM arbeiten auch andere Threads, mit demselben Zugriff.",
+  "2409926e0e679296": "Was du hier ausschaltest, wird auch in den VMs ausgeschaltet, die diese gestartet hat.",
   "158b89b13ef8a92c": "Zugriff wird gelesen…",
   "7c785ec68fc205f5": "Wird gespeichert…",
   "84bfbbe7fc4874e4": "Dieser Thread hat keinen VM-Zugriff zum Anzeigen.",

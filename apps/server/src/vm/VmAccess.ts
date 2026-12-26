@@ -36,7 +36,8 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
-import { vmMembers, vmRecordOf } from "./VmMembers.ts";
+import { vmMembers, vmRecordOf, vmRecordsBelow } from "./VmMembers.ts";
+import { VmTaskAccess } from "./VmTaskAccess.ts";
 
 /** The access of the VM that a record is kept for, under `settings`. */
 const accessOf = Effect.fn("VmAccess.accessOf")(function* (
@@ -172,7 +173,11 @@ const threadView = Effect.fn("VmAccess.threadView")(function* (
 ) {
   const record = yield* requireRecord(threadId);
   const { view: resolved } = yield* accessOf(settings, record).pipe(Effect.mapError(failed));
-  const view = yield* withThreadTitles(resolved);
+  const below = yield* vmRecordsBelow(record).pipe(Effect.mapError(failed));
+  const view = {
+    ...(yield* withThreadTitles(resolved)),
+    ...(below.length === 0 ? {} : { startedVms: true as const }),
+  } satisfies VmAccessView;
   const others = (yield* vmMembers(threadVmId(record)).pipe(Effect.mapError(failed))).filter(
     ({ id }) => id !== threadId,
   );
@@ -265,6 +270,7 @@ export const update = Effect.fn("VmAccess.update")(function* ({
       .pipe(Effect.mapError(failed));
   }
   if (Object.keys(change).length > 0) {
+    yield* (yield* VmTaskAccess).catchUp.pipe(Effect.mapError(failed));
     yield* threads
       .dispatch({
         type: "thread.vm-access.update",
