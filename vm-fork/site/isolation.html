@@ -275,8 +275,16 @@
         transform: translate(6px, 6px);
         box-shadow: none;
       }
-      .nowrap {
+      /* A label, because a button can't wrap with the text around it. */
+      .note {
+        cursor: pointer;
+      }
+      .note span {
         white-space: nowrap;
+      }
+      .note:hover {
+        background: var(--yellow);
+        color: var(--black);
       }
       .note-ref {
         padding: 0 3px;
@@ -287,9 +295,8 @@
         font-weight: 700;
         cursor: pointer;
       }
-      .note-ref:hover {
-        background: var(--yellow);
-        color: var(--black);
+      .note:hover .note-ref {
+        color: inherit;
       }
       .popup {
         --fill: var(--window);
@@ -2216,16 +2223,20 @@
                 containers. To your computer, an agent that gets out is a stranger, not you.
               </p>
               <p>
-                On Fedora this usually just works. On Ubuntu you first install a small package with
-                <span class="nowrap"
-                  >sudo.<button
-                    class="note-ref"
-                    type="button"
-                    popovertarget="about-ubuntu"
-                    aria-label="Note about what the Ubuntu package changes"
-                  >
-                    [*]
-                  </button></span
+                On Fedora this usually just works.
+                <label class="note" for="ubuntu-note"
+                  >On Ubuntu you first install a small package with
+                  <span
+                    >sudo.<button
+                      id="ubuntu-note"
+                      class="note-ref"
+                      type="button"
+                      popovertarget="about-ubuntu"
+                      aria-label="Note about what the Ubuntu package changes"
+                    >
+                      [*]
+                    </button></span
+                  ></label
                 >
               </p>
               <div
