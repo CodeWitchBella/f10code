@@ -4136,7 +4136,11 @@ const layerWsRpc = (
             ),
           [WS_METHODS.secretsAnswerRequest]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-              Effect.andThen(secretRequests.answer(input)),
+              Effect.andThen(
+                secretRequests.answer(input, {
+                  managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
+                }),
+              ),
             ),
           [WS_METHODS.secretsStorePasted]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(

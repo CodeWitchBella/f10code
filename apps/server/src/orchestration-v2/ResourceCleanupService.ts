@@ -28,6 +28,7 @@ import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
+import { VmGivenCredentials } from "../vm/VmGivenCredentials.ts";
 import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
 import { writeVmNotice } from "../vm/threadNotice.ts";
 import { vmMembers } from "../vm/VmMembers.ts";
@@ -92,6 +93,7 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     const vmRuntime = yield* VmRuntime;
+    const vmGivenCredentials = yield* VmGivenCredentials;
     const vmBranches = yield* VmBranches;
     const vmWorkspace = yield* VmThreadWorkspace;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -144,6 +146,7 @@ export const layer = Layer.effect(
             }).pipe(Effect.ignoreCause({ log: true }));
           }
           if (last) {
+            yield* vmGivenCredentials.forget(vmId);
             yield* vmRuntime.delete(vmId, { forget: true });
             yield* fileSystem.remove(vmMirrorDirectory(path, config.baseDir, vmId), {
               recursive: true,

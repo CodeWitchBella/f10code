@@ -85,6 +85,7 @@ import {
   VmSetupMissing,
   VmWorktreeKept,
   VmWorktreePath,
+  VmRequestedCredential,
 } from "./vm.ts";
 import {
   ProviderApprovalDecision,
@@ -2155,6 +2156,8 @@ const OrchestrationV2SecretRequestFields = {
   placeholder: Schema.optional(Schema.String),
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
+  /** Asked from a VM: the answer goes to its proxy for one host, never to the agent. */
+  vmCredential: Schema.optional(VmRequestedCredential),
   secretStatus: OrchestrationV2SecretRequestStatus,
 } as const;
 
@@ -4468,6 +4471,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     placeholder: Schema.optional(Schema.String),
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
+    vmCredential: Schema.optional(VmRequestedCredential),
     secretStatus: OrchestrationV2SecretRequestStatus,
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */

@@ -229,6 +229,68 @@ export const VmNetworkCredentials = Schema.Record(Schema.String, VmNetworkCreden
 );
 export type VmNetworkCredentials = typeof VmNetworkCredentials.Type;
 
+// They stand in the app's own sentences, so nothing in them can read as a part of one.
+const REQUESTED_NAME = /^[\x21-\x7e]{1,128}$/u;
+const REQUESTED_REASON_MAX_LENGTH = 300;
+
+/**
+ * What code in a VM asked the user for: a credential for one exact host, sent as `scheme` says.
+ * Everything here is the guest's choice, checked by `vmRequestedCredentialHost` and
+ * `vmRequestedCredentialReason`.
+ */
+export const VmRequestedCredential = Schema.Struct({
+  host: Schema.String,
+  scheme: VmNetworkCredentialScheme,
+  /** `basic`: the user name, absent when the user enters it. `header`: the header's name. */
+  name: Schema.optional(Schema.String),
+  /** The guest's words. Show them as its words, and as plain text only. */
+  reason: Schema.String,
+});
+export type VmRequestedCredential = typeof VmRequestedCredential.Type;
+
+/** The one host a VM may ask a credential for, as it is compared and shown; null for anything else. */
+export function vmRequestedCredentialHost(host: string): string | null {
+  const name = normalizeVmHostName(host);
+  return name.length <= VM_HOST_NAME_MAX_LENGTH &&
+    !name.startsWith("*") &&
+    !isVmInternalHostName(name) &&
+    VM_NETWORK_HOST_PATTERN.test(name)
+    ? name
+    : null;
+}
+
+/** Whether a VM may ask for a credential under this user or header name. */
+export function isVmRequestedCredentialName(
+  scheme: VmNetworkCredentialScheme,
+  name: string | undefined,
+): boolean {
+  return (
+    (name === undefined || REQUESTED_NAME.test(name)) &&
+    vmNetworkCredentialProblem({
+      scheme,
+      ...(name === undefined ? {} : { name }),
+      value: "",
+    }) === null
+  );
+}
+
+/** One short line without invisible, reordering or piled up characters. */
+export function vmRequestedCredentialReason(reason: string): string {
+  const line = reason
+    .replace(/\s+/gu, " ")
+    .replace(/\p{C}/gu, "")
+    .replace(/(\p{M}{2})\p{M}+/gu, "$1")
+    .trim();
+  const characters = Array.from(line);
+  return characters.length <= REQUESTED_REASON_MAX_LENGTH
+    ? line
+    : `${characters.slice(0, REQUESTED_REASON_MAX_LENGTH - 1).join("")}…`;
+}
+
+/** The two inputs of a card for a user name and password when the guest named no user. */
+export const VM_CREDENTIAL_USER_FIELD = "user";
+export const VM_CREDENTIAL_PASSWORD_FIELD = "password";
+
 /**
  * What a VM thread may do on its project's forge: nothing, read, or also open pull requests.
  * Stored, but nothing acts on it yet, so clients leave it out.
@@ -350,6 +412,20 @@ export const VmAccessView = Schema.Struct({
       reachable: Schema.Boolean,
     }),
   ),
+  /** What the user gave this VM alone, by answering a request from it. */
+  given: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        host: Schema.String,
+        scheme: VmNetworkCredentialScheme,
+        name: Schema.optionalKey(Schema.String),
+        /** False while the network rows don't let its host through. */
+        reachable: Schema.Boolean,
+        /** The settings' credential, on or off, that goes before it, so it is not sent. */
+        replacedBy: Schema.optionalKey(Schema.String),
+      }),
+    ),
+  ),
   /** The servers opted into VM threads. */
   mcpServers: Schema.Array(
     Schema.Struct({
@@ -369,7 +445,14 @@ export const VmAccessGetInput = Schema.Union([
 ]);
 export type VmAccessGetInput = typeof VmAccessGetInput.Type;
 
-export const VmAccessUpdateInput = Schema.Struct({ threadId: ThreadId, change: VmAccessChange });
+export const VmAccessUpdateInput = Schema.Struct({
+  threadId: ThreadId,
+  change: VmAccessChange,
+  /** Hosts whose given credential the VM loses, for good. */
+  removeGiven: Schema.optionalKey(
+    Schema.Array(Schema.String).check(Schema.isMaxLength(VM_ACCESS_MAX_ENTRIES)),
+  ),
+});
 export type VmAccessUpdateInput = typeof VmAccessUpdateInput.Type;
 
 export class VmAccessError extends Schema.TaggedError<VmAccessError>()("VmAccessError", {
@@ -436,6 +519,7 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "task_status",
   "task_cancel",
   "t3_thread_send",
+  "request_secret",
 ]);
 
 /**

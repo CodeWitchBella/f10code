@@ -9,6 +9,8 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyVmAccessChange,
   resolveVmAccess,
+  type VmAccessOwner,
+  vmCredentialObstacle,
   vmHostTurnedOff,
   widensVmAccess,
 } from "./vmAccess.ts";
@@ -150,6 +152,48 @@ describe("VM thread access", () => {
       { entry: "git.example.net", name: "PRIVATE-TOKEN", on: true, reachable: false },
     ]);
     expect(JSON.stringify(access.view)).not.toContain("secret");
+  });
+
+  it("uses a given credential only where the settings have none, on or off", () => {
+    const given = [
+      { host: "api.example.com", credential: { scheme: "bearer" as const, value: "given-secret" } },
+    ];
+    const credential = { scheme: "bearer" as const, value: "settings-secret" };
+    const decided = (
+      vmNetworkCredentials: NonNullable<ProjectSettingsOverrides["vmNetworkCredentials"]>,
+      vmAccess: NonNullable<VmAccessOwner["vmAccess"]> = {},
+      vmNetworkAllowlist = ["*.example.com"],
+    ) => {
+      const access = resolveVmAccess(
+        withProject({ vmNetworkAllowlist, vmNetworkCredentials }),
+        project,
+        { vmAccess },
+        given,
+      );
+      expect(JSON.stringify(access.view)).not.toContain("secret");
+      const [row] = access.view.given!;
+      return {
+        obstacle: vmCredentialObstacle(access, "api.example.com"),
+        used: access.credentials.some(({ vmOnly }) => vmOnly === true),
+        reachable: row!.reachable,
+        replacedBy: row!.replacedBy,
+      };
+    };
+    const used = { obstacle: "given", used: true, reachable: true, replacedBy: undefined };
+    expect(decided({})).toEqual(used);
+    // Another host's, or one below it, says nothing about it.
+    expect(decided({ "other.example.com": credential, "*.api.example.com": credential })).toEqual(
+      used,
+    );
+    for (const entry of ["api.example.com", "*.example.com"]) {
+      const replaced = { used: false, reachable: true, replacedBy: entry };
+      expect(decided({ [entry]: credential })).toEqual({ obstacle: "in-settings", ...replaced });
+      expect(decided({ [entry]: credential }, { credentials: { [entry]: false } })).toEqual({
+        obstacle: "turned-off",
+        ...replaced,
+      });
+    }
+    expect(decided({}, {}, [])).toEqual({ ...used, obstacle: "blocked", reachable: false });
   });
 
   // Each name is a command the host runs for the guest, so only an explicit opt-in counts.

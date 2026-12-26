@@ -179,9 +179,13 @@ const credentialHeader = (
 const hostCredentials = (
   credentials: ResolvedVmAccess["credentials"],
 ): ReadonlyArray<VmProxy.VmHostCredential> =>
-  credentials.map(({ entry, credential }) => {
+  credentials.map(({ entry, credential, vmOnly }) => {
     const header = credential === null ? undefined : credentialHeader(credential);
-    return { host: entry, ...(header === undefined ? {} : { header }) };
+    return {
+      host: entry,
+      ...(header === undefined ? {} : { header }),
+      ...(vmOnly === true ? { vmOnly } : {}),
+    };
   });
 
 /**

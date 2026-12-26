@@ -40,6 +40,8 @@ import {
   OrchestratorMcpThreadWaitResult,
   OrchestratorMcpVmDelegateTaskInput,
   OrchestratorMcpVmDelegateTaskResult,
+  OrchestratorMcpVmRequestSecretInput,
+  OrchestratorMcpVmRequestSecretResult,
   OrchestratorMcpVmThreadSendInput,
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
@@ -455,6 +457,21 @@ const VmThreadSendTool = Tool.make("t3_thread_send", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const VmRequestSecretTool = Tool.make("request_secret", {
+  description:
+    "Ask the user for a credential for one `host`, in a private card; waits for the answer. T3 Code then adds it to this VM's HTTPS requests there. You never get the value, and need no auth header. For a login, token or API key a request needs: open the card, never ask in chat. Not for the project's Git host: `origin` is signed in.",
+  parameters: OrchestratorMcpVmRequestSecretInput,
+  success: OrchestratorMcpVmRequestSecretResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Request a credential for this VM")
+  .annotate(Tool.Destructive, false)
+  // As `RequestSecretTool`.
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 /**
  * What a VM thread gets under these names instead: only what works from its VM. Its handlers may use
  * no service that `OrchestratorToolkit`'s don't.
@@ -463,4 +480,5 @@ export const VmOrchestratorToolkit = Toolkit.make(
   VmDelegateTaskTool,
   VmTaskStatusTool,
   VmThreadSendTool,
+  VmRequestSecretTool,
 );

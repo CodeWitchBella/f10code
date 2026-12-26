@@ -34,6 +34,12 @@ import {
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
+  type OrchestratorMcpVmRequestSecretInput,
+  type OrchestratorMcpVmRequestSecretResult,
+  type OrchestrationV2ServerCommand,
+  isVmRequestedCredentialName,
+  vmRequestedCredentialHost,
+  vmRequestedCredentialReason,
   type OrchestratorMcpDeleteScheduledTaskResult,
   type OrchestratorMcpListScheduledTasksResult,
   type OrchestratorMcpScheduledTask,
@@ -146,6 +152,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
+import { VmCredentialRefusedError, VmCredentials } from "../vm/VmCredentials.ts";
 import { VmDelegation, VmDelegationRefusedError, type VmTaskPlace } from "../vm/VmDelegation.ts";
 import {
   clientModeCeiling,
@@ -155,6 +162,7 @@ import {
   threadLinkFor,
 } from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
+import { vmCredentialAnswer, vmCredentialCard } from "./vmCredentialCard.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import {
@@ -288,6 +296,11 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpRequestSecretInput,
   ) => Effect.Effect<OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure>;
+  /** `requestSecret` for a VM thread: the answer goes to its VM's proxy, for one host. */
+  readonly requestSecretInVm: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpVmRequestSecretInput,
+  ) => Effect.Effect<OrchestratorMcpVmRequestSecretResult, OrchestratorMcpFailure>;
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
@@ -762,6 +775,7 @@ function endsTaskWait(result: OrchestratorMcpDelegateTaskResult): boolean {
 }
 
 const isVmDelegationRefused = Schema.is(VmDelegationRefusedError);
+const isVmCredentialRefused = Schema.is(VmCredentialRefusedError);
 const isApprovalRequestKind = Schema.is(ProviderRequestKind);
 
 function pendingTaskApproval(
@@ -1648,6 +1662,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const vmDelegation = yield* VmDelegation;
+  const vmCredentials = yield* VmCredentials;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2936,6 +2951,166 @@ const make = Effect.gen(function* () {
     } satisfies OrchestratorMcpThreadSendResult;
   });
 
+  /** Shows a card in the caller's run and waits for its answer, which the caller never gets here. */
+  const openSecretCard = Effect.fn("OrchestratorMcpService.openSecretCard")(function* (input: {
+    readonly scope: McpInvocationScope;
+    readonly threadId: ThreadId;
+    readonly run: OrchestrationV2Run & { readonly rootNodeId: NodeId };
+    readonly key: string;
+    readonly timeoutMs: number | undefined;
+    readonly card: Pick<
+      Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
+      "label" | "reason" | "url" | "placeholder" | "delivery" | "fields" | "vmCredential"
+    >;
+  }) {
+    const { scope, threadId, run } = input;
+    const runId = run.id;
+    const nodeId = run.rootNodeId;
+    const key = `${runId}:${input.key}`;
+    const turnItemId = TurnItemId.make(
+      `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
+    );
+    const record = (secretStatus: "pending" | "cancelled") =>
+      threadManagement
+        .dispatch({
+          type: "secret_request.record",
+          commandId: stableCommandId({
+            scope,
+            requestKey: key,
+            operation: `secret-${secretStatus}`,
+          }),
+          threadId,
+          runId,
+          nodeId,
+          turnItemId,
+          ...input.card,
+          secretStatus,
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            failure(
+              "orchestration_error",
+              `Could not record the secret request: ${errorMessage(error)}`,
+            ),
+          ),
+        );
+    // Only this call can hand the agent its ref, so the card must not
+    // outlive it: a timeout, a failed wait or an aborted call closes it as
+    // cancelled.
+    const closeCard = record("cancelled").pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not close a secret request card", { error: error.message }),
+      ),
+    );
+
+    const answered = yield* Effect.acquireUseRelease(
+      record("pending"),
+      () =>
+        Effect.gen(function* () {
+          while (true) {
+            const projection = yield* threadManagement
+              .getThreadRecords(threadId, ["runs", "turnItems"], {
+                turnItemTypes: ["secret_request"],
+                messageRoles: [],
+              })
+              .pipe(
+                Effect.mapError((error) =>
+                  failure(
+                    "orchestration_error",
+                    `Unable to read the secret request: ${errorMessage(error)}`,
+                  ),
+                ),
+              );
+            const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
+            const current = projection.runs.find((candidate) => candidate.id === runId);
+            if (item?.type === "secret_request" && item.secretStatus !== "pending") {
+              if (item.secretStatus !== "cancelled") {
+                return { kind: "answered" as const, status: item.secretStatus };
+              }
+              return current !== undefined &&
+                !ThreadManagementService.isTerminalRunStatus(current.status) &&
+                current.rootNodeId === nodeId
+                ? { kind: "cancelled_in_run" as const }
+                : { kind: "cancelled" as const };
+            }
+            if (
+              current === undefined ||
+              ThreadManagementService.isTerminalRunStatus(current.status)
+            ) {
+              yield* record("cancelled");
+              return { kind: "cancelled" as const };
+            }
+            // A steering restart replaced the run's root, so this request belonged to
+            // the superseded attempt: its card can never be answered into that attempt,
+            // and the call must stop blocking the agent's turn.
+            if (current.rootNodeId !== nodeId) {
+              yield* record("cancelled");
+              return { kind: "cancelled" as const };
+            }
+            yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+          }
+        }).pipe(
+          Effect.timeoutOption(
+            Duration.millis(
+              Math.min(
+                input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
+                MAX_SECRET_REQUEST_TIMEOUT_MS,
+              ),
+            ),
+          ),
+        ),
+      (_, exit) => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Effect.void : closeCard),
+    );
+    if (Option.isSome(answered) && answered.value.kind === "cancelled_in_run") {
+      // Let fast steers reach the provider before returning cancelled; bounded so adapters
+      // whose steer waits on tool return (ACP, Cursor) never stall.
+      yield* threadManagement
+        .awaitActiveSteerDelivery(threadId)
+        .pipe(Effect.timeoutOption(Duration.millis(SECRET_REQUEST_STEER_DELIVERY_WAIT_MS)));
+    }
+    const status = Option.isSome(answered)
+      ? answered.value.kind === "answered"
+        ? answered.value.status
+        : ("cancelled" as const)
+      : yield* threadManagement
+          .getThreadRecords(threadId, ["turnItems"], {
+            turnItemTypes: ["secret_request"],
+            messageRoles: [],
+          })
+          .pipe(
+            Effect.map((records) => {
+              const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
+              return item?.type === "secret_request" &&
+                (item.secretStatus === "saved" || item.secretStatus === "declined")
+                ? item.secretStatus
+                : ("timed_out" as const);
+            }),
+            Effect.orElseSucceed(() => "timed_out" as const),
+          );
+    yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
+    yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
+    return { status, turnItemId };
+  });
+
+  /** The caller's active run, which a card belongs to. */
+  const secretCardRun = Effect.fnUntraced(function* (
+    scope: McpThreadInvocationScope,
+    parent: Pick<OrchestrationV2ThreadProjection, "runs">,
+  ) {
+    const run = ThreadManagementService.latestActiveRun(parent);
+    if (
+      run === undefined ||
+      run.rootNodeId === null ||
+      run.providerInstanceId !== scope.thread.providerInstanceId
+    ) {
+      return yield* failure(
+        "parent_not_active",
+        "Asking for a secret requires an active run owned by this MCP provider session.",
+      );
+    }
+    return { ...run, rootNodeId: run.rootNodeId };
+  });
+
   const vmRefusal = Effect.mapError((error: VmDelegationRefusedError | OrchestratorMcpFailure) =>
     isVmDelegationRefused(error) ? failure("invalid_request", error.message) : error,
   );
@@ -3272,17 +3447,7 @@ const make = Effect.gen(function* () {
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
       const threadId = threadScope.thread.threadId;
-      const run = ThreadManagementService.latestActiveRun(parent);
-      if (
-        run === undefined ||
-        run.rootNodeId === null ||
-        run.providerInstanceId !== threadScope.thread.providerInstanceId
-      ) {
-        return yield* failure(
-          "parent_not_active",
-          "Asking for a secret requires an active run owned by this MCP provider session.",
-        );
-      }
+      const run = yield* secretCardRun(threadScope, parent);
       if (
         input.fields !== undefined &&
         (input.value !== undefined || input.delivery === "secretRef")
@@ -3313,136 +3478,21 @@ const make = Effect.gen(function* () {
         yield* Metrics.increment(Metrics.secretRequestsTotal, { status: "saved_pasted" });
         return { status: "saved" as const, file };
       }
-      const runId = run.id;
-      const nodeId = run.rootNodeId;
-      const key = `${runId}:${yield* requestKey(input.clientRequestId)}`;
-      const turnItemId = TurnItemId.make(
-        `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
-      );
-      const record = (secretStatus: "pending" | "cancelled") =>
-        threadManagement
-          .dispatch({
-            type: "secret_request.record",
-            commandId: stableCommandId({
-              scope,
-              requestKey: key,
-              operation: `secret-${secretStatus}`,
-            }),
-            threadId: threadId,
-            runId,
-            nodeId,
-            turnItemId,
-            label: input.label,
-            reason: input.reason,
-            ...(input.url === undefined ? {} : { url: input.url }),
-            ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
-            ...(delivery === "file" ? { delivery: "file" as const } : {}),
-            ...(input.fields === undefined ? {} : { fields: input.fields }),
-            secretStatus,
-          })
-          .pipe(
-            Effect.mapError((error) =>
-              failure(
-                "orchestration_error",
-                `Could not record the secret request: ${errorMessage(error)}`,
-              ),
-            ),
-          );
-      // Only this call can hand the agent its ref, so the card must not
-      // outlive it: a timeout, a failed wait or an aborted call closes it as
-      // cancelled.
-      const closeCard = record("cancelled").pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Could not close a secret request card", { error: error.message }),
-        ),
-      );
-
-      const answered = yield* Effect.acquireUseRelease(
-        record("pending"),
-        () =>
-          Effect.gen(function* () {
-            while (true) {
-              const projection = yield* threadManagement
-                .getThreadRecords(threadId, ["runs", "turnItems"], {
-                  turnItemTypes: ["secret_request"],
-                  messageRoles: [],
-                })
-                .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to read the secret request: ${errorMessage(error)}`,
-                    ),
-                  ),
-                );
-              const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-              const current = projection.runs.find((candidate) => candidate.id === runId);
-              if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-                if (item.secretStatus !== "cancelled") {
-                  return { kind: "answered" as const, status: item.secretStatus };
-                }
-                return current !== undefined &&
-                  !ThreadManagementService.isTerminalRunStatus(current.status) &&
-                  current.rootNodeId === nodeId
-                  ? { kind: "cancelled_in_run" as const }
-                  : { kind: "cancelled" as const };
-              }
-              if (
-                current === undefined ||
-                ThreadManagementService.isTerminalRunStatus(current.status)
-              ) {
-                yield* record("cancelled");
-                return { kind: "cancelled" as const };
-              }
-              // A steering restart replaced the run's root, so this request belonged to
-              // the superseded attempt: its card can never be answered into that attempt,
-              // and the call must stop blocking the agent's turn.
-              if (current.rootNodeId !== nodeId) {
-                yield* record("cancelled");
-                return { kind: "cancelled" as const };
-              }
-              yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
-            }
-          }).pipe(
-            Effect.timeoutOption(
-              Duration.millis(
-                Math.min(
-                  input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
-                  MAX_SECRET_REQUEST_TIMEOUT_MS,
-                ),
-              ),
-            ),
-          ),
-        (_, exit) => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Effect.void : closeCard),
-      );
-      if (Option.isSome(answered) && answered.value.kind === "cancelled_in_run") {
-        // Let fast steers reach the provider before returning cancelled; bounded so adapters
-        // whose steer waits on tool return (ACP, Cursor) never stall.
-        yield* threadManagement
-          .awaitActiveSteerDelivery(threadId)
-          .pipe(Effect.timeoutOption(Duration.millis(SECRET_REQUEST_STEER_DELIVERY_WAIT_MS)));
-      }
-      const status = Option.isSome(answered)
-        ? answered.value.kind === "answered"
-          ? answered.value.status
-          : ("cancelled" as const)
-        : yield* threadManagement
-            .getThreadRecords(threadId, ["turnItems"], {
-              turnItemTypes: ["secret_request"],
-              messageRoles: [],
-            })
-            .pipe(
-              Effect.map((records) => {
-                const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
-                return item?.type === "secret_request" &&
-                  (item.secretStatus === "saved" || item.secretStatus === "declined")
-                  ? item.secretStatus
-                  : ("timed_out" as const);
-              }),
-              Effect.orElseSucceed(() => "timed_out" as const),
-            );
-      yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
-      yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
+      const { status, turnItemId } = yield* openSecretCard({
+        scope,
+        threadId,
+        run,
+        key: yield* requestKey(input.clientRequestId),
+        timeoutMs: input.timeoutMs,
+        card: {
+          label: input.label,
+          reason: input.reason,
+          ...(input.url === undefined ? {} : { url: input.url }),
+          ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
+          ...(delivery === "file" ? { delivery: "file" as const } : {}),
+          ...(input.fields === undefined ? {} : { fields: input.fields }),
+        },
+      });
       if (status !== "saved") return { status, note: SECRET_REQUEST_UNSAVED_NOTE[status] };
       if (delivery === "file") {
         const saved = yield* secretRequests
@@ -3459,6 +3509,60 @@ const make = Effect.gen(function* () {
       }
       return { status, secretRef: secretRef.value };
     }),
+
+    requestSecretInVm: Effect.fn("OrchestratorMcpService.requestSecretInVm")(
+      function* (callerScope, input) {
+        const { scope, parent } = yield* loadThreadCaller(callerScope, "request_secret");
+        if (parent.thread.isolation !== "vm") {
+          return yield* failure("invalid_request", "This thread doesn't run in a VM.");
+        }
+        const run = yield* secretCardRun(scope, parent);
+        const host = vmRequestedCredentialHost(input.host);
+        if (host === null) {
+          return yield* failure(
+            "invalid_request",
+            "`host` is one exact host name such as api.example.com, in ASCII: no scheme, port, path, wildcard or IP address.",
+          );
+        }
+        const { scheme, name } = input;
+        if (!isVmRequestedCredentialName(scheme, name)) {
+          return yield* failure(
+            "invalid_request",
+            scheme === "header"
+              ? "With `scheme: 'header'`, `name` is the header's name, such as X-API-Key."
+              : scheme === "basic"
+                ? "`name` is a user name without spaces or a colon. Leave it out and the user enters it."
+                : "A bearer token has no `name`. Leave it out.",
+          );
+        }
+        const vmCredential = {
+          host,
+          scheme,
+          ...(name === undefined ? {} : { name }),
+          reason: vmRequestedCredentialReason(input.reason),
+        };
+        const status = yield* vmCredentials
+          .ask(
+            parent.thread,
+            host,
+            openSecretCard({
+              scope,
+              threadId: parent.thread.id,
+              run,
+              // Never the caller's: a card answered before would answer this one too.
+              key: yield* requestKey(undefined),
+              timeoutMs: input.timeoutMs,
+              card: vmCredentialCard(vmCredential),
+            }).pipe(Effect.map((card) => card.status)),
+          )
+          .pipe(
+            Effect.mapError((error) =>
+              isVmCredentialRefused(error) ? failure("invalid_request", error.message) : error,
+            ),
+          );
+        return vmCredentialAnswer(status, vmCredential);
+      },
+    ),
 
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
       const { parent, limits } = yield* loadCaller(scope, []);

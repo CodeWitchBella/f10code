@@ -215,7 +215,7 @@ describe("VmProxy", () => {
         wildcard,
         { host: "allowed.example", header: pypi },
       ]);
-      const { socketPath, blocked } = yield* startProxy({
+      const { proxy, socketPath, blocked } = yield* startProxy({
         policy: () =>
           Ref.get(credentials).pipe(
             Effect.map((entries) => ({
@@ -272,6 +272,12 @@ describe("VmProxy", () => {
       const plain = yield* guestTunnel(socketPath, "plain.example.net:443", "allowed.example");
       assert.include(plain.tunneled, "saw /through");
       assert.isUndefined((yield* Queue.take(upstream.requests)).headers["x-wildcard"]);
+      // A setup's image can go to others, so it runs without what was given to this VM alone.
+      yield* Ref.set(credentials, [{ host: "allowed.example", header: pypi, vmOnly: true }]);
+      const setupSocket = yield* serveProxy(proxy, vmId, () => {}, true);
+      const setup = yield* guestTunnel(setupSocket, "allowed.example:443", "allowed.example");
+      assert.include(setup.tunneled, "saw /through");
+      assert.isUndefined((yield* Queue.take(upstream.requests)).headers.authorization);
       // Turned off for a host, no wider entry stands in for it.
       yield* Ref.set(credentials, [wildcard, { host: "allowed.example" }]);
       const without = yield* guestTunnel(socketPath, "allowed.example:443", "allowed.example");
@@ -282,6 +288,7 @@ describe("VmProxy", () => {
         "other.example",
         "allowed.example",
         "plain.example.net",
+        "allowed.example",
         "allowed.example",
       ]);
       assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
@@ -2125,6 +2132,12 @@ describe("VmProxy git route", () => {
         keys.push(yield* key);
       }
       assert.lengthOf(new Set(keys), 4);
+      yield* Ref.set(credentials, [
+        wildcard,
+        { host: "pypi.example" },
+        { host: "npm.example", header: wildcard.header, vmOnly: true },
+      ]);
+      assert.equal(yield* key, keys.at(-1));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

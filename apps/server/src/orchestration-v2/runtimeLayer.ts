@@ -75,6 +75,7 @@ import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as VmBranches from "../vm/VmBranches.ts";
+import * as VmCredentials from "../vm/VmCredentials.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
   OrchestrationEventStore.layer,
@@ -319,7 +320,13 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
 );
 const layerSecretRequestsProvided = SecretRequests.layer.pipe(
-  Layer.provide(layerThreadManagementProvided),
+  Layer.provide(
+    // Layers memoize by reference, so this is the one that asked.
+    VmCredentials.layer.pipe(
+      Layer.provide(Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, VmBranches.layer)),
+      Layer.provideMerge(layerThreadManagementProvided),
+    ),
+  ),
 );
 // Cards are shown from /mcp and answered over WebSocket; one instance serializes both.
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(

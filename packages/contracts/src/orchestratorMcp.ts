@@ -54,6 +54,7 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { VM_HOST_NAME_MAX_LENGTH, VmNetworkCredentialScheme } from "./vm.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -1164,6 +1165,32 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
   }),
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
+
+export const OrchestratorMcpVmRequestSecretInput = Schema.Struct({
+  host: Schema.String.check(Schema.isMaxLength(VM_HOST_NAME_MAX_LENGTH)).annotate({
+    description: "One exact host name, e.g. api.example.com.",
+  }),
+  scheme: VmNetworkCredentialScheme.annotate({
+    description: "How the host takes it: `basic` is a user name and password.",
+  }),
+  name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).annotate({
+    description: "header: its name, e.g. X-API-Key. basic: the user name, if you know it.",
+  }),
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
+    description: "What for, and which kind of token. One or two short sentences, no links.",
+  }),
+  /** Default 10 minutes. */
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 60 * 60 * 1_000 })),
+  ),
+});
+export type OrchestratorMcpVmRequestSecretInput = typeof OrchestratorMcpVmRequestSecretInput.Type;
+
+export const OrchestratorMcpVmRequestSecretResult = Schema.Struct({
+  status: Schema.Literals(["given", "already_there", "declined", "cancelled", "timed_out"]),
+  note: Schema.String.annotate({ description: "What to do next." }),
+});
+export type OrchestratorMcpVmRequestSecretResult = typeof OrchestratorMcpVmRequestSecretResult.Type;
 
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({

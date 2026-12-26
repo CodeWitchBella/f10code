@@ -41,6 +41,7 @@ import {
   withAddresses,
 } from "@t3tools/vm-firecracker/git-refs";
 import { gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
+import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -171,6 +172,8 @@ export class VmBranches extends Context.Reference<{
     readonly cwd: string;
     readonly branch: string;
   }) => Effect.Effect<void, GitCommandError>;
+  /** The hosts of the remote that VMs fetch from and push to, by its own address. */
+  readonly remoteHosts: (cwd: string) => Effect.Effect<ReadonlyArray<string>, GitCommandError>;
   /** Drops the refs that the host kept for a thread that is gone. */
   readonly forget: (input: {
     /** Absent while others work in its VM, whose refs those need. */
@@ -201,6 +204,7 @@ export class VmBranches extends Context.Reference<{
       startFromVm: ({ from, branch }) => notProvided(from.branch, branch),
       rename: ({ oldBranch, newBranch }) => notProvided(oldBranch, newBranch),
       drop: () => Effect.void,
+      remoteHosts: () => Effect.succeed([]),
       forget: () => Effect.void,
     };
   },
@@ -650,6 +654,15 @@ const make = Effect.gen(function* (): Effect.fn.Return<
 
     drop: Effect.fn("VmBranches.drop")(function ({ vmId, cwd, branch }) {
       return updateRefs(cwd, [`delete ${vmStartRef(vmId, branch)}`]);
+    }),
+
+    remoteHosts: Effect.fn("VmBranches.remoteHosts")(function* (cwd) {
+      const project = projectRemote(parseGitConfig(yield* read(cwd, GIT_CONFIG_ARGS)));
+      if (project.kind !== "remote") return [];
+      const { fetch, push } = yield* readAddresses(cwd, project.remote);
+      return [...(fetch === undefined ? [] : [fetch]), ...push].flatMap(
+        (address) => parseGitRemoteHost(address)?.hostname ?? [],
+      );
     }),
 
     forget: Effect.fn("VmBranches.forget")(function* ({ vmId, cwd, unusedBranch }) {

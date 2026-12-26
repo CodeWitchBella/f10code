@@ -1,11 +1,11 @@
 /**
- * What each VM may reach: its project's settings with its own changes over them, which are kept
- * with the thread it is named for, also once that one is deleted, and are the same for all its threads. The
- * network proxy, project setups, the MCP routes and page drawing ask here for every request, so a
- * change applies at once, and a thread or settings that can't be read give nothing.
+ * What each VM may reach: its project's settings, its own changes over them, kept with the thread
+ * it is named for, and what the user gave it alone (`VmGivenCredentials`). Everything that serves a
+ * VM asks here for every request, so a change applies at once, and what can't be read gives nothing.
  */
 import {
   CommandId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type ProjectId,
   type ServerSettings as ServerSettingsValue,
@@ -35,7 +35,25 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { VmGivenCredentials } from "./VmGivenCredentials.ts";
 import { vmMembers, vmRecordOf } from "./VmMembers.ts";
+
+/** The access of the VM that a record is kept for, under `settings`. */
+const accessOf = Effect.fn("VmAccess.accessOf")(function* (
+  settings: ServerSettingsValue,
+  record: OrchestrationV2AppThread,
+) {
+  const given = yield* (yield* VmGivenCredentials).list(threadVmId(record));
+  return resolveVmAccess(settings, record.projectId, record, given);
+});
+
+/** The access of the VM a thread works in, now; undefined for a thread that has none. */
+export const accessNow = Effect.fn("VmAccess.accessNow")(function* (threadId: ThreadId) {
+  const record = yield* vmRecordOf(threadId);
+  if (record === undefined) return undefined;
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+  return yield* accessOf(settings, record);
+});
 
 export class VmAccess extends Context.Service<
   VmAccess,
@@ -60,6 +78,7 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const settings = yield* ServerSettings.ServerSettingsService;
     const eventSink = yield* EventSink.EventSinkV2;
+    const given = yield* VmGivenCredentials;
     // Starts with one, so what was missed between a failure and the next try is checked too.
     const threadChanges = (eventType: OrchestrationV2DomainEvent["type"]): Stream.Stream<unknown> =>
       Stream.unwrap(
@@ -84,11 +103,12 @@ export const layer = Layer.effect(
           }
           const current = yield* settings.getSettings;
           return {
-            access: resolveVmAccess(current, owner.projectId, owner),
+            access: yield* accessOf(current, owner),
             settings: resolveProjectSettings(current, owner.projectId).settings,
           };
         },
         Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+        Effect.provideService(VmGivenCredentials, given),
         (effect, threadId) =>
           effect.pipe(
             Effect.catch((cause) =>
@@ -102,6 +122,7 @@ export const layer = Layer.effect(
       changes: Stream.mergeAll(
         [
           settings.streamChanges,
+          given.changes,
           threadChanges("thread.vm-access-updated"),
           // Its MCP server switches.
           threadChanges("thread.tool-overrides-updated"),
@@ -133,7 +154,7 @@ const threadView = Effect.fn("VmAccess.threadView")(function* (
   threadId: ThreadId,
 ) {
   const record = yield* requireRecord(threadId);
-  const { view } = resolveVmAccess(settings, record.projectId, record);
+  const { view } = yield* accessOf(settings, record).pipe(Effect.mapError(failed));
   const others = (yield* vmMembers(threadVmId(record)).pipe(Effect.mapError(failed))).filter(
     ({ id }) => id !== threadId,
   );
@@ -197,6 +218,7 @@ export const requireKnown = Effect.fn("VmAccess.requireKnown")(function* (
 export const update = Effect.fn("VmAccess.update")(function* ({
   threadId,
   change,
+  removeGiven = [],
 }: VmAccessUpdateInput) {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
@@ -207,13 +229,20 @@ export const update = Effect.fn("VmAccess.update")(function* ({
   if (!isStorableVmAccess(applyVmAccessChange(record, change).vmAccess)) {
     return yield* new VmAccessError({ reason: "too-many-entries" });
   }
-  yield* threads
-    .dispatch({
-      type: "thread.vm-access.update",
-      commandId: CommandId.make(`server:vm-access:${yield* randomUuidV4}`),
-      threadId: record.id,
-      change,
-    })
-    .pipe(Effect.mapError(failed));
+  if (removeGiven.length > 0) {
+    yield* (yield* VmGivenCredentials)
+      .remove(threadVmId(record), removeGiven)
+      .pipe(Effect.mapError(failed));
+  }
+  if (Object.keys(change).length > 0) {
+    yield* threads
+      .dispatch({
+        type: "thread.vm-access.update",
+        commandId: CommandId.make(`server:vm-access:${yield* randomUuidV4}`),
+        threadId: record.id,
+        change,
+      })
+      .pipe(Effect.mapError(failed));
+  }
   return yield* threadView(settings, threadId);
 });

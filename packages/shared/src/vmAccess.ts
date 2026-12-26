@@ -35,6 +35,8 @@ export interface VmAccess {
   readonly credentials: ReadonlyArray<{
     readonly entry: string;
     readonly credential: VmNetworkCredential | null;
+    /** Given to this VM alone, so what it shares with others, such as a setup, goes without it. */
+    readonly vmOnly?: true;
   }>;
   readonly mcpServers: ReadonlySet<string>;
 }
@@ -62,6 +64,35 @@ export function vmHostTurnedOff(
 const covers = (wildcard: string, entry: string) =>
   wildcard.startsWith("*.") && entry !== wildcard && entry.endsWith(wildcard.slice(1));
 
+/**
+ * The credential entry that decides for `host`, by the proxy's rule: its own name, else the longest
+ * wildcard. One that is off decides too.
+ */
+const entryFor = <Row extends { readonly entry: string }>(rows: ReadonlyArray<Row>, host: string) =>
+  rows
+    .filter(({ entry }) => entry === host || covers(entry, host))
+    .reduce<Row | undefined>(
+      (best, row) =>
+        best === undefined ||
+        row.entry === host ||
+        (best.entry !== host && row.entry.length > best.entry.length)
+          ? row
+          : best,
+      undefined,
+    );
+
+/** Why a VM can't be given a credential for `host`, or undefined when it can. */
+export function vmCredentialObstacle(
+  access: Pick<VmAccess, "allowlist" | "credentials">,
+  host: string,
+): "blocked" | "given" | "in-settings" | "turned-off" | undefined {
+  if (!access.allowlist.some((entry) => entry === host || covers(entry, host))) return "blocked";
+  const entry = entryFor(access.credentials, host);
+  if (entry === undefined) return undefined;
+  if (entry.vmOnly === true) return "given";
+  return entry.credential === null ? "turned-off" : "in-settings";
+}
+
 const ownBoolean = (switches: Readonly<Record<string, boolean>>, name: string) =>
   Object.hasOwn(switches, name) ? switches[name] : undefined;
 
@@ -73,6 +104,8 @@ export function resolveVmAccess(
   settings: ServerSettings,
   projectId: ProjectId | null,
   owner: VmAccessOwner,
+  /** Used only where the settings have none, on or off: what is given never stands in for theirs. */
+  given: ReadonlyArray<{ readonly host: string; readonly credential: VmNetworkCredential }> = [],
 ): VmAccess {
   const { settings: project, sources } = resolveProjectSettings(settings, projectId);
   const projectServers =
@@ -142,6 +175,12 @@ export function resolveVmAccess(
     };
   });
 
+  const givenRows = given.map(({ host, credential }) => ({
+    host,
+    credential,
+    replacedBy: entryFor(credentials, host)?.entry,
+  }));
+
   const readableProjects = switches(
     project.vmReadableProjects,
     overrides.readableProjects ?? {},
@@ -190,6 +229,17 @@ export function resolveVmAccess(
       readableProjects,
       network,
       credentials,
+      ...(givenRows.length === 0
+        ? {}
+        : {
+            given: givenRows.map(({ host, credential: { scheme, name }, replacedBy }) => ({
+              host,
+              scheme,
+              ...(name === undefined ? {} : { name }),
+              reachable: reaches(host),
+              ...(replacedBy === undefined ? {} : { replacedBy }),
+            })),
+          }),
       mcpServers,
     },
     forge,
@@ -197,10 +247,15 @@ export function resolveVmAccess(
       readableProjects.filter(({ on }) => on).map((project) => project.projectId),
     ),
     allowlist,
-    credentials: credentialEntries.map((entry) => ({
-      entry,
-      credential: credentialsOff.has(entry) ? null : settingsCredentials.get(entry)!,
-    })),
+    credentials: [
+      ...credentialEntries.map((entry) => ({
+        entry,
+        credential: credentialsOff.has(entry) ? null : settingsCredentials.get(entry)!,
+      })),
+      ...givenRows
+        .filter(({ replacedBy }) => replacedBy === undefined)
+        .map(({ host, credential }) => ({ entry: host, credential, vmOnly: true as const })),
+    ],
     mcpServers: new Set(mcpServers.filter(({ on }) => on).map(({ name }) => name)),
   };
 }

@@ -177,7 +177,9 @@ import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmCheckpointStore from "./vm/VmCheckpointStore.ts";
 import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
+import * as VmCredentials from "./vm/VmCredentials.ts";
 import * as VmDelegation from "./vm/VmDelegation.ts";
+import * as VmGivenCredentials from "./vm/VmGivenCredentials.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
@@ -895,7 +897,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   VmWorkspaceFiles.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   VmEditorAccess.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
-  VmDelegation.layer.pipe(Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, VmBranches.layer))),
+  Layer.mergeAll(VmDelegation.layer, VmCredentials.layer).pipe(
+    Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, VmBranches.layer)),
+  ),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
@@ -974,7 +978,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerServerEnvironment),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(Layer.mergeAll(AssetSigner.layer, WorkspacePreviewRevisions.layer)),
-  Layer.provideMerge(ServerSecretStore.layer),
+  Layer.provideMerge(VmGivenCredentials.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))),
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(

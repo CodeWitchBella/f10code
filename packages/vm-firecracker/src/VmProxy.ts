@@ -92,6 +92,8 @@ export interface VmHostCredential {
   readonly host: string;
   /** Absent: the thread goes without one here, also where a wider entry has one. */
   readonly header?: { readonly name: string; readonly value: string };
+  /** Given to this VM alone: its setup, whose image others can get, goes without it. */
+  readonly vmOnly?: boolean | undefined;
 }
 
 /** The `Authorization` of the thread's T3 MCP session. It never reaches the guest. */
@@ -292,6 +294,9 @@ const credentialFor = (credentials: ReadonlyArray<VmHostCredential>, hostname: s
       undefined,
     );
 
+const sharedCredentials = (credentials: ReadonlyArray<VmHostCredential>) =>
+  credentials.filter(({ vmOnly }) => vmOnly !== true);
+
 /**
  * All a project's setup can reach under `policy`, credentials' values included, and the hosts it
  * goes without one at, since a wildcard's would be sent there otherwise.
@@ -299,7 +304,7 @@ const credentialFor = (credentials: ReadonlyArray<VmHostCredential>, hostname: s
 const setupAccessOf = ({ allowlist, credentials }: VmNetworkPolicy) =>
   JSON.stringify([
     [...new Set(allowlist)].sort(),
-    credentials
+    sharedCredentials(credentials)
       .map(({ host, header }) => [
         host,
         ...(header === undefined ? [] : [header.name, header.value]),
@@ -618,12 +623,11 @@ export const make = Effect.fnUntraced(function* (
   let setupRequests = 0;
   const policyFor = (threadId: ThreadId, setupOf: VmId | undefined) =>
     setupOf !== undefined
-      ? Effect.tap(options.policy(threadId), (policy) =>
-          Effect.sync(() => {
-            const used = setupAccess.get(setupOf) ?? new Map<string, number>();
-            setupAccess.set(setupOf, used.set(setupAccessKey(policy), ++setupRequests));
-          }),
-        )
+      ? Effect.map(options.policy(threadId), (policy) => {
+          const used = setupAccess.get(setupOf) ?? new Map<string, number>();
+          setupAccess.set(setupOf, used.set(setupAccessKey(policy), ++setupRequests));
+          return { ...policy, credentials: sharedCredentials(policy.credentials) };
+        })
       : options.policy(threadId);
 
   const report = (threadId: ThreadId, hostname: string, method: string) =>

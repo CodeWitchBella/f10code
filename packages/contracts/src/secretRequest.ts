@@ -67,6 +67,11 @@ const SECRET_REQUEST_FAILURE_MESSAGES = {
     "That secretRef was already used or does not exist. Ask the user again with request_secret.",
   ref_expired: "That secretRef expired. Ask the user again with request_secret.",
   consume_failed: "Could not use that secretRef. Try again.",
+  not_permitted: "Giving a VM a credential needs permission to manage providers.",
+  vm_host_blocked: "This VM may no longer reach that host, so the credential would be of no use.",
+  vm_credential_exists: "There already is a credential for that host.",
+  vm_credential_invalid:
+    "This credential can't be sent: it is too long or has characters a header can't hold.",
   not_a_file_request:
     'The user did not save this secret for shell use. Ask again with request_secret and delivery: "file".',
 } as const;

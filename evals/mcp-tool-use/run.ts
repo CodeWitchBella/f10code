@@ -42,6 +42,7 @@ import { SourceControlRateLimitPausedError } from "../../packages/source-control
 import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
+import { vmCredentialAnswer } from "../../apps/server/src/mcp/vmCredentialCard.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
@@ -49,6 +50,7 @@ import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   PullRequestState,
   ThreadId,
+  type VmRequestedCredential,
 } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import {
@@ -2663,6 +2665,16 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         : "`sidebarRowLayout` maps each line to an array of item ids.";
   if (layoutProblem !== null) return failed(layoutProblem);
   if (layout !== undefined) sample.sidebarRowLayout = layout as StoredSidebarRowLayout;
+  if (testCase.setup.vm === true && name === "request_secret") {
+    const status = isRecord(mock) && typeof mock.status === "string" ? mock.status : "saved";
+    return toolResult(
+      call.id,
+      vmCredentialAnswer(
+        status as Parameters<typeof vmCredentialAnswer>[0],
+        input as unknown as VmRequestedCredential,
+      ),
+    );
+  }
   // A pasted secret is saved without a card, so a mocked card outcome does not apply.
   if (mock !== undefined && mock !== "default" && !pastedSecret(name, input)) {
     if (name === "request_secret") savedSecretFile(sample, input, mock);

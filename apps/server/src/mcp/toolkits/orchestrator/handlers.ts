@@ -350,6 +350,13 @@ const vmHandlers = {
       return yield* service.sendToVmTask(scope, input);
     }),
   ),
+  request_secret: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.requestSecretInVm(scope, input);
+    }),
+  ),
 } satisfies McpToolAccess.Handlers<typeof VmOrchestratorToolkit.tools>;
 
 export const layerVm = McpToolAccess.toLayer(VmOrchestratorToolkit, vmHandlers);

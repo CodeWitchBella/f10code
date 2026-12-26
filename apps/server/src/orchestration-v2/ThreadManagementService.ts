@@ -95,6 +95,7 @@ import {
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { VmGivenCredentials } from "../vm/VmGivenCredentials.ts";
 import { SandboxMode } from "../sandboxMode.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
@@ -748,6 +749,7 @@ const make = Effect.gen(function* () {
   const layerScope = yield* Effect.scope;
   const agentScope = yield* AgentScope;
   const vmRuntime = yield* VmRuntime;
+  const vmGivenCredentials = yield* VmGivenCredentials;
   const sandboxMode = yield* SandboxMode;
   const legacyImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -2102,6 +2104,8 @@ const make = Effect.gen(function* () {
       Effect.fnUntraced(function* ({ vmId, members }) {
         threadIds = members.map(({ id }) => id);
         yield* Effect.forEach(threadIds, releaseSessions, { discard: true });
+        // First, so none of them outlives the VM.
+        yield* vmGivenCredentials.forget(vmId);
         yield* vmRuntime.delete(vmId);
       }, Effect.mapError(onError)),
       onError,
