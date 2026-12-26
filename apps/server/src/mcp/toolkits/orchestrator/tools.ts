@@ -427,7 +427,7 @@ export const OrchestratorToolkit = Toolkit.make(
 
 const VmDelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent in this VM with only `task`. It has no parent history, but the VM's tools, network and credentials. Child that edits beside others, or a branch per child: `isolation:'worktree'`; it commits or pushes only if `task` says so. Keep `taskId` for `task_status` and `task_cancel`, and `childThreadId` for `t3_thread_send`. No secrets in `task`.",
+    "Start one child agent with only `task`, in this VM or, with `isolation:'vm'`, in a new one. It has no parent history, but this VM's tools, network and credentials. Child that edits beside others, or a branch per child: `isolation:'worktree'`; it commits or pushes only if `task` says so. Keep `taskId` for `task_status` and `task_cancel`, and `childThreadId` for `t3_thread_send`. No secrets in `task`.",
   parameters: OrchestratorMcpVmDelegateTaskInput,
   success: OrchestratorMcpVmDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -456,7 +456,7 @@ const VmThreadSendTool = Tool.make("t3_thread_send", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 /**
- * What a VM thread gets under these names instead: only what works in its VM. Its handlers may use
+ * What a VM thread gets under these names instead: only what works from its VM. Its handlers may use
  * no service that `OrchestratorToolkit`'s don't.
  */
 export const VmOrchestratorToolkit = Toolkit.make(
