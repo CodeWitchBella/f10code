@@ -1,10 +1,10 @@
 import { vmBranchNotice } from "@t3tools/client-runtime/agents-unavailable";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useMessages } from "gt-react";
 
-import { vcsEnvironment } from "../state/vcs";
+import { vcsEnvironment, vcsStatusRevalidation } from "../state/vcs";
 import type { EnvMode } from "./BranchToolbar.logic";
 
 const NOT_ASKED = Atom.make(null).pipe(Atom.withLabel("web:vm-branch-state:none"));
@@ -24,6 +24,8 @@ export function VmBranchNotice({
   pullRequestBranch: string | null;
 }) {
   const messages = useMessages();
+  // An edit or commit made in another app shows once the user comes back to the window.
+  useAtomMount(vcsStatusRevalidation(cwd === null ? null : { environmentId, cwd }));
   const state = useAtomValue(
     cwd === null || branch === null
       ? NOT_ASKED

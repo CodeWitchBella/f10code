@@ -14594,6 +14594,36 @@
     ["branch"],
     " n’est pas sur le remote. Poussez-la d’abord ou choisissez une autre branche."
   ],
+  "110bb1df39f31652": [
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit de ", ["branch"], " n’est pas poussé"],
+        "other": [["commits"], " commits de ", ["branch"], " ne sont pas poussés"]
+      }
+    ],
+    " et ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " fichier n’est pas commité"],
+        "other": [["files"], " fichiers ne sont pas commités"]
+      }
+    ],
+    ", la VM ne les aura donc pas."
+  ],
+  "3be23a644ba9c9af": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " fichier non commité de ", ["branch"], " ne sera pas dans la VM."],
+        "other": [["files"], " fichiers non commités de ", ["branch"], " ne seront pas dans la VM."]
+      }
+    ]
+  ],
   "aa4c34a7e9e1f108": [
     [
       "count",

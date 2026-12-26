@@ -14342,6 +14342,36 @@
   "dfb9e65e39976a88": "This thread can only be read",
   "282d292085f59340": "This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.",
   "966d272bed1f3b55": [["branch"], " isn't on the remote. Push it first, or pick another branch."],
+  "110bb1df39f31652": [
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit on ", ["branch"], " isn't pushed"],
+        "other": [["commits"], " commits on ", ["branch"], " aren't pushed"]
+      }
+    ],
+    " and ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " file isn't committed"],
+        "other": [["files"], " files aren't committed"]
+      }
+    ],
+    ", so the VM won't have them."
+  ],
+  "3be23a644ba9c9af": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " uncommitted file on ", ["branch"], " won't be in the VM."],
+        "other": [["files"], " uncommitted files on ", ["branch"], " won't be in the VM."]
+      }
+    ]
+  ],
   "aa4c34a7e9e1f108": [
     [
       "count",

@@ -14426,6 +14426,36 @@
     ["branch"],
     " finns inte i fjärrepot. Pusha den först eller välj en annan gren."
   ],
+  "110bb1df39f31652": [
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit på ", ["branch"], " är inte pushad"],
+        "other": [["commits"], " commits på ", ["branch"], " är inte pushade"]
+      }
+    ],
+    " och ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " fil är inte committad"],
+        "other": [["files"], " filer är inte committade"]
+      }
+    ],
+    ", så VM:en får inte med dem."
+  ],
+  "3be23a644ba9c9af": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " ej committad fil på ", ["branch"], " kommer inte med i VM:en."],
+        "other": [["files"], " ej committade filer på ", ["branch"], " kommer inte med i VM:en."]
+      }
+    ]
+  ],
   "aa4c34a7e9e1f108": [
     [
       "count",

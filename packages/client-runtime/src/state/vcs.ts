@@ -292,6 +292,8 @@ export interface VmBranchState {
   readonly missing: boolean;
   /** Commits only on the user's own branch of that name. */
   readonly unpushedCommits: number;
+  /** Changed and untracked files, when the project folder has the branch checked out. */
+  readonly uncommittedFiles: number;
 }
 
 export function createVcsEnvironmentAtoms<R, E>(
@@ -329,15 +331,26 @@ export function createVcsEnvironmentAtoms<R, E>(
   const vmBranchState = Atom.family((key: string) => {
     const [environmentId, cwd, branch] = JSON.parse(key) as [EnvironmentId, string, string];
     const input = { cwd, query: branch, refKind: "vm" as const, limit: 1 };
+    // The target the clients' own readers use, so it adds no second subscription.
+    const folderStatus = statusReader(JSON.stringify([{ environmentId, cwd }]));
     return Atom.make((get): VmBranchState | null => {
+      const status = AsyncResult.getOrElse(get(folderStatus), () => null);
+      const uncommittedFiles =
+        status?.refName === branch
+          ? (status.workingTree.fileCount ?? status.workingTree.files.length)
+          : 0;
       const read = (fetch: boolean) => {
         const target = { environmentId, input: fetch ? { ...input, fetch } : input };
         return AsyncResult.getOrElse(get(listRefs(target)), () => null);
       };
       const stateOf = (listed: VcsListRefsResult): VmBranchState | null => {
         const ref = listed.refs.find(({ name }) => name === branch);
-        if (ref !== undefined) return { missing: false, unpushedCommits: ref.unpushedCommits ?? 0 };
-        return listed.queryMissing === true ? { missing: true, unpushedCommits: 0 } : null;
+        if (ref !== undefined) {
+          return { missing: false, unpushedCommits: ref.unpushedCommits ?? 0, uncommittedFiles };
+        }
+        return listed.queryMissing === true
+          ? { missing: true, unpushedCommits: 0, uncommittedFiles }
+          : null;
       };
       const listed = read(false);
       if (listed === null) return null;

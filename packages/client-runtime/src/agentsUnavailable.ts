@@ -311,15 +311,43 @@ export function vmBranchNotice(
       ? null
       : resolve(msg`${{ branch }} isn't on the remote. Push it first, or pick another branch.`);
   }
-  const count = state.unpushedCommits;
-  return count === 0
+  const { unpushedCommits: commits, uncommittedFiles: files } = state;
+  if (commits > 0 && files > 0) {
+    return resolve(
+      msg`${plural(
+        { commits },
+        {
+          one: part`${{ commits }} commit on ${{ branch }} isn't pushed`,
+          other: part`${{ commits }} commits on ${{ branch }} aren't pushed`,
+        },
+      )} and ${plural(
+        { files },
+        {
+          one: part`${{ files }} file isn't committed`,
+          other: part`${{ files }} files aren't committed`,
+        },
+      )}, so the VM won't have them.`,
+    );
+  }
+  if (files > 0) {
+    return resolve(
+      msg`${plural(
+        { files },
+        {
+          one: part`${{ files }} uncommitted file on ${{ branch }} won't be in the VM.`,
+          other: part`${{ files }} uncommitted files on ${{ branch }} won't be in the VM.`,
+        },
+      )}`,
+    );
+  }
+  return commits === 0
     ? null
     : resolve(
         msg`${plural(
-          { count },
+          { count: commits },
           {
-            one: part`${{ count }} commit on ${{ branch }} isn't pushed, so the VM won't have it.`,
-            other: part`${{ count }} commits on ${{ branch }} aren't pushed, so the VM won't have them.`,
+            one: part`${{ count: commits }} commit on ${{ branch }} isn't pushed, so the VM won't have it.`,
+            other: part`${{ count: commits }} commits on ${{ branch }} aren't pushed, so the VM won't have them.`,
           },
         )}`,
       );

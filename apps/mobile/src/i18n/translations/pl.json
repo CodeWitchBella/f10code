@@ -15680,6 +15680,42 @@
     ["branch"],
     " nie ma w repozytorium zdalnym. Najpierw ją wypchnij albo wybierz inną."
   ],
+  "110bb1df39f31652": [
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit z ", ["branch"], " nie jest wypchnięty"],
+        "few": [["commits"], " commity z ", ["branch"], " nie są wypchnięte"],
+        "many": [["commits"], " commitów z ", ["branch"], " nie jest wypchniętych"],
+        "other": [["commits"], " commitów z ", ["branch"], " nie jest wypchniętych"]
+      }
+    ],
+    " i ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " plik nie jest zcommitowany"],
+        "few": [["files"], " pliki nie są zcommitowane"],
+        "many": [["files"], " plików nie jest zcommitowanych"],
+        "other": [["files"], " plików nie jest zcommitowanych"]
+      }
+    ],
+    ", więc nie będzie ich w VM."
+  ],
+  "3be23a644ba9c9af": [
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " niezcommitowanego pliku z ", ["branch"], " nie będzie w VM."],
+        "few": [["files"], " niezcommitowanych plików z ", ["branch"], " nie będzie w VM."],
+        "many": [["files"], " niezcommitowanych plików z ", ["branch"], " nie będzie w VM."],
+        "other": [["files"], " niezcommitowanych plików z ", ["branch"], " nie będzie w VM."]
+      }
+    ]
+  ],
   "aa4c34a7e9e1f108": [
     [
       "count",
