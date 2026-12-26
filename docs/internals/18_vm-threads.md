@@ -437,8 +437,14 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **Credentials are injected on the host.** The guest holds only a placeholder. Routes drop the
   guest's `authorization`, `x-api-key` and cookies (the MCP route also `origin`, `forwarded` and
   `t3-*` headers) and add the real credential per request. No credential, token, or host
-  environment variable goes into the guest, its disk, or a response. A host that echoes request
-  headers would show one to the guest; responses aren't scrubbed.
+  environment variable goes into the guest or its disk.
+- **A host can send a credential back.** The guest picks the request, and honest hosts return some
+  headers (a request id, an allowed origin). So [`credentialRedaction`](../../packages/vm-firecracker/src/credentialRedaction.ts)
+  takes the credential out of response headers, `TRACE` is refused where one would be added, and
+  trailers and 1xx answers aren't passed on. Bodies aren't scrubbed: a host that writes request
+  headers into one shows the credential. A request with a body and a credential gets a connection of
+  its own, since a body the two ends frame differently could swallow the next request, credential
+  included, into something the guest can read.
 - **What a VM may reach is resolved in one place.** [`VmAccess`](../../apps/server/src/vm/VmAccess.ts)
   puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
   and the forge and readable-project choices, which are stored but which nothing enforces yet, so
@@ -475,7 +481,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   VM made again under the same id.
 - **Any process in the guest can open that card.** So the server writes every word but the reason,
   the limits count for the VM and the VMs it started rather than for a thread, and a declined host
-  stays declined until the user, not the agent, writes there. The answer is checked again when it
+  stays declined for all of them until the user, not an agent, writes in one. The guest may name only
+  headers known to carry credentials (`isVmRequestedHeaderName`), because it would otherwise pick one
+  the host returns. The answer is checked again when it
   comes, against the access of that moment and the card's own host, and takes `providers:manage`,
   as other changes of access do. The host shows as it is on the wire (`xn--`), never decoded.
 - **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP

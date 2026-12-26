@@ -25,4 +25,4 @@ When an agent calls `request_secret`, T3 Code displays a private card in the thr
 
 - Enter a value (or pick a 1Password reference if configured and permitted) and click **Save securely**, or **Decline**.
 - Values never appear in conversation history. For T3 tools, the secret is passed directly without exposing it to the agent; for shell commands, the card tells you that the value is written to a private temporary file readable by the agent's commands for ~24 hours.
-- An agent in a VM thread asks for a credential for one host instead, which [never enters its VM](./vm-threads.md#when-an-agent-asks-for-a-credential).
+- An agent in a VM thread asks for a credential for one host instead. T3 Code [adds it to requests outside the VM](./vm-threads.md#when-an-agent-asks-for-a-credential), so the VM sees it only if that host sends it back in the text of an answer.

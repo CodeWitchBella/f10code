@@ -212,8 +212,10 @@ what a full-scope session can do once issued.
   account, the branches it pushes to the remote and whatever CI runs there)
   is within that grant. So is using a credential the user gave the VM on its
   one host, and asking for one: any process in the guest can open that card,
-  within its limits. It is a finding when the value reaches the guest other than
-  from the host it was given for, or reaches another VM, a setup build, an event
+  within its limits. Response bodies aren't searched for credentials, so a host that
+  writes request headers into one shows them to the guest. It is a finding when
+  the value reaches the guest any other way, response headers and trailers
+  included, or reaches another VM, a setup build, an event
   or a log; when it is sent to another host or in place of a credential from the
   settings; when a client without `providers:manage` can answer; or when text
   from the guest can pass for the app's own on the card. The value is kept in

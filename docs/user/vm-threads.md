@@ -212,19 +212,20 @@ The host must also be on the allowlist. `*.example.com` covers the names below `
 
 To add the credential, T3 Code decrypts that host's HTTPS: it ends the VM's TLS connection with a certificate from its own certificate authority, which every VM trusts, and makes a new verified connection to the host. VM threads trust that authority through the system certificate store, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `NODE_EXTRA_CA_CERTS`; a tool with its own fixed list of certificates fails for these hosts only. Hosts without a credential stay tunnels T3 Code doesn't decrypt.
 
-A host that echoes request headers back (some debugging endpoints do) shows the credential to the VM, so add credentials only for hosts you trust with them.
+T3 Code removes the credential from the headers of the host's answers, but not from their content. A host that writes request headers into a page or error message (some debugging endpoints do) shows it to the VM, so add credentials only for hosts you trust with them.
 
 ### When an agent asks for a credential
 
 When a request needs a login the VM lacks, its agent can ask you with a card in the thread. The card names one host and how the credential is sent there. Type it in and press **Give to this VM**, or **Decline**.
 
-T3 Code then adds it to the VM's HTTPS requests to that exact host, as it does with the project's credentials. The agent only learns that it's there. Everything in the VM can use it on that host, other threads in the same VM too, so give one that allows no more than the task needs. No other VM gets it, not even one the agent starts, and neither does the [project setup](#project-setup).
+T3 Code then adds it to the VM's HTTPS requests to that exact host, as it does with the project's credentials, and [the same limit](#network-credentials) on what the host sends back. The agent only learns that it's there. Everything in the VM can use it on that host, other threads in the same VM too, so give one that allows no more than the task needs. No other VM gets it, not even one the agent starts, and neither does the [project setup](#project-setup).
 
 It lasts until you remove it under **Access → Credentials** or delete the VM or its last thread. Stopping the VM or archiving the thread keeps it.
 
 - Any program in the VM can ask, not only the agent, and the reason on the card is its own words. Go by the host. A name that starts with `xn--`, or has a part that does, can be made to look like another in a browser, so the card shows it as it's written and warns you.
 - The host must already be on the allowlist, and a credential of the project always goes first, even one you add later or turned off for this thread. For the project's Git remote the agent needs none.
-- One card at a time can be open in a VM, and five an hour together with VMs its agents start. After you decline, the VM can't ask for that host again until you write in one of its threads, or for an hour.
+- An agent can ask only for headers known to carry credentials, such as `Authorization`, `X-API-Key` or `PRIVATE-TOKEN`, because hosts send some others back. For another header, add the credential yourself under [Network credentials](#network-credentials).
+- One card at a time can be open in a VM, and five an hour together with VMs its agents start. After you decline, none of them can ask for that host again until you write in one of their threads, or for an hour.
 - Answering needs provider management permission. Without it, you see the card but can't answer.
 
 When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host that is off because of what you turned off for the thread, it opens the thread's [access](#access) at that host instead. On your phone it always opens the thread's access. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
