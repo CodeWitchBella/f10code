@@ -12890,7 +12890,7 @@
   "a96c514513f8783e": "What the VMs of this task's threads may reach. Agents can't change it.",
   "6fadd0371fb86b8e": "What this thread's VM and everything in it may reach. Agents can't change it.",
   "4903f428ad54c48f": "Other threads work in this VM too, with the same access.",
-  "2409926e0e679296": "What you turn off here also goes off in the VMs this one started.",
+  "a7cf29b1ab21dc68": "What you turn off here also goes off in the VMs this one started. Turning it on again here doesn't turn it on there.",
   "158b89b13ef8a92c": "Reading access…",
   "7c785ec68fc205f5": "Saving…",
   "84bfbbe7fc4874e4": "This thread has no VM access to show.",

@@ -101,7 +101,10 @@ export function VmAccessPanel({
       ) : null}
       {view?.startedVms === true ? (
         <PanelNote>
-          <T>What you turn off here also goes off in the VMs this one started.</T>
+          <T>
+            What you turn off here also goes off in the VMs this one started. Turning it on again
+            here doesn't turn it on there.
+          </T>
         </PanelNote>
       ) : null}
       {access.saveError === null ? null : (

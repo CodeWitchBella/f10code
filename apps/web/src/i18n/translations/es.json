@@ -21489,7 +21489,7 @@
   "a96c514513f8783e": "A qué pueden acceder las VM de los hilos de esta tarea. Los agentes no pueden cambiarlo.",
   "6fadd0371fb86b8e": "A qué puede acceder la VM de este hilo y todo lo que hay en ella. Los agentes no pueden cambiarlo.",
   "4903f428ad54c48f": "Otros hilos también trabajan en esta VM, con el mismo acceso.",
-  "2409926e0e679296": "Lo que desactives aquí también se desactiva en las VM que esta inició.",
+  "a7cf29b1ab21dc68": "Lo que desactives aquí también se desactiva en las VM que esta inició. Si lo vuelves a activar aquí, allí sigue desactivado.",
   "158b89b13ef8a92c": "Leyendo el acceso…",
   "b23208a848375628": "Esta conexión no puede cambiar el acceso. Se necesita permiso para gestionar proveedores.",
   "ade88c2841e5a424": "Ajustes del proyecto",

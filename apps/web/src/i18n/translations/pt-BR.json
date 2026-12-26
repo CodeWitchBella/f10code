@@ -21516,7 +21516,7 @@
   "a96c514513f8783e": "O que as VMs das threads desta tarefa podem acessar. Os agentes não podem alterar isso.",
   "6fadd0371fb86b8e": "O que a VM desta thread e tudo nela podem acessar. Os agentes não podem alterar isso.",
   "4903f428ad54c48f": "Outras threads também trabalham nesta VM, com o mesmo acesso.",
-  "2409926e0e679296": "O que você desativar aqui também será desativado nas VMs que esta iniciou.",
+  "a7cf29b1ab21dc68": "O que você desativar aqui também será desativado nas VMs que esta iniciou. Reativar aqui não reativa lá.",
   "158b89b13ef8a92c": "Lendo o acesso…",
   "b23208a848375628": "Esta conexão não pode alterar o acesso. É preciso ter permissão para gerenciar provedores.",
   "ade88c2841e5a424": "Configurações do projeto",

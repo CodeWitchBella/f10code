@@ -23141,7 +23141,7 @@
   "a96c514513f8783e": "Z czym mogą się łączyć VM wątków tego zadania. Agenci nie mogą tego zmienić.",
   "6fadd0371fb86b8e": "Z czym może się łączyć VM tego wątku i wszystko, co w niej działa. Agenci nie mogą tego zmienić.",
   "4903f428ad54c48f": "W tej VM pracują też inne wątki, z tym samym dostępem.",
-  "2409926e0e679296": "To, co tu wyłączysz, wyłączy się też w maszynach VM uruchomionych przez tę VM.",
+  "a7cf29b1ab21dc68": "To, co tu wyłączysz, wyłączy się też w maszynach VM uruchomionych przez tę VM. Ponowne włączenie tutaj nie włączy tego tam.",
   "158b89b13ef8a92c": "Odczytywanie dostępu…",
   "b23208a848375628": "To połączenie nie może zmienić dostępu. Potrzebne jest uprawnienie do zarządzania dostawcami.",
   "ade88c2841e5a424": "Ustawienia projektu",

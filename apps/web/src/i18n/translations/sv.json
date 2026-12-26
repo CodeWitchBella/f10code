@@ -21364,7 +21364,7 @@
   "a96c514513f8783e": "Vad VM:arna för den här uppgiftens trådar får nå. Agenter kan inte ändra det.",
   "6fadd0371fb86b8e": "Vad den här trådens VM och allt i den får nå. Agenter kan inte ändra det.",
   "4903f428ad54c48f": "Andra trådar arbetar också i den här VM:en, med samma åtkomst.",
-  "2409926e0e679296": "Det du stänger av här stängs också av i de VM:ar som den här har startat.",
+  "a7cf29b1ab21dc68": "Det du stänger av här stängs också av i de VM:ar som den här har startat. Slår du på det igen här slås det inte på där.",
   "158b89b13ef8a92c": "Läser åtkomst…",
   "b23208a848375628": "Den här anslutningen kan inte ändra åtkomsten. Det kräver behörighet att hantera leverantörer.",
   "ade88c2841e5a424": "Projektinställningar",

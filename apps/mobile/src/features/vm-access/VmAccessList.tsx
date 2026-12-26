@@ -496,7 +496,10 @@ export function VmAccessList({
           ) : null}
           {view?.startedVms === true ? (
             <Text textRole="footnote" className="px-4 text-foreground-muted">
-              <T>What you turn off here also goes off in the VMs this one started.</T>
+              <T>
+                What you turn off here also goes off in the VMs this one started. Turning it on
+                again here doesn't turn it on there.
+              </T>
             </Text>
           ) : null}
           {!access.connected ? (
