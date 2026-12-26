@@ -4,6 +4,7 @@ import {
   VM_MAX_RUNNING_TASKS,
   VM_MAX_TASK_DEPTH,
   VM_MAX_TASK_STARTS_PER_HOUR,
+  VM_MAX_TASK_VMS,
 } from "@t3tools/contracts";
 import { automaticVmRunningTasks } from "@t3tools/shared/vmAccess";
 import { useGT } from "gt-react";
@@ -14,7 +15,7 @@ import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
-/** How much the agents in one VM may delegate, on the environment's page and a project's. */
+/** How much the agents in a VM may delegate, on the environment's page and a project's. */
 export function VmTaskLimitRows() {
   const gt = useGT();
   const setting = useSearchableSetting();
@@ -24,6 +25,7 @@ export function VmTaskLimitRows() {
   const automatic = useScopedSettings((settings) => automaticVmRunningTasks(settings.vm.memoryMib));
   const startsPerHour = useScopedSettings((settings) => settings.vmTaskStartsPerHour);
   const depth = useScopedSettings((settings) => settings.vmTaskDepth);
+  const vms = useScopedSettings((settings) => settings.vmTaskVms);
   const updateSettings = useUpdateScopedSettings();
 
   return (
@@ -31,7 +33,7 @@ export function VmTaskLimitRows() {
       <SettingsRow
         {...setting(ofProject ? "vm-running-tasks" : "vm-default-running-tasks")}
         title={gt`Tasks at once`}
-        description={gt`How many delegated tasks may run in one VM at the same time. They share its memory, which sets the automatic number. Applies to the next task.`}
+        description={gt`How many tasks that work in their parent's VM may run at the same time. They share its memory, which sets the automatic number. Applies to the next task.`}
         serverScoped
         settingKeys={["vmRunningTasks"]}
         writeScope={AuthProvidersManageScope}
@@ -66,9 +68,42 @@ export function VmTaskLimitRows() {
         }
       />
       <SettingsRow
+        {...setting(ofProject ? "vm-task-vms" : "vm-default-task-vms")}
+        title={gt`Tasks in new VMs at once`}
+        description={gt`How many tasks with a VM of their own may run at the same time. Each VM takes memory and disk space of its own. At 0, agents can't start one.`}
+        serverScoped
+        settingKeys={["vmTaskVms"]}
+        writeScope={AuthProvidersManageScope}
+        resetAction={
+          vms === DEFAULT_SERVER_SETTINGS.vmTaskVms ? null : (
+            <SettingResetButton
+              ariaLabel={gt`Reset tasks in new VMs at once to default`}
+              onClick={() => updateSettings({ vmTaskVms: DEFAULT_SERVER_SETTINGS.vmTaskVms })}
+            />
+          )
+        }
+        control={
+          <div className="flex items-center gap-2">
+            <IntegerSettingField
+              labels={{
+                decrease: gt`Decrease tasks in new VMs at once`,
+                input: gt`Tasks in new VMs at once`,
+                increase: gt`Increase tasks in new VMs at once`,
+              }}
+              value={vms}
+              min={0}
+              max={VM_MAX_TASK_VMS}
+              step={1}
+              onCommit={(vmTaskVms, options) => updateSettings({ vmTaskVms }, options)}
+            />
+            <span className="text-xs text-muted-foreground">{gt`tasks`}</span>
+          </div>
+        }
+      />
+      <SettingsRow
         {...setting(ofProject ? "vm-task-starts" : "vm-default-task-starts")}
         title={gt`Task starts per hour`}
-        description={gt`How many tasks and follow-up messages the agents in one VM may start within an hour, all of them together.`}
+        description={gt`How many tasks and follow-up messages the agents in a VM may start within an hour, together with those in the VMs made for their tasks.`}
         serverScoped
         settingKeys={["vmTaskStartsPerHour"]}
         writeScope={AuthProvidersManageScope}

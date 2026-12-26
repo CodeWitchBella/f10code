@@ -50,6 +50,7 @@ export function SubagentTooltipContent(props: {
         | "branch"
         | "worktreePath"
         | "modelSelection"
+        | "isolation"
         | "vmId"
         | "vmWorktreePath"
         | "lineage"

@@ -6806,8 +6806,8 @@
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
   "1c872a7568586c24": "Other threads work in this folder too, so these diffs can include their changes.",
-  "e9bd00101f3957b2": "Its VM is deleted too, with everything in it that isn't pushed.",
-  "469837667dd4e38c": "A VM that no other thread works in is deleted too, with everything in it that isn't pushed. In a VM that others work in, only the deleted threads' own folders go, with any files Git ignores there. A folder with work that is on no branch stays, and a notice in another thread says where it is.",
+  "0b5bdf15a422cc0a": "Its VM is deleted too, and so are VMs made for its tasks, with everything in them that isn't pushed.",
+  "40e818cd4a8adcb3": "A VM that no other thread works in is deleted too, also one made for a task, with everything in it that isn't pushed. In a VM that others work in, only the deleted threads' own folders go, with any files Git ignores there. A folder with work that is on no branch stays, and a notice in another thread says where it is.",
   "ee1d51844574a8f1": "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",
   "889f626cd79e0c33": "Leave out the port. VM threads reach allowed hosts on port 443 only.",
   "9272831df5f1077f": "Use a host name. VM threads can't reach IP addresses.",
@@ -7432,6 +7432,7 @@
   "d842d00ea0b81447": "Branch",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Workspace",
+  "ec029531d2a948ae": "Its own VM",
   "c90c44090d870cee": "Its own worktree",
   "3b852196edad0b57": "Shared folder",
   "63288c286cbe98fd": [

@@ -7613,8 +7613,8 @@
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
   "1c872a7568586c24": "W tym folderze pracują też inne wątki, więc te różnice mogą zawierać ich zmiany.",
-  "e9bd00101f3957b2": "Jego VM też zostanie usunięta, ze wszystkim, co nie zostało wypchnięte.",
-  "469837667dd4e38c": "VM, w której nie pracuje żaden inny wątek, też zostanie usunięta, ze wszystkim, co nie zostało wypchnięte. W VM, w której pracują inne wątki, znikną tylko własne foldery usuniętych wątków, wraz z plikami ignorowanymi tam przez Git. Folder z pracą, której nie ma na żadnej gałęzi, zostaje, a powiadomienie w innym wątku podaje, gdzie jest.",
+  "0b5bdf15a422cc0a": "Jego VM też zostanie usunięta, podobnie jak VM utworzone dla jego zadań, ze wszystkim, co nie zostało wypchnięte.",
+  "40e818cd4a8adcb3": "VM, w której nie pracuje żaden inny wątek, też zostanie usunięta, także utworzona dla zadania, ze wszystkim, co nie zostało wypchnięte. W VM, w której pracują inne wątki, znikną tylko własne foldery usuniętych wątków, wraz z plikami ignorowanymi tam przez Git. Folder z pracą, której nie ma na żadnej gałęzi, zostaje, a powiadomienie w innym wątku podaje, gdzie jest.",
   "ee1d51844574a8f1": "W tej VM pracują też inne wątki. Wymuszone zatrzymanie zatrzymuje całą VM, a ich tury kończą się razem z nią.",
   "889f626cd79e0c33": "Pomiń port. Wątki VM łączą się z dozwolonymi hostami tylko na porcie 443.",
   "9272831df5f1077f": "Użyj nazwy hosta. Wątki VM nie mogą łączyć się z adresami IP.",
@@ -8289,6 +8289,7 @@
   "d842d00ea0b81447": "Gałąź",
   "b92ed6e2a1ff7185": "Worktree",
   "4e224d52b9ff3685": "Obszar roboczy",
+  "ec029531d2a948ae": "Własna VM",
   "c90c44090d870cee": "Własny worktree",
   "3b852196edad0b57": "Wspólny folder",
   "63288c286cbe98fd": [

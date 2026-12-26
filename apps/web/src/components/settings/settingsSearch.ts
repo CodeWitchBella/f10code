@@ -441,6 +441,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("virtual machine delegated subagents parallel running limit")],
   },
   {
+    id: "vm-default-task-vms",
+    title: msg("Default tasks in new VMs at once"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine delegated subagents parallel running limit")],
+  },
+  {
     id: "vm-default-task-starts",
     title: msg("Default VM task starts per hour"),
     to: "/settings/vm-threads",
@@ -519,6 +526,14 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "vm-running-tasks",
     title: msg("VM tasks at once"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine delegated subagents parallel running limit")],
+  },
+  {
+    id: "vm-task-vms",
+    title: msg("Tasks in new VMs at once"),
     to: "/settings/projects",
     scope: "project",
     vmIsolationOnly: true,

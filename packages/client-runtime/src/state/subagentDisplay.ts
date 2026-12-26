@@ -95,7 +95,7 @@ export function resolveSubagentMetadata(
           Partial<
             Pick<
               OrchestrationV2ThreadShell,
-              "vmId" | "vmWorktreePath" | "lineage" | "creationSource"
+              "isolation" | "vmId" | "vmWorktreePath" | "lineage" | "creationSource"
             >
           >)
       | null
@@ -133,12 +133,14 @@ export function resolveSubagentMetadata(
   const parentWorkspace = input.parentThread?.worktreePath ?? input.parentProject?.workspaceRoot;
   const childWorkspace = input.childThread?.worktreePath ?? input.childProject?.workspaceRoot;
   const { lineage, creationSource } = input.childThread ?? {};
-  // A delegated task in its parent's VM. A provider's own subagent always works where its parent does.
-  const inParentVm =
-    input.childThread?.vmId !== undefined &&
+  // A provider's own subagent always works where its parent does.
+  const delegated =
     lineage !== undefined &&
     creationSource !== undefined &&
     !isProviderNativeSubagentThread({ lineage, creationSource });
+  const inParentVm = delegated && input.childThread?.vmId !== undefined;
+  const inOwnVm = delegated && !inParentVm && input.childThread?.isolation === "vm";
+  const ownFolder = parentWorkspace && childWorkspace && parentWorkspace !== childWorkspace;
   const ownVmWorktree =
     inParentVm && input.childThread?.vmWorktreePath !== input.parentThread?.vmWorktreePath;
   const workspace = [
@@ -153,7 +155,7 @@ export function resolveSubagentMetadata(
           },
         ]
       : []),
-    ...(parentWorkspace && childWorkspace && parentWorkspace !== childWorkspace
+    ...(ownFolder && !inOwnVm
       ? [
           {
             label: input.childThread?.branch
@@ -166,18 +168,20 @@ export function resolveSubagentMetadata(
           },
         ]
       : []),
-    ...(inParentVm
+    ...(inParentVm || inOwnVm
       ? [
           {
             label: resolve(msg({ context: "field label" })`Workspace`),
-            value: ownVmWorktree
-              ? resolve(msg({ context: "where a delegated task works" })`Its own worktree`)
-              : resolve(msg({ context: "where a delegated task works" })`Shared folder`),
+            value: inOwnVm
+              ? resolve(msg({ context: "where a delegated task works" })`Its own VM`)
+              : ownVmWorktree
+                ? resolve(msg({ context: "where a delegated task works" })`Its own worktree`)
+                : resolve(msg({ context: "where a delegated task works" })`Shared folder`),
             icon: "folder" as const,
           },
         ]
       : []),
-    ...(ownVmWorktree && input.childThread?.branch
+    ...((ownVmWorktree || inOwnVm) && input.childThread?.branch
       ? [
           {
             label: resolve(msg({ context: "field label" })`Branch`),

@@ -98,11 +98,11 @@ export const SHARED_VM_FOLDER_DIFF = msg(
 );
 
 const DELETE_ONLY_VM_THREAD = msg(
-  "Its VM is deleted too, with everything in it that isn't pushed.",
+  "Its VM is deleted too, and so are VMs made for its tasks, with everything in them that isn't pushed.",
 );
 
 const DELETE_VM_THREADS = msg(
-  "A VM that no other thread works in is deleted too, with everything in it that isn't pushed. In a VM that others work in, only the deleted threads' own folders go, with any files Git ignores there. A folder with work that is on no branch stays, and a notice in another thread says where it is.",
+  "A VM that no other thread works in is deleted too, also one made for a task, with everything in it that isn't pushed. In a VM that others work in, only the deleted threads' own folders go, with any files Git ignores there. A folder with work that is on no branch stays, and a notice in another thread says where it is.",
 );
 
 /**
