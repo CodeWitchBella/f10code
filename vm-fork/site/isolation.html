@@ -275,6 +275,50 @@
         transform: translate(6px, 6px);
         box-shadow: none;
       }
+      .nowrap {
+        white-space: nowrap;
+      }
+      .note-ref {
+        padding: 0 3px;
+        border: 0;
+        background: none;
+        color: var(--accent);
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .note-ref:hover {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      .popup {
+        --fill: var(--window);
+        position: fixed;
+        width: min(480px, 100% - 40px);
+        margin: auto;
+        border: 0;
+        overflow: visible;
+        background: var(--fill);
+        box-shadow: 16px 16px 0 rgb(0 0 0 / 0.6);
+        color: var(--window-ink);
+        text-align: center;
+      }
+      .popup .btn {
+        margin-top: 8px;
+        padding-inline: 32px;
+        border: 0;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .popup :focus-visible {
+        outline-color: var(--window-ink);
+      }
+      @supports not selector(:popover-open) {
+        .popup {
+          display: none;
+        }
+      }
       #network,
       #escape {
         --band: var(--black);
@@ -2173,12 +2217,46 @@
               </p>
               <p>
                 On Fedora this usually just works. On Ubuntu you first install a small package with
-                sudo. It
-                <a
-                  href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/vm-threads.md#isolated-vms-on-ubuntu"
-                  >loosens two of Ubuntu's defaults</a
-                >, to about what Fedora has.
+                <span class="nowrap"
+                  >sudo.<button
+                    class="note-ref"
+                    type="button"
+                    popovertarget="about-ubuntu"
+                    aria-label="Note about what the Ubuntu package changes"
+                  >
+                    [*]
+                  </button></span
+                >
               </p>
+              <div
+                class="frame popup"
+                id="about-ubuntu"
+                popover
+                role="dialog"
+                aria-labelledby="about-ubuntu-title"
+              >
+                <p class="title" id="about-ubuntu-title">What it changes on Ubuntu</p>
+                <p>
+                  Ubuntu limits who can use user namespaces, which we build the walls from, and who
+                  can start VMs. The package loosens both, to about what Fedora has.
+                </p>
+                <p>
+                  If you rely on those limits, don't install it. VMs can't run there without it.
+                  <a
+                    href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/vm-threads.md#isolated-vms-on-ubuntu"
+                    >Read the details</a
+                  >
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-ubuntu"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
               <h3>Some servers can't do all of it</h3>
               <p>
                 All these walls together are called <strong>Isolated</strong>. Some servers can't do
@@ -2442,6 +2520,7 @@
         if (!link) return;
         event.preventDefault();
         link.click();
+        document.querySelector(".popup:popover-open")?.hidePopover();
       });
 
       const swap = document.querySelector(".swap");
