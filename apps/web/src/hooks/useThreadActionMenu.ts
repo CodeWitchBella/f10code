@@ -4,7 +4,6 @@ import {
   ungrouped,
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
-import { vmDeletionNote } from "@t3tools/client-runtime/vm-access";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
@@ -51,6 +50,7 @@ import {
   readCanOpenThreadVmInEditor,
   readCanDeleteThreadVm,
   readCanStopThreadVm,
+  threadVmDeletionNotes,
 } from "../components/chat/threadVm";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -434,12 +434,14 @@ export function useThreadActionMenu(input: {
         }
         case "delete": {
           if (confirmThreadDelete) {
+            const vmNotes = await threadVmDeletionNotes([thread]);
+            if (vmNotes === undefined) return;
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
                   m(msg`Delete thread "${{ title: thread.title }}"?`),
                   m(msg("This permanently clears conversation history for this thread.")),
-                  ...vmDeletionNote([thread]).map((note) => m(note)),
+                  ...vmNotes.map((note) => m(note)),
                 ].join("\n"),
                 { variant: "destructive" },
               ),

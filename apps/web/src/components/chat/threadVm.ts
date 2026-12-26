@@ -5,7 +5,8 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { readSharesVm } from "@t3tools/client-runtime/vm-access";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { readSharesVm, vmDeletionNotes } from "@t3tools/client-runtime/vm-access";
 import {
   type EnvironmentId,
   type ScopedThreadRef,
@@ -43,6 +44,10 @@ export const threadSharesVm = (threadRef: ScopedThreadRef): Promise<boolean | un
         })
       : null,
   );
+
+/** What a thread deletion's question adds about VMs; undefined when an earlier click still asks. */
+export const threadVmDeletionNotes = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+  vmDeletionNotes(appAtomRegistry, orchestrationEnvironment.vmState, threads);
 
 export function readCanDeleteThreadVm(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(orchestrationEnvironment.deleteVm.permissionAtom(environmentId));

@@ -1,4 +1,4 @@
-import { vmDeletionNote } from "@t3tools/client-runtime/vm-access";
+import { vmDeletionNotes } from "@t3tools/client-runtime/vm-access";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -17,6 +17,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
@@ -250,23 +251,30 @@ function useThreadActionExecutor(
   return executeAction;
 }
 
-const deletionMessage = (m: M, thread: EnvironmentThreadShell) =>
+const readVmNotes = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+  vmDeletionNotes(appAtomRegistry, orchestrationEnvironment.vmState, threads);
+
+type VmNotes = NonNullable<Awaited<ReturnType<typeof readVmNotes>>>;
+
+const deletionMessage = (m: M, thread: EnvironmentThreadShell, vmNotes: VmNotes) =>
   [
     m(
       msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
     ),
-    ...vmDeletionNote([thread]).map((note) => m(note)),
+    ...vmNotes.map((note) => m(note)),
   ].join("\n\n");
 
 // Hookless use* functions skip compilation, leaving their returned handlers unstable.
-function confirmThreadDeletion(
+async function confirmThreadDeletion(
   m: M,
   executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
   thread: EnvironmentThreadShell,
 ) {
   if (!checkThreadOperationPermission(m, thread, actionFailureTitle(m, "delete"))) return;
   const title = m(msg("Delete thread?"));
-  const message = deletionMessage(m, thread);
+  const vmNotes = await readVmNotes([thread]);
+  if (vmNotes === undefined) return;
+  const message = deletionMessage(m, thread, vmNotes);
   Dialog.confirm({
     title,
     message,
@@ -280,7 +288,7 @@ function confirmThreadDeletion(
 
 export function useThreadListActions(): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
+  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => Promise<void>;
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -316,7 +324,7 @@ export function useThreadListActions(): {
     threads: ReadonlyArray<EnvironmentThreadShell>,
     onDeleted?: (deletedKeys: ReadonlySet<string>) => void,
     onSettled?: (deletedKeys: ReadonlySet<string>) => void,
-  ) => void;
+  ) => Promise<void>;
 } {
   const m = useMessages();
   const executeAction = useThreadActionExecutor();
@@ -1623,7 +1631,7 @@ export function useThreadListActions(): {
     return succeededCount;
   };
 
-  const confirmDeleteThreads = (
+  const confirmDeleteThreads = async (
     inputThreads: ReadonlyArray<EnvironmentThreadShell>,
     onDeleted?: (deletedKeys: ReadonlySet<string>) => void,
     onSettled?: (deletedKeys: ReadonlySet<string>) => void,
@@ -1649,6 +1657,12 @@ export function useThreadListActions(): {
     let confirmRunning = false;
     const count = targets.length;
     const only = count === 1 ? targets[0]! : null;
+    const vmNotes = await readVmNotes(targets);
+    if (vmNotes === undefined) {
+      bulkDeleteInFlight.current = false;
+      onSettled?.(new Set());
+      return;
+    }
     Dialog.confirm({
       title:
         only !== null
@@ -1664,7 +1678,7 @@ export function useThreadListActions(): {
             ),
       message:
         only !== null
-          ? deletionMessage(m, only)
+          ? deletionMessage(m, only, vmNotes)
           : [
               m(
                 msg`${plural(
@@ -1675,7 +1689,7 @@ export function useThreadListActions(): {
                   },
                 )}`,
               ),
-              ...vmDeletionNote(targets).map((note) => m(note)),
+              ...vmNotes.map((note) => m(note)),
             ].join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
@@ -1802,7 +1816,7 @@ export function useArchivedThreadListActions(
   onCompleted: (thread: EnvironmentThreadShell) => void,
 ): {
   readonly unarchiveThread: (thread: EnvironmentThreadShell) => void;
-  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
+  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => Promise<void>;
 } {
   const m = useMessages();
   const handleCompleted = (_action: ThreadListAction, thread: EnvironmentThreadShell) => {

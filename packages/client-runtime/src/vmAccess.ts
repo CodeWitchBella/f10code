@@ -1,11 +1,13 @@
 import {
   AuthProvidersManageScope,
+  type EnvironmentId,
   EnvironmentAuthorizationError,
   isVmInternalHostName,
   normalizeVmHostName,
   type OrchestrationV2AppThread,
   type ProjectId,
   type ScheduledTask,
+  type ThreadId,
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
   type VmAccessChange,
   type VmAccessView,
@@ -15,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import { applyVmAccessChange, type VmAccessOwner } from "@t3tools/shared/vmAccess";
 import * as Cause from "effect/Cause";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
@@ -48,19 +51,19 @@ export function vmAccessChanged(
 export const sharesVmFolder = (state: AsyncResult.AsyncResult<VmState, unknown>): boolean =>
   AsyncResult.getOrElse(state, () => null)?.shared === "folder";
 
+type VmStateAtom<E> = Atom.Atom<AsyncResult.AsyncResult<VmState, E>>;
+
 const vmStatesBeingRead = new Set<object>();
 
 /**
- * Whether other threads work in a thread's VM, for a question asked before acting on it. False for
- * a connection that doesn't answer in time: it can't act on the VM either. Undefined while an
+ * Whether other threads work in a VM; null when that isn't known in time. Undefined while an
  * earlier tap still waits for the answer, so that only one asks.
  */
-export async function readSharesVm<E>(
+async function readVmSharing<E>(
   registry: AtomRegistry.AtomRegistry,
-  /** Null for a thread without a VM. */
-  vmState: Atom.Atom<AsyncResult.AsyncResult<VmState, E>> | null,
-): Promise<boolean | undefined> {
-  if (vmState === null) return false;
+  vmState: VmStateAtom<E>,
+  timeout: Duration.Input,
+): Promise<boolean | null | undefined> {
   if (vmStatesBeingRead.has(vmState)) return undefined;
   vmStatesBeingRead.add(vmState);
   return Effect.runPromise(
@@ -68,15 +71,34 @@ export async function readSharesVm<E>(
       AtomRegistry.mount(registry, vmState).pipe(
         Effect.andThen(AtomRegistry.getResult(registry, vmState)),
         Effect.map((state) => state.shared !== undefined),
-        Effect.timeout("3 seconds"),
-        Effect.orElseSucceed(() => false),
+        Effect.timeout(timeout),
+        Effect.orElseSucceed(() => null),
       ),
     ),
   ).finally(() => vmStatesBeingRead.delete(vmState));
 }
 
+/**
+ * Whether other threads work in a thread's VM, for a question asked before acting on it. False for
+ * a connection that doesn't answer in time: it can't act on the VM either. Undefined while an
+ * earlier tap still waits.
+ */
+export async function readSharesVm<E>(
+  registry: AtomRegistry.AtomRegistry,
+  /** Null for a thread without a VM. */
+  vmState: VmStateAtom<E> | null,
+): Promise<boolean | undefined> {
+  if (vmState === null) return false;
+  const shared = await readVmSharing(registry, vmState, "3 seconds");
+  return shared === null ? false : shared;
+}
+
 export const SHARED_VM_FOLDER_DIFF = msg(
   "Other threads work in this folder too, so these diffs can include their changes.",
+);
+
+const DELETE_ONLY_VM_THREAD = msg(
+  "Its VM is deleted too, with everything in it that isn't pushed.",
 );
 
 const DELETE_VM_THREADS = msg(
@@ -84,12 +106,32 @@ const DELETE_VM_THREADS = msg(
 );
 
 /**
- * What to say of the VMs before deleting threads. A client doesn't know all that work in them, nor
- * all tasks that go with their parent, so it holds for each case.
+ * What to say of the VMs before deleting threads. The threads a client lists leave out some that
+ * work in a VM or go with their parent, so only the server's word that a VM has no other thread
+ * gives the short note; the general one holds for each case. Undefined while an earlier tap still
+ * waits for that word.
  */
-export const vmDeletionNote = (
-  threads: ReadonlyArray<Pick<OrchestrationV2AppThread, "isolation"> | null | undefined>,
-) => (threads.some((thread) => thread?.isolation === "vm") ? [DELETE_VM_THREADS] : []);
+export async function vmDeletionNotes<E>(
+  registry: AtomRegistry.AtomRegistry,
+  vmStateOf: (target: {
+    readonly environmentId: EnvironmentId;
+    readonly input: { readonly threadId: ThreadId };
+  }) => VmStateAtom<E>,
+  threads: ReadonlyArray<
+    Pick<OrchestrationV2AppThread, "id" | "isolation"> & { readonly environmentId: EnvironmentId }
+  >,
+) {
+  if (!threads.some(({ isolation }) => isolation === "vm")) return [];
+  const [thread, ...others] = threads;
+  if (thread === undefined || others.length > 0) return [DELETE_VM_THREADS];
+  const vmState = vmStateOf({
+    environmentId: thread.environmentId,
+    input: { threadId: thread.id },
+  });
+  const shared = await readVmSharing(registry, vmState, "500 millis");
+  if (shared === undefined) return undefined;
+  return [shared === false ? DELETE_ONLY_VM_THREAD : DELETE_VM_THREADS];
+}
 
 export const FORCE_STOP_SHARED_VM = msg(
   "Other threads work in this VM too. Force stop stops the whole VM, and their turns end with it.",

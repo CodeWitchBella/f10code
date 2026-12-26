@@ -2680,6 +2680,7 @@
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
   "1c872a7568586c24": "Andra trådar arbetar också i den här mappen, så de här diffarna kan innehålla deras ändringar.",
+  "e9bd00101f3957b2": "Dess VM tas också bort, med allt i den som inte har pushats.",
   "469837667dd4e38c": "En VM som ingen annan tråd arbetar i tas också bort, med allt i den som inte har pushats. I en VM som andra arbetar i försvinner bara de borttagna trådarnas egna mappar, med filer som Git ignorerar där. En mapp med arbete som inte finns på någon gren blir kvar, och ett meddelande i en annan tråd säger var den finns.",
   "ee1d51844574a8f1": "Andra trådar arbetar också i den här VM:en. Tvångsstopp stoppar hela VM:en, och deras omgångar avslutas med den.",
   "50bf2c8a1914d74d": "Inte längre registrerat på den här servern",

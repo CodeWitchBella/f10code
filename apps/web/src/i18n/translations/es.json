@@ -2679,6 +2679,7 @@
   "cd7b04b6cf312a8e": "Compactado automáticamente antes de que caducara la caché",
   "29996e99c60908c9": "Contexto compactado antes de enviar",
   "1c872a7568586c24": "Otros hilos también trabajan en esta carpeta, así que estos diffs pueden incluir sus cambios.",
+  "e9bd00101f3957b2": "Su VM también se elimina, con todo lo que contiene y no se ha subido.",
   "469837667dd4e38c": "Una VM en la que no trabaja ningún otro hilo también se elimina, con todo lo que contiene y no se ha subido. En una VM en la que trabajan otros, solo se eliminan las carpetas propias de los hilos eliminados, con los archivos que Git ignora allí. Una carpeta con trabajo que no está en ninguna rama se queda, y un aviso en otro hilo indica dónde está.",
   "ee1d51844574a8f1": "Otros hilos también trabajan en esta VM. Forzar la detención detiene toda la VM, y sus turnos terminan con ella.",
   "50bf2c8a1914d74d": "Ya no está registrado en este servidor",

@@ -167,9 +167,11 @@ async function runThreadAction(
 }
 
 async function confirmDelete(thread: EnvironmentThreadShell): Promise<boolean> {
+  const message = await threadDeletionMessage(thread);
+  if (message === undefined) return false;
   const confirmed = await confirmAlert({
     title: mNow(msg("Delete thread?")),
-    message: threadDeletionMessage(thread),
+    message,
     confirmTitle: mNow(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });

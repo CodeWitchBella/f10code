@@ -83,6 +83,7 @@ vi.mock("../../state/session", () => ({
 vi.mock("../../state/presentation", () => ({
   connectedEnvironmentIdsAtom: "connected-environments",
 }));
+vi.mock("../../state/orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("../../state/server", () => ({
   environmentServerConfigsAtom: "server-configs",
 }));
@@ -280,7 +281,7 @@ describe("thread list operation permissions", () => {
   it("rechecks permission after a retained delete confirmation, then clears the draft", async () => {
     const draft = { text: "unsent", attachments: [] };
     appAtomRegistry.set(composerDraftsAtom, { "primary:thread": draft, "primary:other": draft });
-    useThreadListActions().confirmDeleteThread(makeThread());
+    await useThreadListActions().confirmDeleteThread(makeThread());
     const confirm = state.dialogs[0]?.onConfirm;
     expect(confirm).toBeTypeOf("function");
     state.scopes.get(primaryEnvironmentId)!.clear();
@@ -588,7 +589,7 @@ describe("bulk thread actions", () => {
       resolvePartialSettled = resolve;
     });
     let partialDeleted: ReadonlySet<string> | undefined;
-    actions.confirmDeleteThreads(
+    await actions.confirmDeleteThreads(
       [first, second],
       (keys) => {
         partialDeleted = keys;
@@ -622,7 +623,9 @@ describe("bulk thread actions", () => {
     const deniedSettled = new Promise<ReadonlySet<string>>((resolve) => {
       resolveDeniedSettled = resolve;
     });
-    actions.confirmDeleteThreads([retryTarget], undefined, (keys) => resolveDeniedSettled?.(keys));
+    await actions.confirmDeleteThreads([retryTarget], undefined, (keys) =>
+      resolveDeniedSettled?.(keys),
+    );
     const deniedDialog = state.dialogs.at(-1);
     state.scopes.get(primaryEnvironmentId)!.clear();
     deniedDialog!.onConfirm();
@@ -634,7 +637,9 @@ describe("bulk thread actions", () => {
     const retrySettled = new Promise<ReadonlySet<string>>((resolve) => {
       resolveRetrySettled = resolve;
     });
-    actions.confirmDeleteThreads([retryTarget], undefined, (keys) => resolveRetrySettled?.(keys));
+    await actions.confirmDeleteThreads([retryTarget], undefined, (keys) =>
+      resolveRetrySettled?.(keys),
+    );
     const retryDialog = state.dialogs.at(-1);
     expect(retryDialog).not.toBe(deniedDialog);
     retryDialog!.onConfirm();
@@ -837,13 +842,13 @@ describe("bulk thread actions", () => {
     const first = makeThread({ id: ThreadId.make("dup-1"), title: "One" });
 
     let settledCount = 0;
-    actions.confirmDeleteThreads([first], undefined, () => {
+    await actions.confirmDeleteThreads([first], undefined, () => {
       settledCount += 1;
     });
     expect(state.dialogs).toHaveLength(1);
 
     // Second invocation while first dialog is open is ignored without opening another dialog.
-    actions.confirmDeleteThreads([first], undefined, () => {
+    await actions.confirmDeleteThreads([first], undefined, () => {
       settledCount += 1;
     });
     expect(state.dialogs).toHaveLength(1);
@@ -853,7 +858,7 @@ describe("bulk thread actions", () => {
     state.dialogs[0]?.onCancel?.();
     expect(settledCount).toBe(2);
 
-    actions.confirmDeleteThreads([first]);
+    await actions.confirmDeleteThreads([first]);
     expect(state.dialogs).toHaveLength(2);
   });
 });

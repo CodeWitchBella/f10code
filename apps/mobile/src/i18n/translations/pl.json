@@ -7613,6 +7613,7 @@
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
   "1c872a7568586c24": "W tym folderze pracują też inne wątki, więc te różnice mogą zawierać ich zmiany.",
+  "e9bd00101f3957b2": "Jego VM też zostanie usunięta, ze wszystkim, co nie zostało wypchnięte.",
   "469837667dd4e38c": "VM, w której nie pracuje żaden inny wątek, też zostanie usunięta, ze wszystkim, co nie zostało wypchnięte. W VM, w której pracują inne wątki, znikną tylko własne foldery usuniętych wątków, wraz z plikami ignorowanymi tam przez Git. Folder z pracą, której nie ma na żadnej gałęzi, zostaje, a powiadomienie w innym wątku podaje, gdzie jest.",
   "ee1d51844574a8f1": "W tej VM pracują też inne wątki. Wymuszone zatrzymanie zatrzymuje całą VM, a ich tury kończą się razem z nią.",
   "889f626cd79e0c33": "Pomiń port. Wątki VM łączą się z dozwolonymi hostami tylko na porcie 443.",

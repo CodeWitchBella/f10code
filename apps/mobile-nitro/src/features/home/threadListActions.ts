@@ -1,4 +1,4 @@
-import { vmDeletionNote } from "@t3tools/client-runtime/vm-access";
+import { vmDeletionNotes } from "@t3tools/client-runtime/vm-access";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -20,6 +20,7 @@ import { msg, part, plural } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
 import { readPreferences } from "../../state/preferences.ts";
+import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, readEnvironmentScope } from "../../state/server.ts";
@@ -347,20 +348,34 @@ export function archiveThread(thread: Thread) {
   return executeAction("archive", liveThread(thread));
 }
 
-export const threadDeletionMessage = (thread: Pick<Thread, "title" | "isolation">) =>
+const readVmNotes = (threads: ReadonlyArray<Thread>) =>
+  vmDeletionNotes(appAtomRegistry, orchestrationEnvironment.vmState, threads);
+
+const deletionText = (
+  thread: Thread,
+  vmNotes: NonNullable<Awaited<ReturnType<typeof readVmNotes>>>,
+) =>
   [
     m(
       msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
     ),
-    ...vmDeletionNote([thread]).map((note) => m(note)),
+    ...vmNotes.map((note) => m(note)),
   ].join("\n\n");
+
+/** Undefined while an earlier tap still asks. */
+export async function threadDeletionMessage(thread: Thread): Promise<string | undefined> {
+  const vmNotes = await readVmNotes([thread]);
+  return vmNotes && deletionText(thread, vmNotes);
+}
 
 export async function confirmDeleteThread(thread: Thread) {
   const live = liveThread(thread);
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
+  const message = await threadDeletionMessage(live);
+  if (message === undefined) return false;
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
-    message: threadDeletionMessage(live),
+    message,
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });
@@ -1559,6 +1574,8 @@ export async function confirmDeleteThreads(
   try {
     const count = targets.length;
     const only = count === 1 ? targets[0]! : null;
+    const vmNotes = await readVmNotes(targets);
+    if (vmNotes === undefined) return new Set();
     const confirmed = await confirm({
       title:
         only !== null
@@ -1574,7 +1591,7 @@ export async function confirmDeleteThreads(
             ),
       message:
         only !== null
-          ? threadDeletionMessage(only)
+          ? deletionText(only, vmNotes)
           : [
               m(
                 msg`${plural(
@@ -1585,7 +1602,7 @@ export async function confirmDeleteThreads(
                   },
                 )}`,
               ),
-              ...vmDeletionNote(targets).map((note) => m(note)),
+              ...vmNotes.map((note) => m(note)),
             ].join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,

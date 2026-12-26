@@ -1,4 +1,3 @@
-import { vmDeletionNote } from "@t3tools/client-runtime/vm-access";
 import {
   markedTextEnglish,
   type MarkedText,
@@ -35,6 +34,7 @@ import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { threadVmDeletionNotes } from "../components/chat/threadVm";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
@@ -1223,6 +1223,8 @@ export function useThreadActions() {
     if (confirmThreadDelete && localApi) {
       const shell = resolved?.thread ?? readArchivedThreadShell(target);
       const title = resolved?.thread.title ?? knownTitle ?? shell?.title ?? null;
+      const vmNotes = await threadVmDeletionNotes(shell ? [shell] : []);
+      if (vmNotes === undefined) return AsyncResult.success(undefined);
       const confirmationResult = await settlePromise(() =>
         localApi.dialogs.confirm(
           [
@@ -1230,7 +1232,7 @@ export function useThreadActions() {
               ? m(msg('Delete thread "this thread"?'))
               : m(msg`Delete thread "${{ title }}"?`),
             m(msg("This permanently clears conversation history for this thread.")),
-            ...vmDeletionNote([shell]).map((note) => m(note)),
+            ...vmNotes.map((note) => m(note)),
           ].join("\n"),
           { variant: "destructive" },
         ),

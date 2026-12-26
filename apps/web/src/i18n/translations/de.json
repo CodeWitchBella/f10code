@@ -2694,6 +2694,7 @@
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
   "1c872a7568586c24": "In diesem Ordner arbeiten auch andere Threads, daher können diese Diffs deren Änderungen enthalten.",
+  "e9bd00101f3957b2": "Seine VM wird ebenfalls gelöscht, mit allem darin, was nicht gepusht ist.",
   "469837667dd4e38c": "Eine VM, in der kein anderer Thread arbeitet, wird ebenfalls gelöscht, mit allem darin, was nicht gepusht ist. In einer VM, in der andere arbeiten, verschwinden nur die eigenen Ordner der gelöschten Threads, samt den Dateien, die Git dort ignoriert. Ein Ordner mit Arbeit, die auf keinem Branch ist, bleibt, und ein Hinweis in einem anderen Thread sagt, wo er liegt.",
   "ee1d51844574a8f1": "In dieser VM arbeiten auch andere Threads. Erzwungenes Stoppen stoppt die ganze VM, und deren Runden enden damit.",
   "50bf2c8a1914d74d": "Auf diesem Server nicht mehr registriert",

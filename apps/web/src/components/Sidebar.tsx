@@ -1,4 +1,3 @@
-import { vmDeletionNote } from "@t3tools/client-runtime/vm-access";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -185,6 +184,7 @@ import {
   readCanOpenThreadVmInEditor,
   readCanDeleteThreadVm,
   readCanStopThreadVm,
+  threadVmDeletionNotes,
 } from "./chat/threadVm";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
@@ -3229,6 +3229,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       if (clicked.value !== "delete") return;
       if (confirmThreadDelete) {
+        const vmNotes = await threadVmDeletionNotes(selectedThreads);
+        if (vmNotes === undefined) return;
         const confirmed = await settlePromise(() =>
           api.dialogs.confirm(
             [
@@ -3240,7 +3242,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 },
               )}`,
               gt`This permanently clears conversation history for these threads.`,
-              ...vmDeletionNote(selectedThreads).map((note) => messages(note)),
+              ...vmNotes.map((note) => messages(note)),
             ].join("\n"),
             { variant: "destructive" },
           ),
@@ -3600,12 +3602,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "delete": {
             if (confirmThreadDelete) {
+              const vmNotes = await threadVmDeletionNotes([thread]);
+              if (vmNotes === undefined) return;
               const confirmed = await settlePromise(() =>
                 api.dialogs.confirm(
                   [
                     gt`Delete thread "${{ title: thread.title }}"?`,
                     gt`This permanently clears conversation history for this thread.`,
-                    ...vmDeletionNote([thread]).map((note) => messages(note)),
+                    ...vmNotes.map((note) => messages(note)),
                   ].join("\n"),
                   { variant: "destructive" },
                 ),
