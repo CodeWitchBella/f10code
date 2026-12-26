@@ -22,6 +22,7 @@ Builds ship as F10 Code from f10code.app. Upstream's trademark policy requires a
 - [Internals](../docs/internals/18_vm-threads.md): the invariants VM code must keep. Read it before changing anything VM threads touch.
 - [design.md](design.md): the alternatives v1 rejected, and why.
 - [roadmap.md](roadmap.md): known gaps and ideas.
+- [hidden.md](hidden.md): what F10 leaves out of T3 Code for VM threads, and what bringing it back takes.
 - [hibernation.md](hibernation.md): hibernating idle VMs: what's built, why, and what's left.
 
 ## Keeping the fork healthy

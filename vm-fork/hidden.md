@@ -1,0 +1,40 @@
+# Hidden from T3 Code
+
+What F10 Code hides or drops from T3 Code because it does nothing, or misleads, for VM threads, and
+could bring back. Started on 2026-12-26 and not complete: more was hidden before that. Add to it when you hide
+something else.
+
+The code behind each entry is still there; **Where** names the condition that hides it.
+
+## Commit, push and pull request buttons on a new thread
+
+- **What:** Git actions in the thread details of a thread that hasn't started, on web and desktop, also
+  for each of the project's repositories. That includes **Publish repository**. **Initialize Git** stays,
+  since a VM needs a repository.
+- **Why:** they act on the project folder, while the thread's VM works on its own copy of the branch.
+- **To bring it back:** make them act on the VM's copy, or present them as the project's and not the
+  thread's. Then un-skip the scenarios whose skip reason names this file.
+- **Where:** `offersFolderCommits` in `apps/web/src/components/chat/ThreadDetailsPanel.tsx`. The mobile
+  apps never had these buttons on a new thread.
+
+## Project scripts that run by themselves
+
+- **What:** the action editor's "Run automatically on worktree creation", "Wait for it to finish before
+  the agent starts" and "Run in the thread's worktree when the thread settles", with their badges and the
+  "(setup)" and "(on settle)" in menus. Saving an action keeps the values it has.
+- **Why:** they run in a thread's worktree on the host. No new thread has one, and old threads that ran
+  on the host can only be read.
+- **To bring it back:** run them in the thread's VM, once its branch is checked out and when it
+  settles.
+- **Where:** `THREADS_RUN_PROJECT_SCRIPTS` in `packages/shared/src/projectScripts.ts`.
+
+## Files before the VM has the branch
+
+- **What:** the Files panel, "Go to file" and content search, their shortcuts on mobile, and files in the
+  composer's `@` search, until a VM thread's VM has its branch checked out. They appear by themselves then, and
+  stay for a VM that is stopped or hibernated. A Files tab that is already open says when it fills.
+- **Why:** there are no files to show yet, and the project folder's are not the thread's.
+- **To bring it back:** show the branch's files from the host's repository until the VM has them.
+- **Where:** `vmThreadHasFiles` in `packages/client-runtime/src/vmAccess.ts`, from `VmState.checkingOut`,
+  which `VmThreadWorkspace` sets on the server. A thread that hasn't started has no VM to ask: `filesHidden` in
+  `apps/web/src/components/ChatView.tsx` and `useActiveProjectTarget.ts` cover it.

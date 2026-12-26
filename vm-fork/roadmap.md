@@ -1,7 +1,7 @@
 # VM threads roadmap
 
 Open work for [VM threads](../docs/internals/18_vm-threads.md) on this fork. Remove an item when it ships; the
-commit records how.
+commit records how. What F10 hides from T3 Code and could bring back is in [hidden.md](hidden.md).
 
 ## Next, in order
 
@@ -14,6 +14,8 @@ commit records how.
   delegated tasks than its VM allows: it says how many and why, and the user answers once, before the
   work starts, instead of the agent running into the limit midway. Only the user's answer raises it.
   Asked for on 2026-12-26.
+- **An agent can wait for a pull request's checks.** Today it can only read them, with the forge tools.
+  It would end its turn and be woken when they finish. Asked for on 2026-12-26.
 - **Download-only hosts on the network allowlist.** Threads and setup need package registries, but
   some take publishes on the same host (`registry.npmjs.org`), so allowing one lets anything in the VM
   publish the project's source. For a host marked download only, the proxy allows just `GET` and
