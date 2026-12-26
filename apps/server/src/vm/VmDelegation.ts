@@ -223,7 +223,11 @@ const make = Effect.gen(function* () {
     attempts.set(root, [...(yield* recentAttempts(root)), now]);
   });
 
-  /** Whether this machine has room for one more of the tree's VMs up, and for a new one kept. */
+  /**
+   * Whether this machine has room for one more of the tree's VMs up, and for a new one kept. Roughly:
+   * a VM of a task that was let in counts only once it starts, and `lateSteerFits` doesn't ask here.
+   * How many tasks may work at once in such VMs bounds what that adds.
+   */
   const vmRefusal = Effect.fn("VmDelegation.vmRefusal")(function* (
     tree: VmTree,
     limits: VmTaskLimits,

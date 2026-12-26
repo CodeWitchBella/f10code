@@ -156,6 +156,8 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepEqual(yield* find("fix"), { remote: "none", served: true, asked: true });
     yield* start({ branch: "new", startPoint: "main" });
     assert.equal(yield* heads, before);
+    yield* git(project, "update-ref", vmPushedRef(vmId, "fix-2"), "main");
+    assert.equal(yield* startsAt(), yield* git(project, "rev-parse", "main"), "deleted since");
     // A setting for a remote, which a user can have for all repositories, makes none.
     yield* git(project, "config", "remote.origin.prune", "true");
     assert.isNull(yield* driver.resolveWorktreeBaseRemote({ cwd: project, refName: "main" }));

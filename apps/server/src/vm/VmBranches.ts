@@ -427,7 +427,13 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         reason: "branch-exists",
       });
     }
-    yield* updateRefs(input.cwd, [`update ${vmStartRef(input.vmId, branch)} ${commit}`]);
+    const ref = vmStartRef(input.vmId, branch);
+    yield* updateRefs(input.cwd, [`update ${ref} ${commit}`]).pipe(
+      // Git may have written it before the call failed, and no caller learns of its name.
+      Effect.onError(() =>
+        commits.has(ref) ? Effect.void : Effect.ignore(updateRefs(input.cwd, [`delete ${ref}`])),
+      ),
+    );
     return { branch };
   });
 
@@ -607,7 +613,8 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       // As the git route has it for that VM itself, but for what only it was given to keep.
       const commit =
         (pushed === undefined ? commits.get(vmStartRef(from.vmId, from.branch)) : undefined) ??
-        servedBranches(config, commits, { branch: from.branch, pushed }).own;
+        servedBranches(config, commits, { branch: from.branch, pushed }).own ??
+        pushed;
       if (commit === undefined) return yield* failed("not-found");
       return yield* naming.withPermit(
         record({ ...input, startPoint: from.branch, anyName: true }, commit),
