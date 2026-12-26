@@ -590,7 +590,7 @@ describe("ClaudeAdapter VM threads", () => {
       assert.include(message, "this provider's settings");
       assert.include(
         message,
-        '`flatpak run --command="$HOME/.local/bin/claude" org.example.Fork auth login`',
+        '`flatpak run --command="$HOME/.var/app/org.example.Fork/data/claude/.local/bin/claude" org.example.Fork auth login`',
       );
       assert.notInclude(message, "/workspace");
       assert.notInclude(message, "claude auth login`");

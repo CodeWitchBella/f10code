@@ -951,6 +951,8 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             "rev-list",
             "diff",
             "diff",
+            "config",
+            "config",
             "log",
             "log",
             "log",
