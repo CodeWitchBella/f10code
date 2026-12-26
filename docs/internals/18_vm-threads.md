@@ -2,8 +2,8 @@
 
 A VM thread runs its agent and terminals in a Firecracker microVM on the server's host
 ([user guide](../user/vm-threads.md)). Treat the guest as hostile. Everything it can reach on the
-host is a route the server built for it, and each route decides from the thread, never from what
-the guest sends. The runtime and proxy live in [`packages/vm-firecracker`](../../packages/vm-firecracker);
+host is a route the server built for it, and each route decides from the VM it comes from, never
+from what the guest sends. The runtime and proxy live in [`packages/vm-firecracker`](../../packages/vm-firecracker);
 the server wires them in [`apps/server/src/vm`](../../apps/server/src/vm). Why the design rejected
 other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md).
 
@@ -128,7 +128,7 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   carries a script that reports every offered key on stderr, which is how a failed sign-in
   learns the full keys the user then confirms (sshd itself logs only fingerprints).
 - **What comes out of the guest is untrusted input.** That covers the transcript mirror pulled
-  into `<T3 home>/vm/mirrors/<thread>`, pushed objects and refs, and tool output. `pull` keeps only
+  into `<T3 home>/vm/mirrors/<VM>`, pushed objects and refs, and tool output. `pull` keeps only
   regular files and directories and refuses absolute or `..` names; host code that reads the
   mirror must still parse it as untrusted.
 - **Host calls of an agent must not load a project's config.** A guest's push reaches the project
@@ -141,6 +141,36 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   user manager and stops only those whose record's server is gone; a unit no record names belongs
   to another T3 home and stays. Servers that share a T3 home share `vm/threads` and `vm/slots`
   (VM ids include the state directory's hash); `ensure` refuses a VM another live server runs.
+
+## Threads of one VM
+
+A VM is named for the thread it was made for. Other threads can work in it: their `vmId` names it,
+absent for a VM of their own (`threadVmId`), as does a native subagent's. Only the server sets it.
+`VmId` is a brand of its own, so code that takes one says whether it acts on the VM or for a thread.
+
+- **One VM is one trust domain.** Its threads can read and change each other's files, processes and
+  transcripts there, so nothing on the host may tell them apart to protect one from another. What is
+  granted is granted to the VM: access, repository, provider instance, push rights. That is why its
+  threads share a project and an instance.
+- **[`VmMembers`](../../apps/server/src/vm/VmMembers.ts) says who works in a VM.** It reads the
+  projection each time, and everything that acts on a VM for a thread asks it. Native subagents are
+  never counted: they live in their parent's session and end with it.
+- **The VM lives until its last thread is deleted.** Deleting a thread queues the cleanup, which
+  looks for others after the deletion is recorded, so of threads deleted at once the last one finds
+  none. Archiving stops the VM only when all its threads are archived. Stop VM and Delete VM refuse
+  while any of them has a run, under all their locks, and Force stop ends every thread's turn, since
+  nothing says which process belongs to whom. A thread joins only while another works there, with
+  deletions held off, so a VM without threads never gets one again.
+- **The VM's record outlives its thread.** Access, and the choice of MCP servers, stay with the
+  thread the VM is named for, also once that is deleted, so the others neither lose what was
+  narrowed nor need a copy. That is the one thing a deleted thread's record still takes changes for.
+- **What a request counts as is a claim.** The guest names the thread as the user of its proxy URL
+  (`vmGuestProxyEnv`), which every client in it passes on. The server looks it up among the VM's
+  threads: one that names none of them is refused, and none at all counts as the VM's first. Any
+  process there can claim any of them, so use it only to say who a push, a tool call, a notice or
+  usage belongs to, never to allow something.
+- **They share `/workspace`.** So they are on one branch, which none of them can change, diffs mix
+  what they do, and a rewind that restores files is refused while another thread is there.
 
 ## Isolated VMs
 
@@ -253,7 +283,7 @@ a failed launch would work on the old one.
   ([`VmCheckpointStore`](../../apps/server/src/vm/VmCheckpointStore.ts)). Callers pass
   `vmCheckpointScope`, whose folder is a per-thread key no host path matches, so a VM scope can
   never reach the host checkout and threads don't share checkpoint locks. Reads never create a
-  disk; **Delete VM** takes the snapshots with it and marks the thread's checkpoints missing
+  disk; **Delete VM** takes the snapshots with it and marks its threads' checkpoints missing
   (`checkpoint.discard`), so a rewind past it keeps only the conversation.
 - **A VM thread's files are read in its guest.** Clients pass `vmWorkspaceCwd(threadId)` as the
   file RPCs' `cwd`, a key no host path matches, and `ws.ts` routes it to
@@ -289,7 +319,7 @@ a failed launch would work on the old one.
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
   credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
 - **A VM thread's generated text runs in its guest.** Its titles and branch names run `claude -p`
-  in its VM with the thread's own model (`vmThreadId` on the input; `vmTextGeneration` on the
+  in its VM with the thread's own model (`vmThread` on the input; `vmTextGeneration` on the
   instance), never the text-generation setting's provider, a fallback, or the host. An instance
   without `vmTextGeneration` gets none: keep it that way rather than fall back to the host. A
   regenerated title never makes a disk.
@@ -338,9 +368,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   a `CONNECT` that fails a check get a 403 and a blocked-request event. Routes check the
   normalized path and forward that path. A new route is a new hole in the VM: give it its own
   deny rules and tests in `VmProxy.test.ts`.
-- **The connection names the thread.** The thread comes from the VM whose socket the connection
-  arrived on, never from request content, and its policy is read on every request, so allowlist
-  edits and branch changes apply at once.
+- **The connection names the VM.** It is the one whose socket the connection arrived on, never one
+  from request content, which only picks [among its threads](#threads-of-one-vm). The policy is read
+  on every request, so allowlist edits and branch changes apply at once.
 - **Credentials are injected on the host.** The guest holds only a placeholder. Routes drop the
   guest's `authorization`, `x-api-key` and cookies (the MCP route also `origin`, `forwarded` and
   `t3-*` headers) and add the real credential per request. No credential, token, or host
@@ -360,8 +390,8 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   proxy checks its open connections again and closes those to hosts now off, and those that sent a
   credential the host no longer gets. A connection made while that runs checks itself. Pages drawn on
   the host are left out: their connections end with the drawing.
-- **Access belongs to the VM.** A native subagent works in its parent's VM, so it has its parent's
-  access and none stored of its own. Ask for access by thread and let `VmAccess` find the owner.
+- **Access belongs to the VM.** All [its threads](#threads-of-one-vm) have the same, and a change
+  through any of them is for all. Ask for access by thread and let `VmAccess` find the VM's record.
 - **Only a client with `providers:manage` changes access.** That holds for settings and for a
   thread's own changes, narrowing included, at launch, in a scheduled task and later. One thing
   needs less: moving a task to another project drops the access chosen for it, which was about the
@@ -446,7 +476,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   would use (the project's unless `pushRemote` or `pushDefault` names another), and the mirror's fetch get
   the host environment: the pre-receive hook reads it from a file in that push's hooks directory, so
   receive-pack and the processes it starts never hold it.
-- **A rewrite is leased on what the thread has, not on what it says.** At each push the host asks the
+- **A rewrite is leased on what the VM has, not on what it says.** At each push the host asks the
   repository it pushes to for the branch's commit, and pushes with `--force-with-lease` at that, or at
   "doesn't exist", so the remote refuses once anyone has moved it. The mirror's value won't do: with a
   `pushurl`, `pushInsteadOf` or `pushDefault` it is another repository's, and it can lack the branch.
@@ -471,7 +501,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   other output, which names the remote's URL (and any token in it) and host paths; a remote on the
   host's disk names such paths in its answers too, so those are left out.
 - **`git push -o local-only` keeps work without the remote.** It exists so a VM's disk can be deleted
-  while offline, or where the user can't push. It writes a ref of the thread's own under
+  while offline, or where the user can't push. It writes a ref of the VM's own under
   `refs/t3/vm`, never a branch or a remote-tracking ref. Only a push that contains it clears it; one
   that doesn't says that it is still there, and a later save may replace only what the VM has.
 - **A new VM starts where the thread left its branch** ([`startOf`](../../packages/vm-firecracker/src/gitRoute.ts)).
@@ -480,7 +510,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   the remote has dropped the branch. A local-only save goes before these, unless a later push went past it
   without containing it: then the pushed branch is the newer work, as after a rebase. A new branch's
   name is checked on the remote itself, since the mirror can be old, and all these refs go with the
-  thread.
+  VM.
 - **User MCP servers run on the host, one process group per thread.** `mcp.t3.internal/servers/<name>`
   reaches the environment's stdio server `<name>` only while it is opted into VM threads
   (`vmThreads`, off by default, set with the server like its command) and on in the thread's
@@ -799,8 +829,8 @@ any command (idle hibernation, crashes, host reboots, startup reaping), so a per
 would be wrong after each of them until something reconciled it. A derived value can't disagree
 with the process.
 
-**Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while the
-thread has an active run, keeps the thread and its mirror, and dispatches nothing; the next
+**Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while a
+thread in the VM has an active run, keeps the threads and the mirror, and dispatches nothing; the next
 `ensure` recreates the VM, and the next Claude turn resumes from the mirror. It leaves a `deleted`
 file in the thread's directory in the T3 home, also for an isolated VM, whose slot is freed, so the state tells a deleted VM from one never made without
 clients reading the thread's history; thread deletion passes `forget` and leaves nothing.

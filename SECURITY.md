@@ -75,9 +75,10 @@ what a full-scope session can do once issued.
     the project has a remote; reading the user's unpushed branches there, or
     having a commit published that it neither was served nor sent;
     listing or calling a T3 MCP tool outside `VM_THREAD_TOOLS`; or reaching a user MCP server not opted into
-    VM threads, another thread's process of one, or its command, environment
-    or secrets; or an agent widening what its own or another thread's VM may
-    reach, or starting a thread that may reach more than its own.
+    VM threads, the process of one that belongs to a thread of another VM, or its
+    command, environment or secrets; having a request count as a thread that
+    doesn't work in the VM it comes from; or an agent widening what its own or
+    another VM may reach, or starting a thread that may reach more than its own.
 
 ## Intended, not vulnerabilities
 
@@ -129,6 +130,9 @@ what a full-scope session can do once issued.
   seconds and take gigabytes of memory, by putting a huge text in its address,
   history state, frame names or a frame's console. Chromium passes these to
   its main process whole. A page that leaves its sandbox that way is a finding.
+- Threads that work in one VM are one trust domain. Each can read and change
+  the others' files, processes and transcripts there, and make its pushes, tool
+  calls and requests count as theirs.
 - A full-access agent can do whatever its VM allows without asking. Prompt
   injection that stays within the agent's mode is the provider's concern; one
   that lets it act above that mode is in scope (see 3).
