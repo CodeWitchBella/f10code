@@ -95,6 +95,7 @@ import {
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { VmPullRequestsToolkit } from "../../apps/server/src/mcp/toolkits/pullRequests/vmTools.ts";
+import { VmThreadsToolkit } from "../../apps/server/src/mcp/toolkits/thread/vmTools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { HomeWidgetToolkit } from "../../apps/server/src/mcp/toolkits/homeWidgets/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
@@ -589,7 +590,7 @@ const advertised = (tool: Tool.Any): ApiTool => ({
 });
 const t3Tools: ReadonlyArray<ApiTool> = t3SourceTools.map(advertised);
 const vmToolForms = new Map(
-  [VmOrchestratorToolkit, VmPullRequestsToolkit].flatMap((toolkit) =>
+  [VmOrchestratorToolkit, VmPullRequestsToolkit, VmThreadsToolkit].flatMap((toolkit) =>
     Object.values(toolkit.tools).map((tool: Tool.Any) => [tool.name, tool] as const),
   ),
 );
@@ -2042,8 +2043,15 @@ const providerSubagentParent = (sample: Sample, threadId: string): string | unde
 };
 
 /** Fields T3 adds to real thread and task results, applied to mocks and defaults alike. */
-const withProductFields = (name: string, value: unknown, child: boolean): unknown => {
+const withProductFields = (
+  name: string,
+  value: unknown,
+  { role, vm }: McpToolUseCase["setup"],
+): unknown => {
   if (!isRecord(value)) return value;
+  const child = role === "delegated-child";
+  // The VM forms of these give a thread's id alone.
+  if (vm === true && name in VmThreadsToolkit.tools) return value;
   // The guide is the checkout's text, so a case's mock cannot go stale.
   if (name === "t3_theme_read") {
     return { ...value, guide: `${THEME_GUIDE}\n\n${SIDEBAR_ROW_LAYOUT_GUIDE}` };
@@ -2702,7 +2710,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
                       : DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
                 }
               : mock,
-            testCase.setup.role === "delegated-child",
+            testCase.setup,
           ),
     );
   }
@@ -2729,7 +2737,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       call.id,
       name === "orchestrator_capabilities"
         ? capabilities(sample, value)
-        : withProductFields(name, value, testCase.setup.role === "delegated-child"),
+        : withProductFields(name, value, testCase.setup),
     );
   }
   if (call.name === "clock__curr_time")

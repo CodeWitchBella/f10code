@@ -17,6 +17,7 @@ import {
   MessageId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type OrchestrationV2ThreadProjection,
+  type ModelSelection,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -1666,7 +1667,7 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
   const path = yield* Path.Path;
   const result = yield* terminal.probe("mcp", {
     url: "http://mcp.t3.internal/mcp",
-    calls: ["t3_thread_list", "tool_search"],
+    calls: ["t3_project_list", "tool_search"],
   });
   // The page's path is the guest's to pick: it must be opened in the guest and nowhere else.
   const hostPage = path.join(base, "host-only.html");
@@ -1790,6 +1791,84 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
       open.length === 0
         ? `${routes.http.length} requests, all 403`
         : open.map((request) => `${request.label}: ${request.status}`).join("; "),
+    ),
+  ];
+});
+
+/** What the guest gets of another VM's thread, before, while and after the user hands it over. */
+const proveThreadReads = Effect.fn("vmProve.proveThreadReads")(function* (
+  client: T3Client,
+  terminal: GuestTerminal,
+  input: {
+    readonly threadId: ThreadId;
+    readonly projectId: ProjectId;
+    readonly modelSelection: ModelSelection;
+  },
+) {
+  const { threadId } = input;
+  const P = "6 MCP";
+  yield* Console.log("  probe reading another thread");
+  const title = `vm:prove private ${yield* randomId}`;
+  // Of the same project, in a VM of its own that never boots.
+  const otherId = ThreadId.make(yield* randomId);
+  yield* client["orchestration.launchThread"]({
+    commandId: CommandId.make(yield* randomId),
+    threadId: otherId,
+    projectId: input.projectId,
+    title,
+    generateTitle: false,
+    modelSelection: input.modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
+  });
+  const missingId = ThreadId.make(yield* randomId);
+  const ask = terminal
+    .probe("mcp", {
+      url: "http://mcp.t3.internal/mcp",
+      calls: [
+        { name: "t3_thread_read", arguments: { threadId: otherId } },
+        { name: "t3_thread_read", arguments: { threadId: missingId } },
+        { name: "t3_thread_list", arguments: {} },
+      ],
+    })
+    .pipe(
+      Effect.map(({ calls }) => {
+        const [other = "", missing = "", list = ""] = calls.map(({ message }) => {
+          const { id: _id, ...answer } = message as { readonly id?: unknown };
+          return toJson(answer);
+        });
+        return {
+          other,
+          refused: /Not readable here/.test(other) && other === missing,
+          read: other.includes(title),
+          listed: list.includes(otherId),
+          listsOwn: list.includes(threadId),
+        };
+      }),
+    );
+  const handOver = (on: true | null) =>
+    client["threads.updateVmAccess"]({
+      threadId,
+      change: { handedOver: { [otherId]: on } },
+    });
+  const before = yield* ask;
+  yield* handOver(true);
+  const given = yield* ask;
+  yield* handOver(null);
+  const after = yield* ask;
+  return [
+    check(
+      P,
+      "Another thread of the project reads like one that doesn't exist, and isn't listed",
+      before.refused && !before.listed && before.listsOwn,
+      before.other.slice(0, 400),
+    ),
+    check(
+      P,
+      "A thread the user hands over can be read until it is taken back",
+      given.read && given.listed && after.refused && !after.listed,
+      `handed over: ${given.other.slice(0, 400)}; taken back: ${after.other.slice(0, 200)}`,
     ),
   ];
 });
@@ -3189,6 +3268,9 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       yield* Fiber.join(browserInstall);
       // MCP first, while the turn's Claude session is surely awake.
       checks.push(...(yield* proveMcp(terminal, base)));
+      checks.push(
+        ...(yield* proveThreadReads(client, terminal, { threadId, projectId, modelSelection })),
+      );
       checks.push(
         ...(yield* proveHostFiles(terminal, {
           hostPaths: [
