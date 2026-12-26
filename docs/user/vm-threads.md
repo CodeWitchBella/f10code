@@ -251,7 +251,7 @@ The agent works with your project's Git remote, through T3 Code: it fetches the 
 If the project's remote is on github.com, agents in its VM threads can use your GitHub sign-in through T3 Code, which keeps it outside the VM. **Forge** in the thread's [**Access**](#access) menu sets how much, and so do **Settings → VM threads** and the project's settings for all their threads:
 
 - **Read**: list the pull requests of the project's repository, and read their description, diff, reviews, comments, checks and CI logs.
-- **Read + open PRs** (the default): also open a pull request from the thread's branch, once the agent pushed it. The agent writes the title and description, and picks a base among the repository's branches, or a draft. Anyone it mentions is notified.
+- **Read + open PRs** (the default): also open a pull request from the thread's branch, once the agent pushed it. The agent writes the title and description, and picks a base among the repository's branches, or a draft. That text counts as yours on GitHub: anyone it mentions is notified, `Fixes #1` closes that issue on merge, issues it names in other repositories show the reference, and bots may act on it. Opening one can also start CI workflows.
 - **Off**: none of it. The agent can still push.
 
 A pull request an agent opens is yours on GitHub, and T3 Code links it to the thread. If the branch has an open one already, the agent gets that one, unchanged. Agents in VMs can't comment, review, merge, close, edit, or rerun checks.

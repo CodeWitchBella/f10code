@@ -103,7 +103,7 @@ const VmCheckLogsTool = Tool.make("ci_logs", {
 
 const VmCreatePullRequestTool = Tool.make("pull_request_create", {
   description:
-    "Open a PR from this thread's branch as you last pushed it (`git push` first), with the user's GitHub account. Returns the branch's open PR unchanged if it has one. Later pushes update it. An @name in the text notifies that person.",
+    "Open a PR from this thread's branch as it is on the remote (`git push` first), with the user's GitHub account. Returns the branch's open PR unchanged if it has one. Later pushes update it. The text counts as the user's: an @name notifies, `Fixes #1` closes that issue on merge.",
   parameters: Schema.Struct({
     title: TrimmedNonEmptyString.check(
       Schema.isMaxLength(256),

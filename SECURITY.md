@@ -214,7 +214,9 @@ what a full-scope session can do once issued.
   description and the user guide say so, so neither alone is a finding. What a guest sends where
   its grant allows (allowlisted hosts, Messages API requests on the user's
   account, the branches it pushes to the remote and whatever CI runs there, the
-  pull requests it opens in the user's name, with any text and mentions, and
+  pull requests it opens in the user's name, with any text and what GitHub and
+  its bots do with that text (mentions, closing issues on merge, references in
+  other repositories) and the workflows opening one starts, and
   its share of the user's GitHub quota) is within that grant. So is using a credential the user gave the VM on its
   one host, and asking for one: any process in the guest can open that card,
   within its limits. Response bodies aren't searched for credentials, so a host that
