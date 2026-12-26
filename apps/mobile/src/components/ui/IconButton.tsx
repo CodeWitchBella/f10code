@@ -26,6 +26,7 @@ export function IconButton(props: IconButtonProps) {
         props.disabled && variant !== "standard"
           ? "rounded-full bg-subtle-strong"
           : containerClassName,
+        props.disabled && "opacity-40",
       )}
     >
       <SymbolView
