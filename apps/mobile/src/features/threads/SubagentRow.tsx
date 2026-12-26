@@ -351,6 +351,11 @@ function ResolvedSubagentMetadataSegments(props: {
     },
     messages,
   );
+  // The line has no room for "Its own worktree" beside the branch, which says as much.
+  const places =
+    child?.vmWorktreePath !== undefined && workspace.some(({ icon }) => icon === "branch")
+      ? workspace.filter(({ icon }) => icon === "branch")
+      : workspace;
   const effort = formatSubagentEffort({ modelSlug, modelSelection: selection, provider });
   return (
     <>
@@ -358,7 +363,7 @@ function ResolvedSubagentMetadataSegments(props: {
         provider={subagentProvider}
         labels={[modelLabel, ...(effort ? [effort] : [])]}
       />
-      {workspace.map(({ label, value, icon }) => (
+      {places.map(({ label, value, icon }) => (
         // Preserve the label against flattening without making it a separate accessibility stop.
         <View
           key={label}

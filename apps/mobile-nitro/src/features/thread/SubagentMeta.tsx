@@ -376,6 +376,11 @@ function ResolvedSubagentMetadataSegments(props: {
     },
     m,
   );
+  // The line has no room for "Its own worktree" beside the branch, which says as much.
+  const places =
+    child?.vmWorktreePath !== undefined && workspace.some(({ icon }) => icon === "branch")
+      ? workspace.filter(({ icon }) => icon === "branch")
+      : workspace;
   const effort = formatSubagentEffort({ modelSlug, modelSelection: selection, provider });
   return (
     <>
@@ -383,7 +388,7 @@ function ResolvedSubagentMetadataSegments(props: {
         provider={subagentProvider}
         labels={[modelLabel, ...(effort ? [effort] : [])]}
       />
-      {workspace.map(({ label, value, icon }) => (
+      {places.map(({ label, value, icon }) => (
         <View key={label} layout={SEGMENT_LAYOUT}>
           <MetaSeparator />
           <Icon
