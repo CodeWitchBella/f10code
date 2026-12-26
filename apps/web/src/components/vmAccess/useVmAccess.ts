@@ -19,7 +19,12 @@ export type VmAccessTarget = {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
 } & (
-  | { readonly kind: "thread"; readonly threadId: ThreadId }
+  | {
+      readonly kind: "thread";
+      readonly threadId: ThreadId;
+      /** Whether it stores choices of its own. */
+      readonly changed: boolean;
+    }
   | {
       /** Threads that don't exist yet: a draft's, or those a scheduled task starts. */
       readonly kind: "draft" | "task";

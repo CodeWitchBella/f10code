@@ -55,12 +55,7 @@ export function DraftVmAccessMenu({
         environmentId,
         projectId,
         change,
-        // Its project's hosts are one machine's, so load balancing can't move the draft off it.
-        onChange: (next) =>
-          setDraftThreadContext(draftId, {
-            vmAccess: next ?? null,
-            ...(next === undefined ? {} : { environmentSelection: "manual" }),
-          }),
+        onChange: (next) => setDraftThreadContext(draftId, { vmAccess: next ?? null }),
       }}
     />
   );
@@ -92,6 +87,7 @@ export function ThreadVmAccessMenu({
         kind: "thread",
         environmentId: threadRef.environmentId,
         threadId: threadRef.threadId,
+        changed,
         projectId: thread.projectId,
       }}
     />
@@ -181,6 +177,8 @@ function ComposerVmAccessMenu({
         {...menuProps}
       >
         <VmAccessPanel
+          // A draft that moves must not show the other project's rows meanwhile.
+          key={`${target.environmentId}:${target.projectId}`}
           ref={panelRef}
           target={target}
           onOpenSettings={() => {

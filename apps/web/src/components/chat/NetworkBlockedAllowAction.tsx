@@ -3,19 +3,27 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
+import { hasOwnVmAccess } from "@t3tools/client-runtime/vm-access";
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import type { KeyboardEvent } from "react";
+import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
-import { readProject, readThreadShell } from "../../state/entities";
+import { readProject, readThreadShell, useQuietThreadProjection } from "../../state/entities";
 import { InlineButton } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { VmAccessPanel } from "../vmAccess/VmAccessPanel";
 import { allowlistCandidateHost } from "./networkBlockedNotice.logic";
 
-const stopRowToggle = (event: KeyboardEvent<HTMLElement>) => event.stopPropagation();
+const stopRowToggle = (event: KeyboardEvent<HTMLElement> | MouseEvent<HTMLElement>) =>
+  event.stopPropagation();
 
-/** Opens the project's VM network allowlist with the blocked host filled in. */
+/**
+ * Opens the project's VM network allowlist with the blocked host filled in, or the thread's own
+ * access where the thread is what turned the host off.
+ */
 export function NetworkBlockedAllowAction({
   threadRef,
   hostname,
@@ -27,15 +35,59 @@ export function NetworkBlockedAllowAction({
   const navigate = useNavigate();
   const grouping = useClientSettings(selectProjectGroupingSettings);
   const host = allowlistCandidateHost(hostname);
+  const thread = useQuietThreadProjection(threadRef)?.projection.thread;
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Kept while open: allowing the host there must not close it.
+  const [openAt, setOpenAt] = useState<string | null>(null);
   if (host === null) return null;
+  const turnedOff = openAt ?? (thread === undefined ? null : vmHostTurnedOff(thread, host));
+  if (thread !== undefined && turnedOff !== null) {
+    return (
+      <Popover open={openAt !== null} onOpenChange={(open) => setOpenAt(open ? turnedOff : null)}>
+        <PopoverTrigger
+          render={
+            <InlineButton
+              aria-label={gt`Allow ${{ host }} in this thread's VM access`}
+              onClick={stopRowToggle}
+              onKeyDown={stopRowToggle}
+            >
+              <T>Allow host</T>
+            </InlineButton>
+          }
+        />
+        <PopoverPopup
+          side="top"
+          align="start"
+          width="md"
+          padding="none"
+          aria-label={gt`VM access`}
+          initialFocus={panelRef}
+          onClick={stopRowToggle}
+          onKeyDown={stopRowToggle}
+        >
+          <VmAccessPanel
+            ref={panelRef}
+            findHost={turnedOff}
+            target={{
+              kind: "thread",
+              environmentId: threadRef.environmentId,
+              threadId: threadRef.threadId,
+              projectId: thread.projectId,
+              changed: hasOwnVmAccess(thread),
+            }}
+          />
+        </PopoverPopup>
+      </Popover>
+    );
+  }
   return (
     <InlineButton
       aria-label={gt`Add ${{ host }} to this project's VM network allowlist`}
       onClick={(event) => {
         event.stopPropagation();
-        const thread = readThreadShell(threadRef);
-        const project = thread
-          ? readProject(scopeProjectRef(threadRef.environmentId, thread.projectId))
+        const shell = readThreadShell(threadRef);
+        const project = shell
+          ? readProject(scopeProjectRef(threadRef.environmentId, shell.projectId))
           : null;
         if (!project) return;
         void navigate({

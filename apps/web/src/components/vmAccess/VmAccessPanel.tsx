@@ -41,9 +41,12 @@ type SectionId = "reading" | "network" | "credentials" | "mcp";
 export function VmAccessPanel({
   target,
   onOpenSettings,
+  findHost,
   ref,
 }: {
   readonly target: VmAccessTarget;
+  /** Opens the panel at this allowlist entry. */
+  readonly findHost?: string | undefined;
   /** Absent where the settings are already open. */
   readonly onOpenSettings?: (() => void) | undefined;
   /** Takes the popup's first focus: its rows aren't there until the server answers. */
@@ -51,11 +54,15 @@ export function VmAccessPanel({
 }) {
   const gt = useGT();
   const access = useVmAccess(target);
-  const [section, setSection] = useState<SectionId | null>(null);
+  const [section, setSection] = useState<SectionId | null>(
+    findHost === undefined ? null : "network",
+  );
   const { view, change } = access;
   const canChange = access.canManage;
   const task = target.kind === "task";
   // A draft's own choices are only on this device, so it can always drop them.
+  // From the stored choices, as the view has no row for some, such as a deleted project's.
+  const changed = target.kind === "thread" ? target.changed : target.change !== undefined;
   const canReset = canChange || target.kind === "draft";
 
   const sectionProps = (id: SectionId) => ({
@@ -125,6 +132,7 @@ export function VmAccessPanel({
             ) : null}
             <NetworkSection
               {...sectionProps("network")}
+              findHost={findHost}
               task={task}
               view={view}
               canChange={canChange}
@@ -147,7 +155,7 @@ export function VmAccessPanel({
           </div>
         </>
       )}
-      {onOpenSettings !== undefined || (view !== null && hasOwnChoice(view)) ? (
+      {onOpenSettings !== undefined || (view !== null && changed) ? (
         <div className="flex items-center justify-between gap-2 border-border/70 border-t px-1.5 py-1.5">
           {onOpenSettings === undefined ? (
             <span />
@@ -156,7 +164,7 @@ export function VmAccessPanel({
               <T>Project settings</T>
             </Button>
           )}
-          {view !== null && hasOwnChoice(view) ? (
+          {view !== null && changed ? (
             <Button
               size="xs"
               variant="ghost-muted"
@@ -170,15 +178,6 @@ export function VmAccessPanel({
         </div>
       ) : null}
     </div>
-  );
-}
-
-function hasOwnChoice(view: VmAccessView): boolean {
-  return (
-    view.forge.source === "thread" ||
-    [view.readableProjects, view.network, view.credentials, view.mcpServers].some((rows) =>
-      rows.some((row) => row.source === "thread"),
-    )
   );
 }
 
@@ -377,14 +376,16 @@ function Empty({ children }: { readonly children: ReactNode }) {
 
 function NetworkSection({
   task,
+  findHost = "",
   view,
   canChange,
   change,
   ...state
-}: AccessProps & SectionState & { readonly task: boolean }) {
+}: AccessProps &
+  SectionState & { readonly task: boolean; readonly findHost?: string | undefined }) {
   const gt = useGT();
   const m = useMessages();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(findHost);
   const [tried, setTried] = useState(false);
   const rows = view.network;
   const shown = rows.filter((row) => matches(draft, row.entry));
@@ -400,7 +401,10 @@ function NetworkSection({
       setTried(true);
       return;
     }
-    void change({ network: { [validation.entry]: true } });
+    const known = rows.find((row) => row.entry === validation.entry);
+    void change({
+      network: { [validation.entry]: known === undefined ? true : choice(true, known) },
+    });
     setDraft("");
     setTried(false);
   };
@@ -592,12 +596,22 @@ function McpSection({
                   name={row.name}
                   on={row.on}
                   disabled={!canChange}
-                  detail={own ? <OwnChoice task={task} on={row.on} /> : null}
-                  onToggle={(on) => void change({ mcpServers: { [row.name]: choice(on, row) } })}
+                  detail={
+                    row.unavailable ? (
+                      <T>Not allowed in VM threads</T>
+                    ) : own ? (
+                      <OwnChoice task={task} on={row.on} />
+                    ) : null
+                  }
+                  onToggle={
+                    row.unavailable
+                      ? undefined
+                      : (on) => void change({ mcpServers: { [row.name]: choice(on, row) } })
+                  }
                   own={
                     own
                       ? {
-                          removes: false,
+                          removes: row.unavailable === true,
                           reset: () => void change({ mcpServers: { [row.name]: null } }),
                         }
                       : null
@@ -655,11 +669,24 @@ function ReadingSection({
     (project) => project.environmentId === target.environmentId,
   );
   const known = new Map(view.readableProjects.map((row) => [row.projectId, row]));
-  const rows = projects.map((project) => ({
-    id: project.id,
-    title: project.title,
-    ...(known.get(project.id) ?? { on: false, inherited: false, source: "project" as const }),
-  }));
+  const listed = new Set<string>(projects.map((project) => project.id));
+  const rows = [
+    ...projects.map((project) => ({
+      id: project.id,
+      title: project.title,
+      ...(known.get(project.id) ?? { on: false, inherited: false, source: "project" as const }),
+      gone: false,
+    })),
+    ...view.readableProjects
+      .filter((row) => row.source === "thread" && !listed.has(row.projectId))
+      .map((row) => ({
+        ...row,
+        id: row.projectId,
+        title: gt`Deleted project`,
+        on: false,
+        gone: true,
+      })),
+  ];
   return (
     <AccessSection icon={FolderSearchIcon} title={gt`Can read`} rows={rows} {...state}>
       <Empty>
@@ -675,15 +702,19 @@ function ReadingSection({
               on={row.on}
               disabled={!canChange}
               detail={
-                row.source === "thread" ? (
+                row.source === "thread" && !row.gone ? (
                   <OwnChoice task={target.kind === "task"} on={row.on} />
                 ) : null
               }
-              onToggle={(on) => void change({ readableProjects: { [row.id]: choice(on, row) } })}
+              onToggle={
+                row.gone
+                  ? undefined
+                  : (on) => void change({ readableProjects: { [row.id]: choice(on, row) } })
+              }
               own={
                 row.source === "thread"
                   ? {
-                      removes: false,
+                      removes: row.gone,
                       reset: () => void change({ readableProjects: { [row.id]: null } }),
                     }
                   : null

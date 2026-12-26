@@ -169,6 +169,17 @@ describe("VM thread access", () => {
     expect(names(project)).toEqual(["docs"]);
     // A thread switches servers off, or on, but never opts one in.
     expect(names(null, { docs: false, off: true, notes: true })).toEqual(["off", "tracker"]);
+    // It still shows the one it can't have: a new thread is refused until that choice is dropped.
+    expect(
+      resolveVmAccess(settings, null, { toolOverrides: { mcpServers: { notes: true } } }).view
+        .mcpServers,
+    ).toContainEqual({
+      name: "notes",
+      on: false,
+      inherited: false,
+      source: "thread",
+      unavailable: true,
+    });
   });
 
   it("notices a project setting that widens by going away", () => {

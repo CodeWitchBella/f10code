@@ -201,7 +201,7 @@ export type VmNetworkCredentials = typeof VmNetworkCredentials.Type;
 
 /**
  * What a VM thread may do on its project's forge: nothing, read, or also open pull requests.
- * Stored and shown, but nothing acts on it yet.
+ * Stored, but nothing acts on it yet, so clients leave it out.
  */
 export const VmForgeAccess = Schema.Literals(["off", "read", "open-pull-requests"]);
 export type VmForgeAccess = typeof VmForgeAccess.Type;
@@ -209,8 +209,8 @@ export type VmForgeAccess = typeof VmForgeAccess.Type;
 const VM_ACCESS_MAX_ENTRIES = 200;
 
 /**
- * Projects whose threads a VM thread may read; its own is one only when listed. Stored and shown,
- * but nothing acts on it yet.
+ * Projects whose threads a VM thread may read; its own is one only when listed. Stored, but
+ * nothing acts on it yet, so clients leave it out.
  */
 export const VmReadableProjects = Schema.Array(ProjectId).check(
   Schema.isMaxLength(VM_ACCESS_MAX_ENTRIES),
@@ -319,7 +319,14 @@ export const VmAccessView = Schema.Struct({
     }),
   ),
   /** The servers opted into VM threads. */
-  mcpServers: Schema.Array(Schema.Struct({ name: McpServerName, ...VmAccessSwitch })),
+  mcpServers: Schema.Array(
+    Schema.Struct({
+      name: McpServerName,
+      ...VmAccessSwitch,
+      /** One the thread chose that isn't opted in, or no longer: off, and only to be dropped. */
+      unavailable: Schema.optionalKey(Schema.Literal(true)),
+    }),
+  ),
 });
 export type VmAccessView = typeof VmAccessView.Type;
 

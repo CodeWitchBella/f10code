@@ -95,7 +95,20 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
       reset,
       (entry) => ({ ...own, entry }),
     ),
-    credentials: previewRows(view.credentials, (row) => row.entry, change.credentials, reset, null),
-    mcpServers: previewRows(view.mcpServers, (row) => row.name, change.mcpServers, reset, null),
+    // One that only the thread's own choice kept listed goes with it.
+    credentials: previewRows(
+      view.credentials,
+      (row) => row.entry,
+      change.credentials,
+      reset,
+      null,
+    ).filter((row) => row.scheme !== undefined || row.source === "thread"),
+    mcpServers: previewRows(
+      view.mcpServers,
+      (row) => row.name,
+      change.mcpServers,
+      reset,
+      null,
+    ).filter((row) => row.unavailable !== true || row.source === "thread"),
   };
 }

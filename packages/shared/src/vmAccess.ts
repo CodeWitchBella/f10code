@@ -39,6 +39,14 @@ export interface VmAccess {
   readonly mcpServers: ReadonlySet<string>;
 }
 
+/** The entry a thread turned off that keeps it from `host`, if that is what does. */
+export function vmHostTurnedOff(owner: VmAccessOwner, host: string): string | null {
+  const own = Object.entries(owner.vmAccess?.network ?? {});
+  if (own.some(([entry, on]) => on && entry === host)) return null;
+  const off = own.flatMap(([entry, on]) => (on ? [] : [entry]));
+  return off.find((entry) => entry === host) ?? off.find((entry) => covers(entry, host)) ?? null;
+}
+
 /** Whether `wildcard` lets through `entry`, a host or a wildcard itself. */
 const covers = (wildcard: string, entry: string) =>
   wildcard.startsWith("*.") && entry !== wildcard && entry.endsWith(wildcard.slice(1));
@@ -135,16 +143,30 @@ export function resolveVmAccess(
       ([, server]) => server.vmThreads === true && server.transport.type === "stdio",
     );
   const effective = applyThreadToolOverrides(project, owner.toolOverrides).mcpServers;
-  const mcpServers = optedIn(project.mcpServers).map(([name, server]) => ({
+  const ownServers = owner.toolOverrides?.mcpServers ?? {};
+  const servers = optedIn(project.mcpServers).map(([name, server]) => ({
     name,
     on: effective[name]!.enabled,
     inherited: server.enabled,
-    source: Object.hasOwn(owner.toolOverrides?.mcpServers ?? {}, name)
+    source: Object.hasOwn(ownServers, name)
       ? ("thread" as const)
       : Object.hasOwn(projectServers ?? {}, name)
         ? ("project" as const)
         : ("environment" as const),
   }));
+  const offered = new Set(servers.map(({ name }) => name));
+  const mcpServers = [
+    ...servers,
+    ...Object.keys(ownServers)
+      .filter((name) => !offered.has(name))
+      .map((name) => ({
+        name,
+        on: false,
+        inherited: false,
+        source: "thread" as const,
+        unavailable: true as const,
+      })),
+  ];
 
   const forge = overrides.forge ?? project.vmForgeAccess;
   return {
