@@ -462,7 +462,14 @@ export const layerProduction = Layer.mergeAll(
 ).pipe(
   Layer.provide(
     ResourceCleanupService.layer.pipe(
-      Layer.provide(Layer.merge(layerScheduledTaskProvided, ProjectStore.layer)),
+      Layer.provide(
+        Layer.mergeAll(
+          layerScheduledTaskProvided,
+          ProjectStore.layer,
+          layerEventSink,
+          IdAllocator.layer,
+        ),
+      ),
     ),
   ),
   Layer.provide(VmBranches.layer),
