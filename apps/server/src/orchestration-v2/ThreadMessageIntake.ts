@@ -18,6 +18,7 @@ import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { stageVmAttachment } from "../vm/VmAttachments.ts";
+import { VmTaskAccess } from "../vm/VmTaskAccess.ts";
 import { isThreadLaunchVmError } from "./ThreadLaunchVmErrors.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
@@ -268,7 +269,9 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     command.type !== "message.dispatch" &&
     (command.type !== "queued-run.edit" || command.attachments === undefined)
   )
-    return yield* threads.dispatch(command);
+    return yield* command.type === "thread.tool-overrides.set"
+      ? (yield* VmTaskAccess).changing(threads.dispatch(command))
+      : threads.dispatch(command);
   // An accepted edit's retry replays its receipt even if a later cleanup removed its files.
   if (command.type === "queued-run.edit" && !(yield* threads.hasReceipt(command.commandId))) {
     const config = yield* ServerConfig.ServerConfig;

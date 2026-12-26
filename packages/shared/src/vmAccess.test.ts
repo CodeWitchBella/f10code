@@ -4,11 +4,15 @@ import {
   type ProjectSettingsOverrides,
   type ServerSettings,
   ThreadId,
+  VM_ACCESS_MAX_ENTRIES,
   type VmAccessChange,
+  VmAccessOverrides,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  addsTooManyVmEntries,
   applyVmAccessChange,
   resolveVmAccess,
   vmAccessForNewVm,
@@ -22,6 +26,8 @@ import {
 
 const project = ProjectId.make("project-vm");
 const shared = ProjectId.make("project-shared");
+
+const isOverrides = Schema.is(VmAccessOverrides);
 
 const withProject = (
   overrides: ProjectSettingsOverrides,
@@ -149,6 +155,35 @@ describe("VM thread access", () => {
         resolveVmAccess(settings, project, {}),
       ),
     ).toBeUndefined();
+  });
+
+  it("takes an MCP server from a task's VM also while nobody has the server", () => {
+    const settings = withProject({});
+    const access = (servers: Record<string, boolean>) =>
+      resolveVmAccess(settings, project, { toolOverrides: { mcpServers: servers } });
+    const on = access({ docs: true });
+    expect(vmAccessLostWith(on, access({}), on)).toEqual({ mcpServers: { docs: false } });
+    expect(vmAccessLostWith(on, access({ docs: false }), on)).toEqual({
+      mcpServers: { docs: false },
+    });
+    // Both kept their choice, so both have it again once it is back.
+    expect(vmAccessLostWith(on, on, on)).toBeUndefined();
+  });
+
+  it("limits what a thread is given, never what it loses", () => {
+    const full = Object.fromEntries(
+      Array.from({ length: VM_ACCESS_MAX_ENTRIES }, (_, index) => [`host-${index}.test`, true]),
+    );
+    const adds = (network: Record<string, boolean | null>) =>
+      addsTooManyVmEntries({ network: full }, { network });
+    expect(adds({ "new.test": true })).toBe(true);
+    expect(adds({ "new.test": true, "host-0.test": null })).toBe(false);
+    expect(adds({ "new.test": false, "host-0.test": true })).toBe(false);
+    const stored = applyVmAccessChange(
+      { vmAccess: { network: full } },
+      { network: { "new.test": false } },
+    ).vmAccess;
+    expect(isOverrides(stored)).toBe(true);
   });
 
   it("stays as narrow as it was chosen when the settings widen later", () => {

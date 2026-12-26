@@ -106,12 +106,7 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import {
-  applyVmAccessChange,
-  isStorableVmAccess,
-  resolveVmAccess,
-  vmAccessLostWith,
-} from "@t3tools/shared/vmAccess";
+import { applyVmAccessChange, resolveVmAccess, vmAccessLostWith } from "@t3tools/shared/vmAccess";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -5296,9 +5291,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? "Only a VM thread has its own access."
           : thread.vmId !== undefined || isProviderNativeSubagentThread(thread)
             ? `This thread works in another thread's VM, whose access is kept with thread ${threadVmId(thread)}.`
-            : isStorableVmAccess(applyVmAccessChange(thread, command.change).vmAccess)
-              ? undefined
-              : "This thread changes too many access entries.";
+            : undefined;
       if (refusal !== undefined) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,

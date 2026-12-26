@@ -332,7 +332,7 @@ export const VM_CREDENTIAL_PASSWORD_FIELD = "password";
 export const VmForgeAccess = Schema.Literals(["off", "read", "open-pull-requests"]);
 export type VmForgeAccess = typeof VmForgeAccess.Type;
 
-const VM_ACCESS_MAX_ENTRIES = 200;
+export const VM_ACCESS_MAX_ENTRIES = 200;
 
 /** Projects whose VM threads a VM thread may read; its own is one only when listed. */
 export const VmReadableProjects = Schema.Array(ProjectId).check(
@@ -349,8 +349,7 @@ const boundedEntries = <Value>() =>
 /** By allowlist entry, in lower case. Checked here since a key schema would drop a bad one silently. */
 const byAllowlistEntry = <Value extends Schema.Top>(value: Value) =>
   Schema.Record(Schema.String, value).check(
-    boundedEntries<Value["Type"]>(),
-    Schema.makeFilter((entries) => {
+    Schema.makeFilter((entries: Readonly<Record<string, Value["Type"]>>) => {
       const invalid = Object.keys(entries).find(
         (entry) =>
           entry.length > VM_HOST_NAME_MAX_LENGTH ||
@@ -364,20 +363,17 @@ const byAllowlistEntry = <Value extends Schema.Top>(value: Value) =>
 /**
  * What a VM thread's access changes over its project's settings: `true` is on for this thread,
  * `false` off, and everything absent follows the settings as they are now. Its MCP server switches
- * are its `toolOverrides.mcpServers`, as on every thread.
+ * are its `toolOverrides.mcpServers`, as on every thread. No limit on entries: a VM must be able to
+ * lose more than it may be given (`addsTooManyVmEntries`).
  */
 export const VmAccessOverrides = Schema.Struct({
   forge: Schema.optionalKey(VmForgeAccess),
-  readableProjects: Schema.optionalKey(
-    Schema.Record(ProjectId, Schema.Boolean).check(boundedEntries<boolean>()),
-  ),
+  readableProjects: Schema.optionalKey(Schema.Record(ProjectId, Schema.Boolean)),
   /**
    * Threads the user handed over: the VM may read them until they are taken back. Never copied to
    * a VM that an agent starts (`withVmAccess`).
    */
-  handedOver: Schema.optionalKey(
-    Schema.Record(ThreadId, Schema.Literal(true)).check(boundedEntries<true>()),
-  ),
+  handedOver: Schema.optionalKey(Schema.Record(ThreadId, Schema.Literal(true))),
   /** A host that is off is never reachable, so a wildcard that covers it is off for the thread too. */
   network: Schema.optionalKey(byAllowlistEntry(Schema.Boolean)),
   /** Settings' credentials the thread's requests go without. */
@@ -402,8 +398,12 @@ export const VmAccessChange = Schema.Struct({
       boundedEntries<true | null>(),
     ),
   ),
-  network: Schema.optionalKey(byAllowlistEntry(Schema.NullOr(Schema.Boolean))),
-  credentials: Schema.optionalKey(byAllowlistEntry(Schema.NullOr(Schema.Literal(false)))),
+  network: Schema.optionalKey(
+    byAllowlistEntry(Schema.NullOr(Schema.Boolean)).check(boundedEntries<boolean | null>()),
+  ),
+  credentials: Schema.optionalKey(
+    byAllowlistEntry(Schema.NullOr(Schema.Literal(false))).check(boundedEntries<false | null>()),
+  ),
   /** Only servers opted into VM threads can be turned on. */
   mcpServers: Schema.optionalKey(
     Schema.Record(McpServerName, Schema.NullOr(Schema.Boolean)).check(

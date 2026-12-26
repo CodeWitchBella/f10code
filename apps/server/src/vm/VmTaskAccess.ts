@@ -3,12 +3,7 @@
  * included. The settings file also changes while no server runs, so what it last gave is stored.
  * What a user takes from one VM, the orchestrator takes from the others in the same commit.
  */
-import {
-  CommandId,
-  type OrchestrationV2AppThread,
-  ServerSettings,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, ServerSettings, ThreadId, type VmId } from "@t3tools/contracts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import {
   resolveVmAccess,
@@ -16,8 +11,10 @@ import {
   type VmAccessSettings,
   vmAccessSettings,
 } from "@t3tools/shared/vmAccess";
+import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -58,10 +55,11 @@ export class VmTaskAccess extends Context.Service<
   VmTaskAccess,
   {
     /**
-     * Takes away what the settings took since the last time. Call it before changing a VM's access:
-     * done later, it could take what the user has given since.
+     * Makes a change to a VM's access once what the settings took since the last time is gone: taken
+     * later, it could be what the user has given since. The settings' next change waits for it, or
+     * each could leave a loss to the other. Taking away never fails or holds up the change.
      */
-    readonly catchUp: Effect.Effect<void, VmTaskAccessError>;
+    readonly changing: <A, E, R>(change: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }
 >()("t3/vm/VmTaskAccess") {}
 
@@ -83,31 +81,42 @@ const make = Effect.gen(function* () {
       Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
     );
     // Read once: what the settings took from a VM doesn't depend on what this takes from it.
-    const makers = new Map<string, OrchestrationV2AppThread | null>();
-    for (const id of new Set(vms.flatMap((vm) => vm.makers))) makers.set(id, yield* recordOf(id));
-    for (const vm of vms) {
-      for (const id of vm.makers) {
-        const maker = makers.get(id) ?? null;
-        const record = yield* recordOf(vm.vmId);
-        if (!holdsVmAccess(maker) || !holdsVmAccess(record)) continue;
-        const change = vmAccessLostWith(
-          resolveVmAccess(settings, maker.projectId, maker),
-          resolveVmAccess(now, maker.projectId, maker),
-          resolveVmAccess(now, record.projectId, record),
-        );
-        if (change === undefined) continue;
-        yield* threads.dispatch({
-          type: "thread.vm-access.update",
-          commandId: CommandId.make(`server:vm-task-access:${yield* randomUuidV4}`),
-          threadId: record.id,
-          change,
-        });
-      }
-    }
+    const makers = new Map(
+      yield* Effect.forEach(new Set(vms.flatMap((vm) => vm.makers)), (id) =>
+        Effect.exit(recordOf(id)).pipe(Effect.map((record) => [id, record] as const)),
+      ),
+    );
+    const narrow = Effect.fnUntraced(function* (vmId: VmId, makerId: VmId) {
+      const maker = yield* makers.get(makerId)!;
+      const record = yield* recordOf(vmId);
+      if (!holdsVmAccess(maker) || !holdsVmAccess(record)) return;
+      const change = vmAccessLostWith(
+        resolveVmAccess(settings, maker.projectId, maker),
+        resolveVmAccess(now, maker.projectId, maker),
+        resolveVmAccess(now, record.projectId, record),
+      );
+      if (change === undefined) return;
+      yield* threads.dispatch({
+        type: "thread.vm-access.update",
+        commandId: CommandId.make(`server:vm-task-access:${yield* randomUuidV4}`),
+        threadId: record.id,
+        change,
+      });
+    });
+    // One that fails keeps no other from losing its own. Failing at the end makes it all run again.
+    const failures = (yield* Effect.forEach(vms, (vm) =>
+      Effect.forEach(vm.makers, (maker) => Effect.exit(narrow(vm.vmId, maker))),
+    ))
+      .flat()
+      .filter(Exit.isFailure);
+    if (failures[0] !== undefined) yield* failures[0];
   });
 
   const catchUp = Effect.gen(function* () {
-    const settings = yield* settingsService.getSettings;
+    const trusted = yield* settingsService.getTrustedSettings;
+    // A file that can't be read took nothing: its defaults would, and for good.
+    if (Option.isNone(trusted)) return;
+    const settings = trusted.value;
     const text = yield* encodeStored(vmAccessSettings(settings));
     if (text === last) return;
     const [row] = yield* sql<{ readonly settings_json: string }>`
@@ -130,26 +139,31 @@ const make = Effect.gen(function* () {
     last = text;
   }).pipe(
     Effect.mapError((cause) => new VmTaskAccessError({ cause })),
-    lock.withPermits(1),
     Effect.withSpan("VmTaskAccess.catchUp"),
   );
+  const mayKeepAccess = (cause: Cause.Cause<VmTaskAccessError>) =>
+    Effect.logWarning("VMs made for tasks may keep access that the settings took away.", { cause });
 
   const changes = yield* settingsService.subscribeChanges;
   yield* Stream.concat(Stream.succeed(undefined), changes).pipe(
     Stream.runForEach(() =>
       catchUp.pipe(
+        lock.withPermits(1),
         Effect.retry({ schedule: Schedule.exponential("1 second"), times: 5 }),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("VMs made for tasks may keep access that the settings took away.", {
-            cause,
-          }),
-        ),
+        Effect.catchCause(mayKeepAccess),
       ),
     ),
     Effect.forkScoped,
   );
 
-  return VmTaskAccess.of({ catchUp });
+  return VmTaskAccess.of({
+    changing: Effect.fn("VmTaskAccess.changing")(function* <A, E, R>(
+      change: Effect.Effect<A, E, R>,
+    ) {
+      yield* catchUp.pipe(Effect.catchCause(mayKeepAccess));
+      return yield* change;
+    }, lock.withPermits(1)),
+  });
 });
 
 export const layer = Layer.effect(VmTaskAccess, make);

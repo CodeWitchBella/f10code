@@ -20,8 +20,8 @@ import {
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
+  addsTooManyVmEntries,
   applyVmAccessChange,
-  isStorableVmAccess,
   resolveVmAccess,
   type VmAccess as ResolvedVmAccess,
 } from "@t3tools/shared/vmAccess";
@@ -261,7 +261,7 @@ export const update = Effect.fn("VmAccess.update")(function* ({
   );
   const record = yield* requireRecord(threadId);
   yield* requireKnown(record.projectId, change);
-  if (!isStorableVmAccess(applyVmAccessChange(record, change).vmAccess)) {
+  if (addsTooManyVmEntries(record.vmAccess, change)) {
     return yield* new VmAccessError({ reason: "too-many-entries" });
   }
   if (removeGiven.length > 0) {
@@ -270,15 +270,13 @@ export const update = Effect.fn("VmAccess.update")(function* ({
       .pipe(Effect.mapError(failed));
   }
   if (Object.keys(change).length > 0) {
-    yield* (yield* VmTaskAccess).catchUp.pipe(Effect.mapError(failed));
-    yield* threads
-      .dispatch({
-        type: "thread.vm-access.update",
-        commandId: CommandId.make(`server:vm-access:${yield* randomUuidV4}`),
-        threadId: record.id,
-        change,
-      })
-      .pipe(Effect.mapError(failed));
+    const dispatched = threads.dispatch({
+      type: "thread.vm-access.update",
+      commandId: CommandId.make(`server:vm-access:${yield* randomUuidV4}`),
+      threadId: record.id,
+      change,
+    });
+    yield* (yield* VmTaskAccess).changing(dispatched).pipe(Effect.mapError(failed));
   }
   return yield* threadView(settings, threadId);
 });

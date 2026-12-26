@@ -386,6 +386,12 @@ export class ServerSettingsService extends Context.Service<
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /**
+     * None while the settings file can't be read, when the settings are defaults the user didn't
+     * choose. Stored secrets are left out.
+     */
+    readonly getTrustedSettings: Effect.Effect<Option.Option<ServerSettings>, ServerSettingsError>;
+
     readonly updateSettings: (
       patch: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
@@ -462,6 +468,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
+    getTrustedSettings: getSettings.pipe(Effect.asSome),
     updateSettings: (patch) =>
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -1807,6 +1814,11 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
+    getTrustedSettings: Cache.get(settingsCache, cacheKey).pipe(
+      Effect.map(({ settings, parseFailure }) =>
+        Option.isNone(parseFailure) ? Option.some(toEffective(settings)) : Option.none(),
+      ),
+    ),
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(

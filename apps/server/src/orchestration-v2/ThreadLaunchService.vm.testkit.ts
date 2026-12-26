@@ -819,7 +819,7 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
     const moved = yield* tasks.upsert({ ...task, projectId: ProjectId.make("elsewhere") });
     assert.isUndefined(moved.task.vmAccess);
   }).pipe(
-    Effect.provideService(VmTaskAccess, VmTaskAccess.of({ catchUp: Effect.void })),
+    Effect.provideService(VmTaskAccess, VmTaskAccess.of({ changing: (change) => change })),
     Effect.provide(harness.layer),
   );
 });

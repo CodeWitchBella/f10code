@@ -176,7 +176,7 @@ it.effect("streams a thread's VM state, who shares it included, and deletes its 
         Layer.succeed(SourceControlDiscovery.SourceControlDiscovery, {
           discover: Effect.die("no VM opens in an editor here"),
         }),
-        Layer.succeed(VmTaskAccess.VmTaskAccess, { catchUp: Effect.void }),
+        Layer.succeed(VmTaskAccess.VmTaskAccess, { changing: (change) => change }),
       ),
     ),
   ),

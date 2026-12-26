@@ -4,19 +4,17 @@ import {
   type ServerSettings,
   type ThreadId,
   type ThreadToolOverrides,
+  VM_ACCESS_MAX_ENTRIES,
   type VmAccessChange,
-  VmAccessOverrides,
+  type VmAccessOverrides,
   type VmAccessSource,
   type VmAccessView,
   type VmForgeAccess,
   type VmNetworkCredential,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 
 import { applyThreadToolOverrides } from "./agentTools.ts";
 import { resolveProjectSettings } from "./projectSettings.ts";
-
-export const isStorableVmAccess = Schema.is(Schema.UndefinedOr(VmAccessOverrides));
 
 /** What a thread stores of its access; both absent when it follows its project's settings. */
 export interface VmAccessOwner {
@@ -42,6 +40,8 @@ export interface VmAccess {
     readonly vmOnly?: true;
   }>;
   readonly mcpServers: ReadonlySet<string>;
+  /** Those, and the ones it turned on that aren't available now: they come back on. */
+  readonly keptMcpServers: ReadonlySet<string>;
 }
 
 /**
@@ -265,6 +265,9 @@ export function resolveVmAccess(
         .map(({ host, credential }) => ({ entry: host, credential, vmOnly: true as const })),
     ],
     mcpServers: new Set(mcpServers.filter(({ on }) => on).map(({ name }) => name)),
+    keptMcpServers: new Set(
+      mcpServers.filter(({ name, on }) => on || ownServers[name] === true).map(({ name }) => name),
+    ),
   };
 }
 
@@ -320,8 +323,8 @@ export function vmAccessLostWith(
   const readableProjects = [...before.readableProjects].filter(
     (id) => !after.readableProjects.has(id) && access.readableProjects.has(id),
   );
-  const mcpServers = [...before.mcpServers].filter(
-    (name) => !after.mcpServers.has(name) && access.mcpServers.has(name),
+  const mcpServers = [...before.keptMcpServers].filter(
+    (name) => !after.keptMcpServers.has(name) && access.keptMcpServers.has(name),
   );
   const forge =
     FORGE_RANK[after.forge] < FORGE_RANK[before.forge] &&
@@ -443,6 +446,23 @@ export function applyVmAccessChange(
     vmAccess: Object.keys(vmAccess).length === 0 ? undefined : vmAccess,
     toolOverrides: Object.keys(toolOverrides).length === 0 ? undefined : toolOverrides,
   };
+}
+
+/** Whether a change gives a thread more entries than it may have. One that only takes never does. */
+export function addsTooManyVmEntries(
+  current: VmAccessOverrides | undefined,
+  change: VmAccessChange,
+): boolean {
+  const next = applyVmAccessChange({ vmAccess: current }, change).vmAccess;
+  return (["readableProjects", "handedOver", "network"] as const).some((part) => {
+    const own: Readonly<Record<string, boolean>> = current?.[part] ?? {};
+    return (
+      Object.keys(next?.[part] ?? {}).length > VM_ACCESS_MAX_ENTRIES &&
+      Object.entries(change[part] ?? {}).some(
+        ([name, on]) => on === true && !Object.hasOwn(own, name),
+      )
+    );
+  });
 }
 
 /**

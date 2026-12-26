@@ -31,6 +31,7 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
+import { VmTaskAccess } from "../vm/VmTaskAccess.ts";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 
@@ -42,6 +43,7 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
 }).pipe(
   Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provideMerge(Layer.succeed(VmTaskAccess, { changing: (change) => change })),
 );
 
 /** The real thread service, whose dispatch only records what intake hands it. */
@@ -55,16 +57,17 @@ const layerRecordingThreads = (captured: Array<OrchestrationV2ServerCommand>) =>
     ThreadManagementService.ThreadManagementService,
     Effect.map(ThreadManagementService.ThreadManagementService, (real) => ({
       ...real,
-      dispatch: (command: OrchestrationV2ServerCommand) => {
-        captured.push(command);
-        return Effect.fail(
-          new OrchestratorDispatchError({
-            commandId: command.commandId,
-            commandType: command.type,
-            cause: "Stop after intake",
-          }),
-        );
-      },
+      dispatch: (command: OrchestrationV2ServerCommand) =>
+        Effect.suspend(() => {
+          captured.push(command);
+          return Effect.fail(
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: "Stop after intake",
+            }),
+          );
+        }),
     })),
   ).pipe(Layer.provideMerge(layerRuntime));
 };
@@ -120,6 +123,23 @@ it.effect("copies a VM thread's question uploads into its VM and answers with gu
       Layer.merge(layerIntakeTest, VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer))),
     ),
   ),
+);
+
+it.effect("changes a thread's MCP servers only after what the settings took from VMs", () =>
+  Effect.gen(function* () {
+    const captured: Array<OrchestrationV2ServerCommand> = [];
+    yield* dispatchCommand({
+      type: "thread.tool-overrides.set",
+      commandId: CommandId.make("tools"),
+      threadId: ThreadId.make("thread-tools"),
+      toolOverrides: {},
+    }).pipe(
+      Effect.provideService(VmTaskAccess, { changing: () => Effect.die("held") }),
+      Effect.exit,
+      Effect.provide(layerRecordingThreads(captured)),
+    );
+    expect(captured).toEqual([]);
+  }).pipe(Effect.provide(layerIntakeTest)),
 );
 
 it.effect("releases claimed uploads when a VM launch is refused", () =>

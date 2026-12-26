@@ -3,9 +3,9 @@ import {
   CommandId,
   MessageId,
   NodeId,
-  type OrchestrationV2ServerCommand,
   ProjectId,
   ProviderInstanceId,
+  type ServerSettingsError,
   ThreadId,
   type VmAccessChange,
   type VmAccessOverrides,
@@ -443,6 +443,53 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
       }),
     );
 
+    it.effect("a VM with as many entries as it may have doesn't hold up what another loses", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const entries = Array.from({ length: 199 }, (_, index) => `host-${index}.test`);
+        const { first, nested, accessOf } = yield* startVms("vm-full", {
+          network: { "a.wide.test": true },
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("vm-full:fill"),
+          threadId: nested,
+          change: {
+            network: {
+              "a.wide.test": null,
+              "*.wide.test": true,
+              ...Object.fromEntries(entries.map((entry) => [entry, true])),
+            },
+          },
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("vm-full:narrow"),
+          threadId: first,
+          change: { network: { "a.wide.test": false } },
+        });
+        assert.isFalse((yield* accessOf(first)).network?.["a.wide.test"]);
+        assert.isFalse((yield* accessOf(nested)).network?.["a.wide.test"]);
+      }),
+    );
+
+    /** A server's `VmTaskAccess` over the harness's threads, with settings of its own. */
+    const layerTaskAccess = (
+      settings: Layer.Layer<ServerSettings.ServerSettingsService, ServerSettingsError>,
+      dispatch: Orchestrator.OrchestratorV2["Service"]["dispatch"],
+    ) =>
+      VmTaskAccess.layer.pipe(
+        Layer.provideMerge(settings),
+        Layer.provide(
+          Layer.succeed(ThreadManagement.ThreadManagementService, {
+            dispatch,
+          } as unknown as ThreadManagement.ThreadManagementService["Service"]),
+        ),
+      );
+    const catchUp = Effect.flatMap(VmTaskAccess.VmTaskAccess, ({ changing }) =>
+      changing(Effect.void),
+    );
+
     it.effect("what the settings take from a VM goes from those below, also after a crash", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -464,30 +511,35 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
           threadId: nested,
           change: { network: { "a.test": true } },
         });
+        const settings = (allowlist: ReadonlyArray<string>) =>
+          ServerSettings.layerTest({
+            projectSettingsOverrides: {
+              [ProjectId.make("vm-settings-project")]: { vmNetworkAllowlist: allowlist },
+            },
+          });
         const server = (allowlist: ReadonlyArray<string>, dies = false) =>
-          Effect.flatMap(VmTaskAccess.VmTaskAccess, ({ catchUp }) => catchUp).pipe(
+          catchUp.pipe(
             Effect.provide(
-              VmTaskAccess.layer.pipe(
-                Layer.provide(
-                  Layer.mergeAll(
-                    ServerSettings.layerTest({
-                      projectSettingsOverrides: {
-                        [ProjectId.make("vm-settings-project")]: { vmNetworkAllowlist: allowlist },
-                      },
-                    }),
-                    Layer.succeed(ThreadManagement.ThreadManagementService, {
-                      dispatch: (command: OrchestrationV2ServerCommand) =>
-                        dies ? Effect.die("the server died") : orchestrator.dispatch(command),
-                    } as unknown as ThreadManagement.ThreadManagementService["Service"]),
-                  ),
-                ),
+              layerTaskAccess(settings(allowlist), (command) =>
+                dies ? Effect.die("the server died") : orchestrator.dispatch(command),
               ),
             ),
           );
+        // What a server gets from a settings file it can't read.
+        const unreadable = Layer.effect(
+          ServerSettings.ServerSettingsService,
+          Effect.map(ServerSettings.ServerSettingsService, (service) => ({
+            ...service,
+            getTrustedSettings: Effect.succeedNone,
+          })),
+        ).pipe(Layer.provide(settings([])));
         yield* Effect.gen(function* () {
           yield* server(["a.test"]);
           assert.isTrue((yield* accessOf(nested)).network?.["a.test"]);
-          yield* Effect.exit(server([], true));
+          yield* catchUp.pipe(Effect.provide(layerTaskAccess(unreadable, orchestrator.dispatch)));
+          yield* server(["a.test"]);
+          assert.isTrue((yield* accessOf(nested)).network?.["a.test"]);
+          yield* server([], true);
           assert.isTrue((yield* accessOf(nested)).network?.["a.test"]);
           yield* server([]);
           assert.deepEqual(yield* accessOf(nested), {
@@ -496,6 +548,92 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
           });
         }).pipe(Effect.provide(SqlitePersistence.layerMemory));
       }),
+    );
+
+    it.effect("one VM that can't lose its access keeps no other from it, nor a user's change", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const vms = [yield* startVms("vm-fails-one", {}), yield* startVms("vm-fails-two", {})];
+        for (const { first, nested } of vms) {
+          for (const [threadId, forge] of [
+            [first, null],
+            [nested, "read"],
+          ] as const) {
+            yield* orchestrator.dispatch({
+              type: "thread.vm-access.update",
+              commandId: CommandId.make(`${threadId}:forge`),
+              threadId,
+              change: { forge },
+            });
+          }
+        }
+        const lost = Effect.map(
+          Effect.forEach(vms, ({ nested, accessOf }) => accessOf(nested)),
+          (all) => all.filter(({ forge }) => forge === "off").length,
+        );
+        const narrowed: Array<string> = [];
+        const server = (forge: "read" | "off", works: number) =>
+          Effect.flatMap(VmTaskAccess.VmTaskAccess, ({ changing }) =>
+            changing(Effect.succeed("changed")),
+          ).pipe(
+            Effect.provide(
+              layerTaskAccess(ServerSettings.layerTest({ vmForgeAccess: forge }), (command) => {
+                if (!("threadId" in command)) return Effect.die("no thread");
+                if (!narrowed.includes(command.threadId)) narrowed.push(command.threadId);
+                return narrowed.indexOf(command.threadId) < 2 - works
+                  ? Effect.die("this one fails")
+                  : orchestrator.dispatch(command);
+              }),
+            ),
+          );
+        yield* Effect.gen(function* () {
+          yield* server("read", 2);
+          assert.equal(yield* server("off", 1), "changed");
+          assert.equal(yield* lost, 1);
+          // Not taken as done: the next time it is that one's turn again.
+          yield* server("off", 2);
+          assert.equal(yield* lost, 2);
+        }).pipe(Effect.provide(SqlitePersistence.layerMemory));
+      }),
+    );
+
+    it.effect(
+      "a loss that the user's change and the settings' cause together is still a loss",
+      () =>
+        Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const { first, nested, accessOf } = yield* startVms("vm-race", { forge: "read" });
+          yield* Effect.gen(function* () {
+            const { changing } = yield* VmTaskAccess.VmTaskAccess;
+            const settings = yield* ServerSettings.ServerSettingsService;
+            yield* catchUp;
+            const settingsChange = yield* changing(
+              Effect.gen(function* () {
+                yield* settings.updateSettings({ vmForgeAccess: "off" });
+                const caughtUp = yield* Effect.forkChild(catchUp);
+                // Enough for it to be done, if it doesn't wait.
+                for (let turn = 0; turn < 200; turn += 1) yield* Effect.yieldNow;
+                // The orchestrator doesn't know yet that the settings took it.
+                yield* orchestrator.dispatch({
+                  type: "thread.vm-access.update",
+                  commandId: CommandId.make("vm-race:follow"),
+                  threadId: first,
+                  change: { forge: null },
+                });
+                return caughtUp;
+              }),
+            );
+            yield* Fiber.join(settingsChange);
+            assert.equal((yield* accessOf(nested)).forge, "off");
+          }).pipe(
+            Effect.provide(
+              layerTaskAccess(
+                ServerSettings.layerTest({ vmForgeAccess: "read" }),
+                orchestrator.dispatch,
+              ).pipe(Layer.provide(SqlitePersistence.layerMemory)),
+            ),
+          );
+        }),
     );
 
     it.effect("archiving a VM thread stops its VM unless it is unarchived first", () =>
