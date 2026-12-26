@@ -898,6 +898,23 @@ export interface ProjectionStoreV2Shape {
   readonly listThreadIdsOfVm: (
     vmId: VmId,
   ) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
+  /** What agents delegated between threads, which a VM's limits go by. */
+  readonly getDelegationLoad: (input: {
+    readonly parentThreadIds: ReadonlyArray<ThreadId>;
+    readonly childThreadIds: ReadonlyArray<ThreadId>;
+    readonly since: DateTime.Utc;
+  }) => Effect.Effect<
+    {
+      /** The parents' tasks that still work, once per child. */
+      readonly working: ReadonlyArray<{
+        readonly parentThreadId: ThreadId;
+        readonly childThreadId: ThreadId;
+      }>;
+      /** Turns that agents asked for in the children since then: tasks and follow-ups. */
+      readonly started: number;
+    },
+    ProjectionStoreV2Error
+  >;
   /** Every active thread, in shell order. */
   readonly listActiveShellIndex: () => Effect.Effect<
     ReadonlyArray<ActiveShellIndexEntry>,
@@ -13338,6 +13355,45 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return rows.map((row) => ThreadId.make(row.thread_id));
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getDelegationLoad = Effect.fn("ProjectionStore.getDelegationLoad")(function* ({
+      parentThreadIds,
+      childThreadIds,
+      since,
+    }: {
+      readonly parentThreadIds: ReadonlyArray<ThreadId>;
+      readonly childThreadIds: ReadonlyArray<ThreadId>;
+      readonly since: DateTime.Utc;
+    }) {
+      const working = yield* sql<{
+        readonly parent_thread_id: string;
+        readonly child_thread_id: string;
+      }>`
+        SELECT DISTINCT thread_id AS parent_thread_id, child_thread_id
+        FROM orchestration_v2_projection_subagents
+        WHERE thread_id IN ${sql.in(parentThreadIds)}
+          AND origin = 'app_owned'
+          AND status IN ('pending', 'running', 'waiting')
+          AND child_thread_id IS NOT NULL
+      `;
+      const [started] = yield* sql<{ readonly count: number }>`
+        SELECT COUNT(*) AS count
+        FROM orchestration_v2_projection_runs run
+        JOIN orchestration_v2_projection_messages message
+          ON message.message_id = json_extract(run.payload_json, '$.userMessageId')
+        WHERE run.thread_id IN ${sql.in(childThreadIds)}
+          AND run.requested_at > ${DateTime.formatIso(since)}
+          AND json_extract(message.payload_json, '$.createdBy') = 'agent'
+          AND json_extract(message.payload_json, '$.creationSource') = 'mcp'
+      `;
+      return {
+        working: working.map((row) => ({
+          parentThreadId: ThreadId.make(row.parent_thread_id),
+          childThreadId: ThreadId.make(row.child_thread_id),
+        })),
+        started: started?.count ?? 0,
+      };
+    }, Effect.mapError(shellSnapshotReadError));
+
     const listActiveShellIndex = Effect.fn("ProjectionStore.listActiveShellIndex")(function* () {
       const rows = yield* sql<{
         readonly thread_id: string;
@@ -13642,6 +13698,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       findWelcomeThreadId: readOnReader(findWelcomeThreadId),
       listVmThreadIds: readOnReader(listVmThreadIds),
       listThreadIdsOfVm: readOnReader(listThreadIdsOfVm),
+      getDelegationLoad: readOnReader(getDelegationLoad),
       listActiveShellIndex: readOnReader(listActiveShellIndex),
       listActiveThreads: readOnReader(listActiveThreads),
       readShellSnapshot: readOnReader(readShellSnapshot),

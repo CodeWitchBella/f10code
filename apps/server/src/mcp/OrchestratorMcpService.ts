@@ -459,7 +459,12 @@ function listCapabilityModels(input: {
 }
 
 /** Names advertised slugs to retry with: same last `/` segment first, else a short list. */
-function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, requested: string) {
+function advertisedModelsHint(
+  models: ReadonlyArray<ServerProviderModel>,
+  requested: string,
+  /** A VM thread's agent can't search for the rest. */
+  inVm: boolean,
+) {
   const lastSegment = (slug: string) => slug.slice(slug.lastIndexOf("/") + 1).toLowerCase();
   const wanted = lastSegment(requested);
   const close = models.filter((model) => lastSegment(model.slug) === wanted);
@@ -474,7 +479,9 @@ function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, reques
     .slice(0, LISTED_MODEL_LIMIT);
   const omitted = models.length - listed.length;
   return `Advertised models: ${listed.map((model) => model.slug).join(", ")}${
-    omitted > 0 ? ` and ${omitted} more; orchestrator_capabilities with search finds them` : ""
+    omitted === 0
+      ? ""
+      : ` and ${omitted} more${inVm ? "" : "; orchestrator_capabilities with search finds them"}`
   }.`;
 }
 
@@ -564,7 +571,7 @@ export const modelCatalogSwitchedByOptions = (
 };
 
 /** A provider that lists no models accepts any slug. */
-export const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
+export const requireAdvertisedModel = (provider: ServerProvider, model: string, inVm = false) => {
   if (provider.models.length === 0 || advertisedModel(provider, model) !== undefined) {
     return Effect.void;
   }
@@ -576,7 +583,7 @@ export const requireAdvertisedModel = (provider: ServerProvider, model: string) 
     failure(
       "model_unavailable",
       updateRequired === undefined
-        ? `Model ${model} is not advertised by provider ${provider.instanceId}. ${advertisedModelsHint(provider.models, model)}`
+        ? `Model ${model} is not advertised by provider ${provider.instanceId}. ${advertisedModelsHint(provider.models, model, inVm)}`
         : `Model ${model} needs provider ${provider.instanceId} at ${withV(updateRequired.minVersion)} or newer, but the detected CLI is ${detectedVersion === null ? "an unknown version" : withV(detectedVersion)}. Ask the user to update it or point the provider's binary path at a newer install.`,
     ),
   );
@@ -2115,7 +2122,7 @@ const make = Effect.gen(function* () {
         ? undefined
         : modelCatalogSwitchedByOptions(provider, model, input.target?.options);
     if (requestedModel !== undefined && optionCatalogModel === undefined) {
-      yield* requireAdvertisedModel(provider, model);
+      yield* requireAdvertisedModel(provider, model, input.parent.thread.isolation === "vm");
     }
     const advertised = advertisedModel(provider, model);
     const descriptors = (advertised ?? optionCatalogModel)?.capabilities?.optionDescriptors;
@@ -2891,7 +2898,13 @@ const make = Effect.gen(function* () {
             ? threadManagementFailure(error)
             : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
                 error._tag === "OrchestratorSubagentThreadReadOnlyError"
-              ? failure("thread_not_sendable", error.message)
+              ? failure(
+                  "thread_not_sendable",
+                  error._tag === "OrchestratorSteerBlockedByQuestionError" &&
+                    scope.thread?.vm === true
+                    ? `Nothing was sent: thread ${input.threadId} is waiting on a question, which only the user can answer there.`
+                    : error.message,
+                )
               : failure(
                   "orchestration_error",
                   `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
@@ -2929,11 +2942,11 @@ const make = Effect.gen(function* () {
     const key = yield* requestKey(input.clientRequestId);
     const commandId = stableCommandId({ scope, requestKey: key, operation: "delegate-task" });
     const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
-    const target = yield* resolveTargetRechecking({
+    // No probe for a model that isn't known: any process in the VM could ask for one after another.
+    const target = yield* resolveTarget({
       parent,
       target: input.model === undefined ? undefined : { model: input.model },
       providers: yield* loadProviders,
-      cwd: undefined,
       skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
       skipAgentModeRefusal: isRetryOfAcceptedDelegation,
     });
@@ -2948,22 +2961,20 @@ const make = Effect.gen(function* () {
       modelSelection: target.modelSelection,
       runtimeMode: yield* resolveRuntimeMode(parent.thread.runtimeMode, undefined, target),
       interactionMode: yield* resolveInteractionMode(parent.thread.interactionMode, undefined),
-      ...(isRetryOfAcceptedDelegation
-        ? {}
-        : {
-            admitInVm: (start) =>
-              vmDelegation
-                .admit(
-                  parent.thread,
-                  "task",
-                  input.isolation === "worktree"
-                    ? vmDelegation
-                        .startWorktree(parent.thread, title ?? firstLineTitle(input.task) ?? "task")
-                        .pipe(Effect.flatMap(start))
-                    : start(undefined),
-                )
-                .pipe(vmRefusal),
-          }),
+      admitInVm: (start) =>
+        vmDelegation
+          .delegate(
+            parent.thread,
+            {
+              worktreeTitle:
+                input.isolation === "worktree"
+                  ? (title ?? firstLineTitle(input.task) ?? "task")
+                  : undefined,
+              isRetry: threadManagement.hasReceipt(commandId),
+            },
+            start,
+          )
+          .pipe(vmRefusal),
     });
   });
 
@@ -2991,18 +3002,21 @@ const make = Effect.gen(function* () {
         `${input.threadId} is not the thread of a task you delegated. Pass the \`childThreadId\` of one.`,
       );
     }
-    const send = sendToThread(callerScope, input).pipe(
-      Effect.mapError((error) =>
-        error.code === "thread_not_sendable"
-          ? failure(
-              "thread_not_sendable",
-              `Nothing was sent: thread ${input.threadId} is waiting on a question, which only the user can answer there.`,
-            )
-          : error,
-      ),
-    );
-    if (target.activeRunId !== null) return yield* send;
-    return yield* vmDelegation.admit(parent.thread, "follow-up", send).pipe(vmRefusal);
+    // One key for the send and the check, or a send without one could never be a retry of itself.
+    const key = yield* requestKey(input.clientRequestId);
+    return yield* vmDelegation
+      .followUp(
+        parent.thread,
+        target.id,
+        {
+          mode: input.mode,
+          isRetry: threadManagement.hasReceipt(
+            stableCommandId({ scope: callerScope, requestKey: key, operation: "thread-send" }),
+          ),
+        },
+        sendToThread(callerScope, { ...input, clientRequestId: key }),
+      )
+      .pipe(vmRefusal);
   });
 
   return OrchestratorMcpService.of({

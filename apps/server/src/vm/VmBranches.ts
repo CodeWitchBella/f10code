@@ -154,6 +154,12 @@ export class VmBranches extends Context.Reference<{
     readonly newBranch: string;
     readonly exactName?: boolean;
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
+  /** Takes back a `start` whose branch nothing came of. */
+  readonly drop: (input: {
+    readonly vmId: VmId;
+    readonly cwd: string;
+    readonly branch: string;
+  }) => Effect.Effect<void, GitCommandError>;
   /** Drops the refs that the host kept for a thread that is gone. */
   readonly forget: (input: {
     /** Absent while others work in its VM, whose refs those need. */
@@ -182,6 +188,7 @@ export class VmBranches extends Context.Reference<{
       lastFetched: () => Effect.succeed(null),
       start: ({ startPoint, branch }) => notProvided(startPoint, branch),
       rename: ({ oldBranch, newBranch }) => notProvided(oldBranch, newBranch),
+      drop: () => Effect.void,
       forget: () => Effect.void,
     };
   },
@@ -603,6 +610,10 @@ const make = Effect.gen(function* (): Effect.fn.Return<
           commit,
         ),
       );
+    }),
+
+    drop: Effect.fn("VmBranches.drop")(function ({ vmId, cwd, branch }) {
+      return updateRefs(cwd, [`delete ${vmStartRef(vmId, branch)}`]);
     }),
 
     forget: Effect.fn("VmBranches.forget")(function* ({ vmId, cwd, unusedBranch }) {

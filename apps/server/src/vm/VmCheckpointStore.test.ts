@@ -1,14 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { CheckpointRef, ThreadId, VmId, type OrchestrationV2AppThread } from "@t3tools/contracts";
-import { type VmCommand, type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
+import { hostGuest } from "../../testkit/hostGuest.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -29,47 +29,6 @@ const gitEnv = {
   GIT_AUTHOR_EMAIL: "test@example.com",
   GIT_COMMITTER_NAME: "Test",
   GIT_COMMITTER_EMAIL: "test@example.com",
-};
-
-const encoder = new TextEncoder();
-
-// The guest's workspace is a host folder here: the scripts run with the host's git.
-const hostGuest = (runner: ProcessRunner.ProcessRunner["Service"], workspace: string): VmHandle => {
-  const unused = () => Effect.die("not used by checkpoints");
-  return {
-    vmId,
-    createdDisk: false,
-    spawn: (input: VmCommand) => {
-      const [command = "", ...args] = input.command;
-      return runner
-        .run({ command, args, cwd: workspace, env: { ...process.env, ...input.env } })
-        .pipe(
-          Effect.orDie,
-          Effect.map((result) => {
-            const stdout = encoder.encode(result.stdout);
-            return {
-              stdin: Sink.drain,
-              // Small chunks, so an output limit falls inside the stream.
-              stdout: Stream.fromIterable(
-                Array.from({ length: Math.ceil(stdout.length / 64) }, (_, index) =>
-                  stdout.subarray(index * 64, (index + 1) * 64),
-                ),
-              ),
-              stderr: Stream.make(encoder.encode(result.stderr)),
-              exitCode: Effect.succeed(Number(result.code ?? 255)),
-              exit: Effect.succeed({ code: Number(result.code ?? 255), signal: undefined }),
-              kill: () => Effect.void,
-            };
-          }),
-        );
-    },
-    spawnPersistent: unused,
-    exec: unused,
-    openPty: unused,
-    copyIn: unused,
-    copyInDirectory: unused,
-    pull: unused,
-  };
 };
 
 it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
@@ -98,7 +57,7 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
 
     let disk: "running" | "absent" = "running";
     let ensured = 0;
-    const handle = hostGuest(runner, workspace);
+    const handle = hostGuest(runner, vmId, workspace);
     const store = yield* VmCheckpointStore.make.pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -118,7 +77,7 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
           Layer.succeed(VmThreadWorkspace, {
             prepare: (input) =>
               input.vmId === vmId ? Effect.succeed(handle) : Effect.die(`VM ${input.vmId}`),
-            removeWorktree: () => Effect.void,
+            removeWorktree: () => Effect.succeedNone,
           }),
         ),
       ),
