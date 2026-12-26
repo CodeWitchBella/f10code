@@ -4,6 +4,8 @@
  * probes inside its guest through the thread's VM terminal (the terminal RPC every client uses).
  * Exits 0 when every check passed, 1 when one failed (an isolation gap), 2 when it could not run.
  */
+import * as NodeSqlite from "node:sqlite";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -20,6 +22,7 @@ import {
   ThreadId,
   VM_THREAD_TOOLS,
   WsRpcGroup,
+  VmId,
 } from "@t3tools/contracts";
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
@@ -866,7 +869,11 @@ const withAclEntry = Effect.fn("vmProve.withAclEntry")(function* <A, E, R>(
 const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
   readonly base: string;
   readonly holdFirst: Effect.Effect<void, { readonly message: string }, Scope.Scope>;
-  readonly secondVm: Effect.Effect<void, { readonly message: string }, Scope.Scope>;
+  readonly secondVm: Effect.Effect<
+    void,
+    { readonly message: string },
+    Scope.Scope | FileSystem.FileSystem | Path.Path | SystemdUnits.SystemdUnits
+  >;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -2363,7 +2370,7 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
       "A local-only push is saved for the thread alone",
       saved?.exitCode === 0 &&
         kept === moved &&
-        (yield* ref("project", vmLocalOnlyRef(input.threadId, PUSHED_BRANCH))) !== "" &&
+        (yield* ref("project", vmLocalOnlyRef(VmId.make(input.threadId), PUSHED_BRANCH))) !== "" &&
         (yield* ref("project", `refs/heads/${PUSHED_BRANCH}`)) === "",
       saved === undefined ? "no answer" : said(saved),
     ),
@@ -2792,6 +2799,17 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         open: "(not asked)",
         closed: "(not asked)",
       };
+      const oneVm = {
+        file: "(not asked)",
+        push: "(not asked)",
+        own: "(not asked)",
+        outside: "(not asked)",
+        unknown: "(not asked)",
+        kept: "(not asked)",
+        narrowed: "(not asked)",
+        directory: "",
+        gone: false,
+      };
       const readSetupMark = (terminal: GuestTerminal) =>
         terminal.shell(`cat ${SETUP_MARK}`, "what the setup left").pipe(
           Effect.map((mark) => mark.trim()),
@@ -2828,8 +2846,29 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             },
             vmAccess: { network: { [ALLOWED_HOST]: false } },
           });
+          const memberId = ThreadId.make(yield* randomId);
+          const vmDirectories = readVmRecords(base).pipe(
+            Effect.map((records) => records.map((record) => record.directory)),
+          );
+          const others = yield* vmDirectories;
+          const deleteThread = Effect.fnUntraced(function* (id: ThreadId) {
+            yield* client["orchestration.dispatchCommand"]({
+              type: "thread.delete",
+              commandId: CommandId.make(yield* randomId),
+              threadId: id,
+            });
+          });
+          // With the last thread in it goes the VM, though the one it was made for went before.
           yield* Effect.addFinalizer(() =>
-            client["threads.deleteVm"]({ threadId: secondId }).pipe(Effect.ignore),
+            Effect.gen(function* () {
+              yield* deleteThread(secondId).pipe(Effect.ignore);
+              yield* deleteThread(memberId).pipe(Effect.ignore);
+              if (oneVm.directory === "") return;
+              for (let tries = 0; tries < 50 && !oneVm.gone; tries++) {
+                yield* Effect.sleep("200 millis");
+                oneVm.gone = !(yield* fs.exists(oneVm.directory));
+              }
+            }).pipe(Effect.ignore),
           );
           // What the server did with its VM, for when its terminal never answers.
           const states: Array<string> = [];
@@ -2921,6 +2960,90 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             `for i in $(seq 30); do [ "$(cat /tmp/tunnel-* | grep -c closed)" = 2 ] && break; sleep 0.1; done; ${tunnels}`,
             "the tunnels to hosts turned off",
           )).trim();
+
+          // A second thread in that VM. Only the server puts one there, and nothing asks it to
+          // yet, so this writes it in the throwaway server's own database.
+          const second = yield* client["orchestration.getThreadProjection"]({
+            threadId: secondId,
+          });
+          yield* secondTerminal.shell("echo shared > /workspace/member.txt", "a file to share");
+          yield* client["orchestration.launchThread"]({
+            commandId: CommandId.make(yield* randomId),
+            threadId: memberId,
+            projectId,
+            title: "vm:prove second thread of a VM",
+            generateTitle: false,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            workspaceStrategy: {
+              type: "worktree",
+              baseRef: `origin/${SETUP_BRANCH}`,
+              isolation: "vm",
+            },
+          });
+          yield* client["orchestration.subscribeThread"]({ threadId: memberId }).pipe(
+            Stream.mapEffect(() =>
+              client["orchestration.getThreadProjection"]({ threadId: memberId }),
+            ),
+            Stream.filter(({ thread }) => thread.isolation === "vm" && thread.branch !== null),
+            Stream.runHead,
+            Effect.timeout("1 minute"),
+          );
+          yield* Effect.sync(() => {
+            const db = new NodeSqlite.DatabaseSync(path.join(base, "userdata", "statev2.sqlite"));
+            try {
+              db.exec("PRAGMA busy_timeout = 5000");
+              db.prepare(
+                `UPDATE orchestration_v2_projection_threads
+                 SET payload_json = json_set(payload_json, '$.vmId', ?, '$.branch', ?)
+                 WHERE thread_id = ?`,
+              ).run(secondId, second.thread.branch, memberId);
+            } finally {
+              db.close();
+            }
+          });
+          const before = yield* vmDirectories;
+          oneVm.directory = before.find((entry) => !others.includes(entry)) ?? "";
+          const member = yield* openTerminal(client, memberId, fixtures.project);
+          yield* Effect.addFinalizer(() => member.close.pipe(Effect.ignore));
+          const status = (what: string, options = "") =>
+            member
+              .shell(
+                `curl -s -o /dev/null --max-time 20 ${options} -w '%{http_connect}\\n' https://${ALLOWED_HOST}/ || true`,
+                what,
+              )
+              .pipe(Effect.map((text) => text.trim()));
+          const claiming = (id: string) => `-x http://${id}:t3@127.0.0.1:3128`;
+          yield* client["threads.updateVmAccess"]({
+            threadId: memberId,
+            change: { network: { [ALLOWED_HOST]: null } },
+          });
+          oneVm.own = yield* status("the host, on through the other thread");
+          // Its own VM may reach the host, so only the claim is refused.
+          oneVm.outside = yield* status("a claim to be another VM's thread", claiming(threadId));
+          oneVm.unknown = yield* status("a claim to be no thread", claiming("nobody"));
+          oneVm.push = (yield* member.shell(
+            "cd /workspace && git add member.txt && git commit -qm member && git push -q origin HEAD && echo pushed",
+            "a push of the VM's other thread",
+          )).trim();
+          yield* client["threads.updateVmAccess"]({
+            threadId: memberId,
+            change: { network: { [ALLOWED_HOST]: false } },
+          });
+          yield* deleteThread(secondId);
+          // Its cleanup, which leaves the VM alone, ends with nothing to wait for.
+          yield* Effect.sleep("2 seconds");
+          oneVm.file = (yield* member.shell(
+            "cat /workspace/member.txt",
+            "a file in the VM, after the thread it was made for was deleted",
+          )).trim();
+          oneVm.narrowed = yield* status("the host, still off");
+          const after = yield* vmDirectories;
+          oneVm.kept =
+            after.toSorted().join() === before.toSorted().join()
+              ? "one VM"
+              : `${before.length} VMs before, ${after.length} after`;
         }),
       };
       // Skips unless the VM runs isolated.
@@ -2960,6 +3083,37 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
                 secondAccess.open === "200 200" && secondAccess.closed === "200 closed 200 closed",
                 `${ALLOWED_HOST} and ${CREDENTIAL_HOST}: ${secondAccess.open}; within 3 s: ${secondAccess.closed}`,
               ),
+        );
+      }
+      if (setupMarks.first !== "") {
+        const P = "12 several threads";
+        checks.push(
+          check(
+            P,
+            "A second thread works in the VM of another, and pushes",
+            oneVm.push === "pushed" && oneVm.kept === "one VM",
+            `push: ${oneVm.push || "(refused)"}; ${oneVm.kept}`,
+          ),
+          check(
+            P,
+            "A request that claims a thread outside its VM is refused",
+            (oneVm.own === "200" || oneVm.own === "502") &&
+              oneVm.outside === "403" &&
+              oneVm.unknown === "403",
+            `CONNECT ${ALLOWED_HOST}:443 as itself: ${oneVm.own}; as another VM's thread: ${oneVm.outside}; as nobody: ${oneVm.unknown}`,
+          ),
+          check(
+            P,
+            "The VM and what it may not reach outlive the thread it was made for",
+            oneVm.file === "shared" && oneVm.narrowed === "403",
+            `its file: ${oneVm.file || "(missing)"}; CONNECT ${ALLOWED_HOST}:443, turned off before: ${oneVm.narrowed}`,
+          ),
+          check(
+            P,
+            "The VM goes with its last thread",
+            oneVm.directory !== "" && oneVm.gone,
+            `${oneVm.directory || "(its folder was not found)"}: ${oneVm.gone ? "gone" : "still there"}`,
+          ),
         );
       }
       yield* Console.log("Turn finished; probing from the guest through the VM terminal...");
