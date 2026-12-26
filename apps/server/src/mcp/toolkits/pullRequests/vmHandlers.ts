@@ -22,7 +22,6 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { checksSummary, conversationPage } from "./handlers.ts";
 import {
   alreadyEndedWatchNext,
-  CHECKS_ALREADY_PASSED_WATCH_NEXT,
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestCursorInvalidError,
   type ReadPullRequestResult,
@@ -86,13 +85,14 @@ const canStillEnd = (checks: ReadonlyArray<PullRequestCheck>) =>
   checks.length === 0 ||
   checks.some(({ status, placeholder }) => status === "pending" || placeholder === true);
 
+/** Says nothing certain of a wake for these: watching again tells only what the last watch didn't. */
 const knownAtStart = (checks: ReadonlyArray<PullRequestCheck>) => {
   const { failed, passed, pending } = checksSummary(checks);
   if (failed.length > 0) {
-    return `${failed.length} of its checks already failed: read ci_logs now. ${canStillEnd(checks) ? "T3 Code also wakes you for them and for the others." : "No wake comes for those, only for later changes."}`;
+    return `${failed.length} of its checks already failed: read ci_logs now, and don't wait for a wake about those. T3 Code wakes you for later changes.`;
   }
   return passed > 0 && pending === 0 && !canStillEnd(checks)
-    ? CHECKS_ALREADY_PASSED_WATCH_NEXT
+    ? "Checks already pass on this head. Act on that now, and don't wait for a wake about them. T3 Code wakes you for later changes."
     : undefined;
 };
 

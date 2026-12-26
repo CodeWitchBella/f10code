@@ -315,6 +315,9 @@ export function changeRequestsCreatedBy(input: string, output: string) {
   return created.size > creates ? [] : [...created.values()];
 }
 
+/** From one command in a VM, whose guest can print as many as it likes. */
+const VM_LINKS_PER_COMMAND = 5;
+
 const isPullRequestProviderError = Schema.is(PullRequestProviderError);
 
 type SnapshotFields = Omit<ThreadPullRequestSnapshot, "syncedAt">;
@@ -888,15 +891,25 @@ export const make = Effect.gen(function* () {
   const requestSyncFrom = (
     thread: { readonly id: ThreadId; readonly isolation?: string | undefined },
     link: ThreadPullRequestLink,
+    command?: string,
   ) =>
     requestSync(link).pipe(
       Effect.when(
-        thread.isolation === "vm" ? vmForge.promptRead(thread.id, link) : Effect.succeed(true),
+        thread.isolation === "vm"
+          ? vmForge.promptRead(
+              thread.id,
+              link,
+              command === undefined ? undefined : { command: { id: command, reader: "links" } },
+            )
+          : Effect.succeed(true),
       ),
       Effect.asVoid,
     );
 
-  const refreshUnmergedLinks = (threadId: ThreadId, by: "command" | "user") =>
+  const refreshUnmergedLinks = (
+    threadId: ThreadId,
+    by: "user" | "run" | { readonly command: string },
+  ) =>
     projections.getThreadsWithPullRequests(threadId).pipe(
       Effect.flatMap((threads) =>
         Effect.forEach(
@@ -908,7 +921,9 @@ export const make = Effect.gen(function* () {
             ),
           ),
           ({ thread, link }) =>
-            by === "command" ? requestSyncFrom(thread, link) : requestSync(link),
+            by === "user"
+              ? requestSync(link)
+              : requestSyncFrom(thread, link, by === "run" ? undefined : by.command),
           { discard: true },
         ),
       ),
@@ -947,14 +962,10 @@ export const make = Effect.gen(function* () {
       const found = changeRequestsCreatedBy(item.input, item.output ?? "");
       if (found.length === 0) return;
       const thread = yield* projections.findThread(threadId);
-      // Each link is one the server goes on reading, and a guest can claim any it likes.
       const links =
         thread?.isolation === "vm"
-          ? yield* Effect.filter(found, (created) =>
-              Effect.gen(function* () {
-                if ((yield* vmForge.mayRead(threadId, created)) !== "yes") return false;
-                return yield* vmForge.promptRead(threadId, created);
-              }),
+          ? yield* Effect.filter(found.slice(0, VM_LINKS_PER_COMMAND), (created) =>
+              vmForge.mayLink(threadId, created),
             )
           : found;
       yield* Effect.forEach(
@@ -1065,7 +1076,7 @@ export const make = Effect.gen(function* () {
                 ended.add(item.id);
                 reaction = Effect.andThen(
                   reaction,
-                  refreshUnmergedLinks(event.threadId, "command"),
+                  refreshUnmergedLinks(event.threadId, { command: item.id }),
                 );
               }
             }
@@ -1077,7 +1088,7 @@ export const make = Effect.gen(function* () {
             return inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId, "user"));
           case "run.updated":
             return isTerminalRunStatus(event.payload.status) && closeCommands.delete(event.threadId)
-              ? inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId, "command"))
+              ? inThreadOrder(event.threadId, refreshUnmergedLinks(event.threadId, "run"))
               : Effect.void;
           default:
             return Effect.void;

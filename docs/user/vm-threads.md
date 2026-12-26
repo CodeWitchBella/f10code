@@ -279,6 +279,7 @@ A change to **Forge** applies to the agent's next call. The VMs its agents start
 - A VM and those started for its tasks can make 200 of these calls an hour together, and try to open 10 pull requests.
 - A VM and those started for its tasks can watch 5 pull requests at once. After 20 wakes since you last wrote in a thread, T3 Code stops its watches and the agent tells you where the work stands.
 - If you turn **Forge** off, T3 Code stops the thread's watches at its next check, within minutes, and reads nothing more for them. The agent is told only that the watch ended. A turn already queued with check results still starts.
+- When an agent opens a pull request with a command of its own, such as `gh pr create`, T3 Code links it as in any thread, up to 5 from one command, 20 an hour, and 50 open at once for a VM and those started for its tasks. Link more yourself under [**Linked items**](./source-control.md#linked-pull-requests-and-watching).
 - After many pushes in a short time, results can take a few minutes longer to reach the agent.
 - What others write in a pull request reaches the agent, which could follow it. Choose **Off** if you don't want that.
 

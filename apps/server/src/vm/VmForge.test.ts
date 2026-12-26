@@ -241,6 +241,44 @@ const setup = Effect.fnUntraced(function* () {
     calls,
     opened,
     open,
+    /** As the engine links what a command claimed. */
+    link: (from: OrchestrationV2AppThread, number: number, state: "open" | "merged" = "open") =>
+      run(
+        Effect.gen(function* () {
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          const { thread: current } = yield* projections.getThreadProjection(from.id);
+          const at = "2026-12-26T00:00:00.000Z";
+          yield* projections.apply({
+            ...threadCreatedEvent(`link:${from.id}:${number}:${state}`, {
+              ...current,
+              pullRequests: [
+                ...(current.pullRequests ?? []).filter((link) => link.number !== number),
+                {
+                  host: "gitlab.example.com",
+                  repository: "other/repo",
+                  number,
+                  url: `https://gitlab.example.com/other/repo/-/merge_requests/${number}`,
+                  source: "created",
+                  linkedAt: at,
+                  snapshot: {
+                    state,
+                    title: "x",
+                    headBranch: "x",
+                    baseBranch: "main",
+                    isDraft: false,
+                    updatedAt: at,
+                    syncedAt: at,
+                    closedAt: null,
+                    mergedAt: null,
+                  },
+                  stack: null,
+                },
+              ],
+            }),
+            type: "thread.metadata-updated",
+          });
+        }).pipe(Effect.orDie),
+      ),
     /** Watches as the engine would: the thread's link then has a watch. */
     tryWatch: (from: OrchestrationV2AppThread, number: number) =>
       reasonOf(
@@ -284,8 +322,19 @@ const setup = Effect.fnUntraced(function* () {
           ),
         ),
       ),
-    promptRead: (from: OrchestrationV2AppThread, number: number, wait = false) =>
-      forge.promptRead(from.id, { host: "github.com", repository: "acme/web", number }, { wait }),
+    promptRead: (
+      from: OrchestrationV2AppThread,
+      number: number,
+      wait = false,
+      command?: { readonly id: string; readonly reader: "links" | "watches" },
+    ) =>
+      forge.promptRead(
+        from.id,
+        { host: "github.com", repository: "acme/web", number },
+        { wait, ...(command && { command }) },
+      ),
+    mayLink: (from: OrchestrationV2AppThread, number: number) =>
+      forge.mayLink(from.id, { host: "gitlab.example.com", repository: "other/repo", number }),
     mayRead: (from: OrchestrationV2AppThread, repository: string, host = "github.com") =>
       forge.mayRead(from.id, { host, repository, number: 7 }),
     list: (from: OrchestrationV2AppThread) =>
@@ -492,6 +541,41 @@ it.effect(
       ]);
       expect(yield* list(thread)).toBe("done");
       yield* TestClock.adjust("61 minutes");
-      expect(yield* promptRead(thread, 100)).toBe(true);
+      // What reads links and what reads watches share one read for a command, each once.
+      const merge = (reader: "links" | "watches") =>
+        promptRead(thread, 100, false, { id: "merge", reader });
+      expect([yield* merge("links"), yield* merge("watches"), yield* merge("links")]).toEqual([
+        true,
+        true,
+        false,
+      ]);
     }).pipe(Effect.scoped),
+);
+
+it.effect("limits the links a VM's commands add, by the hour and by how many are open", () =>
+  Effect.gen(function* () {
+    const { mayLink, link } = yield* setup();
+    // The user's own is not counted, and may always be claimed.
+    yield* link(thread, 1000);
+    const claim = (from: number, to: number) =>
+      Effect.gen(function* () {
+        let made = 0;
+        for (let number = from; number < to; number++) {
+          if (!(yield* mayLink(number % 2 === 0 ? thread : member, number))) continue;
+          yield* link(number % 2 === 0 ? thread : member, number);
+          made++;
+        }
+        return made;
+      });
+    expect(yield* claim(1, 26)).toBe(20);
+    expect([yield* mayLink(thread, 1000), yield* mayLink(thread, 2)]).toEqual([true, true]);
+    yield* TestClock.adjust("61 minutes");
+    expect(yield* claim(100, 125)).toBe(20);
+    yield* TestClock.adjust("61 minutes");
+    expect(yield* claim(200, 225)).toBe(10);
+    yield* TestClock.adjust("61 minutes");
+    expect(yield* mayLink(thread, 300)).toBe(false);
+    yield* link(thread, 2, "merged");
+    expect(yield* mayLink(thread, 300)).toBe(true);
+  }).pipe(Effect.scoped),
 );

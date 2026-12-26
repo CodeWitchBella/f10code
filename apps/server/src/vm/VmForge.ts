@@ -67,6 +67,12 @@ const OPENS_PER_WINDOW = 10;
  */
 const PROMPTS_PER_WINDOW = 100;
 const PROMPT_SPACING = Duration.seconds(30);
+/**
+ * Links that commands' output adds, which the server then goes on reading for as long as they are
+ * open. A pull request the user or T3 Code linked is none of them.
+ */
+const LINKS_PER_WINDOW = 20;
+const OPEN_LINKS = 50;
 const CALLS_AT_ONCE = 2;
 /** For the whole server: a log is up to 16 MB before its end is cut out. */
 const LOGS_AT_ONCE = 2;
@@ -243,16 +249,28 @@ export class VmForge extends Context.Reference<{
   /**
    * Whether the server may read a pull request now because something in the VM prompts it. Limited
    * for a VM and those of its tasks together, since a guest decides how often. `wait` holds until
-   * the same pull request may be read again, instead of refusing.
+   * the same pull request may be read again, instead of refusing. The two `reader`s of one ended
+   * `command` share its read, whichever asks first.
    */
   readonly promptRead: (
     threadId: ThreadId,
     pullRequest: ThreadPullRequestKey,
-    options?: { readonly wait?: boolean },
+    options?: {
+      readonly wait?: boolean;
+      readonly command?: { readonly id: string; readonly reader: "links" | "watches" };
+    },
   ) => Effect.Effect<boolean>;
   /**
-   * Has `start` watch a pull request, given what was just read of it. The server then reads its checks. Not for one
-   * that ended, nor beyond the VM's limits.
+   * Whether to link a pull request that the output of a command in the VM names. It may be of any
+   * repository, as for a thread on the host, but a guest can claim any it likes, so only so many.
+   */
+  readonly mayLink: (
+    threadId: ThreadId,
+    pullRequest: ThreadPullRequestKey,
+  ) => Effect.Effect<boolean>;
+  /**
+   * Has `start` watch a pull request, given what was just read of it. The server then reads its
+   * checks. Not for one that ended, nor beyond the VM's limits.
    */
   readonly watch: <A, E>(
     threadId: ThreadId,
@@ -299,6 +317,7 @@ export class VmForge extends Context.Reference<{
     return {
       mayRead: () => Effect.succeed("no"),
       promptRead: () => Effect.succeed(false),
+      mayLink: () => Effect.succeed(false),
       list: refuse,
       read: refuse,
       checkLogs: refuse,
@@ -340,7 +359,13 @@ const make = Effect.gen(function* () {
     {
       calls: ReadonlyArray<number>;
       opens: ReadonlyArray<number>;
-      prompts: ReadonlyArray<{ readonly at: number; readonly pullRequest: string }>;
+      prompts: ReadonlyArray<{
+        readonly at: number;
+        readonly pullRequest: string;
+        readonly command: string | undefined;
+        readonly readers: ReadonlySet<string>;
+      }>;
+      links: ReadonlyArray<{ readonly at: number; readonly link: string }>;
       readonly gate: Semaphore.Semaphore;
       /** Two starts must not both count the watches before either is one. */
       readonly watching: Semaphore.Semaphore;
@@ -353,6 +378,7 @@ const make = Effect.gen(function* () {
       calls: [],
       opens: [],
       prompts: [],
+      links: [],
       gate: Semaphore.makeUnsafe(CALLS_AT_ONCE),
       watching: Semaphore.makeUnsafe(1),
     };
@@ -628,11 +654,31 @@ const make = Effect.gen(function* () {
         while (true) {
           const now = yield* Clock.currentTimeMillis;
           used.prompts = used.prompts.filter(({ at }) => at > now - Duration.toMillis(WINDOW));
-          if (used.prompts.length >= PROMPTS_PER_WINDOW) return false;
           const last = used.prompts.findLast((prompt) => prompt.pullRequest === key);
+          const command = options?.command;
+          if (
+            command !== undefined &&
+            last?.command === command.id &&
+            !last.readers.has(command.reader)
+          ) {
+            const readers = new Set([...last.readers, command.reader]);
+            used.prompts = used.prompts.map((prompt) =>
+              prompt === last ? { ...last, readers } : prompt,
+            );
+            return true;
+          }
+          if (used.prompts.length >= PROMPTS_PER_WINDOW) return false;
           const wait = last === undefined ? 0 : last.at + Duration.toMillis(PROMPT_SPACING) - now;
           if (wait <= 0) {
-            used.prompts = [...used.prompts, { at: now, pullRequest: key }];
+            used.prompts = [
+              ...used.prompts,
+              {
+                at: now,
+                pullRequest: key,
+                command: command?.id,
+                readers: new Set(command === undefined ? [] : [command.reader]),
+              },
+            ];
             return true;
           }
           if (options?.wait !== true) return false;
@@ -641,6 +687,37 @@ const make = Effect.gen(function* () {
       },
       Effect.catch((cause) =>
         Effect.logWarning("a VM's prompted pull request read was left out", { cause }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    ),
+
+    mayLink: Effect.fn("VmForge.mayLink")(
+      function* (threadId, pullRequest) {
+        const thread = yield* projections.findThread(threadId);
+        if (thread === null) return false;
+        const used = usesOf(yield* rootOf(threadVmId(thread)));
+        const keyOf = (id: ThreadId, key: ThreadPullRequestKey) =>
+          `${id}\0${threadPullRequestKeyOf(key)}`;
+        const link = keyOf(threadId, pullRequest);
+        const linked = (yield* projections.getThreadsWithPullRequests()).flatMap((each) =>
+          visibleThreadPullRequests(each.pullRequests ?? []).map((known) => ({
+            key: keyOf(each.id, known),
+            open: known.snapshot?.state !== "merged" && known.snapshot?.state !== "closed",
+          })),
+        );
+        if (linked.some(({ key }) => key === link)) return true;
+        const open = new Set(linked.flatMap(({ key, open }) => (open ? [key] : [])));
+        const now = yield* Clock.currentTimeMillis;
+        const since = now - Duration.toMillis(WINDOW);
+        used.links = used.links.filter((each) => each.at > since || open.has(each.link));
+        const recent = used.links.filter(({ at }) => at > since);
+        if (recent.length >= LINKS_PER_WINDOW || used.links.length >= OPEN_LINKS) return false;
+        used.links = [...used.links, { at: now, link }];
+        return true;
+      },
+      Effect.catch((cause) =>
+        Effect.logWarning("a link that a VM's command claimed was left out", { cause }).pipe(
           Effect.as(false),
         ),
       ),

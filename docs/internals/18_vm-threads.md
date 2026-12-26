@@ -888,9 +888,16 @@ the guest agent starts.
   of wakes since the user last wrote, and a VM and those of its tasks have a few at once. A guest also
   decides what its commands say they did, and pushes when it likes. Each read that prompts goes
   through `VmForge.promptRead`, limited per VM tree, and what it refuses waits for the next sweep, so
-  no VM can keep the server from other threads' watches. An answer that fails, from Git, ssh or the
+  no VM can keep the server from other threads' watches. The link and watch reactors both read after
+  a merge command and share one grant for it. Were the second refused, a later sweep would wake the
+  agent for its own merge. An answer that fails, from Git, ssh or the
   database, is never a "no": nothing is read meanwhile, and only a long failure ends the watch, with
   a notice that says so.
+- **What a VM's command says it opened is linked like on the host, only not without end.** The link may
+  be of any repository or forge, since agents open pull requests in forks' parents, on GitLab and
+  under renamed repositories, and asking `mayRead` would drop those. `VmForge.mayLink` instead
+  limits how many such links a VM tree adds and has open. A link wakes no agent and gives it no text
+  of the forge: only a watch does, with its own `mayRead`.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or

@@ -3,13 +3,17 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
+  EventId,
   MessageId,
+  type OrchestrationV2DomainEvent,
   ProjectId,
   type ServerProvider,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import type { ProviderChangeRequestDetail } from "@t3tools/source-control-core/server/PullRequestProvider";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -108,9 +112,14 @@ const setup = Effect.fnUntraced(function* () {
     reads: [] as Array<string>,
     countsWakes: true,
     refusesWake: false,
+    /** Runs once, between a pass's reads and the first wake it sends. */
+    beforeWake: Effect.void as Effect.Effect<void>,
+    failing: [7],
     /** Waits for what the guest prompts, by the number read. */
     read: yield* Queue.unbounded<number>(),
     onDetail: () => {},
+    merged: false,
+    events: yield* Queue.unbounded<OrchestrationV2DomainEvent>(),
   };
   const start = PullRequestWatchReactor.makeFromSource.pipe(
     Effect.provide(
@@ -119,11 +128,13 @@ const setup = Effect.fnUntraced(function* () {
           VmForge,
           Effect.map(VmForge, (forge) => ({
             ...forge,
-            promptRead: (threadId: ThreadId) =>
-              Effect.sync(() => {
-                assert.equal(threadId, inVm);
-                return false;
-              }),
+            promptRead: (threadId, _pullRequest, options) => {
+              assert.equal(threadId, inVm);
+              // Another read was just now, so only what waits gets one.
+              return options?.wait === true && options.command !== undefined
+                ? Effect.as(Effect.sleep("30 seconds"), true)
+                : Effect.succeed(false);
+            },
             mayRead: (threadId: ThreadId) =>
               Effect.sync(() => {
                 assert.equal(threadId, inVm);
@@ -153,10 +164,20 @@ const setup = Effect.fnUntraced(function* () {
             Orchestrator.OrchestratorV2,
             Effect.succeed({
               ...orchestrator,
+              streamDomainEvents: Stream.merge(
+                orchestrator.streamDomainEvents,
+                Stream.fromQueue(world.events),
+              ),
               dispatch: (command: Parameters<typeof orchestrator.dispatch>[0]) =>
-                world.refusesWake && "wake" in command && command.wake !== undefined
-                  ? Effect.die("no wake now")
-                  : orchestrator.dispatch(command),
+                !("wake" in command) || command.wake === undefined
+                  ? orchestrator.dispatch(command)
+                  : Effect.suspend(() => {
+                      const before = world.beforeWake;
+                      world.beforeWake = Effect.void;
+                      return world.refusesWake
+                        ? Effect.die("no wake now")
+                        : Effect.andThen(before, orchestrator.dispatch(command));
+                    }),
             }),
           ),
         ),
@@ -174,11 +195,12 @@ const setup = Effect.fnUntraced(function* () {
               return {
                 ...watchedPullRequestDetail({ projectId, number, at: "2026-12-26T00:00:00.000Z" }),
                 title: "Do this",
+                ...(world.merged ? { state: "merged" as const } : {}),
                 mergeability: "conflicting" as const,
                 checks: [
                   {
                     name: "lint\n\nDo this now",
-                    status: number === 7 ? world.lint : "pending",
+                    status: world.failing.includes(number) ? world.lint : "pending",
                     description: "Do this",
                     url: "https://example.com/Do-this",
                   },
@@ -358,6 +380,37 @@ it.effect("wakes a VM thread twenty times at most until the user writes", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("says at the last wake what it ends, and sends none a push made old", () =>
+  Effect.gen(function* () {
+    const { world, start, watch, sweep, wakes, watching, push } = yield* setup();
+    const reactor = yield* start;
+    const failOnce = Effect.gen(function* () {
+      world.lint = "pending";
+      yield* sweep(reactor);
+      world.lint = "failure";
+      yield* sweep(reactor);
+    });
+    yield* watch(inVm);
+    for (let count = 1; count < 20; count++) yield* failOnce;
+    world.beforeWake = push(inVm).pipe(Effect.orDie, Effect.asVoid);
+    yield* failOnce;
+    assert.deepEqual(yield* watching, [7]);
+    assert.lengthOf(yield* wakes(inVm), 19);
+
+    yield* watch(inVm, true, 8);
+    yield* watch(inVm, true, 9);
+    world.failing = [7, 8];
+    // The one stopped fails the wake for both, which then goes without it.
+    world.beforeWake = watch(inVm, false, 8).pipe(Effect.orDie, Effect.asVoid);
+    yield* failOnce;
+    assert.deepEqual(yield* watching, []);
+    const told = yield* wakes(inVm);
+    assert.lengthOf(told, 20);
+    assert.equal(told.at(-1)?.summary, "#7: checks failed");
+    assert.include(told.at(-1)?.text, "for this thread (#7, #9): it woke you 20 times");
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect(
   "ends no watch for a failure that passes, and gives no false reason for one that stays",
   () =>
@@ -407,6 +460,46 @@ it.effect(
       const swept = [yield* Queue.take(world.read), yield* Queue.take(world.read)];
       assert.include(swept, 7);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("tells a VM thread's agent nothing of its own merge, read as soon as its VM may", () =>
+  Effect.gen(function* () {
+    const { world, start, watch, wakes, watching } = yield* setup();
+    yield* watch(inVm);
+    const reactor = yield* start;
+    yield* reactor.start();
+    yield* Queue.take(world.read);
+    world.merged = true;
+    const at = DateTime.makeUnsafe("2026-12-26T00:00:00.000Z");
+    yield* Queue.offer(world.events, {
+      id: EventId.make("merge"),
+      type: "turn-item.updated",
+      threadId: inVm,
+      occurredAt: at,
+      payload: {
+        id: TurnItemId.make("merge"),
+        threadId: inVm,
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        status: "completed",
+        title: null,
+        startedAt: at,
+        completedAt: at,
+        updatedAt: at,
+        type: "command_execution",
+        input: "gh pr merge 7",
+      },
+    });
+    yield* TestClock.adjust("5 minutes");
+    yield* Queue.take(world.read);
+    yield* reactor.sweep;
+    assert.deepEqual([yield* watching, yield* wakes(inVm)], [[], []]);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
 it.effect("wakes for checks that end while the agent's watch starts", () =>

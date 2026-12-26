@@ -4989,7 +4989,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (candidate) =>
             candidate.source !== "stack-dismissed" && threadPullRequestKeysEqual(candidate, key),
         );
-        return { entry, key, link };
+        // A VM thread's last wake ends its watch and still tells what the read found.
+        const lastWake = thread.isolation === "vm" && wake !== undefined && entry.watch === null;
+        const told = lastWake ? (entry.endedWatch ?? null) : entry.watch;
+        return { entry, key, link, told, lastWake };
       });
       const inactive =
         thread.archivedAt !== null ||
@@ -5000,29 +5003,31 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         isProviderNativeSubagentThread(thread);
       // An idle thread dispatches immediately, bypassing queued-wake validation.
       const outdated = entries.map(
-        ({ entry, link }) =>
+        ({ entry, link, told }) =>
           wake?.notification.source.kind === "monitor" &&
-          entry.watch !== null &&
+          told !== null &&
           pullRequestSnapshotEndsWatch(link?.snapshot ?? null, entry.startedAt),
       );
       // A push or rerun during the read makes its news on checks and conflicts the replaced head's,
       // and an idle thread would start it at once. The read after the push reports it instead.
       const raced = entries.some(
-        ({ entry, link }) =>
-          entry.watch !== null &&
+        ({ entry, link, told }) =>
+          told !== null &&
           entry.includesRemarks !== true &&
           entry.checksPendingBefore !== undefined &&
           link?.watch?.checksPending === undefined,
       );
       if (
         entries.some(
-          ({ entry, link }) =>
+          ({ entry, link, told }) =>
             link?.watch?.startedAt !== entry.startedAt ||
-            (entry.watch !== null && entry.pushedAtBefore !== link.watch.pushedAt),
+            (told !== null && entry.pushedAtBefore !== link.watch.pushedAt),
         ) ||
         (wake && (inactive || raced)) ||
         // One wake cannot drop the news of just some of its pull requests; the sender splits it.
-        (entries.length > 1 && outdated.some(Boolean))
+        (entries.length > 1 && outdated.some(Boolean)) ||
+        // Nor may a last one end its watch and say nothing.
+        (entries[0]!.lastWake && outdated[0])
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,

@@ -118,20 +118,16 @@ export function vmPullRequestWatchMessage(
   };
 }
 
-/** The last wakes until the user writes, sent together. They name the watches that `ended` with them. */
-export const asLastVmWakes = <W extends PullRequestWatchWake>(
-  wakes: ReadonlyArray<W>,
+/** The last wake until the user writes, given the one its news would get. It names the watches that `ended` with it. */
+export const lastVmWake = (
+  { text, ...wake }: PullRequestWatchWake,
   ended: ReadonlyArray<number>,
-) =>
-  wakes.map((wake, index): W => {
-    const said = wake.text.endsWith(VM_WATCHING_CLOSING)
-      ? wake.text.slice(0, -VM_WATCHING_CLOSING.length).trimEnd()
-      : wake.text;
-    return {
-      ...wake,
-      text: index === wakes.length - 1 ? `${said}\n\n${wakeLimitClosing(ended)}` : said,
-    };
-  });
+): PullRequestWatchWake => {
+  const said = text.endsWith(VM_WATCHING_CLOSING)
+    ? text.slice(0, -VM_WATCHING_CLOSING.length).trimEnd()
+    : text;
+  return { ...wake, text: `${said}\n\n${wakeLimitClosing(ended)}` };
+};
 
 const ENDINGS = {
   merged: { text: "it was merged", outcome: "completed", summary: "merged" },

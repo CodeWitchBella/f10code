@@ -20,7 +20,6 @@ import {
 import {
   normalizeThreadPullRequestKey,
   threadPullRequestKeyOf,
-  threadPullRequestKeysEqual,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
 import * as Cause from "effect/Cause";
@@ -49,7 +48,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { VmForge } from "../vm/VmForge.ts";
 import {
-  asLastVmWakes,
+  lastVmWake,
   checksOnlyReport,
   VM_WATCH_WAKE_LIMIT,
   vmPullRequestWatchEndMessage,
@@ -164,16 +163,27 @@ interface Wake {
   readonly text: string;
   readonly notification: OrchestrationV2Notification;
   readonly includesRemarks?: boolean;
+  /** Each pull request's own part, where the wake can be told without the others'. */
+  readonly sections?: ReadonlyArray<{
+    readonly text: string;
+    readonly outcome: OrchestrationV2Notification["outcome"];
+    readonly summary: string;
+  }>;
 }
 
-/** A wake a pass holds back so each thread gets one for everything the pass found. */
-interface HeldWake {
-  readonly groupKey: string;
+interface RecordedWatch {
   readonly target: WatchTarget;
   readonly next: ThreadPullRequestWatch | null;
   readonly endedWatch?: ThreadPullRequestWatch;
-  readonly wake: Wake;
+  /** Its own news, if the wake has any of it. */
+  readonly wake?: Wake;
   readonly reason?: WatchEndReason;
+}
+
+/** A wake a pass holds back so each thread gets one for everything the pass found. */
+interface HeldWake extends RecordedWatch {
+  readonly groupKey: string;
+  readonly wake: Wake;
 }
 
 interface Unanswered {
@@ -646,20 +656,21 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       Effect.catch((error) => (isAccessEnd(item) ? record(item.target, null) : Effect.fail(error))),
       Effect.tap(() => woke(item.target)),
       Effect.tap(() => (item.reason === undefined ? Effect.void : ended(item.target, item.reason))),
-      Effect.as(true),
       Effect.catchCause((cause) => {
         lastReads.delete(item.groupKey);
         return logFailure("pull request watch update failed", {
           threadId: item.target.thread.id,
           pullRequest: item.groupKey,
-        })(cause).pipe(Effect.as(false));
+        })(cause);
       }),
     );
 
-  const sendTogether = Effect.fn("PullRequestWatchReactor.sendTogether")(function* (
-    items: readonly [HeldWake, ...ReadonlyArray<HeldWake>],
+  /** Records several of a thread's watches with the one wake that tells of them, or none of it. */
+  const recordTogether = Effect.fn("PullRequestWatchReactor.recordTogether")(function* (
+    watches: readonly [RecordedWatch, ...ReadonlyArray<RecordedWatch>],
+    wake: Wake,
   ) {
-    const [first, ...rest] = items;
+    const [first, ...rest] = watches;
     const uuid = yield* random.uuidV4();
     yield* engine.dispatch({
       type: "thread.pull-request-watch.sync",
@@ -676,46 +687,86 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         watch: item.next,
         ...checksBeforeOf(item.target),
         ...(item.endedWatch === undefined ? {} : { endedWatch: item.endedWatch }),
-        ...(item.wake.includesRemarks === true ? { includesRemarks: true } : {}),
+        ...(item.wake?.includesRemarks === true ? { includesRemarks: true } : {}),
       })),
       wake: {
-        ...combinePullRequestWatchWakes([first.wake, ...rest.map((item) => item.wake)]),
-        ...(first.wake.includesRemarks === true ? { includesRemarks: true } : {}),
-        sections: items.map(({ wake }) => ({
-          text: wake.text,
-          outcome: wake.notification.outcome,
-          summary: wake.notification.summary,
-        })),
+        ...wake,
+        ...(first.wake?.includesRemarks === true ? { includesRemarks: true } : {}),
         messageId: MessageId.make(`message:pr-watch:${uuid}`),
       },
     });
     yield* Effect.forEach(
-      items,
-      (item) =>
-        woke(item.target).pipe(
-          Effect.andThen(item.reason === undefined ? Effect.void : ended(item.target, item.reason)),
+      watches,
+      ({ target, wake: news, reason }) =>
+        (news === undefined ? Effect.void : woke(target)).pipe(
+          Effect.andThen(reason === undefined ? Effect.void : ended(target, reason)),
         ),
       { discard: true },
     );
   });
+  const sendTogether = (items: readonly [HeldWake, ...ReadonlyArray<HeldWake>]) => {
+    const [first, ...rest] = items;
+    return recordTogether(items, {
+      ...combinePullRequestWatchWakes([first.wake, ...rest.map((item) => item.wake)]),
+      sections: items.map(({ wake }) => ({
+        text: wake.text,
+        outcome: wake.notification.outcome,
+        summary: wake.notification.summary,
+      })),
+    });
+  };
 
+  const watchesNow = (threadId: ThreadId) =>
+    Effect.map(projections.getThreadsWithPullRequests(threadId), (threads) =>
+      threads.flatMap(watchesOf),
+    );
   /**
-   * The thread's other watches if its next wake is the last it gets, which ends them too. Undefined
-   * if it isn't the last.
+   * The last wake a VM thread gets until its user writes. One command ends every watch the thread
+   * has and says so, or does neither, and then the next pass finds the news again.
    */
-  const othersAtLastWake = Effect.fnUntraced(function* (
+  const sendLast = Effect.fn("PullRequestWatchReactor.sendLast")(function* (
     threadId: ThreadId,
     items: ReadonlyArray<HeldWake>,
   ) {
-    const count = yield* projections.countPullRequestWakes(threadId);
-    if (count + 1 < VM_WATCH_WAKE_LIMIT) return undefined;
-    const threads = yield* projections.getThreadsWithPullRequests(threadId);
-    return threads
-      .flatMap(watchesOf)
-      .filter(
-        ({ link }) => !items.some((item) => threadPullRequestKeysEqual(item.target.link, link)),
+    let on = yield* watchesNow(threadId);
+    while (true) {
+      const watches = on.map((target): RecordedWatch => {
+        const item = items.find((each) => lifeKey(each.target) === lifeKey(target));
+        return {
+          target: item?.target ?? target,
+          next: null,
+          ...(item?.next == null ? {} : { endedWatch: item.next }),
+          ...(item === undefined ? {} : { wake: item.wake }),
+          reason: item?.reason ?? "wake-limit",
+        };
+      });
+      const [first, ...rest] = watches;
+      const [news, ...more] = watches.flatMap(({ wake }) => (wake === undefined ? [] : [wake]));
+      if (first === undefined || news === undefined) return;
+      const text = lastVmWake(
+        combinePullRequestWatchWakes([news, ...more]),
+        watches.flatMap(({ target, reason }) =>
+          reason === "wake-limit" ? [target.link.number] : [],
+        ),
       );
+      const sent = yield* Effect.exit(recordTogether([first, ...rest], text));
+      if (Exit.isSuccess(sent)) return;
+      if (Cause.hasInterruptsOnly(sent.cause)) return yield* Effect.failCause(sent.cause);
+      const before = on;
+      on = yield* watchesNow(threadId);
+      const still = new Set(on.map(lifeKey));
+      // One that ended meanwhile fails the command, which then goes without it.
+      if (before.some((target) => !still.has(lifeKey(target)))) continue;
+      yield* logFailure("last pull request wake failed", { threadId })(sent.cause);
+      for (const { groupKey } of items) lastReads.delete(groupKey);
+      // These end even where the notice can't be sent.
+      if (items.every(isAccessEnd)) {
+        yield* Effect.forEach(items, ({ target }) => record(target, null), { discard: true });
+      }
+      return;
+    }
   });
+
   /** Without a count of its wakes a thread gets none, except that its access ended. */
   const afterFailedCount = Effect.fnUntraced(function* (item: HeldWake) {
     if (isAccessEnd(item)) return [item];
@@ -725,38 +776,45 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     lastReads.delete(item.groupKey);
     return [];
   });
-  const asLastWakes = (items: ReadonlyArray<HeldWake>, others: ReadonlyArray<WatchTarget>) => {
-    const wakes = asLastVmWakes(
-      items.map(({ wake }) => wake),
-      [
-        ...items.flatMap(({ next, target }) => (next === null ? [] : [target.link.number])),
-        ...others.map(({ link }) => link.number),
-      ],
-    );
-    return items.map((item, index): HeldWake => ({
-      ...item,
-      next: null,
-      ...(item.next === null ? {} : { endedWatch: item.next }),
-      wake: wakes[index]!,
-      reason: item.reason ?? "wake-limit",
-    }));
-  };
-  /** The items to send, and the watches to end once the last of them is sent. */
+  /** What may be sent now, and whether it is the last until the user writes. */
   const withinWakeLimit = Effect.fnUntraced(function* (
     threadId: ThreadId,
     items: ReadonlyArray<HeldWake>,
   ) {
-    if (!items.some(({ target }) => isVm(target))) return { items, others: [] };
-    const counted = yield* Effect.exit(othersAtLastWake(threadId, items));
+    if (!items.some(({ target }) => isVm(target))) return { items, last: false };
+    const counted = yield* Effect.exit(projections.countPullRequestWakes(threadId));
     if (Exit.isFailure(counted)) {
       yield* logFailure("pull request wake count failed", { threadId })(counted.cause);
-      return { items: (yield* Effect.forEach(items, afterFailedCount)).flat(), others: [] };
+      return { items: (yield* Effect.forEach(items, afterFailedCount)).flat(), last: false };
     }
     for (const { target } of items) unanswered.wakes.delete(lifeKey(target));
-    return counted.value === undefined
-      ? { items, others: [] }
-      : { items: asLastWakes(items, counted.value), others: counted.value };
+    return { items, last: counted.value + 1 >= VM_WATCH_WAKE_LIMIT };
   });
+  const send: (threadId: ThreadId, found: ReadonlyArray<HeldWake>) => Effect.Effect<void> =
+    Effect.fn("PullRequestWatchReactor.send")(
+      function* (threadId, found) {
+        const { items, last } = yield* withinWakeLimit(threadId, found);
+        if (last) return yield* sendLast(threadId, items);
+        const [first, ...rest] = items;
+        if (first === undefined) return;
+        if (rest.length === 0) return yield* sendOne(first);
+        // A watch that ended or moved during the pass fails the whole command; each then
+        // goes on its own, as the orchestrator decides for it alone.
+        yield* sendTogether([first, ...rest]).pipe(
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            () => Effect.forEach(items, (item) => send(threadId, [item]), { discard: true }),
+          ),
+        );
+      },
+      (effect, threadId, found) =>
+        effect.pipe(
+          Effect.catchCause((cause) => {
+            for (const { groupKey } of found) lastReads.delete(groupKey);
+            return logFailure("pull request wake failed", { threadId })(cause);
+          }),
+        ),
+    );
 
   const sendHeld = Effect.suspend(() => {
     const byThread = new Map<ThreadId, Array<HeldWake>>();
@@ -766,34 +824,8 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     held = [];
     return Effect.forEach(
       byThread,
-      Effect.fnUntraced(function* ([threadId, found]) {
-        const told = (yield* Effect.forEach(found, tellable)).flat();
-        const { items, others } = yield* withinWakeLimit(threadId, told);
-        const [first, ...rest] = items;
-        if (first === undefined) return;
-        const sent = yield* rest.length === 0
-          ? sendOne(first)
-          : // A watch that ended or moved during the pass fails the whole command; each then
-            // goes on its own, as the orchestrator decides for it alone.
-            sendTogether([first, ...rest]).pipe(
-              Effect.as(true),
-              Effect.catchCauseIf(
-                (cause) => !Cause.hasInterruptsOnly(cause),
-                () => Effect.map(Effect.forEach([first, ...rest], sendOne), (each) => each.at(-1)!),
-              ),
-            );
-        // Only what a wake that arrived has named.
-        if (!sent) return;
-        yield* Effect.forEach(
-          others,
-          (target) =>
-            record(target, null).pipe(
-              Effect.tap(() => ended(target, "wake-limit")),
-              Effect.catchCause(logFailure("pull request watch stop failed", { threadId })),
-            ),
-          { discard: true },
-        );
-      }),
+      ([threadId, found]) =>
+        Effect.forEach(found, tellable).pipe(Effect.flatMap((told) => send(threadId, told.flat()))),
       { discard: true },
     );
   });
@@ -1287,11 +1319,11 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       thread,
       link,
     }: { readonly thread: { readonly id: ThreadId }; readonly link: ThreadPullRequestLink },
-    options?: { readonly wait: boolean },
+    options?: Parameters<typeof vmForge.promptRead>[2],
   ) => vmForge.promptRead(thread.id, identityOf(link), options);
 
   // A full read, since an unchanged fingerprint or snapshot would otherwise skip the detail.
-  const readThreadWatches = (threadId: ThreadId) =>
+  const readThreadWatches = (threadId: ThreadId, command: string) =>
     projections.getThreadsWithPullRequests(threadId).pipe(
       Effect.flatMap((threads) =>
         Effect.forEach(
@@ -1308,7 +1340,15 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
               )
               .pipe(
                 Effect.andThen(readOnChange(pullRequest)),
-                Effect.when(isVm(target) ? promptsRead(target) : Effect.succeed(true)),
+                // Waits its turn, or a later read would tell the agent of its own merge.
+                Effect.when(
+                  isVm(target)
+                    ? promptsRead(target, {
+                        wait: true,
+                        command: { id: command, reader: "watches" },
+                      })
+                    : Effect.succeed(true),
+                ),
               ),
           { discard: true },
         ),
@@ -1376,7 +1416,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
           FiberMap.run(
             agentReads,
             item.id,
-          )(readThreadWatches(event.threadId).pipe(Effect.ensuring(done))),
+          )(readThreadWatches(event.threadId, item.id).pipe(Effect.ensuring(done))),
         );
       }).pipe(Effect.catchCause(logFailure("pull request watch command stream failed", {}))),
     );

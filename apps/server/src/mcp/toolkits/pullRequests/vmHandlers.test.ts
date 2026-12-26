@@ -88,6 +88,7 @@ const setup = Effect.fnUntraced(function* () {
   const layerForge = Layer.succeed(VmForge, {
     mayRead: () => Effect.succeed("yes"),
     promptRead: () => Effect.succeed(true),
+    mayLink: () => Effect.succeed(true),
     watch: (_threadId, input, start) => {
       asked.push(input);
       const read = { ...detail, checks: world.checks };
@@ -248,7 +249,7 @@ it.effect("watches for the calling thread, and says which news brings no wake", 
     const started = yield* call("watch_pull_request", { number: 7 });
     expect(started).toMatchObject({
       watching: true,
-      next: expect.stringContaining("No wake comes"),
+      next: expect.stringContaining("don't wait for a wake"),
     });
     const target = { host: "github.com", repository: "acme/web", number: 7 };
     expect(watches).toEqual([
