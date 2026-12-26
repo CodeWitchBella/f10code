@@ -78,7 +78,14 @@ import {
   ThreadPullRequestWatch,
   PullRequestWatchUntil,
 } from "./threadPullRequest.ts";
-import { VmAccessChange, VmAccessOverrides, VmId, VmWorktreePath, VmSetupMissing } from "./vm.ts";
+import {
+  VmAccessChange,
+  VmAccessOverrides,
+  VmId,
+  VmSetupMissing,
+  VmWorktreeKept,
+  VmWorktreePath,
+} from "./vm.ts";
 import {
   ProviderApprovalDecision,
   ProviderApprovalFullAccessOverride,
@@ -2391,6 +2398,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
       networkBlocked: Schema.optional(OrchestrationV2NetworkBlocked),
       vmSetupMissing: Schema.optional(OrchestrationV2VmSetupMissing),
+      vmWorktreeKept: Schema.optional(VmWorktreeKept),
     }),
     Schema.Struct({
       ...base,

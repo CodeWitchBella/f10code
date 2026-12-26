@@ -8607,7 +8607,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       vmAccess: undefined,
       ...(vmWorktreePath === undefined ? {} : { vmWorktreePath }),
       branch: command.vmWorktree?.branch ?? thread.branch,
-      ...(thread.toolOverrides === undefined ? {} : { toolOverrides }),
+      toolOverrides: Object.keys(toolOverrides).length === 0 ? undefined : toolOverrides,
     };
   });
 
@@ -11660,10 +11660,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
-          parentThread: yield* withVmAccess(parentProjection.thread).pipe(
-            Effect.provideService(ProjectionStoreV2, projectionStore),
-            mapDispatchError(command),
-          ),
+          parentThread: parentProjection.thread,
           childThreadId,
           parentNodeId: taskNodeId,
           activeProviderThreadId: null,

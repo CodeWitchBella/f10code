@@ -29,7 +29,21 @@ function setupMissingText(missing: SetupMissing, resolve: M): string {
   }
 }
 
+function worktreeKeptText(kept: NonNullable<SystemNotice["vmWorktreeKept"]>, resolve: M): string {
+  const { title, path } = kept;
+  const why = {
+    changes: msg`The folder of the deleted thread "${{ title }}" is still in this VM, because it has changes that aren't committed: ${{ path }}`,
+    commits: msg`The folder of the deleted thread "${{ title }}" is still in this VM, because it has commits that are on no branch: ${{ path }}`,
+    "in-progress": msg`The folder of the deleted thread "${{ title }}" is still in this VM, because a rebase, merge or similar hasn't ended there: ${{ path }}`,
+    other: msg`The folder of the deleted thread "${{ title }}" is still in this VM, because it couldn't be removed: ${{ path }}`,
+  }[kept.reason];
+  return `${resolve(why)}\n${resolve(
+    msg`To get the work, open a terminal in this thread and run "cd ${{ path }}". To delete it instead, run "git worktree remove --force ${{ path }}".`,
+  )}`;
+}
+
 export function systemNoticeText(item: SystemNotice, resolve: M): string {
+  if (item.vmWorktreeKept !== undefined) return worktreeKeptText(item.vmWorktreeKept, resolve);
   const missing = item.vmSetupMissing;
   if (missing === undefined) return item.message;
   const next =

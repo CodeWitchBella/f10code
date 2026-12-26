@@ -11,6 +11,7 @@ import {
   VM_WORKSPACE_PATH,
   VmId,
   vmThreadFolder,
+  type VmWorktreeKept,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -24,6 +25,7 @@ import {
   vmMirrorDirectory,
 } from "@t3tools/vm-firecracker/runtime";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -34,6 +36,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { runGuestCommand } from "./guestCommand.ts";
 
 const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
 
@@ -175,10 +178,39 @@ const WORKTREE_PROVISION_SCRIPT = [
   `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
 ].join("\n");
 
-const REMOVE_WORKTREE_SCRIPT = `cd /workspace
+// Git itself only refuses to remove a worktree with changes or untracked files. Commits that no
+// branch, tag or remote has, and those a rebase or merge still holds, would go with it.
+const KEPT_IN_PROGRESS_EXIT = 10;
+const KEPT_COMMITS_EXIT = 11;
+const KEPT_CHANGES_EXIT = 12;
+const REMOVE_WORKTREE_SCRIPT = `cd "$2" || exit 1
 [ -e "$1" ] || { git worktree prune; exit 0; }
+state=$(git -C "$1" rev-parse --absolute-git-dir) || exit 1
+for name in rebase-merge rebase-apply sequencer MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
+  [ ! -e "$state/$name" ] || exit ${KEPT_IN_PROGRESS_EXIT}
+done
+if ! git -C "$1" symbolic-ref --quiet HEAD >/dev/null; then
+  loose=$(git -C "$1" rev-list --count HEAD --not --branches --tags --remotes) || exit 1
+  [ "$loose" = 0 ] || exit ${KEPT_COMMITS_EXIT}
+fi
+[ -z "$(git -C "$1" status --porcelain | head -c 1)" ] || exit ${KEPT_CHANGES_EXIT}
 git worktree remove -- "$1"
 `;
+/** `repository` differs in tests only, which run it on the host. */
+export const removeWorktreeCommand = (folder: string, repository = VM_WORKSPACE_PATH) => [
+  "/bin/sh",
+  "-c",
+  REMOVE_WORKTREE_SCRIPT,
+  "sh",
+  folder,
+  repository,
+];
+const KEPT_REASONS: Readonly<Record<number, VmWorktreeKept["reason"]>> = {
+  [KEPT_IN_PROGRESS_EXIT]: "in-progress",
+  [KEPT_COMMITS_EXIT]: "commits",
+  [KEPT_CHANGES_EXIT]: "changes",
+};
+const REMOVE_WORKTREE_TIMEOUT = Duration.seconds(60);
 
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 
@@ -206,18 +238,18 @@ export class VmThreadWorkspace extends Context.Reference<{
     input: VmThreadPlace,
   ) => Effect.Effect<VmHandle, VmError | VmThreadPrepareError>;
   /**
-   * Removes a deleted thread's Git worktree from a VM that others still work in. One with changes
-   * that aren't committed stays, and its branch does in any case.
+   * Removes a deleted thread's Git worktree from a VM that others still work in, and says why when
+   * it stays: with work in it that no branch has. The thread's branch stays in any case.
    */
   readonly removeWorktree: (input: {
     readonly vmId: VmId;
     readonly folder: string;
-  }) => Effect.Effect<void, VmError>;
+  }) => Effect.Effect<Option.Option<VmWorktreeKept["reason"]>, VmError>;
 }>("t3/vm/VmThreadWorkspace", {
   // Fails closed, like the runtime: a server or harness without it prepares no guest.
   defaultValue: () => ({
     prepare: () => Effect.fail(notProvided),
-    removeWorktree: () => Effect.void,
+    removeWorktree: () => Effect.succeedNone,
   }),
 }) {}
 
@@ -308,21 +340,29 @@ const make = Effect.gen(function* () {
     }),
     removeWorktree: Effect.fn("VmThreadWorkspace.removeWorktree")(function* ({ vmId, folder }) {
       const state = yield* Stream.runHead(runtime.state(vmId));
-      if (Option.isNone(state) || state.value.status === "absent") return;
-      yield* vmLocks.withLock(
+      if (Option.isNone(state) || state.value.status === "absent") return Option.none();
+      return yield* vmLocks.withLock(
         vmId,
         Effect.gen(function* () {
           const handle = yield* runtime.ensure(vmId);
-          const removed = yield* handle.exec({
-            command: ["/bin/sh", "-c", REMOVE_WORKTREE_SCRIPT, "sh", folder],
+          const removed = yield* runGuestCommand(handle, {
+            command: removeWorktreeCommand(folder),
             cwd: VM_GUEST_HOME,
+            maxOutputBytes: 16 * 1024,
+            timeout: REMOVE_WORKTREE_TIMEOUT,
           });
-          if (removed.exitCode === 0) return;
+          if (Option.isSome(removed) && removed.value.exitCode === 0) return Option.none();
           yield* Effect.logInfo("Kept a deleted thread's Git worktree in its VM", {
             vmId,
             folder,
-            detail: removed.stderr.trim().slice(0, 500),
+            detail: Option.match(removed, {
+              onNone: () => "Git didn't answer.",
+              onSome: ({ exitCode, stderr }) => `${exitCode}: ${stderr.trim().slice(0, 500)}`,
+            }),
           });
+          return Option.some(
+            (Option.isSome(removed) ? KEPT_REASONS[removed.value.exitCode] : undefined) ?? "other",
+          );
         }),
       );
     }),

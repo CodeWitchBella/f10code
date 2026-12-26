@@ -1,4 +1,11 @@
-import { isProviderNativeSubagentThread, ThreadId, threadVmId, VmId } from "@t3tools/contracts";
+import {
+  isProviderNativeSubagentThread,
+  ThreadId,
+  threadVmId,
+  TurnItemId,
+  VmId,
+} from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,7 +29,9 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
 import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
+import { writeVmNotice } from "../vm/threadNotice.ts";
 import { vmMembers } from "../vm/VmMembers.ts";
+import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
@@ -88,6 +97,10 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const path = yield* Path.Path;
+    const noticeServices = Context.make(ProjectionStore.ProjectionStoreV2, projections).pipe(
+      Context.add(EventSink.EventSinkV2, yield* EventSink.EventSinkV2),
+      Context.add(IdAllocator.IdAllocatorV2, yield* IdAllocator.IdAllocatorV2),
+    );
     return {
       cleanupVm: Effect.fn("ResourceCleanupService.cleanupVm")(
         function* (threadId: ThreadId) {
@@ -106,9 +119,22 @@ export const layer = Layer.effect(
             folder !== undefined &&
             !members.some(({ vmWorktreePath }) => vmWorktreePath === folder)
           ) {
-            yield* vmWorkspace
-              .removeWorktree({ vmId, folder })
-              .pipe(Effect.ignoreCause({ log: true }));
+            yield* Effect.gen(function* () {
+              const kept = yield* vmWorkspace.removeWorktree({ vmId, folder });
+              if (Option.isNone(kept)) return;
+              const parent = members.find(({ id }) => id === thread?.lineage.parentThreadId);
+              yield* writeVmNotice((parent ?? members[0]!).id, {
+                id: TurnItemId.make(`turn-item:vm-worktree-kept:${threadId}`),
+                title: "Kept a deleted thread's folder",
+                message: `The folder of the deleted thread "${thread?.title ?? threadId}" is still in this VM: ${folder}.`,
+                vmWorktreeKept: {
+                  title: thread?.title ?? threadId,
+                  path: folder,
+                  branch: thread?.branch ?? null,
+                  reason: kept.value,
+                },
+              });
+            }).pipe(Effect.ignoreCause({ log: true }));
           }
           if (last) {
             yield* vmRuntime.delete(vmId, { forget: true });
@@ -140,7 +166,7 @@ export const layer = Layer.effect(
             });
           }).pipe(Effect.ignoreCause({ log: true }));
         },
-        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+        Effect.provide(noticeServices),
         (effect, threadId) =>
           effect.pipe(
             Effect.mapError(

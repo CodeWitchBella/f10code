@@ -528,7 +528,8 @@ const layerProjectDeletionTest = Layer.mergeAll(
       Layer.provide(layerScheduledTasksForCleanup),
       Layer.provide(PreviewManager.layer.pipe(Layer.provide(ProjectionStore.layer))),
       Layer.provide(layerTerminalManagerTest),
-      Layer.provide(Layer.merge(ProjectionStore.layer, ProjectStore.layer)),
+      Layer.provide(Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, IdAllocator.layer)),
+      Layer.provide(RuntimeLayer.layerEventSink),
     ),
   ),
   Layer.provideMerge(

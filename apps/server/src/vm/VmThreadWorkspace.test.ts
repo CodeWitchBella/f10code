@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as VmThreadWorkspace from "./VmThreadWorkspace.ts";
 
 const threadId = ThreadId.make("thread-vm");
@@ -79,4 +80,55 @@ it.effect(
         [],
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("keeps a deleted thread's worktree while no branch has all of its work", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const runner = yield* ProcessRunner.make();
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-worktrees-" });
+    const repository = path.join(root, "workspace");
+    const folder = path.join(root, "worktree");
+    const run = (command: string, args: ReadonlyArray<string>, cwd: string) =>
+      runner.run({
+        command,
+        args,
+        cwd,
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
+      });
+    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+      run("git", ["-c", "commit.gpgsign=false", ...args], cwd);
+    const remove = Effect.gen(function* () {
+      const [command = "", ...args] = VmThreadWorkspace.removeWorktreeCommand(folder, repository);
+      const { code } = yield* run(command, args, root);
+      return { removed: !(yield* fileSystem.exists(folder)), code: Number(code) };
+    });
+
+    yield* fileSystem.makeDirectory(repository);
+    yield* git(repository, "init", "--quiet", "--initial-branch=main");
+    yield* git(repository, "commit", "--quiet", "--allow-empty", "-m", "initial");
+    yield* git(repository, "worktree", "add", "--quiet", "-b", "task", folder);
+
+    yield* fileSystem.writeFileString(path.join(folder, "file"), "work");
+    assert.deepEqual(yield* remove, { removed: false, code: 12 });
+
+    yield* git(folder, "checkout", "--quiet", "--detach");
+    yield* git(folder, "add", ".");
+    yield* git(folder, "commit", "--quiet", "-m", "on no branch");
+    assert.deepEqual(yield* remove, { removed: false, code: 11 });
+
+    yield* git(folder, "checkout", "--quiet", "-B", "task");
+    yield* git(folder, "bisect", "start");
+    assert.deepEqual(yield* remove, { removed: false, code: 10 });
+
+    yield* git(folder, "bisect", "reset");
+    assert.deepEqual(yield* remove, { removed: true, code: 0 });
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
