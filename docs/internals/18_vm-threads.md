@@ -349,11 +349,13 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **What a VM may reach is resolved in one place.** [`VmAccess`](../../apps/server/src/vm/VmAccess.ts)
   puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
   and the forge and readable-project choices, which are stored but which nothing enforces yet, so
-  clients leave them out. The proxy, setup builds, the MCP routes and page drawing ask it per request, and what can't be
-  read gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
+  clients leave them out. The proxy, setup builds, the MCP routes and page drawing ask it per
+  request, and what can't be read gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
   project live for the rest. Never drop a choice because it equals the settings: they can widen
   later, and it, or a copy of it, would widen with them. An off host also beats a wildcard that
   covers it, an off credential a wildcard's, and a credential reaches no host that isn't allowed.
+  A client may lose a draft's choices only where the user sees it before sending, so load balancing
+  never moves a draft that has some.
 - **Losing access closes what is open.** On every change of settings or a thread's own access the
   proxy checks its open connections again and closes those to hosts now off, and those that sent a
   credential the host no longer gets. A connection made while that runs checks itself. Pages drawn on
@@ -372,7 +374,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP
   literals or `*.t3.internal`. The name is resolved once, refused if any address is local
   (`isLocalAddress`), and dialed only at the checked addresses so a rebinding answer can't slip
-  in. `checkConnect` does this for guests and for [pages drawn on the host](#t3-mcp-in-vm-threads). A tunnel is plain TCP unless its host has a credential.
+  in. `checkConnect` does this for guests and for
+  [pages drawn on the host](#t3-mcp-in-vm-threads). A tunnel is plain TCP unless its host has a
+  credential.
 - **TLS is intercepted only to add a credential** (`vmNetworkCredentials`, stored like the
   allowlist, its values in the secret store like MCP variables). The proxy ends the guest's TLS
   with a leaf from its CA and re-sends each request over a new, verified connection to the

@@ -163,11 +163,11 @@ A thread follows its project's settings until you change something here for this
 
 - **Network**: turn a host off, or type one to add it. Turning off `pypi.org` also turns off a wildcard that covers it, such as `*.org`.
 - **Credentials**: turn off one the project has. New ones are added in Settings.
-- **MCP servers**: turn off an allowed one. A server you haven't allowed in Settings isn't listed.
+- **MCP servers**: turn off an allowed one. A server you haven't allowed in Settings isn't listed. One you turned on for a new thread and then stopped allowing in Settings is listed as not allowed: remove it, or the thread can't start.
 
 Changes apply to a running VM at once, and taking a host away closes the connections open to it. What you chose for the thread is marked, and the button reads **Access · Changed**. Take one choice back with the arrow beside it, or all of them with **Follow the project**. Everything you didn't change keeps following the project, including later changes to it.
 
-A new thread keeps your choices with its draft and starts with them. Moving the draft to another project drops them. A scheduled task has the same choices under **VM access**, for the threads it starts.
+A new thread keeps your choices with its draft and starts with them. Moving the draft to another project or machine drops them, so **Auto balance** is off while a draft has any. A scheduled task has the same choices under **VM access**, for the threads it starts.
 
 An agent can't change its access, or any other thread's: it can only tell you what it couldn't reach. Changing access needs provider management permission; without it, you can see it.
 
@@ -204,13 +204,15 @@ For a private package index or registry, add a credential under **Network creden
 - **User name and password** sends HTTP basic auth (Artifactory, Nexus, GitLab deploy tokens).
 - **Custom header** sends a header you name, such as GitLab's `PRIVATE-TOKEN` or an `X-API-Key`.
 
+A project's first own change copies the environment's credentials, secrets included. Removing or renewing one for the environment after that leaves the project's copy in use, so change it in both. On the environment's **Network credentials**, the marker beside the title names the projects with their own.
+
 The host must also be on the allowlist. `*.example.com` covers the names below `example.com`; a credential for an exact name wins over one for a wildcard. A credential replaces any `Authorization` (or header of the same name) the VM sends.
 
 To add the credential, T3 Code decrypts that host's HTTPS: it ends the VM's TLS connection with a certificate from its own certificate authority, which every VM trusts, and makes a new verified connection to the host. VM threads trust that authority through the system certificate store, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `NODE_EXTRA_CA_CERTS`; a tool with its own fixed list of certificates fails for these hosts only. Hosts without a credential stay tunnels T3 Code doesn't decrypt.
 
 A host that echoes request headers back (some debugging endpoints do) shows the credential to the VM, so add credentials only for hosts you trust with them.
 
-When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
+When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host you turned off for the thread, it opens the thread's [access](#access) at that host instead. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
 
 ## Git and pushes
 

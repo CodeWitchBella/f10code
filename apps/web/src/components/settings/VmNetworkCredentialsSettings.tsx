@@ -85,7 +85,7 @@ export function VmNetworkCredentialsRow() {
       title={gt`Network credentials`}
       description={
         ofProject
-          ? gt`Sent with every request this project's VM threads make to the host. T3 Code adds them outside the VM, so the agent never sees them, unless the host echoes requests back as some debugging endpoints do. Add them only for hosts you trust, and prefer narrowly scoped tokens. The host must also be on the allowlist. Adding a host again replaces its credential.`
+          ? gt`Sent with every request this project's VM threads make to the host. The first change here copies the environment's credentials to the project: removing or renewing one there no longer changes it here. T3 Code adds them outside the VM, so the agent never sees them, unless the host echoes requests back as some debugging endpoints do. Add them only for hosts you trust, and prefer narrowly scoped tokens. The host must also be on the allowlist. Adding a host again replaces its credential.`
           : gt`Sent with every request VM threads make to the host, unless their project has its own credentials. T3 Code adds them outside the VM, so the agent never sees them, unless the host echoes requests back as some debugging endpoints do. Add them only for hosts you trust, and prefer narrowly scoped tokens. The host must also be on the allowlist. Adding a host again replaces its credential.`
       }
       serverScoped
