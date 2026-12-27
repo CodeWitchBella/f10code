@@ -25,7 +25,13 @@ import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import { useCanOpenVmTabs, useOpenVmTab, useVmBrowserSupported, useVmServers } from "./vmBrowser";
 import { VmPageFailed, VmServersPage } from "./VmServersPage";
-import { browserTabTitle, browserTabUrl, latestBrowserTab, previewUrlOrNull } from "./browserTabs";
+import {
+  browserTabFor,
+  browserTabTitle,
+  browserTabUrl,
+  latestBrowserTab,
+  previewUrlOrNull,
+} from "./browserTabs";
 import {
   PreviewStreamWebView,
   type PreviewPictureInPictureState,
@@ -143,16 +149,7 @@ function BrowserPreviewScreen({
   };
   const openInVm = (url: string) => {
     if (opening !== null) return;
-    const asked = URL.parse(url);
-    // For a server any of its pages will do, but not for an address of one page.
-    const existing = startPage
-      ? undefined
-      : tabs.find((entry) => {
-          const open = URL.parse(browserTabUrl(entry));
-          return asked?.href === `${asked?.origin}/`
-            ? open?.origin === asked.origin
-            : open !== null && open.href === asked?.href;
-        });
+    const existing = startPage ? undefined : browserTabFor(tabs, url);
     if (existing) return selectTab(existing.tabId);
     setOpening(url);
     void openVmTab(threadRef, url)

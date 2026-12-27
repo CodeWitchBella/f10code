@@ -25,6 +25,17 @@ export function browserTabTitle(tab: PreviewSessionSnapshot, resolve: MessageRes
   }
 }
 
+/** An open tab for `address`: any page of a server, or the one page that the address names. */
+export function browserTabFor(tabs: ReadonlyArray<PreviewSessionSnapshot>, address: string) {
+  const asked = URL.parse(address);
+  if (asked === null) return undefined;
+  const wholeServer = asked.href === `${asked.origin}/`;
+  return tabs.find((tab) => {
+    const url = URL.parse(browserTabUrl(tab));
+    return url !== null && (wholeServer ? url.origin === asked.origin : url.href === asked.href);
+  });
+}
+
 /** The tab's URL for this device's tunnelled webview, when it is one of the environment's loopback pages. */
 export function loopbackUrlForDevice(value: string): string | null {
   try {
