@@ -269,6 +269,8 @@ for pid, command in chromes.items():
                 fail(f"a renderer shares the browser's {kind} namespace")
         if int(filters[0]) < 2:
             fail("a renderer has only Flatpak's seccomp filter, not Chrome's own")
+    if status(pid, "Name") == ["bwrap"]:
+        continue  # The one that holds the renderers' sandbox. The launcher doesn't limit it.
     limits = {line[:26].strip(): line.split()[-2] for line in text_of(pid, "limits").splitlines()}
     for kind in ("Max open files", "Max processes"):
         if not limits[kind].isdigit() or int(limits[kind]) > 4096:

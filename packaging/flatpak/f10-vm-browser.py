@@ -286,12 +286,16 @@ def watch(inside):
             end_all(EXIT_MEMORY, "this computer is out of memory")
         if not ready:
             # The sandbox that zypak asked the portal for, and Chrome's own within it.
-            boxed = [pid for pid, status in found if len(status["NSpid"].split()) == 2]
+            boxed = {pid: status["NSpid"].split()[1] for pid, status in found
+                     if len(status["NSpid"].split()) == 2}
             alone = [pid for pid in boxed if network_of(pid) not in {None, *networks}]
             if alone and any(map(is_zygote, boxed)):
-                for pid in boxed:
-                    with contextlib.suppress(ProcessLookupError):
-                        limit(pid)
+                for pid, pid_inside in boxed.items():
+                    # The first is bubblewrap's own, which starts nothing more. Ubuntu's AppArmor
+                    # refuses to have it limited.
+                    if pid_inside != "1":
+                        with contextlib.suppress(ProcessLookupError):
+                            limit(pid)
                 ready = True
                 print("ready", flush=True)
             elif time.monotonic() > deadline:
