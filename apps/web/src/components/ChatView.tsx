@@ -476,7 +476,7 @@ import {
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
-import { useVmThreadHasFiles } from "../state/vmThread";
+import { useIsUnstartedThread, useVmThreadHasFiles } from "../state/vmThread";
 import { observeResize } from "~/lib/observeResize";
 import { saveEnvironmentFile } from "~/lib/saveEnvironmentFile";
 import { ThreadVisitWatermark } from "./chat/ThreadVisitWatermark";
@@ -1345,9 +1345,10 @@ export default function ChatView(props: ChatViewProps) {
   const vmPreviewsSupported = useEnvironmentSupportsVmPreviews(
     activeThreadRef?.environmentId ?? null,
   );
+  const unstartedThread = useIsUnstartedThread(activeThreadRef);
   const browserAvailable = vmThread
     ? vmPreviewsSupported
-    : isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser;
+    : !unstartedThread && (isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser);
   const activeThreadShell = serverThread;
   const limitRecoveryRun =
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"

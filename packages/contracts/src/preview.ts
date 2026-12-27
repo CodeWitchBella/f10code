@@ -443,7 +443,9 @@ export class PreviewUnavailableError extends Schema.TaggedError<PreviewUnavailab
   "PreviewUnavailableError",
   {
     /** Older servers omit it. */
-    reason: Schema.optionalKey(Schema.Literals(["agent", "flatpak", "client", "unreadable"])),
+    reason: Schema.optionalKey(
+      Schema.Literals(["agent", "flatpak", "client", "unreadable", "unstarted"]),
+    ),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -455,6 +457,8 @@ export class PreviewUnavailableError extends Schema.TaggedError<PreviewUnavailab
         return "Only this server's own browser opens a VM thread's servers. Update this client.";
       case "unreadable":
         return "This thread could not be read, so no browser tab opens for it.";
+      case "unstarted":
+        return "This thread's browser opens after its first message, which starts its VM.";
       default:
         return "Previews are not available in VM threads: localhost here is this machine, not the VM.";
     }

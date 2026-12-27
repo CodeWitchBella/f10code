@@ -8,6 +8,7 @@ import * as PubSub from "effect/PubSub";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PreviewManager from "./Manager.ts";
@@ -34,6 +35,7 @@ const collectEvents = Effect.gen(function* () {
 
 const layer = PreviewManager.layer.pipe(
   Layer.provide(ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+  Layer.provide(Layer.succeed(HostThreads, true)),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-manager-" })),
   Layer.provide(NodeCrypto.layer),
   Layer.provide(NodeServices.layer),

@@ -23,6 +23,19 @@ export function useIsVmThread(ref: ScopedThreadRef | null | undefined): boolean 
   );
 }
 
+/** A thread that starts in a VM with its first message. Until then it has no browser of its own. */
+export const isUnstartedThread = (shell: EnvironmentThreadShell | null) =>
+  shell === null ||
+  (shell.isolation !== "vm" && shell.latestRun === null && shell.visibleItemCount === 0);
+
+/** `isUnstartedThread` of `ref`. */
+export function useIsUnstartedThread(ref: ScopedThreadRef | null | undefined): boolean {
+  return useAtomValue(
+    ref == null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.quietThreadShellAtom(ref),
+    isUnstartedThread,
+  );
+}
+
 const selectVmFolder = (shell: EnvironmentThreadShell | null) =>
   shell === null ? VM_WORKSPACE_PATH : vmThreadFolder(shell);
 

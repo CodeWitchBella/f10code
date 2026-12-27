@@ -31,6 +31,7 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@t3tools/contracts";
 
+import { HostThreads } from "../hostThreads.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
 export class PreviewManager extends Context.Service<
@@ -135,6 +136,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
   const inFlatpak = yield* HostProcess.InFlatpak;
+  const hostThreads = yield* HostThreads;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
@@ -197,10 +199,21 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
     function* (input) {
-      const vm = yield* threads.getThreadShell(input.threadId).pipe(
-        Effect.map((shell) => shell?.isolation === "vm"),
-        Effect.mapError((cause) => new PreviewUnavailableError({ reason: "unreadable", cause })),
-      );
+      const shell = yield* threads
+        .getThreadShell(input.threadId)
+        .pipe(
+          Effect.mapError((cause) => new PreviewUnavailableError({ reason: "unreadable", cause })),
+        );
+      const vm = shell?.isolation === "vm";
+      // It becomes a VM thread with its first message, and would keep a tab of this computer.
+      if (
+        !vm &&
+        !hostThreads &&
+        (shell?.latestRunId ?? null) === null &&
+        !shell?.visibleItemCount
+      ) {
+        return yield* new PreviewUnavailableError({ reason: "unstarted" });
+      }
       const runtime = input.runtime;
       // A VM thread's localhost is in its VM, which only the server's browser for that VM reaches.
       if (vm) {

@@ -104,6 +104,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { useBrowserDefaults } from "~/browser/browserDefaults";
+import { UNSTARTED_THREAD_BROWSER_REASON } from "~/browser/previewRuntime";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
@@ -420,7 +421,10 @@ function RightPanelEmptyState(props: {
       icon: Globe2,
       shortcut: "B",
       available: props.browserAvailable,
-      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.browser, VM_THREAD_BROWSER_REASON),
+      disabledReason: hostSurfaceHint(
+        props.filesHidden ? UNSTARTED_THREAD_BROWSER_REASON : SURFACE_UNAVAILABLE_HINTS.browser,
+        VM_THREAD_BROWSER_REASON,
+      ),
       onClick: props.onAddBrowser,
     },
     {
@@ -1399,7 +1403,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       shortcut: "B",
       available: props.browserAvailable,
       disabledReason: messages(
-        props.vmThread ? VM_THREAD_BROWSER_REASON : SURFACE_DISABLED_REASONS.browser,
+        props.vmThread
+          ? VM_THREAD_BROWSER_REASON
+          : props.filesHidden
+            ? UNSTARTED_THREAD_BROWSER_REASON
+            : SURFACE_DISABLED_REASONS.browser,
       ),
       onClick: props.onAddBrowser,
     },

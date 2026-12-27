@@ -55,6 +55,15 @@ The code behind each entry is still there; **Where** names the condition that hi
   which `VmThreadWorkspace` sets on the server. A thread that hasn't started has no VM to ask: `filesHidden` in
   `apps/web/src/components/ChatView.tsx` and `useActiveProjectTarget.ts` cover it.
 
+## The browser in a new thread
+
+- **What:** a thread without a first message has no browser panel, so links opened with the desktop app as the default
+  browser (macOS) no longer get a new thread with a browser.
+- **Why:** the thread becomes a VM thread, and a tab opened before would keep the host's browser and `localhost`.
+- **To bring it back:** a browser for the web outside of any thread, or a VM that starts before the first message.
+- **Where:** `isUnstartedThread` in `apps/web/src/state/vmThread.ts`, and `unstarted` in
+  `apps/server/src/preview/Manager.ts`, which refuses it whatever a client asks.
+
 ## Parts of the browser in a VM thread
 
 - **What:** in a VM thread's browser tabs, on web and desktop: profiles, history and recent pages, opening in the system

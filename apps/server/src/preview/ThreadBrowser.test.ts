@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PreviewManager from "./Manager.ts";
@@ -15,7 +16,7 @@ import * as ThreadBrowser from "./ThreadBrowser.ts";
 
 const layerFor = (mode: ServerConfig.RuntimeMode) =>
   ThreadBrowser.layer.pipe(
-    Layer.provideMerge(PreviewManager.layer),
+    Layer.provideMerge(PreviewManager.layer.pipe(Layer.provide(Layer.succeed(HostThreads, true)))),
     Layer.provide(ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
     Layer.provideMerge(
       Layer.effect(

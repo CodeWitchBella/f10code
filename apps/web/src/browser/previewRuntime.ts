@@ -7,6 +7,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { msg } from "gt-react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { isElectron } from "~/env";
@@ -22,9 +23,11 @@ import {
 } from "~/state/entities";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { readEnvironmentHttpUnavailable, useEnvironmentHttpUnavailable } from "~/state/session";
-import { useIsVmThread } from "~/state/vmThread";
+import { isUnstartedThread, useIsUnstartedThread, useIsVmThread } from "~/state/vmThread";
 
 import { tunnelsEnvironmentLoopback } from "./browserTargetResolver";
+
+export const UNSTARTED_THREAD_BROWSER_REASON = msg("The browser opens after the first message.");
 
 /** Whether this desktop loads the environment's localhost itself: it is local, or its tunnel is on. */
 const desktopLoadsLoopbackAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -76,6 +79,7 @@ export function useDesktopLoadsLoopback(environmentId: EnvironmentId): boolean {
 export function isPreviewAvailableFor(threadRef: ScopedThreadRef): boolean {
   const { environmentId } = threadRef;
   if (readEnvironmentHttpUnavailable(environmentId)) return false;
+  if (isUnstartedThread(readThreadShell(threadRef))) return false;
   return readIsVmThread(threadRef)
     ? readEnvironmentSupportsVmPreviews(environmentId)
     : isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(environmentId);
@@ -84,10 +88,11 @@ export function isPreviewAvailableFor(threadRef: ScopedThreadRef): boolean {
 export function usePreviewAvailable(threadRef: ScopedThreadRef | null): boolean {
   const environmentId = threadRef?.environmentId ?? null;
   const vmThread = useIsVmThread(threadRef);
+  const unstarted = useIsUnstartedThread(threadRef);
   const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
   const vmPreviews = useEnvironmentSupportsVmPreviews(environmentId);
   const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
-  if (httpUnavailable) return false;
+  if (httpUnavailable || unstarted) return false;
   return vmThread ? vmPreviews : isPreviewSupportedInRuntime() || serverBrowser;
 }
 

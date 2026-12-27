@@ -6161,6 +6161,7 @@
   "080c70bca512dcad": [["address"], " finns i den här trådens VM och kan inte öppnas härifrån än."],
   "1559aff73eae2b24": "Sparade webbläsarinställningar kunde inte läsas in.",
   "34c59c18996e6305": "Den integrerade webbläsaren är inte tillgänglig i den här körmiljön.",
+  "459e0fe88d001a9d": "Webbläsaren är tillgänglig efter det första meddelandet.",
   "1045cbe6ba1ca0f2": "Det går inte att öppna länkar.",
   "d59edc0d2a9000c6": [
     "localhost:",

@@ -7,9 +7,9 @@ import {
 } from "@t3tools/contracts";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
-import { usePreviewAvailable } from "~/browser/previewRuntime";
+import { UNSTARTED_THREAD_BROWSER_REASON, usePreviewAvailable } from "~/browser/previewRuntime";
 import { useEnvironmentHttpUnavailable, useEnvironmentScope } from "~/state/session";
-import { useIsVmThread } from "~/state/vmThread";
+import { useIsUnstartedThread, useIsVmThread } from "~/state/vmThread";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./PreviewPanelShell";
 import { PreviewView } from "./PreviewView";
@@ -36,6 +36,7 @@ export function PreviewPanel({
 }: Props) {
   const available = usePreviewAvailable(threadRef);
   const vmThread = useIsVmThread(threadRef);
+  const unstarted = useIsUnstartedThread(threadRef);
   const httpUnavailable = useEnvironmentHttpUnavailable(threadRef.environmentId);
   const gt = useGT();
   const m = useMessages();
@@ -50,7 +51,9 @@ export function PreviewPanel({
               : canOperatePreview
                 ? vmThread
                   ? gt`The server this thread runs on can't open a VM's servers in the browser panel.`
-                  : gt`Preview is only available in the T3 Code desktop app.`
+                  : unstarted
+                    ? m(UNSTARTED_THREAD_BROWSER_REASON)
+                    : gt`Preview is only available in the T3 Code desktop app.`
                 : gt`Pair this client again with preview access to control browser previews.`}
           </p>
         </div>

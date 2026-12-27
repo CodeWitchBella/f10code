@@ -4,7 +4,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { msg, mSource, type M } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { isPreviewAvailableFor } from "../browser/previewRuntime";
+import { isPreviewAvailableFor, UNSTARTED_THREAD_BROWSER_REASON } from "../browser/previewRuntime";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
@@ -37,6 +37,7 @@ import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentHttpUnavailable, readEnvironmentScope } from "../state/session";
+import { isUnstartedThread } from "../state/vmThread";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
@@ -221,12 +222,14 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
                       ),
                     ),
                   }
-                : {
-                    title: m(msg("Preview is desktop-only")),
-                    description: m(
-                      msg("Open T3 Code in the desktop app to use the in-app preview."),
-                    ),
-                  }),
+                : isUnstartedThread(readThreadShell(threadRef))
+                  ? { title: m(UNSTARTED_THREAD_BROWSER_REASON) }
+                  : {
+                      title: m(msg("Preview is desktop-only")),
+                      description: m(
+                        msg("Open T3 Code in the desktop app to use the in-app preview."),
+                      ),
+                    }),
             }),
           );
           return;
