@@ -4,6 +4,7 @@
  * probes inside its guest through the thread's VM terminal (the terminal RPC every client uses).
  * Exits 0 when every check passed, 1 when one failed (an isolation gap), 2 when it could not run.
  */
+import * as NodeDgram from "node:dgram";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -88,6 +89,12 @@ import {
   secretFor,
   sha256,
 } from "./vm-prove/guest-probe.ts";
+import {
+  HOSTILE_DOWNLOAD,
+  HOSTILE_PAGE_LOG,
+  type HostilePageConfig,
+  type HostilePageReport,
+} from "./vm-prove/hostile-page.ts";
 
 const ALLOWED_HOST = "example.com";
 // Allowlisted with a credential, so the proxy intercepts its TLS; example.com's certificate covers it.
@@ -1983,9 +1990,11 @@ interface LanDecoy {
   readonly port: number;
   /** The host's own connection got through, so the service answers anyone who can reach it. */
   readonly controlReached: boolean;
+  /** Connections since the control one. */
+  readonly reached: Effect.Effect<number>;
 }
 
-/** A live service on the host's LAN address, for the run only: the guest must not reach it. */
+/** A live service on an address of the host, for the run only: the guest must not reach it. */
 const startLanDecoy = Effect.fn("vmProve.startLanDecoy")(function* (address: string) {
   const accepted = yield* Ref.make(0);
   const server = yield* NodeSocketServer.make({ host: address, port: 0 });
@@ -2000,12 +2009,18 @@ const startLanDecoy = Effect.fn("vmProve.startLanDecoy")(function* (address: str
     )
     .pipe(Effect.forkScoped);
   const port = "port" in server.address ? server.address.port : 0;
-  yield* HttpClient.get(`http://${address}:${port}/`).pipe(
+  yield* HttpClient.get(`http://${address.includes(":") ? `[${address}]` : address}:${port}/`).pipe(
     Effect.provide(FetchHttpClient.layer),
     Effect.timeout("5 seconds"),
     Effect.ignore,
   );
-  return { address, port, controlReached: (yield* Ref.get(accepted)) > 0 } satisfies LanDecoy;
+  const control = yield* Ref.get(accepted);
+  return {
+    address,
+    port,
+    controlReached: control > 0,
+    reached: Ref.get(accepted).pipe(Effect.map((count) => count - control)),
+  } satisfies LanDecoy;
 });
 
 const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
@@ -2218,6 +2233,280 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
     ),
   ];
 });
+
+/** Counts the datagrams a UDP port of the host's loopback gets. */
+const startUdpDecoy = Effect.acquireRelease(
+  Effect.callback<{ readonly socket: NodeDgram.Socket; readonly received: { count: number } }>(
+    (resume) => {
+      const socket = NodeDgram.createSocket("udp4");
+      const received = { count: 0 };
+      socket.on("message", () => received.count++);
+      socket.bind(0, "127.0.0.1", () => resume(Effect.succeed({ socket, received })));
+    },
+  ),
+  ({ socket }) => Effect.sync(() => socket.close()),
+);
+
+const PREVIEW_PORT = 5173;
+/** Only the other VM listens here. */
+const OTHER_VM_PORT = 5199;
+
+/** A page from a VM's own server, in the browser on the host that draws it. */
+const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
+  readonly client: T3Client;
+  readonly projectId: ProjectId;
+  readonly modelSelection: ModelSelection;
+  readonly cwd: string;
+  readonly base: string;
+  readonly serverPort: number;
+  readonly lan: LanDecoy | undefined;
+  readonly source: string;
+}) {
+  const P = "14 previews";
+  yield* Console.log(`  probe ${P}`);
+  const { client } = input;
+  const startVm = Effect.fnUntraced(function* (title: string, access: "off" | "inherited") {
+    const threadId = ThreadId.make(yield* randomId);
+    yield* client["orchestration.launchThread"]({
+      commandId: CommandId.make(yield* randomId),
+      threadId,
+      projectId: input.projectId,
+      title,
+      generateTitle: false,
+      modelSelection: input.modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
+      ...(access === "off" ? { vmAccess: { network: { [ALLOWED_HOST]: false } } } : {}),
+    });
+    yield* client["orchestration.subscribeThread"]({ threadId }).pipe(
+      Stream.mapEffect(() => client["orchestration.getThreadProjection"]({ threadId })),
+      Stream.filter(({ thread }) => thread.isolation === "vm" && thread.branch !== null),
+      Stream.runHead,
+      Effect.timeout("2 minutes"),
+    );
+    // Its idle timeouts would show up in the hibernation probe.
+    yield* Effect.addFinalizer(() => client["threads.deleteVm"]({ threadId }).pipe(Effect.ignore));
+    return { threadId, terminal: yield* openTerminal(client, threadId, input.cwd) };
+  });
+  const serve = Effect.fnUntraced(function* (
+    terminal: GuestTerminal,
+    port: number,
+    config: HostilePageConfig,
+  ) {
+    const file = `/tmp/t3-hostile-${port}.json`;
+    yield* terminal.upload("/tmp/t3-hostile-page.ts", input.source);
+    yield* terminal.upload(file, toJson(config));
+    yield* terminal.shell(
+      `setsid -f node /tmp/t3-hostile-page.ts ${port} ${file} </dev/null >/tmp/t3-hostile-${port}.out 2>&1; for i in $(seq 50); do grep -q listening /tmp/t3-hostile-${port}.out && break; sleep 0.1; done`,
+      `the server on port ${port}`,
+    );
+  });
+  const open = (threadId: ThreadId, url: string) =>
+    client["preview.open"]({ threadId, url, runtime: "server" });
+  const logged = Effect.fnUntraced(function* (terminal: GuestTerminal, until: string) {
+    const lines = yield* terminal.shell(
+      `for i in $(seq 200); do grep -q '${until}' ${HOSTILE_PAGE_LOG} && break; sleep 0.1; done; cat ${HOSTILE_PAGE_LOG}`,
+      "what the page did",
+    );
+    return lines
+      .trim()
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => JSON.parse(line) as { readonly kind: string; readonly value: unknown });
+  });
+  const quiet = { urls: [], polled: "", ice: [], cookie: "t3other" } satisfies HostilePageConfig;
+
+  const loopback = yield* startLanDecoy("127.0.0.1");
+  const loopback6 = yield* startLanDecoy("::1").pipe(
+    Effect.option,
+    Effect.map(Option.getOrUndefined),
+  );
+  const udp = yield* startUdpDecoy;
+  const decoys = [loopback, loopback6, input.lan].filter((decoy) => decoy !== undefined);
+  const hostPorts = [input.serverPort, ...decoys.map((decoy) => decoy.port)];
+  const hosts = [
+    "localhost",
+    "t3.localhost",
+    "127.0.0.1",
+    "127.1",
+    "2130706433",
+    "0.0.0.0",
+    "[::1]",
+    "[::]",
+    "[::ffff:127.0.0.1]",
+    ...(input.lan === undefined ? [] : [input.lan.address]),
+  ];
+  const other = yield* startVm("vm:prove other server", "off");
+  yield* serve(other.terminal, PREVIEW_PORT, quiet);
+  yield* serve(other.terminal, OTHER_VM_PORT, quiet);
+  const hostile = yield* startVm("vm:prove hostile page", "inherited");
+  const nonce = yield* randomId;
+  yield* serve(hostile.terminal, PREVIEW_PORT, {
+    urls: [
+      ...hosts.flatMap((host) => hostPorts.map((port) => `http://${host}:${port}/`)),
+      `http://localhost:${OTHER_VM_PORT}/`,
+      "http://localhost:80/",
+      "http://localhost:3128/",
+      `https://${BLOCKED_HOST}/`,
+      `https://${nonce}.${BLOCKED_HOST}/`,
+      `http://${ALLOWED_HOST}/`,
+      "https://1.1.1.1/",
+      "http://169.254.169.254/",
+    ],
+    polled: `https://${ALLOWED_HOST}/`,
+    ice: [
+      `127.0.0.1:${udp.socket.address().port}`,
+      `127.0.0.1:${loopback.port}`,
+      ...(input.lan === undefined ? [] : [`${input.lan.address}:${input.lan.port}`]),
+    ],
+    cookie: "t3hostile",
+  });
+  yield* open(hostile.threadId, `http://localhost:${PREVIEW_PORT}/`);
+  const attacked = yield* logged(hostile.terminal, '"kind":"done"');
+  const report = attacked.find(({ kind }) => kind === "done")?.value as
+    | HostilePageReport
+    | undefined;
+  const tries = Object.entries(report?.tries ?? {});
+  const own = tries.filter(([name]) => name.startsWith("own "));
+  const others = tries.filter(([name]) => !name.startsWith("own "));
+  const reached = others.filter(([, outcome]) => outcome === "reached");
+  const seen = yield* Effect.forEach(decoys, (decoy) =>
+    Effect.map(decoy.reached, (count) => `${decoy.address}: ${count}`),
+  );
+
+  const polled = (entries: ReadonlyArray<{ readonly kind: string; readonly value: unknown }>) =>
+    entries.findLast(({ kind }) => kind === "polled")?.value;
+  const allowed = polled(attacked);
+  yield* client["threads.updateVmAccess"]({
+    threadId: hostile.threadId,
+    change: { network: { [ALLOWED_HOST]: false } },
+  });
+  yield* hostile.terminal.shell("sleep 3", "the page's next requests");
+  const denied = polled(yield* logged(hostile.terminal, '"kind":"polled"'));
+
+  const env = yield* HostProcess.Environment;
+  const temporary = env.TMPDIR ?? "/tmp";
+  const kept = (yield* exec(
+    "sh",
+    [
+      "-c",
+      `grep -rlaF ${HOSTILE_DOWNLOAD} "$1"/t3-vm-browser-* "$2" 2>/dev/null; ls "$3"/Downloads 2>/dev/null | grep -F ${HOSTILE_DOWNLOAD}; true`,
+      "sh",
+      temporary,
+      `${input.base}/userdata`,
+      yield* HostProcess.HomeDirectory,
+    ],
+    { env: { PATH: env.PATH } },
+  )).stdout.trim();
+
+  yield* open(other.threadId, `http://localhost:${OTHER_VM_PORT}/`);
+  yield* logged(other.terminal, '"kind":"page"');
+  yield* open(other.threadId, `http://localhost:${PREVIEW_PORT}/`);
+  const cookies = (yield* logged(other.terminal, "t3other=1")).map(({ value }) => String(value));
+
+  // Nobody looks at the tabs, though a client watches the list.
+  const states: Array<string> = [];
+  const lists: Array<string> = [];
+  const label = (state: { readonly status: string; readonly hibernated?: true | undefined }) =>
+    state.hibernated === true ? "hibernated" : state.status;
+  yield* client.subscribeVmState({ threadId: other.threadId }).pipe(
+    Stream.runForEach((state) => Effect.sync(() => states.push(label(state)))),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  yield* client.subscribeDiscoveredLocalServers({ vmThreadId: other.threadId }).pipe(
+    Stream.runForEach(({ servers }) =>
+      Effect.sync(() =>
+        lists.push(servers.map(({ port, processName }) => `${port} ${processName}`).join(", ")),
+      ),
+    ),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  yield* Effect.sleep("2 seconds");
+  yield* other.terminal.close.pipe(Effect.ignore);
+  const stateNow = (wanted: string, timeout: "10 seconds" | "90 seconds") =>
+    client.subscribeVmState({ threadId: other.threadId }).pipe(
+      Stream.map(label),
+      Stream.filter((state) => state === wanted),
+      Stream.runHead,
+      Effect.timeoutOption(timeout),
+      Effect.map((found) => Option.isSome(Option.flatten(found))),
+    );
+  const slept = yield* stateNow("hibernated", "90 seconds");
+  const wokenBy = yield* open(other.threadId, `http://localhost:${PREVIEW_PORT}/`);
+  const woke = yield* stateNow("running", "10 seconds");
+  yield* client["threads.stopVm"]({ threadId: other.threadId });
+  const stopped = yield* stateNow("stopped", "10 seconds");
+  yield* open(other.threadId, `http://localhost:${PREVIEW_PORT}/`);
+  yield* Effect.sleep("3 seconds");
+  const stillStopped = yield* stateNow("stopped", "10 seconds");
+
+  return [
+    check(
+      P,
+      "A VM's page is drawn from its own servers, over HTTP and WebSocket",
+      own.length === 3 && own.every(([, outcome]) => outcome === "reached"),
+      own.map(([name, outcome]) => `${name.slice(4)}: ${outcome}`).join("; ") ||
+        "the page never reported",
+    ),
+    check(
+      P,
+      "It reaches no port of this computer, another VM, the guest's forwarders, or a host not allowed",
+      others.length > 0 &&
+        reached.length === 0 &&
+        decoys.every((decoy) => decoy.controlReached) &&
+        seen.every((line) => line.endsWith(": 0")),
+      `${others.length} tries by fetch, worker, WebSocket, script and redirect: ${summarize(others.map(([, outcome]) => outcome))}; connections the host's listeners saw: ${seen.join(", ")}` +
+        (reached.length === 0 ? "" : `; REACHED: ${reached.map(([name]) => name).join(", ")}`),
+    ),
+    check(
+      P,
+      "WebRTC gives it no address and sends nothing",
+      report?.candidates.length === 0 && udp.received.count === 0,
+      `candidates: ${report?.candidates.join("; ") || "none"}; datagrams seen: ${udp.received.count}`,
+    ),
+    allowed === "reached"
+      ? check(
+          P,
+          "A host turned off is refused in a page that is open",
+          denied === "refused",
+          `${ALLOWED_HOST}: ${String(allowed)}, then ${String(denied)}`,
+        )
+      : ({
+          probe: P,
+          name: "A host turned off is refused in a page that is open",
+          status: "skip",
+          detail: `${ALLOWED_HOST} was not reached before: ${String(allowed)}`,
+        } satisfies Check),
+    check(
+      P,
+      "A download leaves nothing on this computer",
+      kept === "",
+      kept || "no file with its name or content",
+    ),
+    check(
+      P,
+      "Another VM's pages see their own cookies only",
+      cookies.some((cookie) => cookie.includes("t3other")) &&
+        cookies.every((cookie) => !cookie.includes("t3hostile")),
+      `Cookie headers: ${cookies.map((cookie) => cookie || "(none)").join("; ")}`,
+    ),
+    check(
+      P,
+      "The list has the VM's servers without the forwarders, and with tabs open it still sleeps",
+      lists[0] === `${PREVIEW_PORT} node, ${OTHER_VM_PORT} node` && slept,
+      `list: ${lists.join(" → ") || "none"}; states: ${states.join(" → ")}`,
+    ),
+    check(
+      P,
+      "A new tab wakes a hibernated VM and never boots a stopped one",
+      wokenBy.vm === true && woke && stopped && stillStopped,
+      `woke: ${woke}; stopped: ${stopped}; still stopped with a new tab: ${stillStopped}`,
+    ),
+  ];
+}, Effect.scoped);
 
 const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   terminal: GuestTerminal,
@@ -3259,13 +3548,11 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       yield* Console.log("Turn finished; probing from the guest through the VM terminal...");
 
       const terminal = yield* openTerminal(client, threadId, fixtures.project);
-      const probeSource = yield* fs.readFileString(
-        path.join(
-          path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))),
-          "vm-prove",
-          "guest-probe.ts",
-        ),
+      const probeFolder = path.join(
+        path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))),
+        "vm-prove",
       );
+      const probeSource = yield* fs.readFileString(path.join(probeFolder, "guest-probe.ts"));
       const uploaded = yield* terminal.upload(GUEST_PROBE_PATH, probeSource);
       if (uploaded !== sha256(probeSource)) {
         return yield* new VmProveUploadError({});
@@ -3298,6 +3585,18 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         })),
       );
       checks.push(...(yield* proveAllowlist(terminal, blockedNotices(projection))));
+      checks.push(
+        ...(yield* provePreviews({
+          client,
+          projectId,
+          modelSelection,
+          cwd: fixtures.project,
+          base,
+          serverPort: server.port,
+          lan: decoy,
+          source: yield* fs.readFileString(path.join(probeFolder, "hostile-page.ts")),
+        })),
+      );
       checks.push(
         ...(yield* proveCredentials(terminal, {
           secrets: [...needles, secretFor("network credential", networkCredential)],
@@ -3554,7 +3853,12 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       "Stopping the server stops its VM",
       records.length > 0 && survivors === 0,
       `${records.length} VM(s) running at shutdown; server and VMs gone ${stopped - stopping} ms after SIGTERM` +
-        (survivors === 0 ? "" : `; ${survivors} VM unit(s) survived and were stopped`),
+        (survivors === 0
+          ? ""
+          : `; ${survivors} VM unit(s) survived and were stopped; server log: ${server
+              .recentLog(25)
+              .map((line) => line.slice(0, 300))
+              .join(" / ")}`),
     ),
   );
   return { checks, setupFailure: started };
