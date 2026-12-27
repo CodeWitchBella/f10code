@@ -2369,6 +2369,11 @@ const WsPreviewStopLocalServerRpc = Rpc.make(WS_METHODS.previewStopLocalServer, 
 const WsSubscribeDiscoveredLocalServersRpc = Rpc.make(WS_METHODS.subscribeDiscoveredLocalServers, {
   payload: Schema.Struct({
     configuredUrls: Schema.optional(ConfiguredLocalServerUrls),
+    /**
+     * Lists what listens in this thread's VM instead, without waking it. Servers that don't
+     * advertise `vmServerPreviews` ignore it and list their own.
+     */
+    vmThreadId: Schema.optional(ThreadId),
   }),
   success: DiscoveredLocalServerList,
   error: EnvironmentAuthorizationError,

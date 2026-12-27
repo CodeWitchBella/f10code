@@ -371,6 +371,7 @@ import { VmTaskLimitRequests } from "./vm/VmTaskLimitRequests.ts";
 import type { VmTaskRaises } from "./vm/VmTaskRaises.ts";
 import { vmThreadState } from "./vm/VmThreadState.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
+import * as VmServers from "./vm/VmServers.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -3545,6 +3546,7 @@ const layerWsRpc = (
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
         const portDiscovery = yield* PortScanner.PortDiscovery;
+        const vmServers = yield* VmServers.VmServers;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
         const acpRegistryCatalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
@@ -5048,8 +5050,9 @@ const layerWsRpc = (
           [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
           [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
           [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
-          [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
-            Stream.callback<DiscoveredLocalServerList>((queue) =>
+          [WS_METHODS.subscribeDiscoveredLocalServers]: (input) => {
+            if (input.vmThreadId !== undefined) return vmServers.watch(input.vmThreadId);
+            return Stream.callback<DiscoveredLocalServerList>((queue) =>
               Effect.gen(function* () {
                 const configuredUrls = input.configuredUrls ?? [];
                 yield* portDiscovery.retain;
@@ -5073,7 +5076,8 @@ const layerWsRpc = (
                     }),
                 );
               }),
-            ),
+            );
+          },
           [WS_METHODS.serverGetSshKey]: (_input) => appSsh.key,
           [WS_METHODS.authGetSession]: (_input) =>
             serverAuth.getSessionStateFor(currentSession).pipe(Effect.mapError(toAuthAccessError)),
