@@ -25,6 +25,7 @@ import {
   type PreviewAdjustInput,
 } from "@t3tools/contracts";
 import {
+  isLoopbackHost,
   normalizePreviewUrl,
   isPreviewUrlNormalizationError,
   resolveAddressBarInput,
@@ -36,6 +37,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
   BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT,
+  type BrowserHistoryEntry,
   recordVisitForThread,
   removeUrlForThread,
   useThreadRecentHistory,
@@ -67,6 +69,7 @@ import { usePreviewStreamAccess } from "~/state/previewStream";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { useIsVmThread } from "~/state/vmThread";
 import { useRightPanelStore } from "~/rightPanelStore";
 
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "~/keybindings";
@@ -148,6 +151,10 @@ function previewProfileName(
     profiles.find((profile) => profile.id === profileId)?.name ?? resolve(msg("Removed profile"))
   );
 }
+
+const NO_HISTORY: ReadonlyArray<BrowserHistoryEntry> = [];
+
+const isLoopbackUrl = (url: string) => URL.canParse(url) && isLoopbackHost(new URL(url).hostname);
 
 const localApi = typeof window === "undefined" ? null : ensureLocalApi();
 
@@ -249,6 +256,8 @@ export function PreviewView({
         : findActiveBrowserRecordingRuntimeTabId(threadRef, tabId)
       : null;
   const snapshot = tabId ? (previewState.sessions[tabId] ?? null) : null;
+  const vmThread = useIsVmThread(threadRef);
+  const vmTab = snapshot === null ? vmThread : snapshot.vm === true;
   const nativeServerTab = useRendersServerTabNatively(threadRef.environmentId, snapshot);
   const isServerTab = snapshot?.runtime === "server" && !nativeServerTab;
   const serverOwnsRendering = snapshot?.runtime === "server";
@@ -354,7 +363,7 @@ export function PreviewView({
   const handleOpenServerUrl = async (next: string) => {
     try {
       const resolved =
-        isServerTab || !previewBridge
+        vmTab || isServerTab || !previewBridge
           ? normalizePreviewUrl(next)
           : resolveDiscoveredServerUrl(threadRef.environmentId, next);
       if (isHistoryProfile(await navigateToResolvedUrl(resolved))) {
@@ -1023,7 +1032,7 @@ export function PreviewView({
         onRefresh={handleRefresh}
         onStopLoading={handleStopLoading}
         onSubmit={(next) => void handleSubmitUrl(next)}
-        onOpenInBrowser={tabId ? handleOpenInBrowser : undefined}
+        onOpenInBrowser={tabId && !vmTab ? handleOpenInBrowser : undefined}
         onCapture={previewBridge && tabId && !isServerTab ? handleCapture : undefined}
         captureDisabled={!desktopOverlay || isUnreachable}
         recording={recordingRuntimeTabId !== null}
@@ -1042,7 +1051,7 @@ export function PreviewView({
             : undefined
         }
         leadingActions={
-          activeProfileId !== browserDefaults.profileId ? (
+          !vmTab && activeProfileId !== browserDefaults.profileId ? (
             <SharedTooltipTrigger
               render={<Badge variant="outline" className="max-w-28 shrink-0" />}
               label={activeProfileName}
@@ -1062,7 +1071,7 @@ export function PreviewView({
               {...(moveTarget
                 ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
                 : {})}
-              profileName={activeProfileName}
+              profileName={vmTab ? undefined : activeProfileName}
               findShortcutLabel={shortcutLabelForCommand(keybindings, "preview.find", {
                 context: { previewFocus: true },
               })}
@@ -1116,7 +1125,7 @@ export function PreviewView({
                 threadId={threadRef.threadId}
                 tabId={snapshot.tabId}
                 pdfUrl={
-                  navStatus._tag === "Success"
+                  !vmTab && navStatus._tag === "Success"
                     ? previewPdfAssetUrl(url, environmentHttpBaseUrl)
                     : null
                 }
@@ -1153,9 +1162,9 @@ export function PreviewView({
         {showEmptyState ? (
           <PreviewEmptyState
             threadRef={threadRef}
-            environmentId={threadRef.environmentId}
+            vm={vmTab}
             configuredUrls={configuredUrls}
-            recentEntries={recentHistoryEntries}
+            recentEntries={vmTab ? NO_HISTORY : recentHistoryEntries}
             onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
             onOpenUrl={(next) => void handleOpenServerUrl(next)}
           />
@@ -1179,6 +1188,13 @@ export function PreviewView({
               url={navStatus.url}
               code={navStatus.code}
               description={navStatus.description}
+              reason={
+                vmTab && navStatus.description === "ERR_SOCKS_CONNECTION_FAILED"
+                  ? isLoopbackUrl(navStatus.url)
+                    ? gt`no server answers there in this thread's VM`
+                    : gt`this browser opens only servers in the thread's VM, and hosts the thread may use, over HTTPS`
+                  : null
+              }
               onReload={handleRefresh}
               {...(moveTarget === "server"
                 ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }

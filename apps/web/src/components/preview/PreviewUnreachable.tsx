@@ -9,6 +9,8 @@ interface Props {
   url: string;
   code: number;
   description: string;
+  /** Says more than the error code can. */
+  reason?: string | null;
   onReload: () => void;
   move?: { readonly label: string; readonly onMove: () => void };
 }
@@ -66,12 +68,12 @@ export function PreviewFileNotShown({
   );
 }
 
-export function PreviewUnreachable({ url, code, description, onReload, move }: Props) {
+export function PreviewUnreachable({ url, code, description, reason, onReload, move }: Props) {
   const gt = useGT();
   const m = useMessages();
   const [showDetails, setShowDetails] = useState(false);
   const host = safeHost(url) || url;
-  const friendly = describePreviewError(description, m);
+  const friendly = reason ?? describePreviewError(description, m);
   const errorLabel = description.length > 0 ? description : `ERR_${Math.abs(code) || "FAILED"}`;
 
   return (

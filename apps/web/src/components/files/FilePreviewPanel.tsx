@@ -1569,7 +1569,7 @@ function FilePreviewPanelContent({
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
   const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
   const rtcLimited = useEnvironmentRtcLimited(environmentId);
-  const previewAvailable = usePreviewAvailable(environmentId);
+  const previewAvailable = usePreviewAvailable(threadRef);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,

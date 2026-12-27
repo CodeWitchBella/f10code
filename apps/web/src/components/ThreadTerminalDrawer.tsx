@@ -105,6 +105,7 @@ import { useEnvironmentScope } from "../state/session";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
 import { guestLoopbackAddress } from "../browser/guestLoopback";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
+import { useOpenLink } from "../browser/useOpenLink";
 import { terminalInputWriter } from "./terminal/terminalInputWriter";
 import { vmTerminalLink, vmTerminalLinkExists } from "./terminal/vmTerminalLinks";
 import { projectEnvironment } from "../state/projects";
@@ -796,7 +797,11 @@ function TerminalSessionViewport({
     },
   );
   const openInSystemBrowser = useOpenInSystemBrowser(environmentId, hostFiles);
-  const openLinkInSystemBrowser = useEffectEvent((url: string) => openInSystemBrowser(url));
+  const openLink = useOpenLink(threadRef);
+  // Only the browser panel leads to a server in the thread's VM.
+  const openLinkInSystemBrowser = useEffectEvent((url: string) =>
+    hostFiles || guestLoopbackAddress(url) === null ? openInSystemBrowser(url) : openLink(url),
+  );
   const openLinkInPreview = useEffectEvent(
     (url: string, forceBrowser: boolean, fallbackToBrowser: () => void) =>
       openTerminalLinkInPreview({
@@ -804,7 +809,7 @@ function TerminalSessionViewport({
         threadRef,
         openPreview,
         fallbackToBrowser,
-        forceBrowser: forceBrowser || (!hostFiles && guestLoopbackAddress(url) !== null),
+        forceBrowser: forceBrowser || !hostFiles,
       }),
   );
 

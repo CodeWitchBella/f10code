@@ -50,8 +50,18 @@ export function canOpenLinksInApp(threadRef: ScopedThreadRef | null | undefined)
   return (
     threadRef != null &&
     readEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope) &&
-    isPreviewAvailableFor(threadRef.environmentId) &&
-    // The server refuses previews for VM threads: their localhost is the guest's, not the host's.
+    isPreviewAvailableFor(threadRef) &&
+    // A VM thread's tabs reach little beyond its own servers; those open by `canOpenGuestPages`.
     readThreadShell(threadRef)?.isolation !== "vm"
+  );
+}
+
+/** Whether links to the servers in the thread's VM open in the browser panel, their only way. */
+export function canOpenGuestPages(threadRef: ScopedThreadRef | null | undefined): boolean {
+  return (
+    threadRef != null &&
+    readThreadShell(threadRef)?.isolation === "vm" &&
+    readEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope) &&
+    isPreviewAvailableFor(threadRef)
   );
 }

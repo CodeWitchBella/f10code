@@ -619,6 +619,8 @@ function resolveThreadProjectKey(ref: ScopedThreadRef): string | undefined {
 }
 
 export function recordVisitForThread(ref: ScopedThreadRef, url: string, at?: number): void {
+  // The project's other threads share the history, and mean another machine's localhost by it.
+  if (readThreadShell(ref)?.isolation === "vm") return;
   const threadKey = scopedThreadKey(ref);
   const projectKey = resolveThreadProjectKey(ref);
   const state = useBrowserHistoryStore.getState();
@@ -680,7 +682,7 @@ function recordPreviewTitles(
   );
   for (const session of sessions) {
     const status = session.navStatus;
-    if (session.profileId === INCOGNITO_BROWSER_PROFILE_ID) continue;
+    if (session.vm || session.profileId === INCOGNITO_BROWSER_PROFILE_ID) continue;
     if (status._tag !== "Success" || !status.title || !include(session, status.url)) continue;
     state.setTitleForUrl(projectKey, status.url, status.title, {
       environmentHostname,

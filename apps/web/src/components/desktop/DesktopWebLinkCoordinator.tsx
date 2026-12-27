@@ -67,7 +67,9 @@ function threadShowingBrowser(
   threadRef: ScopedThreadRef | null,
   fileEnvironmentId: EnvironmentId | null,
 ): ScopedThreadRef | null {
-  if (threadRef === null || !isPreviewAvailableFor(threadRef.environmentId)) return null;
+  if (threadRef === null || !isPreviewAvailableFor(threadRef)) return null;
+  // Its tabs reach little beyond its own servers, and no file of this machine.
+  if (readThreadShell(threadRef)?.isolation === "vm") return null;
   if (fileEnvironmentId !== null && threadRef.environmentId !== fileEnvironmentId) return null;
   const surface = selectActiveRightPanelSurface(
     useRightPanelStore.getState().byThreadKey,

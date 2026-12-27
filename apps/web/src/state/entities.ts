@@ -481,6 +481,30 @@ export function readEnvironmentSupportsServerBrowser(environmentId: EnvironmentI
   );
 }
 
+const environmentSupportsVmPreviewsAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .vmServerPreviews === true,
+  ).pipe(Atom.withLabel(`web-env-supports-vm-previews:${environmentId}`)),
+);
+
+/** Whether the environment draws the servers in a VM thread's VM. */
+export function useEnvironmentSupportsVmPreviews(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null
+      ? FALSE_BOOLEAN_ATOM
+      : environmentSupportsVmPreviewsAtomFamily(environmentId),
+  );
+}
+
+export function readEnvironmentSupportsVmPreviews(environmentId: EnvironmentId): boolean {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .vmServerPreviews === true
+  );
+}
+
 export function readEnvironmentServerConfigLoaded(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(environmentServerConfigsAtom).has(environmentId);
 }

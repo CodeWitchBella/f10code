@@ -40,7 +40,7 @@ export async function openTerminalLinkInPreview<E>(
   const supportsPreview =
     !input.forceBrowser &&
     isWebUrl(input.url) &&
-    isPreviewAvailableFor(input.threadRef.environmentId) &&
+    isPreviewAvailableFor(input.threadRef) &&
     input.threadRef.threadId.length > 0 &&
     (await resolveBrowserLinkTargetPreference()) === "app";
 
@@ -56,7 +56,7 @@ export async function openTerminalLinkInPreview<E>(
   };
 
   const defaults = await resolveBrowserDefaults();
-  const runtime = previewRuntimeFor(input.threadRef.environmentId);
+  const runtime = previewRuntimeFor(input.threadRef);
   const result = await input.openPreview({
     environmentId: input.threadRef.environmentId,
     input: {

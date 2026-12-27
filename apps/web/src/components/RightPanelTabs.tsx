@@ -16,6 +16,7 @@ import { Atom } from "effect/reactivity";
 import { useProjects, useServerConfigs, useWebsiteIconsAllowed } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
 import type {
+  BrowserProfile,
   ContextMenuItem,
   EnvironmentId,
   IssueTrackerKind,
@@ -199,7 +200,7 @@ export interface RightPanelTabsProps {
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
-  /** The thread runs in a VM, so browser, files, diff and devices would show the host instead. */
+  /** The thread runs in a VM, whose browser tabs share one browser without profiles. */
   vmThread?: boolean;
   /** Leaves Files out, rather than showing it as off: the thread's VM has none yet. */
   filesHidden?: boolean;
@@ -234,6 +235,10 @@ const SURFACE_DISABLED_REASONS = {
 } as const;
 
 const VM_THREAD_SURFACE_REASON = msg("Not available in VM threads.");
+const NO_BROWSER_PROFILES: ReadonlyArray<BrowserProfile> = [];
+const VM_THREAD_BROWSER_REASON = msg(
+  "The server this thread runs on can't open a VM's servers in the browser panel.",
+);
 // A VM thread's diff shows its turn diffs, so it opens after the first turn. `filesHidden` covers a
 // thread that hasn't started, which has no VM yet.
 const VM_THREAD_DIFF_REASON = msg("No completed turns yet.");
@@ -406,8 +411,8 @@ function RightPanelEmptyState(props: {
   const gt = useGT();
   const messages = useMessages();
   const [highlight, setHighlight] = useState(-1);
-  const hostSurfaceHint = (hint: string) =>
-    messages(props.vmThread ? VM_THREAD_SURFACE_REASON : hint);
+  const hostSurfaceHint = (hint: string, vmReason: string = VM_THREAD_SURFACE_REASON) =>
+    messages(props.vmThread ? vmReason : hint);
 
   const actions = [
     {
@@ -415,7 +420,7 @@ function RightPanelEmptyState(props: {
       icon: Globe2,
       shortcut: "B",
       available: props.browserAvailable,
-      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.browser),
+      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.browser, VM_THREAD_BROWSER_REASON),
       onClick: props.onAddBrowser,
     },
     {
@@ -1312,7 +1317,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
-  const browserProfiles = useBrowserDefaults().profiles;
+  const allBrowserProfiles = useBrowserDefaults().profiles;
+  const browserProfiles = props.vmThread ? NO_BROWSER_PROFILES : allBrowserProfiles;
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
@@ -1391,7 +1397,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       shortcut: "B",
       available: props.browserAvailable,
       disabledReason: messages(
-        props.vmThread ? VM_THREAD_SURFACE_REASON : SURFACE_DISABLED_REASONS.browser,
+        props.vmThread ? VM_THREAD_BROWSER_REASON : SURFACE_DISABLED_REASONS.browser,
       ),
       onClick: props.onAddBrowser,
     },
@@ -1890,7 +1896,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                   >
                     {addSurfaceActions.map((action) => {
                       const Icon = action.icon;
-                      if (action.label === "Browser" && action.available) {
+                      if (
+                        action.label === "Browser" &&
+                        action.available &&
+                        browserProfiles.length > 0
+                      ) {
                         return (
                           <MenuSub key={action.label}>
                             <MenuSubTrigger

@@ -209,12 +209,24 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         if (!threadRef || (!canOperatePreview(threadRef.environmentId) && !readPreviewOpen())) {
           return;
         }
-        if (!isPreviewAvailableFor(threadRef.environmentId)) {
+        if (!isPreviewAvailableFor(threadRef)) {
           toastManager.add(
             stackedThreadToast({
               type: "info",
-              title: m(msg("Preview is desktop-only")),
-              description: m(msg("Open T3 Code in the desktop app to use the in-app preview.")),
+              ...(readThreadShell(threadRef)?.isolation === "vm"
+                ? {
+                    title: m(
+                      msg(
+                        "The server this thread runs on can't open a VM's servers in the browser panel.",
+                      ),
+                    ),
+                  }
+                : {
+                    title: m(msg("Preview is desktop-only")),
+                    description: m(
+                      msg("Open T3 Code in the desktop app to use the in-app preview."),
+                    ),
+                  }),
             }),
           );
           return;

@@ -347,6 +347,7 @@ import {
   readThreadShell,
   resolveThreadDetailRef,
   useEnvironmentSupportsServerBrowser,
+  useEnvironmentSupportsVmPreviews,
   useProject,
   useQuietThreadProjection,
   useThreadUpdatedAt,
@@ -1341,8 +1342,12 @@ export default function ChatView(props: ChatViewProps) {
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
   );
-  const browserAvailable =
-    !vmThread && (isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser);
+  const vmPreviewsSupported = useEnvironmentSupportsVmPreviews(
+    activeThreadRef?.environmentId ?? null,
+  );
+  const browserAvailable = vmThread
+    ? vmPreviewsSupported
+    : isPreviewSupportedInRuntime() || activeEnvironmentServerBrowser;
   const activeThreadShell = serverThread;
   const limitRecoveryRun =
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"

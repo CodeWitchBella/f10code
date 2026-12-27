@@ -100,7 +100,7 @@ interface ThreadDetailsPanelProps extends Pick<
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
   onEnvModeChange: (mode: EnvMode) => void;
   envMode: EnvMode;
-  /** The agent works in the thread's VM, so the project folder's git and servers don't apply. */
+  /** The agent works in the thread's VM, so the project folder's git doesn't apply. */
   vmThread?: boolean;
   /** The branch of a VM thread past its first message, which it keeps. */
   startedVmBranch?: string | null;
@@ -370,7 +370,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             />
           ) : null,
           servers:
-            density === "full" && !props.draftId && !props.vmThread && visible.servers ? (
+            density === "full" && !props.draftId && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
             ) : null,
           automations:

@@ -1019,7 +1019,10 @@ function useChatMarkdownState(
   const openDeferredMarkdownLink = useOpenLink(threadRef);
   const openInSystemBrowser = useOpenInSystemBrowser(environmentId, hostFiles);
   const openExternalLink = (href: string) =>
-    openInSystemBrowser(href).catch((cause: unknown) => {
+    (hostFiles || guestLoopbackAddress(href) === null
+      ? openInSystemBrowser(href)
+      : openDeferredMarkdownLink(href)
+    ).catch((cause: unknown) => {
       reportMarkdownActionFailure({ operation: "open-link-external", target: href }, cause);
       toastManager.add(
         stackedThreadToast({
@@ -1789,7 +1792,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
           ? null
           : { environmentId, input: issueTarget.ref };
       const isSameDocumentLink = href?.startsWith("#") ?? false;
-      // Every route to a guest's loopback address ends at this device's, or the host's.
+      // Only the browser panel leads to a guest's loopback address. Any other route ends at this
+      // device's, or the host's.
       const guestLoopback =
         !hostFiles &&
         href !== undefined &&
@@ -1816,9 +1820,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                 }
               : undefined;
       const canOpenInPreview =
-        canOperatePreview &&
-        Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId)) &&
-        !guestLoopback;
+        canOperatePreview && hostFiles && Boolean(threadRef && isPreviewAvailableFor(threadRef));
       const linkChildren = <MarkdownLinkContext value>{children}</MarkdownLinkContext>;
       const link = (
         <a

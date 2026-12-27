@@ -4,6 +4,7 @@ import {
   type EnvironmentId,
   type PreviewRuntime,
   type PreviewSessionSnapshot,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
@@ -14,10 +15,14 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import {
   readEnvironmentSupportsServerBrowser,
+  readEnvironmentSupportsVmPreviews,
+  readThreadShell,
   useEnvironmentSupportsServerBrowser,
+  useEnvironmentSupportsVmPreviews,
 } from "~/state/entities";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { readEnvironmentHttpUnavailable, useEnvironmentHttpUnavailable } from "~/state/session";
+import { useIsVmThread } from "~/state/vmThread";
 
 import { tunnelsEnvironmentLoopback } from "./browserTargetResolver";
 
@@ -31,7 +36,13 @@ const desktopLoadsLoopbackAtom = Atom.family((environmentId: EnvironmentId) =>
   }).pipe(Atom.withLabel(`preview:desktop-loads-loopback:${environmentId}`)),
 );
 
-export function previewRuntimeFor(environmentId: EnvironmentId): PreviewRuntime | undefined {
+const readIsVmThread = (threadRef: ScopedThreadRef) =>
+  readThreadShell(threadRef)?.isolation === "vm";
+
+export function previewRuntimeFor(threadRef: ScopedThreadRef): PreviewRuntime | undefined {
+  const { environmentId } = threadRef;
+  // Only the browser the server keeps for the VM reaches it. Any other opens the host's ports.
+  if (readIsVmThread(threadRef)) return "server";
   if (!readEnvironmentSupportsServerBrowser(environmentId)) return undefined;
   // Without its tunnel, another environment's tabs stream from it, as on the web.
   if (
@@ -49,9 +60,9 @@ export function alternatePreviewRuntime(
   primaryEnvironmentId: EnvironmentId | null,
   serverBrowser: boolean,
   desktopLoadsLoopback: boolean,
-  snapshot: Pick<PreviewSessionSnapshot, "runtime"> | null | undefined,
+  snapshot: Pick<PreviewSessionSnapshot, "runtime" | "vm"> | null | undefined,
 ): PreviewRuntime | null {
-  if (!snapshot || !serverBrowser || !isPreviewSupportedInRuntime()) return null;
+  if (!snapshot || snapshot.vm || !serverBrowser || !isPreviewSupportedInRuntime()) return null;
   if (environmentId === primaryEnvironmentId) return null;
   if (snapshot.runtime === "server") return desktopLoadsLoopback ? "desktop" : null;
   return "server";
@@ -62,17 +73,22 @@ export function useDesktopLoadsLoopback(environmentId: EnvironmentId): boolean {
 }
 
 // Both runtimes reach a remote environment's pages over its HTTP (tunnel or stream).
-export function isPreviewAvailableFor(environmentId: EnvironmentId): boolean {
-  return (
-    !readEnvironmentHttpUnavailable(environmentId) &&
-    (isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(environmentId))
-  );
+export function isPreviewAvailableFor(threadRef: ScopedThreadRef): boolean {
+  const { environmentId } = threadRef;
+  if (readEnvironmentHttpUnavailable(environmentId)) return false;
+  return readIsVmThread(threadRef)
+    ? readEnvironmentSupportsVmPreviews(environmentId)
+    : isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(environmentId);
 }
 
-export function usePreviewAvailable(environmentId: EnvironmentId | null): boolean {
+export function usePreviewAvailable(threadRef: ScopedThreadRef | null): boolean {
+  const environmentId = threadRef?.environmentId ?? null;
+  const vmThread = useIsVmThread(threadRef);
   const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
+  const vmPreviews = useEnvironmentSupportsVmPreviews(environmentId);
   const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
-  return !httpUnavailable && (isPreviewSupportedInRuntime() || serverBrowser);
+  if (httpUnavailable) return false;
+  return vmThread ? vmPreviews : isPreviewSupportedInRuntime() || serverBrowser;
 }
 
 export function rendersServerTabNatively(

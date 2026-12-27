@@ -30,6 +30,8 @@ import {
   useRightPanelStore,
 } from "~/rightPanelStore";
 
+import { readThreadShell } from "~/state/entities";
+
 import { resolveBrowserDefaults } from "./browserDefaults";
 import { getMessages, msg } from "gt-react";
 import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
@@ -76,7 +78,7 @@ export async function openUrlInPreview<E>(input: {
   if (isBrowserSettingsReadError(defaults)) {
     return AsyncResult.failure(Cause.fail(defaults));
   }
-  const runtime = previewRuntimeFor(threadRef.environmentId);
+  const runtime = previewRuntimeFor(threadRef);
   const previousActiveTabId = readThreadPreviewState(threadRef).activeTabId;
   // The server changes the active tab, not panel selection; selection changes come from the user.
   const selectedSurface = () =>
@@ -130,7 +132,11 @@ export async function openFileInPreview<AssetError, PreviewError>(input: {
     AssetError | PreviewError | BrowserPreviewUnavailableError | BrowserSettingsReadError
   >
 > {
-  if (!isPreviewAvailableFor(input.threadRef.environmentId)) {
+  // The files are the host's, which a VM's browser can't reach.
+  if (
+    !isPreviewAvailableFor(input.threadRef) ||
+    readThreadShell(input.threadRef)?.isolation === "vm"
+  ) {
     return AsyncResult.failure(
       Cause.fail(
         new BrowserPreviewUnavailableError({

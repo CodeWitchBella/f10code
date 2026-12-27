@@ -258,6 +258,7 @@ vi.mock("../state/terminalSessions", async () => {
 vi.mock("../state/session", () => ({
   useEnvironmentScope: () => true,
   readEnvironmentScope: () => true,
+  readEnvironmentHttpUnavailable: () => false,
 }));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand:

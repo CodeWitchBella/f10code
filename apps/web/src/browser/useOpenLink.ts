@@ -9,7 +9,9 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useHostFiles } from "~/state/vmThread";
 
 import {
+  canOpenGuestPages,
   canOpenLinksInApp,
+  isWebUrl,
   resolveBrowserLinkTargetPreference,
   resolveLinkTarget,
   type ResolveLinkTargetInput,
@@ -36,13 +38,16 @@ export function useOpenLink(threadRef: ScopedThreadRef | null | undefined): (
   );
   return async (url, options = {}) => {
     const targetThreadRef = options.threadRef ?? threadRef;
-    const target = resolveLinkTarget({
-      url,
-      event: options.event ?? NO_MODIFIER,
-      preference: await resolveBrowserLinkTargetPreference(),
-      canOpenInApp:
-        canOpenLinksInApp(targetThreadRef) && (hostLoopback || guestLoopbackAddress(url) === null),
-    });
+    const guestPage = !hostLoopback && guestLoopbackAddress(url) !== null;
+    const target =
+      guestPage && isWebUrl(url) && canOpenGuestPages(targetThreadRef)
+        ? "app"
+        : resolveLinkTarget({
+            url,
+            event: options.event ?? NO_MODIFIER,
+            preference: await resolveBrowserLinkTargetPreference(),
+            canOpenInApp: !guestPage && canOpenLinksInApp(targetThreadRef),
+          });
     if (target === "app" && targetThreadRef) {
       const result = await openUrlInPreview({ threadRef: targetThreadRef, url, openPreview });
       if (isAtomCommandInterrupted(result)) return;
@@ -51,7 +56,7 @@ export function useOpenLink(threadRef: ScopedThreadRef | null | undefined): (
         return;
       }
       const failure = squashAtomCommandFailure(result);
-      if (isBrowserSettingsReadError(failure)) throw failure;
+      if (guestPage || isBrowserSettingsReadError(failure)) throw failure;
       console.error(result.cause);
     }
     await openInSystemBrowser(url);
