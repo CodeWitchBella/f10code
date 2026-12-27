@@ -431,6 +431,13 @@ interface ThreadEntry {
   failure: VmState["failure"];
 }
 
+/** A start whose caller may leave before it is done. */
+interface VmStart {
+  /** Firecracker is starting or running: ending it now would lose the guest's memory. */
+  launching: boolean;
+  callerLeft: boolean;
+}
+
 /** What a thread may be told of a setup that couldn't be made: never a host path. */
 const setupMissing = (cause: unknown): VmSetupMissing => {
   if (isVmHostStepError(cause)) {
@@ -480,6 +487,9 @@ const make = Effect.gen(function* () {
   const layerScope = yield* Effect.scope;
   // Every VM's scope forks from this one, so the graceful stop below runs before any of them closes.
   const vmsScope = yield* Scope.fork(layerScope);
+  // Starts outlive callers that leave. Closes before the VMs' scope, whose exit watches an
+  // interrupted start's cleanup needs.
+  const startsScope = yield* Scope.fork(layerScope, "parallel");
 
   const layersAt = (root: string) =>
     makeProjectLayers({ directory: path.join(root, "layers"), searchPath: environment.PATH });
@@ -1996,6 +2006,7 @@ const make = Effect.gen(function* () {
     settings: VmSettings,
     rootless: VmLaunch,
     needs: VmEnsureOptions["needs"],
+    start: VmStart,
   ) {
     const vmId = entry.vmId;
     const { paths, slotUid } =
@@ -2384,6 +2395,7 @@ const make = Effect.gen(function* () {
       });
     }
     if (recorded !== undefined && changed?.length === 0) {
+      start.launching = true;
       const restored = yield* launch(recorded).pipe(
         Effect.tapError((cause) =>
           Effect.logWarning(
@@ -2404,6 +2416,8 @@ const make = Effect.gen(function* () {
       }
     }
     if (needs === "memory") return yield* new VmNotRunningError({ vmId });
+    start.launching = false;
+    if (start.callerLeft) return yield* Effect.interrupt;
     // Before making a setup, which can take long enough for Claude's drive to be replaced.
     yield* linkBootFiles.pipe(Effect.mapError(fail("start")));
     let remake: VmSetupRemake | undefined;
@@ -2427,6 +2441,7 @@ const make = Effect.gen(function* () {
       setup = remade.setup;
       remake = { vmId, ...(remade.missing === undefined ? {} : { missing: remade.missing }) };
     }
+    start.launching = true;
     yield* discardHibernation(paths).pipe(Effect.mapError(fail("start")));
     const vm = yield* launch(undefined);
     if (remake !== undefined) yield* PubSub.publish(setupRemakes, remake);
@@ -2885,166 +2900,205 @@ const make = Effect.gen(function* () {
     ),
   });
 
+  /** Under the thread's lock, in a fiber of the runtime's. */
+  const startVm = Effect.fnUntraced(function* (
+    entry: ThreadEntry,
+    needs: VmEnsureOptions["needs"],
+    start: VmStart,
+  ) {
+    const vmId = entry.vmId;
+    const settings = yield* config.settings;
+    const images = yield* imageDirectory;
+    const hostNow = Effect.gen(function* () {
+      const host = yield* hostReport;
+      if ("problem" in host) {
+        return yield* new VmUnavailableError({
+          reason: "flatpak-sandbox",
+          detail: host.problem.detail,
+        });
+      }
+      const status = yield* isolationStatus(settings, host.report);
+      const probe = yield* probeHost({
+        imageDirectory: images,
+        binaryDirectory: launcherHost.binaries ?? images,
+        kvmDevice: KVM_DEVICE,
+        searchPath: environment.PATH,
+        missingGuestAgent: guestAgentProbe,
+        buildsMissingImage: imageGate.buildsMissing,
+        userManagerSocket,
+        isolated: status.isolation.level === "isolated",
+        reported: host.report,
+        osRelease,
+        aptSuite: config.aptSuite,
+      });
+      if (!probe.availability.available || !("files" in probe)) {
+        return yield* new VmUnavailableError({
+          reason: probe.availability.reason ?? "unsupported-platform",
+          detail: probe.availability.detail,
+        });
+      }
+      return { status, probe };
+    });
+    const { status, probe } = yield* hostNow;
+    entry.transition = "starting";
+    entry.failure = undefined;
+    yield* publish(vmId);
+    // A build lands the image under the same paths, so the probe's files stay valid.
+    const waitForImage = Effect.gen(function* () {
+      const wait = yield* imageGate.wait;
+      if (wait === undefined) return;
+      entry.waitingFor = "image";
+      yield* publish(vmId);
+      const reportProgress = imageGate.progress.pipe(
+        Stream.runForEach((percent) =>
+          Effect.suspend(() => {
+            entry.imageProgress = percent;
+            return publish(vmId);
+          }),
+        ),
+        Effect.andThen(Effect.never),
+      );
+      yield* wait.pipe(
+        Effect.raceFirst(reportProgress),
+        Effect.ensuring(
+          Effect.sync(() => {
+            entry.waitingFor = undefined;
+            entry.imageProgress = undefined;
+          }),
+        ),
+      );
+    });
+    const gateImage = waitForImage.pipe(
+      Effect.mapError(
+        (cause) => new VmBootError({ vmId, stage: "start", cause, detail: cause.message }),
+      ),
+    );
+    // Only a missing folder fails it: a read-only images folder still boots.
+    const markUsed = markImageUsed(images).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag !== "NotFound",
+        (cause) => Effect.logWarning("Could not mark the VM image used", { cause }),
+      ),
+    );
+    // Marked before anything links from it, so no sweep takes it from this boot; a sweep that
+    // took it first leaves it to the image's download, or `vp run vm:image` on a dev server.
+    const prepareImage = gateImage.pipe(
+      Effect.andThen(markUsed),
+      Effect.catchTags({ PlatformError: () => gateImage.pipe(Effect.andThen(markUsed)) }),
+      Effect.catchTags({
+        PlatformError: () =>
+          Effect.fail(
+            new VmUnavailableError({ reason: "rootfs-missing", detail: probe.files.rootfs }),
+          ),
+      }),
+      Effect.tap(() => sweepImages),
+    );
+    const booted = yield* prepareImage.pipe(
+      // The image's first download brings the launcher.
+      Effect.andThen(
+        status.isolation.reason === "launcher-missing"
+          ? hostNow
+          : Effect.succeed({ status, probe }),
+      ),
+      Effect.flatMap((host) =>
+        chooseHome(vmId, host.status).pipe(
+          Effect.flatMap((home) =>
+            boot(
+              entry,
+              home,
+              host.probe.files,
+              host.probe.tools,
+              settings,
+              host.status.launch,
+              needs,
+              start,
+            ),
+          ),
+        ),
+      ),
+      Effect.tap(({ vm }) =>
+        Effect.sync(() => {
+          entry.vm = vm;
+        }),
+      ),
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (error._tag === "VmNotRunningError") return;
+          entry.failure = {
+            stage:
+              error._tag === "VmInUseError"
+                ? "in-use"
+                : error._tag === "VmUnavailableError"
+                  ? "start"
+                  : error.stage,
+            message: error.message,
+          };
+        }),
+      ),
+      Effect.ensuring(
+        Effect.suspend(() => {
+          entry.transition = undefined;
+          return publish(vmId);
+        }),
+      ),
+    );
+    yield* booted.restored ? reattachPersistent(entry, booted.vm) : losePersistent(entry);
+    yield* scheduleIdleStop(entry, booted.vm);
+    return makeHandle(entry, booted.vm, booted.createdDisk);
+  });
+
+  /**
+   * A caller that leaves (a closed file, a cut request) must not end a VM that is resuming: its
+   * snapshot is gone by then. So the runtime owns the start and the lock it holds, and the VM goes
+   * idle as usual if nobody wants it. What comes before Firecracker, which can be a long setup
+   * build, still ends with its caller.
+   */
   const ensure = Effect.fn("VmRuntime.ensure")(function* (vmId: VmId, options?: VmEnsureOptions) {
     yield* Effect.annotateCurrentSpan({ vmId });
     const entry = entryFor(vmId);
-    return yield* withLock(
-      entry,
+    const release = Semaphore.release(entry.lock, 1);
+    const running = Effect.gen(function* () {
+      if (entry.vm !== undefined && !entry.vm.stopping) {
+        return makeHandle(entry, entry.vm, false);
+      }
+      if (options?.needs !== undefined) {
+        const left = yield* deriveState(vmId);
+        if (options.needs === "memory" ? left.hibernated !== true : left.status === "absent") {
+          return yield* new VmNotRunningError({ vmId });
+        }
+      }
+      // A start now would take the snapshot the server stop is about to write or just wrote.
+      if (shutdownDeadline !== undefined) {
+        return yield* new VmBootError({
+          vmId,
+          stage: "start",
+          detail: "The server is stopping.",
+        });
+      }
+      return undefined;
+    });
+    return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        if (entry.vm !== undefined && !entry.vm.stopping) {
-          return makeHandle(entry, entry.vm, false);
+        yield* restore(Semaphore.take(entry.lock, 1));
+        const handle = yield* restore(running).pipe(Effect.onError(() => release));
+        if (handle !== undefined) {
+          yield* release;
+          return handle;
         }
-        if (options?.needs !== undefined) {
-          const left = yield* deriveState(vmId);
-          if (options.needs === "memory" ? left.hibernated !== true : left.status === "absent") {
-            return yield* new VmNotRunningError({ vmId });
-          }
-        }
-        // A start now would take the snapshot the server stop is about to write or just wrote.
-        if (shutdownDeadline !== undefined) {
-          return yield* new VmBootError({
-            vmId,
-            stage: "start",
-            detail: "The server is stopping.",
-          });
-        }
-        const settings = yield* config.settings;
-        const images = yield* imageDirectory;
-        const hostNow = Effect.gen(function* () {
-          const host = yield* hostReport;
-          if ("problem" in host) {
-            return yield* new VmUnavailableError({
-              reason: "flatpak-sandbox",
-              detail: host.problem.detail,
-            });
-          }
-          const status = yield* isolationStatus(settings, host.report);
-          const probe = yield* probeHost({
-            imageDirectory: images,
-            binaryDirectory: launcherHost.binaries ?? images,
-            kvmDevice: KVM_DEVICE,
-            searchPath: environment.PATH,
-            missingGuestAgent: guestAgentProbe,
-            buildsMissingImage: imageGate.buildsMissing,
-            userManagerSocket,
-            isolated: status.isolation.level === "isolated",
-            reported: host.report,
-            osRelease,
-            aptSuite: config.aptSuite,
-          });
-          if (!probe.availability.available || !("files" in probe)) {
-            return yield* new VmUnavailableError({
-              reason: probe.availability.reason ?? "unsupported-platform",
-              detail: probe.availability.detail,
-            });
-          }
-          return { status, probe };
-        });
-        const { status, probe } = yield* hostNow;
-        entry.transition = "starting";
-        entry.failure = undefined;
-        yield* publish(vmId);
-        // A build lands the image under the same paths, so the probe's files stay valid.
-        const waitForImage = Effect.gen(function* () {
-          const wait = yield* imageGate.wait;
-          if (wait === undefined) return;
-          entry.waitingFor = "image";
-          yield* publish(vmId);
-          const reportProgress = imageGate.progress.pipe(
-            Stream.runForEach((percent) =>
-              Effect.suspend(() => {
-                entry.imageProgress = percent;
-                return publish(vmId);
-              }),
-            ),
-            Effect.andThen(Effect.never),
-          );
-          yield* wait.pipe(
-            Effect.raceFirst(reportProgress),
-            Effect.ensuring(
-              Effect.sync(() => {
-                entry.waitingFor = undefined;
-                entry.imageProgress = undefined;
-              }),
-            ),
-          );
-        });
-        const gateImage = waitForImage.pipe(
-          Effect.mapError(
-            (cause) => new VmBootError({ vmId, stage: "start", cause, detail: cause.message }),
-          ),
+        const start: VmStart = { launching: false, callerLeft: false };
+        const fiber = yield* startVm(entry, options?.needs, start).pipe(
+          Effect.interruptible,
+          Effect.ensuring(release),
+          Effect.forkIn(startsScope, { uninterruptible: true }),
         );
-        // Only a missing folder fails it: a read-only images folder still boots.
-        const markUsed = markImageUsed(images).pipe(
-          Effect.catchIf(
-            (error) => error.reason._tag !== "NotFound",
-            (cause) => Effect.logWarning("Could not mark the VM image used", { cause }),
-          ),
-        );
-        // Marked before anything links from it, so no sweep takes it from this boot; a sweep that
-        // took it first leaves it to the image's download, or `vp run vm:image` on a dev server.
-        const prepareImage = gateImage.pipe(
-          Effect.andThen(markUsed),
-          Effect.catchTags({ PlatformError: () => gateImage.pipe(Effect.andThen(markUsed)) }),
-          Effect.catchTags({
-            PlatformError: () =>
-              Effect.fail(
-                new VmUnavailableError({ reason: "rootfs-missing", detail: probe.files.rootfs }),
-              ),
-          }),
-          Effect.tap(() => sweepImages),
-        );
-        const booted = yield* prepareImage.pipe(
-          // The image's first download brings the launcher.
-          Effect.andThen(
-            status.isolation.reason === "launcher-missing"
-              ? hostNow
-              : Effect.succeed({ status, probe }),
-          ),
-          Effect.flatMap((host) =>
-            chooseHome(vmId, host.status).pipe(
-              Effect.flatMap((home) =>
-                boot(
-                  entry,
-                  home,
-                  host.probe.files,
-                  host.probe.tools,
-                  settings,
-                  host.status.launch,
-                  options?.needs,
-                ),
-              ),
-            ),
-          ),
-          Effect.tap(({ vm }) =>
+        return yield* restore(Fiber.join(fiber)).pipe(
+          Effect.onInterrupt(() =>
             Effect.sync(() => {
-              entry.vm = vm;
-            }),
-          ),
-          Effect.tapError((error) =>
-            Effect.sync(() => {
-              if (error._tag === "VmNotRunningError") return;
-              entry.failure = {
-                stage:
-                  error._tag === "VmInUseError"
-                    ? "in-use"
-                    : error._tag === "VmUnavailableError"
-                      ? "start"
-                      : error.stage,
-                message: error.message,
-              };
-            }),
-          ),
-          Effect.ensuring(
-            Effect.suspend(() => {
-              entry.transition = undefined;
-              return publish(vmId);
+              start.callerLeft = true;
+              if (!start.launching) fiber.interruptUnsafe();
             }),
           ),
         );
-        yield* booted.restored ? reattachPersistent(entry, booted.vm) : losePersistent(entry);
-        yield* scheduleIdleStop(entry, booted.vm);
-        return makeHandle(entry, booted.vm, booted.createdDisk);
       }),
     );
   }, provideHost);
@@ -3218,7 +3272,7 @@ const make = Effect.gen(function* () {
 
   // Every running VM hibernates, in use or not, by a deadline set at the first stop; a second
   // stop only takes VMs whose boot finished since. One another stop is already ending is left to
-  // it, one still booting stops with its scope, and one not hibernated in time is killed, its
+  // it, one still booting stops with its start's scope, and one not hibernated in time is killed, its
   // unfinished snapshot dropped with it.
   const stopAll = Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
@@ -3273,7 +3327,11 @@ const make = Effect.gen(function* () {
   );
   yield* Effect.addFinalizer(() =>
     Effect.suspend(() =>
-      signalStop === undefined ? stopAll : Fiber.await(signalStop).pipe(Effect.andThen(stopAll)),
+      signalStop === undefined ? stopAll : Fiber.await(signalStop).pipe(Effect.asVoid),
+    ).pipe(
+      // Then any whose start was done only during that stop.
+      Effect.andThen(Scope.close(startsScope, Exit.void)),
+      Effect.andThen(stopAll),
     ),
   );
 

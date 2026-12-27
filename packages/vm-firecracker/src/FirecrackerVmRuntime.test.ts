@@ -633,6 +633,12 @@ describe("FirecrackerVmRuntime", () => {
         const awaitState = (matches: (state: VmState) => boolean) =>
           Stream.fromQueue(states).pipe(Stream.takeUntil(matches), Stream.runDrain);
 
+        // Nothing runs yet, so a caller that leaves takes its start along.
+        const left = yield* runtime.ensure(vmId).pipe(Effect.forkScoped);
+        yield* awaitState((state) => state.waitingFor === "image" && state.imageProgress === 42);
+        yield* Fiber.interrupt(left);
+        yield* runtime.stop(vmId);
+
         const start = yield* runtime.ensure(vmId).pipe(Effect.flip, Effect.forkScoped);
         yield* awaitState((state) => state.waitingFor === "image" && state.imageProgress === 42);
         yield* Deferred.succeed(rebuilt, undefined);
@@ -1023,6 +1029,22 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* sleeper(again, "sleep 8888"), second);
           assert.equal(yield* blobSum(again), blob);
           assert.equal((yield* again.exec({ command: ["cat", "/dev/shm/late"] })).stdout, "late\n");
+
+          // A caller that leaves once the resume has dropped the snapshot doesn't take the VM along,
+          // and doesn't keep it awake.
+          for (const options of [{ needs: "memory" }, undefined] as const) {
+            assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+            yield* awaitState("hibernated");
+            const reader = yield* runtime.ensure(vmId, options).pipe(Effect.forkScoped);
+            yield* fs
+              .exists(vmstate())
+              .pipe(
+                Effect.repeat({ while: (kept) => kept }),
+                Effect.andThen(Fiber.interrupt(reader)),
+              );
+            const kept = yield* runtime.ensure(vmId, { needs: "memory" });
+            assert.equal(yield* sleeper(kept), pid);
+          }
 
           // A stop (Stop VM, Force stop) drops what a hibernated VM kept.
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
