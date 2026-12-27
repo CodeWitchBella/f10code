@@ -20,7 +20,7 @@ const requirePlaywright = NodeModule.createRequire(import.meta.url);
 const loadPlaywright = () =>
   requirePlaywright("playwright-core") as typeof import("playwright-core");
 
-const BADGE_STUB = `if (typeof WorkerNavigator === "function") for (const name of ["setAppBadge", "clearAppBadge"]) WorkerNavigator.prototype[name] = () => Promise.resolve();`;
+export const BADGE_STUB = `if (typeof WorkerNavigator === "function") for (const name of ["setAppBadge", "clearAppBadge"]) WorkerNavigator.prototype[name] = () => Promise.resolve();`;
 
 interface CdpSession {
   send(method: string, params?: object): Promise<unknown>;
@@ -144,7 +144,6 @@ export const presentAsChrome = async (
 /** The one context of a browser that keeps nothing, for pages that may not save a file either. */
 export const connectBrowser = async (transport: ConnectOverCDPTransport) => {
   const browser = await loadPlaywright().chromium.connectOverCDP(transport, { timeout: 30_000 });
-  stubWorkerBadges(browser);
   return browser.newContext({
     viewport: { width: 1280, height: 800 },
     deviceScaleFactor: 2,

@@ -3,6 +3,8 @@
  * pages are the guest's, so each runs in Chrome's sandbox under a memory limit, keeps nothing on
  * disk, and has no network but `VmNetworkProxy.servePreview`.
  */
+import * as NodeOS from "node:os";
+
 import type { ThreadId, VmId } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import type { VmPreviewProxy } from "@t3tools/vm-firecracker/preview-proxy";
@@ -24,7 +26,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type { BrowserContext, ConnectOverCDPTransport } from "playwright-core";
+import type { BrowserContext } from "playwright-core";
 
 import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
@@ -35,12 +37,16 @@ import * as VmNetworkProxy from "../vm/VmNetworkProxy.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { connectBrowser } from "./ServerBrowserContexts.ts";
+import { makeMessageReader, makeTransport } from "./vmBrowserTransport.ts";
 
 const MEMORY_BYTES = 2 * 1024 ** 3;
 const MAX_BROWSERS = 8;
 const MAX_TABS_PER_VM = 8;
 /** How long a hidden page still reaches its VM, so a look at another panel doesn't reload it. */
 const HIDDEN_GRACE = "30 seconds";
+const DIRECTORY_PREFIX = "t3-vm-browser-";
+/** Each carries the pid of its server. */
+const LEFTOVER = /^t3-vm-browser-(\d+)-/u;
 const LAUNCH_TIMEOUT = "30 seconds";
 
 export class VmBrowserError extends Schema.TaggedError<VmBrowserError>()("VmBrowserError", {
@@ -92,88 +98,11 @@ export class VmBrowsers extends Context.Service<
   }
 >()("t3/preview/VmBrowsers") {}
 
-// What a page writes into an event is read before anything is parsed, and Chrome waits while the
-// server is behind, so no page takes more than its share of the server's one thread.
-const MAX_EVENT_CHARS = 1024 * 1024;
-const MAX_FRAME_CHARS = 16 * 1024 * 1024;
+// Chrome waits while the server is behind, so no page takes more than its share of the server's one
+// thread.
 const MESSAGES_PER_SECOND = 4_000;
 const CHARS_PER_SECOND = 48 * 1024 * 1024;
 const BURST_SECONDS = 4;
-const DROPPED_EVENT = /^\{"method":"(?:Runtime\.(?:consoleAPICalled|exceptionThrown)|Log\.)/u;
-const FRAME_OR_REPLY = /^\{(?:"id":|"method":"Page\.screencastFrame")/u;
-const REPLY_ID = /^\{"id":(\d+)[,}]/u;
-
-/** Splits Chrome's NUL-delimited messages, keeping only the start of one that is too long. */
-const makeMessageReader = () => {
-  let parts: Array<string> = [];
-  let chars = 0;
-  let start = "";
-  let dropped = false;
-  const append = (text: string) => {
-    if (start.length < 64) start = (start + text).slice(0, 64);
-    chars += text.length;
-    if (dropped) return;
-    if (
-      DROPPED_EVENT.test(start) ||
-      chars > (FRAME_OR_REPLY.test(start) ? MAX_FRAME_CHARS : MAX_EVENT_CHARS)
-    ) {
-      dropped = true;
-      parts = [];
-      return;
-    }
-    parts.push(text);
-  };
-  return (text: string) => {
-    const messages: Array<{ readonly start: string; readonly raw: string | undefined }> = [];
-    let from = 0;
-    for (let end = text.indexOf("\0"); end !== -1; end = text.indexOf("\0", from)) {
-      append(text.slice(from, end));
-      messages.push({ start, raw: dropped ? undefined : parts.join("") });
-      parts = [];
-      chars = 0;
-      start = "";
-      dropped = false;
-      from = end + 1;
-    }
-    if (from < text.length) append(text.slice(from));
-    return messages;
-  };
-};
-
-const encoder = new TextEncoder();
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const decodeJson = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
-);
-
-const makeTransport = (outgoing: Queue.Enqueue<Uint8Array>) => {
-  const sessions = new Map<number, string | undefined>();
-  const transport: ConnectOverCDPTransport = {
-    send: (message) => {
-      const { id, sessionId } = message as { readonly id?: number; readonly sessionId?: string };
-      if (id !== undefined) sessions.set(id, sessionId);
-      Queue.offerUnsafe(outgoing, encoder.encode(`${encodeJson(message)}\0`));
-    },
-    // The browser goes with its scope.
-    close: () => {},
-  };
-  const deliver = (start: string, raw: string | undefined) => {
-    const id = REPLY_ID.exec(start)?.[1];
-    const sessionId = id === undefined ? undefined : sessions.get(Number(id));
-    if (id !== undefined) sessions.delete(Number(id));
-    if (raw !== undefined) {
-      const message = decodeJson(raw);
-      if (message._tag === "Some") transport.onmessage?.(message.value);
-    } else if (id !== undefined) {
-      transport.onmessage?.({
-        id: Number(id),
-        ...(sessionId === undefined ? {} : { sessionId }),
-        error: { code: -32000, message: "The page returned too much." },
-      });
-    }
-  };
-  return { transport, deliver };
-};
 
 /** Waits once a page's messages outrun what the server gives them. */
 const makeBudget = Effect.gen(function* () {
@@ -229,6 +158,33 @@ const browserEnvironment = (home: string) => [
   ),
 ];
 
+const isRunning = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (cause) {
+    return (cause as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+};
+
+/** What a server that crashed left behind. Other servers of this computer keep theirs here too. */
+const removeLeftovers = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = NodeOS.tmpdir();
+  const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
+  const left = names.filter((name) => {
+    const pid = Number(LEFTOVER.exec(name)?.[1] ?? Number.NaN);
+    return pid === process.pid || (Number.isSafeInteger(pid) && !isRunning(pid));
+  });
+  yield* Effect.forEach(
+    left,
+    (name) =>
+      fileSystem.remove(path.join(directory, name), { recursive: true }).pipe(Effect.ignore),
+    { discard: true },
+  ).pipe(Effect.forkScoped);
+});
+
 const make = Effect.gen(function* () {
   const runtime = yield* VmRuntime;
   const network = yield* VmNetworkProxy.VmNetworkProxy;
@@ -256,7 +212,7 @@ const make = Effect.gen(function* () {
       .servePreview(vmId)
       .pipe(Effect.provideService(VmRuntime, runtime), Effect.mapError(failed));
     const directory = yield* fileSystem
-      .makeTempDirectoryScoped({ prefix: "t3-vm-browser-" })
+      .makeTempDirectoryScoped({ prefix: `${DIRECTORY_PREFIX}${process.pid}-` })
       .pipe(Effect.mapError(failed));
     const { command, args, unit } = yield* agentScope.wrap({
       command: "/usr/bin/env",
@@ -359,8 +315,36 @@ const make = Effect.gen(function* () {
     readonly tabs: Set<{ visible: boolean }>;
     readonly hiding: FiberHandle.FiberHandle;
   }
-  const browsers = new Map<VmId, VmBrowser>();
-  const lock = yield* Semaphore.make(1);
+  /** A VM's browser and whoever waits to change it. A VM that is slow to answer delays no other. */
+  interface Place {
+    readonly lock: Semaphore.Semaphore;
+    waiting: number;
+    browser: VmBrowser | undefined;
+  }
+  const places = new Map<VmId, Place>();
+  /** Those starting or running. One that closes still holds its slot, for which a start waits. */
+  const counted = new Set<Place>();
+  const slots = yield* Semaphore.make(MAX_BROWSERS);
+
+  const holding = <A, E, R>(vmId: VmId, use: (place: Place) => Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const place: Place = places.get(vmId) ?? {
+          lock: Semaphore.makeUnsafe(1),
+          waiting: 0,
+          browser: undefined,
+        };
+        places.set(vmId, place);
+        place.waiting += 1;
+        return place;
+      }),
+      (place) => place.lock.withPermit(use(place)),
+      (place) =>
+        Effect.sync(() => {
+          place.waiting -= 1;
+          if (place.waiting === 0 && place.browser === undefined) places.delete(vmId);
+        }),
+    );
 
   /** Awake while a tab is visible, and for a while after. */
   const settle = Effect.fnUntraced(function* (browser: VmBrowser) {
@@ -375,16 +359,20 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const close = Effect.fnUntraced(function* (vmId: VmId, browser: VmBrowser) {
-    if (browsers.get(vmId) === browser) browsers.delete(vmId);
-    yield* Scope.close(browser.scope, Exit.void);
-  });
+  const close = (place: Place, scope: Scope.Closeable) =>
+    Effect.suspend(() => {
+      place.browser = undefined;
+      counted.delete(place);
+      return Scope.close(scope, Exit.void);
+    }).pipe(Effect.uninterruptible);
 
-  const start = Effect.fnUntraced(function* (vmId: VmId) {
-    if (browsers.size >= MAX_BROWSERS) return yield* new VmBrowserError({ reason: "browsers" });
-    const executable = yield* previewBrowser.executable;
+  const start = Effect.fnUntraced(function* (place: Place, vmId: VmId) {
+    if (counted.size >= MAX_BROWSERS) return yield* new VmBrowserError({ reason: "browsers" });
+    counted.add(place);
     const scope = yield* Scope.fork(layerScope);
     return yield* Effect.gen(function* () {
+      const executable = yield* previewBrowser.executable;
+      yield* Effect.acquireRelease(slots.take(1), () => slots.release(1), { interruptible: true });
       const running = yield* launch(vmId, executable);
       const browser: VmBrowser = {
         ...running,
@@ -394,11 +382,11 @@ const make = Effect.gen(function* () {
       };
       // First of all, since a tab released into the closed handle would interrupt its caller.
       yield* Effect.addFinalizer(() => Effect.sync(() => browser.tabs.clear()));
-      browsers.set(vmId, browser);
+      place.browser = browser;
       return browser;
     }).pipe(
       Scope.provide(scope),
-      Effect.onError(() => Scope.close(scope, Exit.void)),
+      Effect.onError(() => close(place, scope)),
     );
   });
 
@@ -408,15 +396,14 @@ const make = Effect.gen(function* () {
         Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
         Effect.mapError((cause) => new VmBrowserError({ reason: "launch", cause })),
       );
-      return yield* lock.withPermit(
-        Effect.gen(function* () {
-          let running = browsers.get(vmId);
+      return yield* holding(
+        vmId,
+        Effect.fnUntraced(function* (place) {
           // One whose process is gone has no pages left to close it.
-          if (running !== undefined && !running.context.browser()?.isConnected()) {
-            yield* close(vmId, running);
-            running = undefined;
+          if (place.browser && !place.browser.context.browser()?.isConnected()) {
+            yield* close(place, place.browser.scope);
           }
-          const browser = running ?? (yield* start(vmId));
+          const browser = place.browser ?? (yield* start(place, vmId));
           if (browser.tabs.size >= MAX_TABS_PER_VM) {
             return yield* new VmBrowserError({ reason: "tabs" });
           }
@@ -432,12 +419,10 @@ const make = Effect.gen(function* () {
                 tab.visible = visible;
                 return browser.tabs.has(tab) ? settle(browser) : Effect.void;
               }),
-            release: lock.withPermit(
-              Effect.suspend(() => {
-                if (!browser.tabs.delete(tab)) return Effect.void;
-                return browser.tabs.size === 0 ? close(vmId, browser) : settle(browser);
-              }),
-            ),
+            release: holding(vmId, (current) => {
+              if (!browser.tabs.delete(tab)) return Effect.void;
+              return browser.tabs.size === 0 ? close(current, browser.scope) : settle(browser);
+            }),
           } satisfies VmBrowserTab;
         }),
       );
@@ -445,6 +430,8 @@ const make = Effect.gen(function* () {
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Effect.provideService(FileSystem.FileSystem, fileSystem),
   );
+
+  yield* removeLeftovers.pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
 
   return VmBrowsers.of({ openTab });
 });

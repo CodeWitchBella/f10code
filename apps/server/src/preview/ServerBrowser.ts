@@ -99,6 +99,7 @@ import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import * as VmBrowsers from "./VmBrowsers.ts";
+import { copyText } from "./vmBrowserTransport.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 
 type ServerBrowserContextsLike = Pick<
@@ -591,6 +592,8 @@ interface ServerTab {
   /** The reported title a watch in the main document's isolated world waits to change from. */
   titleWatch: { readonly contextId: number; readonly title: string } | null;
   lastReport: PreviewReportStatusInput | null;
+  /** The latest status a VM's tab holds back, or null while it could hold one. */
+  nextReport: PreviewNavStatus | null | undefined;
 
   abortedNavigation: {
     readonly url: string;
@@ -621,6 +624,7 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
 
 /** A page of a VM can call `window.open` many times for one click. */
 const VM_POPUP_INTERVAL_MS = 1_000;
+const VM_REPORT_INTERVAL_MS = 200;
 
 const AGENT_TAB_LIMIT = 8;
 const SERVER_TAB_LIMIT = 32;
@@ -1026,6 +1030,23 @@ const make = Effect.gen(function* () {
     !(history.currentIndex === 1 && history.entries[0]?.url === "about:blank");
 
   const report = (tab: ServerTab, navStatus: PreviewNavStatus) => {
+    if (!tab.vm) return sendReport(tab, navStatus);
+    // A page can change its title or go somewhere hundreds of times a second, and every client
+    // would hold each report until it has read it.
+    if (tab.nextReport !== undefined) {
+      tab.nextReport = navStatus;
+      return;
+    }
+    tab.nextReport = null;
+    sendReport(tab, navStatus);
+    setTimeout(() => {
+      const next = tab.nextReport;
+      tab.nextReport = undefined;
+      if (next && !tab.closing) report(tab, next);
+    }, VM_REPORT_INTERVAL_MS);
+  };
+
+  const sendReport = (tab: ServerTab, navStatus: PreviewNavStatus) => {
     const generation = tab.navigationGeneration;
     const loadError = tab.loadError;
     void tab.cdp
@@ -1062,7 +1083,7 @@ const make = Effect.gen(function* () {
     // A navigation that starts and fails during the title read leaves the URL unchanged.
     const generation = tab.navigationGeneration;
     const loadError = tab.loadError;
-    const title = truncatePreviewTitle(await tab.page.title().catch(() => ""));
+    const title = truncatePreviewTitle(copyText(await tab.page.title().catch(() => "")));
     if (
       tab.navigationGeneration !== generation ||
       tab.loadError !== loadError ||
@@ -1545,6 +1566,7 @@ const make = Effect.gen(function* () {
       stoppedGeneration: null,
       titleWatch: null,
       lastReport: null,
+      nextReport: undefined,
       abortedNavigation: null,
       captureLock: Promise.resolve(),
       capturing: 0,
@@ -1685,14 +1707,16 @@ const make = Effect.gen(function* () {
     if (adopted) for (const frame of page.frames()) void recordFrameCopies(tab, frame);
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
-      pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(request.url()),
-        method: request.method(),
-        status: null,
-        failed: true,
-        errorText,
-        timestamp: new Date().toISOString(),
-      });
+      // Only an agent reads these, and none sees a VM's page.
+      if (!vm)
+        pushBounded(tab.networkEntries, {
+          url: ServerBrowserPage.withoutDataPayload(request.url()),
+          method: request.method(),
+          status: null,
+          failed: true,
+          errorText,
+          timestamp: new Date().toISOString(),
+        });
       if (!isMainNavigation(request)) return;
       // Newer navigations own status; untracked initial popup requests yield to any tracked navigation.
       const generation = navigationGenerations.get(request) ?? 0;
@@ -1724,6 +1748,7 @@ const make = Effect.gen(function* () {
       report(tab, { _tag: "LoadFailed", url, title: "", code, description });
     });
     page.on("response", (response) => {
+      if (vm) return;
       pushBounded(tab.networkEntries, {
         url: ServerBrowserPage.withoutDataPayload(response.url()),
         method: response.request().method(),
