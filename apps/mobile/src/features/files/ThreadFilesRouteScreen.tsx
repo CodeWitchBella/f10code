@@ -253,6 +253,7 @@ function FileContent(props: {
   readonly environmentId: EnvironmentId;
   readonly previewUri: string | null;
   readonly previewFailure: AssetUrlFailureReason | null;
+  readonly previewFailureDetail: string | null;
   readonly onRetryPreview: () => void;
   readonly videoSource: MediaVideoPreviewSource | null;
   readonly mediaSource?: MediaActionsSource;
@@ -294,6 +295,7 @@ function FileContent(props: {
       <WorkspaceFilePreviewError
         environmentId={props.environmentId}
         reason={props.previewFailure}
+        detail={props.previewFailureDetail}
         onRetry={props.onRetryPreview}
       />
     );
@@ -789,6 +791,21 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     environmentId,
     guestFiles && assetPreview._tag === "Failure" ? threadId : null,
   );
+  // As on web, a guest that can't be read says why through the text read.
+  const guestRead = useEnvironmentQuery(
+    guestFiles &&
+      environmentId !== null &&
+      cwd !== null &&
+      relativePath !== null &&
+      assetPreview._tag === "Failure" &&
+      assetPreview.reason === "failed"
+      ? projectEnvironment.readFile({ environmentId, input: { cwd, relativePath } })
+      : null,
+  );
+  const guestReadError =
+    isProjectReadFileError(guestRead.failure) && guestRead.failure.failure !== "binary_file"
+      ? guestRead.error
+      : null;
   // The server reads only UTF-8. Like web, a file it rejects is decoded from its downloaded bytes,
   // which covers GBK/GB18030; mobile never saves, so the decoded text cannot rewrite the file.
   const needsDecodedText =
@@ -1251,7 +1268,11 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
                   ? "vm-stopped"
                   : assetPreview.reason
             }
-            onRetryPreview={handleRetryPreview}
+            previewFailureDetail={guestReadError}
+            onRetryPreview={() => {
+              void guestRead.refresh();
+              handleRetryPreview();
+            }}
             videoSource={videoSource}
             mediaSource={mediaSource}
             resolveVideoUri={assetPreview.refresh}

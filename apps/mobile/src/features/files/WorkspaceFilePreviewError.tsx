@@ -11,6 +11,8 @@ import { useRetryEnvironment } from "../connection/useRetryEnvironment";
 export function WorkspaceFilePreviewError(props: {
   readonly environmentId: EnvironmentId | null;
   readonly reason: AssetUrlFailureReason;
+  /** The server's own words for a failure without a reason of its own. */
+  readonly detail: string | null;
   readonly onRetry: () => void;
 }) {
   const { environmentId, onRetry } = props;
@@ -53,7 +55,8 @@ export function WorkspaceFilePreviewError(props: {
             ? gt`This file is too large to preview.`
             : props.reason === "vm-stopped"
               ? gt`This thread's VM is stopped. Its next turn or terminal starts it.`
-              : gt`This file may be missing, unsupported, or unavailable on this environment.`
+              : (props.detail ??
+                gt`This file may be missing, unsupported, or unavailable on this environment.`)
         }
         actionLabel={gt`Try again`}
         onAction={props.onRetry}
