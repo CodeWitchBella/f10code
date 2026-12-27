@@ -948,7 +948,8 @@ the guest agent starts.
   case of their own. Chrome never proxies loopback by default, so `<-loopback>` is what keeps the page off
   the host. The VM comes from the thread's record, never from a URL. What to keep:
   - Chrome gets none of the server's environment. Given the session bus's address it moves itself to a systemd scope
-    of its own, and the memory limit is gone. Without a scope no VM page opens.
+    of its own, and the memory limit is gone. Without a scope no VM page opens. In the Flatpak the desktop
+    [starts it](./05_remote.md#a-vms-servers-in-the-flatpak-have-a-chrome-of-their-own), and without one no VM page opens.
   - Only an open connection keeps the VM running, so a page without one lets it hibernate while somebody looks.
     Hidden pages lose theirs after a while. A connection wakes a hibernated VM but never boots a stopped one.
   - Playwright keeps an object for every request, frame, worker and dialog of a page until its tab closes, so a

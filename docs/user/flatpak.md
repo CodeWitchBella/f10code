@@ -30,7 +30,8 @@ The app's window and its server run apart from each other too. The server can ch
 
 - a preview tab opens only web pages, not files on your computer;
 - a file picker in the preview browser takes files from an agent, up to 4 GB at a time, but not whole folders;
-- an agent's preview downloads arrive only in the server's own folder.
+- an agent's preview downloads arrive only in the server's own folder;
+- a page from [a VM's server](./vm-threads.md#open-a-vms-servers) is drawn in a further sandbox, without a network or your files.
 
 ### What it doesn't protect
 

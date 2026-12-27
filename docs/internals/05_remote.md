@@ -524,6 +524,33 @@ back to headless Chrome.
 - **CSP `sandbox` without modals.** A dialog or print preview would open on the user's screen. The
   opaque origin is also what the reader gives the page, so `localStorage` throws in both.
 
+## A VM's servers in the Flatpak have a Chrome of their own
+
+[A VM's page](./18_vm-threads.md) is drawn by headless Chrome, which there only main can start with a
+sandbox. [`VmPreviewBrowsers.ts`](../../apps/desktop/src/preview/VmPreviewBrowsers.ts) runs one per VM through
+[`f10-vm-browser.py`](../../packaging/flatpak/f10-vm-browser.py), and the server drives it over a TCP
+connection that main joins to Chrome's pipes without reading it.
+
+- **The server names two ports on 127.0.0.1, nothing else.** Flags, paths, the download and the limits are
+  main's. Chrome is unpacked and the sockets are made in `mainPrivateDir`, which the server can't write:
+  elsewhere it could swap a folder for a link before the portal opens it.
+- **The end of the connection is the end of the browser**, both ways, so no command can be missed when the
+  server or main dies.
+- **Two sandboxes, one inside the other.** zypak starts Chrome's sandboxed processes through the portal,
+  so it needs the session bus, and a bus reaches the portals that open links on the user's desktop.
+  The outer sandbox has the bus and passes on what zypak says up to its one `Spawn`, which is over before
+  there is a page. The inner one, Chrome's, has no bus. Flatpak can't filter the bus for a sub-sandbox.
+- **The outer one kills all that is left before it ends.** bubblewrap waits for every process in its
+  sandbox, and only a browser that means well ends when its pipes close.
+- **Memory is counted, not capped**: there is no systemd scope to be had, and `RLIMIT_AS` breaks Chrome. The
+  count covers shared memory, memory files and the sandbox's tmpfs. It's read ten times a second, so
+  a fast page overshoots by some hundred megabytes.
+- **`WidevineCdm` is the folder's name** because zypak shows Chrome's processes no other folder outside `/app`.
+- The browser's own Landlock scopes keep it from signalling the outer sandbox, so a kernel without them (ABI 6)
+  opens no page.
+- [The Flatpak's smoke](../../scripts/f10-flatpak-browser-smoke.py) looks at the processes from outside, since a
+  change in zypak or the runtime could leave Chrome's sandbox out and still draw every page.
+
 ## Access and process ownership are separate
 
 - Tailscale only makes a host reachable; auth remains the environment's responsibility.

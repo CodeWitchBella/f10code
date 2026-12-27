@@ -21,7 +21,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
   Either way, the VM still runs on your computer. For code you expect to attack the VM itself, such as malware, use a separate machine.
 
 - **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use its network credentials for anything their hosts allow. A page the agent previews reaches the same hosts from your machine, without those credentials.
-- **Chromium's sandbox**: A page the agent makes, or a [server in the VM](#open-a-vms-servers) you open, is drawn by a browser outside the VM, on your machine. Code that gets out of the browser's sandbox runs as your user. On Linux with systemd, a page that uses more than 2 GB of memory is stopped; elsewhere, including the Flatpak, a page the agent makes can use up your machine's memory.
+- **Chromium's sandbox**: A page the agent makes, or a [server in the VM](#open-a-vms-servers) you open, is drawn by a browser outside the VM, on your machine. Code that gets out of the browser's sandbox runs as your user. In the [Flatpak](./flatpak.md), the browser of a VM's servers has a second sandbox around it, without your files or a network. A page that uses more than 2 GB of memory is stopped. The exception is a page the agent makes, in the Flatpak or without systemd: it can use up your machine's memory.
 - **MCP servers you allow**: The agent can call any tool of an [MCP server you allow in VM threads](#mcp-servers), with the credentials you gave it, and send what the tools return wherever the VM can reach.
 - **Your repository**: The VM can fetch every branch on the project's Git remote, and push to any of them as you, the default branch included, as far as the remote's own rules let you. Protect the branches it must not change on the remote, with rules that you can't bypass either, and treat what it pushed like work from an untrusted contributor, including any CI it triggers and any script in it you run. Your local branches, stashes and tags stay out of its reach. See [Git and pushes](#git-and-pushes).
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings), and a single push from a VM is limited to 1 GiB.
@@ -322,7 +322,7 @@ A web server the agent or you start in the VM, such as a dev server, shows up in
 
 The list shows servers found while the VM runs. After a server restart it's empty until the VM wakes, but entering the address still works. Ports 80 and 3128 in the VM belong to F10 Code, so use others.
 
-This needs a Linux server with a systemd user session, to limit the browser's memory. It isn't available yet in the [Flatpak](./flatpak.md) or on phones, and agents can't open these pages themselves.
+This needs the [Flatpak](./flatpak.md), or a Linux server with a systemd user session, to limit the browser's memory. It isn't available yet on phones, and agents can't open these pages themselves. The first page you open downloads that browser from Google, about 130 MB.
 
 ## Open a VM in Zed
 
