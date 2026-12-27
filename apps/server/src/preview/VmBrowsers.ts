@@ -104,7 +104,7 @@ const FRAME_OR_REPLY = /^\{(?:"id":|"method":"Page\.screencastFrame")/u;
 const REPLY_ID = /^\{"id":(\d+)[,}]/u;
 
 /** Splits Chrome's NUL-delimited messages, keeping only the start of one that is too long. */
-export const makeMessageReader = () => {
+const makeMessageReader = () => {
   let parts: Array<string> = [];
   let chars = 0;
   let start = "";
