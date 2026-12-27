@@ -961,6 +961,9 @@
   "71c90c732af1b506": "Git-kontroller",
   "8731715f1dd2fde8": "Frånkopplat HEAD",
   "4c90a3a03d1720a2": "Åtgärden är inte tillgänglig.",
+  "dd683f8e66893fd9": "Det gick inte att läsa VM:ens uppgiftsgränser. Försök igen när du är ansluten.",
+  "29397bdfac8a80fa": "Ingen är höjd för den här VM:en. Projektets inställningar gäller.",
+  "8ee01dcd1b4c9a7a": "Det gick inte att avsluta. Försök igen.",
   "40676cb9dd979252": "Mer",
   "80f2e896f90df81a": "Miljön är inte ansluten.",
   "69da2e5010a95425": "Agentarbete pågår",
@@ -3610,6 +3613,7 @@
       }
     ]
   ],
+  "abdd123895a55c4d": "Höjda uppgiftsgränser",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -5045,6 +5049,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Bad om en högre uppgiftsgräns",
+  "9189c8d2f781dd8a": "Försökte be om en högre uppgiftsgräns",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -6954,6 +6960,21 @@
   "c63b91570f3287b7": ["Används inte: projektet har en autentiseringsuppgift för ", ["host"]],
   "276ec66ebfdcf7e0": "Given bara till den här VM:en",
   "39e33769afacfa23": "Den här anslutningen kan inte ändra VM-åtkomsten. Välj Följ projektet i trådens åtkomst för att starta den.",
+  "f2dc2c9bd24f25d9": "Uppgifter samtidigt",
+  "8b7b8646ef069704": "Uppgiftsstarter per timme",
+  "cc84de5aae856d4e": "Ingen gräns",
+  "7cc196592d705429": "Högre uppgiftsgräns",
+  "2f30f37a1cab1379": "Kod i den här VM:en ber om en högre uppgiftsgräns",
+  "eb1914f4886828c2": ["Nu ", ["current"], ", ber om ", ["requested"]],
+  "b68dbf5934b06e1c": "Den gäller alla agenter i den här VM:en och i VM:ar som skapats för dess uppgifter, tills du avslutar den under VM-åtkomst eller deras trådar tas bort. Fler uppgifter förbrukar mer av din användning hos leverantörerna. Övriga gränser gäller fortfarande, även antalet VM:ar och deras minne.",
+  "aab20a962e145656": "Tillåt",
+  "f108175ac6ead3a2": "Tillåtet",
+  "c363ce32f4bc09a7": [
+    "Höjd för den här VM:en och VM:ar som skapats för dess uppgifter. Projektet tillåter ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["Avsluta den höjda gränsen: ", ["name"]],
   "50bf2c8a1914d74d": "Inte längre registrerat på den här servern",
   "ff740b9a85183f7a": "Körs som en del av andra arbetsflöden",
   "3a22d6e521b377c5": "Startas manuellt",
@@ -12566,6 +12587,7 @@
   "a88c91f43d43a003": "Visa ändå",
   "e3c5b4c1821c139f": "Kunde inte kopiera begäran. Försök igen.",
   "e2dd1df33d37f171": "Användningsgränsen för ChatGPT har nåtts",
+  "0591d5713fad33a6": [["limit"], ": ingen gräns"],
   "3d99040e64e890ed": "Visar hela Pi-statusen",
   "fb9c21fffbf9a7a4": ["Öppna agenter, ", ["agents"]],
   "da53e8b2e6b0f117": "Öppnar omgångens subagenter",

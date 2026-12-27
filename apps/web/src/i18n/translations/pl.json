@@ -967,6 +967,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Poproszono o wyższy limit zadań",
+  "9189c8d2f781dd8a": "Próbowano poprosić o wyższy limit zadań",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -23161,6 +23163,7 @@
   "0362c2a5be25bf95": "Niewysyłane: host nie jest dozwolony",
   "126f5f90fba8cbd2": "Żaden serwer MCP nie jest dozwolony w wątkach VM. Zezwól na któryś w Ustawieniach, w sekcji Wątki VM.",
   "39070504b3ce9074": "Niedozwolony w wątkach VM",
+  "fd7911fccbbb9c59": "Zakończ",
   "92192ffd0c40c0af": "Pull requesty na GitHubie i logi CI, przez twoje konto",
   "0bbbf97aedb64d1e": "Przekazane wątki oraz każdy wątek VM we włączonych projektach. Agenci mogą je czytać, ale nie mogą ich zmieniać.",
   "c15cc9b225b38899": "Brak wątku VM lub projektu o tym tytule.",
@@ -25149,6 +25152,9 @@
     ". Klucze możesz usunąć w Ustawienia → Wątki VM."
   ],
   "22fc63d9666e6202": "To połączenie nie może zezwalać na klucze dla „Otwórz VM w Zed”. Poproś właściciela serwera.",
+  "0591d5713fad33a6": [["limit"], ": bez limitu"],
+  "320988a3cfb08f2b": ["Zmniejsz: ", ["limit"]],
+  "e12ec4bd06f2e8a4": ["Zwiększ: ", ["limit"]],
   "b32f6f136ce1ecd1": "Nie udało się otworzyć VM w Zed",
   "d98d93890a93a8c7": "Otwieranie wątków VM w Zed nie jest jeszcze dostępne w piaskownicy Flatpak.",
   "b6f761595a98dce4": "Otwieranie wątków VM w Zed nie jest jeszcze dostępne na serwerach działających za f10-gateway: Zed nie ma dostępu do ich sieci.",
@@ -25797,6 +25803,19 @@
   "b68342837036c965": "Polecenia konfiguracji VM",
   "286c606af7eedb35": "Mieszane. Wprowadź polecenia, które mają obowiązywać dla wszystkich wybranych celów.",
   "f2dc2c9bd24f25d9": "Zadania naraz",
+  "cc84de5aae856d4e": "Bez limitu",
+  "7cc196592d705429": "Wyższy limit zadań",
+  "2f30f37a1cab1379": "Kod w tej VM prosi o wyższy limit zadań",
+  "eb1914f4886828c2": ["Teraz ", ["current"], ", prośba o ", ["requested"]],
+  "b68dbf5934b06e1c": "Dotyczy wszystkich agentów w tej VM i w VM utworzonych dla jej zadań, dopóki nie zakończysz tego w sekcji Dostęp VM albo ich wątki nie zostaną usunięte. Więcej zadań zużywa więcej limitu u dostawców. Pozostałe limity zostają, także liczba VM i ich pamięć.",
+  "aab20a962e145656": "Zezwól",
+  "f108175ac6ead3a2": "Zezwolono",
+  "c363ce32f4bc09a7": [
+    "Podniesiono dla tej VM i VM utworzonych dla jej zadań. Projekt dopuszcza ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["Zakończ podniesiony limit: ", ["name"]],
   "292aef964e38b478": "Ile zadań pracujących w VM wątku nadrzędnego może działać jednocześnie. Dzielą jej pamięć, od której zależy liczba automatyczna. Obowiązuje od następnego zadania.",
   "a4a41f9924ad6095": "Ustaw zadania naraz na automatyczne",
   "0366785d967175d3": "Zmniejsz liczbę zadań naraz",

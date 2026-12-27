@@ -957,6 +957,9 @@
   "71c90c732af1b506": "Git controls",
   "8731715f1dd2fde8": "Detached HEAD",
   "4c90a3a03d1720a2": "This action is unavailable.",
+  "dd683f8e66893fd9": "Couldn't read this VM's task limits. Try again once you're connected.",
+  "29397bdfac8a80fa": "None is raised for this VM. The project's settings apply.",
+  "8ee01dcd1b4c9a7a": "Couldn't end it. Try again.",
   "40676cb9dd979252": "More",
   "80f2e896f90df81a": "The environment is not connected.",
   "69da2e5010a95425": "Agent work in progress",
@@ -3582,6 +3585,7 @@
       }
     ]
   ],
+  "abdd123895a55c4d": "Raised task limits",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -5002,6 +5006,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Asked for a higher task limit",
+  "9189c8d2f781dd8a": "Tried to ask for a higher task limit",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -6899,6 +6905,21 @@
   "c63b91570f3287b7": ["Not used: the project has a credential for ", ["host"]],
   "276ec66ebfdcf7e0": "Given to this VM alone",
   "39e33769afacfa23": "This connection can't change VM access. To start this thread, choose Follow the project in its access.",
+  "f2dc2c9bd24f25d9": "Tasks at once",
+  "8b7b8646ef069704": "Task starts per hour",
+  "cc84de5aae856d4e": "No limit",
+  "7cc196592d705429": "Higher task limit",
+  "2f30f37a1cab1379": "Code in this VM asks for a higher task limit",
+  "eb1914f4886828c2": ["Now ", ["current"], ", asks for ", ["requested"]],
+  "b68dbf5934b06e1c": "It counts for all agents in this VM and in the VMs made for its tasks, until you end it in VM access or their threads are deleted. More tasks use more of your providers' usage. The other limits stay, also the number of VMs and their memory.",
+  "aab20a962e145656": "Allow",
+  "f108175ac6ead3a2": "Allowed",
+  "c363ce32f4bc09a7": [
+    "Raised for this VM and the VMs made for its tasks. The project allows ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["End the raised limit for ", ["name"]],
   "50bf2c8a1914d74d": "No longer registered on this server",
   "ff740b9a85183f7a": "Runs as part of other workflows",
   "3a22d6e521b377c5": "Started by hand",
@@ -12486,6 +12507,7 @@
   "a88c91f43d43a003": "Show anyway",
   "e3c5b4c1821c139f": "Could not copy the request. Try again.",
   "e2dd1df33d37f171": "ChatGPT usage limit reached",
+  "0591d5713fad33a6": [["limit"], ": no limit"],
   "3d99040e64e890ed": "Shows the full Pi status",
   "fb9c21fffbf9a7a4": ["Open agents, ", ["agents"]],
   "da53e8b2e6b0f117": "Opens this turn's subagents",

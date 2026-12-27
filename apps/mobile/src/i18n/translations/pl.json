@@ -1041,6 +1041,9 @@
   "71c90c732af1b506": "Kontrolki git",
   "8731715f1dd2fde8": "Detached HEAD",
   "4c90a3a03d1720a2": "To działanie jest niedostępne.",
+  "dd683f8e66893fd9": "Nie udało się odczytać limitów zadań tej VM. Spróbuj ponownie po połączeniu.",
+  "29397bdfac8a80fa": "Dla tej VM żaden nie jest podniesiony. Obowiązują ustawienia projektu.",
+  "8ee01dcd1b4c9a7a": "Nie udało się zakończyć. Spróbuj ponownie.",
   "40676cb9dd979252": "Więcej",
   "80f2e896f90df81a": "Środowisko nie jest połączone.",
   "69da2e5010a95425": "Praca agenta w toku",
@@ -3743,6 +3746,7 @@
       }
     ]
   ],
+  "abdd123895a55c4d": "Podniesione limity zadań",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -5298,6 +5302,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Poproszono o wyższy limit zadań",
+  "9189c8d2f781dd8a": "Próbowano poprosić o wyższy limit zadań",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -7714,6 +7720,21 @@
   "c63b91570f3287b7": ["Nieużywane: projekt ma poświadczenie dla ", ["host"]],
   "276ec66ebfdcf7e0": "Przekazane tylko tej VM",
   "39e33769afacfa23": "To połączenie nie może zmienić dostępu VM. Aby uruchomić ten wątek, wybierz „Tak jak projekt” w jego dostępie.",
+  "f2dc2c9bd24f25d9": "Zadania naraz",
+  "8b7b8646ef069704": "Uruchomienia zadań na godzinę",
+  "cc84de5aae856d4e": "Bez limitu",
+  "7cc196592d705429": "Wyższy limit zadań",
+  "2f30f37a1cab1379": "Kod w tej VM prosi o wyższy limit zadań",
+  "eb1914f4886828c2": ["Teraz ", ["current"], ", prośba o ", ["requested"]],
+  "b68dbf5934b06e1c": "Dotyczy wszystkich agentów w tej VM i w VM utworzonych dla jej zadań, dopóki nie zakończysz tego w sekcji Dostęp VM albo ich wątki nie zostaną usunięte. Więcej zadań zużywa więcej limitu u dostawców. Pozostałe limity zostają, także liczba VM i ich pamięć.",
+  "aab20a962e145656": "Zezwól",
+  "f108175ac6ead3a2": "Zezwolono",
+  "c363ce32f4bc09a7": [
+    "Podniesiono dla tej VM i VM utworzonych dla jej zadań. Projekt dopuszcza ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["Zakończ podniesiony limit: ", ["name"]],
   "50bf2c8a1914d74d": "Nie jest już zarejestrowany na tym serwerze",
   "ff740b9a85183f7a": "Uruchamia się jako część innych workflowów",
   "3a22d6e521b377c5": "Uruchomione ręcznie",
@@ -13714,6 +13735,7 @@
   "a88c91f43d43a003": "Pokaż mimo to",
   "e3c5b4c1821c139f": "Nie udało się skopiować żądania. Spróbuj ponownie.",
   "e2dd1df33d37f171": "Osiągnięto limit użycia ChatGPT",
+  "0591d5713fad33a6": [["limit"], ": bez limitu"],
   "3d99040e64e890ed": "Pokazuje pełny status Pi",
   "fb9c21fffbf9a7a4": ["Otwórz agentów, ", ["agents"]],
   "da53e8b2e6b0f117": "Otwiera subagentów tej wymiany",

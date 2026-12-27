@@ -5,13 +5,20 @@ import {
   vmGivenCredentialDetail,
   vmReadingRows,
 } from "@t3tools/client-runtime/vm-access";
-import type { VmAccessChange, VmAccessView, VmForgeAccess } from "@t3tools/contracts";
+import { vmTaskRaiseRows } from "@t3tools/client-runtime/vm-task-limit-request";
+import type {
+  VmAccessChange,
+  VmAccessView,
+  VmForgeAccess,
+  VmRaisableTaskLimit,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronRightIcon,
   FolderSearchIcon,
   GlobeIcon,
   KeyRoundIcon,
+  ListChecksIcon,
   type LucideIcon,
   PlugIcon,
   Undo2Icon,
@@ -170,6 +177,7 @@ export function VmAccessPanel({
               canChange={canChange}
               change={change}
             />
+            <TaskRaiseSection view={view} canChange={canChange} end={access.endTaskRaise} />
           </div>
         </>
       )}
@@ -667,6 +675,42 @@ function McpSection({
       )}
     </AccessSection>
   );
+}
+
+/** Only what the user raised: the limits themselves are the project's settings. */
+function TaskRaiseSection({
+  view,
+  canChange,
+  end,
+}: {
+  readonly view: VmAccessView;
+  readonly canChange: boolean;
+  readonly end: (limit: VmRaisableTaskLimit) => Promise<void>;
+}) {
+  const m = useMessages();
+  return vmTaskRaiseRows(view, m).map((row) => (
+    <div key={row.limit} className="pt-1.5">
+      <div className={SECTION_ROW}>
+        <ListChecksIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{row.name}</span>
+        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{row.value}</span>
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={!canChange}
+          aria-label={row.end}
+          onClick={(event) => {
+            // This row goes away; the panel stays.
+            event.currentTarget.closest<HTMLElement>("[data-vm-access-panel]")?.focus();
+            void end(row.limit);
+          }}
+        >
+          <T context="verb, ends a raised limit">End</T>
+        </Button>
+      </div>
+      <p className="ps-8 pe-2 text-muted-foreground text-xs leading-4">{row.detail}</p>
+    </div>
+  ));
 }
 
 function ForgeRow({ view, canChange, change }: AccessProps) {

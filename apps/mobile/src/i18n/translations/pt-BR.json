@@ -967,6 +967,9 @@
   "71c90c732af1b506": "Controles do Git",
   "8731715f1dd2fde8": "HEAD desanexado",
   "4c90a3a03d1720a2": "Esta ação não está disponível.",
+  "dd683f8e66893fd9": "Não foi possível ler os limites de tarefas desta VM. Tente novamente quando houver conexão.",
+  "29397bdfac8a80fa": "Nenhum está aumentado para esta VM. Valem as configurações do projeto.",
+  "8ee01dcd1b4c9a7a": "Não foi possível encerrar. Tente novamente.",
   "40676cb9dd979252": "Mais",
   "80f2e896f90df81a": "O ambiente não está conectado.",
   "69da2e5010a95425": "Trabalho de agentes em andamento",
@@ -3631,6 +3634,7 @@
       }
     ]
   ],
+  "abdd123895a55c4d": "Limites de tarefas aumentados",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -5085,6 +5089,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Pediu um limite de tarefas maior",
+  "9189c8d2f781dd8a": "Tentou pedir um limite de tarefas maior",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -6986,6 +6992,21 @@
   "c63b91570f3287b7": ["Não usada: o projeto tem uma credencial para ", ["host"]],
   "276ec66ebfdcf7e0": "Dada somente a esta VM",
   "39e33769afacfa23": "Esta conexão não pode alterar o acesso da VM. Para iniciar esta thread, escolha “Seguir o projeto” no acesso dela.",
+  "f2dc2c9bd24f25d9": "Tarefas ao mesmo tempo",
+  "8b7b8646ef069704": "Inícios de tarefas por hora",
+  "cc84de5aae856d4e": "Sem limite",
+  "7cc196592d705429": "Limite de tarefas maior",
+  "2f30f37a1cab1379": "Código nesta VM pede um limite de tarefas maior",
+  "eb1914f4886828c2": ["Agora ", ["current"], ", pede ", ["requested"]],
+  "b68dbf5934b06e1c": "Vale para todos os agentes desta VM e das VMs criadas para as tarefas dela, até você encerrar em Acesso da VM ou as threads delas serem excluídas. Mais tarefas consomem mais do seu uso nos provedores. Os outros limites continuam, inclusive o número de VMs e a memória delas.",
+  "aab20a962e145656": "Permitir",
+  "f108175ac6ead3a2": "Permitido",
+  "c363ce32f4bc09a7": [
+    "Aumentado para esta VM e as VMs criadas para as tarefas dela. O projeto permite ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["Encerrar o limite aumentado: ", ["name"]],
   "50bf2c8a1914d74d": "Não está mais registrado neste servidor",
   "ff740b9a85183f7a": "Executa como parte de outros workflows",
   "3a22d6e521b377c5": "Iniciado manualmente",
@@ -12669,6 +12690,7 @@
   "a88c91f43d43a003": "Mostrar mesmo assim",
   "e3c5b4c1821c139f": "Não foi possível copiar a solicitação. Tente novamente.",
   "e2dd1df33d37f171": "Limite de uso do ChatGPT atingido",
+  "0591d5713fad33a6": [["limit"], ": sem limite"],
   "3d99040e64e890ed": "Mostra o status completo do Pi",
   "fb9c21fffbf9a7a4": ["Abrir agentes, ", ["agents"]],
   "da53e8b2e6b0f117": "Abre os subagentes deste turno",

@@ -981,6 +981,9 @@
   "71c90c732af1b506": "Git-Steuerung",
   "8731715f1dd2fde8": "Detached HEAD",
   "4c90a3a03d1720a2": "Diese Aktion ist nicht verfügbar.",
+  "dd683f8e66893fd9": "Die Aufgabenlimits dieser VM konnten nicht gelesen werden. Versuche es erneut, sobald du verbunden bist.",
+  "29397bdfac8a80fa": "Für diese VM ist keins erhöht. Es gelten die Einstellungen des Projekts.",
+  "8ee01dcd1b4c9a7a": "Konnte nicht beendet werden. Versuche es erneut.",
   "40676cb9dd979252": "Mehr",
   "80f2e896f90df81a": "Die Umgebung ist nicht verbunden.",
   "69da2e5010a95425": "Agentenarbeit läuft",
@@ -3597,6 +3600,7 @@
       }
     ]
   ],
+  "abdd123895a55c4d": "Erhöhte Aufgabenlimits",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -5059,6 +5063,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Um ein höheres Aufgabenlimit gebeten",
+  "9189c8d2f781dd8a": "Versuchte, um ein höheres Aufgabenlimit zu bitten",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -6972,6 +6978,21 @@
   "c63b91570f3287b7": ["Nicht verwendet: Das Projekt hat Anmeldedaten für ", ["host"]],
   "276ec66ebfdcf7e0": "Nur dieser VM gegeben",
   "39e33769afacfa23": "Diese Verbindung kann den VM-Zugriff nicht ändern. Wähle im Zugriff dieses Threads „Projekt folgen“, um ihn zu starten.",
+  "f2dc2c9bd24f25d9": "Aufgaben gleichzeitig",
+  "8b7b8646ef069704": "Aufgabenstarts pro Stunde",
+  "cc84de5aae856d4e": "Kein Limit",
+  "7cc196592d705429": "Höheres Aufgabenlimit",
+  "2f30f37a1cab1379": "Code in dieser VM bittet um ein höheres Aufgabenlimit",
+  "eb1914f4886828c2": ["Jetzt ", ["current"], ", gewünscht ", ["requested"]],
+  "b68dbf5934b06e1c": "Es gilt für alle Agenten in dieser VM und in den VMs für ihre Aufgaben, bis du es unter VM-Zugriff beendest oder ihre Threads gelöscht werden. Mehr Aufgaben verbrauchen mehr von deinem Kontingent bei den Anbietern. Die anderen Limits bleiben, auch die Anzahl der VMs und ihr Arbeitsspeicher.",
+  "aab20a962e145656": "Erlauben",
+  "f108175ac6ead3a2": "Erlaubt",
+  "c363ce32f4bc09a7": [
+    "Erhöht für diese VM und die VMs für ihre Aufgaben. Das Projekt erlaubt ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["Erhöhtes Limit beenden: ", ["name"]],
   "50bf2c8a1914d74d": "Auf diesem Server nicht mehr registriert",
   "ff740b9a85183f7a": "Läuft als Teil anderer Workflows",
   "3a22d6e521b377c5": "Wird von Hand gestartet",
@@ -12684,6 +12705,7 @@
   "a88c91f43d43a003": "Trotzdem anzeigen",
   "e3c5b4c1821c139f": "Die Anfrage konnte nicht kopiert werden. Versuch es erneut.",
   "e2dd1df33d37f171": "ChatGPT-Nutzungslimit erreicht",
+  "0591d5713fad33a6": [["limit"], ": kein Limit"],
   "3d99040e64e890ed": "Zeigt den vollständigen Pi-Status",
   "fb9c21fffbf9a7a4": ["Agenten öffnen, ", ["agents"]],
   "da53e8b2e6b0f117": "Öffnet die Subagenten dieser Runde",

@@ -204,6 +204,7 @@ import {
   worktreeSetupHandedOff,
 } from "./WorktreeSetupCard.tsx";
 import { resolveWorktreeSetupAnchorIndex } from "./worktreeSetupState.ts";
+import { showVmTaskRaise } from "./vmTaskRaise.ts";
 
 // UIKit reuses a cell only for items of its type. One type per entry kind hands a scrolled-in
 // message a cell that already holds a message tree, so React updates it instead of rebuilding
@@ -789,6 +790,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
               msg`${plural({ count: linkedPullRequests }, { other: part`${{ count: linkedPullRequests }} linked` })}`,
             ),
             onPress: () => navigation.push("ThreadPullRequests", threadRef),
+          },
+        ]
+      : []),
+    // apps/mobile has these in its VM access screen, which this app doesn't have yet.
+    ...(vmThread
+      ? [
+          {
+            id: "thread-vm-task-limits",
+            title: m(msg("Raised task limits")),
+            icon: "list.bullet.indent",
+            onPress: () => void showVmTaskRaise(threadRef),
           },
         ]
       : []),

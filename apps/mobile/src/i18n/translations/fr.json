@@ -974,6 +974,9 @@
   "71c90c732af1b506": "Contrôles git",
   "8731715f1dd2fde8": "HEAD détachée",
   "4c90a3a03d1720a2": "Cette action n’est pas disponible.",
+  "dd683f8e66893fd9": "Impossible de lire les limites de tâches de cette VM. Réessayez une fois connecté.",
+  "29397bdfac8a80fa": "Aucune n’est relevée pour cette VM. Les réglages du projet s’appliquent.",
+  "8ee01dcd1b4c9a7a": "Impossible d’y mettre fin. Réessayez.",
   "40676cb9dd979252": "Plus",
   "80f2e896f90df81a": "L’environnement n’est pas connecté.",
   "69da2e5010a95425": "Travail des agents en cours",
@@ -3637,6 +3640,7 @@
       }
     ]
   ],
+  "abdd123895a55c4d": "Limites de tâches relevées",
   "3d82cd0e788330e4": [
     [
       "count",
@@ -5101,6 +5105,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "A demandé une limite de tâches plus élevée",
+  "9189c8d2f781dd8a": "A tenté de demander une limite de tâches plus élevée",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -7012,6 +7018,21 @@
   "c63b91570f3287b7": ["Non utilisé : le projet a un identifiant pour ", ["host"]],
   "276ec66ebfdcf7e0": "Donné à cette VM uniquement",
   "39e33769afacfa23": "Cette connexion ne peut pas modifier l’accès de la VM. Pour démarrer ce fil, choisissez « Suivre le projet » dans son accès.",
+  "f2dc2c9bd24f25d9": "Tâches simultanées",
+  "8b7b8646ef069704": "Lancements de tâches par heure",
+  "cc84de5aae856d4e": "Sans limite",
+  "7cc196592d705429": "Limite de tâches plus élevée",
+  "2f30f37a1cab1379": "Du code dans cette VM demande une limite de tâches plus élevée",
+  "eb1914f4886828c2": ["Actuellement ", ["current"], ", demande ", ["requested"]],
+  "b68dbf5934b06e1c": "Elle vaut pour tous les agents de cette VM et des VM créées pour ses tâches, jusqu’à ce que vous y mettiez fin dans Accès de la VM ou que leurs fils soient supprimés. Plus de tâches consomment davantage de votre quota chez les fournisseurs. Les autres limites restent, y compris le nombre de VM et leur mémoire.",
+  "aab20a962e145656": "Autoriser",
+  "f108175ac6ead3a2": "Autorisé",
+  "c363ce32f4bc09a7": [
+    "Relevée pour cette VM et les VM créées pour ses tâches. Le projet autorise ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["Mettre fin à la limite relevée : ", ["name"]],
   "50bf2c8a1914d74d": "N’est plus enregistré sur ce serveur",
   "ff740b9a85183f7a": "S’exécute dans le cadre d’autres workflows",
   "3a22d6e521b377c5": "Démarré à la main",
@@ -12688,6 +12709,7 @@
   "a88c91f43d43a003": "Afficher quand même",
   "e3c5b4c1821c139f": "Impossible de copier la demande. Réessayez.",
   "e2dd1df33d37f171": "Limite d’utilisation ChatGPT atteinte",
+  "0591d5713fad33a6": [["limit"], " : sans limite"],
   "3d99040e64e890ed": "Affiche le statut complet de Pi",
   "fb9c21fffbf9a7a4": ["Ouvrir les agents, ", ["agents"]],
   "da53e8b2e6b0f117": "Ouvre les sous-agents de ce tour",

@@ -8,7 +8,9 @@ import type {
   ProjectId,
   ThreadId,
   VmAccessChange,
+  VmAccessUpdateInput,
   VmAccessView,
+  VmRaisableTaskLimit,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages } from "gt-react";
@@ -84,7 +86,11 @@ export function useVmAccess(target: VmAccessTarget) {
         ? null
         : saving.reduce(previewVmAccess, latest);
 
-  const change = async (next: VmAccessChange, removeGiven?: ReadonlyArray<string>) => {
+  const change = async (
+    next: VmAccessChange,
+    /** What isn't a choice over the project's settings, and shows once the server confirms. */
+    given: Pick<VmAccessUpdateInput, "removeGiven" | "endTaskRaise"> = {},
+  ) => {
     setSaveFailure(null);
     if (target.kind !== "thread") {
       target.onChange(mergeVmAccessChange(target.change, next));
@@ -96,7 +102,7 @@ export function useVmAccess(target: VmAccessTarget) {
       input: {
         threadId: target.threadId,
         change: next,
-        ...(removeGiven === undefined ? {} : { removeGiven }),
+        ...given,
       },
     });
     if (result._tag === "Success") setSaved({ view: result.value, at: Date.now() });
@@ -129,6 +135,8 @@ export function useVmAccess(target: VmAccessTarget) {
         : (saveFailure?.message ?? null),
     change: (next: VmAccessChange) => change(next),
     /** Takes away a credential given to this VM. Its row stays until the server confirms. */
-    removeGiven: (host: string) => change({}, [host]),
+    removeGiven: (host: string) => change({}, { removeGiven: [host] }),
+    /** Ends a raised task limit for the VM and all it shares its limits with. */
+    endTaskRaise: (limit: VmRaisableTaskLimit) => change({}, { endTaskRaise: [limit] }),
   };
 }

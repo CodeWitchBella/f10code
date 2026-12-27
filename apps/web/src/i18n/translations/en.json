@@ -848,6 +848,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Asked for a higher task limit",
+  "9189c8d2f781dd8a": "Tried to ask for a higher task limit",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -21261,6 +21263,7 @@
   "0362c2a5be25bf95": "Not sent: its host isn't allowed",
   "126f5f90fba8cbd2": "No MCP server is allowed in VM threads. Allow one in Settings, under VM threads.",
   "39070504b3ce9074": "Not allowed in VM threads",
+  "fd7911fccbbb9c59": "End",
   "92192ffd0c40c0af": "GitHub pull requests and CI logs, with your account",
   "0bbbf97aedb64d1e": "Threads you hand over, and every VM thread in the projects that are on. Agents read them, but can't change them.",
   "c15cc9b225b38899": "No VM thread or project with that title.",
@@ -23178,6 +23181,9 @@
     ". You can remove keys in Settings → VM threads."
   ],
   "22fc63d9666e6202": "This connection can't allow keys for Open VM in Zed. Ask the server's owner.",
+  "0591d5713fad33a6": [["limit"], ": no limit"],
+  "320988a3cfb08f2b": ["Decrease ", ["limit"]],
+  "e12ec4bd06f2e8a4": ["Increase ", ["limit"]],
   "b32f6f136ce1ecd1": "Could not open the VM in Zed",
   "d98d93890a93a8c7": "Opening VM threads in Zed is not available in the Flatpak sandbox yet.",
   "b6f761595a98dce4": "Opening VM threads in Zed is not available yet on servers that run behind f10-gateway: Zed can't reach their network.",
@@ -23829,6 +23835,19 @@
   "b68342837036c965": "VM setup commands",
   "286c606af7eedb35": "Mixed. Enter commands to apply to all selected targets.",
   "f2dc2c9bd24f25d9": "Tasks at once",
+  "cc84de5aae856d4e": "No limit",
+  "7cc196592d705429": "Higher task limit",
+  "2f30f37a1cab1379": "Code in this VM asks for a higher task limit",
+  "eb1914f4886828c2": ["Now ", ["current"], ", asks for ", ["requested"]],
+  "b68dbf5934b06e1c": "It counts for all agents in this VM and in the VMs made for its tasks, until you end it in VM access or their threads are deleted. More tasks use more of your providers' usage. The other limits stay, also the number of VMs and their memory.",
+  "aab20a962e145656": "Allow",
+  "f108175ac6ead3a2": "Allowed",
+  "c363ce32f4bc09a7": [
+    "Raised for this VM and the VMs made for its tasks. The project allows ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["End the raised limit for ", ["name"]],
   "292aef964e38b478": "How many tasks that work in their parent's VM may run at the same time. They share its memory, which sets the automatic number. Applies to the next task.",
   "a4a41f9924ad6095": "Set tasks at once to automatic",
   "0366785d967175d3": "Decrease tasks at once",

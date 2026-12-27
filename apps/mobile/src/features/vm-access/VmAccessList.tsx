@@ -9,6 +9,7 @@ import {
   type VmReadingRow,
   vmReadingRows,
 } from "@t3tools/client-runtime/vm-access";
+import { vmTaskRaiseRows } from "@t3tools/client-runtime/vm-task-limit-request";
 import { T, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useRef, useState } from "react";
 import { Platform, Pressable, type TextInputInstance, View } from "react-native";
@@ -36,7 +37,7 @@ import { useVmAccess, type VmAccessTarget } from "./useVmAccess";
 /** A list this long gets a search field; a shorter one is read at a glance. */
 const SEARCH_FROM = 8;
 
-type SectionId = "forge" | "reading" | "network" | "credentials" | "mcp";
+type SectionId = "forge" | "reading" | "network" | "credentials" | "mcp" | "tasks";
 
 interface AccessRow {
   readonly id: string;
@@ -48,7 +49,9 @@ interface AccessRow {
   /** Absent for a row that can only be dropped. */
   readonly onToggle?: ((on: boolean) => void) | undefined;
   /** Drops this target's own choice, and with `removes` the row itself. */
-  readonly undo?: { readonly removes: boolean; readonly run: () => void } | undefined;
+  readonly undo?:
+    | { readonly removes: boolean; readonly run: () => void; readonly label?: string }
+    | undefined;
 }
 
 interface AccessSection {
@@ -103,7 +106,8 @@ export function VmAccessList({
   const [search, setSearch] = useState(findHost);
   const [tried, setTried] = useState(false);
   const fieldRef = useRef<TextInputInstance | null>(null);
-  const { view, change, removeGiven, canManage } = access;
+  const { view, change, removeGiven, endTaskRaise, canManage } = access;
+  const raised = view === null ? [] : vmTaskRaiseRows(view, m);
   const task = target.kind === "task";
   // From the stored choices, as the view has no row for some.
   const changed =
@@ -297,6 +301,28 @@ export function VmAccessList({
               };
             }),
           },
+          // Only what the user raised: the limits themselves are the project's settings.
+          ...(raised.length === 0
+            ? []
+            : [
+                {
+                  id: "tasks" as const,
+                  icon: "list.bullet.indent" as const,
+                  title: gt`Raised task limits`,
+                  empty: "",
+                  rows: raised.map((row) => ({
+                    id: `${row.name}: ${row.value}`,
+                    on: true,
+                    own: false,
+                    detail: row.detail,
+                    undo: {
+                      removes: true,
+                      run: () => void endTaskRaise(row.limit),
+                      label: row.end,
+                    },
+                  })),
+                },
+              ]),
         ];
 
   const term = search.trim().toLowerCase();
@@ -654,9 +680,10 @@ function Row({ row, disabled }: { readonly row: AccessRow; readonly disabled: bo
             icon={undo.removes ? "xmark" : "arrow.uturn.backward"}
             disabled={disabled}
             accessibilityLabel={
-              undo.removes
+              undo.label ??
+              (undo.removes
                 ? gt`Remove ${{ name: row.id }}`
-                : gt`Use the project's setting for ${{ name: row.id }}`
+                : gt`Use the project's setting for ${{ name: row.id }}`)
             }
             onPress={undo.run}
           />

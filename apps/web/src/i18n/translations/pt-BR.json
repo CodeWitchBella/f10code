@@ -878,6 +878,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Pediu um limite de tarefas maior",
+  "9189c8d2f781dd8a": "Tentou pedir um limite de tarefas maior",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -21536,6 +21538,7 @@
   "0362c2a5be25bf95": "Não enviada: o host não é permitido",
   "126f5f90fba8cbd2": "Nenhum servidor MCP é permitido em threads em VM. Permita um nas Configurações, em Threads em VM.",
   "39070504b3ce9074": "Não permitido em threads em VM",
+  "fd7911fccbbb9c59": "Encerrar",
   "92192ffd0c40c0af": "Pull requests do GitHub e logs de CI, com a sua conta",
   "0bbbf97aedb64d1e": "As threads que você entregar e todas as threads em VM dos projetos ativados. Os agentes as leem, mas não podem alterá-las.",
   "c15cc9b225b38899": "Nenhuma thread em VM ou projeto com esse título.",
@@ -23496,6 +23499,9 @@
     ". Você pode remover chaves em Configurações → Threads em VM."
   ],
   "22fc63d9666e6202": "Esta conexão não pode permitir chaves para “Abrir VM no Zed”. Peça ao dono do servidor.",
+  "0591d5713fad33a6": [["limit"], ": sem limite"],
+  "320988a3cfb08f2b": ["Diminuir: ", ["limit"]],
+  "e12ec4bd06f2e8a4": ["Aumentar: ", ["limit"]],
   "b32f6f136ce1ecd1": "Não foi possível abrir a VM no Zed",
   "d98d93890a93a8c7": "Abrir threads de VM no Zed ainda não está disponível na sandbox do Flatpak.",
   "b6f761595a98dce4": "Abrir threads de VM no Zed ainda não está disponível em servidores que rodam atrás do f10-gateway: o Zed não consegue acessar a rede deles.",
@@ -24143,6 +24149,19 @@
   "b68342837036c965": "Comandos de configuração inicial da VM",
   "286c606af7eedb35": "Misto. Digite comandos para aplicar a todos os destinos selecionados.",
   "f2dc2c9bd24f25d9": "Tarefas ao mesmo tempo",
+  "cc84de5aae856d4e": "Sem limite",
+  "7cc196592d705429": "Limite de tarefas maior",
+  "2f30f37a1cab1379": "Código nesta VM pede um limite de tarefas maior",
+  "eb1914f4886828c2": ["Agora ", ["current"], ", pede ", ["requested"]],
+  "b68dbf5934b06e1c": "Vale para todos os agentes desta VM e das VMs criadas para as tarefas dela, até você encerrar em Acesso da VM ou as threads delas serem excluídas. Mais tarefas consomem mais do seu uso nos provedores. Os outros limites continuam, inclusive o número de VMs e a memória delas.",
+  "aab20a962e145656": "Permitir",
+  "f108175ac6ead3a2": "Permitido",
+  "c363ce32f4bc09a7": [
+    "Aumentado para esta VM e as VMs criadas para as tarefas dela. O projeto permite ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["Encerrar o limite aumentado: ", ["name"]],
   "292aef964e38b478": "Quantas tarefas que trabalham na VM da thread pai podem ser executadas ao mesmo tempo. Elas compartilham a memória dela, que define o número automático. Vale a partir da próxima tarefa.",
   "a4a41f9924ad6095": "Definir tarefas ao mesmo tempo como automático",
   "0366785d967175d3": "Diminuir as tarefas ao mesmo tempo",

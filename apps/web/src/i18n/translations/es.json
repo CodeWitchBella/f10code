@@ -878,6 +878,8 @@
       }
     ]
   ],
+  "d31e6509d39450ed": "Pidió un límite de tareas más alto",
+  "9189c8d2f781dd8a": "Intentó pedir un límite de tareas más alto",
   "f3b26c9b5a357a8a": [
     [
       "count",
@@ -21509,6 +21511,7 @@
   "0362c2a5be25bf95": "No se envía: su host no está permitido",
   "126f5f90fba8cbd2": "No hay ningún servidor MCP permitido en los hilos en VM. Permite uno en Ajustes, en Hilos en VM.",
   "39070504b3ce9074": "No permitido en los hilos en VM",
+  "fd7911fccbbb9c59": "Finalizar",
   "92192ffd0c40c0af": "Pull requests de GitHub y registros de CI, con tu cuenta",
   "0bbbf97aedb64d1e": "Los hilos que entregues y todos los hilos en VM de los proyectos activados. Los agentes los leen, pero no pueden cambiarlos.",
   "c15cc9b225b38899": "Ningún hilo en VM ni proyecto con ese título.",
@@ -23469,6 +23472,9 @@
     ". Puedes quitar claves en Ajustes → Hilos en VM."
   ],
   "22fc63d9666e6202": "Esta conexión no puede permitir claves para «Abrir VM en Zed». Pídeselo al propietario del servidor.",
+  "0591d5713fad33a6": [["limit"], ": sin límite"],
+  "320988a3cfb08f2b": ["Reducir: ", ["limit"]],
+  "e12ec4bd06f2e8a4": ["Aumentar: ", ["limit"]],
   "b32f6f136ce1ecd1": "No se pudo abrir la VM en Zed",
   "d98d93890a93a8c7": "Abrir hilos de VM en Zed aún no está disponible en el sandbox de Flatpak.",
   "b6f761595a98dce4": "Abrir hilos de VM en Zed todavía no está disponible en servidores que se ejecutan detrás de f10-gateway: Zed no puede acceder a su red.",
@@ -24118,6 +24124,19 @@
   "b68342837036c965": "Comandos de configuración inicial de la VM",
   "286c606af7eedb35": "Mixto. Introduce comandos para aplicarlos a todos los destinos seleccionados.",
   "f2dc2c9bd24f25d9": "Tareas a la vez",
+  "cc84de5aae856d4e": "Sin límite",
+  "7cc196592d705429": "Límite de tareas más alto",
+  "2f30f37a1cab1379": "Código de esta VM pide un límite de tareas más alto",
+  "eb1914f4886828c2": ["Ahora ", ["current"], ", pide ", ["requested"]],
+  "b68dbf5934b06e1c": "Vale para todos los agentes de esta VM y de las VM creadas para sus tareas, hasta que lo finalices en Acceso de la VM o se eliminen sus hilos. Más tareas consumen más uso de tus proveedores. Los demás límites se mantienen, también el número de VM y su memoria.",
+  "aab20a962e145656": "Permitir",
+  "f108175ac6ead3a2": "Permitido",
+  "c363ce32f4bc09a7": [
+    "Aumentado para esta VM y las VM creadas para sus tareas. El proyecto permite ",
+    ["setting"],
+    "."
+  ],
+  "91ad4192975a7662": ["Finalizar el límite aumentado: ", ["name"]],
   "292aef964e38b478": "Cuántas tareas que trabajan en la VM de su hilo principal pueden ejecutarse a la vez. Comparten su memoria, de la que depende el número automático. Se aplica a la siguiente tarea.",
   "a4a41f9924ad6095": "Poner tareas a la vez en automático",
   "0366785d967175d3": "Reducir las tareas a la vez",
