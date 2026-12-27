@@ -2,7 +2,7 @@
 
 T3 Code includes a built-in preview browser beside your conversation so you and your agents can inspect local dev servers, annotate UI issues, record flows, and test web apps without leaving the thread.
 
-[VM threads](./vm-threads.md), the only threads F10 Code starts, can't open browser tabs yet.
+In [VM threads](./vm-threads.md), the only threads F10 Code starts, the browser opens the VM's servers and the hosts the thread may use, on web and desktop. It has no profiles, downloads or agent access there: see [Open a VM's servers](./vm-threads.md#open-a-vms-servers). The rest of this page is about [threads from before](./vm-threads.md#threads-from-before).
 
 ## Open and navigate
 

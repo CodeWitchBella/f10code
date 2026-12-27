@@ -41,7 +41,7 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 
 ## Browser on a remote environment
 
-[VM threads](./vm-threads.md), the only threads F10 Code starts, can't open browser tabs yet.
+In [VM threads](./vm-threads.md), the only threads F10 Code starts, tabs show [the VM's servers](./vm-threads.md#open-a-vms-servers) and are always streamed. Local loading, port forwarding and the preview tunnel don't apply to them.
 
 Browser tabs belong to the host environment so you and your agents share them from any device.
 

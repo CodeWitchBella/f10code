@@ -21,7 +21,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
   Either way, the VM still runs on your computer. For code you expect to attack the VM itself, such as malware, use a separate machine.
 
 - **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use its network credentials for anything their hosts allow. A page the agent previews reaches the same hosts from your machine, without those credentials.
-- **Chromium's sandbox**: A page the agent makes is drawn by a browser outside the VM, on your machine. Code that gets out of the browser's sandbox runs as your user. On Linux with systemd, a page that uses more than 2 GB of memory is stopped; elsewhere, including the Flatpak, a page can use up your machine's memory.
+- **Chromium's sandbox**: A page the agent makes, or a [server in the VM](#open-a-vms-servers) you open, is drawn by a browser outside the VM, on your machine. Code that gets out of the browser's sandbox runs as your user. On Linux with systemd, a page that uses more than 2 GB of memory is stopped; elsewhere, including the Flatpak, a page the agent makes can use up your machine's memory.
 - **MCP servers you allow**: The agent can call any tool of an [MCP server you allow in VM threads](#mcp-servers), with the credentials you gave it, and send what the tools return wherever the VM can reach.
 - **Your repository**: The VM can fetch every branch on the project's Git remote, and push to any of them as you, the default branch included, as far as the remote's own rules let you. Protect the branches it must not change on the remote, with rules that you can't bypass either, and treat what it pushed like work from an untrusted contributor, including any CI it triggers and any script in it you run. Your local branches, stashes and tags stay out of its reach. See [Git and pushes](#git-and-pushes).
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings), and a single push from a VM is limited to 1 GiB.
@@ -132,7 +132,7 @@ Threads that ran on your machine, including ones imported from T3 Code, are in *
 ## While a VM thread runs
 
 - The thread header shows the VM's state: **VM · Running**, **Starting**, **Stopping**, **Stopped**, **Hibernated** (saved, see below), **Not created** (before the thread's first turn or terminal), or **Deleted** (after **Delete VM**). **Failed to start** and **Stopped unexpectedly** show the reason on hover; the next turn or terminal tries again.
-- The VM starts with the first turn or terminal. It hibernates once nothing has used it for the **Idle timeout** (2 minutes by default): no turn, open terminal, running command, or connection a process in the VM holds open to the internet or to T3 Code. Background work the agent waits on keeps the VM running. Claude hibernates with the VM and picks up where it left off on the next turn. A stopped VM keeps its disk and starts again on the next turn.
+- The VM starts with the first turn or terminal. It hibernates once nothing has used it for the **Idle timeout** (2 minutes by default): no turn, open terminal, running command, connection a process in the VM holds open to the internet or to T3 Code, or [page of the VM](#open-a-vms-servers) you're looking at. Background work the agent waits on keeps the VM running. Claude hibernates with the VM and picks up where it left off on the next turn. A stopped VM keeps its disk and starts again on the next turn.
 - Hibernating writes the memory the VM has used to disk (up to its **Memory** setting) and stops it, and the next turn or terminal resumes it in well under a second, with whatever the agent left running, such as a database or a dev server. Its clock catches up with the host's within a second of resuming. A saved VM shows **VM · Hibernated** and stays saved across a T3 Code server restart, for up to 7 days (less when disk space runs short). A VM starts fresh instead after **Stop VM**, **Delete VM**, or archiving the thread, after an update that changes the VM image or a change to its vCPUs or Memory, or when it can't be resumed or there isn't room on disk to save it.
 - **Stop** interrupts the agent in the VM. **Force stop** stops the whole VM with everything the agent started in it; the disk stays.
 - Stopping the T3 Code server, or quitting the desktop app that runs it, saves its running VMs the same way, even ones with an open terminal or a running turn. The VM's memory and disk come back, but open terminals and the programs started in them end, and a running turn is interrupted. Services, programs detached from the terminal, such as with `setsid`, and a command the interrupted turn was running keep running, so an agent that repeats that command can have it running twice. A VM that takes too long to save is stopped and starts fresh, and so are the VMs of a server that ends without stopping them, such as in a crash: the next server start stops them, and their disks stay. A turn the restart interrupted [continues](./updating.md#continue-threads-after-restarts) as in other threads.
@@ -310,6 +310,20 @@ Files open read-only: to change one, ask the agent. Images, PDFs, video and audi
 
 File links in the agent's messages and in the VM's terminals open the VM's file in the files panel, and images the agent shows appear as file links. A path outside `/workspace` can only be copied; in a terminal it isn't a link.
 
+## Open a VM's servers
+
+A web server the agent or you start in the VM, such as a dev server, shows up in the thread's **Servers** list on web and desktop. Choose it to open the page beside the conversation, and click, type and see live reloads there. You can also choose **Browser** in the right panel and enter an address like `localhost:5173`, and links to `localhost` in the thread open there too. Threads that share a VM show the same servers.
+
+- `localhost` means the VM. The page can't reach your computer, your network or other VMs. Of the internet it reaches the thread's [allowed hosts](#network-allowlist) over HTTPS, without your [credentials](#network-credentials), and a change to them applies to pages that are open.
+- The page is drawn by a browser on the machine that runs the VM, with none of your profiles, cookies or logins. What a page stores is shared by the tabs of one VM, and gone when the last of them closes.
+- Downloads, file uploads, copying out of the page, and sites that ask for a password in a browser prompt don't work.
+- A page you're looking at keeps the VM running. Hidden for half a minute, it no longer does, and the VM can hibernate. Looking again wakes it, and a dev server reloads its page. A stopped VM isn't started just to show a page.
+- A VM can have 8 tabs open, and 8 VMs can have open tabs at a time. Restarting the server closes them.
+
+The list shows servers found while the VM runs. After a server restart it's empty until the VM wakes, but entering the address still works. Ports 80 and 3128 in the VM belong to F10 Code, so use others.
+
+This needs a Linux server with a systemd user session, to limit the browser's memory. It isn't available yet in the [Flatpak](./flatpak.md) or on phones, and agents can't open these pages themselves.
+
 ## Open a VM in Zed
 
 [Zed](https://zed.dev) can open a VM thread's folder over SSH, so you can read and edit the agent's files with your own editor. Choose **Open VM in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
@@ -344,7 +358,7 @@ These features act on files or processes on the host, so web and desktop mark th
 
 - Forks and side chats.
 - Opening a VM's files in an editor, downloading files that don't [preview](#browse-and-search-a-vms-files), or opening HTML files as pages.
-- Built-in browser previews and devices.
+- Devices, and T3 Code's browser tools for the agent. You can [open the VM's servers](#open-a-vms-servers) yourself.
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor other than [Zed](#open-a-vm-in-zed).
 - **Move to project…**.
 

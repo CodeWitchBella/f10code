@@ -54,3 +54,17 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **Where:** `vmThreadHasFiles` in `packages/client-runtime/src/vmAccess.ts`, from `VmState.checkingOut`,
   which `VmThreadWorkspace` sets on the server. A thread that hasn't started has no VM to ask: `filesHidden` in
   `apps/web/src/components/ChatView.tsx` and `useActiveProjectTarget.ts` cover it.
+
+## Parts of the browser in a VM thread
+
+- **What:** in a VM thread's browser tabs, on web and desktop: profiles, history and recent pages, opening in the system
+  browser or on this device, port forwarding, stopping a server, website icons, downloads, uploads, copying
+  out of the page and password prompts of a site. The mobile apps show no VM tabs at all. Agents have no
+  `preview_*` tools in a VM.
+- **Why:** the page is the guest's. Each of these would hand it something of the host's or the user's, a way
+  past the VM's network rules, or an address that means nothing outside the VM.
+- **To bring it back:** decide it for each, as a new grant to a hostile page. Phones need the VM's servers in their
+  own browser panel, streamed like on web.
+- **Where:** `session.vm` in the clients, and `VmBrowsers.ts`, `ServerBrowser.ts` and `Manager.ts` in
+  `apps/server/src/preview`, which refuse them whatever a client asks. `apps/mobile/src/state/preview.ts` and
+  its twin in `apps/mobile-nitro` drop the tabs.

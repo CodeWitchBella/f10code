@@ -938,6 +938,22 @@ the guest agent starts.
   read of a page on the server's one thread, its HTML and its console output, must stay linear in
   its length: a pattern that backtracks lets a guest stop the server for minutes.
   [`scripts/vm-prove.ts`](../../scripts/vm-prove.ts) checks from the guest that only these are listed.
+- **A VM's servers are shown by a browser on the host that can only reach that VM.** One headless
+  Chrome per VM ([`VmBrowsers.ts`](../../apps/server/src/preview/VmBrowsers.ts)) draws the tabs and they are
+  streamed, on the user's own desktop too: a native view or the preview tunnel would put the guest's
+  page in the client's network and profile. Everything the page opens goes through a proxy of that VM's own
+  ([`vmPreviewProxy.ts`](../../packages/vm-firecracker/src/vmPreviewProxy.ts)), where loopback
+  names lead into the guest and other names pass the guest proxy's `CONNECT` checks. It is SOCKS and not
+  an HTTP proxy, so the page keeps its `localhost` origin (HMR, secure context) and WebSockets need no
+  case of their own. Chrome never proxies loopback by default, so `<-loopback>` is what keeps the page off
+  the host. The VM comes from the thread's record, never from a URL. What to keep:
+  - Chrome gets none of the server's environment. Given the session bus's address it moves itself to a systemd scope
+    of its own, and the memory limit is gone. Without a scope no VM page opens.
+  - Awake means that somebody looks. Hidden pages lose their connections after a while, since each one keeps the VM
+    running, and a connection wakes a hibernated VM but never boots a stopped one.
+  - The server list is read through `VmHandle.peek`, which holds no lease, so watching it never keeps a VM awake.
+  - The page picks its own URL and title. A client that fetches anything for them (a website icon) carries data
+    out past the allowlist.
 - **The guest never holds a T3 token.** The guest's MCP config names `mcp.t3.internal` with no
   headers. For each request the proxy reads the thread's current MCP session and injects its token
   only if the registry says it was issued to that thread as a VM thread; a host-thread credential
