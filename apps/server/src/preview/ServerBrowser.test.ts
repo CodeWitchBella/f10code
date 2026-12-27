@@ -492,6 +492,7 @@ const dependencies = Layer.mergeAll(
     turn: () => Effect.void,
     drawPage: () => Effect.never,
     measurePage: () => Effect.never,
+    startVmBrowser: () => Effect.never,
   }),
   PreviewAgentActivity.layer,
   Layer.succeed(VmBrowsers.VmBrowsers, { openTab: () => Effect.die("No thread here is in a VM.") }),

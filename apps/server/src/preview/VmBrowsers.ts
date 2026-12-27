@@ -1,13 +1,15 @@
 /**
  * The browsers that draw the servers of VMs, one per VM and none shared with the user's own tabs. Its
  * pages are the guest's, so each runs in Chrome's sandbox under a memory limit, keeps nothing on
- * disk, and has no network but `VmNetworkProxy.servePreview`.
+ * disk, and has no network but `VmNetworkProxy.servePreview`. In the Flatpak this server can't make
+ * a sandbox, so the desktop app runs them.
  */
 import * as NodeOS from "node:os";
 
 import type { ThreadId, VmId } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { vmBrowserArgs } from "@t3tools/shared/headlessChromeArgs";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { VmPreviewProxy } from "@t3tools/vm-firecracker/preview-proxy";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
@@ -34,6 +36,8 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { vmIdOf } from "../vm/VmMembers.ts";
 import * as VmNetworkProxy from "../vm/VmNetworkProxy.ts";
+import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
+import { openDesktopVmBrowser } from "./desktopVmBrowser.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { connectBrowser } from "./ServerBrowserContexts.ts";
@@ -50,13 +54,17 @@ const LEFTOVER = /^t3-vm-browser-(\d+)-/u;
 const LAUNCH_TIMEOUT = "30 seconds";
 
 export class VmBrowserError extends Schema.TaggedError<VmBrowserError>()("VmBrowserError", {
-  reason: Schema.Literals(["limit", "tabs", "browsers", "root", "launch"]),
+  reason: Schema.Literals(["limit", "desktop", "sandbox", "tabs", "browsers", "root", "launch"]),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
     switch (this.reason) {
       case "limit":
         return "This server can't limit the memory of a VM's browser, which needs a systemd user manager, so it doesn't open a VM's servers.";
+      case "desktop":
+        return "In the Flatpak a VM's servers open only while the F10 Code app itself runs this server.";
+      case "sandbox":
+        return "This computer's Flatpak can't give a VM's browser a sandbox of its own, and a VM's servers are never opened without it. Update Flatpak and the system.";
       case "tabs":
         return `This VM already has ${MAX_TABS_PER_VM} browser tabs. Close one first.`;
       case "browsers":
@@ -68,6 +76,8 @@ export class VmBrowserError extends Schema.TaggedError<VmBrowserError>()("VmBrow
     }
   }
 }
+
+const launchFailed = (cause: unknown) => new VmBrowserError({ reason: "launch", cause });
 
 export interface VmBrowserTab {
   readonly context: BrowserContext;
@@ -134,6 +144,55 @@ const browserEnvironment = (home: string) => [
   ),
 ];
 
+/** Playwright on a browser's debugging pipe, whose writes are taken from `outgoing`. */
+const drive = Effect.fnUntraced(function* <E>(
+  outgoing: Queue.Enqueue<Uint8Array>,
+  output: Stream.Stream<Uint8Array, E>,
+) {
+  const { transport, deliver } = makeTransport(outgoing);
+  const read = makeMessageReader();
+  const spend = yield* makeBudget;
+  const ended = yield* Deferred.make<void>();
+  yield* output.pipe(
+    Stream.decodeText(),
+    Stream.runForEach(
+      Effect.fnUntraced(function* (text) {
+        for (const { start, raw } of read(text)) {
+          yield* spend(0);
+          // Playwright expects each message in a task of its own.
+          yield* Effect.callback<void>((resume) => {
+            setImmediate(() => {
+              deliver(start, raw);
+              resume(Effect.void);
+            });
+          });
+        }
+        yield* spend(text.length);
+      }),
+    ),
+    Effect.ignore,
+    Effect.ensuring(
+      Effect.suspend(() => {
+        transport.onclose?.();
+        return Deferred.succeed(ended, undefined);
+      }),
+    ),
+    Effect.forkScoped,
+  );
+  return yield* Effect.tryPromise({
+    try: () => connectBrowser(transport),
+    catch: launchFailed,
+  }).pipe(
+    Effect.raceFirst(
+      Deferred.await(ended).pipe(Effect.andThen(Effect.fail(launchFailed(undefined)))),
+    ),
+    Effect.timeoutOrElse({
+      duration: LAUNCH_TIMEOUT,
+      orElse: () => Effect.fail(launchFailed("timeout")),
+    }),
+  );
+});
+
 const isRunning = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -167,6 +226,8 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const agentScope = yield* AgentScope;
+  const desktop = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+  const inFlatpak = yield* HostProcess.InFlatpak;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -182,14 +243,36 @@ const make = Effect.gen(function* () {
     readonly proxy: VmPreviewProxy;
   }
 
-  const launch = Effect.fn("VmBrowsers.launch")(function* (vmId: VmId, executable: string) {
-    const failed = (cause: unknown) => new VmBrowserError({ reason: "launch", cause });
-    const proxy = yield* network
+  const serveProxy = (vmId: VmId) =>
+    network
       .servePreview(vmId)
-      .pipe(Effect.provideService(VmRuntime, runtime), Effect.mapError(failed));
+      .pipe(Effect.provideService(VmRuntime, runtime), Effect.mapError(launchFailed));
+
+  const launchInDesktop = Effect.fn("VmBrowsers.launchInDesktop")(function* (vmId: VmId) {
+    if (!desktop.available) return yield* new VmBrowserError({ reason: "desktop" });
+    const proxy = yield* serveProxy(vmId);
+    const browser = yield* openDesktopVmBrowser(desktop, proxy.port).pipe(
+      Effect.catchTags({
+        DesktopVmBrowserError: (cause) =>
+          Effect.logWarning("The desktop app could not start a VM's browser", { cause }).pipe(
+            Effect.andThen(Effect.fail(new VmBrowserError({ reason: cause.reason, cause }))),
+          ),
+      }),
+    );
+    const outgoing = yield* Queue.unbounded<Uint8Array>();
+    yield* Stream.fromQueue(outgoing).pipe(
+      Stream.runForEach(browser.write),
+      Effect.ignore,
+      Effect.forkScoped,
+    );
+    return { context: yield* drive(outgoing, browser.output), proxy };
+  });
+
+  const launchHere = Effect.fn("VmBrowsers.launchHere")(function* (vmId: VmId, executable: string) {
+    const proxy = yield* serveProxy(vmId);
     const directory = yield* fileSystem
       .makeTempDirectoryScoped({ prefix: `${DIRECTORY_PREFIX}${process.pid}-` })
-      .pipe(Effect.mapError(failed));
+      .pipe(Effect.mapError(launchFailed));
     const { command, args, unit } = yield* agentScope.wrap({
       command: "/usr/bin/env",
       args: [
@@ -218,7 +301,7 @@ const make = Effect.gen(function* () {
           },
         }),
       )
-      .pipe(Effect.mapError(failed));
+      .pipe(Effect.mapError(launchFailed));
     let stderrTail = "";
     const stderr = yield* child.stderr.pipe(
       Stream.decodeText(),
@@ -230,45 +313,7 @@ const make = Effect.gen(function* () {
       Effect.ignore,
       Effect.forkScoped,
     );
-    const { transport, deliver } = makeTransport(outgoing);
-    const read = makeMessageReader();
-    const spend = yield* makeBudget;
-    const ended = yield* Deferred.make<void>();
-    yield* child.getOutputFd(4).pipe(
-      Stream.decodeText(),
-      Stream.runForEach(
-        Effect.fnUntraced(function* (text) {
-          for (const { start, raw } of read(text)) {
-            yield* spend(0);
-            // Playwright expects each message in a task of its own.
-            yield* Effect.callback<void>((resume) => {
-              setImmediate(() => {
-                deliver(start, raw);
-                resume(Effect.void);
-              });
-            });
-          }
-          yield* spend(text.length);
-        }),
-      ),
-      Effect.ignore,
-      Effect.ensuring(
-        Effect.suspend(() => {
-          transport.onclose?.();
-          return Deferred.succeed(ended, undefined);
-        }),
-      ),
-      Effect.forkScoped,
-    );
-    const context = yield* Effect.tryPromise({
-      try: () => connectBrowser(transport),
-      catch: failed,
-    }).pipe(
-      Effect.raceFirst(Deferred.await(ended).pipe(Effect.andThen(Effect.fail(failed(undefined))))),
-      Effect.timeoutOrElse({
-        duration: LAUNCH_TIMEOUT,
-        orElse: () => Effect.fail(failed("timeout")),
-      }),
+    const context = yield* drive(outgoing, child.getOutputFd(4)).pipe(
       Effect.catch((error) =>
         Effect.gen(function* () {
           yield* Fiber.await(stderr).pipe(Effect.timeoutOption("1 second"));
@@ -348,9 +393,12 @@ const make = Effect.gen(function* () {
     counted.add(place);
     const scope = yield* Scope.fork(layerScope);
     return yield* Effect.gen(function* () {
-      const executable = yield* previewBrowser.executable;
+      const executable = inFlatpak ? undefined : yield* previewBrowser.executable;
       yield* Effect.acquireRelease(slots.take(1), () => slots.release(1), { interruptible: true });
-      const running = yield* launch(vmId, executable);
+      const running =
+        executable === undefined
+          ? yield* launchInDesktop(vmId)
+          : yield* launchHere(vmId, executable);
       const browser: VmBrowser = {
         ...running,
         scope,

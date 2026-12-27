@@ -28,6 +28,7 @@ import {
   sendPageCommand,
 } from "./GuestInput.ts";
 import { createServerFiles, type ServerFiles } from "./serverFiles.ts";
+import { makeVmPreviewBrowsers, type VmPreviewBrowsers } from "./VmPreviewBrowsers.ts";
 
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(DesktopBrowserEvent));
 const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(DesktopBrowserCommand));
@@ -261,9 +262,10 @@ export class DesktopBrowserHost extends Context.Service<
   }
 >()("@t3tools/desktop/preview/DesktopBrowserHost") {}
 
-/** `serverFiles` is null where the server has main's own rights. */
+/** Both are null where the server has main's own rights. */
 export const make = Effect.fn("DesktopBrowserHost.make")(function* (
   serverFiles: ServerFiles | null,
+  vmBrowsers: VmPreviewBrowsers | null = null,
 ) {
   const outbox = yield* PubSub.unbounded<DesktopBrowserEventType>();
   const pointers = yield* PubSub.sliding<{
@@ -1123,6 +1125,10 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
         agentPages.cancel(command.value.requestId);
         return;
       }
+      if (command.value.type === "startVmBrowser") {
+        vmBrowsers?.start(command.value, emit);
+        return;
+      }
       const tab = tabs.get(keyOf(command.value));
       if (!tab) return;
       const { webContents } = tab.debuggee;
@@ -1234,6 +1240,7 @@ export const layer = Layer.effect(
           "/var/tmp",
         ],
       }),
+      yield* makeVmPreviewBrowsers(environment.mainPrivateDir),
     );
   }),
 );

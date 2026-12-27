@@ -34,13 +34,20 @@ import {
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(DesktopBrowserEvent));
 const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.ObjectKeyword));
 type PageCommand = Extract<DesktopBrowserCommandType, { type: "drawPage" | "measurePage" }>;
-type PageAnswer = Extract<DesktopBrowserEventType, { type: "pageDrawn" | "pageMeasured" }>;
-type Drawn = Extract<PageAnswer, { type: "pageDrawn" }>;
-type Measured = Extract<PageAnswer, { type: "pageMeasured" }>;
+type VmBrowserCommand = Extract<DesktopBrowserCommandType, { type: "startVmBrowser" }>;
+type Answer = Extract<DesktopBrowserEventType, { requestId: string }>;
+type Drawn = Extract<Answer, { type: "pageDrawn" }>;
+type Measured = Extract<Answer, { type: "pageMeasured" }>;
+export type VmBrowserAnswer = Extract<
+  Answer,
+  { type: "vmBrowserStarted" | "vmBrowserFailed" | "vmBrowserInstalling" }
+>;
 type Asked<Command> = Omit<Command, "type" | "requestId">;
 
 /** Above the desktop's own limit (AgentPages.ts), whose answer says more. */
 const PAGE_ANSWER_TIMEOUT = "30 seconds";
+/** Above the desktop's own limits on waiting for an install and for the browser's start. */
+const VM_BROWSER_ANSWER_TIMEOUT = "90 seconds";
 
 export class DesktopPageError extends Schema.TaggedError<DesktopPageError>()("DesktopPageError", {
   reason: Schema.String,
@@ -102,6 +109,10 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly measurePage: (
       page: Asked<Extract<PageCommand, { type: "measurePage" }>>,
     ) => Effect.Effect<Measured["heights"], DesktopPageError>;
+    /** Asks the desktop for a sandboxed browser, which connects to `cdpPort` before it answers. */
+    readonly startVmBrowser: (
+      browser: Omit<VmBrowserCommand, "type">,
+    ) => Effect.Effect<VmBrowserAnswer, DesktopPageError>;
   }
 >()("t3/preview/DesktopBrowserChannel") {}
 
@@ -116,7 +127,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
   const shownReports = yield* PubSub.unbounded<string>();
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
-  const pages = new Map<string, Deferred.Deferred<PageAnswer, DesktopPageError>>();
+  const asked = new Map<string, Deferred.Deferred<Answer, DesktopPageError>>();
   const writeLock = yield* Semaphore.make(1);
 
   const command = (message: DesktopBrowserCommandType) =>
@@ -140,7 +151,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
       if ("requestId" in event) {
-        const waiting = pages.get(event.requestId);
+        const waiting = asked.get(event.requestId);
         if (!waiting) return Effect.void;
         return event.type === "pageFailed"
           ? Deferred.fail(waiting, new DesktopPageError({ reason: event.reason }))
@@ -187,21 +198,27 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     Effect.forkScoped,
   );
 
-  const askForPage = Effect.fnUntraced(function* (page: PageCommand) {
-    const { requestId } = page;
-    const answer = yield* Deferred.make<PageAnswer, DesktopPageError>();
-    pages.set(requestId, answer);
-    return yield* command(page).pipe(
+  const ask = Effect.fnUntraced(function* (
+    question: PageCommand | VmBrowserCommand,
+    duration: Duration.Input,
+  ) {
+    const { requestId } = question;
+    const answer = yield* Deferred.make<Answer, DesktopPageError>();
+    asked.set(requestId, answer);
+    return yield* command(question).pipe(
       Effect.andThen(Deferred.await(answer)),
       Effect.timeoutOrElse({
-        duration: PAGE_ANSWER_TIMEOUT,
+        duration,
         orElse: () =>
           Effect.fail(new DesktopPageError({ reason: "the desktop app did not answer" })),
       }),
-      Effect.onError(() => command({ type: "cancelPage", requestId })),
-      Effect.ensuring(Effect.sync(() => pages.delete(requestId))),
+      Effect.ensuring(Effect.sync(() => asked.delete(requestId))),
     );
   });
+  const askForPage = (page: PageCommand) =>
+    ask(page, PAGE_ANSWER_TIMEOUT).pipe(
+      Effect.onError(() => command({ type: "cancelPage", requestId: page.requestId })),
+    );
   const wrongAnswer = new DesktopPageError({ reason: "the desktop app gave another answer" });
 
   const transport = Effect.fn("DesktopBrowserChannel.transport")(function* (key: DesktopTabKey) {
@@ -324,6 +341,17 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
       const answer = yield* askForPage({ type: "measurePage", requestId, ...page });
       return answer.type === "pageMeasured" ? answer.heights : yield* wrongAnswer;
     }),
+    startVmBrowser: Effect.fn("DesktopBrowserChannel.startVmBrowser")(function* (browser) {
+      const answer = yield* ask({ type: "startVmBrowser", ...browser }, VM_BROWSER_ANSWER_TIMEOUT);
+      switch (answer.type) {
+        case "vmBrowserStarted":
+        case "vmBrowserFailed":
+        case "vmBrowserInstalling":
+          return answer;
+        default:
+          return yield* wrongAnswer;
+      }
+    }),
   });
 });
 
@@ -366,6 +394,9 @@ const make = Effect.gen(function* () {
         return Effect.fail(new DesktopPageError({ reason: NO_DESKTOP }));
       }),
       measurePage: Effect.fn("DesktopBrowserChannel.measurePage")(function () {
+        return Effect.fail(new DesktopPageError({ reason: NO_DESKTOP }));
+      }),
+      startVmBrowser: Effect.fn("DesktopBrowserChannel.startVmBrowser")(function () {
         return Effect.fail(new DesktopPageError({ reason: NO_DESKTOP }));
       }),
     });

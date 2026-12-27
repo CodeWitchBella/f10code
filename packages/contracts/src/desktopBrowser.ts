@@ -5,6 +5,7 @@ import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 /** An agent's HTML page for the desktop app to draw in a hidden view: its name for the answer. */
 const PageRequest = { requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)) };
 const PageWidth = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2_000 }));
+const LocalPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }));
 const PageToDraw = {
   ...PageRequest,
   /** Whose page it is: pages of two threads never share a browser session. */
@@ -15,7 +16,7 @@ const PageToDraw = {
   /** The server's proxy on 127.0.0.1 and the hosts it lets through; none means no network. */
   network: Schema.optionalKey(
     Schema.Struct({
-      port: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 })),
+      port: LocalPort,
       allowlist: Schema.Array(Schema.String),
     }),
   ),
@@ -64,6 +65,22 @@ export const DesktopBrowserEvent = Schema.Union([
     heights: Schema.Array(Schema.Tuple([Schema.Int, Schema.Int])),
   }),
   Schema.Struct({ type: Schema.Literal("pageFailed"), ...PageRequest, reason: Schema.String }),
+  /** Its end shows as the end of its connection. */
+  Schema.Struct({ type: Schema.Literal("vmBrowserStarted"), ...PageRequest }),
+  Schema.Struct({
+    type: Schema.Literal("vmBrowserFailed"),
+    ...PageRequest,
+    reason: Schema.Literals(["install", "sandbox", "launch"]),
+    detail: Schema.String,
+  }),
+  /** Not started: its browser is still being installed. */
+  Schema.Struct({
+    type: Schema.Literal("vmBrowserInstalling"),
+    ...PageRequest,
+    downloadedBytes: Schema.Int,
+    totalBytes: Schema.Int,
+    unpacking: Schema.Boolean,
+  }),
 ]);
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
@@ -102,5 +119,16 @@ export const DesktopBrowserCommand = Schema.Union([
   }),
   /** Nobody waits for the page any more. */
   Schema.Struct({ type: Schema.Literal("cancelPage"), ...PageRequest }),
+  /**
+   * Starts a browser for a VM's servers. The desktop connects to `cdpPort` on 127.0.0.1, says the
+   * `requestId`, then passes on the browser's debugging pipe. The browser ends with that connection
+   * and reaches nothing but the proxy at `proxyPort`.
+   */
+  Schema.Struct({
+    type: Schema.Literal("startVmBrowser"),
+    ...PageRequest,
+    cdpPort: LocalPort,
+    proxyPort: LocalPort,
+  }),
 ]);
 export type DesktopBrowserCommand = typeof DesktopBrowserCommand.Type;

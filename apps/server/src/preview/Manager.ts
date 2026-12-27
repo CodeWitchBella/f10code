@@ -19,7 +19,6 @@ import {
   newPreviewTabId,
   normalizePreviewUrl,
 } from "@t3tools/shared/preview";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -135,7 +134,6 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
-  const inFlatpak = yield* HostProcess.InFlatpak;
   const hostThreads = yield* HostThreads;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
@@ -222,9 +220,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
             ? "agent"
             : runtime !== "server"
               ? "client"
-              : inFlatpak
-                ? "flatpak"
-                : undefined;
+              : undefined;
         if (reason !== undefined) return yield* new PreviewUnavailableError({ reason });
       }
       // Persisted client surfaces must not bind to a different tab after a server restart.

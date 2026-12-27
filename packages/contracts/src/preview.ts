@@ -443,16 +443,12 @@ export class PreviewUnavailableError extends Schema.TaggedError<PreviewUnavailab
   "PreviewUnavailableError",
   {
     /** Older servers omit it. */
-    reason: Schema.optionalKey(
-      Schema.Literals(["agent", "flatpak", "client", "unreadable", "unstarted"]),
-    ),
+    reason: Schema.optionalKey(Schema.Literals(["agent", "client", "unreadable", "unstarted"])),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message() {
     switch (this.reason) {
-      case "flatpak":
-        return "The Flatpak can't open a VM's servers yet: its browser has no sandbox there.";
       case "client":
         return "Only this server's own browser opens a VM thread's servers. Update this client.";
       case "unreadable":

@@ -11,6 +11,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { FetchHttpClient } from "effect/http";
 import * as NodeEvents from "node:events";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -1152,7 +1153,9 @@ describe("DesktopBrowserHost", () => {
           yield* fs.writeFileString(file, file);
         }
         const host = yield* DesktopBrowserHost.DesktopBrowserHost.pipe(
-          Effect.provide(DesktopBrowserHost.layer.pipe(Layer.provide(layerEnvironment))),
+          Effect.provide(
+            DesktopBrowserHost.layer.pipe(Layer.provide([layerEnvironment, FetchHttpClient.layer])),
+          ),
         );
 
         const uploads: Array<ReadonlyArray<string>> = [];

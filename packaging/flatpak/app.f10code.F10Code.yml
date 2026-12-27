@@ -103,6 +103,8 @@ modules:
       - type: file
         path: f10code.sh
       - type: file
+        path: f10-vm-browser.py
+      - type: file
         path: f10code.desktop
       - type: file
         path: metainfo.xml
@@ -118,6 +120,7 @@ modules:
       # of both and of the VM files come with their modules too.
       - rm -f /app/server/f10-gateway /app/server/f10-gateway-NOTICES.txt /app/server/f10-vm-NOTICES.txt
       - install -Dm755 f10code.sh /app/bin/f10code
+      - install -Dm644 f10-vm-browser.py /app/libexec/f10-vm-browser/launch.py
       - install -Dm644 icon.svg "/app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg"
       - install -Dm644 f10code.desktop "/app/share/applications/${FLATPAK_ID}.desktop"
       - >-

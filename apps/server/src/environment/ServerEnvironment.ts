@@ -316,7 +316,10 @@ export const make = Effect.gen(function* () {
       ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
       ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
       serverBrowser: true,
-      vmServerPreviews: hostPlatform === "linux" && !(yield* HostProcess.InFlatpak),
+      // In the Flatpak only the desktop app can start a sandboxed browser.
+      vmServerPreviews:
+        hostPlatform === "linux" &&
+        (!(yield* HostProcess.InFlatpak) || serverConfig.desktopBrowserFd !== undefined),
       // False, unlike absent, still lists the links made earlier, to forget them.
       peerLinks: yield* MachineLinking,
       threadHandoffBlocked: true,

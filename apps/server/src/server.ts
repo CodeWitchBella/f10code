@@ -1112,7 +1112,9 @@ const layerMakeRoutes = Layer.mergeAll(
         Layer.mergeAll(
           DesktopBrowserChannel.layer,
           PreviewAgentActivity.layer,
-          VmBrowsers.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+          VmBrowsers.layer.pipe(
+            Layer.provide([ProjectionStoreV2.layer, DesktopBrowserChannel.layer]),
+          ),
         ),
       ),
     ),
