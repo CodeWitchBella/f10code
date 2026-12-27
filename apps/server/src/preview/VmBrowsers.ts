@@ -23,6 +23,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -85,6 +86,8 @@ export interface VmBrowserTab {
   readonly setVisible: (visible: boolean) => Effect.Effect<void>;
   /** Its page is gone. The browser and all it kept go with the VM's last tab. */
   readonly release: Effect.Effect<void>;
+  /** Its page won't go, so the browser does, with the VM's other tabs. */
+  readonly end: Effect.Effect<void>;
 }
 
 export class VmBrowsers extends Context.Service<
@@ -113,18 +116,21 @@ export class VmBrowsers extends Context.Service<
 const MESSAGES_PER_SECOND = 4_000;
 const CHARS_PER_SECOND = 48 * 1024 * 1024;
 const BURST_SECONDS = 4;
+/** What a message costs that never gets to Playwright. */
+const DROPPED = 1 / 8;
 
 /** Waits once a page's messages outrun what the server gives them. */
 const makeBudget = Effect.gen(function* () {
   let messages = MESSAGES_PER_SECOND * BURST_SECONDS;
   let chars = CHARS_PER_SECOND * BURST_SECONDS;
   let filledAt = yield* Clock.currentTimeMillis;
-  return Effect.fnUntraced(function* (length: number) {
+  return Effect.fnUntraced(function* (count: number, length: number) {
     const now = yield* Clock.currentTimeMillis;
     const seconds = Math.max(0, now - filledAt) / 1000;
     filledAt = now;
     messages =
-      Math.min(MESSAGES_PER_SECOND * BURST_SECONDS, messages + seconds * MESSAGES_PER_SECOND) - 1;
+      Math.min(MESSAGES_PER_SECOND * BURST_SECONDS, messages + seconds * MESSAGES_PER_SECOND) -
+      count;
     chars = Math.min(CHARS_PER_SECOND * BURST_SECONDS, chars + seconds * CHARS_PER_SECOND) - length;
     const behind = Math.max(-messages / MESSAGES_PER_SECOND, -chars / CHARS_PER_SECOND);
     if (behind > 0) yield* Effect.sleep(Math.ceil(behind * 1000) + 20);
@@ -149,7 +155,7 @@ const drive = Effect.fnUntraced(function* <E>(
   outgoing: Queue.Enqueue<Uint8Array>,
   output: Stream.Stream<Uint8Array, E>,
 ) {
-  const { transport, deliver } = makeTransport(outgoing);
+  const { transport, deliver, check } = makeTransport(outgoing);
   const read = makeMessageReader();
   const spend = yield* makeBudget;
   const ended = yield* Deferred.make<void>();
@@ -157,20 +163,27 @@ const drive = Effect.fnUntraced(function* <E>(
     Stream.decodeText(),
     Stream.runForEach(
       Effect.fnUntraced(function* (text) {
-        for (const { start, raw } of read(text)) {
-          yield* spend(0);
+        let ended = true;
+        for (const message of read(text)) {
           // Playwright expects each message in a task of its own.
-          yield* Effect.callback<void>((resume) => {
-            setImmediate(() => {
-              deliver(start, raw);
-              resume(Effect.void);
-            });
+          const outcome = yield* Effect.callback<ReturnType<typeof deliver>>((resume) => {
+            setImmediate(() => resume(Effect.succeed(deliver(message))));
           });
+          if (outcome === "ended") continue;
+          ended = false;
+          yield* spend(outcome === "given" ? 1 : DROPPED, 0);
         }
-        yield* spend(text.length);
+        // What a page said before its end is all that keeps the others waiting.
+        if (!ended) yield* spend(0, text.length);
       }),
     ),
     Effect.ignore,
+    Effect.raceFirst(
+      Effect.sync(check).pipe(
+        Effect.repeat({ schedule: Schedule.spaced("1 second"), until: (lost) => lost }),
+        Effect.andThen(Effect.logWarning("A page jammed a VM's browser, which ends")),
+      ),
+    ),
     Effect.ensuring(
       Effect.suspend(() => {
         transport.onclose?.();
@@ -448,6 +461,9 @@ const make = Effect.gen(function* () {
               if (!browser.tabs.delete(tab)) return Effect.void;
               return browser.tabs.size === 0 ? close(current, browser.scope) : settle(browser);
             }),
+            end: holding(vmId, (current) =>
+              current.browser === browser ? close(current, browser.scope) : Effect.void,
+            ),
           } satisfies VmBrowserTab;
         }),
       );

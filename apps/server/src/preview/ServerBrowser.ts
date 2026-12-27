@@ -643,6 +643,8 @@ const IDLE_SWEEP_INTERVAL = "1 minute";
 const DOWNLOAD_LIMIT = 20;
 const ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS = 5_000;
 const PAGE_CLOSE_GRACE_MS = 5_000;
+/** For each of the two tries at closing a VM's page, before its browser ends instead. */
+const VM_PAGE_CLOSE_GRACE_MS = 2_000;
 /** A page that hangs answers nothing, and a viewer that leaves holds up the server's exit. */
 const VIEWER_CLEANUP_LIMIT_MS = 1_000;
 const DOWNLOAD_MAX_BYTES = 1024 * 1024 * 1024;
@@ -1379,14 +1381,20 @@ const make = Effect.gen(function* () {
     void tab.control.close().catch(constVoid);
     if (tab.desktop) void tab.desktop.close().catch(constVoid);
     else {
-      const page = tab.page;
+      const { page, vm } = tab;
       // `runBeforeUnload` returns before the page closes, so closing an isolated context
       // must wait for it. A pending dialog would block `beforeunload` from running at all.
       const closed = page.isClosed()
         ? Promise.resolve()
         : new Promise<void>((resolve) => page.once("close", () => resolve()));
       // A renderer that never finishes unloading would outlive its tab, so force it closed.
-      const forceClose = setTimeout(() => void page.close().catch(constVoid), PAGE_CLOSE_GRACE_MS);
+      const forceClose = setTimeout(
+        () => {
+          void page.close().catch(constVoid);
+          if (vm) void settledWithin(closed, VM_PAGE_CLOSE_GRACE_MS).then(() => runPromise(vm.end));
+        },
+        vm ? VM_PAGE_CLOSE_GRACE_MS : PAGE_CLOSE_GRACE_MS,
+      );
       void closed.then(() => clearTimeout(forceClose));
       void page
         // A crashed page never answers `beforeunload`, so that close would not finish.
@@ -1394,7 +1402,6 @@ const make = Effect.gen(function* () {
         .catch(() => page.close())
         .catch(constVoid);
       if (tab.isolatedContext) void closed.then(() => page.context().close()).catch(constVoid);
-      const { vm } = tab;
       if (vm) void closed.then(() => runPromise(vm.release));
     }
     void tab.recording?.encoder.close().catch(constVoid);
@@ -1501,7 +1508,12 @@ const make = Effect.gen(function* () {
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
     if (!desktop && !vm) await prepareContext(context);
-    const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
+    // Playwright never settles a new page of a browser that ends meanwhile.
+    const lost = Promise.withResolvers<never>();
+    lost.promise.catch(constVoid);
+    if (vm) context.once("close", () => lost.reject(new Error("The browser ended.")));
+    const page =
+      adopted?.page ?? desktop?.page ?? (await Promise.race([context.newPage(), lost.promise]));
     if (!desktop) opened.push(() => page.close());
     const cdp = await context.newCDPSession(page);
     page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
@@ -3568,18 +3580,26 @@ const make = Effect.gen(function* () {
       Effect.ignore,
     );
 
-  const mirrorManagerEvent = (event: PreviewEvent) =>
+  const mirrorManagerEvent = (event: PreviewEvent): Effect.Effect<void> =>
     Effect.promise(async () => {
       if (event.type === "opened" && event.snapshot.runtime === "server") {
         const key = tabKey(event.snapshot.threadId, event.snapshot.tabId);
-        if (event.snapshot.automationOwner === undefined || pendingTabs.has(key) || tabs.has(key))
-          await ensureTab(event.snapshot).catch(constVoid);
+        if (event.snapshot.automationOwner === undefined || pendingTabs.has(key) || tabs.has(key)) {
+          const opening = ensureTab(event.snapshot).catch(constVoid);
+          // Every thread's events come through here, and a VM can be slow to give its tab.
+          if (!event.snapshot.vm) await opening;
+        }
         return;
       }
       const key = tabKey(event.threadId, event.tabId);
       const tab = tabs.get(key);
-      if (event.type === "closed" && !tab && pendingTabs.has(key)) closedPendingTabs.add(key);
-      if (!tab) return;
+      const opening = pendingTabs.get(key);
+      if (event.type === "closed" && !tab && opening) closedPendingTabs.add(key);
+      if (!tab) {
+        if (event.type === "resized" && event.snapshot.vm)
+          void opening?.promise?.then(() => runPromise(mirrorManagerEvent(event)), constVoid);
+        return;
+      }
       if (event.type === "closed") {
         closedSessions.add(key);
         dropTab(tab, false);
@@ -3590,7 +3610,7 @@ const make = Effect.gen(function* () {
         const setting = event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT;
         // Desktop tabs record the setting at once, so status need not wait behind an agent action.
         if (tab.desktop) tab.setting = setting;
-        await tab.control
+        const applying = tab.control
           .system(async () => {
             const applied = tab.desktop ? tab.desktopSetting : tab.setting;
             if (!viewportSettingsEqual(setting, applied)) await applySetting(tab, setting);
@@ -3607,6 +3627,7 @@ const make = Effect.gen(function* () {
           .catch((cause: unknown) =>
             runFork(Effect.logWarning("server preview could not apply a tab setting", { cause })),
           );
+        if (!tab.vm) await applying;
       }
     });
 

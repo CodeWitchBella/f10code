@@ -15,6 +15,8 @@ const MAX_FRAME_CHARS = 16 * 1024 * 1024;
 const WORKER_STUB_ID = 2 ** 30;
 const WORKER_RESUME_ID = WORKER_STUB_ID + 1;
 const WORKER_DETACH_ID = WORKER_STUB_ID + 2;
+const CRASH_ID = WORKER_STUB_ID + 3;
+const FIRST_PROBE_ID = WORKER_STUB_ID + 4;
 /** The longest URL a tab reports. */
 const MAX_TEXT_CHARS = 2_048;
 const FRAME_EVENT = "Page.screencastFrame";
@@ -41,20 +43,44 @@ const PASSED_EVENTS: ReadonlySet<string> = new Set([
 ]);
 const EVENT = /^\{"method":"([\w.]+)"/u;
 const REPLY_ID = /^\{"id":(\d+)[,}]/u;
+const SESSION_ID = /"sessionId":"(\w+)"\}$/u;
+// A resource inside a page has a number, a document the id of its loader.
+const RESOURCE_EVENT = /^\{"method":"Network\.\w+","params":\{"requestId":"\d+\.\d+"/u;
+const START_CHARS = 128;
+const END_CHARS = 64;
+
+/** After so many unanswered checks the page that jams the browser crashes, and after as many more the browser ends. */
+const JAM_CHECKS = 3;
+/** What a page must have said meanwhile to be the one that jams, or it's the computer that is slow. */
+const JAM_COST = 4_000;
+const CHARS_PER_COST = 12 * 1024;
+
+export interface BrowserMessage {
+  readonly start: string;
+  readonly end: string;
+  readonly length: number;
+  /** Undefined for one that nobody gets. */
+  readonly raw: string | undefined;
+}
 
 /** Splits Chrome's NUL-delimited messages, keeping only the start of one that nobody gets. */
 export const makeMessageReader = () => {
   let parts: Array<string> = [];
   let chars = 0;
   let start = "";
+  let tail = "";
   let dropped = false;
   const append = (text: string) => {
-    if (start.length < 64) start = (start + text).slice(0, 64);
+    if (start.length < START_CHARS) start = (start + text).slice(0, START_CHARS);
+    tail = (tail + text.slice(-END_CHARS)).slice(-END_CHARS);
     chars += text.length;
     if (dropped) return;
     const event = EVENT.exec(start)?.[1];
     const limit = event === undefined || event === FRAME_EVENT ? MAX_FRAME_CHARS : MAX_EVENT_CHARS;
-    if (chars > limit || (event !== undefined && !PASSED_EVENTS.has(event))) {
+    if (
+      chars > limit ||
+      (event !== undefined && (!PASSED_EVENTS.has(event) || RESOURCE_EVENT.test(start)))
+    ) {
       dropped = true;
       parts = [];
       return;
@@ -62,14 +88,15 @@ export const makeMessageReader = () => {
     parts.push(text);
   };
   return (text: string) => {
-    const messages: Array<{ readonly start: string; readonly raw: string | undefined }> = [];
+    const messages: Array<BrowserMessage> = [];
     let from = 0;
     for (let end = text.indexOf("\0"); end !== -1; end = text.indexOf("\0", from)) {
       append(text.slice(from, end));
-      messages.push({ start, raw: dropped ? undefined : parts.join("") });
+      messages.push({ start, end: tail, length: chars, raw: dropped ? undefined : parts.join("") });
       parts = [];
       chars = 0;
       start = "";
+      tail = "";
       dropped = false;
       from = end + 1;
     }
@@ -117,11 +144,11 @@ interface PageSession {
   /** Playwright's own, which it was given; the others are the ones it asked for. */
   readonly own: boolean;
   readonly documents: Set<unknown>;
+  /** It is on its way out, so nobody gets its events. */
+  ended: boolean;
 }
 
-const makeEventFilter = () => {
-  const pages = new Map<string, PageSession>();
-
+const makeEventFilter = (pages: Map<string, PageSession>) => {
   const pageEvent = (page: PageSession, method: string, params: Fields): Fields | undefined => {
     switch (method) {
       case "Page.frameNavigated":
@@ -187,6 +214,7 @@ const makeEventFilter = () => {
           frameId: target.targetId,
           own: sessionId === undefined,
           documents: new Set(),
+          ended: false,
         });
       }
     } else if (method === "Target.detachedFromTarget") pages.delete(attached);
@@ -222,13 +250,24 @@ const adjusted = (message: Message): Message => {
 
 export const makeTransport = (outgoing: Queue.Enqueue<Uint8Array>) => {
   const sessions = new Map<number, string | undefined>();
-  const filter = makeEventFilter();
+  const pages = new Map<string, PageSession>();
+  const filter = makeEventFilter(pages);
+  /** What each page's session has said since the last answered check. */
+  const said = new Map<string, number>();
+  let probeId = FIRST_PROBE_ID;
+  let unanswered = 0;
+  let crashed = false;
   const write = (message: object) =>
     Queue.offerUnsafe(outgoing, encoder.encode(`${encodeJson(message)}\0`));
+  const endPage = (targetId: unknown) => {
+    for (const page of pages.values()) if (page.frameId === targetId) page.ended = true;
+  };
   const transport: ConnectOverCDPTransport = {
     send: (message) => {
       const { id, sessionId } = message as { readonly id?: number; readonly sessionId?: string };
       if (id !== undefined) sessions.set(id, sessionId);
+      const { method, params } = message as Message;
+      if (method === "Target.closeTarget") endPage(fieldsOf(params).targetId);
       write(adjusted(message));
     },
     // The browser goes with its scope.
@@ -238,6 +277,11 @@ export const makeTransport = (outgoing: Queue.Enqueue<Uint8Array>) => {
   const stubbed = ({ id, method, sessionId, params = {} }: Message) => {
     if (id === WORKER_RESUME_ID) {
       write({ id: WORKER_DETACH_ID, method: "Target.detachFromTarget", params: { sessionId } });
+    }
+    if (id === probeId) {
+      unanswered = 0;
+      crashed = false;
+      said.clear();
     }
     if (id !== undefined) return id >= WORKER_STUB_ID;
     if (method !== "Target.attachedToTarget") return false;
@@ -252,23 +296,64 @@ export const makeTransport = (outgoing: Queue.Enqueue<Uint8Array>) => {
     write({ ...worker, id: WORKER_RESUME_ID, method: "Runtime.runIfWaitingForDebugger" });
     return true;
   };
-  const deliver = (start: string, raw: string | undefined) => {
+  /** Says whether Playwright got it, or whether its page is on its way out. */
+  const deliver = ({ start, end, length, raw }: BrowserMessage): "given" | "dropped" | "ended" => {
     const id = REPLY_ID.exec(start)?.[1];
+    if (id === undefined) {
+      const from = SESSION_ID.exec(end)?.[1];
+      const page = from === undefined ? undefined : pages.get(from);
+      if (from !== undefined && page !== undefined) {
+        if (page.ended && EVENT.exec(start)?.[1] !== "Inspector.targetCrashed") return "ended";
+        said.set(from, (said.get(from) ?? 0) + 1 + length / CHARS_PER_COST);
+      }
+    }
     const sessionId = id === undefined ? undefined : sessions.get(Number(id));
     if (id !== undefined) sessions.delete(Number(id));
     if (raw !== undefined) {
       const message = decodeJson(raw);
-      if (message._tag === "None") return;
-      if (stubbed(message.value as Message)) return;
+      if (message._tag === "None") return "dropped";
+      if (stubbed(message.value as Message)) return "dropped";
       const passed = id === undefined ? filter(message.value as Message) : message.value;
-      if (passed) transport.onmessage?.(passed);
+      if (!passed) return "dropped";
+      transport.onmessage?.(passed);
     } else if (id !== undefined) {
       transport.onmessage?.({
         id: Number(id),
         ...(sessionId === undefined ? {} : { sessionId }),
         error: { code: -32000, message: "The page returned too much." },
       });
-    }
+    } else return "dropped";
+    return "given";
   };
-  return { transport, deliver };
+  const probe = () => {
+    probeId += 1;
+    write({ id: probeId, method: "Browser.getVersion" });
+  };
+  /**
+   * Asks the browser for a sign of life, once a second. Its answer waits behind everything its pages
+   * say, so one page that never stops would keep the VM's other tabs from loading. That page crashes.
+   * Says whether the browser is lost, still busy with what the page left.
+   */
+  const check = () => {
+    if (unanswered === 0) {
+      if (said.size === 0) return false;
+      probe();
+    }
+    unanswered += 1;
+    if (unanswered <= JAM_CHECKS) return false;
+    if (crashed) return true;
+    const [sessionId, cost] = [...said].reduce(
+      (most, next) => (next[1] > most[1] ? next : most),
+      ["", 0],
+    );
+    if (cost < JAM_COST) return false;
+    endPage(pages.get(sessionId)?.frameId);
+    write({ id: CRASH_ID, method: "Page.crash", sessionId });
+    // An answer to the one before says nothing of what the browser does now.
+    probe();
+    crashed = true;
+    unanswered = 1;
+    return false;
+  };
+  return { transport, deliver, check };
 };
