@@ -3,8 +3,9 @@
 # in zypak, Flatpak or the runtime must not leave a page with less of a sandbox. It fails unless the
 # page loads through the proxy's socket, every renderer has its own network and pid namespaces and
 # Chrome's own seccomp filter besides Flatpak's, no process has the host's network, --no-sandbox or more
-# files and tasks than the launcher allows, zypak's one connection to the bus is the only one left, and
-# all of it ends when stdin closes, also when whoever started it dies with all its pipes.
+# files and tasks than the launcher allows, or a variable of the user's environment, zypak's one
+# connection to the bus is the only one left, and all of it ends when stdin closes, also when whoever
+# started it dies with all its pipes.
 # Its session bus is one of its own, with nothing on it but Flatpak's portal: CI has no session, and
 # a developer's is not the smoke's to use. Run it outside the sandbox, with HOME, XDG_RUNTIME_DIR and
 # FLATPAK_USER_DIR at scratch:
@@ -149,7 +150,8 @@ with open(os.path.join(root, "bus.conf"), "w") as file:
                f"<busconfig><type>session</type><listen>unix:path={bus}</listen><auth>EXTERNAL</auth>"
                '<policy context="default"><allow send_destination="*" eavesdrop="true"/>'
                '<allow eavesdrop="true"/><allow own="*"/></policy></busconfig>')
-environment = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f"unix:path={bus}")
+SECRET = "F10_SMOKE_SECRET"
+environment = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=f"unix:path={bus}", **{SECRET: "leaked"})
 spawn("bus", ["dbus-daemon", f"--config-file={root}/bus.conf", "--nofork", "--nopidfile"])
 wait_for(lambda: os.path.exists(bus), "the session bus did not start")
 portal = spawn("portal", [PORTAL], env=environment)
@@ -271,6 +273,17 @@ for pid, command in chromes.items():
     for kind in ("Max open files", "Max processes"):
         if not limits[kind].isdigit() or int(limits[kind]) > 4096:
             fail(f"the {what} process has a hard limit of {limits[kind]} for {kind!r}")
+
+# What a page that took the browser over could look into: Chrome, and the launcher's part beside it.
+beside = [pid for pid in below([portal.pid])
+          if text_of(pid, "cmdline").split("\0")[1:5] == ["-I", LAUNCHER, "browse", folder]]
+if not beside:
+    fail("the launcher's part beside the browser was not found")
+if not all(text_of(pid, "environ") for pid in beside):
+    fail("the environment of the launcher's part beside the browser can't be read")
+# Chrome's sandboxed processes hide theirs, from each other too.
+if any(SECRET in text_of(pid, "environ") for pid in (*chromes, *beside)):
+    fail("a process beside the page has the user's environment")
 
 # zypak's place on the bus, once the browser runs.
 taken = socket.socket(socket.AF_UNIX)

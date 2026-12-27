@@ -291,6 +291,8 @@ cmd_smoke() {
   # The runtime deps installed, read in place: rm -rf removes the link, not what it points to.
   mkdir -p "$(dirname "$FLATPAK_USER_DIR/$runtime")"
   ln -s "$deployed" "$FLATPAK_USER_DIR/$runtime"
+  # Makes the system installation's empty repository, as Flatpak's own package does.
+  FLATPAK_USER_DIR="$FLATPAK_SYSTEM_DIR" flatpak remote-list --user >/dev/null
   mkdir "$work/repo"
   tar -xf "$repo_tar" -C "$work/repo"
   flatpak remote-add --user --no-gpg-verify f10-smoke "$work/repo"

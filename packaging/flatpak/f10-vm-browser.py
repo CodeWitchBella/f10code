@@ -71,10 +71,21 @@ def end_all(code, reason):
 
 
 def sandbox(*flags):
-    # The folder that the app was started from needn't exist in there.
-    return ["/usr/bin/flatpak-spawn", "--clear-env", "--watch-bus", "--sandbox", "--no-network",
+    # The folder that the app was started from needn't exist in there. No --clear-env: Flatpak
+    # 1.16 then forgets where its installation and the session bus are, and 1.18 passes all variables on
+    # just because of it. See forget_environment.
+    return ["/usr/bin/flatpak-spawn", "--watch-bus", "--sandbox", "--no-network",
             "--directory=/", "--forward-fd=3", "--forward-fd=4", *flags,
             "/usr/bin/python3", "-I", LAUNCHER]
+
+
+def forget_environment():
+    """The user's variables, which may hold secrets, get this far. After an exec /proc has only what is
+    kept, and Landlock hides the processes that still have the others from the browser."""
+    kept = {name: os.environ[name] for name in ("DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR")
+            if name in os.environ} | {"PATH": "/app/bin:/usr/bin", "LANG": "C.UTF-8"}
+    if dict(os.environ) != kept:
+        os.execve("/usr/bin/python3", ["python3", "-I", LAUNCHER, *sys.argv[1:]], kept)
 
 
 def start(folder, chrome, args):
@@ -434,4 +445,6 @@ def browse(folder, chrome, args):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] != "start":
+        forget_environment()
     {"start": start, "hold": hold, "browse": browse}[sys.argv[1]](*sys.argv[2:4], sys.argv[4:])
