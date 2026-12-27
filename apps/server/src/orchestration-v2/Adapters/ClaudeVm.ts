@@ -261,7 +261,7 @@ export const syncClaudeVmMirror = Effect.fn("ClaudeVm.syncMirror")(
     if (inMirror === "" || inMirror.split(path.sep)[0] === ".." || path.isAbsolute(inMirror)) {
       return yield* new ClaudeVmMirrorPathError({ threadId: execution.threadId });
     }
-    const handle = yield* (yield* VmRuntime).ensure(execution.vmId);
+    const handle = yield* (yield* VmRuntime).ensure(execution.vmId, { needs: "disk" });
     yield* handle.pull({ guestPath: `${GUEST_CLAUDE_DIR}/${inMirror}`, hostPath });
   },
   (effect, execution, relativePath) =>

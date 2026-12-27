@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ThreadId, VmId } from "@t3tools/contracts";
-import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { VmNotRunningError, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -229,4 +229,29 @@ it.effect("keeps a deleted thread's worktree while no branch has all of its work
     yield* fileSystem.remove(file);
     assert.deepEqual(yield* remove, { removed: true, code: 0 });
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("removing a worktree never makes a new disk for a VM that is being deleted", () =>
+  Effect.gen(function* () {
+    const workspace = yield* VmThreadWorkspace.VmThreadWorkspace;
+    const kept = yield* workspace.removeWorktree({ vmId, folder: "/worktrees/task" });
+    assert.isTrue(Option.isNone(kept));
+  }).pipe(
+    Effect.provide(
+      VmThreadWorkspace.layer.pipe(
+        Layer.provide(
+          Layer.succeed(VmRuntime, {
+            ...VmRuntime.defaultValue(),
+            state: () => Stream.succeed({ vmId, status: "stopping" as const }),
+            ensure: (id, options) =>
+              options?.needs === "disk"
+                ? Effect.fail(new VmNotRunningError({ vmId: id }))
+                : Effect.die("made a new disk"),
+          }),
+        ),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-workspace-" })),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
 );
