@@ -16,6 +16,7 @@ import {
   type PreviewAutomationSnapshot,
   type PreviewAutomationStatus,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -33,6 +34,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
@@ -424,11 +426,12 @@ const asSession = (providerSessionId: string) => ({
   ...scope,
   thread: { ...testThread, providerSessionId },
 });
+let vmTab: VmBrowsers.VmBrowserTab | null = null;
 const dependencies = Layer.mergeAll(
   Broker.layer,
   Manager.layer.pipe(
     Layer.provide(Layer.succeed(HostThreads, true)),
-    Layer.provide(
+    Layer.provideMerge(
       ProjectionStore.layer.pipe(
         Layer.provide(SqlitePersistence.layerMemory),
         Layer.provide(NodeCrypto.layer),
@@ -495,7 +498,10 @@ const dependencies = Layer.mergeAll(
     startVmBrowser: () => Effect.never,
   }),
   PreviewAgentActivity.layer,
-  Layer.succeed(VmBrowsers.VmBrowsers, { openTab: () => Effect.die("No thread here is in a VM.") }),
+  Layer.succeed(VmBrowsers.VmBrowsers, {
+    openTab: () =>
+      Effect.suspend(() => (vmTab ? Effect.succeed(vmTab) : Effect.die("Not a VM's tab."))),
+  }),
   fakeContextsLayer,
 ).pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-server-browser-" })),
@@ -552,6 +558,7 @@ const openDesktopViewer = Effect.gen(function* () {
 
 beforeEach(() => {
   contexts.length = 0;
+  vmTab = null;
   encoderPageOverride = undefined;
   realContextOverride = undefined;
   contextRequests.length = 0;
@@ -2714,6 +2721,49 @@ it.effect("closing a tab with an unsaved-changes guard still closes it", () =>
       expect(page.beforeUnloadDialog!.accept).toHaveBeenCalledTimes(1);
       expect(page.isClosed()).toBe(true);
       expect(page.unloadEvents).toEqual(["beforeunload", "pagehide", "visibilitychange"]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { page: "closes once forced", stuck: false },
+  { page: "never closes", stuck: true },
+])("closing a VM's slow tab ends its browser only if the page $page", ({ stuck }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("vm-thread");
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const thread = makeThread(threadId, yield* DateTime.now, { isolation: "vm" });
+      yield* projections.apply(threadCreatedEvent("event:vm-thread", thread));
+      const context = makeContext();
+      const { page } = context;
+      page.beforeUnload = "listen";
+      page.unloadGate = Promise.withResolvers<void>();
+      const ended = vi.fn();
+      vmTab = {
+        context: { ...context, once: vi.fn() } as unknown as BrowserContext,
+        newPage: context.newPage,
+        setVisible: () => Effect.void,
+        release: Effect.void,
+        end: Effect.sync(ended),
+      };
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const manager = yield* Manager.PreviewManager;
+      const { tabId } = yield* manager.open({ threadId, runtime: "server" });
+      yield* browser.attachViewer({ ...viewerInput(tabId, true), threadId });
+      if (stuck) {
+        const close = page.close.getMockImplementation()!;
+        page.close.mockImplementation((options) =>
+          options?.runBeforeUnload ? close(options) : new Promise<void>(() => {}),
+        );
+      }
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      yield* manager.close({ threadId, tabId });
+      yield* Effect.promise(() => vi.waitFor(() => expect(page.close).toHaveBeenCalled()));
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(page.isClosed()).toBe(!stuck);
+      expect(ended).toHaveBeenCalledTimes(stuck ? 1 : 0);
     }),
   ).pipe(Effect.provide(layer)),
 );

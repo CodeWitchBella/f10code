@@ -1391,7 +1391,10 @@ const make = Effect.gen(function* () {
       const forceClose = setTimeout(
         () => {
           void page.close().catch(constVoid);
-          if (vm) void settledWithin(closed, VM_PAGE_CLOSE_GRACE_MS).then(() => runPromise(vm.end));
+          if (!vm) return;
+          void settledWithin(closed, VM_PAGE_CLOSE_GRACE_MS).then(() =>
+            page.isClosed() ? undefined : runPromise(vm.end),
+          );
         },
         vm ? VM_PAGE_CLOSE_GRACE_MS : PAGE_CLOSE_GRACE_MS,
       );
