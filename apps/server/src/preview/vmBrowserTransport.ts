@@ -242,6 +242,10 @@ const adjusted = (message: Message): Message => {
             ? { ...message.params, filter: [{ type: "page" }, { type: "service_worker" }] }
             : { ...message.params, autoAttach: false, waitForDebuggerOnStart: false },
       };
+    // Chrome would repeat a request's whole body in its event, escaped to several times the size: a page
+    // that uploads something large stands still meanwhile, and looks like one that jams. 0 is no limit.
+    case "Network.enable":
+      return { ...message, params: { ...message.params, maxPostDataSize: 1 } };
     // Playwright claims a click for each, which would let the page open a tab.
     case "Runtime.evaluate":
     case "Runtime.callFunctionOn":
