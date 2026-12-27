@@ -262,6 +262,7 @@ it.effect("doesn't ask again after a no until the user writes", () =>
 
 it.effect("takes a raise back when its card could not be answered", () => {
   let failing = false;
+  let meanwhile: Effect.Effect<unknown> = Effect.void;
   return Effect.gen(function* () {
     yield* setUp;
     yield* openCard(thread, { running: { current: 4, requested: 12 } });
@@ -279,17 +280,28 @@ it.effect("takes a raise back when its card could not be answered", () => {
       yield* answer(thread, { type: "allow", running: 9, startsPerHour: "unlimited" }, 2),
     ).toBe("record_failed");
     expect(yield* raised).toEqual({ running: 6 });
+
+    // A limit the answer isn't about stays ended when the user ends it meanwhile.
+    const raises = yield* VmTaskRaises.VmTaskRaises;
+    yield* raises.update(VM, () => ({ running: 6, startsPerHour: "unlimited" }));
+    yield* openCard(thread, { running: { current: 6, requested: 12 } }, 3);
+    meanwhile = raises.update(VM, ({ startsPerHour: _, ...current }) => current).pipe(Effect.orDie);
+    expect(yield* answer(thread, { type: "allow", running: 9 }, 3)).toBe("record_failed");
+    expect(yield* raised).toEqual({ running: 6 });
   }).pipe(
     Effect.provide(
       layerTest(
         Effect.suspend(() =>
           failing
-            ? Effect.fail(
-                new Orchestrator.OrchestratorCommandRejectedError({
-                  commandId: "command" as never,
-                  commandType: "vm_task_limit_request.record",
-                  cause: new Error("orchestrator unavailable"),
-                }),
+            ? Effect.andThen(
+                meanwhile,
+                Effect.fail(
+                  new Orchestrator.OrchestratorCommandRejectedError({
+                    commandId: "command" as never,
+                    commandType: "vm_task_limit_request.record",
+                    cause: new Error("orchestrator unavailable"),
+                  }),
+                ),
               )
             : Effect.void,
         ),

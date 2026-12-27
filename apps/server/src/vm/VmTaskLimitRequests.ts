@@ -145,7 +145,8 @@ const make = Effect.gen(function* () {
       .update(root, (current) =>
         Object.fromEntries(
           LIMITS.flatMap((limit) => {
-            const value = current[limit] === allowed[limit] ? before[limit] : current[limit];
+            const raisedHere = allowed[limit] !== undefined && current[limit] === allowed[limit];
+            const value = raisedHere ? before[limit] : current[limit];
             return value === undefined ? [] : [[limit, value]];
           }),
         ),

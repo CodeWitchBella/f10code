@@ -142,8 +142,9 @@ function PendingVmTaskLimitForm(props: {
                   <NumberField
                     size="sm"
                     className="w-32"
-                    // One below the current limit would change nothing.
-                    min={current + 1}
+                    // The field reports a lower number as this one while it still shows what was
+                    // typed. The current limit raises nothing, so that never grants more than it shows.
+                    min={current}
                     step={1}
                     value={entry.value}
                     disabled={submitting || entry.unlimited}
