@@ -6510,6 +6510,7 @@
   "271a3606de81e9f3": "Les messages des apps nécessitent un fil démarré.",
   "94dd8557c6472b2a": "Impossible d’envoyer le message de l’app.",
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
+  "6a391436f4c18d8a": "Le serveur sur lequel s’exécute ce fil ne peut pas ouvrir les serveurs d’une VM dans le panneau du navigateur.",
   "f8abce94738017ae": "Échec du compactage du contexte.",
   "b5c3bd0f05b3cde3": "La discussion n’est pas prête à recevoir une saisie pour le moment.",
   "a4207f6bc2774754": [
@@ -10666,11 +10667,13 @@
   "db2ab9179ba7afa9": "Impossible d’arrêter le serveur",
   "09592a930d28bb13": "Serveurs",
   "df16ec348abc57fe": ["Redirigé vers :", ["port"]],
+  "9d9406adf6d5e391": "VM",
   "7e061a21f32d4640": "Agent",
   "96dbbbeda9fe9308": "Terminal",
   "934e34d29c3f289b": ["Arrêter de rediriger localhost:", ["port"]],
   "91c91cc1064bd723": ["Rediriger localhost:", ["port"], " vers cette machine"],
   "09756246b4f00416": ["Arrêter localhost:", ["port"]],
+  "69fd799fbdec5002": "Ouvrir dans le panneau du navigateur.",
   "e6724ed783ed298b": [
     "Ouvrir dans le panneau du navigateur. ",
     {
@@ -12726,6 +12729,7 @@
   "7b997d0cd8ace5ec": "Suivant",
   "ceb444e5e6a5e6f0": "Ouvrir dans le navigateur du système",
   "880ccf5aa9af9214": "Pas encore d’aperçu",
+  "fa21cb0643961797": "Les serveurs qui s’exécutent dans la VM de ce fil apparaissent ici. Ce navigateur les ouvre, ainsi que les hôtes que le fil peut utiliser.",
   "3131370acd047db2": "Saisissez une URL ci-dessus, ou lancez un script de dev. Les serveurs locaux démarrés par ce fil apparaîtront ici automatiquement.",
   "b40c8b13dee08ca5": "Utilisés récemment",
   "d27f4c181a424585": "Serveurs locaux",
@@ -12824,6 +12828,8 @@
   "b0a1af4e89b4e8f3": "Impossible de capturer l’élément sélectionné",
   "41ac21fdaa637d6d": "L’annotation a été conservée sans la capture d’écran.",
   "9549a160004549ab": "La page ne s’est pas chargée. La sélection est indisponible tant que la page n’est pas affichée",
+  "8223e2b9e42c17a2": "aucun serveur n’y répond dans la VM de ce fil",
+  "68a2c78d177e65e4": "ce navigateur n’ouvre que les serveurs de la VM du fil et, en HTTPS, les hôtes que le fil peut utiliser",
   "770d6036de8dbcb7": "Cet onglet est ouvert dans l’app desktop T3 Code.",
   "f106196e1bc1a00a": "Impossible de détacher l’aperçu",
   "0e3e43dd1a4b9723": "Aperçu flottant du navigateur",

@@ -7229,6 +7229,7 @@
   "271a3606de81e9f3": "Wiadomości z aplikacji wymagają uruchomionego wątku.",
   "94dd8557c6472b2a": "Nie udało się wysłać wiadomości aplikacji.",
   "04c97ae61f290b83": "Czaty boczne uruchamiają się po pierwszej wiadomości.",
+  "6a391436f4c18d8a": "Serwer, na którym działa ten wątek, nie może otwierać serwerów VM w panelu przeglądarki.",
   "f8abce94738017ae": "Nie udało się skompaktować kontekstu.",
   "b5c3bd0f05b3cde3": "Czat nie jest teraz gotowy do przyjmowania danych wejściowych.",
   "a4207f6bc2774754": [
@@ -11643,11 +11644,13 @@
   "db2ab9179ba7afa9": "Nie udało się zatrzymać serwera",
   "09592a930d28bb13": "Serwery",
   "df16ec348abc57fe": ["Przekierowano na :", ["port"]],
+  "9d9406adf6d5e391": "VM",
   "7e061a21f32d4640": "Agent",
   "96dbbbeda9fe9308": "Terminal",
   "934e34d29c3f289b": ["Zatrzymaj przekierowanie localhost:", ["port"]],
   "91c91cc1064bd723": ["Przekieruj localhost:", ["port"], " na ten komputer"],
   "09756246b4f00416": ["Zatrzymaj localhost:", ["port"]],
+  "69fd799fbdec5002": "Otwórz w panelu przeglądarki.",
   "e6724ed783ed298b": [
     "Otwórz w panelu przeglądarki. ",
     {
@@ -13802,6 +13805,7 @@
   "7b997d0cd8ace5ec": "Dalej",
   "ceb444e5e6a5e6f0": "Otwórz w przeglądarce systemowej",
   "880ccf5aa9af9214": "Brak podglądu",
+  "fa21cb0643961797": "Tutaj pojawiają się serwery działające w VM tego wątku. Ta przeglądarka otwiera je oraz hosty, z których wątek może korzystać.",
   "3131370acd047db2": "Wpisz powyżej adres URL lub uruchom skrypt deweloperski. Lokalne serwery uruchomione przez ten wątek pojawią się tutaj automatycznie.",
   "b40c8b13dee08ca5": "Ostatnio używane",
   "d27f4c181a424585": "Serwery lokalne",
@@ -13900,6 +13904,8 @@
   "b0a1af4e89b4e8f3": "Nie udało się przechwycić wybranego elementu",
   "41ac21fdaa637d6d": "Adnotacja została zachowana bez zrzutu ekranu.",
   "9549a160004549ab": "Strona się nie wczytała. Wybieranie jest niedostępne do czasu wyrenderowania strony",
+  "8223e2b9e42c17a2": "w VM tego wątku nie odpowiada tam żaden serwer",
+  "68a2c78d177e65e4": "ta przeglądarka otwiera tylko serwery w VM wątku oraz, przez HTTPS, hosty, z których wątek może korzystać",
   "770d6036de8dbcb7": "Ta karta jest otwarta w aplikacji komputerowej T3 Code.",
   "f106196e1bc1a00a": "Nie udało się odpiąć podglądu",
   "0e3e43dd1a4b9723": "Pływający podgląd przeglądarki",

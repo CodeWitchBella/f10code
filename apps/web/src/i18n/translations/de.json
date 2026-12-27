@@ -6532,6 +6532,7 @@
   "271a3606de81e9f3": "Nachrichten von Apps brauchen einen gestarteten Thread.",
   "94dd8557c6472b2a": "Die Nachricht der App konnte nicht gesendet werden.",
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
+  "6a391436f4c18d8a": "Der Server, auf dem dieser Thread läuft, kann die Server einer VM nicht im Browser-Panel öffnen.",
   "f8abce94738017ae": "Kontext konnte nicht komprimiert werden.",
   "b5c3bd0f05b3cde3": "Der Chat kann gerade keine Eingaben annehmen.",
   "a4207f6bc2774754": [
@@ -10715,11 +10716,13 @@
   "db2ab9179ba7afa9": "Server konnte nicht gestoppt werden",
   "09592a930d28bb13": "Server",
   "df16ec348abc57fe": ["Weitergeleitet an :", ["port"]],
+  "9d9406adf6d5e391": "VM",
   "7e061a21f32d4640": "Agent",
   "96dbbbeda9fe9308": "Terminal",
   "934e34d29c3f289b": ["Weiterleitung von localhost:", ["port"], " beenden"],
   "91c91cc1064bd723": ["localhost:", ["port"], " an diesen Rechner weiterleiten"],
   "09756246b4f00416": ["localhost:", ["port"], " stoppen"],
+  "69fd799fbdec5002": "Im Browser-Panel öffnen.",
   "e6724ed783ed298b": [
     "Im Browser-Panel öffnen. ",
     {
@@ -12777,6 +12780,7 @@
   "7b997d0cd8ace5ec": "Vorwärts",
   "ceb444e5e6a5e6f0": "Im Systembrowser öffnen",
   "880ccf5aa9af9214": "Noch keine Vorschau",
+  "fa21cb0643961797": "Server, die in der VM dieses Threads laufen, erscheinen hier. Dieser Browser öffnet sie und die Hosts, die der Thread verwenden darf.",
   "3131370acd047db2": "Gib oben eine URL ein oder führe ein Dev-Skript aus. Lokale Server, die dieser Thread startet, erscheinen hier automatisch.",
   "b40c8b13dee08ca5": "Zuletzt verwendet",
   "d27f4c181a424585": "Lokale Server",
@@ -12875,6 +12879,8 @@
   "b0a1af4e89b4e8f3": "Das ausgewählte Element konnte nicht erfasst werden",
   "41ac21fdaa637d6d": "Die Anmerkung wurde ohne Screenshot behalten.",
   "9549a160004549ab": "Die Seite wurde nicht geladen. Auswählen ist erst möglich, wenn die Seite gerendert ist",
+  "8223e2b9e42c17a2": "dort antwortet kein Server in der VM dieses Threads",
+  "68a2c78d177e65e4": "dieser Browser öffnet nur Server in der VM des Threads und, über HTTPS, Hosts, die der Thread verwenden darf",
   "770d6036de8dbcb7": "Dieser Tab ist in der T3-Code-Desktop-App geöffnet.",
   "f106196e1bc1a00a": "Vorschau kann nicht ausgelagert werden",
   "0e3e43dd1a4b9723": "Schwebende Browservorschau",
