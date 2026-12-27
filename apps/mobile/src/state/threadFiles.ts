@@ -26,6 +26,13 @@ const isVmThread = (thread: EnvironmentThreadShell | null) => thread?.isolation 
 const NO_VM_STATE = Atom.make(AsyncResult.initial<VmState>());
 const NO_THREAD = Atom.make<EnvironmentThreadShell | null>(null);
 
+export function useIsVmThread(threadRef: ScopedThreadRef | null): boolean {
+  return useAtomValue(
+    threadRef === null ? NO_THREAD : environmentThreadShells.quietThreadShellAtom(threadRef),
+    isVmThread,
+  );
+}
+
 /** Whether other threads work in the VM thread's folder. */
 export function useSharesVmFolder(environmentId: EnvironmentId, threadId: ThreadId): boolean {
   const inVm = useAtomValue(

@@ -1,4 +1,7 @@
-import { connectionRtcLimited } from "@t3tools/client-runtime/connection";
+import {
+  connectionHttpUnavailable,
+  connectionRtcLimited,
+} from "@t3tools/client-runtime/connection";
 import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
@@ -8,11 +11,16 @@ import { AppText as Text } from "../components/ui/AppText";
 import { usePreparedConnection } from "../state/session";
 
 /**
- * True on an RTC route, or one still without HTTP: live previews (server browser, device hub,
- * localhost tunnel) and MCP apps don't run over it on mobile.
+ * True on an RTC route, or one still without HTTP: the device hub, the localhost tunnel and MCP
+ * apps don't run over it on mobile.
  */
 export function useConnectionRtcLimited(environmentId: EnvironmentId | null): boolean {
   return connectionRtcLimited(usePreparedConnection(environmentId));
+}
+
+/** True on a route that carries no HTTP, and so no stream of the server's browser. */
+export function useConnectionHttpUnavailable(environmentId: EnvironmentId | null): boolean {
+  return connectionHttpUnavailable(usePreparedConnection(environmentId));
 }
 
 export function RtcUnavailableNotice() {

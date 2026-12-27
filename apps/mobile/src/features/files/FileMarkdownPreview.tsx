@@ -56,6 +56,7 @@ import { SourceFileSurface } from "./SourceFileSurface";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
 import { useStopGuestLoopback } from "../../lib/guestLoopback";
+import { useOpenVmLink } from "../browser/vmBrowser";
 
 interface MarkdownPreviewStyles {
   readonly nativeTextStyle: NativeMarkdownTextStyle;
@@ -124,6 +125,11 @@ export function FileMarkdownPreview(props: {
   };
   const hostFiles = vmWorkspaceThreadId(props.cwd) === undefined;
   const stopGuestLoopback = useStopGuestLoopback(hostFiles);
+  const openVmLink = useOpenVmLink(
+    hostFiles || props.threadId === null
+      ? null
+      : { environmentId: props.environmentId, threadId: props.threadId },
+  );
   const root = vmWorkspaceCwdFolder(props.cwd) ?? props.cwd;
   const markdownDirectory = getBrowseDirectoryPath(
     resolveWorkspaceFilePath(root, props.relativePath),
@@ -265,7 +271,8 @@ export function FileMarkdownPreview(props: {
     openMedia(href, true);
   };
   const onLinkPress = (href: string) => {
-    if (!stopGuestLoopback(href) && !openMedia(href)) void tryOpenWebLink(href, "markdown-link");
+    if (!openVmLink(href) && !stopGuestLoopback(href) && !openMedia(href))
+      void tryOpenWebLink(href, "markdown-link");
   };
 
   const refreshControl = props.onRefresh ? (

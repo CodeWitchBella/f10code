@@ -152,8 +152,7 @@ export const serverBrowserTabsAtom = Atom.family((threadKey: string) =>
   Atom.make((get): ServerBrowserTabs => {
     const tabs = get(threadPreviewTabsAtom(threadKey));
     return {
-      // A VM's tabs open on the web and the desktop: the ways out offered here lead to its host.
-      tabs: tabs.sessions.filter((session) => session.runtime === "server" && !session.vm),
+      tabs: tabs.sessions.filter((session) => session.runtime === "server"),
       loaded: tabs.listed,
     };
   }).pipe(Atom.withEquality(sameServerBrowserTabs), Atom.setIdleTTL(1_000)),

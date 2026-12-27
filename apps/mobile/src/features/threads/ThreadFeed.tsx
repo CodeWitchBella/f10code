@@ -417,6 +417,7 @@ import { ZoomableImagePressable } from "./ZoomableImagePressable";
 import { openSettings } from "../settings/settings-navigation";
 import { loopbackUrlForDevice } from "../browser/browserTabs";
 import { useOpenLocalPreview } from "../browser/useOpenLocalPreview";
+import { useOpenVmLink } from "../browser/vmBrowser";
 import {
   THREAD_FEED_MAINTAIN_SCROLL_AT_END,
   THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD,
@@ -3788,7 +3789,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workspaceRoot: linkRoot,
   } = useThreadLinkRoot(props.environmentId, props.threadId, props.workspaceRoot);
   // Without the tunnel, loopback links fall through to the system browser like any other link.
-  // A VM thread's open nowhere: neither the tunnel nor this device reaches its guest.
+  // A VM thread's open only in its VM's browser: neither the tunnel nor this device reaches it.
+  const openVmLink = useOpenVmLink({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+  });
   const stopGuestLoopback = useStopGuestLoopback(hostFiles);
   const deviceLoopbackUrl = (href: string) =>
     previewTunnelOff || !hostFiles ? null : loopbackUrlForDevice(href);
@@ -4019,7 +4024,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       navigation.navigate("WorkflowRun", workflowRun);
       return;
     }
-    if (stopGuestLoopback(href)) return;
+    if (openVmLink(href) || stopGuestLoopback(href)) return;
     const media = resolveMarkdownMediaPreview(href, {
       environmentId: props.environmentId,
       threadId: props.threadId,

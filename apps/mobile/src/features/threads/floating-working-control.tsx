@@ -22,6 +22,10 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { BrowserPreviewButton } from "../browser/browser-preview-button";
+import { useVmServers } from "../browser/vmBrowser";
+import { useAppForeground } from "../../lib/appState";
+import { useIsFocused } from "@react-navigation/native";
+import type { ScopedThreadRef } from "@t3tools/contracts";
 import { DevicePreviewButton } from "../devices/device-preview-button";
 import type { FloatingStatusAction, FloatingWorkingStatus } from "./floating-working-status";
 import { ShimmeringWorkContent } from "./thread-work-log";
@@ -65,7 +69,10 @@ export function FloatingWorkingControl(props: {
   readonly status: FloatingWorkingStatus | null;
   readonly extensionStatus?: { readonly label: string; readonly onPress: () => void } | null;
   readonly devicePreview: { readonly count: number; readonly onPress: () => void } | null;
-  readonly browserPreview: { readonly count: number; readonly onPress: () => void } | null;
+  readonly browserTabCount: number;
+  /** The thread whose VM may run servers to open. */
+  readonly vmServersOf: ScopedThreadRef | null;
+  readonly onOpenBrowser: () => void;
   readonly showScrollToEnd: boolean;
   readonly onScrollToEnd: () => void;
   readonly agents: SubagentPillSegment | null;
@@ -92,7 +99,12 @@ export function FloatingWorkingControl(props: {
         : [];
   const [agentsWidth, setAgentsWidth] = useState(0);
   const hasQueue = props.queuedCount > 0;
-  const hasPreview = props.devicePreview !== null || props.browserPreview !== null;
+  // Read here rather than by the thread screen, so focus and a found server re-render only this.
+  const screenIsFocused = useIsFocused();
+  const watchesServers = useAppForeground() && screenIsFocused;
+  const vmServers = useVmServers(watchesServers ? props.vmServersOf : null);
+  const hasBrowser = props.browserTabCount > 0 || vmServers.length > 0;
+  const hasPreview = props.devicePreview !== null || hasBrowser;
   const [previewWidth, setPreviewWidth] = useState(0);
   const agents = props.agents;
   const hasAgents = agents !== null;
@@ -164,10 +176,7 @@ export function FloatingWorkingControl(props: {
   }
 
   const previewCompact =
-    hasStatus ||
-    hasAgents ||
-    hasQueue ||
-    (props.devicePreview !== null && props.browserPreview !== null);
+    hasStatus || hasAgents || hasQueue || (props.devicePreview !== null && hasBrowser);
   const statusInteractive =
     props.status?.kind === "connection" ||
     props.status?.kind === "extension" ||
@@ -257,8 +266,12 @@ export function FloatingWorkingControl(props: {
           {props.devicePreview !== null ? (
             <DevicePreviewButton {...props.devicePreview} compact={previewCompact} />
           ) : null}
-          {props.browserPreview !== null ? (
-            <BrowserPreviewButton {...props.browserPreview} compact={previewCompact} />
+          {hasBrowser ? (
+            <BrowserPreviewButton
+              count={props.browserTabCount}
+              onPress={props.onOpenBrowser}
+              compact={previewCompact}
+            />
           ) : null}
         </View>
       ) : null}

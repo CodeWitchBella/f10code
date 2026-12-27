@@ -312,7 +312,9 @@ File links in the agent's messages and in the VM's terminals open the VM's file 
 
 ## Open a VM's servers
 
-A web server the agent or you start in the VM, such as a dev server, shows up in the thread's **Servers** list on web and desktop. Choose it to open the page beside the conversation, and click, type and see live reloads there. You can also choose **Browser** in the right panel and enter an address like `localhost:5173`, and links to `localhost` in the thread open there too. In a new thread, the browser opens after the first message. Threads that share a VM show the same servers.
+A web server the agent or you start in the VM, such as a dev server, shows up in the thread's **Servers** list. Choose it to open the page beside the conversation, and click, type and see live reloads there. You can also choose **Browser** in the right panel and enter an address like `localhost:5173`, and links to `localhost` in the thread open there too. In a new thread, the browser opens after the first message. Threads that share a VM show the same servers.
+
+On an Android phone, tap **Servers** above the message field, or **Browser** in the menu of the branch button. The page is the same one you see on your computer: it's streamed to the phone, which never opens the address itself. The stream stops while the app is in the background.
 
 - `localhost` means the VM. The page can't reach your computer, your network or other VMs. Of the internet it reaches the thread's [allowed hosts](#network-allowlist) over HTTPS, without your [credentials](#network-credentials), and a change to them applies to pages that are open.
 - The page is drawn by a browser on the machine that runs the VM, with none of your profiles, cookies or logins. What a page stores is shared by the tabs of one VM, and gone when the last of them closes.
@@ -322,7 +324,7 @@ A web server the agent or you start in the VM, such as a dev server, shows up in
 
 The list shows servers found while the VM runs. After a server restart it's empty until the VM wakes, but entering the address still works. Ports 80 and 3128 in the VM belong to F10 Code, so use others.
 
-This needs the [Flatpak](./flatpak.md), or a Linux server with a systemd user session, to limit the browser's memory. It isn't available yet on phones, and agents can't open these pages themselves. The first page you open downloads that browser from Google, about 130 MB.
+This needs the [Flatpak](./flatpak.md), or a Linux server with a systemd user session, to limit the browser's memory. Agents can't open these pages themselves. The first page you open downloads that browser from Google, about 130 MB.
 
 ## Open a VM in Zed
 

@@ -110,6 +110,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
 import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-state";
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
+import { useVmBrowserSupported } from "../browser/vmBrowser";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useMissingWorkspace } from "./useThreadWorkspace";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
@@ -1493,6 +1494,7 @@ function ThreadRouteContent(
   const hasSubagents = useThreadHasSubagents(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
+  const vmBrowser = useVmBrowserSupported(selectedThreadDetailRef);
   const activityItems: AppBarMenuItem[] = [];
   if (hasSubagents && !props.inspectorPresentation) {
     activityItems.push({
@@ -1500,6 +1502,19 @@ function ThreadRouteContent(
       title: gt`Agents`,
       icon: "person.2",
       onPress: handleOpenAgentsInspector,
+    });
+  }
+  // Also without a server in sight: after a restart the server knows of none until the VM wakes.
+  if (vmBrowser && selectedThread !== null) {
+    activityItems.push({
+      id: "thread-vm-browser",
+      title: gt({ context: "screen title" })`Browser`,
+      icon: "globe",
+      onPress: () =>
+        navigation.navigate("ThreadBrowserPreview", {
+          environmentId: selectedThread.environmentId,
+          threadId: selectedThread.id,
+        }),
     });
   }
   if (canShowSideChats) {

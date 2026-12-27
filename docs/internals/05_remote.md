@@ -365,6 +365,13 @@ code but no build yet, so its RTC routes report unsupported.
   wildcard CORS is stripped everywhere else, or any web page could read the bridge. See
   [`bridge/mod.rs`](../../nix/f10-rtc-native/native/src/bridge/mod.rs) and
   [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts) for the checks and grant kinds.
+- **A streamed browser tab reaches its WebView through React Native, not the bridge.** Only the route
+  can open an encrypted socket, and the bridge carries no WebSockets, so
+  [`previewStreamRelay.ts`](../../apps/mobile/src/features/browser/previewStreamRelay.ts) opens it and
+  passes frames in as base64. A frame's acknowledgement comes back the same way, so the server's frame
+  window also paces that step; don't acknowledge in React Native. The WebView gets no address or
+  secret of the bridge, and React Native closes the sockets itself, since a WebView in the background
+  may not run and an open one keeps a VM awake.
 - **An HTML file with scripts needs its own view, not just a policy.** CSP alone lets a page out
   through WebRTC, `preconnect` and `dns-prefetch`, and only Chromium's `Connection-Allowlist` stops
   the last one, so

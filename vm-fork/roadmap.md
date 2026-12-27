@@ -11,14 +11,11 @@ The cut is **everyday VM use**: gaps you hit when working in a VM thread. Agreed
    works as if the changes were committed, the VM cloned that commit, and the commit was then reset:
    the VM has the branch with the same changes uncommitted. The project folder stays as it is, and
    ignored files stay out.
-2. **Previews and dev-server detection** for VM threads, through the exec seam. The user opens a VM's
-   preview in the app's browser panel, also from a paired device. A page reaches only its own VM and the
-   thread's allowed hosts. Needs a security review.
 
 ## Later
 
-- **Agents can control a VM thread's preview.** The first version of previews (Next, 2) is for the user
-  only; this lets the thread's agent open, read and click in one.
+- **Agents can control a VM thread's preview.** Previews are for the user only; this lets the thread's
+  agent open, read and click in one.
 - **More providers.** ACP providers and Codex, which needs one app-server per VM. Codex may be the easier
   first: one login for the proxy to add, where each ACP agent has its own.
 - **Download-only hosts on the network allowlist.** Threads and setup need package registries, but

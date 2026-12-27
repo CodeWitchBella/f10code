@@ -66,14 +66,14 @@ The code behind each entry is still there; **Where** names the condition that hi
 
 ## Parts of the browser in a VM thread
 
-- **What:** in a VM thread's browser tabs, on web and desktop: profiles, history and recent pages, opening in the system
+- **What:** in a VM thread's browser tabs: profiles, history and recent pages, opening in the system
   browser or on this device, port forwarding, stopping a server, website icons, downloads, uploads, copying
-  out of the page and password prompts of a site. The mobile apps show no VM tabs at all. Agents have no
+  out of the page and password prompts of a site. The Nitro mobile client shows no VM tabs at all. Agents have no
   `preview_*` tools in a VM.
 - **Why:** the page is the guest's. Each of these would hand it something of the host's or the user's, a way
   past the VM's network rules, or an address that means nothing outside the VM.
-- **To bring it back:** decide it for each, as a new grant to a hostile page. Phones need the VM's servers in their
-  own browser panel, streamed like on web.
+- **To bring it back:** decide it for each, as a new grant to a hostile page. The Nitro client needs
+  the stream over encrypted connections and the VM's servers first, as `apps/mobile` has them.
 - **Where:** `session.vm` in the clients, and `VmBrowsers.ts`, `ServerBrowser.ts` and `Manager.ts` in
-  `apps/server/src/preview`, which refuse them whatever a client asks. `apps/mobile/src/state/preview.ts` and
-  its twin in `apps/mobile-nitro` drop the tabs.
+  `apps/server/src/preview`, which refuse them whatever a client asks. `apps/mobile-nitro/src/state/preview.ts` drops
+  the tabs.

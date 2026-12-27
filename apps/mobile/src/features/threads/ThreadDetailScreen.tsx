@@ -173,6 +173,7 @@ import { editPendingThreadMessage } from "../../state/edit-pending-thread-messag
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { useVmBrowserSupported } from "../browser/vmBrowser";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -606,6 +607,8 @@ function ThreadDetailBody(
     threadId: props.selectedThread.id,
     enabled: serverBrowserEnabled,
   });
+  const vmThreadRef = { environmentId: props.environmentId, threadId: props.selectedThread.id };
+  const showsVmServers = useVmBrowserSupported(vmThreadRef) && !props.draftMode;
   const openBrowserPreview = (tabId?: string) => {
     Keyboard.dismiss();
     navigation.navigate("ThreadBrowserPreview", {
@@ -2030,11 +2033,9 @@ function ThreadDetailBody(
                         ? { count: devicePreviewCount, onPress: openDevicePreview }
                         : null
                     }
-                    browserPreview={
-                      browserTabCount > 0
-                        ? { count: browserTabCount, onPress: () => openBrowserPreview() }
-                        : null
-                    }
+                    browserTabCount={browserTabCount}
+                    vmServersOf={showsVmServers ? vmThreadRef : null}
+                    onOpenBrowser={() => openBrowserPreview()}
                     showScrollToEnd={showScrollToEndButton}
                     onScrollToEnd={handleScrollToEnd}
                     agents={agentsSegment}
