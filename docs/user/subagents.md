@@ -30,11 +30,22 @@ T3 Code limits what agents delegate:
 - how many tasks and follow-up messages agents start in an hour: 30.
 - how many levels deep tasks go: 2, so a subagent's own subagents can't delegate further.
 
-The agents in a VM and in all VMs made for their tasks share these limits. Your own messages don't count. An agent that reaches a limit is told so. Change them in [**Settings → VM threads**](./vm-threads.md#settings), or for one project in **Settings → Projects**; they apply to the next task. Agents can't change them.
+The agents in a VM and in all VMs made for their tasks share these limits. Your own messages don't count. An agent that reaches a limit is told so. Change them in [**Settings → VM threads**](./vm-threads.md#settings), or for one project in **Settings → Projects**; they apply to the next task. Agents can't change them, but they can ask you for more.
 
 If a subagent asks a question, its parent can't answer it. The parent tells you, and you answer in the subagent's thread.
 
 The VM keeps running while a subagent works, also after the parent's turn has ended; the result starts the parent's next turn. **Delete VM** removes the worktrees of all its threads, with anything not pushed, and a subagent you message again gets a new worktree from its branch as last pushed.
+
+### When an agent asks for a higher limit
+
+An agent that plans more tasks than the limits allow can ask you with a card in the thread, before it starts. It can ask for more tasks at once in one VM, more starts an hour, or both. The card shows each limit as it is now and what the agent wants. Change the number or choose **No limit**, then press **Allow**, or **Decline**. Only you can choose **No limit**.
+
+- What you allow counts for the thread's VM and all VMs made for its tasks. It may be more than the settings allow, and it lasts, also after a restart, until you end it or delete the last of those threads.
+- To see or end it, open the thread's [**Access**](./vm-threads.md#access) (**VM access** on your phone). The thread's menu has it as **Raised task limits** in the app without that screen. Ending it stops no running task; the next one starts under the limits in the settings.
+- Everything else still applies: how deep tasks go, how many VMs there are, and each VM's memory. Many tasks at once in one VM can run it out of memory.
+- Any program in the VM can ask, and the reason on the card is its own words. The current limits on the card are T3 Code's own.
+- After you decline, no agent in these VMs can ask for more until you write in one of their threads.
+- Answering and ending need provider management permission.
 
 ### A subagent in its own VM
 

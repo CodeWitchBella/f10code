@@ -230,6 +230,12 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   dispatches whether a message is one. So a message without a place goes out as `SteerOnly`, which it
   refuses to make a turn of, and it asks again when a steer it accepted misses its turn. What a counted
   run causes isn't counted: the parent's wake for a result, a question or a lost steer.
+- **What the user raises is kept apart** ([`VmTaskRaises`](../../apps/server/src/vm/VmTaskRaises.ts)),
+  by the tree's first VM. In the settings it would outlive the tree, and in the access record it would
+  be copied to children and replayed from events. Both limits are read only through
+  `vmTaskLimitsNow`: a check that reads the settings itself would refuse what the user allowed, or
+  miss that they ended it. "No limit" is a word in the database and on the wire, since JSON turns
+  `Infinity` into `null`, which reads like "not raised".
 - **VMs have places of their own.** Tasks with a VM and tasks that share one use up different things,
   so neither takes the other's place. A finished task gives its place back at once, though its VM is up
   until it hibernates: its parent is woken once, by the result, and has nothing to wait for after
@@ -525,7 +531,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   its image's key leave it out (`vmOnly`), or VMs would stop sharing images and one VM's credential
   would end up in another's; and it goes before its VM does, so a failed delete can't leave it to a
   VM made again under the same id.
-- **Any process in the guest can open that card.** So the server writes every word but the reason,
+- **Any process in the guest can open that card**, and the one for a higher task limit. Both go
+  through one gate ([`VmCards`](../../apps/server/src/vm/VmCards.ts)), or a guest refused one kind
+  would go on with the other. The server writes every word but the reason,
   the limits count for the VM and the VMs it started rather than for a thread, and a declined host
   stays declined for all of them until the user, not an agent, writes in one. The guest may name only
   headers known to carry credentials (`isVmRequestedHeaderName`), because it would otherwise pick one
