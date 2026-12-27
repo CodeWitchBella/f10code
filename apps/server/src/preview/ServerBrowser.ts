@@ -3872,9 +3872,11 @@ const make = Effect.gen(function* () {
   };
 
   const settleVmVisibility = (tab: ServerTab) =>
-    tab.vm === null
-      ? Effect.void
-      : tab.vm.setVisible([...tab.viewers].some((viewer) => !viewer.paused));
+    Effect.suspend(() =>
+      tab.vm === null
+        ? Effect.void
+        : tab.vm.setVisible([...tab.viewers].some((viewer) => !viewer.paused)),
+    );
 
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
     "ServerBrowser.attachViewer",

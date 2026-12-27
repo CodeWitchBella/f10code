@@ -3,6 +3,7 @@ import type {
   DiscoveredLocalServer,
   DiscoveredLocalServerList,
   ThreadId,
+  VmId,
 } from "@t3tools/contracts";
 import { makeGuestServerReader, type VmGuestServer } from "@t3tools/vm-firecracker/guest-servers";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
@@ -52,6 +53,8 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const runtime = yield* VmRuntime;
+    // What a hibernated VM ran when it was last read.
+    const lastRead = new Map<VmId, ReadonlyArray<DiscoveredLocalServer>>();
     return VmServers.of({
       watch: (threadId) =>
         Stream.unwrap(
@@ -72,10 +75,16 @@ export const layer = Layer.effect(
                   ? Stream.fromEffectSchedule(read, Schedule.spaced(POLL_INTERVAL)).pipe(
                       Stream.filter((servers) => servers !== undefined),
                       Stream.map((servers) => servers.map(toServer)),
+                      Stream.tap((servers) => Effect.sync(() => lastRead.set(vmId, servers))),
                     )
-                  : status === "stopped" || status === "absent"
-                    ? none
-                    : Stream.empty,
+                  : status === "hibernated"
+                    ? Stream.sync(() => lastRead.get(vmId) ?? NONE)
+                    : status === "stopped" || status === "absent"
+                      ? Stream.sync(() => {
+                          lastRead.delete(vmId);
+                          return NONE;
+                        })
+                      : Stream.empty,
               ),
             );
           }).pipe(

@@ -216,6 +216,19 @@ const browserArgs = (proxyPort: number, profile: string) => [
   `--user-data-dir=${profile}`,
 ];
 
+/**
+ * Nothing of the server's own environment. With the session bus's address Chrome would ask systemd
+ * for a scope of its own, which has no memory limit.
+ */
+const browserEnvironment = (home: string) => [
+  "-i",
+  `HOME=${home}`,
+  `TMPDIR=${home}`,
+  ...["PATH", "LANG", "LD_LIBRARY_PATH", "FONTCONFIG_FILE", "FONTCONFIG_PATH"].flatMap((name) =>
+    process.env[name] ? [`${name}=${process.env[name]}`] : [],
+  ),
+];
+
 const make = Effect.gen(function* () {
   const runtime = yield* VmRuntime;
   const network = yield* VmNetworkProxy.VmNetworkProxy;
@@ -246,8 +259,12 @@ const make = Effect.gen(function* () {
       .makeTempDirectoryScoped({ prefix: "t3-vm-browser-" })
       .pipe(Effect.mapError(failed));
     const { command, args, unit } = yield* agentScope.wrap({
-      command: executable,
-      args: browserArgs(proxy.port, path.join(directory, "profile")),
+      command: "/usr/bin/env",
+      args: [
+        ...browserEnvironment(directory),
+        executable,
+        ...browserArgs(proxy.port, path.join(directory, "profile")),
+      ],
       name: "vm-browser",
       memoryMaxBytes: MEMORY_BYTES,
     });
@@ -375,6 +392,8 @@ const make = Effect.gen(function* () {
         tabs: new Set(),
         hiding: yield* FiberHandle.make(),
       };
+      // First of all, since a tab released into the closed handle would interrupt its caller.
+      yield* Effect.addFinalizer(() => Effect.sync(() => browser.tabs.clear()));
       browsers.set(vmId, browser);
       return browser;
     }).pipe(
