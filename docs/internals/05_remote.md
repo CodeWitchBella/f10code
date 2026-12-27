@@ -531,25 +531,37 @@ sandbox. [`VmPreviewBrowsers.ts`](../../apps/desktop/src/preview/VmPreviewBrowse
 [`f10-vm-browser.py`](../../packaging/flatpak/f10-vm-browser.py), and the server drives it over a TCP
 connection that main joins to Chrome's pipes without reading it.
 
-- **The server names two ports on 127.0.0.1, nothing else.** Flags, paths, the download and the limits are
+- **The server names two ports on 127.0.0.1, nothing else.** Any user of this computer can connect to them, so main
+  opens the first with a secret and those who say nothing make room for it. Flags, paths, the download and the limits are
   main's. Chrome is unpacked and the sockets are made in `mainPrivateDir`, which the server can't write:
   elsewhere it could swap a folder for a link before the portal opens it.
-- **The end of the connection is the end of the browser**, both ways, so no command can be missed when the
-  server or main dies.
+- **A second connection carries nothing and says when the server is gone.** Main joins the first to Chrome's
+  pipes with backpressure, so while Chrome doesn't read, main doesn't either and never sees that one end. The end of either
+  ends the browser, and all browsers end with the backend. It isn't a command because the kernel closes it for a
+  server that was killed, and because the server can say nothing with it: any byte ends its own browser.
 - **Two sandboxes, one inside the other.** zypak starts Chrome's sandboxed processes through the portal,
   so it needs the session bus, and a bus reaches the portals that open links on the user's desktop.
   The outer sandbox has the bus and passes on what zypak says up to its one `Spawn`, which is over before
-  there is a page. The inner one, Chrome's, has no bus. Flatpak can't filter the bus for a sub-sandbox.
-- **The outer one kills all that is left before it ends.** bubblewrap waits for every process in its
-  sandbox, and only a browser that means well ends when its pipes close.
+  there is a page; any other connection closes then. The inner one, Chrome's, has no bus. Flatpak can't filter the
+  bus for a sub-sandbox.
+- **The outer one kills all that is left before it ends**, and nothing may stop it on the way. bubblewrap waits for
+  every process in its sandbox, and only a browser that means well ends when its pipes close. When main was killed, the
+  launcher's own output is a dead pipe, or one that a page filled.
 - **Memory is counted, not capped**: there is no systemd scope to be had, and `RLIMIT_AS` breaks Chrome. The
   count covers shared memory, memory files and the sandbox's tmpfs. It's read ten times a second, so
-  a fast page overshoots by some hundred megabytes.
+  a fast page overshoots by some hundred megabytes. Memory that a taken-over browser hides from the count (a memory
+  file it only maps or has in flight) ends it once this computer has 5% left.
+- **So nothing the browser does may slow the count.** Hard limits on files and tasks and a lower priority are set before
+  Chrome runs, and a look at its open files goes on over several counts instead of delaying one. It runs as the same user as
+  the outer sandbox and in its pid namespace, which zypak needs. Landlock keeps it from signalling that one, and a
+  system call filter from lowering its priority and limits. The filter goes by pid, so the outer sandbox starts every
+  thread it needs before the browser.
 - **`WidevineCdm` is the folder's name** because zypak shows Chrome's processes no other folder outside `/app`.
-- The browser's own Landlock scopes keep it from signalling the outer sandbox, so a kernel without them (ABI 6)
-  opens no page.
+- A kernel without Landlock's scopes (ABI 6) opens no page.
 - [The Flatpak's smoke](../../scripts/f10-flatpak-browser-smoke.py) looks at the processes from outside, since a
-  change in zypak or the runtime could leave Chrome's sandbox out and still draw every page.
+  change in zypak or the runtime could leave Chrome's sandbox out and still draw every page. When you change what it
+  checks, weaken the launcher or Chrome's flags to see it fail for that reason: a page without a sandbox may
+  just not load.
 
 ## Access and process ownership are separate
 
