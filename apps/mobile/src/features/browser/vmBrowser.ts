@@ -10,7 +10,6 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
 
@@ -20,6 +19,7 @@ import { previewEnvironment } from "../../state/preview";
 import { useEnvironmentQuery } from "../../state/query";
 import { useIsVmThread } from "../../state/threadFiles";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { previewUrlOrNull } from "./browserTabs";
 
 const NO_SERVERS: ReadonlyArray<DiscoveredLocalServer> = [];
 
@@ -83,12 +83,8 @@ export function useOpenVmLink(threadRef: ScopedThreadRef | null): (href: string)
   return (href) => {
     if (threadRef === null || !supported || !permitted) return false;
     if (nativeDeviceLoopbackAddress(href) === null) return false;
-    let url: string;
-    try {
-      url = normalizePreviewUrl(href.startsWith("//") ? `http:${href}` : href);
-    } catch {
-      return false;
-    }
+    const url = previewUrlOrNull(href.startsWith("//") ? `http:${href}` : href);
+    if (url === null) return false;
     void openTab(threadRef, url).then((tabId) => {
       if (tabId !== null) navigation.navigate("ThreadBrowserPreview", { ...threadRef, tabId });
     });

@@ -1,5 +1,5 @@
 import type { PreviewSessionSnapshot } from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import { isLoopbackHost, normalizePreviewUrl } from "@t3tools/shared/preview";
 import { mSource, msg } from "gt-react-native";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -46,6 +46,15 @@ export function localPreviewUrlForDevice(value: string): string | null {
   try {
     const url = new URL(value);
     return /^https?:$/.test(url.protocol) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The address to open, or null when what was entered isn't one. */
+export function previewUrlOrNull(value: string): string | null {
+  try {
+    return normalizePreviewUrl(value);
   } catch {
     return null;
   }
