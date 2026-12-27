@@ -312,12 +312,12 @@ File links in the agent's messages and in the VM's terminals open the VM's file 
 
 ## Open a VM's servers
 
-A web server the agent or you start in the VM, such as a dev server, shows up in the thread's **Servers** list on web and desktop. Choose it to open the page beside the conversation, and click, type and see live reloads there. You can also choose **Browser** in the right panel and enter an address like `localhost:5173`, and links to `localhost` in the thread open there too. Threads that share a VM show the same servers.
+A web server the agent or you start in the VM, such as a dev server, shows up in the thread's **Servers** list on web and desktop. Choose it to open the page beside the conversation, and click, type and see live reloads there. You can also choose **Browser** in the right panel and enter an address like `localhost:5173`, and links to `localhost` in the thread open there too. In a new thread, the browser opens after the first message. Threads that share a VM show the same servers.
 
 - `localhost` means the VM. The page can't reach your computer, your network or other VMs. Of the internet it reaches the thread's [allowed hosts](#network-allowlist) over HTTPS, without your [credentials](#network-credentials), and a change to them applies to pages that are open.
 - The page is drawn by a browser on the machine that runs the VM, with none of your profiles, cookies or logins. What a page stores is shared by the tabs of one VM, and gone when the last of them closes.
 - Downloads, file uploads, copying out of the page, and sites that ask for a password in a browser prompt don't work.
-- A page you're looking at keeps the VM running. Hidden for half a minute, it no longer does, and the VM can hibernate. Looking again wakes it, and a dev server reloads its page. A stopped VM isn't started just to show a page.
+- A page keeps the VM running while it holds a connection open, as a dev server's live reload does. Any other page lets the VM hibernate, even while you look at it, and wakes it when it next asks the server for something. A page hidden for half a minute loses its connections. Looking again wakes the VM, and a dev server reloads its page. A stopped VM isn't started just to show a page.
 - A VM can have 8 tabs open, and 8 VMs can have open tabs at a time. Restarting the server closes them.
 
 The list shows servers found while the VM runs. After a server restart it's empty until the VM wakes, but entering the address still works. Ports 80 and 3128 in the VM belong to F10 Code, so use others.

@@ -949,9 +949,14 @@ the guest agent starts.
   the host. The VM comes from the thread's record, never from a URL. What to keep:
   - Chrome gets none of the server's environment. Given the session bus's address it moves itself to a systemd scope
     of its own, and the memory limit is gone. Without a scope no VM page opens.
-  - Awake means that somebody looks. Hidden pages lose their connections after a while, since each one keeps the VM
-    running, and a connection wakes a hibernated VM but never boots a stopped one.
-  - The server list is read through `VmHandle.peek`, which holds no lease, so watching it never keeps a VM awake.
+  - Only an open connection keeps the VM running, so a page without one lets it hibernate while somebody looks.
+    Hidden pages lose theirs after a while. A connection wakes a hibernated VM but never boots a stopped one.
+  - Playwright keeps an object for every request, frame, worker and dialog of a page until its tab closes, so a
+    rate limit alone lets a page fill the server's memory. Chrome's events pass an allowlist with each text cut short
+    ([`vmBrowserTransport.ts`](../../apps/server/src/preview/vmBrowserTransport.ts)). Before passing one more, find
+    out what Playwright keeps of it.
+  - A draft becomes a VM thread, so it gets no tab at all: one of the host's browser would stay in its panel.
+  - The server list is read through `VmRuntime.peek`, which holds no lease, so watching it never keeps a VM awake.
   - The page picks its own URL and title. A client that fetches anything for them (a website icon) carries data
     out past the allowlist.
 - **The guest never holds a T3 token.** The guest's MCP config names `mcp.t3.internal` with no
