@@ -12,6 +12,7 @@ import * as SqlitePersistence from "../../../persistence/Sqlite.ts";
 import * as Preview from "../../../preview/Manager.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import { HostThreads } from "../../../hostThreads.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as PreviewControlsHandlers from "./handlers.ts";
@@ -47,7 +48,10 @@ it.effect("list and close require the preview capability before closing a tab", 
         ),
       ),
     );
-    const manager = yield* Preview.make.pipe(Effect.provide(services));
+    const manager = yield* Preview.make.pipe(
+      Effect.provide(services),
+      Effect.provideService(HostThreads, true),
+    );
     const tab = yield* manager.open({ threadId, url: "http://localhost:3000" });
     const layerBase = Layer.mergeAll(
       PreviewAutomationBroker.layer.pipe(
