@@ -115,6 +115,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadsStopVm]: AuthOrchestrationOperateScope,
   // Hosts, credentials and commands inside the sandbox: as strong as the settings they change.
   [WS_METHODS.threadsUpdateVmAccess]: AuthProvidersManageScope,
+  // Raising a limit lets the guest do more, and only who could do that may refuse it for good.
+  [WS_METHODS.threadsAnswerVmTaskLimitRequest]: AuthProvidersManageScope,
   [WS_METHODS.threadsOpenVmInEditor]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,

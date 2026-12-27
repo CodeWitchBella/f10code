@@ -36,11 +36,13 @@ import {
   type OrchestratorMcpRequestSecretResult,
   type OrchestratorMcpVmRequestSecretInput,
   type OrchestratorMcpVmRequestSecretResult,
+  type OrchestratorMcpVmRequestTaskLimitInput,
+  type OrchestratorMcpVmRequestTaskLimitResult,
   type OrchestrationV2ServerCommand,
   isVmRequestedCredentialName,
   isVmRequestedHeaderName,
   vmRequestedCredentialHost,
-  vmRequestedCredentialReason,
+  vmRequestReason,
   type OrchestratorMcpDeleteScheduledTaskResult,
   type OrchestratorMcpListScheduledTasksResult,
   type OrchestratorMcpScheduledTask,
@@ -155,6 +157,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
 import { VmCredentialRefusedError, VmCredentials } from "../vm/VmCredentials.ts";
 import { VmDelegation, VmDelegationRefusedError, type VmTaskPlace } from "../vm/VmDelegation.ts";
+import { VmTaskLimitRefusedError, VmTaskLimitRequests } from "../vm/VmTaskLimitRequests.ts";
+import type { WAITING_RUN_CARD_TYPES } from "../orchestration-v2/waitingRunCards.ts";
+import { vmTaskLimitAnswer } from "./vmTaskLimitCard.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,
@@ -302,6 +307,11 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpVmRequestSecretInput,
   ) => Effect.Effect<OrchestratorMcpVmRequestSecretResult, OrchestratorMcpFailure>;
+  /** Asks the user to let the agents of a VM thread's tree of VMs delegate more. */
+  readonly requestTaskLimitInVm: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpVmRequestTaskLimitInput,
+  ) => Effect.Effect<OrchestratorMcpVmRequestTaskLimitResult, OrchestratorMcpFailure>;
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
@@ -777,6 +787,7 @@ function endsTaskWait(result: OrchestratorMcpDelegateTaskResult): boolean {
 
 const isVmDelegationRefused = Schema.is(VmDelegationRefusedError);
 const isVmCredentialRefused = Schema.is(VmCredentialRefusedError);
+const isVmTaskLimitRefused = Schema.is(VmTaskLimitRefusedError);
 const isApprovalRequestKind = Schema.is(ProviderRequestKind);
 
 function pendingTaskApproval(
@@ -1440,6 +1451,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Created thread ${item.targetThreadId} with ${item.targetProviderInstanceId} (${item.targetModel}).`;
     case "secret_request":
       return `Asked the user for ${item.label}: ${item.secretStatus}.`;
+    case "vm_task_limit_request":
+      return `Asked the user for a higher task limit: ${item.limitStatus}.`;
     case "feedback_request":
       return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject} for the T3 team: ${item.feedbackStatus}.`;
     case "handoff_request":
@@ -1666,6 +1679,7 @@ const make = Effect.gen(function* () {
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const vmDelegation = yield* VmDelegation;
   const vmCredentials = yield* VmCredentials;
+  const vmTaskLimitRequests = yield* VmTaskLimitRequests;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2954,55 +2968,75 @@ const make = Effect.gen(function* () {
     } satisfies OrchestratorMcpThreadSendResult;
   });
 
-  /** Shows a card in the caller's run and waits for its answer, which the caller never gets here. */
-  const openSecretCard = Effect.fn("OrchestratorMcpService.openSecretCard")(function* (input: {
+  interface OpenRunCardInput {
     readonly scope: McpInvocationScope;
     readonly threadId: ThreadId;
     readonly run: OrchestrationV2Run & { readonly rootNodeId: NodeId };
     readonly key: string;
     readonly timeoutMs: number | undefined;
-    readonly card: Pick<
-      Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
-      "label" | "reason" | "url" | "placeholder" | "delivery" | "fields" | "vmCredential"
-    >;
-  }) {
+  }
+
+  /** Shows a card in the caller's run and waits for its answer. */
+  const openRunCard = Effect.fn("OrchestratorMcpService.openRunCard")(function* <
+    Answer extends string,
+  >(
+    input: OpenRunCardInput & {
+      readonly itemType: (typeof WAITING_RUN_CARD_TYPES)[number];
+      /** Names the card in ids, and in what the agent hears when it fails. */
+      readonly name: "secret" | "task-limit";
+      readonly card: (
+        status: "pending" | "cancelled",
+        ids: {
+          readonly commandId: CommandId;
+          readonly threadId: ThreadId;
+          readonly runId: OrchestrationV2Run["id"];
+          readonly nodeId: NodeId;
+          readonly turnItemId: TurnItemId;
+        },
+      ) => OrchestrationV2ServerCommand;
+      readonly statusOf: (
+        item: OrchestrationV2TurnItem,
+      ) => Answer | "pending" | "cancelled" | undefined;
+    },
+  ) {
     const { scope, threadId, run } = input;
     const runId = run.id;
     const nodeId = run.rootNodeId;
     const key = `${runId}:${input.key}`;
     const turnItemId = TurnItemId.make(
-      `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
+      `turn-item:${input.name}-request:${stablePart(threadId)}:${stablePart(key)}`,
     );
-    const record = (secretStatus: "pending" | "cancelled") =>
+    const noun = `${input.name.replace("-", " ")} request`;
+    const answerIn = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
+      const item = items.find((candidate) => candidate.id === turnItemId);
+      return item === undefined ? undefined : input.statusOf(item);
+    };
+    const record = (status: "pending" | "cancelled") =>
       threadManagement
-        .dispatch({
-          type: "secret_request.record",
-          commandId: stableCommandId({
-            scope,
-            requestKey: key,
-            operation: `secret-${secretStatus}`,
+        .dispatch(
+          input.card(status, {
+            commandId: stableCommandId({
+              scope,
+              requestKey: key,
+              operation: `${input.name}-${status}`,
+            }),
+            threadId,
+            runId,
+            nodeId,
+            turnItemId,
           }),
-          threadId,
-          runId,
-          nodeId,
-          turnItemId,
-          ...input.card,
-          secretStatus,
-        })
+        )
         .pipe(
           Effect.mapError((error) =>
-            failure(
-              "orchestration_error",
-              `Could not record the secret request: ${errorMessage(error)}`,
-            ),
+            failure("orchestration_error", `Could not record the ${noun}: ${errorMessage(error)}`),
           ),
         );
-    // Only this call can hand the agent its ref, so the card must not
+    // Only this call can hand the agent its answer, so the card must not
     // outlive it: a timeout, a failed wait or an aborted call closes it as
     // cancelled.
     const closeCard = record("cancelled").pipe(
       Effect.catch((error) =>
-        Effect.logWarning("Could not close a secret request card", { error: error.message }),
+        Effect.logWarning("Could not close a request card", { error: error.message }),
       ),
     );
 
@@ -3013,22 +3047,22 @@ const make = Effect.gen(function* () {
           while (true) {
             const projection = yield* threadManagement
               .getThreadRecords(threadId, ["runs", "turnItems"], {
-                turnItemTypes: ["secret_request"],
+                turnItemTypes: [input.itemType],
                 messageRoles: [],
               })
               .pipe(
                 Effect.mapError((error) =>
                   failure(
                     "orchestration_error",
-                    `Unable to read the secret request: ${errorMessage(error)}`,
+                    `Unable to read the ${noun}: ${errorMessage(error)}`,
                   ),
                 ),
               );
-            const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
+            const status = answerIn(projection.turnItems);
             const current = projection.runs.find((candidate) => candidate.id === runId);
-            if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-              if (item.secretStatus !== "cancelled") {
-                return { kind: "answered" as const, status: item.secretStatus };
+            if (status !== undefined && status !== "pending") {
+              if (status !== "cancelled") {
+                return { kind: "answered" as const, status: status as Answer };
               }
               return current !== undefined &&
                 !ThreadManagementService.isTerminalRunStatus(current.status) &&
@@ -3077,26 +3111,50 @@ const make = Effect.gen(function* () {
         : ("cancelled" as const)
       : yield* threadManagement
           .getThreadRecords(threadId, ["turnItems"], {
-            turnItemTypes: ["secret_request"],
+            turnItemTypes: [input.itemType],
             messageRoles: [],
           })
           .pipe(
             Effect.map((records) => {
-              const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
-              return item?.type === "secret_request" &&
-                (item.secretStatus === "saved" || item.secretStatus === "declined")
-                ? item.secretStatus
-                : ("timed_out" as const);
+              const late = answerIn(records.turnItems);
+              return late === undefined || late === "pending" || late === "cancelled"
+                ? ("timed_out" as const)
+                : (late as Answer);
             }),
             Effect.orElseSucceed(() => "timed_out" as const),
           );
-    yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
-    yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
+    yield* Effect.annotateCurrentSpan({ "run_card.status": status });
     return { status, turnItemId };
   });
 
+  /** The caller never gets the answer from here. */
+  const openSecretCard = Effect.fn("OrchestratorMcpService.openSecretCard")(function* (
+    input: OpenRunCardInput & {
+      readonly card: Pick<
+        Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
+        "label" | "reason" | "url" | "placeholder" | "delivery" | "fields" | "vmCredential"
+      >;
+    },
+  ) {
+    const opened = yield* openRunCard({
+      ...input,
+      itemType: "secret_request",
+      name: "secret",
+      card: (secretStatus, ids) => ({
+        type: "secret_request.record",
+        ...ids,
+        ...input.card,
+        secretStatus,
+      }),
+      statusOf: (item) => (item.type === "secret_request" ? item.secretStatus : undefined),
+    });
+    yield* Effect.annotateCurrentSpan({ "secret_request.status": opened.status });
+    yield* Metrics.increment(Metrics.secretRequestsTotal, { status: opened.status });
+    return opened;
+  });
+
   /** The caller's active run, which a card belongs to. */
-  const secretCardRun = Effect.fnUntraced(function* (
+  const activeCardRun = Effect.fnUntraced(function* (
     scope: McpThreadInvocationScope,
     parent: Pick<OrchestrationV2ThreadProjection, "runs">,
   ) {
@@ -3108,7 +3166,7 @@ const make = Effect.gen(function* () {
     ) {
       return yield* failure(
         "parent_not_active",
-        "Asking for a secret requires an active run owned by this MCP provider session.",
+        "Asking the user requires an active run owned by this MCP provider session.",
       );
     }
     return { ...run, rootNodeId: run.rootNodeId };
@@ -3450,7 +3508,7 @@ const make = Effect.gen(function* () {
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
       const threadId = threadScope.thread.threadId;
-      const run = yield* secretCardRun(threadScope, parent);
+      const run = yield* activeCardRun(threadScope, parent);
       if (
         input.fields !== undefined &&
         (input.value !== undefined || input.delivery === "secretRef")
@@ -3519,7 +3577,7 @@ const make = Effect.gen(function* () {
         if (parent.thread.isolation !== "vm") {
           return yield* failure("invalid_request", "This thread doesn't run in a VM.");
         }
-        const run = yield* secretCardRun(scope, parent);
+        const run = yield* activeCardRun(scope, parent);
         const host = vmRequestedCredentialHost(input.host);
         if (host === null) {
           return yield* failure(
@@ -3548,7 +3606,7 @@ const make = Effect.gen(function* () {
           host,
           scheme,
           ...(name === undefined ? {} : { name }),
-          reason: vmRequestedCredentialReason(input.reason),
+          reason: vmRequestReason(input.reason),
         };
         const status = yield* vmCredentials
           .ask(
@@ -3570,6 +3628,52 @@ const make = Effect.gen(function* () {
             ),
           );
         return vmCredentialAnswer(status, vmCredential);
+      },
+    ),
+
+    requestTaskLimitInVm: Effect.fn("OrchestratorMcpService.requestTaskLimitInVm")(
+      function* (callerScope, input) {
+        const { scope, parent } = yield* loadThreadCaller(callerScope, "request_task_limit");
+        if (parent.thread.isolation !== "vm") {
+          return yield* failure("invalid_request", "This thread doesn't run in a VM.");
+        }
+        const run = yield* activeCardRun(scope, parent);
+        const { running, startsPerHour } = input;
+        if (running === undefined && startsPerHour === undefined) {
+          return yield* failure(
+            "invalid_request",
+            "Pass `running`, `startsPerHour` or both: how many your plan needs.",
+          );
+        }
+        const reason = vmRequestReason(input.reason);
+        const key = yield* requestKey(undefined);
+        const { status, limits } = yield* vmTaskLimitRequests
+          .ask(parent.thread, { running, startsPerHour }, (wishes) =>
+            openRunCard({
+              scope,
+              threadId: parent.thread.id,
+              run,
+              key,
+              timeoutMs: input.timeoutMs,
+              itemType: "vm_task_limit_request",
+              name: "task-limit",
+              card: (limitStatus, ids) => ({
+                type: "vm_task_limit_request.record",
+                ...ids,
+                limits: wishes,
+                reason,
+                limitStatus,
+              }),
+              statusOf: (item) =>
+                item.type === "vm_task_limit_request" ? item.limitStatus : undefined,
+            }).pipe(Effect.map((card) => card.status)),
+          )
+          .pipe(
+            Effect.mapError((error) =>
+              isVmTaskLimitRefused(error) ? failure("invalid_request", error.message) : error,
+            ),
+          );
+        return vmTaskLimitAnswer(status, limits);
       },
     ),
 

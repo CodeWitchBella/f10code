@@ -27,6 +27,7 @@ import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VmTaskAccess from "../vm/VmTaskAccess.ts";
+import { VmTaskRaises } from "../vm/VmTaskRaises.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import { claimedVmMember, vmIdOf, vmRecordOf, vmTreeOf, withVmAccess } from "../vm/VmMembers.ts";
@@ -218,6 +219,8 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
         };
         const first = ThreadId.make("vm-task-first");
         const parent = ThreadId.make("vm-task-parent");
+        const raises = yield* VmTaskRaises;
+        yield* raises.update(VmId.make(first), () => ({ running: "unlimited" }));
         for (const threadId of [first, parent]) {
           yield* orchestrator.dispatch({
             type: "thread.create",
@@ -362,6 +365,15 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
           ),
           [{ type: "delete", vmId: VmId.make(child.id) }],
         );
+        // What the user raised is the whole tree's, so it goes with the last thread of it.
+        assert.deepEqual(yield* raises.get(VmId.make(first)), { running: "unlimited" });
+        yield* orchestrator.dispatch({
+          type: "thread.delete",
+          commandId: CommandId.make("vm-task-delete-first"),
+          threadId: first,
+        });
+        yield* worker.drain();
+        assert.deepEqual(yield* raises.get(VmId.make(first)), {});
       }),
     );
 

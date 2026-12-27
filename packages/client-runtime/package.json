@@ -772,6 +772,10 @@
       "types": "./src/vmAccess.ts",
       "default": "./src/vmAccess.ts"
     },
+    "./vm-task-limit-request": {
+      "types": "./src/vmTaskLimitRequest.ts",
+      "default": "./src/vmTaskLimitRequest.ts"
+    },
     "./agents-unavailable": {
       "types": "./src/agentsUnavailable.ts",
       "default": "./src/agentsUnavailable.ts"

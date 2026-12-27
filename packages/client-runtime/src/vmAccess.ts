@@ -270,6 +270,7 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
     ).filter((row) => row.scheme !== undefined || row.source === "thread"),
     // Only the server takes one away, so it stays until it says so.
     ...(view.given === undefined ? {} : { given: view.given }),
+    ...(view.taskRaise === undefined ? {} : { taskRaise: view.taskRaise }),
     mcpServers: previewRows(
       view.mcpServers,
       (row) => row.name,

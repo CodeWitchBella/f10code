@@ -32,6 +32,7 @@ import {
   restartStopRequested,
 } from "./RestartContinuation.ts";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
+import { cancelledRunCard, isWaitingRunCard, runCardStatus } from "./waitingRunCards.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   endOrphanedNativeSubagent,
@@ -165,8 +166,8 @@ const cancelledItem = (
   item: OrchestrationV2ThreadProjection["turnItems"][number],
   now: DateTime.Utc,
 ): OrchestrationV2ThreadProjection["turnItems"][number] =>
-  item.type === "secret_request" && item.secretStatus === "pending"
-    ? { ...item, status: "cancelled", secretStatus: "cancelled", completedAt: now, updatedAt: now }
+  isWaitingRunCard(item) && runCardStatus(item) === "pending"
+    ? cancelledRunCard(item, now)
     : {
         ...item,
         ...("streaming" in item ? { streaming: false } : {}),

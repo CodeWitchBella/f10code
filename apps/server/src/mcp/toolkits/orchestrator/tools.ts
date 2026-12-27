@@ -42,6 +42,8 @@ import {
   OrchestratorMcpVmDelegateTaskResult,
   OrchestratorMcpVmRequestSecretInput,
   OrchestratorMcpVmRequestSecretResult,
+  OrchestratorMcpVmRequestTaskLimitInput,
+  OrchestratorMcpVmRequestTaskLimitResult,
   OrchestratorMcpVmThreadSendInput,
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
@@ -472,6 +474,19 @@ const VmRequestSecretTool = Tool.make("request_secret", {
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const VmRequestTaskLimitTool = Tool.make("request_task_limit", {
+  description:
+    "Ask the user to let this VM's agents run more delegated tasks at once, or start more an hour, in a card; waits for the answer. Before you delegate a plan with many tasks, call it once with what the whole plan needs: it asks nobody when that fits, and returns the limits that hold. Also after `delegate_task` was refused for one of these limits. Not for the number or memory of VMs.",
+  parameters: OrchestratorMcpVmRequestTaskLimitInput,
+  success: OrchestratorMcpVmRequestTaskLimitResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Ask for a higher task limit")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenOutsideVms);
+
 /**
  * What a VM thread gets under these names instead: only what works from its VM. Its handlers may use
  * no service that `OrchestratorToolkit`'s don't.
@@ -482,3 +497,6 @@ export const VmOrchestratorToolkit = Toolkit.make(
   VmThreadSendTool,
   VmRequestSecretTool,
 );
+
+/** What only a VM thread gets, so the host's threads have no tool of the name. */
+export const VmOnlyToolkit = Toolkit.make(VmRequestTaskLimitTool);

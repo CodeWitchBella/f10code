@@ -33,7 +33,9 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as VmAccess from "../vm/VmAccess.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { VmTaskAccess } from "../vm/VmTaskAccess.ts";
+import * as VmTaskRaises from "../vm/VmTaskRaises.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -820,7 +822,12 @@ it.effect("a VM thread keeps the access its launch or task chose, until someone 
     assert.isUndefined(moved.task.vmAccess);
   }).pipe(
     Effect.provideService(VmTaskAccess, VmTaskAccess.of({ changing: (change) => change })),
-    Effect.provide(harness.layer),
+    Effect.provide(
+      Layer.merge(
+        harness.layer,
+        VmTaskRaises.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+      ),
+    ),
   );
 });
 

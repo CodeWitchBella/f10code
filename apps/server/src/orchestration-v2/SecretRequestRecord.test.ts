@@ -482,6 +482,40 @@ it.effect(
       });
       assert.equal((yield* seeded.readCard(restartCard))?.secretStatus, "cancelled");
 
+      // So does a VM's request for a higher task limit, which also waits for the user.
+      const limitCard = TurnItemId.make("turn-item:task-limit:steer");
+      const limited = yield* seedRunningTurn("task-limit-dismiss", true);
+      yield* orchestrator.dispatch({
+        type: "vm_task_limit_request.record",
+        commandId: CommandId.make("open:task-limit"),
+        threadId: limited.threadId,
+        runId: limited.runId,
+        nodeId: limited.rootNodeId,
+        turnItemId: limitCard,
+        limits: { running: { current: 4, requested: 12 } },
+        reason: "Twelve modules.",
+        limitStatus: "pending",
+      });
+      assert.isNotNull(
+        (yield* orchestrator.getThreadShell(limited.threadId))?.pendingRuntimeRequest,
+      );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("task-limit-steer"),
+        threadId: limited.threadId,
+        messageId: MessageId.make("message:task-limit-steer"),
+        text: "do it one by one",
+        attachments: [],
+        dispatchMode: { type: "steer_active", targetRunId: limited.runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const dismissed = (yield* orchestrator.getThreadProjection(limited.threadId)).turnItems.find(
+        ({ id }) => id === limitCard,
+      );
+      assert.include(dismissed, { limitStatus: "cancelled", status: "cancelled" });
+      assert.isNull((yield* orchestrator.getThreadShell(limited.threadId))?.pendingRuntimeRequest);
+
       // `run.interrupt` (Stop or interrupt-then-queue restart) also dismisses pending cards.
       const interrupted = yield* seedRunningTurn("secret-interrupt-dismiss");
       const interruptCard = TurnItemId.make("turn-item:secret:interrupt");

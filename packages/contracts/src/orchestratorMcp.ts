@@ -55,7 +55,7 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
-import { VM_HOST_NAME_MAX_LENGTH, VmNetworkCredentialScheme } from "./vm.ts";
+import { VM_HOST_NAME_MAX_LENGTH, VmNetworkCredentialScheme, VmTaskLimit } from "./vm.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -1276,6 +1276,35 @@ export const OrchestratorMcpVmRequestSecretResult = Schema.Struct({
   note: Schema.String.annotate({ description: "What to do next." }),
 });
 export type OrchestratorMcpVmRequestSecretResult = typeof OrchestratorMcpVmRequestSecretResult.Type;
+
+export const OrchestratorMcpVmRequestTaskLimitInput = Schema.Struct({
+  running: Schema.optional(PositiveInt).annotate({
+    description:
+      "How many delegated tasks have to run at the same time, those running now included. Without tasks in VMs of their own, whose number can't be raised.",
+  }),
+  startsPerHour: Schema.optional(PositiveInt).annotate({
+    description:
+      "How many tasks and follow-ups have to start within one hour, those of the last hour included.",
+  }),
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
+    description: "What the tasks are for. One or two short sentences, no links.",
+  }),
+  /** Default 10 minutes. */
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 60 * 60 * 1_000 })),
+  ),
+});
+export type OrchestratorMcpVmRequestTaskLimitInput =
+  typeof OrchestratorMcpVmRequestTaskLimitInput.Type;
+
+export const OrchestratorMcpVmRequestTaskLimitResult = Schema.Struct({
+  status: Schema.Literals(["allowed", "already_allowed", "declined", "cancelled", "timed_out"]),
+  running: VmTaskLimit.annotate({ description: "Tasks at the same time, as it holds now." }),
+  startsPerHour: VmTaskLimit.annotate({ description: "Starts in an hour, as it holds now." }),
+  note: Schema.String.annotate({ description: "What to do next." }),
+});
+export type OrchestratorMcpVmRequestTaskLimitResult =
+  typeof OrchestratorMcpVmRequestTaskLimitResult.Type;
 
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({

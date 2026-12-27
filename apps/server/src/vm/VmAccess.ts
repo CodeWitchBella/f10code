@@ -24,6 +24,7 @@ import {
   applyVmAccessChange,
   resolveVmAccess,
   type VmAccess as ResolvedVmAccess,
+  vmTaskLimits,
 } from "@t3tools/shared/vmAccess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -36,8 +37,9 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
-import { vmMembers, vmRecordOf, vmRecordsBelow } from "./VmMembers.ts";
+import { vmMembers, vmRecordOf, vmRecordsBelow, vmTreeOf } from "./VmMembers.ts";
 import { VmTaskAccess } from "./VmTaskAccess.ts";
+import { VmTaskRaises } from "./VmTaskRaises.ts";
 
 /** The access of the VM that a record is kept for, under `settings`. */
 const accessOf = Effect.fn("VmAccess.accessOf")(function* (
@@ -167,6 +169,20 @@ const withThreadTitles = Effect.fn("VmAccess.withThreadTitles")(function* (view:
   return { ...view, handedOver } satisfies VmAccessView;
 });
 
+/** What the user raised for the VMs that a record's shares its task limits with. */
+const taskRaiseRows = Effect.fn("VmAccess.taskRaiseRows")(function* (
+  settings: ServerSettingsValue,
+  record: OrchestrationV2AppThread,
+) {
+  const { root } = yield* vmTreeOf(threadVmId(record));
+  const raise = yield* (yield* VmTaskRaises).get(root);
+  const limits = vmTaskLimits(settings, record.projectId);
+  return (["running", "startsPerHour"] as const).flatMap((limit) => {
+    const value = raise[limit];
+    return value === undefined ? [] : [{ limit, value, setting: limits[limit] }];
+  });
+});
+
 const threadView = Effect.fn("VmAccess.threadView")(function* (
   settings: ServerSettingsValue,
   threadId: ThreadId,
@@ -174,9 +190,11 @@ const threadView = Effect.fn("VmAccess.threadView")(function* (
   const record = yield* requireRecord(threadId);
   const { view: resolved } = yield* accessOf(settings, record).pipe(Effect.mapError(failed));
   const below = yield* vmRecordsBelow(record).pipe(Effect.mapError(failed));
+  const taskRaise = yield* taskRaiseRows(settings, record).pipe(Effect.mapError(failed));
   const view = {
     ...(yield* withThreadTitles(resolved)),
     ...(below.length === 0 ? {} : { startedVms: true as const }),
+    ...(taskRaise.length === 0 ? {} : { taskRaise }),
   } satisfies VmAccessView;
   const others = (yield* vmMembers(threadVmId(record)).pipe(Effect.mapError(failed))).filter(
     ({ id }) => id !== threadId,
@@ -254,6 +272,7 @@ export const update = Effect.fn("VmAccess.update")(function* ({
   threadId,
   change,
   removeGiven = [],
+  endTaskRaise = [],
 }: VmAccessUpdateInput) {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
@@ -267,6 +286,17 @@ export const update = Effect.fn("VmAccess.update")(function* ({
   if (removeGiven.length > 0) {
     yield* (yield* VmGivenCredentials)
       .remove(threadVmId(record), removeGiven)
+      .pipe(Effect.mapError(failed));
+  }
+  if (endTaskRaise.length > 0) {
+    const { root } = yield* vmTreeOf(threadVmId(record)).pipe(Effect.mapError(failed));
+    yield* (yield* VmTaskRaises)
+      .update(root, ({ running, startsPerHour }) => ({
+        ...(running === undefined || endTaskRaise.includes("running") ? {} : { running }),
+        ...(startsPerHour === undefined || endTaskRaise.includes("startsPerHour")
+          ? {}
+          : { startsPerHour }),
+      }))
       .pipe(Effect.mapError(failed));
   }
   if (Object.keys(change).length > 0) {

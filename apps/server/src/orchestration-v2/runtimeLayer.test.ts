@@ -75,6 +75,7 @@ import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import * as VmTaskRaises from "../vm/VmTaskRaises.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -542,6 +543,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(layerProjectServiceTest),
+  Layer.provideMerge(VmTaskRaises.layer),
   Layer.provideMerge(VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer))),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(McpSessionRegistryTestkit.layer),

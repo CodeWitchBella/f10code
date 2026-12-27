@@ -104,7 +104,11 @@ import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
-import { OrchestratorToolkit, VmOrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
+import {
+  OrchestratorToolkit,
+  VmOnlyToolkit,
+  VmOrchestratorToolkit,
+} from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
 import {
   PreviewSnapshotTool,
@@ -1721,8 +1725,9 @@ export const layerPreviewToolkit = Layer.mergeAll(
   layerPreviewSnapshotRegistration,
 );
 
-export const layerOrchestratorToolkit = Layer.merge(
+export const layerOrchestratorToolkit = Layer.mergeAll(
   servedToolkitRegistration(OrchestratorToolkit, OrchestratorHandlers.layer),
+  servedToolkitRegistration(VmOnlyToolkit, OrchestratorHandlers.layerVmOnly),
   toolkitRegistration(VmOrchestratorToolkit, OrchestratorHandlers.layerVm, { forVmThreads: true }),
 ).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
 

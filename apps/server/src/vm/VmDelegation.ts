@@ -14,7 +14,7 @@ import {
 import { formatGeneratedBranchName, sanitizeBranchFragment } from "@t3tools/shared/git";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { vmTaskLimits, type VmTaskLimits } from "@t3tools/shared/vmAccess";
+import type { VmTaskLimits } from "@t3tools/shared/vmAccess";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -31,6 +31,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { VmBranches, VmBranchStartError } from "./VmBranches.ts";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
 import { vmMembers, type VmTree, vmTreeOf } from "./VmMembers.ts";
+import { VmTaskRaises, vmTaskLimitsNow } from "./VmTaskRaises.ts";
 import { VM_START_WINDOW, vmStartRefusal } from "./vmTaskStarts.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
@@ -94,7 +95,7 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
       case "depth":
         return `Not started: tasks go ${limit === 1 ? "one level" : `${limit} levels`} deep, and this thread is at the last. Do the work here.`;
       case "rate":
-        return `Not started: this VM's agents and their tasks started ${limit === 1 ? "one task or follow-up" : `${limit} tasks and follow-ups`} within the last hour, the most allowed. Do the work here, or tell the user, who can raise it in Settings.`;
+        return `Not started: this VM's agents and their tasks started ${limit === 1 ? "one task or follow-up" : `${limit} tasks and follow-ups`} within the last hour, the most allowed. Do the work here, or ask the user for more with request_task_limit.`;
       case "queue":
         return `Nothing was sent: ${limit} messages already wait in that thread, the most allowed. Wait for its answer, or send plain text with mode 'steer' to reach the running turn.`;
       case "no-commit":
@@ -177,6 +178,7 @@ const make = Effect.gen(function* () {
   const workspace = yield* VmThreadWorkspace;
   const branches = yield* VmBranches;
   const runtime = yield* VmRuntime;
+  const raises = yield* VmTaskRaises;
   // Both by the first VM of a tree.
   const treeLocks = yield* KeyedLock.make<VmId>();
   // Every start since the server did, also those that failed or restarted a turn, which leave no
@@ -277,8 +279,11 @@ const make = Effect.gen(function* () {
     yield* recordAttempt(tree.root);
   });
 
-  const limitsOf = (thread: OrchestrationV2AppThread) =>
-    settings.getSettings.pipe(Effect.map((current) => vmTaskLimits(current, thread.projectId)));
+  const limitsOf = (thread: OrchestrationV2AppThread, tree: VmTree) =>
+    vmTaskLimitsNow(tree.root, thread.projectId).pipe(
+      Effect.provideService(ServerSettings.ServerSettingsService, settings),
+      Effect.provideService(VmTaskRaises, raises),
+    );
 
   const readFolder = Effect.fn("VmDelegation.readFolder")(function* (
     thread: OrchestrationV2AppThread,
@@ -448,13 +453,14 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           if (yield* isRetry) return yield* start({ type: "shared" });
           yield* Effect.gen(function* () {
-            const limits = yield* limitsOf(thread);
+            const tree = yield* treeOf(thread);
+            const limits = yield* limitsOf(thread, tree);
             if ((yield* depthOf(thread)) >= limits.depth) {
               return yield* new VmDelegationRefusedError({ reason: "depth", limit: limits.depth });
             }
             yield* takeStart(
               thread,
-              yield* treeOf(thread),
+              tree,
               limits,
               { type: isolation.type === "own-vm" ? "own-vm" : "shared" },
               isolation.type === "own-vm" ? isolation.vmId : threadVmId(thread),
@@ -476,10 +482,11 @@ const make = Effect.gen(function* () {
           const steered = steer === undefined ? Option.none() : yield* steer;
           if (Option.isSome(steered)) return steered.value;
           yield* Effect.gen(function* () {
+            const tree = yield* treeOf(thread);
             yield* takeStart(
               thread,
-              yield* treeOf(thread),
-              yield* limitsOf(thread),
+              tree,
+              yield* limitsOf(thread, tree),
               { type: "follow-up", threadId: child.id },
               threadVmId(child),
             );

@@ -4,14 +4,14 @@
  * without, which becomes a turn of its own.
  */
 import { type OrchestrationV2AppThread, ThreadId, threadVmId, VmId } from "@t3tools/contracts";
-import { type VmTaskLimits, vmTaskLimits } from "@t3tools/shared/vmAccess";
+import type { VmTaskLimits } from "@t3tools/shared/vmAccess";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import { type VmTree, vmTreeOf } from "./VmMembers.ts";
+import { vmTaskLimitsNow } from "./VmTaskRaises.ts";
 
 /** Turns that may wait in one task's thread; each holds its message, and starts by itself. */
 const MAX_QUEUED_FOLLOW_UPS = 5;
@@ -99,12 +99,12 @@ export const lateSteerFits = Effect.fn("lateSteerFits")(function* (
 ) {
   if (thread.isolation !== "vm" || senderThreadId === undefined) return true;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const settings = yield* ServerSettings.ServerSettingsService;
   const sender = yield* projections.findThread(senderThreadId);
   if (sender?.isolation !== "vm") return true;
+  const tree = yield* vmTreeOf(threadVmId(thread));
   const refusal = yield* vmStartRefusal({
-    limits: vmTaskLimits(yield* settings.getSettings, thread.projectId),
-    tree: yield* vmTreeOf(threadVmId(thread)),
+    limits: yield* vmTaskLimitsNow(tree.root, thread.projectId),
+    tree,
     start: { type: "follow-up", threadId: thread.id },
   });
   return refusal === undefined;

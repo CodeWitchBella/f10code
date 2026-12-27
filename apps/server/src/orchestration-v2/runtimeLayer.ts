@@ -76,6 +76,8 @@ import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceCont
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as VmBranches from "../vm/VmBranches.ts";
 import * as VmCredentials from "../vm/VmCredentials.ts";
+import * as VmTaskLimitRequests from "../vm/VmTaskLimitRequests.ts";
+import * as VmTaskRaises from "../vm/VmTaskRaises.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
   OrchestrationEventStore.layer,
@@ -252,6 +254,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       ProviderSwitchService.layer,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
+      VmTaskRaises.layer,
     ),
   ),
 );
@@ -327,6 +330,10 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
       Layer.provideMerge(layerThreadManagementProvided),
     ),
   ),
+);
+const layerVmTaskLimitRequestsProvided = VmTaskLimitRequests.layer.pipe(
+  Layer.provide(Layer.mergeAll(VmTaskRaises.layer, layerThreadManagementProvided)),
+  Layer.provide(ProjectionStore.layer),
 );
 // Cards are shown from /mcp and answered over WebSocket; one instance serializes both.
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
@@ -458,6 +465,7 @@ export const layerProduction = Layer.mergeAll(
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
+  layerVmTaskLimitRequestsProvided,
   layerFeedbackStoreProvided,
   GuestShareService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
   UsageLimitRecoveryWorker.layer.pipe(
@@ -480,6 +488,7 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   Layer.provide(VmBranches.layer),
+  Layer.provideMerge(VmTaskRaises.layer),
   Layer.provideMerge(layerLeaves),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),

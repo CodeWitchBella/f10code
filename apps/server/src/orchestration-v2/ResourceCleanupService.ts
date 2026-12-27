@@ -29,9 +29,10 @@ import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts
 import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
 import { VmGivenCredentials } from "../vm/VmGivenCredentials.ts";
+import { VmTaskRaises } from "../vm/VmTaskRaises.ts";
 import { VmThreadWorkspace, vmUnfinishedFile } from "../vm/VmThreadWorkspace.ts";
 import { writeVmNotice } from "../vm/threadNotice.ts";
-import { vmMembers } from "../vm/VmMembers.ts";
+import { vmMembers, vmTreeOf } from "../vm/VmMembers.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -94,6 +95,7 @@ export const layer = Layer.effect(
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
     const vmRuntime = yield* VmRuntime;
     const vmGivenCredentials = yield* VmGivenCredentials;
+    const vmTaskRaises = yield* VmTaskRaises;
     const vmBranches = yield* VmBranches;
     const vmWorkspace = yield* VmThreadWorkspace;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -153,6 +155,12 @@ export const layer = Layer.effect(
               force: true,
             });
             yield* fileSystem.remove(vmUnfinishedFile(path, config.baseDir, vmId), { force: true });
+            // Shared by all VMs of the tree, so it stays until no thread is left in any of them.
+            const { root, vmIds } = yield* vmTreeOf(vmId);
+            const left = yield* Effect.forEach([root, ...vmIds], vmMembers);
+            if (left.every(({ length }) => length === 0)) {
+              yield* vmTaskRaises.update(root, () => ({}));
+            }
           }
           // The project folder may be gone; its refs then went with it.
           yield* Effect.gen(function* () {

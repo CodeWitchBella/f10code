@@ -21,6 +21,7 @@ import type {
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { isWaitingRunCard, runCardStatus, WAITING_RUN_CARD_TYPES } from "./waitingRunCards.ts";
 import {
   type BackgroundWorkLossCause,
   awaitingProviderThreadId,
@@ -78,10 +79,10 @@ function restartContinuationBlockReason(
   if (waitingRequest) return "runtime-request";
   const waitingSecret = projection.turnItems.some(
     (item) =>
-      item.type === "secret_request" &&
+      isWaitingRunCard(item) &&
       item.runId === source.id &&
-      (item.secretStatus === "pending" ||
-        (item.secretStatus === "cancelled" &&
+      (runCardStatus(item) === "pending" ||
+        (runCardStatus(item) === "cancelled" &&
           item.completedAt !== null &&
           source.completedAt !== null &&
           DateTime.Equivalence(item.completedAt, source.completedAt))),
@@ -263,7 +264,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     const projection = yield* threads.getThreadRecords(
       input.threadId,
       ["messages", "runs", "providerTurns", "attempts", "runtimeRequests", "turnItems"],
-      { messageIds: [messageId], turnItemTypes: ["secret_request"] },
+      { messageIds: [messageId], turnItemTypes: WAITING_RUN_CARD_TYPES },
     );
     if (
       !resolveProjectSettings(enabled, projection.thread.projectId).settings

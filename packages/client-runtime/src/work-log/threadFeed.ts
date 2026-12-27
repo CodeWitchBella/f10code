@@ -3,6 +3,7 @@ import { getProjectionArrayReplacementIndex } from "../state/orchestrationV2Proj
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
 import { linkRequestTargetName } from "../linkRequest.ts";
 import { secretRequestLabel } from "../secretRequest.ts";
+import { vmTaskLimitRequestLabel } from "../vmTaskLimitRequest.ts";
 import {
   selectRetainedTurnFoldAssistantIds,
   turnItemFoldReplyEntry,
@@ -512,6 +513,13 @@ export function isSecretRequestActivityGroup(entry: ThreadFeedActivityGroup): bo
   );
 }
 
+export function isVmTaskLimitRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
+  return (
+    entry.activities.length === 1 &&
+    entry.activities[0]?.projectedItem.item.type === "vm_task_limit_request"
+  );
+}
+
 export function isFeedbackRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return (
     entry.activities.length === 1 &&
@@ -574,6 +582,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "system_notice" ||
     item.type === "proposed_plan" ||
     item.type === "secret_request" ||
+    item.type === "vm_task_limit_request" ||
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
     item.type === "link_request"
@@ -697,6 +706,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "thread_created":
       return "zap";
     case "secret_request":
+    case "vm_task_limit_request":
       return "lock";
     case "feedback_request":
       return "message";
@@ -781,6 +791,8 @@ function itemSummary(
       return resolve(msg("Thread created"));
     case "secret_request":
       return secretRequestLabel(item, resolve);
+    case "vm_task_limit_request":
+      return vmTaskLimitRequestLabel(resolve);
     case "feedback_request":
       return resolve(msg("Feedback for the T3 team"));
     case "handoff_request":
@@ -860,6 +872,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
     case "thread_created":
       return item.targetThreadId;
     case "secret_request":
+    case "vm_task_limit_request":
     case "link_request":
       return item.reason || null;
     case "feedback_request":

@@ -224,6 +224,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadsStopVm]: "orchestration",
   [WS_METHODS.threadsGetVmAccess]: "orchestration",
   [WS_METHODS.threadsUpdateVmAccess]: "orchestration",
+  [WS_METHODS.threadsAnswerVmTaskLimitRequest]: "orchestration",
   [WS_METHODS.threadsOpenVmInEditor]: "workspace",
   [WS_METHODS.shellOpenInEditor]: "workspace",
   [WS_METHODS.filesystemBrowse]: "workspace",

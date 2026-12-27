@@ -367,6 +367,8 @@ import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmFileRpcs from "./vm/VmFileRpcs.ts";
 import * as VmAccess from "./vm/VmAccess.ts";
 import * as VmTaskAccess from "./vm/VmTaskAccess.ts";
+import { VmTaskLimitRequests } from "./vm/VmTaskLimitRequests.ts";
+import type { VmTaskRaises } from "./vm/VmTaskRaises.ts";
 import { vmThreadState } from "./vm/VmThreadState.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 
@@ -1324,6 +1326,7 @@ const VM_WS_RPC_TAGS = [
   WS_METHODS.threadsStopVm,
   WS_METHODS.threadsGetVmAccess,
   WS_METHODS.threadsUpdateVmAccess,
+  WS_METHODS.threadsAnswerVmTaskLimitRequest,
   WS_METHODS.threadsOpenVmInEditor,
 ] as const;
 export const VmWsRpcGroup = pickServerWsRpcGroup(VM_WS_RPC_TAGS);
@@ -3392,7 +3395,9 @@ export const layerVmWsRpc = VmWsRpcGroup.toLayer(
       | ServerSettings.ServerSettingsService
       | ThreadManagementService.ThreadManagementService
       | VmTaskAccess.VmTaskAccess
+      | VmTaskRaises
     >();
+    const vmTaskLimitRequests = yield* VmTaskLimitRequests;
     return VmWsRpcGroup.of({
       [WS_METHODS.serverRemoveVmSetup]: (_input) =>
         threadManagement
@@ -3406,6 +3411,7 @@ export const layerVmWsRpc = VmWsRpcGroup.toLayer(
         VmAccess.view(input).pipe(Effect.provide(vmContext)),
       [WS_METHODS.threadsUpdateVmAccess]: (input) =>
         VmAccess.update(input).pipe(Effect.provide(vmContext)),
+      [WS_METHODS.threadsAnswerVmTaskLimitRequest]: (input) => vmTaskLimitRequests.answer(input),
       [WS_METHODS.threadsOpenVmInEditor]: (input) => vmEditorAccess.open(input.threadId),
     });
   }),

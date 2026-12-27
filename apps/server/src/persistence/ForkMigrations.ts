@@ -4,6 +4,7 @@ import * as Migrator from "effect/sql/Migrator";
 
 import ForkMigration0001 from "./ForkMigrations/001_RtcDevices.ts";
 import ForkMigration0002 from "./ForkMigrations/002_VmAccessSettings.ts";
+import ForkMigration0003 from "./ForkMigrations/003_VmTaskRaises.ts";
 
 // F10-only schema. Its own ledger and numbering keep upstream's ids free, so upstream merges never
 // collide. A fork migration may only create `f10_` tables and indexes; it never alters upstream's.
@@ -12,6 +13,7 @@ const FORK_MIGRATIONS_TABLE = "f10_migrations";
 const forkMigrationEntries = [
   [1, "RtcDevices", ForkMigration0001],
   [2, "VmAccessSettings", ForkMigration0002],
+  [3, "VmTaskRaises", ForkMigration0003],
 ] as const;
 
 export const forkMigrationManifest = forkMigrationEntries.map(([id, name]) => [id, name] as const);

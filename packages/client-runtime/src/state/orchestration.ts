@@ -241,6 +241,16 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       label: "environment-data:orchestration:update-vm-access",
       tag: WS_METHODS.threadsUpdateVmAccess,
     }),
+    /** One answer per card at a time. */
+    answerVmTaskLimitRequest: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:answer-vm-task-limit-request",
+      tag: WS_METHODS.threadsAnswerVmTaskLimitRequest,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.threadId, input.turnItemId]),
+      },
+    }),
     openVmInEditor: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:open-vm-in-editor",
       tag: WS_METHODS.threadsOpenVmInEditor,

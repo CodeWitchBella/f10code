@@ -1,5 +1,5 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
-import { OrchestratorToolkit, VmOrchestratorToolkit } from "./tools.ts";
+import { OrchestratorToolkit, VmOnlyToolkit, VmOrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -360,3 +360,13 @@ const vmHandlers = {
 } satisfies McpToolAccess.Handlers<typeof VmOrchestratorToolkit.tools>;
 
 export const layerVm = McpToolAccess.toLayer(VmOrchestratorToolkit, vmHandlers);
+
+export const layerVmOnly = McpToolAccess.toLayer(VmOnlyToolkit, {
+  request_task_limit: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.requestTaskLimitInVm(scope, input);
+    }),
+  ),
+});

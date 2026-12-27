@@ -578,6 +578,11 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "task-limit-request":
+      label = done
+        ? resolve(msg("Asked for a higher task limit"))
+        : resolve(msg("Tried to ask for a higher task limit"));
+      break;
     case "secret-request": {
       const count = selected.length;
       label = done

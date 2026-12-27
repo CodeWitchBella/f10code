@@ -2,7 +2,13 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { McpServerName } from "./agentTools.ts";
-import { ProjectId, ThreadId, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
+import {
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TrimmedString,
+} from "./baseSchemas.ts";
 
 const VmVcpuCount = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }));
 const VmMemoryMib = Schema.Int.check(Schema.isBetween({ minimum: 512, maximum: 1_048_576 }));
@@ -236,7 +242,7 @@ const REQUESTED_REASON_MAX_LENGTH = 300;
 /**
  * What code in a VM asked the user for: a credential for one exact host, sent as `scheme` says.
  * Everything here is the guest's choice, checked by `vmRequestedCredentialHost` and
- * `vmRequestedCredentialReason`.
+ * `vmRequestReason`.
  */
 export const VmRequestedCredential = Schema.Struct({
   host: Schema.String,
@@ -309,7 +315,7 @@ export function isVmRequestedCredentialName(
 }
 
 /** One short line without invisible, reordering or piled up characters. */
-export function vmRequestedCredentialReason(reason: string): string {
+export function vmRequestReason(reason: string): string {
   const line = reason
     .replace(/\s+/gu, " ")
     .replace(/\p{C}/gu, "")
@@ -320,6 +326,38 @@ export function vmRequestedCredentialReason(reason: string): string {
     ? line
     : `${characters.slice(0, REQUESTED_REASON_MAX_LENGTH - 1).join("")}…`;
 }
+
+/** What a user may set one of a VM's task limits to. `Infinity` isn't JSON, so no limit has a name. */
+export const VmTaskLimit = Schema.Union([PositiveInt, Schema.Literal("unlimited")]);
+export type VmTaskLimit = typeof VmTaskLimit.Type;
+
+/** The task limits an agent in a VM may ask to raise, and the user may. */
+export const VmRaisableTaskLimit = Schema.Literals(["running", "startsPerHour"]);
+export type VmRaisableTaskLimit = typeof VmRaisableTaskLimit.Type;
+
+/**
+ * What the user allowed the agents of a VM, and of the VMs made for its tasks, over the settings.
+ * It never lowers a limit.
+ */
+export const VmTaskRaise = Schema.Struct({
+  running: Schema.optionalKey(VmTaskLimit),
+  startsPerHour: Schema.optionalKey(VmTaskLimit),
+});
+export type VmTaskRaise = typeof VmTaskRaise.Type;
+
+const VmTaskLimitWish = Schema.Struct({
+  /** What held when the card opened. */
+  current: Schema.Int,
+  /** The guest's choice. */
+  requested: PositiveInt,
+});
+
+/** The higher task limits that code in a VM asked the user for. */
+export const VmTaskLimitWishes = Schema.Struct({
+  running: Schema.optionalKey(VmTaskLimitWish),
+  startsPerHour: Schema.optionalKey(VmTaskLimitWish),
+});
+export type VmTaskLimitWishes = typeof VmTaskLimitWishes.Type;
 
 /** The two inputs of a card for a user name and password when the guest named no user. */
 export const VM_CREDENTIAL_USER_FIELD = "user";
@@ -478,6 +516,15 @@ export const VmAccessView = Schema.Struct({
       }),
     ),
   ),
+  /**
+   * What the user raised for this VM's agents and those of all VMs it shares its limits with.
+   * `setting` is what holds again once that ends.
+   */
+  taskRaise: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({ limit: VmRaisableTaskLimit, value: VmTaskLimit, setting: Schema.Int }),
+    ),
+  ),
   /** The servers opted into VM threads. */
   mcpServers: Schema.Array(
     Schema.Struct({
@@ -504,6 +551,8 @@ export const VmAccessUpdateInput = Schema.Struct({
   removeGiven: Schema.optionalKey(
     Schema.Array(Schema.String).check(Schema.isMaxLength(VM_ACCESS_MAX_ENTRIES)),
   ),
+  /** Raised task limits that follow the settings again, from the next start on. */
+  endTaskRaise: Schema.optionalKey(Schema.Array(VmRaisableTaskLimit)),
 });
 export type VmAccessUpdateInput = typeof VmAccessUpdateInput.Type;
 
@@ -581,6 +630,7 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "t3_thread_search",
   "t3_thread_read",
   "request_secret",
+  "request_task_limit",
   "pull_request_list",
   "pull_request_read",
   "pull_request_create",

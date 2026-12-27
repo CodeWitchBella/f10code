@@ -11,16 +11,12 @@ import {
   threadVmId,
   VM_CREDENTIAL_PASSWORD_FIELD,
   VM_CREDENTIAL_USER_FIELD,
-  type VmId,
   vmNetworkCredentialProblem,
   type VmNetworkCredential,
   type VmRequestedCredential,
 } from "@t3tools/contracts";
 import { vmCredentialObstacle } from "@t3tools/shared/vmAccess";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -31,12 +27,10 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { accessNow } from "./VmAccess.ts";
 import { VmBranches } from "./VmBranches.ts";
+import * as VmCards from "./VmCards.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
-import { vmIdOf, type VmTree, vmTreeOf } from "./VmMembers.ts";
+import { vmIdOf, vmTreeOf } from "./VmMembers.ts";
 
-/** Cards that the agents of a VM, and of those made for their tasks, may open together. */
-const CARDS_PER_WINDOW = 5;
-const CARD_WINDOW = Duration.hours(1);
 const VALUE_MAX_LENGTH = 8_192;
 /** What Node sends in a header; a user name and password are encoded, so they may hold more. */
 const HEADER_TEXT = /^[\t\x20-\x7e\x80-\xff]*$/u;
@@ -67,9 +61,9 @@ export class VmCredentialRefusedError extends Schema.TaggedError<VmCredentialRef
       case "git-host":
         return `Not asked: ${host} is the project's Git host, and T3 Code already signs in there for you. Fetch and push with the \`origin\` remote. For anything else there, tell the user what you need.`;
       case "open":
-        return "Not asked: this VM already waits for the user's answer about another credential. Ask again once that is answered.";
+        return "Not asked: this VM already waits for the user's answer about another request. Ask again once that is answered.";
       case "rate":
-        return `Not asked: this VM's agents and their tasks asked for ${CARDS_PER_WINDOW} credentials within the last hour, the most allowed. Say in your reply what you need, and go on without it.`;
+        return `Not asked: this VM's agents and their tasks asked the user ${VmCards.VM_CARDS_PER_WINDOW} times within the last hour, the most allowed. Say in your reply what you need, and go on without it.`;
       case "declined":
         return `Not asked: the user declined a credential for ${host}, and hasn't written since. Say what's blocked and go on without it.`;
       case "unavailable":
@@ -140,6 +134,8 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const branches = yield* VmBranches;
   const given = yield* VmGivenCredentials;
+  const cards = yield* VmCards.VmCards;
+  const declinedTopic = (host: string) => `credential:${host}`;
 
   const obstacleFor = Effect.fn("VmCredentials.obstacleFor")(
     function* (threadId: ThreadId, host: string) {
@@ -149,32 +145,6 @@ const make = Effect.gen(function* () {
     Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
     Effect.provideService(ServerSettings.ServerSettingsService, settings),
     Effect.provideService(VmGivenCredentials, given),
-  );
-
-  // Kept only here: a restart closes the open cards, and no guest can cause one.
-  const open = new Set<VmId>();
-  const opened = new Map<VmId, ReadonlyArray<number>>();
-  const declined = new Map<string, number>();
-  // By the tree, like the rate: an agent can start a task in a new VM and have it ask.
-  const declinedKey = (root: VmId, host: string) => `${root}\u0000${host}`;
-
-  /** Whether the user declined this host, and neither wrote in the tree since nor let an hour pass. */
-  const stillDeclined = Effect.fnUntraced(
-    function* ({ root, threads }: VmTree, host: string, since: number) {
-      const key = declinedKey(root, host);
-      const at = declined.get(key);
-      if (at === undefined) return false;
-      const shells = yield* Effect.forEach(threads.keys(), (id) => projections.getThreadShell(id));
-      const wrote = shells.some(
-        (shell) =>
-          shell?.latestUserAuthoredMessageAt != null &&
-          DateTime.toEpochMillis(shell.latestUserAuthoredMessageAt) > at,
-      );
-      if (at > since && !wrote) return true;
-      declined.delete(key);
-      return false;
-    },
-    Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
   );
 
   const check = Effect.fn("VmCredentials.check")(
@@ -192,13 +162,13 @@ const make = Effect.gen(function* () {
         return yield* refuse("git-host");
       }
       const vmId = threadVmId(thread);
-      const now = yield* Clock.currentTimeMillis;
       const tree = yield* vmTreeOf(vmId).pipe(
         Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
       );
-      if (yield* stillDeclined(tree, host, now - Duration.toMillis(CARD_WINDOW))) {
-        return yield* refuse("declined");
-      }
+      const declined = yield* cards
+        .stillDeclined(tree, declinedTopic(host), VmCards.VM_CARD_WINDOW)
+        .pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projections));
+      if (declined) return yield* refuse("declined");
       return { vmId, root: tree.root };
     },
     (effect, _thread, host) =>
@@ -215,31 +185,19 @@ const make = Effect.gen(function* () {
     ask: Effect.fn("VmCredentials.ask")(function* (thread, host, card) {
       const vm = yield* check(thread, host);
       if (vm === undefined) return "already-there" as const;
-      const { vmId, root } = vm;
-      // In one step with taking the place, so calls sent at once can't all pass.
-      const take = Effect.gen(function* () {
-        if (open.has(vmId)) return yield* new VmCredentialRefusedError({ reason: "open", host });
-        const now = yield* Clock.currentTimeMillis;
-        const recent = (opened.get(root) ?? []).filter(
-          (at) => at > now - Duration.toMillis(CARD_WINDOW),
-        );
-        if (recent.length >= CARDS_PER_WINDOW) {
-          return yield* new VmCredentialRefusedError({ reason: "rate", host });
-        }
-        opened.set(root, [...recent, now]);
-        open.add(vmId);
-      });
       return yield* Effect.acquireUseRelease(
-        take,
+        cards
+          .take(vm)
+          .pipe(Effect.mapError(({ reason }) => new VmCredentialRefusedError({ reason, host }))),
         () => card,
-        () => Effect.sync(() => open.delete(vmId)),
+        () => cards.release(vm.vmId),
       );
     }),
 
     declined: Effect.fn("VmCredentials.declined")(
       function* (threadId, host) {
         const { root } = yield* vmTreeOf(yield* vmIdOf(threadId));
-        declined.set(declinedKey(root, host), yield* Clock.currentTimeMillis);
+        yield* cards.decline(root, declinedTopic(host));
       },
       Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
       Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })),
@@ -285,4 +243,5 @@ const make = Effect.gen(function* () {
   } satisfies Context.Service.Shape<typeof VmCredentials>;
 });
 
-export const layer = Layer.effect(VmCredentials, make);
+// Layers memoize by reference, so every kind of card counts in the same place.
+export const layer = Layer.effect(VmCredentials, make).pipe(Layer.provide(VmCards.layer));

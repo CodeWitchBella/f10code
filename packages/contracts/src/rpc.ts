@@ -527,6 +527,7 @@ import {
   SecretStorePastedInput,
   SecretStorePastedResult,
 } from "./secretRequest.ts";
+import { VmTaskLimitAnswerInput, VmTaskLimitRequestError } from "./vmTaskLimitRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
   ProjectCloneActionInput,
@@ -836,6 +837,7 @@ export const WS_METHODS = {
   threadsStopVm: "threads.stopVm",
   threadsGetVmAccess: "threads.getVmAccess",
   threadsUpdateVmAccess: "threads.updateVmAccess",
+  threadsAnswerVmTaskLimitRequest: "threads.answerVmTaskLimitRequest",
   threadsOpenVmInEditor: "threads.openVmInEditor",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
@@ -2171,6 +2173,11 @@ const WsThreadsGetVmAccessRpc = Rpc.make(WS_METHODS.threadsGetVmAccess, {
 });
 
 /** Answers with the access as changed; the thread's running VM has it already. */
+const WsThreadsAnswerVmTaskLimitRequestRpc = Rpc.make(WS_METHODS.threadsAnswerVmTaskLimitRequest, {
+  payload: VmTaskLimitAnswerInput,
+  error: Schema.Union([VmTaskLimitRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsThreadsUpdateVmAccessRpc = Rpc.make(WS_METHODS.threadsUpdateVmAccess, {
   payload: VmAccessUpdateInput,
   success: VmAccessView,
@@ -3087,6 +3094,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsThreadsStopVmRpc,
   WsThreadsGetVmAccessRpc,
   WsThreadsUpdateVmAccessRpc,
+  WsThreadsAnswerVmTaskLimitRequestRpc,
   WsThreadsOpenVmInEditorRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,

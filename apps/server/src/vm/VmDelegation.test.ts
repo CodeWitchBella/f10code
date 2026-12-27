@@ -12,6 +12,7 @@ import {
   RunId,
   ThreadId,
   VmId,
+  type VmTaskRaise,
   type VmState,
 } from "@t3tools/contracts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
@@ -42,6 +43,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VmBranches from "./VmBranches.ts";
+import * as VmTaskRaises from "./VmTaskRaises.ts";
 import * as VmDelegation from "./VmDelegation.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
@@ -65,6 +67,7 @@ const layerDatabase = SqlitePersistence.layerMemory;
 const layerStores = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
   ProjectStore.layer,
+  VmTaskRaises.layer,
 ).pipe(Layer.provide(layerDatabase));
 
 const layerBranches = VmBranches.layer.pipe(
@@ -300,6 +303,64 @@ it.effect("counts what the VMs of tasks delegate against the VM they come from",
     ),
   );
 });
+
+it.effect(
+  "starts what the user raised, for the VM's whole tree and within the other limits",
+  () => {
+    const inOwnVm = (id: string, by: ThreadId) =>
+      makeThread(ThreadId.make(id), START, {
+        isolation: "vm",
+        creationSource: "mcp",
+        lineage: { parentThreadId: by, relationshipToParent: "subagent", rootThreadId: PARENT },
+      });
+    const own = inOwnVm("own", PARENT);
+    const deeper = inOwnVm("deeper", own.id);
+    const other = makeThread(ThreadId.make("other"), START, { isolation: "vm" });
+    const raise = (next: VmTaskRaise) =>
+      Effect.flatMap(VmTaskRaises.VmTaskRaises, (raises) =>
+        raises.update(VmId.make(PARENT), () => next),
+      );
+    return Effect.gen(function* () {
+      yield* create([parent, child, own, deeper, other]);
+      yield* setTask(PARENT, CHILD, "running");
+      yield* setTask(PARENT, own.id, "running");
+      for (const thread of [parent, own]) expect(yield* ask(thread)).toBe("running");
+
+      yield* raise({ running: 2 });
+      expect(yield* ask(own)).toBe("started");
+      // Two starts in an hour are what the settings allow, and only `running` was raised.
+      expect(yield* ask(own)).toBe("started");
+      expect(yield* ask(parent)).toBe("rate");
+      yield* raise({ running: "unlimited", startsPerHour: "unlimited" });
+      for (let started = 0; started < 40; started += 1) {
+        expect(yield* ask(started % 2 === 0 ? parent : own)).toBe("started");
+      }
+      expect(yield* ask(deeper)).toBe("depth");
+      expect(yield* ask(parent, "own-vm")).toBe("vms");
+      // Nobody raised anything for a VM of another tree.
+      for (const outcome of ["started", "started", "rate"]) {
+        expect(yield* ask(other)).toBe(outcome);
+      }
+
+      // Ending it stops nothing that runs and counts from the next start on.
+      yield* raise({ startsPerHour: "unlimited" });
+      expect(yield* ask(parent)).toBe("running");
+      yield* setTask(PARENT, CHILD, "completed");
+      expect(yield* ask(parent)).toBe("started");
+      yield* raise({});
+      expect(yield* ask(parent)).toBe("rate");
+    }).pipe(
+      Effect.provide(
+        layerDelegation({
+          vmRunningTasks: 1,
+          vmTaskDepth: 2,
+          vmTaskStartsPerHour: 2,
+          vmTaskVms: 1,
+        }),
+      ),
+    );
+  },
+);
 
 it.effect("counts the turns that were started before the server was", () =>
   Effect.gen(function* () {

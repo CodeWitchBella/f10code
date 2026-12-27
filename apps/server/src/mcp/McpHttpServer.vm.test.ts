@@ -20,7 +20,9 @@ import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
+import { OrchestratorMcpService } from "./OrchestratorMcpService.ts";
 import * as ToolFailures from "./ToolFailures.ts";
+import { VmOnlyToolkit } from "./toolkits/orchestrator/tools.ts";
 
 const layerSessionRegistry = McpSessionRegistry.layer.pipe(
   Layer.provide(
@@ -87,6 +89,12 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
               t3_project_list: McpToolAccess.reads(() => Effect.succeed({ ok: true })),
             }),
           ),
+          McpHttpServer.toolkitRegistration(
+            VmOnlyToolkit,
+            McpToolAccess.toLayer(VmOnlyToolkit, {
+              request_task_limit: McpToolAccess.actsAsCaller(() => Effect.die("not called")),
+            }),
+          ),
           registerForm("host"),
           registerForm("vm", { forVmThreads: true }),
           McpHttpServer.layerToolSearch,
@@ -95,6 +103,9 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
         Layer.provide(ToolFailures.layer),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.succeed(OrchestratorMcpService, {} as OrchestratorMcpService["Service"]),
+        ),
         Layer.provide(Layer.succeedContext(registryContext)),
       );
       yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
@@ -159,7 +170,9 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
       for (const exposure of [undefined, "deferred-proxy"] as const) {
         const vm = yield* session(vmToken, exposure);
         expect(yield* vm.listed).toEqual(
-          exposure === undefined ? ["send_to_user", "task_status"] : ["task_status"],
+          exposure === undefined
+            ? ["request_task_limit", "send_to_user", "task_status"]
+            : ["task_status"],
         );
         expect((yield* vm.call("task_status", {})).result?.structuredContent).toEqual({
           form: "vm",
@@ -185,6 +198,9 @@ it.effect("lists and runs only its allowlisted tools for a VM thread", () =>
       }
       const host = yield* session(hostToken);
       expect(yield* host.listed).toEqual(["send_to_user", "t3_project_list", "task_status"]);
+      expect(
+        (yield* host.call("request_task_limit", { running: 9, reason: "More." })).error?.message,
+      ).toContain("Tool 'request_task_limit' not found");
       expect((yield* host.call("task_status", {})).result?.structuredContent).toEqual({
         form: "host",
       });

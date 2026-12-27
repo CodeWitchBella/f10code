@@ -86,6 +86,8 @@ import {
   VmWorktreeKept,
   VmWorktreePath,
   VmRequestedCredential,
+  VmTaskLimitWishes,
+  VmTaskRaise,
 } from "./vm.ts";
 import {
   ProviderApprovalDecision,
@@ -2161,6 +2163,26 @@ const OrchestrationV2SecretRequestFields = {
   secretStatus: OrchestrationV2SecretRequestStatus,
 } as const;
 
+export const OrchestrationV2VmTaskLimitRequestStatus = Schema.Literals([
+  "pending",
+  "allowed",
+  "declined",
+  "cancelled",
+]);
+export type OrchestrationV2VmTaskLimitRequestStatus =
+  typeof OrchestrationV2VmTaskLimitRequestStatus.Type;
+
+/** Code in a VM asked the user to let its agents delegate more. */
+const OrchestrationV2VmTaskLimitRequestFields = {
+  type: Schema.Literal("vm_task_limit_request"),
+  limits: VmTaskLimitWishes,
+  /** The guest's words, bounded. Show them as its words, and as plain text only. */
+  reason: Schema.String,
+  limitStatus: OrchestrationV2VmTaskLimitRequestStatus,
+  /** What the user raised by answering. */
+  allowed: Schema.optional(VmTaskRaise),
+} as const;
+
 export const OrchestrationV2LinkRequestStatus = Schema.Literals([
   "pending",
   "linked",
@@ -2462,6 +2484,10 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
     Schema.Struct({
       ...base,
       ...OrchestrationV2SecretRequestFields,
+    }),
+    Schema.Struct({
+      ...base,
+      ...OrchestrationV2VmTaskLimitRequestFields,
     }),
     Schema.Struct({
       ...base,
@@ -4473,6 +4499,19 @@ const OrchestrationV2InternalCommand = Schema.Union([
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     vmCredential: Schema.optional(VmRequestedCredential),
     secretStatus: OrchestrationV2SecretRequestStatus,
+  }),
+  /** Internal so no client can mark a limit raised without raising it. */
+  Schema.Struct({
+    type: Schema.Literal("vm_task_limit_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    limits: VmTaskLimitWishes,
+    reason: Schema.String,
+    limitStatus: OrchestrationV2VmTaskLimitRequestStatus,
+    allowed: Schema.optional(VmTaskRaise),
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({

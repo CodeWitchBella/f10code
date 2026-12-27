@@ -9,6 +9,8 @@ import {
   type VmAccessOverrides,
   type VmAccessSource,
   type VmAccessView,
+  type VmTaskLimit,
+  type VmTaskRaise,
   type VmForgeAccess,
   type VmNetworkCredential,
 } from "@t3tools/contracts";
@@ -503,6 +505,16 @@ export function vmTaskLimits(settings: ServerSettings, projectId: ProjectId | nu
     vms: project.vmTaskVms,
   };
 }
+
+const atLeast = (setting: number, raised: VmTaskLimit | undefined) =>
+  raised === "unlimited" ? Infinity : Math.max(setting, raised ?? 0);
+
+/** The limits of VMs whose agents the user allowed more. No limit is `Infinity`, never on the wire. */
+export const raisedVmTaskLimits = (limits: VmTaskLimits, raise: VmTaskRaise): VmTaskLimits => ({
+  ...limits,
+  running: atLeast(limits.running, raise.running),
+  startsPerHour: atLeast(limits.startsPerHour, raise.startsPerHour),
+});
 
 /**
  * Whether `after` lets a project's VM threads do anything `before` didn't, or runs another setup
