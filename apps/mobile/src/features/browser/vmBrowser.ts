@@ -12,6 +12,7 @@ import {
 import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
+import { useRef } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { useEnvironmentServerConfig } from "../../state/entities";
@@ -80,14 +81,24 @@ export function useOpenVmLink(threadRef: ScopedThreadRef | null): (href: string)
   const supported = useVmBrowserSupported(threadRef);
   const permitted = useCanOpenVmTabs(threadRef);
   const openTab = useOpenVmTab();
+  const opening = useRef(false);
   return (href) => {
     if (threadRef === null || !supported || !permitted) return false;
     if (nativeDeviceLoopbackAddress(href) === null) return false;
     const url = previewUrlOrNull(href.startsWith("//") ? `http:${href}` : href);
     if (url === null) return false;
-    void openTab(threadRef, url).then((tabId) => {
-      if (tabId !== null) navigation.navigate("ThreadBrowserPreview", { ...threadRef, tabId });
-    });
+    // A second tap on the link is the first one's.
+    if (opening.current) return true;
+    opening.current = true;
+    void openTab(threadRef, url)
+      .then((tabId) => {
+        if (tabId !== null && navigation.isFocused()) {
+          navigation.navigate("ThreadBrowserPreview", { ...threadRef, tabId });
+        }
+      })
+      .finally(() => {
+        opening.current = false;
+      });
     return true;
   };
 }

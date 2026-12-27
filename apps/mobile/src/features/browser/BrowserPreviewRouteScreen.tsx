@@ -107,9 +107,12 @@ function BrowserPreviewScreen({
   const [startPage, setStartPage] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const selected = tabs.find((entry) => entry.tabId === selectedTabId);
-  const [listedTabId, setListedTabId] = useState<string | null>(null);
-  if (selected && listedTabId !== selected.tabId) setListedTabId(selected.tabId);
-  const shown = selected ?? latestBrowserTab(tabs);
+  const [shownTabId, setShownTabId] = useState<string | null>(null);
+  // A tab just opened may not be in the list yet, or closed before it was. Meanwhile the one that is
+  // shown stays, or the next tap could land on another.
+  const shown =
+    selected ?? tabs.find((entry) => entry.tabId === shownTabId) ?? latestBrowserTab(tabs);
+  if (shown && shownTabId !== shown.tabId) setShownTabId(shown.tabId);
   // A tab without an address has nothing to stream; the VM's servers are what it could open.
   const showsServers = vmBrowser && (startPage || !shown || shown.navStatus._tag === "Idle");
   const tab = showsServers ? null : shown;
@@ -120,8 +123,8 @@ function BrowserPreviewScreen({
       ? previewPdfAssetUrl(tab.navStatus.url, httpBaseUrl)
       : null;
   const tabId = tab?.tabId ?? null;
-  // A tab just opened may not be in the list yet, so only one that was there gives way.
-  if (tabId !== null && tabId !== selectedTabId && selectedTabId === listedTabId) {
+  // Only a tab that was shown gives way, not one that is still to come.
+  if (tabId !== null && tabId !== selectedTabId && selectedTabId === shownTabId) {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
@@ -140,10 +143,16 @@ function BrowserPreviewScreen({
   };
   const openInVm = (url: string) => {
     if (opening !== null) return;
-    const origin = URL.parse(url)?.origin;
+    const asked = URL.parse(url);
+    // For a server any of its pages will do, but not for an address of one page.
     const existing = startPage
       ? undefined
-      : tabs.find((entry) => URL.parse(browserTabUrl(entry))?.origin === origin);
+      : tabs.find((entry) => {
+          const open = URL.parse(browserTabUrl(entry));
+          return asked?.href === `${asked?.origin}/`
+            ? open?.origin === asked.origin
+            : open !== null && open.href === asked?.href;
+        });
     if (existing) return selectTab(existing.tabId);
     setOpening(url);
     void openVmTab(threadRef, url)

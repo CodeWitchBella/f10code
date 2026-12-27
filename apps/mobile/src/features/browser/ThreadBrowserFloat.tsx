@@ -117,7 +117,8 @@ function FloatingBrowserPlayer(props: {
             threadId={props.threadId}
             tabId={props.tab.tabId}
             pdfUri={
-              props.tab.navStatus._tag === "Success"
+              // A VM's page names its own address, so it could name one of the environment's files.
+              props.tab.navStatus._tag === "Success" && !props.tab.vm
                 ? previewPdfAssetUrl(props.tab.navStatus.url, httpBaseUrl)
                 : null
             }
