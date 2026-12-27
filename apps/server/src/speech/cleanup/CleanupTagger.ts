@@ -11,9 +11,9 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { openZipArchive } from "@t3tools/host-files/zip";
 import { mirroredUrl } from "@t3tools/shared/distribution";
 import * as ServerConfig from "../../config.ts";
-import { openZipArchive } from "../../zipArchive.ts";
 import { CLEANUP_TAGGER_ARCHIVE } from "../mirroredModels.ts";
 import type { Asr } from "./config.ts";
 import { parseConfig } from "./config.ts";

@@ -26,6 +26,7 @@ import {
   WsRpcGroup,
   VmId,
 } from "@t3tools/contracts";
+import { makePreviewBrowser } from "@t3tools/host-files/preview-browser";
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -71,7 +72,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
-import { makePreviewBrowser } from "../apps/server/src/preview/PreviewBrowser.ts";
 import {
   type Acl,
   type AclEntry,

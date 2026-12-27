@@ -14,7 +14,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as NodeZlib from "node:zlib";
 
-import * as PreviewBrowser from "./PreviewBrowser.ts";
+import * as PreviewBrowser from "./previewBrowser.ts";
 
 // NTFS cannot enforce POSIX modes; choose the host platform.
 const hostPlatform: NodeJS.Platform =

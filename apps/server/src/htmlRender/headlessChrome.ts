@@ -9,6 +9,7 @@ import {
   unexpectedResult,
 } from "@t3tools/shared/htmlPageDrawing";
 import type { AgentScopeShape } from "@t3tools/shared/AgentScope";
+import { NO_NETWORK_ARGS } from "@t3tools/shared/headlessChromeArgs";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -22,18 +23,6 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 const CAPTURE_TIMEOUT = "20 seconds";
-// Every connection goes to a proxy whose name never resolves, so it fails at once and sends
-// nothing. The rule covers IP addresses too, and keeps the proxy's own name from being looked up.
-export const NO_NETWORK_ARGS = [
-  "--host-resolver-rules=MAP * ~NOTFOUND",
-  "--proxy-server=socks5://no-network.invalid:1",
-  // Loopback would otherwise skip the proxy.
-  "--proxy-bypass-list=<-loopback>",
-  // WebRTC would otherwise send UDP, which no proxy carries.
-  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-  // WebRTC would otherwise look up `.local` names by multicast, past the proxy and the rule.
-  "--disable-features=WebRtcHideLocalIpsWithMdns",
-];
 /**
  * NO_NETWORK_ARGS with a working proxy on 127.0.0.1 in place of the dead one. Still no name is
  * looked up here, and nothing goes around the proxy: it decides what the page reaches.

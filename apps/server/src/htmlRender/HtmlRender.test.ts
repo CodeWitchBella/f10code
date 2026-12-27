@@ -5,6 +5,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { NO_NETWORK_ARGS } from "@t3tools/shared/headlessChromeArgs";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as VmProxy from "@t3tools/vm-firecracker/proxy";
 import * as Deferred from "effect/Deferred";
@@ -24,7 +25,6 @@ import { chromium } from "playwright-core";
 
 import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
-import { NO_NETWORK_ARGS } from "./headlessChrome.ts";
 import * as HtmlRender from "./HtmlRender.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as DesktopBrowserChannel from "../preview/DesktopBrowserChannel.ts";

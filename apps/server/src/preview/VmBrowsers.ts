@@ -7,6 +7,7 @@ import * as NodeOS from "node:os";
 
 import type { ThreadId, VmId } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { vmBrowserArgs } from "@t3tools/shared/headlessChromeArgs";
 import type { VmPreviewProxy } from "@t3tools/vm-firecracker/preview-proxy";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
@@ -30,7 +31,6 @@ import type { BrowserContext } from "playwright-core";
 
 import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
-import { NO_NETWORK_ARGS } from "../htmlRender/headlessChrome.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { vmIdOf } from "../vm/VmMembers.ts";
 import * as VmNetworkProxy from "../vm/VmNetworkProxy.ts";
@@ -121,30 +121,6 @@ const makeBudget = Effect.gen(function* () {
   });
 });
 
-const browserArgs = (proxyPort: number, profile: string) => [
-  "--headless",
-  "--remote-debugging-pipe",
-  "--no-first-run",
-  "--no-default-browser-check",
-  "--no-startup-window",
-  "--disable-gpu",
-  "--force-device-scale-factor=2",
-  "--hide-scrollbars",
-  "--mute-audio",
-  // A page would open windows without end. `Page.windowOpen` still tells which link a user clicked.
-  "--block-new-web-contents",
-  "--disable-background-timer-throttling",
-  "--disable-backgrounding-occluded-windows",
-  "--disable-renderer-backgrounding",
-  "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
-  `--proxy-server=socks5://127.0.0.1:${proxyPort}`,
-  ...NO_NETWORK_ARGS.slice(2),
-  // Chrome's own requests would otherwise reach the proxy too.
-  "--disable-background-networking",
-  "--disable-component-update",
-  `--user-data-dir=${profile}`,
-];
-
 /**
  * Nothing of the server's own environment. With the session bus's address Chrome would ask systemd
  * for a scope of its own, which has no memory limit.
@@ -219,7 +195,8 @@ const make = Effect.gen(function* () {
       args: [
         ...browserEnvironment(directory),
         executable,
-        ...browserArgs(proxy.port, path.join(directory, "profile")),
+        ...vmBrowserArgs(proxy.port),
+        `--user-data-dir=${path.join(directory, "profile")}`,
       ],
       name: "vm-browser",
       memoryMaxBytes: MEMORY_BYTES,
