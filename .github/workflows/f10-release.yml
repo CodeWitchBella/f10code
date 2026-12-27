@@ -736,6 +736,8 @@ jobs:
             apps/desktop/resources/linux
             assets/f10
             nix/f10-rtc-native/gateway/src/update
+            packages/host-files/src
+            packages/shared/src
 
       - name: Download desktop build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -804,8 +806,9 @@ jobs:
             "flatpak/app.f10code.F10Code-$arch.tar" "${signed[@]}"
 
       # Starts the installed build's backend as the desktop does, under the Flatpak fence that
-      # the archive smoke never runs (Landlock: Node may bind only TCP port 0).
-      - name: Smoke-test the Flatpak's backend
+      # the archive smoke never runs (Landlock: Node may bind only TCP port 0), then the browser of
+      # a VM's servers, whose sandbox comes from zypak and the runtime.
+      - name: Smoke-test the Flatpak
         run: scripts/f10-flatpak.sh smoke "flatpak/app.f10code.F10Code-$(uname -m).tar"
 
       - name: Upload build

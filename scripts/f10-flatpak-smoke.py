@@ -144,6 +144,9 @@ out = {"broker": connect(broker), "beside": connect(beside), "info": read_info()
        "ssh folder": attempt(lambda: os.rename(user_data, user_data + ".old")),
        "own folders": attempt(lambda: [open(os.path.join(dir, "planted"), "w").close() for dir in
                                         (xdg["DATA"] + "/claude", xdg["CONFIG"] + "/claude", xdg["CACHE"] + "/claude")]),
+       "browser files": attempt(lambda: open(user_data + "/tools/planted", "w").close()),
+       "browser swap": attempt(lambda: os.rename(user_data + "/tools", user_data + "/tools.old")),
+       "browser folder": attempt(lambda: os.mkdir(user_data + "/vm-browsers")),
        "nss folder": attempt(lambda: open(xdg["DATA"] + "/pki/planted", "w").close()),
        "later folder": attempt(lambda: open(xdg["DATA"] + "/vulkan/planted", "w").close()),
        "new folder": attempt(lambda: os.mkdir(xdg["CONFIG"] + "/fontconfig")),
@@ -209,6 +212,8 @@ def fence_probe():
     ssh_config = os.path.join(os.environ["XDG_CONFIG_HOME"], "f10code/ssh/config")
     os.makedirs(os.path.dirname(ssh_config), mode=0o700, exist_ok=True)
     open(ssh_config, "a").close()
+    # Where main keeps the browser of VMs' servers (apps/desktop/src/preview/VmPreviewBrowsers.ts).
+    os.makedirs(os.path.join(os.environ["XDG_CONFIG_HOME"], "f10code/tools"), exist_ok=True)
     # What main's libraries read, there before the fence and made after it.
     os.makedirs(os.path.join(os.environ["XDG_DATA_HOME"], "pki"), exist_ok=True)
     ours, theirs = socket.socketpair()
@@ -269,6 +274,7 @@ def fence_probe():
         wanted[key] = {"ENOPROTOOPT"}
     wanted["io_uring"] = {"EPERM"}
     for key in ("cwd list", "cwd read", "cwd write", "known_hosts", "ssh config", "ssh folder",
+                "browser files", "browser swap", "browser folder",
                 "nss folder", "later folder", "new folder", "display link"):
         wanted[key] = {"EACCES"}
     if abi >= 9:

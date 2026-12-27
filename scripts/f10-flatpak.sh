@@ -27,6 +27,10 @@ Usage: scripts/f10-flatpak.sh <command>
                                 there (any kernel) nor connect beside it (Landlock ABI 9+; the
                                 log names the ABI), and Node gets past the fence and the gateway
                                 hands out the window's link, again after Node is killed.
+                                Then starts the pinned Chrome in it as the desktop does for a VM's
+                                servers, on a session bus of its own
+                                (scripts/f10-flatpak-browser-smoke.py): fails when zypak, Flatpak
+                                or the runtime leave a page with less of a sandbox.
                                 Runs in a scratch installation of its own, with the user
                                 installation's runtime from deps; the app's ~/.var/app dir goes
                                 to scratch too
@@ -145,6 +149,23 @@ fetch_pinned() {
     die "nix build ./nix#$name is not the published $sha"
 }
 
+# The Chrome that the desktop downloads for a VM's servers, as packages/host-files pins it.
+fetch_chrome() {
+  local out="$1" source="$root/packages/host-files/src/previewBrowser.ts" platform version sha
+  case "$(uname -m)" in
+    x86_64) platform=linux64 ;;
+    aarch64) platform=linux-arm64 ;;
+    *) die "there is no Chrome for $(uname -m)" ;;
+  esac
+  version="$(sed -n 's/^export const VERSION = "\([0-9.]*\)";$/\1/p' "$source")"
+  sha="$(sed -n "/^  \"\?$platform\"\?: {\$/,/^  },\$/s/^    sha256: \"\([0-9a-f]\{64\}\)\",\$/\1/p" "$source")"
+  [[ -n "$version" && "$sha" =~ ^[0-9a-f]{64}$ ]] || die "no Chrome pin for $platform in $source"
+  curl -fsSL --retry 3 -o "$out" \
+    "https://storage.googleapis.com/chrome-for-testing-public/$version/$platform/chrome-headless-shell-$platform.zip" ||
+    die "could not download Chrome $version (network error); run the smoke again"
+  sha256sum --quiet -c - <<<"$sha  $out" || die "Chrome $version for $platform has other bytes than its pin"
+}
+
 manifest_value() { sed -n "s/^$1: *//p" "$manifest" | tr -d '"'; }
 
 # Without the related refs (locales, GL drivers) flatpak-builder's --install-deps-from adds: no
@@ -199,7 +220,7 @@ cmd_build() {
   [[ -f "$archive" ]] || die "$archive is missing"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  cp "$manifest" "$root/packaging/flatpak/f10code.sh" "$work/"
+  cp "$manifest" "$root/packaging/flatpak/"{f10code.sh,f10-vm-browser.py} "$work/"
   cp "$unpacked" "$work/unpacked.tar"
   cp "$archive" "$work/server.tar.gz"
   desktop_entry >"$work/f10code.desktop"
@@ -287,6 +308,14 @@ cmd_smoke() {
     --env=XDG_STATE_HOME="$run/xdg/state" \
     --command=python3 "$app_id//$build_branch" -I - "$run" 120 <"$root/scripts/f10-flatpak-smoke.py"
   log "The Flatpak's backend started under its fence"
+  local chrome="$work/chrome.zip" chrome_args
+  fetch_chrome "$chrome"
+  chrome_args="$(cd "$root" && node -e 'import("./packages/shared/src/headlessChromeArgs.ts").then((m) => console.log(JSON.stringify(m.vmBrowserArgs(1080))))')"
+  mkdir "$run/browser-home"
+  env -u DBUS_SESSION_BUS_ADDRESS HOME="$run/browser-home" XDG_RUNTIME_DIR="$host_runtime" \
+    python3 -I "$root/scripts/f10-flatpak-browser-smoke.py" "$run/browser" "$app_id//$build_branch" \
+    "$chrome" "$chrome_args"
+  log "The Flatpak's browser for a VM's servers is sandboxed"
 }
 
 # A build is staged next to its release. scripts/f10-release.sh promote moves its builds to
