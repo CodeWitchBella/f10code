@@ -229,6 +229,8 @@ export interface PreviewStreamTarget {
   readonly interactive?: boolean;
   /** Starts with frame streaming paused while keeping viewer presence attached. */
   readonly paused?: boolean;
+  /** Random, and the same across this client's connections: a new one takes over its control. */
+  readonly clientId?: string;
 }
 
 export interface PreviewStreamEvents {
@@ -283,6 +285,7 @@ export function createPreviewStreamClient(
     });
     if (target.interactive === false) query.set("interactive", "false");
     if (paused) query.set("paused", "true");
+    if (target.clientId) query.set("client", target.clientId);
     return withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
   };
   let stopped = false;

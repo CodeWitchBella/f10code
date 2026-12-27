@@ -111,6 +111,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
   const paused = params.get("paused") === "true";
   const threadId = params.get("threadId") ?? "";
   const tabId = params.get("tabId") ?? "";
+  const client = params.get("client");
   if (threadId.length === 0 || tabId.length === 0) {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
@@ -126,6 +127,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           maxHeight: intParam(params, "maxHeight", 800, MAX_FRAME_HEIGHT),
           quality: intParam(params, "quality", DEFAULT_QUALITY, 100),
           ...(paused ? { paused: true } : {}),
+          ...(client ? { clientKey: `${session.sessionId}:${client}` } : {}),
         })
         .pipe(
           Effect.map((viewer) => ({ _tag: "attached" as const, viewer })),

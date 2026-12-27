@@ -1805,6 +1805,31 @@ it.effect("a new frame cap restarts the screencast for the same viewer, which ke
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect("only a reconnect of the same client takes control from its lost connection", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const attach = (clientKey?: string) =>
+        browser
+          .attachViewer({ ...viewerInput(tabId, true), ...(clientKey ? { clientKey } : {}) })
+          .pipe(Effect.tap((viewer) => viewer.input({ type: "takeControl" })));
+      const controller = (viewer: ServerBrowser.ServerBrowserViewer) =>
+        Queue.clear(viewer.output).pipe(
+          Effect.map((items) => items.findLast((item) => item._tag === "control")?.controller),
+        );
+      const lost = yield* attach("phone");
+      expect(yield* controller(lost)).toBe("you");
+
+      expect(yield* controller(yield* attach("laptop"))).toBe("another-viewer");
+      expect(yield* controller(yield* attach())).toBe("another-viewer");
+      expect(yield* controller(lost)).toBe("you");
+
+      expect(yield* controller(yield* attach("phone"))).toBe("you");
+      expect(yield* controller(lost)).toBe("another-viewer");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "pausing a controlling viewer releases held keys and mouse buttons in order while keeping control",
   () =>

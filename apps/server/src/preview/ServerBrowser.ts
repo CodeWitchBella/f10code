@@ -432,6 +432,8 @@ export class ServerBrowser extends Context.Service<
       readonly quality: number;
       readonly canOperate: boolean;
       readonly paused?: boolean;
+      /** The same for each connection of one client, so a reconnect gets its control back. */
+      readonly clientKey?: string;
     }) => Effect.Effect<
       ServerBrowserViewer,
       ServerBrowserTabNotFoundError | ServerBrowserLaunchError,
@@ -462,6 +464,7 @@ export class ServerBrowser extends Context.Service<
 
 interface ViewerState {
   readonly id: string;
+  readonly clientKey: string | null;
   readonly canOperate: boolean;
   readonly pressedKeys: Map<string, { key: string; code: string }>;
   readonly pressedButtons: Map<"left" | "middle" | "right", { x: number; y: number }>;
@@ -4066,6 +4069,7 @@ const make = Effect.gen(function* () {
     };
     const viewer: ViewerState = {
       id: NodeCrypto.randomUUID(),
+      clientKey: input.clientKey ?? null,
       canOperate: input.canOperate,
       pressedKeys: new Map(),
       pressedButtons: new Map(),
@@ -4154,7 +4158,28 @@ const make = Effect.gen(function* () {
           reportLiveTabs();
         }).pipe(Effect.andThen(settleVmVisibility(tab))),
     );
-    if (input.canOperate && tab.control.agentId === null && tab.control.controller === null) {
+    // A client that lost its network returns before the server gives up on its old connection.
+    const lost = [...tab.viewers].find(
+      (other) =>
+        other !== viewer &&
+        other.id === tab.control.controller &&
+        other.clientKey !== null &&
+        other.clientKey === viewer.clientKey,
+    );
+    if (input.canOperate && lost !== undefined) {
+      const releasing = tab.control.disconnect(lost.id, async () => {
+        await releaseViewerInput(lost, session);
+        lost.requestedSize = null;
+      });
+      const taking = tab.control.take(viewer.id);
+      yield* Effect.promise(() =>
+        settledWithin(Promise.all([releasing, taking]), VIEWER_CLEANUP_LIMIT_MS),
+      );
+    } else if (
+      input.canOperate &&
+      tab.control.agentId === null &&
+      tab.control.controller === null
+    ) {
       yield* Effect.promise(() => tab.control.take(viewer.id));
     }
     broadcastControl(tab);
