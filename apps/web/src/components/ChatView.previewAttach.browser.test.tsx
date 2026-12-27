@@ -147,7 +147,8 @@ async function openThreadWithBrowser(threadIds: ReadonlyArray<string>) {
   // Wide enough for the docked right panel, as on a desktop window.
   await page.viewport(1600, 1000);
   await using stack = new AsyncDisposableStack();
-  const threads = threadIds.map((id) => threadWithHistory(id, 1));
+  // Only a host thread has desktop tabs.
+  const threads = threadIds.map((id) => ({ ...threadWithHistory(id, 1), isolation: undefined }));
   stack.use(installFakeEnvironment(threads, { acceptCommands: true }));
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,

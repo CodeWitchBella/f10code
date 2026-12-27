@@ -147,7 +147,13 @@ it.each([
     WS_METHODS.filesystemGetMetadata,
     record("metadata", { entries: [{ kind: "file" }] }),
   );
-  using _assets = answerRpc(WS_METHODS.assetsCreateUrl, record("asset"));
+  using _assets = answerRpc(
+    WS_METHODS.assetsCreateUrl,
+    (input: { readonly resource: { readonly _tag: string } }) => {
+      if (input.resource._tag !== "vm-workspace-file") hostCalls.push("asset");
+      return Effect.never;
+    },
+  );
   using _editor = answerRpc(WS_METHODS.shellOpenInEditor, record("editor"));
   using _search = answerRpc(WS_METHODS.projectsSearchEntries, (input: { readonly cwd: string }) => {
     if (!input.cwd.startsWith("vm-thread:")) hostCalls.push("search");
