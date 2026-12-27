@@ -6,7 +6,11 @@
  * what passes between the server and the browser is never read.
  */
 import * as PreviewBrowser from "@t3tools/host-files/preview-browser";
-import type { DesktopBrowserCommand, DesktopBrowserEvent } from "@t3tools/contracts";
+import {
+  VM_BROWSER_CONNECTION,
+  type DesktopBrowserCommand,
+  type DesktopBrowserEvent,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { vmBrowserArgs } from "@t3tools/shared/headlessChromeArgs";
 import * as Deferred from "effect/Deferred";
@@ -47,14 +51,21 @@ const failed =
       detail: cause instanceof Error ? `${detail}: ${cause.message}` : detail,
     });
 
-/** For streams whose end shows in another way. */
+/**
+ * For streams whose end shows in another way. Each keeps it as its `error` listener for good, since a
+ * pipeline that is over lets a late reset through, which would end main.
+ */
 const ignore = () => {};
 
-const connect = (port: number) =>
+/** Says `greeting` first, by which the server knows its own desktop and what the connection is for. */
+const connect = (port: number, greeting: string) =>
   Effect.acquireRelease(
     Effect.callback<NodeNet.Socket, VmPreviewBrowserError>((resume) => {
       const socket = NodeNet.connect({ host: "127.0.0.1", port, noDelay: true });
-      socket.once("connect", () => resume(Effect.succeed(socket)));
+      socket.once("connect", () => {
+        socket.write(greeting);
+        resume(Effect.succeed(socket));
+      });
       socket.on("error", (cause) =>
         resume(Effect.fail(failed("the server could not be reached")(cause))),
       );
@@ -62,6 +73,12 @@ const connect = (port: number) =>
     }),
     (socket) => Effect.sync(() => socket.destroy()),
   );
+
+const closed = (socket: NodeNet.Socket) =>
+  Effect.callback<void>((resume) => {
+    if (socket.destroyed) return resume(Effect.void);
+    socket.once("close", () => resume(Effect.void));
+  });
 
 /** The socket that the browser's sandbox has instead of a network. */
 const serveProxy = Effect.fnUntraced(function* (folder: string, port: number) {
@@ -76,15 +93,17 @@ const serveProxy = Effect.fnUntraced(function* (folder: string, port: number) {
   const connections = new Set<NodeNet.Socket>();
   const server = NodeNet.createServer({ allowHalfOpen: true }, (socket) => {
     const proxy = NodeNet.connect({ host: "127.0.0.1", port, allowHalfOpen: true, noDelay: true });
-    connections.add(socket);
-    socket.once("close", () => connections.delete(socket));
+    for (const end of [socket, proxy]) {
+      connections.add(end);
+      end.on("error", ignore).once("close", () => connections.delete(end));
+    }
     NodeStream.pipeline(socket, proxy, ignore);
     NodeStream.pipeline(proxy, socket, ignore);
   });
   server.maxConnections = MAX_CONNECTIONS;
   yield* Effect.acquireRelease(
     Effect.callback<void, VmPreviewBrowserError>((resume) => {
-      server.once("error", (cause) =>
+      server.on("error", (cause) =>
         resume(Effect.fail(failed("the proxy's socket could not be opened")(cause))),
       );
       server.listen(`/proc/self/fd/${directory}/proxy`, () => resume(Effect.void));
@@ -119,15 +138,16 @@ const launch = (folder: string, chrome: string, environment: NodeJS.ProcessEnv) 
           env: { DBUS_SESSION_BUS_ADDRESS: environment.DBUS_SESSION_BUS_ADDRESS },
         },
       );
+      for (const stream of child.stdio) stream!.on("error", ignore);
+      const [input, output] = child.stdio.slice(3) as unknown as [NodeNet.Socket, NodeNet.Socket];
       let said = "";
       child.stderr!.setEncoding("utf8").on("data", (text: string) => {
         said = (said + text).slice(-2_048);
       });
       child.stdout!.once("data", () => Deferred.doneUnsafe(ready, Effect.void));
-      child.stdin!.on("error", ignore);
       const end = (detail: string, reason: "sandbox" | "launch") =>
         Deferred.doneUnsafe(ended, Effect.fail(new VmPreviewBrowserError({ reason, detail })));
-      child.once("error", (cause) => end(cause.message, "launch"));
+      child.on("error", (cause) => end(cause.message, "launch"));
       child.once("close", (code) =>
         // Its own reason, among whatever Chrome printed.
         end(
@@ -135,7 +155,6 @@ const launch = (folder: string, chrome: string, environment: NodeJS.ProcessEnv) 
           code === EXIT_SANDBOX ? "sandbox" : "launch",
         ),
       );
-      const [input, output] = child.stdio.slice(3) as unknown as [NodeNet.Socket, NodeNet.Socket];
       return { child, input, output, ready, ended };
     }),
     // The launcher ends all it started once its stdin closes, or with the process that has it.
@@ -156,6 +175,8 @@ const launch = (folder: string, chrome: string, environment: NodeJS.ProcessEnv) 
 
 export interface VmPreviewBrowsers {
   readonly start: (request: StartRequest, answer: Answer) => void;
+  /** The server that asked for them is gone. */
+  readonly endAll: () => void;
 }
 
 export const makeVmPreviewBrowsers = Effect.fn("VmPreviewBrowsers.make")(function* (
@@ -179,16 +200,20 @@ export const makeVmPreviewBrowsers = Effect.fn("VmPreviewBrowsers.make")(functio
       .pipe(Effect.andThen(fileSystem.makeDirectory(folders, { recursive: true, mode: 0o700 }))),
   );
   const slots = yield* Semaphore.make(MAX_BROWSERS);
-  const known = new Set<string>();
+  /** Each request's end, done when its browser has to go. */
+  const known = new Map<string, Deferred.Deferred<void>>();
 
-  const run = Effect.fn("VmPreviewBrowsers.run")(function* (request: StartRequest, answer: Answer) {
+  const run = Effect.fn("VmPreviewBrowsers.run")(function* (
+    request: StartRequest,
+    answer: Answer,
+    stopped: Deferred.Deferred<void>,
+  ) {
     const { requestId, cdpPort, proxyPort } = request;
-    const server = yield* connect(cdpPort);
-    server.write(requestId);
-    const gone = Effect.callback<void>((resume) => {
-      if (server.destroyed) return resume(Effect.void);
-      server.once("close", () => resume(Effect.void));
-    });
+    const server = yield* connect(cdpPort, `${requestId}${VM_BROWSER_CONNECTION.pipe}`);
+    // Nothing is said here, only its end counts: main doesn't see that of `server` while Chrome's pipe
+    // is full, because it doesn't read from it then.
+    const life = yield* connect(cdpPort, `${requestId}${VM_BROWSER_CONNECTION.life}`);
+    life.on("data", () => life.destroy());
     yield* Effect.gen(function* () {
       const executable = yield* browser.executable;
       yield* Effect.acquireRelease(slots.take(1), () => slots.release(1), { interruptible: true });
@@ -205,7 +230,11 @@ export const makeVmPreviewBrowsers = Effect.fn("VmPreviewBrowsers.make")(functio
       NodeStream.pipeline(output, server, ignore);
       answer({ type: "vmBrowserStarted", requestId });
       yield* Effect.ignore(Deferred.await(ended));
-    }).pipe(Effect.raceFirst(gone));
+    }).pipe(
+      Effect.raceFirst(closed(server)),
+      Effect.raceFirst(closed(life)),
+      Effect.raceFirst(Deferred.await(stopped)),
+    );
   }, Effect.scoped);
 
   const start: VmPreviewBrowsers["start"] = (request, answer) => {
@@ -216,9 +245,10 @@ export const makeVmPreviewBrowsers = Effect.fn("VmPreviewBrowsers.make")(functio
     if (known.size >= MAX_KNOWN) {
       return void runFork(fail("launch", "too many browsers are starting"));
     }
-    known.add(requestId);
+    const stopped = Deferred.makeUnsafe<void>();
+    known.set(requestId, stopped);
     runFork(
-      run(request, answer).pipe(
+      run(request, answer, stopped).pipe(
         Effect.catchTags({
           PreviewBrowserInstallingError: ({ downloadedBytes, totalBytes, unpacking }) =>
             Effect.sync(() =>
@@ -241,5 +271,9 @@ export const makeVmPreviewBrowsers = Effect.fn("VmPreviewBrowsers.make")(functio
     );
   };
 
-  return { start } satisfies VmPreviewBrowsers;
+  const endAll = () => {
+    for (const stopped of known.values()) Deferred.doneUnsafe(stopped, Effect.void);
+  };
+
+  return { start, endAll } satisfies VmPreviewBrowsers;
 });

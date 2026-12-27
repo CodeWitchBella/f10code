@@ -1196,10 +1196,11 @@ export const make = Effect.fn("DesktopBrowserHost.make")(function* (
       }),
     ).pipe(
       Stream.map((event) => lineEncoder.encode(`${encodeEvent(event)}\n`)),
-      // The backend that asked for these sizes has gone.
+      // The backend that asked for these sizes and browsers has gone.
       Stream.ensuring(
         Effect.sync(() => {
           for (const tab of tabs.values()) setViewerSize(tab, null);
+          vmBrowsers?.endAll();
         }),
       ),
     ),

@@ -84,6 +84,14 @@ export const DesktopBrowserEvent = Schema.Union([
 ]);
 export type DesktopBrowserEvent = typeof DesktopBrowserEvent.Type;
 
+/** One character each, after the `requestId`. */
+export const VM_BROWSER_CONNECTION = {
+  /** Then passes on the browser's debugging pipe. */
+  pipe: "p",
+  /** Carries nothing, so that a full pipe can't hide its end. */
+  life: "l",
+} as const;
+
 export const DesktopBrowserCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("cdp"), ...TabKey, message: Schema.String }),
   Schema.Struct({ type: Schema.Literal("release"), ...TabKey }),
@@ -120,9 +128,9 @@ export const DesktopBrowserCommand = Schema.Union([
   /** Nobody waits for the page any more. */
   Schema.Struct({ type: Schema.Literal("cancelPage"), ...PageRequest }),
   /**
-   * Starts a browser for a VM's servers. The desktop connects to `cdpPort` on 127.0.0.1, says the
-   * `requestId`, then passes on the browser's debugging pipe. The browser ends with that connection
-   * and reaches nothing but the proxy at `proxyPort`.
+   * Starts a browser for a VM's servers. The desktop connects to `cdpPort` on 127.0.0.1 twice, saying
+   * the `requestId` and which of `VM_BROWSER_CONNECTION` it is. The browser ends with either and
+   * reaches nothing but the proxy at `proxyPort`.
    */
   Schema.Struct({
     type: Schema.Literal("startVmBrowser"),
