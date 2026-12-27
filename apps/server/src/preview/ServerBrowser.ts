@@ -1508,12 +1508,7 @@ const make = Effect.gen(function* () {
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
     if (!desktop && !vm) await prepareContext(context);
-    // Playwright never settles a new page of a browser that ends meanwhile.
-    const lost = Promise.withResolvers<never>();
-    lost.promise.catch(constVoid);
-    if (vm) context.once("close", () => lost.reject(new Error("The browser ended.")));
-    const page =
-      adopted?.page ?? desktop?.page ?? (await Promise.race([context.newPage(), lost.promise]));
+    const page = adopted?.page ?? desktop?.page ?? (await (vm ? vm.newPage() : context.newPage()));
     if (!desktop) opened.push(() => page.close());
     const cdp = await context.newCDPSession(page);
     page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);

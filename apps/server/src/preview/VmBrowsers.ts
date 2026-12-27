@@ -31,7 +31,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type { BrowserContext } from "playwright-core";
+import type { BrowserContext, Page } from "playwright-core";
 
 import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
@@ -81,8 +81,12 @@ export class VmBrowserError extends Schema.TaggedError<VmBrowserError>()("VmBrow
 
 const launchFailed = (cause: unknown) => new VmBrowserError({ reason: "launch", cause });
 
+/** Playwright never settles a new page of a browser that ends meanwhile, and this rejects. */
+type NewPage = () => Promise<Page>;
+
 export interface VmBrowserTab {
   readonly context: BrowserContext;
+  readonly newPage: NewPage;
   /** Whether someone looks at it now. A new tab counts as just hidden. */
   readonly setVisible: (visible: boolean) => Effect.Effect<void>;
   /** Its page is gone. The browser and all it kept go with the VM's last tab. */
@@ -194,7 +198,15 @@ const drive = Effect.fnUntraced(function* <E>(
     Effect.forkScoped,
   );
   return yield* Effect.tryPromise({
-    try: () => connectBrowser(transport),
+    try: async () => {
+      const context = await connectBrowser(transport);
+      const lost = new Promise<never>((_, reject) => {
+        context.once("close", () => reject(new Error("The browser ended.")));
+      });
+      lost.catch(() => {});
+      const newPage: NewPage = () => Promise.race([context.newPage(), lost]);
+      return { context, newPage };
+    },
     catch: launchFailed,
   }).pipe(
     Effect.raceFirst(
@@ -262,6 +274,7 @@ const make = Effect.gen(function* () {
 
   interface RunningBrowser {
     readonly context: BrowserContext;
+    readonly newPage: NewPage;
     readonly proxy: VmPreviewProxy;
   }
 
@@ -287,7 +300,7 @@ const make = Effect.gen(function* () {
       Effect.ignore,
       Effect.forkScoped,
     );
-    return { context: yield* drive(outgoing, browser.output), proxy };
+    return { ...(yield* drive(outgoing, browser.output)), proxy };
   });
 
   const launchHere = Effect.fn("VmBrowsers.launchHere")(function* (vmId: VmId, executable: string) {
@@ -335,7 +348,7 @@ const make = Effect.gen(function* () {
       Effect.ignore,
       Effect.forkScoped,
     );
-    const context = yield* drive(outgoing, child.getOutputFd(4)).pipe(
+    const driven = yield* drive(outgoing, child.getOutputFd(4)).pipe(
       Effect.catch((error) =>
         Effect.gen(function* () {
           yield* Fiber.await(stderr).pipe(Effect.timeoutOption("1 second"));
@@ -351,7 +364,7 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    return { context, proxy };
+    return { ...driven, proxy };
   });
 
   interface VmBrowser extends RunningBrowser {
@@ -461,6 +474,7 @@ const make = Effect.gen(function* () {
           yield* settle(browser);
           return {
             context: browser.context,
+            newPage: browser.newPage,
             setVisible: (visible) =>
               Effect.suspend(() => {
                 tab.visible = visible;
