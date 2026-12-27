@@ -21,6 +21,7 @@ import * as Fiber from "effect/Fiber";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
@@ -220,6 +221,7 @@ const removeLeftovers = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = NodeOS.tmpdir();
+  const user = process.getuid?.();
   const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
   const left = names.filter((name) => {
     const pid = Number(LEFTOVER.exec(name)?.[1] ?? Number.NaN);
@@ -228,7 +230,14 @@ const removeLeftovers = Effect.gen(function* () {
   yield* Effect.forEach(
     left,
     (name) =>
-      fileSystem.remove(path.join(directory, name), { recursive: true }).pipe(Effect.ignore),
+      fileSystem.stat(path.join(directory, name)).pipe(
+        Effect.flatMap(({ uid }) =>
+          Option.getOrUndefined(uid) === user
+            ? fileSystem.remove(path.join(directory, name), { recursive: true })
+            : Effect.void,
+        ),
+        Effect.ignore,
+      ),
     { discard: true },
   ).pipe(Effect.forkScoped);
 });

@@ -9,7 +9,9 @@ import type { ConnectOverCDPTransport } from "playwright-core";
 
 import { BADGE_STUB } from "./ServerBrowserContexts.ts";
 
-const MAX_EVENT_CHARS = 1024 * 1024;
+// Room for the longest address Chrome opens, 2 MB, a few times over. Without its event the tab would keep
+// showing the page before it.
+const MAX_EVENT_CHARS = 8 * 1024 * 1024;
 const MAX_FRAME_CHARS = 16 * 1024 * 1024;
 // Far past the ids Playwright counts up from 1.
 const WORKER_STUB_ID = 2 ** 30;
@@ -167,7 +169,8 @@ const makeEventFilter = (pages: Map<string, PageSession>) => {
           : undefined;
       // Playwright queues the features of each until a window opens, and here none does.
       case "Page.windowOpen":
-        return page.own || params.userGesture !== true
+        // Cut short, the address would lead somewhere else.
+        return page.own || params.userGesture !== true || String(params.url).length > MAX_TEXT_CHARS
           ? undefined
           : { url: params.url, userGesture: true };
       case "Network.requestWillBeSent": {

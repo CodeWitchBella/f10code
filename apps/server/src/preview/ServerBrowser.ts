@@ -2197,7 +2197,7 @@ const make = Effect.gen(function* () {
     await runPromise(
       openTab({
         threadId: opener.threadId,
-        url: url.slice(0, 2048),
+        url,
         runtime: "server",
         colorScheme: opener.colorScheme,
         openerTabId: opener.tabId,
