@@ -1,11 +1,18 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { type OrchestrationV2ThreadShell, ThreadId, type VmState, VmId } from "@t3tools/contracts";
-import { type VmCommand, type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import {
+  type VmCommand,
+  type VmHandle,
+  VmNotRunningError,
+  VmRuntime,
+} from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
@@ -76,7 +83,16 @@ const filesFor = Effect.fn("filesFor")(function* (
         }),
         Layer.succeed(VmRuntime, {
           ...VmRuntime.defaultValue(),
-          ensure: () => Effect.sync(() => (options.onEnsure?.(), handle)),
+          ensure: (vmId, ensureOptions) =>
+            Effect.suspend(() => {
+              const state = options.state?.() ?? { status: "running" };
+              if (ensureOptions?.needs !== "memory") return Effect.die("a read may boot this VM");
+              if (state.status !== "running" && state.hibernated !== true) {
+                return Effect.fail(new VmNotRunningError({ vmId }));
+              }
+              options.onEnsure?.();
+              return Effect.succeed(handle);
+            }),
           state: () => Stream.make(options.state?.() ?? { status: "running" }),
         }),
       ),
@@ -249,13 +265,17 @@ it.effect(
       yield* runner.run({ command: "mkfifo", args: ["pipe.png"], cwd: workspace });
       const guest = hostGuest(runner, workspace);
       let answer: string | undefined;
+      let guestPath = "";
       let state: VmState = { status: "running" };
       const files = yield* filesFor(
         {
           ...guest,
           spawn: (input) =>
             answer === undefined
-              ? guest.spawn(input)
+              ? guest.spawn({
+                  ...input,
+                  command: ["env", `PATH=${guestPath}${process.env.PATH}`, ...input.command],
+                })
               : guest.spawn({ ...input, command: ["printf", answer] }),
         },
         { state: () => state },
@@ -298,10 +318,32 @@ it.effect(
       }
       answer = undefined;
 
+      // Changed while it was read: `dd` stands in for the agent, writing after the first stat.
+      const bin = yield* fileSystem.makeTempDirectoryScoped();
+      yield* fileSystem.writeFileString(
+        `${bin}/dd`,
+        "#!/bin/sh\ncat <&0 | head -c 4\nprintf z >> clip.mp4\n",
+        { mode: 0o755 },
+      );
+      guestPath = `${bin}:`;
+      const changed = yield* Effect.flip(read("clip.mp4", 0, 4, revision));
+      assert.equal(changed.message, "That file changed.");
+      guestPath = "";
+
       yield* write("clip.mp4", "abcdefghij");
       assert.equal(yield* refusal("clip.mp4", 0, 4, revision), "operation_failed");
-      state = { status: "stopped" };
-      assert.equal(yield* refusal("clip.mp4"), "operation_failed");
+      // `stopping`: a stop or delete that a read waits for and must not undo.
+      for (const status of ["stopped", "stopping"] as const) {
+        state = { status };
+        assert.equal(yield* refusal("clip.mp4"), "operation_failed", status);
+      }
+
+      const open = yield* Scope.make();
+      const hold = files.holdOpenFile(vmThread).pipe(Scope.provide(open));
+      yield* Effect.replicateEffect(hold, 16, { discard: true });
+      yield* Effect.flip(hold);
+      yield* Scope.close(open, Exit.void);
+      yield* Effect.scoped(files.holdOpenFile(vmThread));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

@@ -24,6 +24,7 @@ import {
   VmNotRunningError,
   VmRuntime,
   type VmCommand,
+  type VmEnsureOptions,
   type VmError,
   type VmExecResult,
   type VmHandle,
@@ -329,11 +330,17 @@ export const layer = (
       const runtime = {
         availability: Ref.get(availability),
         removeSetup: VmRuntime.defaultValue().removeSetup,
-        ensure: Effect.fnUntraced(function* (vmId: VmId) {
+        ensure: Effect.fnUntraced(function* (vmId: VmId, ensureOptions?: VmEnsureOptions) {
           yield* record({ type: "ensure", vmId });
           const failure = options.ensureError?.(vmId);
           if (failure !== undefined) return yield* failure;
           const createdDisk = !states.has(vmId);
+          if (
+            (ensureOptions?.needs === "disk" && createdDisk) ||
+            (ensureOptions?.needs === "memory" && states.get(vmId) !== "running")
+          ) {
+            return yield* new VmNotRunningError({ vmId });
+          }
           if (states.get(vmId) !== "running") yield* setState(vmId, "running");
           return handle(vmId, createdDisk);
         }),

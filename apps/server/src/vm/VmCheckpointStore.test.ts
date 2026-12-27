@@ -1,7 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { CheckpointRef, ThreadId, VmId, type OrchestrationV2AppThread } from "@t3tools/contracts";
-import { type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { type VmHandle, VmNotRunningError, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -57,6 +57,7 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
 
     let disk: "running" | "absent" = "running";
     let ensured = 0;
+    let deleting = false;
     let flood = false;
     const guest = hostGuest(runner, vmId, workspace);
     const handle: VmHandle = {
@@ -76,8 +77,14 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
           }),
           Layer.succeed(VmRuntime, {
             ...VmRuntime.defaultValue(),
-            ensure: (id) =>
-              id === vmId ? Effect.sync(() => (ensured++, handle)) : Effect.die(`VM ${id}`),
+            ensure: (id, options) =>
+              deleting
+                ? Effect.fail(new VmNotRunningError({ vmId: id }))
+                : options?.needs !== "disk"
+                  ? Effect.die("reading a checkpoint may make a disk")
+                  : id === vmId
+                    ? Effect.sync(() => (ensured++, handle))
+                    : Effect.die(`VM ${id}`),
             state: (id) => Stream.make({ status: id === vmId ? disk : ("absent" as const) }),
           }),
           Layer.mock(ProjectionStoreV2)({
@@ -187,6 +194,11 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
       "VcsProcessOutputLimitError",
     );
     flood = false;
+
+    // A delete that finishes while a read waits for the VM.
+    deleting = true;
+    assert.isFalse(yield* store.hasCheckpointRef({ cwd: guestCwd, checkpointRef: ref(0) }));
+    deleting = false;
 
     // Delete VM took the checkpoints with the disk; reading them never makes a new one.
     disk = "absent";

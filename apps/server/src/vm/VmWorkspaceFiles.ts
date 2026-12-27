@@ -18,6 +18,7 @@ import {
   type ProjectSearchEntriesResult,
   type ThreadId,
   threadVmId,
+  type VmState,
   vmThreadFolder,
   VM_WORKSPACE_PATH,
 } from "@t3tools/contracts";
@@ -39,6 +40,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -127,6 +129,10 @@ export interface VmWorkspaceFilesShape {
     { readonly bytes: Uint8Array; readonly size: number; readonly revision: string },
     VmWorkspaceFileError
   >;
+  /** Counts a file being served from a thread's guest for as long as the scope; fails past the limit. */
+  readonly holdOpenFile: (
+    threadId: ThreadId,
+  ) => Effect.Effect<void, VmWorkspaceFileError, Scope.Scope>;
   /**
    * The first `maxBytes` of a regular guest file the thread's own agent names by absolute path,
    * and the size the guest gave. Its real path must be in `/workspace`, the thread's own worktree
@@ -148,6 +154,7 @@ export class VmWorkspaceFiles extends Context.Reference<VmWorkspaceFilesShape>(
       searchContents: () => Effect.fail(entriesError("search_index_search_failed", notProvided)),
       readFile: () => Effect.fail(fileError("operation_failed", notProvided)),
       readFileRange: () => Effect.fail(fileError("operation_failed", notProvided)),
+      holdOpenFile: () => Effect.fail(fileError("operation_failed", notProvided)),
       readAgentFile: (_threadId, { path }) =>
         Effect.fail(new VmAgentFileError({ path, reason: "unavailable", detail: notProvided })),
     }),
@@ -167,6 +174,8 @@ const SIZE_HEADER_BYTES = 32;
 const RANGE_HEADER_BYTES = 128;
 /** Ranges read at once for one thread; a guest that never answers holds only its own thread's. */
 const RANGE_READS_PER_THREAD = 4;
+/** Files served at once from one thread. A paused video in an open tab counts as one. */
+const OPEN_FILES_PER_THREAD = 16;
 const OUTPUT_MAX_BYTES = 4 * 1024 * 1024;
 // No watcher sees into the guest, so a name search reuses its file list this long: typing a
 // query asks the guest once, and a file the agent just made shows up a few seconds later.
@@ -207,7 +216,8 @@ stat -L -c %s -- "$file" || exit 2
 exec head -c "$2" -- "$file"
 `;
 
-// Judges the file it opened, not the path, as below. Prints its size and revision, then the range.
+// Judges the file it opened, not the path, as below. Prints its size and revision, then the range,
+// and fails if the file changed under it.
 const READ_RANGE_SCRIPT = `root=$(pwd -P) || exit 2
 [ -e "./$1" ] || exit 3
 [ -f "./$1" ] || exit 5
@@ -216,9 +226,12 @@ exec 3<"./$1" || exit 3
 file=$(readlink /proc/self/fd/3) || exit 2
 case "$file" in "$root"/*) ;; *) exit 4 ;; esac
 [ -f /proc/self/fd/3 ] || exit 5
-stat -L -c '%s %d:%i:%.9Y:%.9Z' /proc/self/fd/3 || exit 2
+version() { stat -L -c '%s %d:%i:%.9Y:%.9Z' /proc/self/fd/3; }
+before=$(version) || exit 2
+printf '%s\\n' "$before"
 [ "$3" -gt 0 ] || exit 0
-exec dd bs=65536 iflag=skip_bytes,count_bytes,fullblock skip="$2" count="$3" status=none <&3
+dd bs=65536 iflag=skip_bytes,count_bytes,fullblock skip="$2" count="$3" status=none <&3 || exit 2
+[ "$(version)" = "$before" ] || exit 7
 `;
 
 // Judges the file it opened, not the path, so a link swapped in meanwhile changes nothing.
@@ -429,6 +442,17 @@ const rankEntries = (
   };
 };
 
+/** Why a VM that neither runs nor hibernates has no files to show. */
+const noGuest = (state: VmState | undefined) => {
+  if (state?.deleted) return "This thread's VM was deleted. Its next turn starts a new one.";
+  if (state === undefined || state.status === "absent") {
+    return "This thread has no VM yet. It starts with the thread's first turn.";
+  }
+  return state.hibernated
+    ? "This thread's VM can't go on from where it was saved. Its next turn or terminal starts it."
+    : "This thread's VM is stopped. Its next turn or terminal starts it.";
+};
+
 /** @internal */
 export const make = Effect.gen(function* () {
   const runtime = yield* VmRuntime;
@@ -446,26 +470,21 @@ export const make = Effect.gen(function* () {
     if (thread?.isolation !== "vm") {
       return yield* Effect.fail(onError("This thread has no VM to read files from."));
     }
-    const state = yield* Stream.runHead(runtime.state(threadVmId(thread)));
-    if (Option.isNone(state) || state.value.status === "absent") {
-      return yield* Effect.fail(
-        onError(
-          Option.isSome(state) && state.value.deleted
-            ? "This thread's VM was deleted. Its next turn starts a new one."
-            : "This thread has no VM yet. It starts with the thread's first turn.",
-        ),
-      );
-    }
     // Hibernated, it resumes in well under a second. Stopped, it would boot from scratch, which
     // opening a restored Files tab shouldn't do.
-    if (state.value.status === "stopped" && state.value.hibernated !== true) {
-      return yield* Effect.fail(
-        onError("This thread's VM is stopped. Its next turn or terminal starts it."),
-      );
-    }
     const handle = yield* runtime
-      .ensure(threadVmId(thread))
-      .pipe(Effect.mapError((cause) => onError(cause.message, cause)));
+      .ensure(threadVmId(thread), { needs: "memory" })
+      .pipe(
+        Effect.catch((cause) =>
+          cause._tag === "VmNotRunningError"
+            ? Stream.runHead(runtime.state(threadVmId(thread))).pipe(
+                Effect.flatMap((state) =>
+                  Effect.fail(onError(noGuest(Option.getOrUndefined(state)), cause)),
+                ),
+              )
+            : Effect.fail(onError(cause.message, cause)),
+        ),
+      );
     return { handle, folder: vmThreadFolder(thread) } satisfies ThreadGuest;
   });
 
@@ -650,6 +669,8 @@ export const make = Effect.gen(function* () {
         );
       case 5:
         return Effect.fail(fileError("path_not_file", "That path isn't a regular file."));
+      case 7:
+        return Effect.fail(readFailure("That file changed."));
       default:
         return Effect.fail(readFailure("The VM couldn't read that file."));
     }
@@ -726,6 +747,25 @@ export const make = Effect.gen(function* () {
     }).pipe(permits.withPermit);
   }, Effect.scoped);
 
+  const openFiles = new Map<ThreadId, number>();
+  const holdOpenFile: VmWorkspaceFilesShape["holdOpenFile"] = (threadId) =>
+    Effect.acquireRelease(
+      Effect.suspend(() => {
+        const open = openFiles.get(threadId) ?? 0;
+        if (open >= OPEN_FILES_PER_THREAD) {
+          return Effect.fail(readFailure("Too many of this VM's files are open."));
+        }
+        openFiles.set(threadId, open + 1);
+        return Effect.void;
+      }),
+      () =>
+        Effect.sync(() => {
+          const open = (openFiles.get(threadId) ?? 0) - 1;
+          if (open > 0) openFiles.set(threadId, open);
+          else openFiles.delete(threadId);
+        }),
+    );
+
   const readAgentFile: VmWorkspaceFilesShape["readAgentFile"] = Effect.fn(
     "VmWorkspaceFiles.readAgentFile",
   )(function* (threadId, { path, maxBytes }) {
@@ -773,6 +813,7 @@ export const make = Effect.gen(function* () {
     searchContents,
     readFile,
     readFileRange,
+    holdOpenFile,
     readAgentFile,
   } satisfies VmWorkspaceFilesShape;
 });

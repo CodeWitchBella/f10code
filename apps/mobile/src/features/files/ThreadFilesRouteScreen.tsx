@@ -57,6 +57,7 @@ import { useFreshAssetUrl } from "../../state/assets";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentConnection } from "../../state/presentation";
 import { projectEnvironment } from "../../state/projects";
+import { useVmStopped } from "../../state/threadFiles";
 import type { AssetUrlFailureReason } from "../../state/asset-url-state";
 import {
   Inspector,
@@ -784,6 +785,10 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
     draftCwd: threadId === null ? cwd : null,
   });
   const assetPreviewUri = assetPreview._tag === "Success" ? assetPreview.url : null;
+  const vmStopped = useVmStopped(
+    environmentId,
+    guestFiles && assetPreview._tag === "Failure" ? threadId : null,
+  );
   // The server reads only UTF-8. Like web, a file it rejects is decoded from its downloaded bytes,
   // which covers GBK/GB18030; mobile never saves, so the decoded text cannot rewrite the file.
   const needsDecodedText =
@@ -1239,7 +1244,13 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             cwd={cwd}
             environmentId={environmentId}
             previewUri={previewUri}
-            previewFailure={assetPreview._tag === "Failure" ? assetPreview.reason : null}
+            previewFailure={
+              assetPreview._tag !== "Failure"
+                ? null
+                : vmStopped && assetPreview.reason === "failed"
+                  ? "vm-stopped"
+                  : assetPreview.reason
+            }
             onRetryPreview={handleRetryPreview}
             videoSource={videoSource}
             mediaSource={mediaSource}

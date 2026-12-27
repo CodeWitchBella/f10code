@@ -260,6 +260,7 @@ export type ResolvedAsset =
       readonly size: number;
       readonly revision: string;
       readonly mimeType: string;
+      readonly expiresAt: number;
     }
   | {
       readonly kind: "source-control-media";
@@ -1308,7 +1309,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   if (claims.kind === "vm-workspace-file") {
     const mimeType = vmFilePreviewMimeType(claims.guestPath);
     if (decodedPath !== guestFileName(claims.guestPath) || mimeType === null) return null;
-    const { threadId, guestPath, size, revision } = claims;
+    const { threadId, guestPath, size, revision, expiresAt } = claims;
     return {
       kind: "vm-file",
       threadId,
@@ -1316,6 +1317,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       size,
       revision,
       mimeType,
+      expiresAt,
     } satisfies ResolvedAsset;
   }
   const path = yield* Path.Path;

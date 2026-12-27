@@ -139,6 +139,7 @@ import {
   VmInUseError,
   VmCommandError,
   VmDeleteError,
+  type VmEnsureOptions,
   VmNotRunningError,
   VmProxyCaMadeAt,
   VmProxyHandler,
@@ -1994,6 +1995,7 @@ const make = Effect.gen(function* () {
     tools: VmHostTools,
     settings: VmSettings,
     rootless: VmLaunch,
+    needs: VmEnsureOptions["needs"],
   ) {
     const vmId = entry.vmId;
     const { paths, slotUid } =
@@ -2375,7 +2377,7 @@ const make = Effect.gen(function* () {
               ...(beforeCa ? ["proxyCa"] : []),
             ]),
           );
-    if (changed !== undefined && changed.length > 0) {
+    if (changed !== undefined && changed.length > 0 && needs !== "memory") {
       yield* Effect.logInfo("Booting a hibernated VM instead of restoring it: its inputs changed", {
         vmId,
         changed,
@@ -2384,10 +2386,10 @@ const make = Effect.gen(function* () {
     if (recorded !== undefined && changed?.length === 0) {
       const restored = yield* launch(recorded).pipe(
         Effect.tapError((cause) =>
-          Effect.logWarning("Could not restore a hibernated VM; booting it instead", {
-            vmId,
-            cause,
-          }),
+          Effect.logWarning(
+            `Could not restore a hibernated VM${needs === "memory" ? "" : "; booting it instead"}`,
+            { vmId, cause },
+          ),
         ),
         Effect.option,
       );
@@ -2395,7 +2397,13 @@ const make = Effect.gen(function* () {
         yield* Effect.logInfo("Restored a hibernated VM", { vmId });
         return { vm: restored.value, createdDisk, restored: true };
       }
+      // The guest may have run on past its memory before it failed, so nothing may resume from it.
+      if (needs === "memory") {
+        yield* discardStopped(paths).pipe(Effect.ignore);
+        yield* losePersistent(entry);
+      }
     }
+    if (needs === "memory") return yield* new VmNotRunningError({ vmId });
     // Before making a setup, which can take long enough for Claude's drive to be replaced.
     yield* linkBootFiles.pipe(Effect.mapError(fail("start")));
     let remake: VmSetupRemake | undefined;
@@ -2877,7 +2885,7 @@ const make = Effect.gen(function* () {
     ),
   });
 
-  const ensure = Effect.fn("VmRuntime.ensure")(function* (vmId: VmId) {
+  const ensure = Effect.fn("VmRuntime.ensure")(function* (vmId: VmId, options?: VmEnsureOptions) {
     yield* Effect.annotateCurrentSpan({ vmId });
     const entry = entryFor(vmId);
     return yield* withLock(
@@ -2885,6 +2893,12 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (entry.vm !== undefined && !entry.vm.stopping) {
           return makeHandle(entry, entry.vm, false);
+        }
+        if (options?.needs !== undefined) {
+          const left = yield* deriveState(vmId);
+          if (options.needs === "memory" ? left.hibernated !== true : left.status === "absent") {
+            return yield* new VmNotRunningError({ vmId });
+          }
         }
         // A start now would take the snapshot the server stop is about to write or just wrote.
         if (shutdownDeadline !== undefined) {
@@ -2990,7 +3004,15 @@ const make = Effect.gen(function* () {
           Effect.flatMap((host) =>
             chooseHome(vmId, host.status).pipe(
               Effect.flatMap((home) =>
-                boot(entry, home, host.probe.files, host.probe.tools, settings, host.status.launch),
+                boot(
+                  entry,
+                  home,
+                  host.probe.files,
+                  host.probe.tools,
+                  settings,
+                  host.status.launch,
+                  options?.needs,
+                ),
               ),
             ),
           ),
@@ -3001,6 +3023,7 @@ const make = Effect.gen(function* () {
           ),
           Effect.tapError((error) =>
             Effect.sync(() => {
+              if (error._tag === "VmNotRunningError") return;
               entry.failure = {
                 stage:
                   error._tag === "VmInUseError"

@@ -451,6 +451,15 @@ export interface VmSetupRemake {
   readonly missing?: VmSetupMissing;
 }
 
+export interface VmEnsureOptions {
+  /**
+   * What must be there once the VM's earlier stops and deletes are done, or `ensure` fails with
+   * `VmNotRunningError`: `memory`, a VM that runs or hibernates, for no cold boot; `disk`, also a
+   * stopped one, for no new disk. Asking `state` first can't tell: a stop may already be waiting.
+   */
+  readonly needs?: "memory" | "disk";
+}
+
 export class VmRuntime extends Context.Reference<{
   /** Checked on each read: KVM, the image files and host tools can change at any time. */
   readonly availability: Effect.Effect<VmAvailability>;
@@ -458,7 +467,7 @@ export class VmRuntime extends Context.Reference<{
    * Boots the thread's VM, or reuses it, creating its data disk on first use over its project's
    * layer (from `VmRepositorySource`).
    */
-  readonly ensure: (vmId: VmId) => Effect.Effect<VmHandle, VmError>;
+  readonly ensure: (vmId: VmId, options?: VmEnsureOptions) => Effect.Effect<VmHandle, VmError>;
   /** Shuts the VM down, and drops what a hibernated one kept in memory; its disk stays. */
   readonly stop: (vmId: VmId) => Effect.Effect<void>;
   /**

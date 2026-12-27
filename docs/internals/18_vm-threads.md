@@ -386,10 +386,17 @@ a failed launch would work on the old one.
   chunk is its own guest command, checked against the version the URL was signed for. One long
   command would hold the VM's lease for as long as a paused video stays open, and nothing in the
   guest keeps a file the same between two reads. For the same reason clients don't renew these URLs on
-  a timer: renewing one asks the guest, which wakes it. Clients don't offer
+  a timer: renewing one asks the guest, which wakes it. A reconnect does ask again, for the open file
+  like for the file list and an open text file, and so can wake a hibernated VM once. A response ends
+  when its URL expires: every player already offers a retry, which asks for a new URL. Clients don't offer
   files until a new VM has the thread's branch (`VmState.checkingOut`): before that its folder holds the
   project layer's checkout, another commit. The title can boot the VM first, so what runs before the
   checkout uses `VmThreadWorkspace.boot`, not the runtime.
+- **Looking never starts a VM.** What only reads calls `ensure` with `needs`, which is decided under
+  the VM's lock. Reading the state first isn't enough: `ensure` waits for a stop or a delete to
+  finish and would then boot the VM again, with a new disk after a delete. Files use `"memory"`
+  (running or hibernated), and a hibernated VM that can't resume then counts as stopped. Turn diffs
+  use `"disk"`: they may boot a stopped VM, but not one that is gone.
 - **A path a guest chose never reaches a host API.** Links, images and terminal output name guest
   files, and the host can have another file at the same path. Each client has one check for whose
   files a chat's paths name, web's `useHostFiles` and mobile's `useThreadLinkRoot`, and a thread it

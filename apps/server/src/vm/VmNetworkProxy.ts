@@ -205,7 +205,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
   const runtime = yield* VmRuntime;
   const guestHasCommit = Effect.fn("VmNetworkProxy.guestHasCommit")(
     function* (vmId: VmId, commit: string) {
-      const vm = yield* runtime.ensure(vmId);
+      const vm = yield* runtime.ensure(vmId, { needs: "memory" });
       const found = yield* vm.exec({
         command: ["git", "cat-file", "-e", `${commit}^{commit}`],
         cwd: VM_GUEST_WORKSPACE,

@@ -1030,6 +1030,11 @@ describe("FirecrackerVmRuntime", () => {
           yield* runtime.stop(vmId);
           yield* awaitState("stopped");
           assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
+          const onlyAwake = runtime.ensure(vmId, { needs: "memory" }).pipe(
+            Effect.flip,
+            Effect.map((error) => error._tag),
+          );
+          assert.equal(yield* onlyAwake, "VmNotRunningError");
           const fresh = yield* runtime.ensure(vmId);
           assert.equal(yield* sleeper(fresh), "");
 
@@ -1046,12 +1051,24 @@ describe("FirecrackerVmRuntime", () => {
           assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
           assert.equal(yield* sleeper(rebooted), "");
 
+          // Without a cold boot to fall back on, it stays stopped.
+          assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+          yield* awaitState("hibernated");
+          yield* fs.writeFileString(path.join(hibernation(), "vmstate"), "not a snapshot");
+          assert.equal(yield* onlyAwake, "VmNotRunningError");
+          assert.equal(yield* awaitLog(["Could not"]), "Could not restore a hibernated VM");
+          yield* awaitState("stopped");
+          assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
+          const recovered = yield* runtime.ensure(vmId);
+
           // A snapshot of a VM sized otherwise than a cold boot would be is dropped unused.
-          yield* startDetached(rebooted, "sleep 9999");
+          yield* startDetached(recovered, "sleep 9999");
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("hibernated");
           assert.isTrue(yield* fs.exists(path.join(hibernation(), "inputs")));
           memoryMib = 640;
+          assert.equal(yield* onlyAwake, "VmNotRunningError");
+          assert.isTrue(yield* fs.exists(path.join(hibernation(), "memory")));
           const resized = yield* runtime.ensure(vmId);
           assert.equal(
             yield* awaitLog(["Restored", "Could not", "Booting a hibernated VM"]),
@@ -1498,7 +1515,27 @@ describe("FirecrackerVmRuntime", () => {
           Option.getOrUndefined((yield* fs.stat(path.join(directory, "vmlinux"))).ino),
           Option.getOrUndefined((yield* fs.stat(path.join(IMAGE, "vmlinux"))).ino),
         );
-        yield* runtime.delete(vmId);
+        // What waits for a stop or a delete to finish must not undo it.
+        const ensureError = (needs: "memory" | "disk") =>
+          runtime.ensure(vmId, { needs }).pipe(
+            Effect.flip,
+            Effect.map((error) => error._tag),
+          );
+        const stopping = yield* Effect.forkChild(runtime.stop(vmId));
+        yield* awaitState("stopping");
+        assert.equal(yield* ensureError("memory"), "VmNotRunningError");
+        yield* Fiber.join(stopping);
+        yield* awaitState("stopped");
+        assert.isFalse((yield* runtime.ensure(vmId, { needs: "disk" })).createdDisk);
+        const deleting = yield* Effect.forkChild(runtime.delete(vmId));
+        yield* awaitState("stopping");
+        assert.deepEqual(
+          yield* Effect.all([ensureError("memory"), ensureError("disk")], {
+            concurrency: "unbounded",
+          }),
+          ["VmNotRunningError", "VmNotRunningError"],
+        );
+        yield* Fiber.join(deleting);
         // Only the marker that tells a deleted VM from one never made stays; a slot goes back.
         yield* awaitState("deleted");
         if (firecrackerPid === mainPid) {

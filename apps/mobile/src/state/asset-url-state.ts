@@ -1,13 +1,17 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import type { AssetUrlState as SharedAssetUrlState } from "@t3tools/client-runtime/state/assets";
 
-/** `http-unavailable`: an RTC route whose HTTP isn't up yet. `too-large`: a VM thread's file. */
+/**
+ * `http-unavailable`: an RTC route whose HTTP isn't up yet. `too-large` and `vm-stopped`: a VM
+ * thread's file.
+ */
 export type AssetUrlFailureReason =
   | "disconnected"
   | "failed"
   | "missing-file-access"
   | "http-unavailable"
-  | "too-large";
+  | "too-large"
+  | "vm-stopped";
 
 export type AssetUrlState =
   | { readonly _tag: "Loading" }

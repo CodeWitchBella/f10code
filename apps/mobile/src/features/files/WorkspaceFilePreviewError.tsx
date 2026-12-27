@@ -51,7 +51,9 @@ export function WorkspaceFilePreviewError(props: {
         detail={
           props.reason === "too-large"
             ? gt`This file is too large to preview.`
-            : gt`This file may be missing, unsupported, or unavailable on this environment.`
+            : props.reason === "vm-stopped"
+              ? gt`This thread's VM is stopped. Its next turn or terminal starts it.`
+              : gt`This file may be missing, unsupported, or unavailable on this environment.`
         }
         actionLabel={gt`Try again`}
         onAction={props.onRetry}

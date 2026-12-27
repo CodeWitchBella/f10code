@@ -59,6 +59,24 @@ export function useVmThreadHasFiles(threadRef: ScopedThreadRef | null): boolean 
   return !inVm || hasFiles;
 }
 
+const isStopped = (state: AsyncResult.AsyncResult<VmState, unknown>) => {
+  const vm = AsyncResult.getOrElse(state, () => null);
+  return vm?.status === "stopped" && vm.hibernated !== true;
+};
+
+/** Whether the VM of a VM thread is stopped, so that its files can't be read. Null asks nothing. */
+export function useVmStopped(
+  environmentId: EnvironmentId | null,
+  vmThreadId: ThreadId | null,
+): boolean {
+  return useAtomValue(
+    environmentId !== null && vmThreadId !== null
+      ? orchestrationEnvironment.vmState({ environmentId, input: { threadId: vmThreadId } })
+      : NO_VM_STATE,
+    isStopped,
+  );
+}
+
 /**
  * Where a thread's links resolve. `hostFiles` says whether its paths may be given to a host API:
  * the same path in a VM's guest is another file, so a thread that can't be read counts as a VM's.

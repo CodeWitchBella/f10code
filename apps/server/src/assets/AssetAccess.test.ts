@@ -2215,6 +2215,8 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         ["/workspace/huge.mp4", { bytes: new Uint8Array(), size: 1e12 }],
       ]);
       let running = true;
+      let full = false;
+      let onRead = (_offset: number): Effect.Effect<unknown> => Effect.void;
       const refused = new VmWorkspaceFiles.VmWorkspaceFileError({
         failure: "operation_failed",
         message: "refused",
@@ -2222,22 +2224,20 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       const threadId = ThreadId.make("thread-vm-asset");
       const provideGuest = Effect.provideService(VmWorkspaceFiles.VmWorkspaceFiles, {
         ...VmWorkspaceFiles.VmWorkspaceFiles.defaultValue(),
-        readFileRange: (_threadId, { path, offset, length, revision = "r1" }) => {
+        holdOpenFile: () => (full ? Effect.fail(refused) : Effect.void),
+        readFileRange: Effect.fnUntraced(function* (_threadId, { path, offset, length, revision }) {
+          yield* onRead(offset);
           const file = guestFiles.get(path);
-          return running && file !== undefined && revision === "r1"
-            ? Effect.succeed({
-                bytes: file.bytes.slice(offset, offset + length),
-                size: file.size,
-                revision,
-              })
-            : Effect.fail(refused);
-        },
+          if (!running || file === undefined || (revision ?? "r1") !== "r1") return yield* refused;
+          const bytes = file.bytes.slice(offset, offset + length);
+          return { bytes, size: file.size, revision: "r1" };
+        }),
       });
       const issue = (path: string) =>
         issueAssetUrl({ resource: { _tag: "vm-workspace-file", threadId, path } }).pipe(
           provideGuest,
         );
-      const load = (relativeUrl: string, headers: Record<string, string> = {}) =>
+      const load = (relativeUrl: string, headers: Record<string, string> = {}, method = "GET") =>
         Effect.gen(function* () {
           const [token = "", name = ""] = relativeUrl
             .slice(`${ASSET_ROUTE_PREFIX}/`.length)
@@ -2246,9 +2246,10 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           if (asset?.kind !== "vm-file") return yield* Effect.die("Expected a VM file.");
           return HttpServerResponse.toWeb(
             yield* vmFileResponse(asset, {
-              method: "GET",
+              method: method as "GET",
               headers: Headers.fromInput(headers),
             }),
+            { context: yield* Effect.context<never>() },
           );
         }).pipe(provideGuest);
 
@@ -2262,9 +2263,59 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       expect([part.status, part.headers.get("content-range")]).toEqual([206, "bytes 8-12/22"]);
       expect(yield* Effect.promise(() => part.text())).toBe("guest");
 
+      const range = (value: string) => load(relativeUrl, { range: `bytes=${value}` });
+      const suffix = yield* range("-9");
+      expect(suffix.headers.get("content-range")).toBe("bytes 13-21/22");
+      expect(yield* Effect.promise(() => suffix.text())).toBe("</script>");
+      const past = yield* range("22-");
+      expect([past.status, past.headers.get("content-range")]).toEqual([416, "bytes */22"]);
+      const head = yield* load(relativeUrl, {}, "HEAD");
+      expect([head.status, head.headers.get("content-length")]).toEqual([200, "22"]);
+      expect(yield* Effect.promise(() => head.text())).toBe("");
+
+      // Read a chunk at a time, and cut off, never topped up, once a chunk can't be had.
+      const mebibyte = 1024 * 1024;
+      const long = new Uint8Array(2.5 * mebibyte).map((_, index) => index % 251);
+      guestFiles.set("/workspace/long.mp4", { bytes: long, size: long.length });
+      guestFiles.set("/workspace/empty.png", { bytes: new Uint8Array(), size: 0 });
+      const empty = yield* load((yield* issue("/workspace/empty.png")).relativeUrl);
+      expect([empty.status, empty.headers.get("content-length")]).toEqual([200, "0"]);
+      expect(yield* Effect.promise(() => empty.text())).toBe("");
+      const longUrl = (yield* issue("/workspace/long.mp4")).relativeUrl;
+      const offsets: number[] = [];
+      onRead = (offset) => Effect.sync(() => offsets.push(offset));
+      const body = yield* load(longUrl);
+      expect(new Uint8Array(yield* Effect.promise(() => body.arrayBuffer()))).toEqual(long);
+      expect(offsets).toEqual([0, mebibyte, 2 * mebibyte]);
+      for (const stopsMidway of [
+        Effect.sync(() => (running = false)),
+        Effect.sync(() => guestFiles.set("/workspace/long.mp4", { bytes: long, size: 1 })),
+        TestClock.adjust("1 hour"),
+      ]) {
+        const longUrl = (yield* issue("/workspace/long.mp4")).relativeUrl;
+        onRead = (offset) => (offset === mebibyte ? stopsMidway : Effect.void);
+        const cut = yield* load(longUrl);
+        expect(cut.status).toBe(200);
+        expect(
+          yield* Effect.promise(() =>
+            cut.arrayBuffer().then(
+              () => "whole",
+              () => "cut",
+            ),
+          ),
+        ).toBe("cut");
+        running = true;
+        guestFiles.set("/workspace/long.mp4", { bytes: long, size: long.length });
+      }
+      onRead = () => Effect.void;
+      const { relativeUrl: laterUrl } = yield* issue(shot);
+      full = true;
+      expect((yield* load(laterUrl)).status).toBe(503);
+      full = false;
+
       // A stopped VM: never the host's file.
       running = false;
-      const stopped = yield* load(relativeUrl);
+      const stopped = yield* load(laterUrl);
       expect(stopped.status).toBe(404);
       expect(yield* Effect.promise(() => stopped.text())).not.toContain("secret");
       expect(yield* Effect.flip(issue(shot))).toMatchObject({

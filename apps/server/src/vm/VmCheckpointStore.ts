@@ -179,7 +179,9 @@ export const make = Effect.gen(function* () {
       const vmId = yield* vmIdOf(threadId);
       const state = yield* Stream.runHead(runtime.state(vmId));
       if (Option.isNone(state) || state.value.status === "absent") return Option.none<VmHandle>();
-      return Option.some(yield* runtime.ensure(vmId));
+      return yield* runtime
+        .ensure(vmId, { needs: "disk" })
+        .pipe(Effect.asSome, Effect.catchTags({ VmNotRunningError: () => Effect.succeedNone }));
     },
     Effect.provideService(ProjectionStoreV2, projections),
     (effect, threadId, operation) =>
