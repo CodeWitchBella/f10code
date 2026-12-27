@@ -956,6 +956,10 @@ the guest agent starts.
     rate limit alone lets a page fill the server's memory. Chrome's events pass an allowlist with each text cut short
     ([`vmBrowserTransport.ts`](../../apps/server/src/preview/vmBrowserTransport.ts)). Before passing one more, find
     out what Playwright keeps of it.
+  - Chrome's answers wait behind all that its pages make it say, so one page can stop every tab of its VM. The server asks
+    the browser for a sign of life: a page that drowns it crashes, and then the browser ends. Closing a tab, a viewer that
+    leaves and the server's stop each have their own limit, and nothing of a VM may be awaited where all threads' tab
+    events pass.
   - A draft becomes a VM thread, so it gets no tab at all: one of the host's browser would stay in its panel.
   - The server list is read through `VmRuntime.peek`, which holds no lease, so watching it never keeps a VM awake.
   - The page picks its own URL and title. A client that fetches anything for them (a website icon) carries data
