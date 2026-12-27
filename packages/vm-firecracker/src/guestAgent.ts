@@ -7,6 +7,7 @@
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -41,6 +42,8 @@ const Kind = {
 } as const;
 
 const MAX_PAYLOAD = 1 << 20;
+/** A restore waits for it under its thread's lock. */
+const REATTACH_TIMEOUT = Duration.seconds(5);
 const HEADER = 5;
 
 export class GuestAgentError extends Schema.TaggedError<GuestAgentError>()("GuestAgentError", {
@@ -525,43 +528,55 @@ export const openDetachable = Effect.fn("GuestAgent.openDetachable")(function* (
     ended: Deferred.isDone(exit),
     attached: Effect.sync(() => current !== undefined),
     detach: detach.pipe(lock.withPermit),
-    reattach: Effect.fn("GuestAgent.reattach")(function* (next: GuestAgentTarget) {
-      if (current !== undefined || (yield* Deferred.isDone(exit))) return;
-      if (session === undefined) {
-        yield* finish(lost);
-        return yield* new GuestAgentError({ reason: "refused", detail: "never started" });
-      }
-      const scope = yield* Scope.make();
-      const attachedOrLost = Effect.gen(function* () {
-        const connection = yield* connect(next).pipe(Scope.provide(scope));
-        const request = yield* encodeAttach({ session: session!, ...received }).pipe(
-          Effect.mapError(failure("protocol")),
-        );
-        yield* connection.send(Kind.attach, encoder.encode(request));
-        const answer = yield* connection.next;
-        if (answer.kind === Kind.error) {
+    reattach: Effect.fn("GuestAgent.reattach")(
+      function* (next: GuestAgentTarget) {
+        if (current !== undefined || (yield* Deferred.isDone(exit))) return;
+        if (session === undefined) {
           yield* finish(lost);
-          return yield* new GuestAgentError({
-            reason: "refused",
-            detail: decoder.decode(answer.payload),
-          });
+          return yield* new GuestAgentError({ reason: "refused", detail: "never started" });
         }
-        if (answer.kind !== Kind.attached) {
-          return yield* new GuestAgentError({ reason: "protocol" });
-        }
-        const view = new DataView(answer.payload.buffer, answer.payload.byteOffset);
-        const resend = unsent(Number(view.getBigUint64(0)));
-        if (resend === undefined) {
-          yield* connection.send(Kind.end).pipe(Effect.ignore);
-          yield* finish(lost);
-          return yield* new GuestAgentError({ reason: "refused", detail: "input lost" });
-        }
-        for (const chunk of chunked(resend)) yield* connection.send(Kind.stdin, chunk);
-        if (input.ended) yield* connection.send(Kind.stdinEnd);
-        yield* carry(connection, scope);
-      });
-      yield* attachedOrLost.pipe(Effect.tapError(() => Scope.close(scope, Exit.void)));
-    }, lock.withPermit),
-    lose: detach.pipe(Effect.andThen(finish(lost)), lock.withPermit),
+        const scope = yield* Scope.make();
+        const attachedOrLost = Effect.gen(function* () {
+          const connection = yield* connect(next).pipe(Scope.provide(scope));
+          const request = yield* encodeAttach({ session: session!, ...received }).pipe(
+            Effect.mapError(failure("protocol")),
+          );
+          yield* connection.send(Kind.attach, encoder.encode(request));
+          const answer = yield* connection.next;
+          if (answer.kind === Kind.error) {
+            yield* finish(lost);
+            return yield* new GuestAgentError({
+              reason: "refused",
+              detail: decoder.decode(answer.payload),
+            });
+          }
+          if (answer.kind !== Kind.attached) {
+            return yield* new GuestAgentError({ reason: "protocol" });
+          }
+          const view = new DataView(answer.payload.buffer, answer.payload.byteOffset);
+          const resend = unsent(Number(view.getBigUint64(0)));
+          if (resend === undefined) {
+            yield* connection.send(Kind.end).pipe(Effect.ignore);
+            yield* finish(lost);
+            return yield* new GuestAgentError({ reason: "refused", detail: "input lost" });
+          }
+          for (const chunk of chunked(resend)) yield* connection.send(Kind.stdin, chunk);
+          if (input.ended) yield* connection.send(Kind.stdinEnd);
+          yield* carry(connection, scope);
+        });
+        yield* attachedOrLost.pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
+      },
+      (effect) =>
+        effect.pipe(
+          lock.withPermit,
+          Effect.timeoutOrElse({
+            duration: REATTACH_TIMEOUT,
+            orElse: () =>
+              Effect.fail(new GuestAgentError({ reason: "connect", detail: "no answer" })),
+          }),
+        ),
+    ),
+    // Detached first: a write that a silent guest doesn't take would keep the lock.
+    lose: detach.pipe(Effect.andThen(detach.pipe(Effect.andThen(finish(lost)), lock.withPermit))),
   };
 });

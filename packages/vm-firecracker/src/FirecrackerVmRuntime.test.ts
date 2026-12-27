@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- gating reads the host's KVM device and images once, before any Effect runs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
@@ -1042,6 +1043,8 @@ describe("FirecrackerVmRuntime", () => {
                 Effect.repeat({ while: (kept) => kept }),
                 Effect.andThen(Fiber.interrupt(reader)),
               );
+            assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+            yield* awaitState("hibernated");
             const kept = yield* runtime.ensure(vmId, { needs: "memory" });
             assert.equal(yield* sleeper(kept), pid);
           }
@@ -1142,6 +1145,37 @@ describe("FirecrackerVmRuntime", () => {
           const [text] = Array.isArray(message) ? message : [message];
           if (typeof text === "string") Queue.offerUnsafe(logs, text);
         });
+        // A resume removes `vmstate` just before it talks to the guest. From there this stands
+        // between it and the agent, and swallows what asks to attach.
+        let silenceAttach = false;
+        const asked = yield* Deferred.make<void>();
+        const silentAgent = (vmstate: string) =>
+          Effect.gen(function* () {
+            const vsock = path.join(path.dirname(vmstate), "..", "run", "v.sock");
+            yield* fs.rename(vsock, `${vsock}.agent`);
+            const server = NodeNet.createServer((client) => {
+              const guest = NodeNet.connect(`${vsock}.agent`);
+              client.on("data", (data) => {
+                if (data[0] === 7) Deferred.doneUnsafe(asked, Exit.void);
+                else guest.write(data);
+              });
+              guest.on("data", (data) => client.write(data));
+              for (const [end, other] of [
+                [client, guest],
+                [guest, client],
+              ] as const) {
+                end.on("error", () => {});
+                end.on("close", () => other.destroy());
+              }
+            });
+            yield* Effect.callback<void>((resume) => {
+              server.listen(vsock, () => resume(Effect.void));
+            });
+            yield* Scope.addFinalizer(
+              scope,
+              Effect.sync(() => server.close()),
+            );
+          });
 
         yield* Effect.gen(function* () {
           const runtime = yield* buildRuntime({
@@ -1149,7 +1183,15 @@ describe("FirecrackerVmRuntime", () => {
             scope,
             memoryMib: () => 512,
             repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
-          });
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              remove: (file, options) =>
+                silenceAttach && path.basename(file) === "vmstate"
+                  ? silentAgent(file).pipe(Effect.andThen(fs.remove(file, options)))
+                  : fs.remove(file, options),
+            }),
+          );
           const vmId = VmId.make("vm-persistent-test");
           const handle = yield* runtime.ensure(vmId);
           const process = yield* handle.spawnPersistent({
@@ -1188,8 +1230,19 @@ describe("FirecrackerVmRuntime", () => {
           yield* process.idle;
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
 
-          // A stop leaves nothing to resume it from.
-          yield* runtime.stop(vmId);
+          // An agent that answers the restore's ping but no attach loses the process, and keeps
+          // neither a stop nor a delete waiting.
+          silenceAttach = true;
+          const reader = yield* runtime.ensure(vmId).pipe(Effect.forkScoped);
+          yield* Deferred.await(asked);
+          yield* Effect.all([runtime.stop(vmId), runtime.delete(vmId)], {
+            concurrency: "unbounded",
+          });
+          yield* Fiber.join(reader);
+          assert.equal(
+            yield* awaitLog(["Could not"]),
+            "Could not reattach a process after a restore",
+          );
           assert.equal(yield* process.exitCode, 255);
           assert.isFalse(yield* process.wake);
         }).pipe(

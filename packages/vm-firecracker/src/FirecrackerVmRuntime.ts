@@ -433,7 +433,7 @@ interface ThreadEntry {
 
 /** A start whose caller may leave before it is done. */
 interface VmStart {
-  /** Firecracker is starting or running: ending it now would lose the guest's memory. */
+  /** A guest is resuming, or up: ending it now would lose its memory. */
   launching: boolean;
   callerLeft: boolean;
 }
@@ -2360,6 +2360,8 @@ const make = Effect.gen(function* () {
             detail: `The VM image's guest agent speaks protocol ${version}, and this server needs ${GuestAgent.GUEST_AGENT_PROTOCOL}. Rebuild the image with \`vp run vm:image\`.`,
           });
         }
+        // Up, so its caller may no longer end the start before the thread's entry has the VM.
+        start.launching = true;
         return vm;
       }).pipe(Effect.onError(() => cleanup));
     });
@@ -2410,13 +2412,11 @@ const make = Effect.gen(function* () {
         return { vm: restored.value, createdDisk, restored: true };
       }
       // The guest may have run on past its memory before it failed, so nothing may resume from it.
-      if (needs === "memory") {
-        yield* discardStopped(paths).pipe(Effect.ignore);
-        yield* losePersistent(entry);
-      }
+      yield* discardStopped(paths).pipe(Effect.ignore);
+      yield* losePersistent(entry);
+      start.launching = false;
     }
     if (needs === "memory") return yield* new VmNotRunningError({ vmId });
-    start.launching = false;
     if (start.callerLeft) return yield* Effect.interrupt;
     // Before making a setup, which can take long enough for Claude's drive to be replaced.
     yield* linkBootFiles.pipe(Effect.mapError(fail("start")));
@@ -2441,8 +2441,12 @@ const make = Effect.gen(function* () {
       setup = remade.setup;
       remake = { vmId, ...(remade.missing === undefined ? {} : { missing: remade.missing }) };
     }
-    start.launching = true;
-    yield* discardHibernation(paths).pipe(Effect.mapError(fail("start")));
+    // Together, as the caller may leave during this boot: without the snapshot they are gone.
+    yield* discardHibernation(paths).pipe(
+      Effect.mapError(fail("start")),
+      Effect.andThen(losePersistent(entry)),
+      Effect.uninterruptible,
+    );
     const vm = yield* launch(undefined);
     if (remake !== undefined) yield* PubSub.publish(setupRemakes, remake);
     return { vm, createdDisk, restored: false };
@@ -3042,7 +3046,7 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
-    yield* booted.restored ? reattachPersistent(entry, booted.vm) : losePersistent(entry);
+    if (booted.restored) yield* reattachPersistent(entry, booted.vm);
     yield* scheduleIdleStop(entry, booted.vm);
     return makeHandle(entry, booted.vm, booted.createdDisk);
   });
@@ -3050,8 +3054,8 @@ const make = Effect.gen(function* () {
   /**
    * A caller that leaves (a closed file, a cut request) must not end a VM that is resuming: its
    * snapshot is gone by then. So the runtime owns the start and the lock it holds, and the VM goes
-   * idle as usual if nobody wants it. What comes before Firecracker, which can be a long setup
-   * build, still ends with its caller.
+   * idle as usual if nobody wants it. A cold boot has no memory to lose yet, and what comes before
+   * it can be a long setup build: both still end with their caller.
    */
   const ensure = Effect.fn("VmRuntime.ensure")(function* (vmId: VmId, options?: VmEnsureOptions) {
     yield* Effect.annotateCurrentSpan({ vmId });

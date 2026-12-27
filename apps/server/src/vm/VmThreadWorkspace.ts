@@ -486,8 +486,15 @@ const make = Effect.gen(function* () {
         .withLock(
           vmId,
           Effect.gen(function* () {
-            const handle = yield* runtime.ensure(vmId, { needs: "disk" });
-            const removed = yield* runGuestCommand(handle, {
+            const handle = yield* runtime
+              .ensure(vmId, { needs: "disk" })
+              .pipe(
+                Effect.asSome,
+                Effect.catchTags({ VmNotRunningError: () => Effect.succeedNone }),
+              );
+            // The VM was deleted meanwhile, and the worktree with it.
+            if (Option.isNone(handle)) return Option.none();
+            const removed = yield* runGuestCommand(handle.value, {
               command: removeWorktreeCommand(folder),
               cwd: VM_GUEST_HOME,
               maxOutputBytes: 16 * 1024,
@@ -509,8 +516,6 @@ const make = Effect.gen(function* () {
           }),
         )
         .pipe(
-          // The VM was deleted meanwhile, and the worktree with it.
-          Effect.catchTags({ VmNotRunningError: () => Effect.succeedNone }),
           Effect.interruptible,
           Effect.timeoutOption(REMOVE_WORKTREE_WAIT),
           Effect.map(Option.getOrElse(() => Option.some("other" as const))),
