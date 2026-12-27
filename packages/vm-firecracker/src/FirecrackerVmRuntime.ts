@@ -177,6 +177,7 @@ const requestReboot = (apiSocket: string, agent: GuestAgent.GuestAgentTarget) =>
 const GUEST_SYNC_TIMEOUT = Duration.seconds(10);
 const TERMINATE_GRACE = Duration.seconds(2);
 const MAX_EXEC_OUTPUT = 4 * 1024 * 1024;
+const MAX_PEEK_OUTPUT = 1024 * 1024;
 const MAX_UNIX_SOCKET_PATH = 107;
 // A stop job, or a kill, ends Firecracker within milliseconds; this only bounds a lost signal.
 const UNIT_EXIT_TIMEOUT = Duration.seconds(5);
@@ -2659,6 +2660,26 @@ const make = Effect.gen(function* () {
     yield* child.exit;
   }, Effect.scoped);
 
+  const peek = Effect.fnUntraced(
+    function* (vmId: VmId, input: VmCommand) {
+      const vm = threads.get(vmId)?.vm;
+      if (vm === undefined || vm.stopping || vm.paused !== undefined) return undefined;
+      const child = yield* agentOpen(vm, input, "exec");
+      const chunks: Array<Uint8Array> = [];
+      let size = 0;
+      yield* child.stdout.pipe(
+        Stream.takeWhile((chunk) => (size += chunk.length) <= MAX_PEEK_OUTPUT),
+        Stream.runForEach((chunk) => Effect.sync(() => chunks.push(chunk))),
+      );
+      if (size > MAX_PEEK_OUTPUT || (yield* child.exit).code !== 0) return undefined;
+      return Buffer.concat(chunks).toString("utf8");
+    },
+    Effect.scoped,
+    Effect.timeoutOption("2 seconds"),
+    Effect.map(Option.getOrUndefined),
+    Effect.orElseSucceed(() => undefined),
+  );
+
   const collect = (stream: Stream.Stream<Uint8Array, VmCommandError>) =>
     stream.pipe(
       Stream.runFold(
@@ -3349,6 +3370,7 @@ const make = Effect.gen(function* () {
   return {
     availability: availability.pipe(provideHost),
     ensure,
+    peek: (vmId: VmId, input: VmCommand) => peek(vmId, input).pipe(provideHost),
     stop,
     delete: deleteVm,
     state,

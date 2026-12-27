@@ -267,7 +267,7 @@ const requestTarget = (request: NodeHttp.IncomingMessage): URL | undefined => {
   }
 };
 
-const TUNNEL_PORT = 443;
+export const TUNNEL_PORT = 443;
 
 /** Exact names, or `*.example.com` for any name below example.com (not example.com itself). */
 const matchesHost = (entry: string, hostname: string) => {
@@ -277,7 +277,7 @@ const matchesHost = (entry: string, hostname: string) => {
     : hostname === pattern;
 };
 
-const isAllowlisted = (allowlist: ReadonlyArray<string>, hostname: string) =>
+export const isAllowlisted = (allowlist: ReadonlyArray<string>, hostname: string) =>
   allowlist.some((entry) => matchesHost(entry, hostname));
 
 // An exact name scores above every wildcard; among wildcards, the longest suffix wins.
@@ -322,13 +322,13 @@ const connectTarget = (authority: string) => {
   return match === null ? undefined : { hostname: match[1]!, port: Number(match[2]) };
 };
 
-const systemLookup = (hostname: string) =>
+export const systemLookup = (hostname: string) =>
   Effect.promise((): Promise<ReadonlyArray<VmResolvedAddress>> =>
     NodeDnsPromises.lookup(hostname, { all: true, verbatim: true }).catch(() => []),
   );
 
 // Only the checked addresses, all of them, so a broken IPv6 route does not block IPv4.
-const systemDial = (input: {
+export const systemDial = (input: {
   readonly hostname: string;
   readonly port: number;
   readonly addresses: ReadonlyArray<VmResolvedAddress>;
@@ -348,7 +348,7 @@ const systemDial = (input: {
  * The checks every `CONNECT` passes before anything is dialed. The name is resolved once and only
  * the returned addresses may be dialed, so a rebinding answer can't slip in.
  */
-const checkConnect = Effect.fn("VmProxy.checkConnect")(function* <
+export const checkConnect = Effect.fn("VmProxy.checkConnect")(function* <
   Policy extends Pick<VmNetworkPolicy, "allowlist">,
 >(input: {
   readonly authority: string;

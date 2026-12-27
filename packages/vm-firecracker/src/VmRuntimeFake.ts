@@ -344,6 +344,12 @@ export const layer = (
           if (states.get(vmId) !== "running") yield* setState(vmId, "running");
           return handle(vmId, createdDisk);
         }),
+        peek: (vmId: VmId, input: VmCommand) =>
+          Effect.sync(() =>
+            states.get(vmId) === "running"
+              ? options.exec?.({ type: "exec", vmId, ...input }).stdout
+              : undefined,
+          ),
         stop: (vmId: VmId) =>
           record({ type: "stop", vmId }).pipe(
             Effect.andThen(states.has(vmId) ? setState(vmId, "stopped") : Effect.void),

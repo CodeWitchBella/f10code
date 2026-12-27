@@ -82,6 +82,9 @@ export const vmGuestProxyEnv = (
   };
 };
 
+/** The guest's forwarders to the host's proxy, which only its own processes may use. */
+export const VM_GUEST_FORWARDER_PORTS: ReadonlySet<number> = new Set([80, 3128]);
+
 // Stable and short: socket paths must fit in 107 bytes, and dev servers share a T3 home.
 export function shortHash(text: string): string {
   let hash = 0xcbf29ce484222325n;
@@ -468,6 +471,12 @@ export class VmRuntime extends Context.Reference<{
    * layer (from `VmRepositorySource`).
    */
   readonly ensure: (vmId: VmId, options?: VmEnsureOptions) => Effect.Effect<VmHandle, VmError>;
+  /**
+   * What a guest command printed, from a VM that runs already: it neither wakes one nor keeps it
+   * from hibernating. Undefined without a running VM, and when the command failed, took longer than
+   * two seconds or printed more than 1 MiB.
+   */
+  readonly peek: (vmId: VmId, input: VmCommand) => Effect.Effect<string | undefined>;
   /** Shuts the VM down, and drops what a hibernated one kept in memory; its disk stays. */
   readonly stop: (vmId: VmId) => Effect.Effect<void>;
   /**
@@ -495,6 +504,7 @@ export class VmRuntime extends Context.Reference<{
   defaultValue: () => ({
     availability: Effect.succeed({ available: false, reason: "unsupported-platform" }),
     ensure: () => Effect.fail(notProvided),
+    peek: () => Effect.undefined,
     stop: () => Effect.void,
     delete: () => Effect.void,
     state: () => Stream.make({ status: "absent" }),

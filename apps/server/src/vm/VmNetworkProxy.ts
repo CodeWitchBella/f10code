@@ -15,6 +15,7 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { VmAccess as ResolvedVmAccess } from "@t3tools/shared/vmAccess";
+import { servePreview, type VmPreviewProxy } from "@t3tools/vm-firecracker/preview-proxy";
 import * as VmProxy from "@t3tools/vm-firecracker/proxy";
 import {
   VmProxyCaMadeAt,
@@ -78,6 +79,10 @@ export class VmNetworkProxy extends Context.Service<
     readonly servePage: (
       threadId: ThreadId,
     ) => Effect.Effect<Option.Option<VmProxy.VmPageProxy>, VmProxy.VmPageProxyError, Scope.Scope>;
+    /** The network of the browser that draws the VM's servers: the VM's own ports and its allowlist. */
+    readonly servePreview: (
+      vmId: VmId,
+    ) => Effect.Effect<VmPreviewProxy, VmProxy.VmPageProxyError, Scope.Scope | VmRuntime>;
     readonly bindPolicy: (bound: {
       readonly policyFor: PolicyFor;
       readonly replayFor: ReplayFor;
@@ -111,9 +116,28 @@ export const layer = Layer.effect(
         Deferred.await(mcpRoute).pipe(Effect.flatMap((serveMcp) => serveMcp(input))),
       ca,
     });
+    const previews = new Set<VmPreviewProxy>();
     return {
       ...proxy,
       caMadeAt: ca.madeAt,
+      recheck: Effect.suspend(() =>
+        Effect.forEach([proxy, ...previews], ({ recheck }) => recheck, { discard: true }),
+      ),
+      servePreview: Effect.fn("VmNetworkProxy.servePreview")(function* (vmId: VmId) {
+        const allowlist = Deferred.await(bound).pipe(
+          Effect.flatMap(({ threadFor }) => threadFor(vmId, undefined)),
+          Effect.flatMap((threadId) =>
+            threadId === undefined ? Effect.succeed(DENY_ALL) : policy(threadId),
+          ),
+          Effect.map((current) => current.allowlist),
+        );
+        const preview = yield* servePreview({ vmId, allowlist });
+        yield* Effect.acquireRelease(
+          Effect.sync(() => previews.add(preview)),
+          () => Effect.sync(() => previews.delete(preview)),
+        );
+        return preview;
+      }),
       servePage: Effect.fn("VmNetworkProxy.servePage")(function* (threadId: ThreadId) {
         const allowlist = policy(threadId).pipe(Effect.map((current) => current.allowlist));
         return (yield* allowlist).length === 0

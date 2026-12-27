@@ -39,6 +39,14 @@
       "types": "./src/VmProxy.ts",
       "import": "./src/VmProxy.ts"
     },
+    "./preview-proxy": {
+      "types": "./src/vmPreviewProxy.ts",
+      "import": "./src/vmPreviewProxy.ts"
+    },
+    "./guest-servers": {
+      "types": "./src/guestServers.ts",
+      "import": "./src/guestServers.ts"
+    },
     "./git-refs": {
       "types": "./src/gitRefs.ts",
       "import": "./src/gitRefs.ts"
