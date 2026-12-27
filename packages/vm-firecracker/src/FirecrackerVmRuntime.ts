@@ -176,6 +176,7 @@ const requestReboot = (apiSocket: string, agent: GuestAgent.GuestAgentTarget) =>
   HAS_CTRL_ALT_DEL ? sendCtrlAltDel(apiSocket) : GuestAgent.shutDown(agent);
 const GUEST_SYNC_TIMEOUT = Duration.seconds(10);
 const TERMINATE_GRACE = Duration.seconds(2);
+const KILL_GRACE = Duration.seconds(1);
 const MAX_EXEC_OUTPUT = 4 * 1024 * 1024;
 const MAX_PEEK_OUTPUT = 1024 * 1024;
 const MAX_UNIX_SOCKET_PATH = 107;
@@ -2503,9 +2504,15 @@ const make = Effect.gen(function* () {
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         if (yield* Deferred.isDone(exited)) return;
-        yield* kill("SIGTERM").pipe(Effect.ignore);
-        const ended = yield* Deferred.await(exited).pipe(Effect.timeoutOption(TERMINATE_GRACE));
-        if (Option.isNone(ended)) yield* kill("SIGKILL").pipe(Effect.ignore);
+        // The agent takes no signal while the process leaves its input unread.
+        const ended = yield* kill("SIGTERM").pipe(
+          Effect.ignore,
+          Effect.andThen(Deferred.await(exited)),
+          Effect.timeoutOption(TERMINATE_GRACE),
+        );
+        if (Option.isNone(ended)) {
+          yield* kill("SIGKILL").pipe(Effect.ignore, Effect.timeoutOption(KILL_GRACE));
+        }
       }),
     );
 

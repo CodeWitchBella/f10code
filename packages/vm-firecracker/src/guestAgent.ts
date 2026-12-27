@@ -4,6 +4,8 @@
  * outlives its connection, so a restore's vsock reset doesn't end it. Callers of `VmRuntime` never
  * see this.
  */
+import * as NodeNet from "node:net";
+
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -14,7 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import type * as Socket from "effect/socket/Socket";
+import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
 /** The guest port `t3-vm-agent.service` starts the agent on. */
@@ -45,6 +47,7 @@ const MAX_PAYLOAD = 1 << 20;
 /** A restore waits for it under its thread's lock. */
 const REATTACH_TIMEOUT = Duration.seconds(5);
 const HEADER = 5;
+const CLOSE_GRACE = Duration.seconds(1);
 
 export class GuestAgentError extends Schema.TaggedError<GuestAgentError>()("GuestAgentError", {
   reason: Schema.Literals(["connect", "refused", "protocol", "closed"]),
@@ -133,9 +136,37 @@ interface Connection {
   readonly next: Effect.Effect<Frame, GuestAgentError>;
 }
 
+/** Ends once what was sent is through, or soon after when the agent no longer reads. */
+const openSocket = Effect.fn("GuestAgent.openSocket")(function* (path: string) {
+  const connection = NodeNet.createConnection(path);
+  yield* Effect.addFinalizer(() =>
+    Effect.suspend(() => {
+      if (connection.connecting) connection.destroy();
+      else connection.destroySoon();
+      if (connection.writableLength === 0) return Effect.void;
+      return Effect.sleep(CLOSE_GRACE).pipe(
+        Effect.andThen(Effect.sync(() => connection.destroy())),
+        Effect.forkDetach,
+      );
+    }),
+  );
+  yield* Effect.callback<void, Socket.SocketError>((resume) => {
+    connection.once("connect", () => resume(Effect.void));
+    connection.on("error", (cause) =>
+      resume(
+        Effect.fail(
+          new Socket.SocketError({
+            reason: new Socket.SocketOpenError({ kind: "Unknown", cause }),
+          }),
+        ),
+      ),
+    );
+  });
+  return connection;
+});
+
 const connect = Effect.fn("GuestAgent.connect")(function* (target: GuestAgentTarget) {
-  const socket: Socket.Socket = yield* NodeSocket.makeNet({
-    path: target.path,
+  const socket: Socket.Socket = yield* NodeSocket.fromDuplex(openSocket(target.path), {
     openTimeout: "1 second",
   });
   const reader = yield* socket.reader.pipe(Effect.mapError(failure("connect")));
