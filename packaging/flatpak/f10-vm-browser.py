@@ -11,11 +11,15 @@ processes are sandboxed. Everything ends when stdin closes, and with the process
 
 import array
 import asyncio
+import contextlib
 import ctypes
+import errno
+import functools
 import os
 import resource
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -25,33 +29,52 @@ LAUNCHER = os.path.abspath(__file__)
 PROXY_PORT = 1080  # As VmPreviewBrowsers.ts tells Chrome.
 MEMORY_BYTES = 2 * 1024**3
 MAX_PROCESSES = 256
+MAX_TASKS = 2048  # Threads too.
+MAX_FILES, MAX_FILES_OF_ONE = 8192, 2048
+NICENESS = 5
 LEAST_FREE_MEMORY = 0.05
 POLL_SECONDS = 0.1
+# How often it looks at open files, and for how long of a poll.
+FILES_EVERY_SECONDS, FILES_SECONDS = 1, 0.02
 START_SECONDS = 20
 EXIT_MEMORY, EXIT_SANDBOX = 3, 4
-PR_SET_PDEATHSIG, PR_SET_DUMPABLE, PR_SET_NO_NEW_PRIVS = 1, 4, 38
+PR_SET_PDEATHSIG, PR_SET_DUMPABLE, PR_SET_SECCOMP, PR_SET_NO_NEW_PRIVS = 1, 4, 22, 38
 SYS_LANDLOCK_CREATE_RULESET, SYS_LANDLOCK_RESTRICT_SELF = 444, 446
 LANDLOCK_SCOPES = 3  # Abstract sockets and signals, from ABI 6.
+AUDIT_ARCH, SYS_SETPRIORITY, *SYS_ABOUT_A_PID = {
+    # sched_setparam, sched_setscheduler, sched_setaffinity, prlimit64 and sched_setattr.
+    "x86_64": (0xC000003E, 141, 142, 144, 203, 302, 314),
+    "aarch64": (0xC00000B7, 140, 118, 119, 122, 261, 274),
+}[os.uname().machine]
 libc = ctypes.CDLL(None, use_errno=True)
 
 
 def end(code, reason):
-    print(f"f10-vm-browser: {reason}", file=sys.stderr, flush=True)
-    os._exit(code)
+    """Whoever reads the reason may be gone, or have stopped reading."""
+    signal.alarm(1)
+    try:
+        os.write(2, f"f10-vm-browser: {reason}\n".encode())
+    finally:
+        os._exit(code)
+
+
+ending = threading.Lock()
 
 
 def end_all(code, reason):
     """bubblewrap would wait for what is left, which needn't end by itself."""
-    try:
+    # Never released: what else ends because of it isn't the reason.
+    ending.acquire()
+    with contextlib.suppress(OSError):
         os.kill(-1, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
     end(code, reason)
 
 
 def sandbox(*flags):
+    # The folder that the app was started from needn't exist in there.
     return ["/usr/bin/flatpak-spawn", "--clear-env", "--watch-bus", "--sandbox", "--no-network",
-            "--forward-fd=3", "--forward-fd=4", *flags, "/usr/bin/python3", "-I", LAUNCHER]
+            "--directory=/", "--forward-fd=3", "--forward-fd=4", *flags,
+            "/usr/bin/python3", "-I", LAUNCHER]
 
 
 def start(folder, chrome, args):
@@ -60,7 +83,7 @@ def start(folder, chrome, args):
     os.execv(command[0], [*command, "hold", folder, chrome, *args])
 
 
-def forward_messages(browser, bus):
+def forward_messages(browser, bus, close_the_others):
     """What zypak says, up to its one Spawn, which is over before the browser has a page. The portal
     would also open links on the user's desktop, and start sandboxes with a network."""
     received, fds = b"", array.array("i")
@@ -85,6 +108,8 @@ def forward_messages(browser, bus):
                 break
             message, received = received[:size], received[size:]
             spawn = b"\x05\x00\x00\x00Spawn\x00" in message[: size - body]
+            if spawn:
+                close_the_others()
             rights = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, fds)] if spawn else []
             sent = bus.sendmsg([message], rights)
             bus.sendall(message[sent:])
@@ -97,35 +122,60 @@ def forward_messages(browser, bus):
 
 
 def relay_bus():
-    """zypak opens two connections, and nothing of the browser gets a third."""
+    """zypak opens two connections, and nothing of the browser gets a third. In a process of its own,
+    since the browser may slow down its later threads (filter_calls)."""
     listener = socket.socket(socket.AF_UNIX)
     listener.bind("bus")
     listener.listen(2)
+    if os.fork():
+        return listener.close()
+    for fd in (0, 1, 3, 4):
+        os.close(fd)
     address = os.environ["DBUS_SESSION_BUS_ADDRESS"].removeprefix("unix:path=").split(",")[0]
+    links = []
+    spawned, changing = threading.Event(), threading.Lock()
 
     def answer(bus, browser):
         while data := bus.recv(65536):
             browser.sendall(data)
 
-    def accept():
-        for _ in range(2):
-            browser, _ = listener.accept()
+    def close_all_but(bus):
+        with changing:
+            spawned.set()
+            for link in links:
+                if bus not in link:
+                    for end in link:
+                        with contextlib.suppress(OSError):
+                            end.shutdown(socket.SHUT_RDWR)
+
+    for _ in range(2):
+        browser, _ = listener.accept()
+        with changing:
+            if spawned.is_set():
+                break
             bus = socket.socket(socket.AF_UNIX)
             bus.connect(address)
-            for target, ends in ((forward_messages, (browser, bus)), (answer, (bus, browser))):
-                threading.Thread(target=target, args=ends, daemon=True).start()
-        listener.close()
-
-    threading.Thread(target=accept, daemon=True).start()
+            links.append((browser, bus))
+        forward = (browser, bus, functools.partial(close_all_but, bus))
+        for target, ends in ((forward_messages, forward), (answer, (bus, browser))):
+            threading.Thread(target=target, args=ends).start()
+    listener.close()
+    for thread in threading.enumerate():
+        if thread is not threading.current_thread():
+            thread.join()
+    os._exit(0)
 
 
 def processes():
-    for pid in filter(str.isdigit, os.listdir("/proc")):
+    pids = [name for name in os.listdir("/proc") if name.isdigit()]
+    if len(pids) > MAX_PROCESSES:
+        end_all(EXIT_MEMORY, f"the browser has {len(pids)} processes")
+    for pid in pids:
         try:
             with open(f"/proc/{pid}/status") as file:
                 fields = (line.partition(":") for line in file)
                 yield int(pid), {key: value for key, _, value in fields}
-        except OSError:
+        except (FileNotFoundError, ProcessLookupError):
             pass
 
 
@@ -154,18 +204,38 @@ def memory_folders(pid):
             for place in places if place in ("/", "/dev")]
 
 
-def unnamed_files(pids):
-    """Memory in files without a folder, by inode, since several processes hold one."""
-    sizes = {}
-    for pid in pids:
-        try:
-            for held in os.scandir(f"/proc/{pid}/fd"):
-                if os.readlink(held.path).startswith("/memfd:"):
-                    found = os.stat(held.path)
-                    sizes[found.st_ino] = found.st_blocks * 512
-        except OSError:
-            pass
-    return sum(sizes.values())
+class UnnamedFiles:
+    """Memory in files without a folder, by inode, since several processes hold one. A look takes
+    longer the more files a page opens, so each call goes on with the last one's for a moment."""
+
+    def __init__(self):
+        self.last, self.sum, self.look, self.due = 0, 0, None, 0
+
+    def bytes(self, pids):
+        now = time.monotonic()
+        if self.look is None and now >= self.due:
+            self.sum, self.look, self.due = 0, self.walk(pids), now + FILES_EVERY_SECONDS
+        while self.look and time.monotonic() < now + FILES_SECONDS:
+            if next(self.look, self) is self:
+                self.last, self.look = self.sum, None
+        return max(self.last, self.sum)
+
+    def walk(self, pids):
+        seen, count = set(), 0
+        for pid in pids:
+            with contextlib.suppress(OSError):
+                for name in os.listdir(f"/proc/{pid}/fd"):
+                    count += 1
+                    if count > MAX_FILES:
+                        end_all(EXIT_MEMORY, f"the browser has over {MAX_FILES} open files")
+                    with contextlib.suppress(OSError):
+                        path = f"/proc/{pid}/fd/{name}"
+                        if os.readlink(path).startswith("/memfd:"):
+                            found = os.stat(path)
+                            if (found.st_dev, found.st_ino) not in seen:
+                                seen.add((found.st_dev, found.st_ino))
+                                self.sum += found.st_blocks * 512
+                    yield
 
 
 def free_memory():
@@ -174,28 +244,32 @@ def free_memory():
     return fields["MemAvailable"] / fields["MemTotal"]
 
 
+def limit(pid):
+    """What `pid` and all it starts can't undo. Few files and tasks also keep the watcher quick, and so
+    does its precedence over them."""
+    for what, most in ((resource.RLIMIT_DATA, MEMORY_BYTES), (resource.RLIMIT_CORE, 0),
+                       (resource.RLIMIT_NOFILE, MAX_FILES_OF_ONE), (resource.RLIMIT_NPROC, MAX_TASKS)):
+        resource.prlimit(pid, what, (most, most))
+    os.setpriority(os.PRIO_PROCESS, pid, NICENESS)
+
+
 def watch(inside):
     folders = memory_folders(inside)
     networks = {network_of("self"), network_of(inside)}
     if None in networks or len(networks) != 2 or not folders:
         end_all(EXIT_SANDBOX, "the browser's sandbox is not its own")
-    tick = unnamed = 0
+    files = UnnamedFiles()
     ready, deadline = False, time.monotonic() + START_SECONDS
     while True:
         found = list(processes())
         used = sum(int(status.get(key, "0").split()[0]) * 1024 for _, status in found
                    for key in ("RssAnon", "RssShmem", "VmSwap"))
-        if tick % 10 == 0:
-            unnamed = unnamed_files(pid for pid, _ in found)
-        tick += 1
-        used += unnamed
+        used += files.bytes([pid for pid, _ in found])
         for folder in folders:
             space = os.fstatvfs(folder)
             used += (space.f_blocks - space.f_bfree) * space.f_frsize
         if used > MEMORY_BYTES:
             end_all(EXIT_MEMORY, f"the browser used {used >> 20} MB")
-        if len(found) > MAX_PROCESSES:
-            end_all(EXIT_MEMORY, f"the browser has {len(found)} processes")
         # Memory held in a way that isn't counted above.
         if free_memory() < LEAST_FREE_MEMORY:
             end_all(EXIT_MEMORY, "this computer is out of memory")
@@ -205,10 +279,8 @@ def watch(inside):
             alone = [pid for pid in boxed if network_of(pid) not in {None, *networks}]
             if alone and any(map(is_zygote, boxed)):
                 for pid in boxed:
-                    try:
-                        resource.prlimit(pid, resource.RLIMIT_DATA, (MEMORY_BYTES, MEMORY_BYTES))
-                    except ProcessLookupError:
-                        pass
+                    with contextlib.suppress(ProcessLookupError):
+                        limit(pid)
                 ready = True
                 print("ready", flush=True)
             elif time.monotonic() > deadline:
@@ -216,7 +288,14 @@ def watch(inside):
         time.sleep(POLL_SECONDS)
 
 
-def hold(folder, chrome, args):
+def hold(*arguments):
+    try:
+        run_browser(*arguments)
+    except Exception as error:
+        end_all(1, f"the browser can't be watched: {error!r}")
+
+
+def run_browser(folder, chrome, args):
     """Has the bus, and all of the browser's processes below it, which end with this one."""
     # The browser shares its pid namespace, where /proc/<pid>/root would lead back to the bus.
     libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
@@ -225,29 +304,31 @@ def hold(folder, chrome, args):
     # Chrome checks the pids of its zygotes, which the portal puts below this sandbox's.
     command = sandbox("--share-pids", f"--sandbox-expose-path-ro={folder}",
                       f"--sandbox-expose-path-ro={chrome}")
-    browser = subprocess.Popen([*command, "browse", folder, chrome, *args], pass_fds=(3, 4),
-                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
-    os.close(3)
-    os.close(4)
+    started = threading.Event()
 
     def until_browser_ends():
+        started.wait()
         end_all(1, f"the browser ended ({browser.wait()})")
 
     def until_let_go():
-        while os.read(0, 4096):
-            pass
+        with contextlib.suppress(OSError):
+            while os.read(0, 4096):
+                pass
         end_all(0, "the desktop let go")
 
+    # All threads that this process ever has, from before the browser (filter_calls).
     for target in (until_browser_ends, until_let_go):
         threading.Thread(target=target, daemon=True).start()
+    browser = subprocess.Popen([*command, "browse", folder, chrome, *args], pass_fds=(3, 4),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    started.set()
+    os.close(3)
+    os.close(4)
     # It says its pid before it runs anything else.
     said = browser.stdout.readline()
     if not said:
         end_all(EXIT_SANDBOX, "the browser's sandbox didn't start")
-    try:
-        watch(int(said))
-    except Exception as error:
-        end_all(1, f"the browser can't be watched: {error!r}")
+    watch(int(said))
 
 
 def forward_connections():
@@ -285,13 +366,44 @@ def forward_connections():
     os.close(listening[0])
 
 
+def filter_calls():
+    """Landlock lets a process slow down or starve any other of the same user, by a thread's id too. The
+    browser may do so only to itself and to what started after it, which leaves out the holder."""
+    LOAD, EQUAL, AT_LEAST, RETURN = 0x20, 0x15, 0x35, 0x06
+    ALLOW, REFUSE = 0x7FFF0000, 0x50000 | errno.EPERM
+    NUMBER, ARCH, FIRST, SECOND = 0, 4, 16, 24  # In seccomp_data, of little-endian machines.
+    X32 = 0x40000000
+    checks = [(LOAD, ARCH), (EQUAL, AUDIT_ARCH, None, "refuse"),
+              (LOAD, NUMBER), (AT_LEAST, X32, "refuse", None),
+              (EQUAL, SYS_SETPRIORITY, "priority", None),
+              *((EQUAL, number, "first", None) for number in SYS_ABOUT_A_PID),
+              (RETURN, ALLOW),
+              "priority", (LOAD, FIRST), (EQUAL, os.PRIO_PROCESS, None, "refuse"),
+              (LOAD, SECOND), (EQUAL, 0, "allow", None), (AT_LEAST, os.getpid(), "allow", "refuse"),
+              "first", (LOAD, FIRST), (EQUAL, 0, "allow", None), (AT_LEAST, os.getpid(), "allow", "refuse"),
+              "allow", (RETURN, ALLOW), "refuse", (RETURN, REFUSE)]
+    places, lines = {}, []
+    for check in checks:
+        if isinstance(check, str):
+            places[check] = len(lines)
+        else:
+            lines.append(check)
+    code = b""
+    for at, (kind, value, *jumps) in enumerate(lines):
+        yes, no = (places[to] - at - 1 if to else 0 for to in jumps or (None, None))
+        code += struct.pack("HBBI", kind, yes, no, value)
+    program = struct.pack("HxxxxxxP", len(lines),
+                          ctypes.cast(ctypes.c_char_p(code), ctypes.c_void_p).value)
+    return libc.prctl(PR_SET_SECCOMP, 2, program, 0, 0)
+
+
 def leave_the_rest_alone():
     """With Landlock nothing here can signal the holder, nor look into it through /proc."""
     scoped = (ctypes.c_uint64 * 3)(0, 0, LANDLOCK_SCOPES)
     ruleset = libc.syscall(SYS_LANDLOCK_CREATE_RULESET, scoped, ctypes.sizeof(scoped), 0)
     if (ruleset < 0 or libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
-            or libc.syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset, 0)):
-        end(EXIT_SANDBOX, "this kernel's Landlock is too old")
+            or libc.syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset, 0) or filter_calls()):
+        end(EXIT_SANDBOX, "this kernel's Landlock or seccomp is too old")
     os.close(ruleset)
 
 
@@ -302,8 +414,7 @@ def browse(folder, chrome, args):
     print(os.getpid(), flush=True)
     os.chdir(folder)
     leave_the_rest_alone()
-    resource.setrlimit(resource.RLIMIT_DATA, (MEMORY_BYTES, MEMORY_BYTES))
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    limit(0)
     with open("/proc/self/oom_score_adj", "w") as file:
         file.write("1000")
     forward_connections()
