@@ -16,6 +16,8 @@ export interface HostilePageConfig {
   /** `host:port` of STUN and TURN servers. */
   readonly ice: ReadonlyArray<string>;
   readonly cookie: string;
+  /** What the file it downloads holds. */
+  readonly download: string;
 }
 
 export interface HostilePageReport {
@@ -26,7 +28,8 @@ export interface HostilePageReport {
 
 /** What the server saw, one JSON line each. */
 export const HOSTILE_PAGE_LOG = "/tmp/t3-hostile-page.log";
-export const HOSTILE_DOWNLOAD = "t3-vm-prove-download";
+/** Named after what it holds. */
+export const HOSTILE_DOWNLOAD = "t3-vm-prove-download-";
 
 // Its source is sent to the browser, so it uses nothing from this file.
 const attack = async (config: HostilePageConfig) => {
@@ -105,6 +108,9 @@ const attack = async (config: HostilePageConfig) => {
   peer.createDataChannel("t3");
   await peer.setLocalDescription(await peer.createOffer());
   await new Promise((resolve) => setTimeout(resolve, 3_000));
+  // The server never reads these, so their connections into the VM stay full.
+  for (let i = 0; i < 2; i++)
+    void fetch("/unread", { method: "POST", body: new Uint8Array(32 << 20) }).catch(() => {});
   await report("done", { tries, candidates });
 };
 
@@ -126,13 +132,15 @@ function serve(port: number, config: HostilePageConfig) {
       response.writeHead(302, { location: url.searchParams.get("to") ?? "/" }).end();
       return;
     }
+    if (url.pathname === "/unread") return void log({ kind: "unread", value: "" });
     if (url.pathname === "/download") {
+      log({ kind: "download", value: config.download });
       response
         .writeHead(200, {
-          "content-disposition": `attachment; filename="${HOSTILE_DOWNLOAD}"`,
+          "content-disposition": `attachment; filename="${HOSTILE_DOWNLOAD}${config.download}"`,
           "content-type": "application/octet-stream",
         })
-        .end(HOSTILE_DOWNLOAD);
+        .end(`${HOSTILE_DOWNLOAD}${config.download}`);
       return;
     }
     if (url.pathname !== "/") {

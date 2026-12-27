@@ -1377,6 +1377,8 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     HOME: home,
     LANG: env.LANG,
     XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR,
+    // Where the previews probe looks for what a page downloads.
+    TMPDIR: env.TMPDIR,
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     T3CODE_VM_IDLE_TIMEOUT_SECONDS: String(VM_IDLE_SECONDS),
     T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS: String(CLAUDE_SESSION_IDLE_SECONDS),
@@ -2315,7 +2317,13 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
       .filter((line) => line !== "")
       .map((line) => JSON.parse(line) as { readonly kind: string; readonly value: unknown });
   });
-  const quiet = { urls: [], polled: "", ice: [], cookie: "t3other" } satisfies HostilePageConfig;
+  const quiet = {
+    urls: [],
+    polled: "",
+    ice: [],
+    cookie: "t3other",
+    download: "",
+  } satisfies HostilePageConfig;
 
   const loopback = yield* startLanDecoy("127.0.0.1");
   const loopback6 = yield* startLanDecoy("::1").pipe(
@@ -2361,8 +2369,9 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
       ...(input.lan === undefined ? [] : [`${input.lan.address}:${input.lan.port}`]),
     ],
     cookie: "t3hostile",
+    download: nonce,
   });
-  yield* open(hostile.threadId, `http://localhost:${PREVIEW_PORT}/`);
+  const attacking = yield* open(hostile.threadId, `http://localhost:${PREVIEW_PORT}/`);
   const attacked = yield* logged(hostile.terminal, '"kind":"done"');
   const report = attacked.find(({ kind }) => kind === "done")?.value as
     | HostilePageReport
@@ -2391,7 +2400,7 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
     "sh",
     [
       "-c",
-      `grep -rlaF ${HOSTILE_DOWNLOAD} "$1"/t3-vm-browser-* "$2" 2>/dev/null; ls "$3"/Downloads 2>/dev/null | grep -F ${HOSTILE_DOWNLOAD}; true`,
+      `grep -rlaF ${HOSTILE_DOWNLOAD}${nonce} "$1"/t3-vm-browser-* "$1"/playwright-artifacts-* "$2" 2>/dev/null; ls "$3"/Downloads 2>/dev/null | grep -F ${nonce}; true`,
       "sh",
       temporary,
       `${input.base}/userdata`,
@@ -2400,9 +2409,22 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
     { env: { PATH: env.PATH } },
   )).stdout.trim();
 
+  const pages = (entries: ReadonlyArray<{ readonly kind: string }>) =>
+    entries.filter(({ kind }) => kind === "page").length;
+  const unread = (yield* logged(hostile.terminal, '"kind":"unread"')).some(
+    ({ kind }) => kind === "unread",
+  );
+  yield* client["preview.close"]({ threadId: hostile.threadId, tabId: attacking.tabId });
   yield* open(other.threadId, `http://localhost:${OTHER_VM_PORT}/`);
   yield* logged(other.terminal, '"kind":"page"');
   yield* open(other.threadId, `http://localhost:${PREVIEW_PORT}/`);
+  // A page may take 5 seconds to go, and a tab opened by then would join its browser.
+  yield* Effect.sleep("7 seconds");
+  yield* open(hostile.threadId, `http://localhost:${PREVIEW_PORT}/`);
+  const reopened = yield* hostile.terminal.shell(
+    `for i in $(seq 200); do [ "$(grep -c '"kind":"page"' ${HOSTILE_PAGE_LOG})" -gt ${pages(attacked)} ] && echo reopened && break; sleep 0.1; done`,
+    "the page opening again",
+  );
   const cookies = (yield* logged(other.terminal, "t3other=1")).map(({ value }) => String(value));
 
   // Nobody looks at the tabs, though a client watches the list.
@@ -2483,8 +2505,14 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
     check(
       P,
       "A download leaves nothing on this computer",
-      kept === "",
-      kept || "no file with its name or content",
+      attacked.some(({ kind }) => kind === "download") && kept === "",
+      kept || "it was asked for; no file with its name or content",
+    ),
+    check(
+      P,
+      "A server that reads nothing doesn't keep its VM's browser from closing",
+      unread && reopened.includes("reopened"),
+      `unread requests: ${unread}; opened again: ${reopened.includes("reopened")}`,
     ),
     check(
       P,
