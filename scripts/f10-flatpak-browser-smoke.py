@@ -32,6 +32,10 @@ def fail(reason):
 
 def stop():
     for process in reversed(started):
+        if process.stdin:
+            # Its sandboxes end by themselves; without the portal parts of them would stay.
+            process.stdin.close()
+            time.sleep(1)
         if process.poll() is None:
             process.terminate()
             try:
