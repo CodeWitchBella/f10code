@@ -29,6 +29,7 @@ import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { makePreviewFrameWindow } from "./PreviewFrameWindow.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
+import * as VmBrowsers from "./VmBrowsers.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { RtcChannelRequest, upgradeTransport } from "../rtc/RtcChannelRequest.ts";
 
@@ -339,6 +340,7 @@ const isBrowserUnavailable = Schema.is(
     PreviewBrowser.PreviewBrowserInstallError,
     PreviewBrowser.PreviewBrowserInstallingError,
     PreviewBrowser.PreviewBrowserUnsupportedError,
+    VmBrowsers.VmBrowserError,
   ]),
 );
 const encodeHostSetup = Schema.encodeSync(Schema.fromJsonString(PreviewStreamHostSetup));

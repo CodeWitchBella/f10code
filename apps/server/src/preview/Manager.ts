@@ -19,6 +19,7 @@ import {
   newPreviewTabId,
   normalizePreviewUrl,
 } from "@t3tools/shared/preview";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -133,6 +134,7 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
   const threads = yield* ProjectionStore.ProjectionStoreV2;
+  const inFlatpak = yield* HostProcess.InFlatpak;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
@@ -195,13 +197,23 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
     function* (input) {
-      // A VM thread's localhost is in its VM, not on this machine. An unreadable thread counts as one.
-      const inVm = yield* threads.getThreadShell(input.threadId).pipe(
+      const vm = yield* threads.getThreadShell(input.threadId).pipe(
         Effect.map((shell) => shell?.isolation === "vm"),
-        Effect.orElseSucceed(() => true),
+        Effect.mapError((cause) => new PreviewUnavailableError({ reason: "unreadable", cause })),
       );
-      if (inVm) return yield* new PreviewUnavailableError({});
       const runtime = input.runtime;
+      // A VM thread's localhost is in its VM, which only the server's browser for that VM reaches.
+      if (vm) {
+        const reason =
+          input.automationOwner !== undefined
+            ? "agent"
+            : runtime !== "server"
+              ? "client"
+              : inFlatpak
+                ? "flatpak"
+                : undefined;
+        if (reason !== undefined) return yield* new PreviewUnavailableError({ reason });
+      }
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
       const updatedAt = yield* currentIsoTimestamp;
@@ -214,7 +226,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         canGoBack: false,
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
-        ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+        ...(vm ? { vm: true, headless: true } : {}),
+        ...(vm || input.profileId === undefined ? {} : { profileId: input.profileId }),
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),

@@ -82,7 +82,7 @@ export class VmNetworkProxy extends Context.Service<
     /** The network of the browser that draws the VM's servers: the VM's own ports and its allowlist. */
     readonly servePreview: (
       vmId: VmId,
-    ) => Effect.Effect<VmPreviewProxy, VmProxy.VmPageProxyError, Scope.Scope | VmRuntime>;
+    ) => Effect.Effect<VmPreviewProxy, VmProxy.VmPageProxyError, Scope.Scope>;
     readonly bindPolicy: (bound: {
       readonly policyFor: PolicyFor;
       readonly replayFor: ReplayFor;

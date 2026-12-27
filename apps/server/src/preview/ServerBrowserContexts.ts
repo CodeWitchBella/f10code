@@ -141,6 +141,17 @@ export const presentAsChrome = async (
   if (identity) await cdp.send("Emulation.setUserAgentOverride", identity);
 };
 
+/** The one context of a browser that keeps nothing, for pages that may not save a file either. */
+export const connectBrowser = async (transport: ConnectOverCDPTransport) => {
+  const browser = await loadPlaywright().chromium.connectOverCDP(transport, { timeout: 30_000 });
+  stubWorkerBadges(browser);
+  return browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 2,
+    acceptDownloads: false,
+  });
+};
+
 export class ServerBrowserContexts {
   private readonly options: Options;
   private readonly contexts = new Map<string, Promise<BrowserContext>>();

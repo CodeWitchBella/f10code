@@ -41,6 +41,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
+import * as VmBrowsers from "./VmBrowsers.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
@@ -491,6 +492,7 @@ const dependencies = Layer.mergeAll(
     measurePage: () => Effect.never,
   }),
   PreviewAgentActivity.layer,
+  Layer.succeed(VmBrowsers.VmBrowsers, { openTab: () => Effect.die("No thread here is in a VM.") }),
   fakeContextsLayer,
 ).pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-server-browser-" })),

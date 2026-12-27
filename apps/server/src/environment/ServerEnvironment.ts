@@ -316,6 +316,7 @@ export const make = Effect.gen(function* () {
       ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
       ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
       serverBrowser: true,
+      vmServerPreviews: hostPlatform === "linux" && !(yield* HostProcess.InFlatpak),
       // False, unlike absent, still lists the links made earlier, to forget them.
       peerLinks: yield* MachineLinking,
       threadHandoffBlocked: true,

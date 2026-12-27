@@ -191,6 +191,11 @@ export const PreviewSessionSnapshot = Schema.Struct({
   runtime: Schema.optional(PreviewRuntime),
   /** The server runs this tab in headless Chromium, so the desktop streams it like other clients. */
   headless: Schema.optional(Schema.Boolean),
+  /**
+   * The page runs with a VM's network: its localhost is the VM's. No client may open its address
+   * anywhere else, where it would name another machine, nor save or take files from it.
+   */
+  vm: Schema.optional(Schema.Literal(true)),
   automationOwner: Schema.optional(Schema.String),
   reveal: Schema.optional(Schema.Boolean),
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
@@ -436,10 +441,23 @@ export class PreviewClearProfileError extends Schema.TaggedError<PreviewClearPro
 
 export class PreviewUnavailableError extends Schema.TaggedError<PreviewUnavailableError>()(
   "PreviewUnavailableError",
-  {},
+  {
+    /** Older servers omit it. */
+    reason: Schema.optionalKey(Schema.Literals(["agent", "flatpak", "client", "unreadable"])),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {
   override get message() {
-    return "Previews are not available in VM threads: localhost here is this machine, not the VM.";
+    switch (this.reason) {
+      case "flatpak":
+        return "The Flatpak can't open a VM's servers yet: its browser has no sandbox there.";
+      case "client":
+        return "Only this server's own browser opens a VM thread's servers. Update this client.";
+      case "unreadable":
+        return "This thread could not be read, so no browser tab opens for it.";
+      default:
+        return "Previews are not available in VM threads: localhost here is this machine, not the VM.";
+    }
   }
 }
 

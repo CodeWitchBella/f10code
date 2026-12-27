@@ -144,6 +144,7 @@ import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
+import * as VmBrowsers from "./preview/VmBrowsers.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -184,6 +185,7 @@ import * as VmForge from "./vm/VmForge.ts";
 import * as VmThreads from "./vm/VmThreads.ts";
 import * as VmGivenCredentials from "./vm/VmGivenCredentials.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
+import * as VmServers from "./vm/VmServers.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -910,6 +912,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   VmTaskAccess.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   VmWorkspaceFiles.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   VmEditorAccess.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+  VmServers.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   Layer.mergeAll(VmDelegation.layer, VmCredentials.layer, VmThreads.layer).pipe(
     Layer.provide(Layer.mergeAll(ProjectionStoreV2.layer, VmBranches.layer)),
   ),
@@ -1105,7 +1108,13 @@ const layerMakeRoutes = Layer.mergeAll(
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(
-      Layer.provide(Layer.merge(DesktopBrowserChannel.layer, PreviewAgentActivity.layer)),
+      Layer.provide(
+        Layer.mergeAll(
+          DesktopBrowserChannel.layer,
+          PreviewAgentActivity.layer,
+          VmBrowsers.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+        ),
+      ),
     ),
   ),
   // The same channel ServerBrowser has, by layer memoization.

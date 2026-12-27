@@ -35,7 +35,6 @@ const MAX_HANDSHAKE_BYTES = 519;
 
 const SUCCEEDED = 0;
 const COMMAND_NOT_SUPPORTED = 7;
-/** Chrome shows it as ERR_SOCKS_CONNECTION_HOST_UNREACHABLE, and every other as a failure. */
 const BLOCKED = 4;
 const NOT_LISTENING = 5;
 

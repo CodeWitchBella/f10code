@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import { BrowserProfileId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -30,7 +30,7 @@ const layer = PreviewManager.layer.pipe(
 );
 
 it.layer(layer)("PreviewManager on VM threads", (it) => {
-  it.effect("refuses VM threads and threads it can't read", () =>
+  it.effect("opens VM threads only in the server's browser, and none it can't read", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const sql = yield* SqlClient.SqlClient;
@@ -45,11 +45,25 @@ it.layer(layer)("PreviewManager on VM threads", (it) => {
         SET payload_json = json_remove(payload_json, '$.modelSelection')
         WHERE thread_id = ${UNREADABLE_THREAD}`;
       const manager = yield* PreviewManager.PreviewManager;
-      for (const threadId of [VM_THREAD, UNREADABLE_THREAD]) {
-        const error = yield* Effect.flip(manager.open({ threadId, url: "localhost:5173" }));
+      for (const input of [
+        { threadId: VM_THREAD },
+        { threadId: VM_THREAD, runtime: "desktop" },
+        { threadId: VM_THREAD, runtime: "server", automationOwner: "agent" },
+        { threadId: UNREADABLE_THREAD, runtime: "server" },
+      ] as const) {
+        const error = yield* Effect.flip(manager.open({ ...input, url: "localhost:5173" }));
         expect(error._tag).toBe("PreviewUnavailableError");
-        expect((yield* manager.list({ threadId })).sessions).toHaveLength(0);
+        expect((yield* manager.list(input)).sessions).toHaveLength(0);
       }
+      const opened = yield* manager.open({
+        threadId: VM_THREAD,
+        runtime: "server",
+        url: "localhost:5173",
+        profileId: BrowserProfileId.make("default"),
+      });
+      // Headless from the start, so a desktop never draws it itself.
+      expect(opened).toMatchObject({ vm: true, headless: true });
+      expect(opened.profileId).toBeUndefined();
     }),
   );
 });
