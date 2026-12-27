@@ -179,6 +179,15 @@ const DESKTOP_MISSED_WARNING =
 const sleepUntil = (deadline: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - Date.now())));
 
+const settledWithin = async (work: Promise<unknown>, limitMs: number) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limitMs);
+  });
+  await Promise.race([work.catch(constVoid), limit]);
+  clearTimeout(timer);
+};
+
 const awaitViewer = async (tab: ServerTab, timeoutMs: number) => {
   const attached = (tab.viewerAttached ??= Promise.withResolvers());
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -634,6 +643,8 @@ const IDLE_SWEEP_INTERVAL = "1 minute";
 const DOWNLOAD_LIMIT = 20;
 const ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS = 5_000;
 const PAGE_CLOSE_GRACE_MS = 5_000;
+/** A page that hangs answers nothing, and a viewer that leaves holds up the server's exit. */
+const VIEWER_CLEANUP_LIMIT_MS = 1_000;
 const DOWNLOAD_MAX_BYTES = 1024 * 1024 * 1024;
 
 // Cut between grapheme clusters: half an emoji serializes to a lone surrogate escape, which
@@ -3918,11 +3929,13 @@ const make = Effect.gen(function* () {
       }),
       (session) =>
         Effect.promise(() =>
-          session
-            .send("Page.stopScreencast")
-            .catch(constVoid)
-            .then(() => session.detach())
-            .catch(constVoid),
+          settledWithin(
+            session
+              .send("Page.stopScreencast")
+              .catch(constVoid)
+              .then(() => session.detach()),
+            VIEWER_CLEANUP_LIMIT_MS,
+          ),
         ),
     );
     const quality = Math.min(100, Math.max(1, Math.round(input.quality)));
@@ -4109,10 +4122,13 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.andThen(settleVmVisibility(tab))),
       () =>
         Effect.promise(async () => {
-          await tab.control.disconnect(viewer.id, async () => {
-            await releaseViewerInput(viewer, session);
-            viewer.requestedSize = null;
-          });
+          await settledWithin(
+            tab.control.disconnect(viewer.id, async () => {
+              await releaseViewerInput(viewer, session);
+              viewer.requestedSize = null;
+            }),
+            VIEWER_CLEANUP_LIMIT_MS,
+          );
           tab.viewers.delete(viewer);
           if (tab.desktop && !tab.closing) await applySetting(tab, tab.setting);
           broadcastControl(tab);

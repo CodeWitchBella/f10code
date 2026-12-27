@@ -2383,7 +2383,16 @@ it.effect.each([
           expect(yield* Queue.size(resumes)).toBe(0);
           return;
         }
-        yield* Scope.close(viewerScope, Exit.void);
+        // A viewer of a hung page still leaves, or the server could not stop and save its VMs.
+        const detaching = yield* Queue.unbounded<void>();
+        session.detach.mockImplementation(() => {
+          Queue.offerUnsafe(detaching, undefined);
+          return lateAnswer ? Promise.resolve() : stalled.promise.then(() => {});
+        });
+        const leaving = yield* Scope.close(viewerScope, Exit.void).pipe(Effect.forkScoped);
+        if (kind === "viewer") yield* Queue.take(detaching);
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(2_000));
+        yield* Fiber.join(leaving);
         expect((yield* snapshot).accessibilityTree).toEqual(expect.any(String));
         expect(captures()).toBe(lateAnswer ? 3 : 2);
       }),
