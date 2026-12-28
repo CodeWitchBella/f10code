@@ -1,3 +1,6 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the renderer's Kotlin source.
+import * as NodeFS from "node:fs";
+
 import { vmAllowsLoad } from "@t3tools/shared/pageNetwork";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -345,33 +348,128 @@ describe("markdownLinksJson", () => {
 });
 
 describe("markdownWithBlockedImages", () => {
+  const evil = "https://evil.example/a?s=1";
   const block = (markdown: string) =>
     markdownWithBlockedImages(markdown, {
       mayLoad: (url) => vmAllowsLoad(["ok.example"], url),
       blockedLabel: (url) => `blocked ${url}`,
     });
-  const link = "[blocked https://evil.example/a?s=1](<https://evil.example/a?s=1>)";
+  const link = `[blocked ${evil}](<${evil}>)`;
+
+  // The Android renderer's own patterns, as its source has them.
+  const renderer = NodeFS.readFileSync(
+    new URL(
+      "../../../Modules/T3Markdown/android/src/main/java/com/margelo/nitro/app/t3markdown/HybridT3MarkdownView.kt",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const kotlinPattern = (after: string, end: string) => {
+    const from = renderer.indexOf(after) + after.length;
+    return [...renderer.slice(from, renderer.indexOf(end, from)).matchAll(/^ *\+? *(".*")/gm)]
+      .map((literal) => JSON.parse(literal[1]!) as string)
+      .join("");
+  };
+  const inline = kotlinPattern("private const val INLINE_PATTERN =", "\n\n");
+  const withReferences =
+    inline + kotlinPattern("private val INLINE_REF_RE = Regex(\n      INLINE_PATTERN +", "\n    )");
+
+  /**
+   * Whatever the renderer could fetch, wherever it starts to read, with emphasis and table cells
+   * cutting the text as they do there. An image that names a definition is a leak.
+   */
+  const fetched = (markdown: string) => {
+    const urls = new Set<string>();
+    const pattern = new RegExp(markdown.includes("]:") ? withReferences : inline, "y");
+    const read = (text: string) => {
+      for (let at = 0; at < text.length; at += 1) {
+        pattern.lastIndex = at;
+        const match = pattern.exec(text);
+        if (match === null) continue;
+        const image = match[4] ?? match[5] ?? (match[18] === undefined ? null : `ref ${match[18]}`);
+        if (image !== null) urls.add(image);
+        for (const inner of match.slice(9, 14)) if (inner !== undefined) read(inner);
+      }
+    };
+    for (const line of markdown.split("\n"))
+      for (const cell of [line, ...line.split("|")]) read(cell);
+    return [...urls];
+  };
+
+  it("knows the renderer's patterns", () => {
+    expect(fetched("a ![x](https://a.b/c) **![y](<d e>)**")).toEqual(["https://a.b/c", "d e"]);
+    expect(fetched("![x][r]\n\n[r]: https://a.b/c")).toEqual(["ref x"]);
+  });
 
   it.each([
-    ["- a ![x](https://evil.example/a?s=1) b", `- a ${link} b`],
-    ["> <img src='https://evil.example/a?s=1'>", `> ${link}`],
-    ["[![x](https://evil.example/a?s=1)](https://ok.example)", `[${link}](https://ok.example)`],
-    ["![x][r]\n\n[r]: https://evil.example/a?s=1", `${link}\n\n[r]: https://evil.example/a?s=1`],
-    // The renderer reads what this scan can't; it finds no image there either.
-    ["![a\nb](https://evil.example/a)", "!\\[a\nb](https://evil.example/a)"],
+    [`- a ![x](${evil}) b`, `- a ${link} b`],
+    [`> <img src='${evil}'>`, `> ${link}`],
+    [`[![x](${evil})](https://ok.example)`, `[${link}](https://ok.example)`],
+    [`![x][r]\n\n[r]: ${evil}`, `${link}\n\n[r]: ${evil}`],
+    [`!![x](${evil})`, `!\u200B${link}`],
     // Read as the renderer does, which unescapes first.
     [
       "![x](https://ok.example\\@evil.example/)",
       "[blocked https://ok.example@evil.example/](<https://ok.example@evil.example/>)",
     ],
-  ])("never leaves the renderer an image it may not load: %s", (markdown, expected) => {
+    ["a ![x](https://ok.example/a.png) b", "a ![x](<https://ok.example/a.png>) b"],
+    [
+      '![a [b] \\] c](https://ok.example/a_b.png "Title")',
+      "![a b c](<https://ok.example/a_b.png>)",
+    ],
+    [
+      "![x][r]\n\n[r]: https://ok.example/a_b",
+      "![x](<https://ok.example/a%5Fb>)\n\n[r]: https://ok.example/a_b",
+    ],
+  ])("leaves the renderer only allowed images: %s", (markdown, expected) => {
     expect(block(markdown)).toBe(expected);
   });
 
-  it.each(["a ![x](https://ok.example/a.png) b", "`vec![1]`", "```\nvec![1](x)\n```", "\\![a](b)"])(
-    "leaves the rest as it is: %s",
-    (markdown) => {
-      expect(block(markdown)).toBe(markdown);
-    },
-  );
+  it.each([
+    `![x](${evil})`,
+    `![a\nb](${evil})`,
+    `\`\` a \` ![x](${evil}) \`\``,
+    `\` ![x](${evil}) \`\``,
+    `\\\` ![x](${evil}) \``,
+    `\`\` ![x](${evil}) \`\`\``,
+    `!![x](${evil})`,
+    `!!![x](${evil})`,
+    `![a[b](${evil})](https://ok.example/b)`,
+    `![a\\](${evil})](https://ok.example/b)`,
+    `![![x](${evil})](https://ok.example/b)`,
+    `![x](https://ok.example/![y](${evil}))`,
+    `\`\`\`\n     \`\`\`\n![x](${evil})\n\`\`\``,
+    `\`\`\`\n\u00A0\`\`\`\n![x](${evil})\n\`\`\``,
+    `    a\n    \`\`\`\n![x](${evil})`,
+    `a | b\n--|--\n\`\`\` | ![x](${evil})\nc | ![x](${evil})`,
+    `<pre>\n\`\`\`\n</pre>\n![x](${evil})\n\`\`\``,
+    `<div>\n\`\`\`\n\n![x](${evil})\n\`\`\``,
+    `<!--\n\n\`\`\`\n--> \n![x](${evil})`,
+    `- \`\`\`\n  ![x](${evil})\n  \`\`\``,
+    `> \`\`\`\n![x](${evil})`,
+    `> [r]: ${evil}\n\n[r]: https://ok.example/b\n\n![r]`,
+    `[r]: https://ok.example/b\n[R ]: ${evil}\n\n![r][]`,
+    `[x]: ${evil}\n\n**a ![x](https://ok.example/**) b`,
+    `[x]: ${evil}\n\n_a ![x](https://ok.example/_) b`,
+    `> [x]: ${evil}\n\n~~a ![x](https://ok.example/~~) b`,
+    `[x]: ${evil}\n\n| ![x](https://ok.example/\\|) |\n|--|`,
+    `[ ]: ${evil}\n\n**a ![](https://ok.example/**) b`,
+    `[a \`](https://ok.example/b) ![x](${evil}) \``,
+    `| a \`b | ![x](${evil}) \` |\n|--|--|`,
+    `<a href='\`'>![x](${evil})\``,
+    `<https://a.b/\`>![x](${evil})\``,
+    `![x](<https://ok.example/a> "t" )![x](${evil})`,
+    `![x](\n${evil})`,
+    `\r![x](${evil})`,
+  ])("lets no text make another image: %j", (markdown) => {
+    const loaded = fetched(block(markdown));
+    expect(loaded.filter((url) => !vmAllowsLoad(["ok.example"], url))).toEqual([]);
+  });
+
+  it("leaves code blocks as they are, to be read and copied", () => {
+    const code = `\`\`\`md\nvec![1](x) ![x](${evil})\n\`\`\``;
+    expect(block(code)).toBe(code);
+    expect(block(`<b>\n\n${code}\n![x](${evil})`)).toBe(`<b>\n\n${code}\n${link}`);
+    expect(block("`vec![1]`")).toBe("`vec!\u200B[1]`");
+  });
 });

@@ -74,15 +74,14 @@ function preparedMarkdown(
   windowsDrivePaths: boolean | undefined,
   imagePolicy: MarkdownImagePolicy | null,
 ): string {
-  const markdown =
-    imagePolicy === null
-      ? markdownWithHtmlImages(text)
-      : markdownWithBlockedImages(text, imagePolicy);
-  // Only the iOS renderer parses with md4c; Android's links these URLs itself.
-  return markdownWithMultilineFileLinks(
+  const markdown = markdownWithHtmlImages(text);
+  const prepared = markdownWithMultilineFileLinks(
+    // Only the iOS renderer parses with md4c; Android's links these URLs itself.
     Platform.OS === "ios" ? markdownWithNativeAutolinks(markdown) : markdown,
     windowsDrivePaths,
   );
+  // Last, so that nothing after it can make an image.
+  return imagePolicy === null ? prepared : markdownWithBlockedImages(prepared, imagePolicy);
 }
 
 let prewarmHost: T3MarkdownView | null = null;
