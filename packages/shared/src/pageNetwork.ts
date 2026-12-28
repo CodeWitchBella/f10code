@@ -4,6 +4,10 @@
  * the desktop shell and the phone bridge read the hosts back and write their own.
  */
 
+import { isVmHostAllowlisted, normalizeVmHostName } from "@t3tools/contracts";
+
+import type { McpAppCsp } from "./mcpApp.ts";
+
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const NAME = `(?:${LABEL}\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?`;
 const ENTRY = new RegExp(`^(\\*\\.)?(${NAME})$`);
@@ -16,6 +20,46 @@ const PATTERN = new RegExp(`^"https://(\\{:sub\\.\\}\\+)?(${NAME})/\\*"$`);
 const LOCAL_NAME = /(?:^|\.)(?:localhost|local|internal|arpa)$/;
 /** A page over the "http" channel has 64 KiB for its whole head. */
 const MAX_HEADER_LENGTH = 32 * 1024;
+
+/** Its host ends the way every address parser ends it: no user, escape, space or backslash. */
+const NAMED_HTTPS_URL = /^https:\/\/((?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]*\.?)(?::443)?(?:[/?#]|$)/i;
+
+/**
+ * Whether a VM thread's `allowlist` lets a client load `url` with nobody asking for it, as it lets
+ * the VM connect. An allowlist that isn't known allows nothing. Give it the address as the loader
+ * gets it, since address parsers differ.
+ */
+export function vmAllowsLoad(allowlist: ReadonlyArray<string> | undefined, url: string): boolean {
+  if (/^(?:data|blob):/i.test(url)) return true;
+  const host = normalizeVmHostName(NAMED_HTTPS_URL.exec(url)?.[1] ?? "");
+  return (
+    allowlist !== undefined &&
+    host !== "" &&
+    !LOCAL_NAME.test(host) &&
+    isVmHostAllowlisted(allowlist, host)
+  );
+}
+
+/**
+ * What of an MCP app's declared domains a VM thread's allowlist lets it have. Never a frame: its
+ * document would bring its own network, without the app's limits.
+ */
+export function vmMcpAppCsp(
+  csp: McpAppCsp | undefined,
+  allowlist: ReadonlyArray<string>,
+): McpAppCsp {
+  const allowed = (domains: ReadonlyArray<string> | undefined) =>
+    domains?.filter((domain) => {
+      const host = /^(?:https|wss):\/\/([^:]+)(?::443)?$/i.exec(domain)?.[1]?.toLowerCase() ?? "";
+      // An entry matches a `*.` domain as it does any name: when it covers all below it.
+      return host !== "" && !LOCAL_NAME.test(host) && isVmHostAllowlisted(allowlist, host);
+    }) ?? [];
+  return {
+    connectDomains: allowed(csp?.connectDomains),
+    resourceDomains: allowed(csp?.resourceDomains),
+    baseUriDomains: allowed(csp?.baseUriDomains),
+  };
+}
 
 const RESPONSE_ORIGIN = "response-origin";
 

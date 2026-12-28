@@ -8,7 +8,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 
-import type { VmId } from "@t3tools/contracts";
+import { isVmHostAllowlisted, type VmId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as Option from "effect/Option";
@@ -18,7 +18,6 @@ import * as Stream from "effect/Stream";
 
 import {
   checkConnect,
-  isAllowlisted,
   systemDial,
   systemLookup,
   TUNNEL_PORT,
@@ -239,7 +238,7 @@ export const servePreview = Effect.fn("VmPreviewProxy.serve")(function* (
     if (socket.destroyed) return;
     connections.set(socket, checked.hostname);
     // Again, now that a recheck finds it: the list may have changed during the lookup.
-    if (!isAllowlisted(yield* options.allowlist, checked.hostname)) {
+    if (!isVmHostAllowlisted(yield* options.allowlist, checked.hostname)) {
       return socket.end(socksReply(BLOCKED));
     }
     const upstream = dial({
@@ -307,7 +306,7 @@ export const servePreview = Effect.fn("VmPreviewProxy.serve")(function* (
     port: address.port,
     recheck: Effect.map(options.allowlist, (allowlist) => {
       for (const [socket, hostname] of connections) {
-        if (hostname !== undefined && !isAllowlisted(allowlist, hostname)) socket.destroy();
+        if (hostname !== undefined && !isVmHostAllowlisted(allowlist, hostname)) socket.destroy();
       }
     }),
     setAwake: (next) =>

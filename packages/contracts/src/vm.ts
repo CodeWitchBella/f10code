@@ -71,6 +71,20 @@ export function normalizeVmHostName(name: string): string {
   return name.trim().toLowerCase().replace(/\.$/u, "");
 }
 
+/**
+ * Whether an allowlist lets `hostname`, as `normalizeVmHostName` returns it, through: exact names, or
+ * `*.example.com` for any name below example.com (not example.com itself).
+ */
+export const isVmHostAllowlisted = (allowlist: ReadonlyArray<string>, hostname: string) =>
+  allowlist.some((entry) => vmHostMatches(entry, hostname));
+
+export function vmHostMatches(entry: string, hostname: string): boolean {
+  const pattern = normalizeVmHostName(entry);
+  return pattern.startsWith("*.")
+    ? hostname.endsWith(pattern.slice(1)) && hostname.length > pattern.length - 1
+    : hostname === pattern;
+}
+
 /** T3 Code's own guest routes, which no allowlist entry may name. */
 export function isVmInternalHostName(name: string): boolean {
   return name === "t3.internal" || name.endsWith(".t3.internal");
@@ -824,6 +838,11 @@ export const VmState = Schema.Struct({
   shared: Schema.optionalKey(Schema.Literals(["vm", "folder"])),
   /** The user gave this VM credentials of its own, which go with it. */
   givenCredentials: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The network allowlist as it is now, by which clients load what the guest wrote. Absent, so
+   * nothing is allowed, while it can't be read and from older servers.
+   */
+  allowlist: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
   failure: Schema.optionalKey(
     Schema.Struct({

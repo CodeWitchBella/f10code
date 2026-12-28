@@ -30,7 +30,7 @@ import {
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
 } from "@t3tools/shared/htmlRender";
-import { pageNetworkHeaders } from "@t3tools/shared/pageNetwork";
+import { pageNetworkHeaders, vmMcpAppCsp } from "@t3tools/shared/pageNetwork";
 import { hostPreviewMimeTypeFromExtension, isEpubReaderPath } from "@t3tools/shared/filePreview";
 import {
   DESKTOP_READINESS_CHALLENGE_MAX_LENGTH,
@@ -72,7 +72,7 @@ import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
-import { vmPageAllowlist } from "./assets/vmPageNetwork.ts";
+import { vmAppAllowlist, vmPageAllowlist } from "./assets/vmPageNetwork.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { vmFileResponse } from "./assets/vmFileResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -166,7 +166,7 @@ export function assetResponseHeaders(
     /** The CSP source of a project page's own files. */
     readonly ownFiles?: string | undefined;
     readonly framed?: boolean;
-    /** Only for a VM thread's `html_render` page: the hosts it may reach. */
+    /** Only for a VM thread's `html_render` page or MCP app: the hosts it may reach. */
     readonly vmAllowlist?: ReadonlyArray<string> | undefined;
   },
 ): Record<string, string> {
@@ -347,10 +347,14 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       return HttpServerResponse.text("MCP app is too large to preview.", { status: 413 });
     }
     const stored = new TextDecoder().decode(bytes);
-    const csp = readStoredMcpAppCsp(stored);
+    const declared = readStoredMcpAppCsp(stored);
+    const { vmAllowlist } = asset;
+    const csp = vmAllowlist === undefined ? declared : vmMcpAppCsp(declared, vmAllowlist);
     // Also as a header: older pages can hold the policy tag where browsers ignore it.
     headers["Content-Security-Policy"] = `${HTML_SANDBOX}; ${mcpAppContentSecurityPolicy(csp)}`;
-    headers["Connection-Allowlist"] = mcpAppConnectionAllowlist(csp);
+    headers["Connection-Allowlist"] = mcpAppConnectionAllowlist(csp, {
+      noRedirects: vmAllowlist !== undefined,
+    });
     const html = pipe(stored, injectMcpAppThemeBootstrap, injectMcpAppCookieBootstrap);
     // Never return the proof in a readable cross-origin fetch or cache it for one.
     const proof = asset.mcpAppDocumentProof;
@@ -989,7 +993,9 @@ export const layerAssetRoute = HttpRouter.add(
         vmAllowlist:
           "pageAttachmentId" in asset && asset.pageAttachmentId !== undefined
             ? yield* vmPageAllowlist(asset.pageAttachmentId)
-            : undefined,
+            : "appAttachmentId" in asset && asset.appAttachmentId !== undefined
+              ? yield* vmAppAllowlist(asset.appAttachmentId)
+              : undefined,
       },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],

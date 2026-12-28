@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { pageNetworkHeaders, readPageHosts } from "./pageNetwork.ts";
+import { pageNetworkHeaders, readPageHosts, vmAllowsLoad } from "./pageNetwork.ts";
 
 describe("pageNetworkHeaders", () => {
   it("allows no address that the VM proxy would refuse", () => {
@@ -58,5 +58,50 @@ describe("pageNetworkHeaders", () => {
     expect(
       pageNetworkHeaders(Array.from({ length: 2_000 }, (_, n) => `host-${n}.example.com`)),
     ).toBeNull();
+  });
+});
+
+describe("vmAllowsLoad", () => {
+  const allowlist = ["Api.Example.com.", "*.example.org", "*.t3.internal", "*.localhost"];
+
+  it("loads from no address that the VM proxy would refuse", () => {
+    for (const [url, allowed] of [
+      ["https://api.example.com", true],
+      ["https://api.example.com/a?b=https://evil.example#c", true],
+      ["HTTPS://API.example.com.:443/", true],
+      ["https://a.b.example.org/x", true],
+      ["data:image/png;base64,AAAA", true],
+      ["blob:https://app.invalid/1", true],
+      ["https://evil.example/?leak", false],
+      ["https://example.org/", false],
+      ["https://.example.org/", false],
+      ["https://evilexample.org/", false],
+      ["https://a.example.org.evil.example/", false],
+      ["http://api.example.com/", false],
+      ["https://api.example.com:8443/", false],
+      ["https://api.example.com@evil.example/", false],
+      ["https://api.example.com:443@evil.example/", false],
+      ["https://evil.example\\@api.example.com/", false],
+      ["https://api.example.com\\.evil.example/", false],
+      ["https://api.example.com\t.evil.example/", false],
+      ["https://evil.example%2F.example.org/", false],
+      ["https:api.example.com/", false],
+      ["//api.example.com/", false],
+      ["https://\u0430pi.example.com/", false],
+      ["https://127.0.0.1/", false],
+      ["https://0x7f.1/", false],
+      ["https://[::1]/", false],
+      ["https://x.t3.internal/", false],
+      ["https://a.localhost/", false],
+      ["file:///etc/passwd", false],
+      ["", false],
+    ] as const) {
+      expect([url, vmAllowsLoad(allowlist, url)]).toEqual([url, allowed]);
+    }
+  });
+
+  it("loads from no host while the allowlist isn't known", () => {
+    expect(vmAllowsLoad(undefined, "https://api.example.com/")).toBe(false);
+    expect(vmAllowsLoad(undefined, "data:,x")).toBe(true);
   });
 });

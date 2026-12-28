@@ -247,6 +247,8 @@ export type ResolvedAsset =
       readonly mcpAppDocumentProof?: string;
       /** For an HTML attachment shown as a page of its own. */
       readonly pageAttachmentId?: string;
+      /** For an attachment shown as an MCP app. */
+      readonly appAttachmentId?: string;
     }
   | {
       readonly kind: "bytes";
@@ -1229,7 +1231,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ...(claims.fileName !== undefined ? { fileName: claims.fileName } : {}),
       ...(claims.mimeType !== undefined ? { mimeType: claims.mimeType } : {}),
       ...(claims.renderIntent === "mcp-app"
-        ? { renderIntent: "mcp-app" as const }
+        ? { renderIntent: "mcp-app" as const, appAttachmentId: claims.attachmentId }
         : claims.mimeType === "text/html" && !claims.download
           ? { pageAttachmentId: claims.attachmentId }
           : {}),

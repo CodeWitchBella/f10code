@@ -3395,6 +3395,7 @@ export const layerVmWsRpc = VmWsRpcGroup.toLayer(
       | ProjectStore.ProjectStoreV2
       | ServerSettings.ServerSettingsService
       | ThreadManagementService.ThreadManagementService
+      | VmAccess.VmAccess
       | VmTaskAccess.VmTaskAccess
       | VmTaskRaises
     >();

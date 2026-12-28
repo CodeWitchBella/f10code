@@ -230,7 +230,13 @@ export function readStoredMcpAppCsp(html: string): McpAppCsp | undefined {
  * The `Connection-Allowlist` for an app with this policy. A domain that a URL parser refuses or
  * rewrites is left out: the header would name another host.
  */
-export function mcpAppConnectionAllowlist(csp: McpAppCsp | undefined): string {
+export function mcpAppConnectionAllowlist(
+  csp: McpAppCsp | undefined,
+  options?: {
+    /** Refuse redirects, which the browser checks against neither this list nor a VM's. */
+    readonly noRedirects?: boolean;
+  },
+): string {
   const patterns = new Set<string>();
   for (const domains of [csp?.connectDomains, csp?.resourceDomains, csp?.frameDomains]) {
     for (const domain of domains ?? []) {
@@ -244,7 +250,7 @@ export function mcpAppConnectionAllowlist(csp: McpAppCsp | undefined): string {
     }
   }
   // Declared services may redirect; the content policy still checks where a request goes.
-  return patterns.size === 0 ? "()" : `(${[...patterns].join(" ")});redirects=allow`;
+  return `(${[...patterns].join(" ")})${patterns.size === 0 || options?.noRedirects ? "" : ";redirects=allow"}`;
 }
 
 const escapeAttribute = (value: string) =>

@@ -28,6 +28,8 @@ import { EventSinkV2 } from "./orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
+import { ServerSettingsService } from "./serverSettings.ts";
+import * as VmAccess from "./vm/VmAccess.ts";
 import * as VmTaskAccess from "./vm/VmTaskAccess.ts";
 import * as VmTaskRaises from "./vm/VmTaskRaises.ts";
 import {
@@ -169,11 +171,23 @@ it.effect("streams a thread's VM state, who shares it included, and deletes its 
         ),
       ],
     });
-    assert.equal((yield* nextState).shared, "folder");
+    const shared = yield* nextState;
+    assert.equal(shared.shared, "folder");
+    const settings = yield* ServerSettingsService;
+    const allow = (vmNetworkAllowlist: ReadonlyArray<string>) =>
+      settings.updateSettings({ vmNetworkAllowlist });
+    yield* allow(["api.example.com"]);
+    // The new thread's defaults can come first.
+    const allowed = yield* nextState.pipe(
+      Effect.repeat({ until: (state) => state.allowlist?.length === 1 }),
+    );
+    assert.deepEqual(allowed.allowlist, ["api.example.com"]);
+    yield* allow([]);
+    assert.deepEqual((yield* nextState).allowlist, []);
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        makeMcpTestBaseLayer({ prefix: "t3-ws-vm-" }),
+        VmAccess.layer.pipe(Layer.provideMerge(makeMcpTestBaseLayer({ prefix: "t3-ws-vm-" }))),
         VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
         Layer.succeed(SourceControlDiscovery.SourceControlDiscovery, {
           discover: Effect.die("no VM opens in an editor here"),

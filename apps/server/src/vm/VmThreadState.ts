@@ -1,10 +1,12 @@
 import { type ThreadId, threadVmId, VmId, type VmState, vmThreadFolder } from "@t3tools/contracts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Stream from "effect/Stream";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { VmAccess } from "./VmAccess.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
 import { vmIdOf, vmMembers } from "./VmMembers.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
@@ -60,6 +62,13 @@ export const vmThreadState = (threadId: ThreadId) =>
         ),
         Stream.changes,
       );
+      const access = yield* VmAccess;
+      const allowlist = Stream.succeed(undefined).pipe(
+        Stream.merge(access.changes),
+        Stream.mapEffect(() => access.forThread(threadId)),
+        Stream.map((current) => current?.access.allowlist),
+        Stream.changesWith((a, b) => Equal.equals(a, b)),
+      );
       const workspace = yield* VmThreadWorkspace;
       return runtime.state(vmId).pipe(
         Stream.zipLatestWith(shared, (state, sharing): VmState =>
@@ -67,6 +76,9 @@ export const vmThreadState = (threadId: ThreadId) =>
         ),
         Stream.zipLatestWith(hasGiven, (state, has) =>
           has ? { ...state, givenCredentials: true as const } : state,
+        ),
+        Stream.zipLatestWith(allowlist, (state, hosts): VmState =>
+          hosts === undefined ? state : { ...state, allowlist: hosts },
         ),
         Stream.zipLatestWith(workspace.checkingOut(vmId), (state, checkingOut) =>
           checkingOut ? { ...state, checkingOut: true as const } : state,

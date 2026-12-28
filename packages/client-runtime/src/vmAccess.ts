@@ -70,6 +70,11 @@ export const vmThreadHasFiles = (
   return vm && vm.status !== "absent" && vm.checkingOut !== true;
 };
 
+/** The hosts a VM thread's content may load from. Undefined, so none, until the server has said. */
+export const vmThreadAllowlist = (
+  state: AsyncResult.AsyncResult<VmState, unknown>,
+): ReadonlyArray<string> | undefined => AsyncResult.getOrElse(state, () => undefined)?.allowlist;
+
 type VmStateAtom<E> = Atom.Atom<AsyncResult.AsyncResult<VmState, E>>;
 
 const vmStatesBeingRead = new Set<object>();

@@ -14,11 +14,13 @@ import * as NodeTls from "node:tls";
 
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
+  isVmHostAllowlisted,
   isVmInternalHostName,
   normalizeVmHostName,
   type ThreadId,
   type VmId,
   VM_HOST_NAME_MAX_LENGTH,
+  vmHostMatches,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isLocalAddress } from "@t3tools/shared/localAddress";
@@ -269,24 +271,13 @@ const requestTarget = (request: NodeHttp.IncomingMessage): URL | undefined => {
 
 export const TUNNEL_PORT = 443;
 
-/** Exact names, or `*.example.com` for any name below example.com (not example.com itself). */
-const matchesHost = (entry: string, hostname: string) => {
-  const pattern = normalizeVmHostName(entry);
-  return pattern.startsWith("*.")
-    ? hostname.endsWith(pattern.slice(1)) && hostname.length > pattern.length - 1
-    : hostname === pattern;
-};
-
-export const isAllowlisted = (allowlist: ReadonlyArray<string>, hostname: string) =>
-  allowlist.some((entry) => matchesHost(entry, hostname));
-
 // An exact name scores above every wildcard; among wildcards, the longest suffix wins.
 const specificity = (entry: string) =>
   entry.startsWith("*.") ? entry.length : Number.MAX_SAFE_INTEGER;
 
 const credentialFor = (credentials: ReadonlyArray<VmHostCredential>, hostname: string) =>
   credentials
-    .filter((credential) => matchesHost(credential.host, hostname))
+    .filter((credential) => vmHostMatches(credential.host, hostname))
     .reduce<VmHostCredential | undefined>(
       (best, credential) =>
         best === undefined || specificity(credential.host) > specificity(best.host)
@@ -366,7 +357,8 @@ export const checkConnect = Effect.fn("VmProxy.checkConnect")(function* <
     return { result: "forbidden", hostname } as const;
   }
   const policy = yield* input.policy;
-  if (!isAllowlisted(policy.allowlist, hostname)) return { result: "forbidden", hostname } as const;
+  if (!isVmHostAllowlisted(policy.allowlist, hostname))
+    return { result: "forbidden", hostname } as const;
   const addresses = yield* input.lookup(hostname);
   if (addresses.length === 0) return { result: "unresolved", hostname } as const;
   if (addresses.some(({ address, family }) => isLocalAddress(address, family))) {
@@ -916,7 +908,7 @@ export const make = Effect.fnUntraced(function* (
       const credential = credentialFor(policy?.credentials ?? [], hostname)?.header;
       if (
         policy === undefined ||
-        !isAllowlisted(policy.allowlist, hostname) ||
+        !isVmHostAllowlisted(policy.allowlist, hostname) ||
         sent.some((header) => !sameHeader(header, credential))
       ) {
         connection.close();
@@ -959,7 +951,7 @@ export const make = Effect.fnUntraced(function* (
         named === undefined ||
         normalizeHostname(named.hostname) !== hostname ||
         (named.port !== "" && named.port !== String(TUNNEL_PORT)) ||
-        !isAllowlisted(policy.allowlist, hostname)
+        !isVmHostAllowlisted(policy.allowlist, hostname)
       ) {
         return yield* deny({ threadId, hostname, method, response });
       }

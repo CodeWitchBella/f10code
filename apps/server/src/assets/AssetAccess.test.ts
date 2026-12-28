@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@t3tools/shared/projectFavicon";
-import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
+import { injectMcpAppCsp, MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -2370,7 +2370,11 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           });
 
         const shared = yield* Layer.build(Layer.merge(layerTest, Layer.succeedContext(services)));
-        const page = (attachmentId: string) =>
+        const page = (
+          attachmentId: string,
+          html = "<p>ok</p>",
+          intent: { readonly renderIntent?: "mcp-app" } = {},
+        ) =>
           Effect.gen(function* () {
             const config = yield* ServerConfig.ServerConfig;
             const fs = yield* FileSystem.FileSystem;
@@ -2378,10 +2382,10 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
             yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
             yield* fs.writeFileString(
               path.join(config.attachmentsDir, `${attachmentId}.html`),
-              "<p>ok</p>",
+              html,
             );
             const issued = yield* issueAssetUrl({
-              resource: { _tag: "attachment", attachmentId, disposition: "inline" },
+              resource: { _tag: "attachment", attachmentId, disposition: "inline", ...intent },
             });
             return `http://localhost${issued.relativeUrl}`;
           }).pipe(Effect.provide(shared));
@@ -2440,6 +2444,35 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         expect(
           yield* load(framed(render), { findAttachmentThread: () => unreadable }),
         ).toMatchObject(offline);
+
+        // An MCP app gets what it declared of the thread's allowlist.
+        const domains = [
+          "https://api.example.com",
+          "https://*.sub.example.org",
+          "https://example.org",
+          "https://evil.example",
+          "http://api.example.com",
+          "https://api.example.com:8443",
+        ];
+        const app = (threadId: ThreadId) =>
+          page(
+            createAttachmentId(threadId, "html")!,
+            injectMcpAppCsp("<!doctype html>app", {
+              connectDomains: [...domains, "wss://api.example.com"],
+              resourceDomains: domains,
+              frameDomains: domains,
+            }),
+            { renderIntent: "mcp-app" },
+          ).pipe(Effect.flatMap((url) => load(framed(url))));
+        const vmApp = yield* app(vmThread);
+        expect(vmApp.allowlist).toBe('("https://api.example.com/*" "https://*.sub.example.org/*")');
+        expect(vmApp.policy).toContain(
+          "connect-src https://api.example.com https://*.sub.example.org wss://api.example.com;",
+        );
+        expect(vmApp.policy).toContain("frame-src blob:;");
+        expect(vmApp.policy).not.toMatch(/evil|http:|8443/);
+        expect((yield* app(screenshotItem.threadId)).policy).toContain("https://evil.example");
+        expect((yield* app(ThreadId.make("no-such-thread"))).allowlist).toBe("()");
 
         yield* allow(["api.example.net"]);
         expect((yield* load(framed(render))).allowlist).toBe(
