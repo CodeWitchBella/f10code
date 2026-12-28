@@ -100,12 +100,10 @@ export function useMediaActions(source: MediaActionSource) {
       }
       if (pageMedia?.loads(source.src) !== true) return source.src;
       const { url, release } = pageMedia.acquire(source.src);
-      try {
-        return await url;
-      } finally {
-        // Past the read of it that follows.
-        setTimeout(release, 60_000);
-      }
+      // Past the read of it that follows.
+      const releaseLater = () => void setTimeout(release, 60_000);
+      void url.then(releaseLater, releaseLater);
+      return url;
     }
     const { environmentId, resource } = source.asset;
     const connection = readHttpPreparedConnection(environmentId);
