@@ -89,7 +89,9 @@ export const toKeyboardInputEvents = (
   params: Record<string, unknown>,
 ): Array<Electron.KeyboardInputEvent> => {
   const bits = typeof params["modifiers"] === "number" ? params["modifiers"] : 0;
-  const modifiers = MODIFIER_BITS.flatMap(([bit, name]) => (bits & bit ? [name] : []));
+  // Playwright types a capital with no Shift, for which Electron tells the page a small letter.
+  const shifted = /^[A-Z]$/u.test(String(params["key"])) && (bits & 7) === 0 ? 8 : 0;
+  const modifiers = MODIFIER_BITS.flatMap(([bit, name]) => ((bits | shifted) & bit ? [name] : []));
   const text = typeof params["text"] === "string" ? params["text"] : "";
   const chars = [...text].map((char) => ({ type: "char" as const, keyCode: char, modifiers }));
   const keyCode = keyCodeFor(typeof params["key"] === "string" ? params["key"] : "");
