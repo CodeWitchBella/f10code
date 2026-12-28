@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EnvironmentId,
   EventId,
   GuestShareId,
   GuestStreamEvent,
@@ -181,6 +182,27 @@ const encodeHistory = Schema.encodeEffect(
   Schema.fromJsonString(Schema.toCodecJson(Schema.Array(OrchestrationV2ThreadHistoryPage))),
 );
 
+/** How the owner keeps the thread, and where it came from. Each says `kept-private`. */
+const PRIVATE_THREAD_FIELDS = {
+  branch: "kept-private",
+  tags: ["kept-private"],
+  group: { id: "group", name: "kept-private" },
+  handoff: {
+    state: "failed",
+    handoffId: "handoff",
+    environmentId: EnvironmentId.make("elsewhere"),
+    label: "kept-private",
+    lastError: "kept-private",
+  },
+  linkOrigin: { sessionId: "session", label: "kept-private" },
+  delegatedFrom: {
+    environmentId: EnvironmentId.make("elsewhere"),
+    threadId: ThreadId.make("elsewhere"),
+    title: "kept-private",
+  },
+  opens: { openedAt: 1, score: 1, picks: [{ query: "kept-private", at: 1 }] },
+} as const;
+
 /** What only the owner sees of a VM and their computer. Each says `kept-private` somewhere. */
 const PRIVATE_ITEMS: ReadonlyArray<object> = [
   { type: "system_notice", message: "kept-private", networkBlocked: { hostname: "kept-private" } },
@@ -263,9 +285,25 @@ it.effect("leaves what is only the owner's out of every way a guest reads the th
         ...payload,
       } as OrchestrationV2TurnItem,
     });
-    const writePrivate = (when: string) =>
-      eventSink.write({
+    const writePrivate = Effect.fnUntraced(function* (when: string) {
+      const { thread, runs } = yield* orchestrator.getThreadProjection(threadId);
+      yield* eventSink.write({
         events: [
+          {
+            ...event(`thread-${when}`),
+            type: "thread.metadata-updated",
+            payload: { ...thread, ...PRIVATE_THREAD_FIELDS },
+          },
+          {
+            ...event(`visit-${when}`),
+            type: "thread.visit-recorded",
+            payload: { lastVisitedAt: now, opens: PRIVATE_THREAD_FIELDS.opens },
+          },
+          {
+            ...event(`run-${when}`),
+            type: "run.updated",
+            payload: { ...runs[0]!, outputSchema: { title: "kept-private" } },
+          },
           {
             ...event(`session-${when}`),
             type: "provider-session.updated",
@@ -277,7 +315,7 @@ it.effect("leaves what is only the owner's out of every way a guest reads the th
               cwd: "/home/kept-private/project",
               model: null,
               capabilities: CodexProviderCapabilities,
-              extensionStatuses: [],
+              extensionStatuses: [{ key: "status", text: "kept-private" }],
               createdAt: now,
               updatedAt: now,
               lastError: null,
@@ -287,6 +325,7 @@ it.effect("leaves what is only the owner's out of every way a guest reads the th
           item(`setup-${when}`, SETUP_NOTICE),
         ],
       });
+    });
 
     yield* writePrivate("old");
     yield* eventSink.write({
@@ -363,7 +402,13 @@ it.effect("leaves what is only the owner's out of every way a guest reads the th
       received.flatMap((next) =>
         next.type === "thread" && next.item.kind === "event" ? [next.item.event.type] : [],
       ),
-      ["provider-session.updated", "turn-item.updated", "thread.metadata-updated"],
+      [
+        "thread.metadata-updated",
+        "run.updated",
+        "provider-session.updated",
+        "turn-item.updated",
+        "thread.metadata-updated",
+      ],
     );
     assert.notMatch(yield* encodeEvents(received), /kept-private/);
   }).pipe(Effect.provide(Layer.suspend(() => layerTest))),

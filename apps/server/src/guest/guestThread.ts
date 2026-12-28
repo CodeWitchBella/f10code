@@ -3,12 +3,19 @@
 import {
   missingWorkspacePath,
   type OrchestrationV2AppThread,
-  type OrchestrationV2CheckpointScope,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ExecutionNode,
+  type OrchestrationV2PlanArtifact,
   type OrchestrationV2ProviderSession,
+  type OrchestrationV2ProviderSessionDetached,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
+  type OrchestrationV2RunAttempt,
+  type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
+  type OrchestrationV2SubagentWorkflow,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
@@ -18,13 +25,51 @@ type ItemType = OrchestrationV2TurnItem["type"];
 type ItemOf<Type extends ItemType> = Extract<OrchestrationV2TurnItem, { readonly type: Type }>;
 type SharedField = keyof OrchestrationV2TurnItem;
 
-/** `true` shows a field, a function shows a part of it. Only a field that may be absent can be left out. */
+/**
+ * What a guest sees of a record: `true` shows a field, a function shows a part of it. Only a field
+ * that may be absent can be left out. Every field is named, so a new one doesn't compile until
+ * someone decides, and one this server doesn't know stays hidden.
+ */
 type Fields<Of> = {
   readonly [Key in keyof Of]-?:
     | true
     | ((value: Exclude<Of[Key], undefined>) => Of[Key])
     | ({} extends Pick<Of, Key> ? false : never);
 };
+
+/** The record itself when all of it shows. */
+function shownFields<Of extends object>(record: Of, fields: Fields<Of>): Of {
+  const rules = fields as Readonly<
+    Record<string, boolean | ((value: unknown) => unknown) | undefined>
+  >;
+  let changed = false;
+  const shown: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(record)) {
+    const rule = rules[name];
+    const next = typeof rule === "function" && value !== undefined ? rule(value) : value;
+    if (rule === undefined || rule === false || (next === undefined && value !== undefined)) {
+      changed = true;
+      continue;
+    }
+    changed ||= next !== value;
+    shown[name] = next;
+  }
+  // Every required field has a rule that keeps it.
+  return changed ? (shown as Of) : record;
+}
+
+const only =
+  <Of extends object>(fields: Fields<Of>) =>
+  (record: Of): Of =>
+    shownFields(record, fields);
+
+const each =
+  <Of>(show: (record: Of) => Of) =>
+  (records: ReadonlyArray<Of>): ReadonlyArray<Of> =>
+    records.map(show);
+
+const none = (): ReadonlyArray<never> => [];
+const nothing = (): null => null;
 
 const SHARED_FIELDS: Fields<Pick<ItemOf<"reasoning">, SharedField>> = {
   type: true,
@@ -56,9 +101,8 @@ const withoutMissingFolder = (message: string) =>
     : "This thread's workspace folder no longer exists or is not a directory.";
 
 /**
- * Every field of every item, so a new one doesn't compile until someone decides whether guests see
- * it, and one this server doesn't know stays hidden. Hosts, credentials and limits of the owner's,
- * other threads and the text of file changes are not part of the conversation.
+ * Hosts, credentials and limits of the owner's, other threads and the text of file changes are not
+ * part of the conversation.
  */
 const ITEM_FIELDS: {
   readonly [Type in ItemType]: Fields<Omit<ItemOf<Type>, SharedField>> | "hidden";
@@ -263,22 +307,7 @@ export function guestItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnIte
 function showItem(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem | null {
   const own = ITEM_FIELDS[item.type] as (typeof ITEM_FIELDS)[ItemType] | undefined;
   if (own === undefined || own === "hidden" || saysWhatIsHidden(item)) return null;
-  const fields = { ...SHARED_FIELDS, ...own } as Readonly<
-    Record<string, boolean | ((value: unknown) => unknown) | undefined>
-  >;
-  let changed = false;
-  const shown: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(item)) {
-    const field = fields[name];
-    if (field === true || (typeof field === "function" && value === undefined)) {
-      shown[name] = value;
-      continue;
-    }
-    changed = true;
-    if (typeof field === "function") shown[name] = field(value);
-  }
-  // Every required field has a rule that keeps it.
-  return changed ? (shown as unknown as OrchestrationV2TurnItem) : item;
+  return shownFields(item, { ...SHARED_FIELDS, ...own } as Fields<OrchestrationV2TurnItem>);
 }
 
 /** Positions stay as they are: clients number the rows they show, and cursors name items. */
@@ -293,111 +322,430 @@ const guestRows = <Row extends { readonly item: OrchestrationV2TurnItem }>(
 /** Folders of the owner's computer usually hold their user name. Where one is required, this is it. */
 const HIDDEN_FOLDER = ".";
 
-const guestThread = ({
-  vmId: _vmId,
-  vmWorktreePath: _vmWorktreePath,
-  vmAccess: _vmAccess,
-  toolOverrides: _toolOverrides,
-  ...shown
-}: OrchestrationV2AppThread): OrchestrationV2AppThread => ({ ...shown, worktreePath: null });
-
-const guestRun = (run: OrchestrationV2Run): OrchestrationV2Run => {
-  const { workspacePreparation, ...shown } = run;
-  if (workspacePreparation === undefined) return run;
-  if (workspacePreparation.type === "existing_worktree") return shown;
-  if (workspacePreparation.type === "root") return run;
-  const { repositories: _repositories, ...preparation } = workspacePreparation;
-  return { ...shown, workspacePreparation: preparation };
-};
-
-const guestSubagent = (subagent: OrchestrationV2Subagent): OrchestrationV2Subagent => {
-  if (subagent.workflow?.runHandles === undefined) return subagent;
-  const { runHandles: _runHandles, ...workflow } = subagent.workflow;
-  return { ...subagent, workflow };
-};
-
-const guestProviderSession = (
-  session: OrchestrationV2ProviderSession,
-): OrchestrationV2ProviderSession => ({
-  ...session,
-  cwd: HIDDEN_FOLDER,
-  lastError: session.lastError === null ? null : withoutMissingFolder(session.lastError),
+/** How the owner keeps their thread, where it came from and what it may reach are not shown. */
+const guestThread = only<OrchestrationV2AppThread>({
+  id: true,
+  createdBy: true,
+  creationSource: true,
+  projectId: true,
+  title: true,
+  providerInstanceId: true,
+  modelSelection: true,
+  runtimeMode: true,
+  interactionMode: true,
+  branch: nothing,
+  worktreePath: nothing,
+  linkedPullRequest: false,
+  pullRequests: false,
+  branchPullRequest: false,
+  issues: false,
+  activeProviderThreadId: true,
+  historyOrigin: false,
+  linkOrigin: false,
+  delegatedFrom: false,
+  workflowRun: false,
+  handoff: false,
+  movedSubagentBranches: false,
+  lineage: true,
+  forkedFrom: true,
+  createdAt: true,
+  updatedAt: true,
+  archivedAt: true,
+  settledOverride: nothing,
+  settledAt: nothing,
+  unsettledAt: false,
+  snoozedUntil: false,
+  snoozedAt: false,
+  lastSnoozeWakeAt: false,
+  limitRecovery: false,
+  // The guest's own: their view of the share is made from it.
+  guestShare: true,
+  pinnedAt: false,
+  autoSettleDisabledAt: false,
+  pinOrderKey: false,
+  activeOrderKey: false,
+  activeOrderAt: false,
+  tags: false,
+  group: false,
+  toolOverrides: false,
+  isolation: true,
+  vmId: false,
+  vmWorktreePath: false,
+  vmAccess: false,
+  lastVisitedAt: nothing,
+  opens: false,
+  titleRegeneration: false,
+  lastTitleRegeneration: false,
+  titleRenamed: false,
+  rollbackRequestId: false,
+  rollbackFailure: false,
+  rollbackUnrestored: false,
+  deletedAt: true,
 });
 
-const guestProviderThread = (
-  providerThread: OrchestrationV2ProviderThread,
-): OrchestrationV2ProviderThread => {
-  if (providerThread.nativeMetadata?.cursorStoreCwd === undefined) return providerThread;
-  const { cursorStoreCwd: _cursorStoreCwd, ...nativeMetadata } = providerThread.nativeMetadata;
-  return { ...providerThread, nativeMetadata };
-};
-
-const guestCheckpointScope = (
-  scope: OrchestrationV2CheckpointScope,
-): OrchestrationV2CheckpointScope => ({
-  ...scope,
-  cwd: HIDDEN_FOLDER,
-  ...(scope.repositoryPath === undefined ? {} : { repositoryPath: HIDDEN_FOLDER }),
+const guestRun = only<OrchestrationV2Run>({
+  id: true,
+  threadId: true,
+  ordinal: true,
+  providerInstanceId: true,
+  modelSelection: true,
+  providerThreadId: true,
+  userMessageId: true,
+  rootNodeId: true,
+  activeAttemptId: true,
+  status: true,
+  queuePosition: true,
+  queueHeld: true,
+  explicitQueue: true,
+  steerWhenReadyRunId: true,
+  requestedAt: true,
+  startedAt: true,
+  completedAt: true,
+  checkpointId: true,
+  contextHandoffId: true,
+  restartContinuationOfRunId: true,
+  manualContinuationOfRunId: true,
+  usageLimitContinuationOfRunId: true,
+  delegatedTaskId: true,
+  workStartedAt: true,
+  restartCancelledBackgroundWork: false,
+  sourcePlanRef: true,
+  delegatedCompletion: false,
+  workspacePreparation: false,
+  freshContext: true,
+  outputSchema: false,
+  output: false,
 });
+
+const guestAttempt = only<OrchestrationV2RunAttempt>({
+  id: true,
+  nativeThreadId: false,
+  runId: true,
+  attemptOrdinal: true,
+  rootNodeId: true,
+  providerInstanceId: true,
+  providerThreadId: true,
+  providerTurnId: true,
+  reason: true,
+  status: true,
+  startedAt: true,
+  completedAt: true,
+  startedModes: false,
+});
+
+const guestNode = only<OrchestrationV2ExecutionNode>({
+  id: true,
+  threadId: true,
+  runId: true,
+  parentNodeId: true,
+  rootNodeId: true,
+  kind: true,
+  status: true,
+  countsForRun: true,
+  providerThreadId: true,
+  providerTurnId: true,
+  nativeItemRef: true,
+  runtimeRequestId: true,
+  checkpointScopeId: true,
+  startedAt: true,
+  completedAt: true,
+});
+
+const guestSubagent = only<OrchestrationV2Subagent>({
+  id: true,
+  threadId: true,
+  runId: true,
+  parentNodeId: true,
+  origin: true,
+  createdBy: true,
+  driver: true,
+  providerInstanceId: true,
+  providerThreadId: true,
+  childThreadId: true,
+  remoteChild: true,
+  nativeTaskRef: true,
+  prompt: true,
+  title: true,
+  model: true,
+  modelSelection: true,
+  executedModel: true,
+  completionWake: true,
+  completionDelivery: false,
+  cancelledRunId: true,
+  status: true,
+  parked: true,
+  progress: true,
+  workflow: only<OrchestrationV2SubagentWorkflow>({
+    name: true,
+    // Paths on the owner's computer.
+    runHandles: false,
+    phases: true,
+    agents: true,
+    totalTokens: true,
+    toolCalls: true,
+    durationMs: true,
+  }),
+  result: true,
+  startedAt: true,
+  completedAt: true,
+  updatedAt: true,
+  promptOmitted: true,
+  resultOmitted: true,
+});
+
+const guestProviderSession = only<OrchestrationV2ProviderSession>({
+  id: true,
+  driver: true,
+  providerInstanceId: true,
+  status: true,
+  cwd: () => HIDDEN_FOLDER,
+  model: true,
+  capabilities: true,
+  extensionStatuses: none,
+  startupPhase: true,
+  startupPhaseThreadId: true,
+  createdAt: true,
+  updatedAt: true,
+  lastError: (error) => (error === null ? null : withoutMissingFolder(error)),
+});
+
+const guestProviderSessionDetached = only<OrchestrationV2ProviderSessionDetached>({
+  providerSessionId: true,
+  detachedAt: true,
+  reason: false,
+});
+
+const guestProviderThread = only<OrchestrationV2ProviderThread>({
+  id: true,
+  driver: true,
+  providerInstanceId: true,
+  providerSessionId: true,
+  appThreadId: true,
+  ownerNodeId: true,
+  nativeThreadRef: true,
+  nativeConversationHeadRef: true,
+  status: true,
+  firstRunOrdinal: true,
+  lastRunOrdinal: true,
+  handoffIds: true,
+  forkedFrom: true,
+  // Tells whether the thread still works after its last turn.
+  pendingBackgroundTasks: true,
+  contextUsage: nothing,
+  nativeMetadata: nothing,
+  goal: nothing,
+  createdAt: true,
+  updatedAt: true,
+});
+
+const guestProviderTurn = only<OrchestrationV2ProviderTurn>({
+  id: true,
+  providerThreadId: true,
+  nodeId: true,
+  runAttemptId: true,
+  nativeTurnRef: true,
+  nativeThreadRef: false,
+  ordinal: true,
+  status: true,
+  startedAt: true,
+  completedAt: true,
+  tokenUsage: false,
+  turnTokenUsage: false,
+  model: true,
+  promptDropped: true,
+});
+
+const guestRuntimeRequest = only<OrchestrationV2RuntimeRequest>({
+  id: true,
+  nodeId: true,
+  providerTurnId: true,
+  nativeRequestRef: true,
+  kind: true,
+  status: true,
+  responseCapability: true,
+  createdAt: true,
+  resolvedAt: true,
+  decision: true,
+  feedback: false,
+  answers: true,
+});
+
+const guestMessage = only<OrchestrationV2ConversationMessage>({
+  notification: true,
+  createdBy: true,
+  creationSource: true,
+  scheduledTaskId: true,
+  followsThreadSelection: false,
+  senderThreadId: true,
+  linkedSender: true,
+  idleCompaction: true,
+  workflowScript: true,
+  id: true,
+  threadId: true,
+  runId: true,
+  nodeId: true,
+  role: true,
+  text: true,
+  context: true,
+  attachments: true,
+  mediaSizes: true,
+  streaming: true,
+  createdAt: true,
+  updatedAt: true,
+  delegatedCompletion: false,
+});
+
+type PlanOf<Kind> = Extract<OrchestrationV2PlanArtifact, { readonly kind: Kind }>;
+const PLAN_FIELDS = {
+  id: true,
+  threadId: true,
+  runId: true,
+  nodeId: true,
+  status: true,
+  detailInTurnItem: true,
+  kind: true,
+} as const;
+const guestProposedPlan = only<PlanOf<"proposed_plan">>({ ...PLAN_FIELDS, markdown: true });
+const guestTodoList = only<PlanOf<"todo_list">>({
+  ...PLAN_FIELDS,
+  steps: true,
+  explanation: true,
+  reportedByRunId: true,
+});
+const guestPlan = (plan: OrchestrationV2PlanArtifact): OrchestrationV2PlanArtifact =>
+  plan.kind === "proposed_plan" ? guestProposedPlan(plan) : guestTodoList(plan);
 
 /**
  * Takes a window that is already cut: whether there are older rows and where they start is decided
- * with every row, and a hidden one only leaves a gap.
+ * with every row, and a hidden one only leaves a gap. Checkpoints and handoffs are the owner's to
+ * act on; what the timeline says about them is in its items.
  */
-export const guestProjection = (
-  projection: OrchestrationV2ThreadProjection,
-): OrchestrationV2ThreadProjection => ({
-  ...projection,
-  thread: guestThread(projection.thread),
-  runs: projection.runs.map(guestRun),
-  subagents: projection.subagents.map(guestSubagent),
-  providerSessions: projection.providerSessions.map(guestProviderSession),
-  providerThreads: projection.providerThreads.map(guestProviderThread),
-  checkpointScopes: projection.checkpointScopes.map(guestCheckpointScope),
-  turnItems: projection.turnItems.flatMap((item) => guestItem(item) ?? []),
-  visibleTurnItems: guestRows(projection.visibleTurnItems),
+export const guestProjection = only<OrchestrationV2ThreadProjection>({
+  thread: guestThread,
+  runs: each(guestRun),
+  attempts: each(guestAttempt),
+  nodes: each(guestNode),
+  subagents: each(guestSubagent),
+  providerSessions: each(guestProviderSession),
+  providerThreads: each(guestProviderThread),
+  providerTurns: each(guestProviderTurn),
+  runtimeRequests: each(guestRuntimeRequest),
+  messages: each(guestMessage),
+  plans: each(guestPlan),
+  turnItems: (items) => items.flatMap((item) => guestItem(item) ?? []),
+  checkpointScopes: none,
+  checkpoints: none,
+  contextHandoffs: none,
+  contextTransfers: none,
+  visibleTurnItems: guestRows,
+  updatedAt: true,
 });
 
 /** An older page. One whose every row is hidden still has the cursor to the next. */
-export const guestHistoryPage = (
-  page: OrchestrationV2ThreadHistoryPage,
-): OrchestrationV2ThreadHistoryPage => ({
-  ...page,
-  items: guestRows(page.items),
-  ...(page.subagents === undefined ? {} : { subagents: page.subagents.map(guestSubagent) }),
+export const guestHistoryPage = only<OrchestrationV2ThreadHistoryPage>({
+  snapshotSequence: true,
+  items: guestRows,
+  nextCursor: true,
+  hasMoreHistory: true,
+  subagents: each(guestSubagent),
+  messages: each(guestMessage),
+  deferredTurn: true,
+  detached: true,
+  hasEarlierUserMessage: true,
+  idTable: true,
 });
 
-const carriesThread = (
-  event: OrchestrationV2DomainEvent,
-): event is Extract<OrchestrationV2DomainEvent, { readonly payload: OrchestrationV2AppThread }> =>
-  "worktreePath" in event.payload;
+type EventType = OrchestrationV2DomainEvent["type"];
+type PayloadOf<Type, Event = OrchestrationV2DomainEvent> = Event extends {
+  readonly type: infer Types;
+  readonly payload: infer Payload;
+}
+  ? Type extends Types
+    ? Payload
+    : never
+  : never;
+
+/** What a guest sees of each live event, or null for one that shows only what is hidden. */
+const EVENTS: {
+  readonly [Type in EventType]: ((payload: PayloadOf<Type>) => PayloadOf<Type> | null) | "hidden";
+} = {
+  "thread.created": guestThread,
+  "thread.archived": guestThread,
+  "thread.unarchived": guestThread,
+  "thread.deleted": guestThread,
+  "thread.settled": "hidden",
+  "thread.unsettled": "hidden",
+  "thread.snoozed": "hidden",
+  "thread.unsnoozed": "hidden",
+  "thread.pinned": "hidden",
+  "thread.auto-settle-set": "hidden",
+  "thread.unpinned": "hidden",
+  "thread.pin-reordered": "hidden",
+  "thread.active-reordered": "hidden",
+  "thread.tags-updated": "hidden",
+  "thread.tool-overrides-updated": "hidden",
+  "thread.vm-access-updated": "hidden",
+  "thread.visited": "hidden",
+  "thread.marked-unread": "hidden",
+  "thread.metadata-updated": guestThread,
+  "thread.pull-request-synced": "hidden",
+  "thread.issue-synced": "hidden",
+  "thread.runtime-mode-updated": guestThread,
+  "thread.interaction-mode-updated": guestThread,
+  "thread.model-selection-updated": guestThread,
+  "thread.provider-switched": guestThread,
+  "thread.guest-share-updated": guestThread,
+  "thread.pull-request-link-updated": "hidden",
+  "thread.visit-recorded": "hidden",
+  "run.created": guestRun,
+  "run.updated": guestRun,
+  "run.background-work-cancelled": "hidden",
+  "run.output-submitted": "hidden",
+  "run-attempt.created": guestAttempt,
+  "run-attempt.updated": guestAttempt,
+  "node.updated": guestNode,
+  "subagent.updated": guestSubagent,
+  "provider-session.attached": guestProviderSession,
+  "provider-session.updated": guestProviderSession,
+  "provider-session.detached": guestProviderSessionDetached,
+  "provider-thread.updated": guestProviderThread,
+  "provider-turn.updated": guestProviderTurn,
+  "runtime-request.updated": guestRuntimeRequest,
+  "message.updated": guestMessage,
+  "turn-item.updated": guestItem,
+  "plan.updated": guestPlan,
+  "checkpoint-scope.created": "hidden",
+  "checkpoint.captured": "hidden",
+  "checkpoint.rollback-requested": "hidden",
+  "context-handoff.updated": "hidden",
+  "context-transfer.created": "hidden",
+  "context-transfer.updated": "hidden",
+};
+
+const EVENT_FIELDS: Fields<Omit<OrchestrationV2DomainEvent, "type" | "payload">> = {
+  id: true,
+  threadId: true,
+  runId: true,
+  nodeId: true,
+  driver: true,
+  providerInstanceId: true,
+  rawEventId: false,
+  cleanup: true,
+  occurredAt: true,
+};
 
 /** A live event as a guest sees it, or null when it isn't the guest's to see. */
 export function guestEvent(event: OrchestrationV2DomainEvent): OrchestrationV2DomainEvent | null {
-  if (carriesThread(event)) {
-    return event.type === "thread.vm-access-updated" ||
-      event.type === "thread.tool-overrides-updated"
-      ? null
-      : { ...event, payload: guestThread(event.payload) };
-  }
-  switch (event.type) {
-    case "turn-item.updated": {
-      const payload = guestItem(event.payload);
-      return payload === null ? null : { ...event, payload };
-    }
-    case "run.created":
-    case "run.updated":
-      return { ...event, payload: guestRun(event.payload) };
-    case "subagent.updated":
-      return { ...event, payload: guestSubagent(event.payload) };
-    case "provider-session.attached":
-    case "provider-session.updated":
-      return { ...event, payload: guestProviderSession(event.payload) };
-    case "provider-thread.updated":
-      return { ...event, payload: guestProviderThread(event.payload) };
-    case "checkpoint-scope.created":
-      return { ...event, payload: guestCheckpointScope(event.payload) };
-    default:
-      return event;
-  }
+  const show = EVENTS[event.type] as
+    | ((payload: OrchestrationV2DomainEvent["payload"]) => typeof payload | null)
+    | "hidden"
+    | undefined;
+  if (show === undefined || show === "hidden") return null;
+  const payload = show(event.payload);
+  if (payload === null) return null;
+  return shownFields(event, {
+    ...EVENT_FIELDS,
+    type: true,
+    payload: () => payload,
+  } as Fields<OrchestrationV2DomainEvent>);
 }
