@@ -18,6 +18,7 @@ describe("image preview groups", () => {
         threadId: ThreadId.make("thread"),
         workspaceRoot: null,
         hostFiles: true,
+        allowlist: undefined,
       };
       const attachments: DraftComposerAttachment[] = ["a", "b"].map((id) => ({
         id,
@@ -87,7 +88,13 @@ describe("image preview groups", () => {
             sizeBytes: 3,
           })),
         },
-        { environmentId, threadId: ThreadId.make("thread"), workspaceRoot: null, hostFiles: true },
+        {
+          environmentId,
+          threadId: ThreadId.make("thread"),
+          workspaceRoot: null,
+          hostFiles: true,
+          allowlist: undefined,
+        },
       ),
       composerImageGallery(
         ids.map((id) => ({
