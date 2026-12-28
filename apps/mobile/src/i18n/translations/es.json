@@ -6997,6 +6997,87 @@
   "c63b91570f3287b7": ["No se usa: el proyecto tiene una credencial para ", ["host"]],
   "276ec66ebfdcf7e0": "Dada solo a esta VM",
   "39e33769afacfa23": "Esta conexión no puede cambiar el acceso de la VM. Para iniciar este hilo, elige «Seguir al proyecto» en su acceso.",
+  "954f7541e0856817": "La carpeta del proyecto aún no tiene ningún commit. Haz un commit primero.",
+  "5114a738aa7c9bbc": "La carpeta del proyecto no está en ninguna rama. Cambia a una rama o termina el rebase.",
+  "ddbf7147174a0346": "El proyecto tiene varios remotos de Git y ninguno se llama origin. Llama origin a uno de ellos.",
+  "de79f69c624d6568": [
+    "Estos archivos tienen conflictos de merge. Resuélvelos primero: ",
+    ["files"]
+  ],
+  "bb1d60096dcdad68": [
+    "Los cambios en submódulos y repositorios anidados no pueden ir a una VM. Haz commit y push de ellos allí: ",
+    ["files"]
+  ],
+  "d314116d90f26d52": [
+    "Los archivos de Git LFS modificados no pueden ir a una VM. Haz commit y push de ellos: ",
+    ["files"]
+  ],
+  "28b4bb8777d993f5": [
+    "Los archivos sin commit superan los 50 MiB. Haz commit de los más grandes, ignóralos o muévelos: ",
+    ["files"]
+  ],
+  "89f74109ca0fa4f7": "Este servidor no puede incluir los cambios de la carpeta del proyecto. Actualízalo o desactiva esta opción.",
+  "594e40afbb9c46f5": "Consultando los cambios de la carpeta del proyecto…",
+  "9bb53f5b480342fb": [
+    "La carpeta del proyecto está ahora en ",
+    ["branch"],
+    ". Elige esa rama o desactiva esta opción."
+  ],
+  "38720efd511f43a7": [
+    "La rama ",
+    ["branch"],
+    " del remoto tiene commits que la carpeta del proyecto no tiene. Haz pull primero o empieza una rama nueva."
+  ],
+  "ef68af4fea339436": "Incluir archivos sin commit y commits sin push",
+  "a4ba41c9cc20bc79": [
+    "Incluir ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit sin push"],
+        "other": [["commits"], " commits sin push"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "2fa4324d4b5e743f": [
+    "Incluir ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " archivo sin commit"],
+        "other": [["files"], " archivos sin commit"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "923beb8aeec51bde": [
+    "Incluir ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit sin push"],
+        "other": [["commits"], " commits sin push"]
+      }
+    ],
+    " y ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " archivo sin commit"],
+        "other": [["files"], " archivos sin commit"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "55f8c16d1afad806": "Los commits se envían cuando el agente hace push de su rama.",
   "f2dc2c9bd24f25d9": "Tareas a la vez",
   "8b7b8646ef069704": "Inicios de tareas por hora",
   "cc84de5aae856d4e": "Sin límite",
@@ -12377,6 +12458,7 @@
     ["owner"],
     " o quítalo del borrador."
   ],
+  "e8ac7d9651ddf749": "No se pudieron incluir los cambios de la carpeta del proyecto",
   "355c1fda8a1cc178": "No se pudo poner la tarea en cola",
   "5ed58f4bd714f5b2": "No se pudo guardar la tarea en la bandeja de salida.",
   "b36dbdd5a03a16ad": "Espera a que termine de importarse el contenido compartido.",

@@ -7720,6 +7720,92 @@
   "c63b91570f3287b7": ["Nieużywane: projekt ma poświadczenie dla ", ["host"]],
   "276ec66ebfdcf7e0": "Przekazane tylko tej VM",
   "39e33769afacfa23": "To połączenie nie może zmienić dostępu VM. Aby uruchomić ten wątek, wybierz „Tak jak projekt” w jego dostępie.",
+  "954f7541e0856817": "Folder projektu nie ma jeszcze żadnego commita. Najpierw coś zacommituj.",
+  "5114a738aa7c9bbc": "W folderze projektu nie ma wybranej gałęzi. Przełącz się na gałąź albo dokończ rebase.",
+  "ddbf7147174a0346": "Projekt ma kilka zdalnych repozytoriów Git i żadne nie nazywa się origin. Nazwij jedno z nich origin.",
+  "de79f69c624d6568": ["Te pliki mają konflikty scalania. Najpierw je rozwiąż: ", ["files"]],
+  "bb1d60096dcdad68": [
+    "Zmian w submodułach i zagnieżdżonych repozytoriach nie można przenieść do VM. Zacommituj je tam i wypchnij: ",
+    ["files"]
+  ],
+  "d314116d90f26d52": [
+    "Zmienionych plików Git LFS nie można przenieść do VM. Zacommituj je i wypchnij: ",
+    ["files"]
+  ],
+  "28b4bb8777d993f5": [
+    "Niezcommitowane pliki mają ponad 50 MiB. Zacommituj, zignoruj lub przenieś największe: ",
+    ["files"]
+  ],
+  "89f74109ca0fa4f7": "Ten serwer nie potrafi dołączyć zmian z folderu projektu. Zaktualizuj go albo wyłącz tę opcję.",
+  "594e40afbb9c46f5": "Sprawdzanie zmian w folderze projektu…",
+  "9bb53f5b480342fb": [
+    "Folder projektu jest teraz na gałęzi ",
+    ["branch"],
+    ". Wybierz tę gałąź albo wyłącz tę opcję."
+  ],
+  "38720efd511f43a7": [
+    "Zdalna gałąź ",
+    ["branch"],
+    " ma commity, których nie ma w folderze projektu. Najpierw zrób pull albo zacznij nową gałąź."
+  ],
+  "ef68af4fea339436": "Dołącz niezcommitowane pliki i niewypchnięte commity",
+  "a4ba41c9cc20bc79": [
+    "Dołącz ",
+    [
+      "commits",
+      "plural",
+      {
+        "few": [["commits"], " niewypchnięte commity"],
+        "many": [["commits"], " niewypchniętych commitów"],
+        "one": [["commits"], " niewypchnięty commit"],
+        "other": [["commits"], " niewypchniętego commita"]
+      }
+    ],
+    " z ",
+    ["branch"]
+  ],
+  "2fa4324d4b5e743f": [
+    "Dołącz ",
+    [
+      "files",
+      "plural",
+      {
+        "few": [["files"], " niezcommitowane pliki"],
+        "many": [["files"], " niezcommitowanych plików"],
+        "one": [["files"], " niezcommitowany plik"],
+        "other": [["files"], " niezcommitowanego pliku"]
+      }
+    ],
+    " z ",
+    ["branch"]
+  ],
+  "923beb8aeec51bde": [
+    "Dołącz ",
+    [
+      "commits",
+      "plural",
+      {
+        "few": [["commits"], " niewypchnięte commity"],
+        "many": [["commits"], " niewypchniętych commitów"],
+        "one": [["commits"], " niewypchnięty commit"],
+        "other": [["commits"], " niewypchniętego commita"]
+      }
+    ],
+    " i ",
+    [
+      "files",
+      "plural",
+      {
+        "few": [["files"], " niezcommitowane pliki"],
+        "many": [["files"], " niezcommitowanych plików"],
+        "one": [["files"], " niezcommitowany plik"],
+        "other": [["files"], " niezcommitowanego pliku"]
+      }
+    ],
+    " z ",
+    ["branch"]
+  ],
+  "55f8c16d1afad806": "Commity zostaną wypchnięte, gdy agent wypchnie swoją gałąź.",
   "f2dc2c9bd24f25d9": "Zadania naraz",
   "8b7b8646ef069704": "Uruchomienia zadań na godzinę",
   "cc84de5aae856d4e": "Bez limitu",
@@ -13405,6 +13491,7 @@
     ["owner"],
     " albo usuń ją ze szkicu."
   ],
+  "e8ac7d9651ddf749": "Nie udało się dołączyć zmian z folderu projektu",
   "355c1fda8a1cc178": "Nie udało się dodać zadania do kolejki",
   "5ed58f4bd714f5b2": "Nie udało się zapisać zadania do skrzynki nadawczej.",
   "b36dbdd5a03a16ad": "Poczekaj, aż zakończy się importowanie udostępnionej treści.",

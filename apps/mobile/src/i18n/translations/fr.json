@@ -7018,6 +7018,87 @@
   "c63b91570f3287b7": ["Non utilisé : le projet a un identifiant pour ", ["host"]],
   "276ec66ebfdcf7e0": "Donné à cette VM uniquement",
   "39e33769afacfa23": "Cette connexion ne peut pas modifier l’accès de la VM. Pour démarrer ce fil, choisissez « Suivre le projet » dans son accès.",
+  "954f7541e0856817": "Le dossier du projet n’a pas encore de commit. Commencez par en créer un.",
+  "5114a738aa7c9bbc": "Aucune branche n’est extraite dans le dossier du projet. Extrayez une branche ou terminez le rebase.",
+  "ddbf7147174a0346": "Le projet a plusieurs dépôts distants Git et aucun ne s’appelle origin. Nommez l’un d’eux origin.",
+  "de79f69c624d6568": [
+    "Ces fichiers ont des conflits de fusion. Résolvez-les d’abord : ",
+    ["files"]
+  ],
+  "bb1d60096dcdad68": [
+    "Les modifications dans les sous-modules et les dépôts imbriqués ne peuvent pas aller dans une VM. Commitez-les et poussez-les là-bas : ",
+    ["files"]
+  ],
+  "d314116d90f26d52": [
+    "Les fichiers Git LFS modifiés ne peuvent pas aller dans une VM. Commitez-les et poussez-les : ",
+    ["files"]
+  ],
+  "28b4bb8777d993f5": [
+    "Les fichiers non commités dépassent 50 Mio. Commitez, ignorez ou déplacez les plus gros : ",
+    ["files"]
+  ],
+  "89f74109ca0fa4f7": "Ce serveur ne peut pas inclure les modifications du dossier du projet. Mettez-le à jour ou désactivez cette option.",
+  "594e40afbb9c46f5": "Lecture des modifications du dossier du projet…",
+  "9bb53f5b480342fb": [
+    "Le dossier du projet est maintenant sur ",
+    ["branch"],
+    ". Choisissez cette branche ou désactivez cette option."
+  ],
+  "38720efd511f43a7": [
+    "La branche ",
+    ["branch"],
+    " du dépôt distant a des commits que le dossier du projet n’a pas. Faites d’abord un pull ou créez une nouvelle branche."
+  ],
+  "ef68af4fea339436": "Inclure les fichiers non commités et les commits non poussés",
+  "a4ba41c9cc20bc79": [
+    "Inclure ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit non poussé"],
+        "other": [["commits"], " commits non poussés"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "2fa4324d4b5e743f": [
+    "Inclure ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " fichier non commité"],
+        "other": [["files"], " fichiers non commités"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "923beb8aeec51bde": [
+    "Inclure ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit non poussé"],
+        "other": [["commits"], " commits non poussés"]
+      }
+    ],
+    " et ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " fichier non commité"],
+        "other": [["files"], " fichiers non commités"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "55f8c16d1afad806": "Les commits sont poussés quand l’agent pousse sa branche.",
   "f2dc2c9bd24f25d9": "Tâches simultanées",
   "8b7b8646ef069704": "Lancements de tâches par heure",
   "cc84de5aae856d4e": "Sans limite",
@@ -12402,6 +12483,7 @@
     ["owner"],
     " ou retirez-le du brouillon."
   ],
+  "e8ac7d9651ddf749": "Impossible d’inclure les modifications du dossier du projet",
   "355c1fda8a1cc178": "Impossible de mettre la tâche en file d’attente",
   "5ed58f4bd714f5b2": "La tâche n’a pas pu être enregistrée dans la boîte d’envoi.",
   "b36dbdd5a03a16ad": "Attendez la fin de l’import du contenu partagé.",

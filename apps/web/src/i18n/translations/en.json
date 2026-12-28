@@ -21541,6 +21541,84 @@
   "21e5f768537773a1": "What the run touched",
   "16001dc86b606203": "What happened",
   "7ac83c5d3de4625e": [["names"], " and ", ["count"], " more"],
+  "954f7541e0856817": "The project folder has no commit yet. Commit something first.",
+  "5114a738aa7c9bbc": "The project folder has no branch checked out. Check out a branch, or finish the rebase.",
+  "ddbf7147174a0346": "The project has several Git remotes and none is called origin. Name one of them origin.",
+  "de79f69c624d6568": ["These files have merge conflicts. Resolve them first: ", ["files"]],
+  "bb1d60096dcdad68": [
+    "Changes in submodules and nested repositories can't go into a VM. Commit and push them there: ",
+    ["files"]
+  ],
+  "d314116d90f26d52": [
+    "Changed Git LFS files can't go into a VM. Commit and push them: ",
+    ["files"]
+  ],
+  "28b4bb8777d993f5": [
+    "The uncommitted files are over 50 MiB. Commit, ignore or move the biggest: ",
+    ["files"]
+  ],
+  "89f74109ca0fa4f7": "This server can't include the project folder's changes. Update it, or turn this off.",
+  "594e40afbb9c46f5": "Looking at the project folder's changes…",
+  "9bb53f5b480342fb": [
+    "The project folder is on ",
+    ["branch"],
+    " now. Choose that branch, or turn this off."
+  ],
+  "38720efd511f43a7": [
+    "The remote's ",
+    ["branch"],
+    " has commits that the project folder doesn't. Pull first, or start a new branch."
+  ],
+  "ef68af4fea339436": "Include uncommitted files and unpushed commits",
+  "a4ba41c9cc20bc79": [
+    "Include ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " unpushed commit"],
+        "other": [["commits"], " unpushed commits"]
+      }
+    ],
+    " from ",
+    ["branch"]
+  ],
+  "2fa4324d4b5e743f": [
+    "Include ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " uncommitted file"],
+        "other": [["files"], " uncommitted files"]
+      }
+    ],
+    " from ",
+    ["branch"]
+  ],
+  "923beb8aeec51bde": [
+    "Include ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " unpushed commit"],
+        "other": [["commits"], " unpushed commits"]
+      }
+    ],
+    " and ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " uncommitted file"],
+        "other": [["files"], " uncommitted files"]
+      }
+    ],
+    " from ",
+    ["branch"]
+  ],
+  "55f8c16d1afad806": "The commits are pushed when the agent pushes its branch.",
   "2b2b26d531b9208f": [["count"], " in parallel"],
   "fcec2af28d2309e2": [["count"], " running"],
   "d705a8ecb8581a52": "Asks you",

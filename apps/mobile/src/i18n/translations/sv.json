@@ -6960,6 +6960,84 @@
   "c63b91570f3287b7": ["Används inte: projektet har en autentiseringsuppgift för ", ["host"]],
   "276ec66ebfdcf7e0": "Given bara till den här VM:en",
   "39e33769afacfa23": "Den här anslutningen kan inte ändra VM-åtkomsten. Välj Följ projektet i trådens åtkomst för att starta den.",
+  "954f7541e0856817": "Projektmappen har ingen commit än. Committa något först.",
+  "5114a738aa7c9bbc": "Ingen gren är utcheckad i projektmappen. Checka ut en gren eller slutför din rebase.",
+  "ddbf7147174a0346": "Projektet har flera Git-remotes och ingen heter origin. Döp en av dem till origin.",
+  "de79f69c624d6568": ["De här filerna har mergekonflikter. Lös dem först: ", ["files"]],
+  "bb1d60096dcdad68": [
+    "Ändringar i submoduler och nästlade repon kan inte följa med till en VM. Committa och pusha dem där: ",
+    ["files"]
+  ],
+  "d314116d90f26d52": [
+    "Ändrade Git LFS-filer kan inte följa med till en VM. Committa och pusha dem: ",
+    ["files"]
+  ],
+  "28b4bb8777d993f5": [
+    "De ej committade filerna är större än 50 MiB. Committa, ignorera eller flytta de största: ",
+    ["files"]
+  ],
+  "89f74109ca0fa4f7": "Den här servern kan inte ta med projektmappens ändringar. Uppdatera den eller stäng av det här.",
+  "594e40afbb9c46f5": "Läser projektmappens ändringar…",
+  "9bb53f5b480342fb": [
+    "Projektmappen är på ",
+    ["branch"],
+    " nu. Välj den grenen eller stäng av det här."
+  ],
+  "38720efd511f43a7": [
+    "Fjärrgrenen ",
+    ["branch"],
+    " har commits som projektmappen saknar. Kör pull först eller starta en ny gren."
+  ],
+  "ef68af4fea339436": "Ta med ej committade filer och ej pushade commits",
+  "a4ba41c9cc20bc79": [
+    "Ta med ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " ej pushad commit"],
+        "other": [["commits"], " ej pushade commits"]
+      }
+    ],
+    " från ",
+    ["branch"]
+  ],
+  "2fa4324d4b5e743f": [
+    "Ta med ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " ej committad fil"],
+        "other": [["files"], " ej committade filer"]
+      }
+    ],
+    " från ",
+    ["branch"]
+  ],
+  "923beb8aeec51bde": [
+    "Ta med ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " ej pushad commit"],
+        "other": [["commits"], " ej pushade commits"]
+      }
+    ],
+    " och ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " ej committad fil"],
+        "other": [["files"], " ej committade filer"]
+      }
+    ],
+    " från ",
+    ["branch"]
+  ],
+  "55f8c16d1afad806": "Commitsen pushas när agenten pushar sin gren.",
   "f2dc2c9bd24f25d9": "Uppgifter samtidigt",
   "8b7b8646ef069704": "Uppgiftsstarter per timme",
   "cc84de5aae856d4e": "Ingen gräns",
@@ -12280,6 +12358,7 @@
     ["owner"],
     " eller ta bort den från utkastet."
   ],
+  "e8ac7d9651ddf749": "Det gick inte att ta med projektmappens ändringar",
   "355c1fda8a1cc178": "Kunde inte köa uppgiften",
   "5ed58f4bd714f5b2": "Uppgiften kunde inte sparas i utkorgen.",
   "b36dbdd5a03a16ad": "Vänta tills det delade innehållet har importerats.",

@@ -23453,6 +23453,92 @@
   "21e5f768537773a1": "Czego dotknęło uruchomienie",
   "16001dc86b606203": "Co się stało",
   "7ac83c5d3de4625e": [["names"], " i jeszcze ", ["count"]],
+  "954f7541e0856817": "Folder projektu nie ma jeszcze żadnego commita. Najpierw coś zacommituj.",
+  "5114a738aa7c9bbc": "W folderze projektu nie ma wybranej gałęzi. Przełącz się na gałąź albo dokończ rebase.",
+  "ddbf7147174a0346": "Projekt ma kilka zdalnych repozytoriów Git i żadne nie nazywa się origin. Nazwij jedno z nich origin.",
+  "de79f69c624d6568": ["Te pliki mają konflikty scalania. Najpierw je rozwiąż: ", ["files"]],
+  "bb1d60096dcdad68": [
+    "Zmian w submodułach i zagnieżdżonych repozytoriach nie można przenieść do VM. Zacommituj je tam i wypchnij: ",
+    ["files"]
+  ],
+  "d314116d90f26d52": [
+    "Zmienionych plików Git LFS nie można przenieść do VM. Zacommituj je i wypchnij: ",
+    ["files"]
+  ],
+  "28b4bb8777d993f5": [
+    "Niezcommitowane pliki mają ponad 50 MiB. Zacommituj, zignoruj lub przenieś największe: ",
+    ["files"]
+  ],
+  "89f74109ca0fa4f7": "Ten serwer nie potrafi dołączyć zmian z folderu projektu. Zaktualizuj go albo wyłącz tę opcję.",
+  "594e40afbb9c46f5": "Sprawdzanie zmian w folderze projektu…",
+  "9bb53f5b480342fb": [
+    "Folder projektu jest teraz na gałęzi ",
+    ["branch"],
+    ". Wybierz tę gałąź albo wyłącz tę opcję."
+  ],
+  "38720efd511f43a7": [
+    "Zdalna gałąź ",
+    ["branch"],
+    " ma commity, których nie ma w folderze projektu. Najpierw zrób pull albo zacznij nową gałąź."
+  ],
+  "ef68af4fea339436": "Dołącz niezcommitowane pliki i niewypchnięte commity",
+  "a4ba41c9cc20bc79": [
+    "Dołącz ",
+    [
+      "commits",
+      "plural",
+      {
+        "few": [["commits"], " niewypchnięte commity"],
+        "many": [["commits"], " niewypchniętych commitów"],
+        "one": [["commits"], " niewypchnięty commit"],
+        "other": [["commits"], " niewypchniętego commita"]
+      }
+    ],
+    " z ",
+    ["branch"]
+  ],
+  "2fa4324d4b5e743f": [
+    "Dołącz ",
+    [
+      "files",
+      "plural",
+      {
+        "few": [["files"], " niezcommitowane pliki"],
+        "many": [["files"], " niezcommitowanych plików"],
+        "one": [["files"], " niezcommitowany plik"],
+        "other": [["files"], " niezcommitowanego pliku"]
+      }
+    ],
+    " z ",
+    ["branch"]
+  ],
+  "923beb8aeec51bde": [
+    "Dołącz ",
+    [
+      "commits",
+      "plural",
+      {
+        "few": [["commits"], " niewypchnięte commity"],
+        "many": [["commits"], " niewypchniętych commitów"],
+        "one": [["commits"], " niewypchnięty commit"],
+        "other": [["commits"], " niewypchniętego commita"]
+      }
+    ],
+    " i ",
+    [
+      "files",
+      "plural",
+      {
+        "few": [["files"], " niezcommitowane pliki"],
+        "many": [["files"], " niezcommitowanych plików"],
+        "one": [["files"], " niezcommitowany plik"],
+        "other": [["files"], " niezcommitowanego pliku"]
+      }
+    ],
+    " z ",
+    ["branch"]
+  ],
+  "55f8c16d1afad806": "Commity zostaną wypchnięte, gdy agent wypchnie swoją gałąź.",
   "2b2b26d531b9208f": [["count"], " równolegle"],
   "fcec2af28d2309e2": [["count"], " działa"],
   "d705a8ecb8581a52": "Pyta Cię",

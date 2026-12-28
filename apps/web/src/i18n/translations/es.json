@@ -21797,6 +21797,87 @@
   "21e5f768537773a1": "Lo que tocó la ejecución",
   "16001dc86b606203": "Qué ocurrió",
   "7ac83c5d3de4625e": [["names"], " y ", ["count"], " más"],
+  "954f7541e0856817": "La carpeta del proyecto aún no tiene ningún commit. Haz un commit primero.",
+  "5114a738aa7c9bbc": "La carpeta del proyecto no está en ninguna rama. Cambia a una rama o termina el rebase.",
+  "ddbf7147174a0346": "El proyecto tiene varios remotos de Git y ninguno se llama origin. Llama origin a uno de ellos.",
+  "de79f69c624d6568": [
+    "Estos archivos tienen conflictos de merge. Resuélvelos primero: ",
+    ["files"]
+  ],
+  "bb1d60096dcdad68": [
+    "Los cambios en submódulos y repositorios anidados no pueden ir a una VM. Haz commit y push de ellos allí: ",
+    ["files"]
+  ],
+  "d314116d90f26d52": [
+    "Los archivos de Git LFS modificados no pueden ir a una VM. Haz commit y push de ellos: ",
+    ["files"]
+  ],
+  "28b4bb8777d993f5": [
+    "Los archivos sin commit superan los 50 MiB. Haz commit de los más grandes, ignóralos o muévelos: ",
+    ["files"]
+  ],
+  "89f74109ca0fa4f7": "Este servidor no puede incluir los cambios de la carpeta del proyecto. Actualízalo o desactiva esta opción.",
+  "594e40afbb9c46f5": "Consultando los cambios de la carpeta del proyecto…",
+  "9bb53f5b480342fb": [
+    "La carpeta del proyecto está ahora en ",
+    ["branch"],
+    ". Elige esa rama o desactiva esta opción."
+  ],
+  "38720efd511f43a7": [
+    "La rama ",
+    ["branch"],
+    " del remoto tiene commits que la carpeta del proyecto no tiene. Haz pull primero o empieza una rama nueva."
+  ],
+  "ef68af4fea339436": "Incluir archivos sin commit y commits sin push",
+  "a4ba41c9cc20bc79": [
+    "Incluir ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit sin push"],
+        "other": [["commits"], " commits sin push"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "2fa4324d4b5e743f": [
+    "Incluir ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " archivo sin commit"],
+        "other": [["files"], " archivos sin commit"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "923beb8aeec51bde": [
+    "Incluir ",
+    [
+      "commits",
+      "plural",
+      {
+        "one": [["commits"], " commit sin push"],
+        "other": [["commits"], " commits sin push"]
+      }
+    ],
+    " y ",
+    [
+      "files",
+      "plural",
+      {
+        "one": [["files"], " archivo sin commit"],
+        "other": [["files"], " archivos sin commit"]
+      }
+    ],
+    " de ",
+    ["branch"]
+  ],
+  "55f8c16d1afad806": "Los commits se envían cuando el agente hace push de su rama.",
   "2b2b26d531b9208f": [["count"], " en paralelo"],
   "fcec2af28d2309e2": [["count"], " en curso"],
   "d705a8ecb8581a52": "Te pregunta",
