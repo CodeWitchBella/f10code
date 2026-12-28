@@ -934,7 +934,15 @@ the guest agent starts.
   will get it. The live allowlist comes with `VmState`, and one that isn't known allows nothing. A new
   view of a thread's content has to say whose it is (`ContentThreadContext` and `HostFilesContext` on
   web, `ThreadContentProvider` in `apps/mobile`, `imagePolicy` in `apps/mobile-nitro`): on web and in
-  `apps/mobile`, text of no thread loads anything. An allowed host's redirect is followed anywhere.
+  `apps/mobile`, text of no thread counts as the host's and loads anything, as in the pull request
+  screens. An allowed host's redirect is followed anywhere, and a VM agent's text quoted in a host
+  thread follows the host thread's rules.
+- **A check on the text only holds if the renderer can't read it another way.** Nitro's Android
+  renderer finds images by its own rules, with no hook to refuse one, so `markdownWithBlockedImages`
+  leaves no `![` that isn't an allowed image in one fixed form. All others get a zero-width space,
+  which copying inline code, or a code block that isn't plainly fenced, takes along. An SVG can name any other host, so
+  a VM thread's SVG is stripped of what it would load (`selfContainedSvg`) or shown as an `<img>`.
+  Firefox looks up the hosts of links on plain HTTP pages, so the web app turns DNS prefetching off.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or

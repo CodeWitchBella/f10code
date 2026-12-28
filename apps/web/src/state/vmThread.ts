@@ -84,7 +84,9 @@ const selectRunsOnHost = (shell: EnvironmentThreadShell | null) =>
 
 /**
  * Whether `ref`'s paths may be given to a host API. The same path in a VM's guest is another file,
- * so a thread that can't be read, such as a draft, counts as a VM thread.
+ * so a thread that can't be read, such as a draft, counts as a VM thread. With no thread and no chat
+ * around, as in Settings or a project's own files, they are the host's: a new view of what an agent
+ * wrote has to give its thread.
  */
 export function useHostFiles(ref: ScopedThreadRef | null | undefined): boolean {
   const chat = useContext(HostFilesContext);
