@@ -7,7 +7,7 @@ import { createContext, useEffect, useRef, type ReactNode } from "react";
 
 import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
-import { HostFilesContext } from "../state/vmThread";
+import { ContentThreadContext, HostFilesContext } from "../state/vmThread";
 
 export const FileMetadataThreadContext = createContext<ScopedThreadRef | null>(null);
 const EMPTY_RETENTION = Atom.make(undefined);
@@ -74,7 +74,9 @@ export function FileMetadataThreadProvider(props: {
 
   return (
     <HostFilesContext value={hostFiles}>
-      <FileMetadataThreadContext value={threadRef}>{children}</FileMetadataThreadContext>
+      <ContentThreadContext value={threadRef}>
+        <FileMetadataThreadContext value={threadRef}>{children}</FileMetadataThreadContext>
+      </ContentThreadContext>
     </HostFilesContext>
   );
 }

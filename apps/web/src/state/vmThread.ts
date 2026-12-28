@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { sharesVmFolder, vmThreadHasFiles } from "@t3tools/client-runtime/vm-access";
+import {
+  sharesVmFolder,
+  vmThreadAllowlist,
+  vmThreadHasFiles,
+} from "@t3tools/client-runtime/vm-access";
 import { type ScopedThreadRef, VM_WORKSPACE_PATH, vmThreadFolder } from "@t3tools/contracts";
+import { vmAllowsLoad } from "@t3tools/shared/pageNetwork";
 import { Atom } from "effect/reactivity";
 import { createContext, useContext } from "react";
 
@@ -90,3 +95,35 @@ export function useHostFiles(ref: ScopedThreadRef | null | undefined): boolean {
   if (chat === false || thread === false) return false;
   return ref == null || thread === true || chat === true;
 }
+
+/** The thread that wrote what is around a component, for parts that aren't given it. */
+export const ContentThreadContext = createContext<ScopedThreadRef | null>(null);
+
+/**
+ * Whether the app may load a URL that `ref`'s agent wrote, with nobody clicking it. In a VM thread
+ * only from a host that the thread's allowlist lets the VM itself connect to: the address could
+ * carry what the agent read. One that can't be told, such as a linked environment's, loads nothing.
+ */
+export function useMayLoad(ref: ScopedThreadRef | null | undefined): (url: string) => boolean {
+  const hostFiles = useHostFiles(ref);
+  const around = useContext(ContentThreadContext);
+  const thread = hostFiles ? null : (ref ?? around);
+  const allowlist = useEnvironmentQuerySelector(
+    useIsVmThread(thread) && thread !== null
+      ? orchestrationEnvironment.vmState({
+          environmentId: thread.environmentId,
+          input: { threadId: thread.threadId },
+        })
+      : null,
+    vmThreadAllowlist,
+  );
+  return (url) =>
+    hostFiles ||
+    // An embedded image's address can be megabytes long.
+    /^(?:data|blob):/iu.test(url) ||
+    vmAllowsLoad(allowlist, URL.parse(url, documentBase())?.href ?? "");
+}
+
+/** The desktop app's own scheme gives `//host` no web host; the app opens those with https. */
+export const documentBase = () =>
+  /^https?:/u.test(document.baseURI) ? document.baseURI : "https://app.invalid";

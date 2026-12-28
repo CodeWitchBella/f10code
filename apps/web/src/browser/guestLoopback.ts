@@ -3,18 +3,13 @@ import { deviceLoopbackAddress } from "@t3tools/shared/hostClassification";
 import { msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { useHostFiles } from "~/state/vmThread";
+import { documentBase, useHostFiles } from "~/state/vmThread";
 
 /**
  * What to call the address when a URL that a VM's guest wrote leads to this browser's computer or
  * doesn't parse; else null.
  */
-export const guestLoopbackAddress = (url: string) =>
-  // The desktop app's own scheme gives `//host` no web host; the app opens those with https.
-  deviceLoopbackAddress(
-    url,
-    /^https?:/u.test(document.baseURI) ? document.baseURI : "https://app.invalid",
-  );
+export const guestLoopbackAddress = (url: string) => deviceLoopbackAddress(url, documentBase());
 
 /** Says why a VM thread's `address`, from `guestLoopbackAddress`, can't be opened. */
 export const guestLoopbackMessage = (address: string) =>

@@ -24,8 +24,7 @@ import {
   XIcon,
   ZapIcon,
 } from "lucide-react";
-import { guestLoopbackAddress } from "../../browser/guestLoopback";
-import { useHostFiles } from "../../state/vmThread";
+import { useMayLoad } from "../../state/vmThread";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "~/lib/utils";
 import { useWebsiteIconsAllowed } from "../../state/entities";
@@ -64,9 +63,7 @@ export function ToolActivityIconView(props: {
   muted: boolean;
 }) {
   const iconsAllowed = useWebsiteIconsAllowed();
-  const hostFiles = useHostFiles(null);
-  // The address can come from a VM's guest, and loads without a click.
-  const mayLoad = (src: string) => hostFiles || guestLoopbackAddress(src) === null;
+  const mayLoad = useMayLoad(null);
   const fallbackClassName = cn(props.className, props.muted && "opacity-70 light:brightness-60");
   if (!props.icon) {
     return <WorkEntryIcon name={props.fallbackName} className={fallbackClassName} />;

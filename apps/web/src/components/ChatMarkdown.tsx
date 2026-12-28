@@ -162,7 +162,13 @@ import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { HostFilesContext, useHostFiles, useVmThreadFolder } from "../state/vmThread";
+import {
+  ContentThreadContext,
+  HostFilesContext,
+  useHostFiles,
+  useMayLoad,
+  useVmThreadFolder,
+} from "../state/vmThread";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
@@ -788,6 +794,7 @@ function useChatMarkdownState(
   // A VM thread's paths are in its guest; the same path on the host is another file. So whichever
   // host folder the caller names, they resolve in the guest's workspace.
   const hostFiles = useHostFiles(threadRef);
+  const mayLoad = useMayLoad(threadRef);
   const guestFolder = useVmThreadFolder(threadRef);
   const cwd = hostFiles || callerCwd === undefined ? callerCwd : guestFolder;
   const imageBaseDir =
@@ -1431,6 +1438,7 @@ function useChatMarkdownState(
     headingLevelOffset,
     homeDirectory,
     hostFiles,
+    mayLoad,
     imageBaseDir,
     mediaSizes,
     workspaceMutationId,
@@ -1690,6 +1698,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
       windowsDrivePaths,
       hostFiles,
+      mayLoad,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
@@ -1828,7 +1837,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
           className={cn(props.className, pullRequestAutolink === "commit" && "font-mono")}
           data-markdown-copy={pullRequestCopy}
           data-markdown-image-link={!hasText || undefined}
-          data-guest-loopback={guestLoopback || undefined}
+          // The image gallery shows linked images too, and paging to one is no click on it.
+          data-load-blocked={
+            (faviconHost !== null && !mayLoad(resolveProtocolRelativeMediaUrl(href!))) || undefined
+          }
           href={href}
           target={isSameDocumentLink ? undefined : "_blank"}
           rel={isSameDocumentLink ? undefined : "noopener noreferrer"}
@@ -2096,6 +2108,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       mediaSizes,
       threadRef,
       workspaceMutationId,
+      mayLoad,
       renderContextReference,
       fileLinkChip,
       resolvedTheme,
@@ -2122,16 +2135,25 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const authoredSizeStyle = authoredImageSizeStyle(width, height);
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
     const mediaKind = mediaKindFromPath(classifiedSrc);
-    if (
-      !hostFiles &&
-      imageSource._tag === "Direct" &&
-      guestLoopbackAddress(resolveProtocolRelativeMediaUrl(imageSource.uri)) !== null
-    ) {
+    const directUri = imageSource._tag === "Direct" ? imageSource.uri : null;
+    const directUrl = directUri === null ? null : resolveProtocolRelativeMediaUrl(directUri);
+    // The forge's own files in its pull requests, which the server gets with the user's sign-in.
+    const hostMediaUrl =
+      !sourceControlMedia ||
+      callerCwd === undefined ||
+      environmentId === null ||
+      directUrl === null ||
+      mediaKind === "audio"
+        ? null
+        : (sourceControlClients.mediaUrl(directUrl)?.fetchUrl ?? null);
+    if (directUrl !== null && hostMediaUrl === null && !mayLoad(directUrl)) {
       return (
         <ChatMarkdownImageFallback
           alt={altText}
           copyMarkdown={copyMarkdown}
           kind={mediaKind ?? "image"}
+          // A guest's loopback address leads nowhere from here.
+          blockedUrl={guestLoopbackAddress(directUrl) === null ? directUrl : undefined}
         />
       );
     }
@@ -2191,14 +2213,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       );
     }
     const kind = mediaKind ?? "image";
-    const directUri = imageSource._tag === "Direct" ? imageSource.uri : null;
-    const hostMediaUrl =
-      directUri === null
-        ? null
-        : (sourceControlClients.mediaUrl(resolveProtocolRelativeMediaUrl(directUri))?.fetchUrl ??
-          null);
     if (
-      sourceControlMedia &&
       callerCwd !== undefined &&
       environmentId !== null &&
       directUri !== null &&
@@ -2708,6 +2723,7 @@ function ChatMarkdown({
       { text, inline, ...props },
       canSplitStreamingBlocks ? streamingBlocks : undefined,
     );
+  const contentThread = use(ContentThreadContext);
   const Root = inline ? "span" : "div";
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
@@ -2761,7 +2777,11 @@ function ChatMarkdown({
       onCopy={handleCopy}
     >
       <HostFilesContext value={componentState.hostFiles}>
-        <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
+        <ContentThreadContext value={props.threadRef ?? contentThread}>
+          <ChatMarkdownRendererContext value={componentState}>
+            {sources}
+          </ChatMarkdownRendererContext>
+        </ContentThreadContext>
       </HostFilesContext>
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />

@@ -175,10 +175,31 @@ function expandableMarkdownImageProps(
 
 function ChatMarkdownMediaUnavailableLabel(props: {
   readonly alt: string;
+  readonly blockedUrl?: string | undefined;
   readonly kind?: "image" | "video" | "audio" | undefined;
   readonly detail?: string | undefined;
 }) {
   const gt = useGT();
+  const insideLink = use(MarkdownLinkContext);
+  if (props.blockedUrl !== undefined) {
+    return (
+      <span data-thread-find-ignore className="[overflow-wrap:anywhere]">
+        {[props.alt, gt`This site isn't allowed in this thread`].filter(Boolean).join(" · ")}{" "}
+        {insideLink ? (
+          props.blockedUrl
+        ) : (
+          <a
+            href={props.blockedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block max-w-full truncate align-bottom"
+          >
+            {props.blockedUrl}
+          </a>
+        )}
+      </span>
+    );
+  }
   const label =
     props.kind === "audio"
       ? gt`Audio unavailable`
@@ -199,6 +220,8 @@ export function ChatMarkdownImageFallback(props: {
   readonly kind?: "image" | "video" | "audio";
   readonly actionsSource?: MediaActionSource | undefined;
   readonly detail?: string | undefined;
+  /** The address, when only its host keeps the media from loading. */
+  readonly blockedUrl?: string | undefined;
 }) {
   const content = (
     <span
@@ -208,7 +231,12 @@ export function ChatMarkdownImageFallback(props: {
         "rounded-md border border-border/40 bg-muted/40 px-2 py-1 text-xs text-muted-foreground",
       )}
     >
-      <ChatMarkdownMediaUnavailableLabel alt={props.alt} kind={props.kind} detail={props.detail} />
+      <ChatMarkdownMediaUnavailableLabel
+        alt={props.alt}
+        kind={props.kind}
+        detail={props.detail}
+        blockedUrl={props.blockedUrl}
+      />
     </span>
   );
   return props.actionsSource ? (

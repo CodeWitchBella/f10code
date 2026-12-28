@@ -60,7 +60,6 @@ import { useEnvironmentSessionId } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { textDirection } from "../../textDirection";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
-import ChatMarkdown from "../ChatMarkdown";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -92,6 +91,7 @@ import {
   type WorkflowRunTone,
 } from "@t3tools/client-runtime/workflows";
 import type { WorkflowPaneTab } from "./workflowPane.logic";
+import { WorkflowMarkdown } from "./WorkflowMarkdown";
 import { WorkflowReferenceChip } from "./WorkflowReferences";
 import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 
@@ -1875,9 +1875,9 @@ function WorkflowAgentCard({
       {summary.said === null ? null : (
         // Set off from the head, so headings in the reply read as the agent's, not the page's.
         <div className="mt-3 border-t border-border/60 pt-3">
-          <ChatMarkdown
+          <WorkflowMarkdown
+            thread={threadRef}
             text={start !== null && !all ? start : summary.said}
-            cwd={undefined}
             className="text-sm"
           />
           {start !== null ? (
@@ -2055,7 +2055,7 @@ function WorkflowQuestionCard({
       </p>
       <h3 className="mt-1 text-sm font-semibold break-words">{view.title}</h3>
       {view.body ? (
-        <ChatMarkdown text={view.body} cwd={undefined} className="mt-1 text-sm" />
+        <WorkflowMarkdown thread={null} text={view.body} className="mt-1 text-sm" />
       ) : null}
       {view.links.length === 0 ? null : (
         <div className="mt-2 flex flex-wrap items-center gap-2">
