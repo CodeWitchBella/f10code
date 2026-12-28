@@ -12107,6 +12107,7 @@
   "7762ffd7ca89fd2f": "The owner's F10 Code is too old for this page. Ask the owner to update it.",
   "8fbb009c633ad093": "This browser can't make the encrypted connection F10 Code needs. Update it or use another one.",
   "aea1c2d41ea362ff": "This guest link is open in too many tabs of this browser. Close one, and this page goes on.",
+  "69f7c25a9365815a": "This browser has connected to the shared thread many times in a short while, so it has to wait.",
   "01c1b15954c4a594": "The owner paused guest links. This page goes on once they are back on.",
   "971840c8715f2974": "The owner's computer couldn't open the shared thread.",
   "d1ae06caea6de7ff": "This guest link has ended",

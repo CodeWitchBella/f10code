@@ -219,6 +219,9 @@ const TROUBLE_COPY: Record<GuestTrouble, Msg | string> = {
   tabs: msg(
     "This guest link is open in too many tabs of this browser. Close one, and this page goes on.",
   ),
+  too_often: msg(
+    "This browser has connected to the shared thread many times in a short while, so it has to wait.",
+  ),
   paused: msg("The owner paused guest links. This page goes on once they are back on."),
   failed: msg("The owner's computer couldn't open the shared thread."),
 };

@@ -41,6 +41,8 @@ export type GuestTrouble =
   | "browser_outdated"
   /** Other tabs of this browser hold every connection it may have. */
   | "tabs"
+  /** This browser dialed so often that the gateway wouldn't answer it yet. */
+  | "too_often"
   /** Guest links are off on the owner's computer for now; the keys stay good. */
   | "paused"
   | "failed";
@@ -413,15 +415,23 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
     window.addEventListener("online", onOnline);
     while (!stopped) {
       await whenShown();
-      const budget = access === null ? budgets.joins : budgets.connects;
-      // At this browser's own limit an early try would go unheard.
-      for (let at = budget.nextAt(Date.now()); !stopped && at > Date.now();) {
-        update(toldWait(at, false));
-        await waitUntil(at);
-        await whenShown();
-        at = budget.nextAt(Date.now());
+      if (access !== null && (await tabs.full().catch(() => false))) {
+        update({ ...NOT_WAITING, trouble: "tabs" });
+        await waitUntil(Date.now() + TABS_CHECK_MS);
+        continue;
       }
       if (stopped) return;
+      if ("trouble" in state && state.trouble === "tabs") update(NOT_WAITING);
+      const budget = access === null ? budgets.joins : budgets.connects;
+      // At this browser's own limit an early try would go unheard.
+      const dialAt = budget.nextAt(Date.now());
+      if (dialAt > Date.now()) {
+        const wait = toldWait(dialAt, false);
+        const trouble = "trouble" in state ? state.trouble : null;
+        update({ ...wait, trouble: trouble ?? (wait.retryAt === null ? null : "too_often") });
+        await waitUntil(dialAt);
+        continue;
+      }
       update({ retryAt: null, canRetry: false });
       try {
         if (access === null) {
@@ -433,11 +443,6 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
             return end();
           }
           if (isLongOver(access, Date.now())) return end();
-          if (await tabs.full().catch(() => false)) {
-            update({ trouble: "tabs" });
-            await waitUntil(Date.now() + TABS_CHECK_MS);
-            continue;
-          }
           const release = tabs.hold();
           await holdConnection(access).finally(release);
         }
