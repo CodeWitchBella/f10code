@@ -2,6 +2,7 @@ import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -443,6 +444,8 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const vmRuntime = yield* VmRuntime;
   const vmBranches = yield* VmBranches;
+  // From looking whether a thread exists until it is claimed, so that no launch replaces another's.
+  const folderCaptures = yield* KeyedLock.make<ThreadId>();
   const hostThreads = yield* HostThreads;
   // A launch on an existing branch that names none gets the default one in a VM, and records the
   // folder's checkout outside of one.
@@ -2047,20 +2050,6 @@ const make = Effect.gen(function* () {
                 : { outputSchema: input.initialMessage.outputSchema }),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };
-      if (vm && Option.isNone(launchReceipt)) {
-        yield* captureFolder(
-          VmId.make(candidateThreadId),
-          project.workspaceRoot,
-          workspaceStrategy,
-          localChanges,
-        ).pipe(
-          Effect.catchIf(
-            (error) => !isThreadLaunchVmError(error),
-            (error) => Effect.fail(mapError(input, "provision-worktree", candidateThreadId)(error)),
-          ),
-          Effect.interruptible,
-        );
-      }
       const claimDispatch =
         input.reuseExistingThread === true
           ? threads.dispatch({
@@ -2104,7 +2093,7 @@ const make = Effect.gen(function* () {
                 ? {}
                 : { initialMessage: { ...initialMessage, workspaceStrategy } }),
             });
-      const claimed = yield* claimDispatch.pipe(
+      const claim = claimDispatch.pipe(
         Effect.mapError(
           mapError(
             input,
@@ -2112,23 +2101,44 @@ const make = Effect.gen(function* () {
             candidateThreadId,
           ),
         ),
-        Effect.onError(() =>
-          // An accepted claim's retry still needs what was recorded.
-          localChanges === undefined
-            ? Effect.void
-            : readReceipt(input, input.commandId).pipe(
-                Effect.flatMap((receipt) =>
-                  Option.isSome(receipt)
-                    ? Effect.void
-                    : vmBranches.dropFolder({
-                        vmId: VmId.make(candidateThreadId),
-                        cwd: project.workspaceRoot,
-                      }),
-                ),
-                Effect.ignore,
-              ),
-        ),
       );
+      const claimWithFolder = Effect.gen(function* () {
+        // What is recorded for a thread that exists is its own launch's, whose VM may still need it:
+        // a client that got no answer sends the thread again, and the claim refuses that.
+        const isTaken =
+          input.reuseExistingThread === true
+            ? Option.isSome(yield* readReceipt(input, input.commandId))
+            : (yield* threads
+                .getThreadShell(candidateThreadId)
+                .pipe(Effect.mapError(mapError(input, "create-thread", candidateThreadId)))) !==
+              null;
+        if (isTaken) return yield* claim;
+        const vmId = VmId.make(candidateThreadId);
+        yield* captureFolder(vmId, project.workspaceRoot, workspaceStrategy, localChanges).pipe(
+          Effect.catchIf(
+            (error) => !isThreadLaunchVmError(error),
+            (error) => Effect.fail(mapError(input, "provision-worktree", candidateThreadId)(error)),
+          ),
+          Effect.interruptible,
+        );
+        if (localChanges === undefined) return yield* claim;
+        return yield* claim.pipe(
+          Effect.onError(() =>
+            readReceipt(input, input.commandId).pipe(
+              Effect.flatMap((receipt) =>
+                // An accepted claim's retry still needs what was recorded.
+                Option.isSome(receipt) && receipt.value.status === "accepted"
+                  ? Effect.void
+                  : vmBranches.dropFolder({ vmId, cwd: project.workspaceRoot }),
+              ),
+              Effect.ignore,
+            ),
+          ),
+        );
+      });
+      const claimed = yield* vm && Option.isNone(launchReceipt)
+        ? folderCaptures.withLock(candidateThreadId, claimWithFolder)
+        : claim;
       const threadId =
         claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
           .threadId ?? candidateThreadId;

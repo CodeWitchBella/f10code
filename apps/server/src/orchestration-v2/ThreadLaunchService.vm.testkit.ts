@@ -659,6 +659,25 @@ it.effect("only a person's launch brings the folder's changes, as they were show
     folderMoved = true;
     yield* launches.launch(input);
     assert.deepEqual(harness.folderCalls, ["captured"]);
+
+    // A client whose answer got lost sends the thread again under a new command, with or without them.
+    folderMoved = false;
+    const { localChanges: _localChanges, ...plain } = input;
+    for (const [index, launch] of [input, plain].entries()) {
+      const commandId = CommandId.make(`command:folder:again:${index}`);
+      yield* launches.launch({ ...launch, commandId }).pipe(Effect.flip);
+      assert.deepEqual(harness.folderCalls, ["captured"]);
+    }
+    // A refused launch leaves nothing of the user's files, though it has a receipt.
+    yield* threads.dispatch({
+      type: "thread.delete",
+      commandId: CommandId.make("command:folder:delete"),
+      threadId: input.threadId,
+    });
+    yield* launches
+      .launch({ ...input, commandId: CommandId.make("command:folder:deleted") })
+      .pipe(Effect.flip);
+    assert.deepEqual(harness.folderCalls, ["captured", "captured", "dropped"]);
   }).pipe(Effect.provide(harness.layer));
 });
 
