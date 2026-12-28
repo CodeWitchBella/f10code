@@ -58,7 +58,9 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   against it. The gateway knows who the guest is and the thread projection what they see, and either
   process may stop between the two halves of a change, so
   [GuestShareReconciler](../../apps/server/src/guest/GuestShareReconciler.ts) compares both rather
-  than follow events. Turning guest sharing off pauses guests, so nothing is revoked for it.
+  than follow events. An expired share whose messages still wait for the owner stays on the thread,
+  closed to the guest, until they are answered: only a share the gateway drops before its time closes
+  with them. Turning guest sharing off pauses guests, so nothing is revoked for it.
 - **MCP clients (`mcp-client`) are a separate audience.** Outside agents authenticate on `/mcp` via
   PKCE OAuth ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)), with stateless client
   registration so unauthenticated callers cannot grow server state. Users grant read-only access or

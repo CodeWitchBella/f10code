@@ -88,25 +88,26 @@ const make = Effect.gen(function* () {
     const settled = new Set([...claimed].filter((id) => !claiming.has(id)));
     const shares = yield* orchestrator.getGuestShares;
     const guests = yield* SubscriptionRef.get(gateway.guests);
-    if (guests === undefined) return Infinity;
     const now = yield* Clock.currentTimeMillis;
 
-    const guestsById = new Map(guests.map((guest) => [guest.shareId as string, guest]));
+    const guestsById = new Map(guests?.map((guest) => [guest.shareId as string, guest]));
     const sharesById = new Map(shares.map((share) => [share.shareId as string, share]));
     const actions: Array<Effect.Effect<boolean>> = [];
+    let due = Infinity;
 
     for (const share of shares) {
       claimed.add(share.shareId);
-      const guest = guestsById.get(share.shareId);
-      if (guest === undefined || (!guest.linkOpen && share.linkOpen)) {
+      const dispatch = (
+        type:
+          | "thread.guest-share.close"
+          | "thread.guest-share.close-link"
+          | "thread.guest-share.expire",
+      ) =>
         actions.push(
           logged(
-            Effect.flatMap(commandId("gateway-ended"), (id) =>
+            Effect.flatMap(commandId("reconcile"), (id) =>
               orchestrator.dispatch({
-                type:
-                  guest === undefined
-                    ? "thread.guest-share.close"
-                    : "thread.guest-share.close-link",
+                type,
                 commandId: id,
                 threadId: share.threadId,
                 shareId: share.shareId,
@@ -114,15 +115,26 @@ const make = Effect.gen(function* () {
             ),
           ),
         );
+      // Known here without the gateway, which may list the guest for another minute or be away.
+      if (now >= share.expiresAt) {
+        if (share.linkOpen || !share.waiting) dispatch("thread.guest-share.expire");
+        continue;
+      }
+      due = Math.min(due, share.expiresAt);
+      if (guests === undefined) continue;
+      const guest = guestsById.get(share.shareId);
+      if (guest === undefined) {
+        dispatch("thread.guest-share.close");
+      } else if (!guest.linkOpen && share.linkOpen) {
+        dispatch("thread.guest-share.close-link");
       } else if (guest.linkOpen && !share.linkOpen) {
         actions.push(logged(gateway.revokeLink(guest.shareId)));
       }
     }
 
-    let due = Infinity;
     for (const id of unclaimedSince.keys()) if (!guestsById.has(id)) unclaimedSince.delete(id);
-    for (const { shareId } of guests) {
-      if (sharesById.has(shareId) || claiming.has(shareId)) {
+    for (const { shareId, expiresAt } of guests ?? []) {
+      if (sharesById.has(shareId) || claiming.has(shareId) || now >= expiresAt) {
         unclaimedSince.delete(shareId);
         continue;
       }

@@ -841,6 +841,69 @@ it.effect("follows the gateway when it closes a link or drops the guest", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps an expired share with waiting messages until the owner has answered them", () =>
+  Effect.gen(function* () {
+    const { orchestrator, guestShares, gateway, guest, shareId } = yield* joinedGuest;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const quiet = ThreadId.make("thread:quiet");
+    yield* shareThreadFor(quiet);
+    yield* guestShares.submit(guest, { shareId, text: "One" }, yield* uploadsOf([png("a.png")]));
+    yield* guestShares.submit(guest, { shareId, text: "Two" }, []);
+    const [first, second] = yield* waitingMessages;
+
+    // The gateway still lists both when their time is up.
+    yield* TestClock.adjust(GUEST_TTL_MS);
+    yield* shareBecomes(quiet, (share) => share === null);
+    yield* shareBecomes(threadId, (share) => share?.linkOpen === false);
+    assert.equal((yield* Effect.flip(guestShares.session(guest))).reason, "inactive");
+    const shell = yield* projections.getThreadShell(threadId);
+    assert.deepInclude(shell?.guestShare, { id: guest, linkOpen: false, guestName: "Sam" });
+    assert.equal(shell?.pendingGuestMessageCount, 2);
+
+    // Then it lists neither. A share it drops before its time closes, waiting messages or not.
+    const early = ThreadId.make("thread:early");
+    const other = yield* shareThreadFor(early);
+    yield* guestShares.redeem(other.guest, { name: "Eve" });
+    yield* guestShares.submit(other.guest, { shareId: other.guest, text: "Lost" }, []);
+    yield* gateway.update(() => []);
+    yield* shareBecomes(early, (share) => share === null);
+    assert.lengthOf(yield* waitingMessages, 2);
+    assert.equal(yield* Queue.size(gateway.revocations), 0);
+
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("send-after-expiry"),
+      threadId,
+      messageId: MessageId.make("message:after-expiry"),
+      guestMessageId: first!.id,
+      text: "",
+      attachments: [...first!.attachments!],
+      dispatchMode: { type: "defer_start" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    assert.deepEqual(
+      (yield* waitingMessages).map((message) => message.status),
+      ["sent", "pending"],
+    );
+    yield* orchestrator.dispatch({
+      type: "thread.guest-message.dismiss",
+      commandId: CommandId.make("dismiss-after-expiry"),
+      threadId,
+      guestMessageId: second!.id,
+    });
+    yield* shareBecomes(threadId, (share) => share === null);
+    const closed = yield* projections.getThreadShell(threadId);
+    assert.isUndefined(closed?.guestShare);
+    assert.equal(closed?.pendingGuestMessageCount, 0);
+    // The sent message keeps its file.
+    yield* worker.drain();
+    const sentFile = first!.attachments![0]!.id;
+    assert.isTrue((yield* storedFiles).some((entry) => entry.startsWith(sentFile)));
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
 it.effect("brings both sides in line after a restart between the halves of a change", () =>
   Effect.gen(function* () {
     // As a restart leaves them: a share here the gateway doesn't have, and a guest there no thread has.

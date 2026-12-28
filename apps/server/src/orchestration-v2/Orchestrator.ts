@@ -824,6 +824,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.guest-share.redeem":
     case "thread.guest-share.close":
     case "thread.guest-share.close-link":
+    case "thread.guest-share.expire":
     case "thread.guest-message.submit":
     case "thread.guest-message.dismiss":
     case "thread.settle":
@@ -19131,6 +19132,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.guest-share.redeem":
       case "thread.guest-share.close":
       case "thread.guest-share.close-link":
+      case "thread.guest-share.expire":
       case "thread.guest-message.submit":
       case "thread.guest-message.dismiss":
         yield* dispatchGuestShare(command, events, effects);
@@ -19605,6 +19607,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // a guest that has its name.
           command.type === "thread.guest-share.close" ||
           command.type === "thread.guest-share.close-link" ||
+          command.type === "thread.guest-share.expire" ||
           command.type === "thread.guest-share.redeem" ||
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.

@@ -4275,6 +4275,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     guestName: TrimmedNonEmptyString,
   }),
   Schema.Struct({
+    /** Closes a share whose time is up, or only its link while messages wait for the owner. */
+    type: Schema.Literal("thread.guest-share.expire"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    shareId: GuestShareId,
+  }),
+  Schema.Struct({
     type: Schema.Literal("thread.guest-message.submit"),
     commandId: CommandId,
     threadId: ThreadId,

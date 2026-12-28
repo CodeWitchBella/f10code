@@ -41,6 +41,10 @@ export const ThreadGuestMessage = Schema.Struct({
 });
 export type ThreadGuestMessage = typeof ThreadGuestMessage.Type;
 
+/**
+ * Past `expiresAt` a share has ended for its guest, and is kept only while messages wait for the
+ * owner to send or dismiss them.
+ */
 export const ThreadGuestShare = Schema.Struct({
   id: GuestShareId,
   /**

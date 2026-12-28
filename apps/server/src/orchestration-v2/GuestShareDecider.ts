@@ -7,6 +7,7 @@ import {
   type OrchestrationMessageContext,
   type OrchestrationV2AppThread,
   type OrchestrationV2ServerCommand,
+  pendingGuestMessageCount,
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
@@ -21,6 +22,7 @@ export type GuestShareCommand = Extract<
       | "thread.guest-share.redeem"
       | "thread.guest-share.close"
       | "thread.guest-share.close-link"
+      | "thread.guest-share.expire"
       | "thread.guest-message.submit"
       | "thread.guest-message.dismiss";
   }
@@ -113,7 +115,7 @@ export function decideGuestShareCommand(input: {
   switch (command.type) {
     case "thread.guest-share.open": {
       if (thread.archivedAt !== null) return Result.fail("Archived threads cannot be shared.");
-      if (share?.messages.some((message) => message.status === "pending")) {
+      if (pendingGuestMessageCount(share) > 0) {
         return Result.fail("Answer or dismiss waiting guest messages before replacing this link.");
       }
       return withShare({
@@ -133,6 +135,11 @@ export function decideGuestShareCommand(input: {
       return share?.id === command.shareId && share.linkOpen
         ? withShare({ ...share, linkOpen: false })
         : Result.succeed(thread);
+    case "thread.guest-share.expire":
+      if (share?.id !== command.shareId || !isExpired(share, now)) return Result.succeed(thread);
+      // Losing a guest's last message because the owner was away is worse than keeping the share.
+      if (pendingGuestMessageCount(share) === 0) return withShare(null);
+      return share.linkOpen ? withShare({ ...share, linkOpen: false }) : Result.succeed(thread);
     case "thread.guest-share.redeem": {
       if (
         thread.archivedAt !== null ||
@@ -158,10 +165,7 @@ export function decideGuestShareCommand(input: {
       ) {
         return Result.fail(GUEST_FAILURE.inactive);
       }
-      if (
-        share.messages.filter((message) => message.status === "pending").length >=
-        GUEST_PENDING_MESSAGE_LIMIT
-      ) {
+      if (pendingGuestMessageCount(share) >= GUEST_PENDING_MESSAGE_LIMIT) {
         return Result.fail(GUEST_FAILURE.busy);
       }
       const attachments = command.attachments ?? [];

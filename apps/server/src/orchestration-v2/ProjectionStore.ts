@@ -266,6 +266,9 @@ export interface GuestShareRow {
   readonly threadId: ThreadId;
   readonly shareId: GuestShareId;
   readonly linkOpen: boolean;
+  readonly expiresAt: number;
+  /** Whether the owner still has a message of the guest to send or dismiss. */
+  readonly waiting: boolean;
 }
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
 
@@ -13760,11 +13763,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly thread_id: string;
         readonly share_id: string;
         readonly link_open: number | null;
+        readonly expires_at: string;
+        readonly waiting: number;
       }>`
         SELECT
           thread_id,
           json_extract(payload_json, '$.guestShare.id') AS share_id,
-          json_extract(payload_json, '$.guestShare.linkOpen') AS link_open
+          json_extract(payload_json, '$.guestShare.linkOpen') AS link_open,
+          json_extract(payload_json, '$.guestShare.expiresAt') AS expires_at,
+          EXISTS (
+            SELECT 1 FROM json_each(payload_json, '$.guestShare.messages') AS message
+            WHERE json_extract(message.value, '$.status') = 'pending'
+          ) AS waiting
         FROM orchestration_v2_projection_threads
         WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.guestShare.id') END IS NOT NULL
           AND archived_at IS NULL
@@ -13774,6 +13784,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         threadId: ThreadId.make(row.thread_id),
         shareId: GuestShareId.make(row.share_id),
         linkOpen: row.link_open === 1,
+        expiresAt: Date.parse(row.expires_at),
+        waiting: row.waiting === 1,
       }));
     }).pipe(
       Effect.mapError(shellSnapshotReadError),
