@@ -24,14 +24,24 @@ export const isRtcDialError = Schema.is(RtcDialError);
 export type GuestLink = Extract<RtcPairingLinkParse, { readonly _tag: "Guest" }>;
 
 const QUERY = `${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`;
-/** What the environment's server lets one guest connection keep open. */
-const MAX_OPEN_REQUESTS = 16;
+/** Together, what the environment's server lets one guest connection keep open. */
+const ORDINARY_REQUESTS = 14;
+/** The thread's stream, and whether the connection still answers. */
+const URGENT_REQUESTS = 2;
+
+const withinOpenTimeout = <A, E, R>(dialing: Effect.Effect<A, E, R>) =>
+  dialing.pipe(
+    Effect.timeoutOrElse({
+      duration: RTC_SOCKET_OPEN_TIMEOUT,
+      orElse: () => Effect.fail(new RtcDialError({ reason: "peer_failed" })),
+    }),
+  );
 
 /** Enters the link with fresh keys. No label: a guest gives its name later, once for its browsers. */
 export const joinGuestLink = Effect.fn("RtcGuest.join")(function* (link: GuestLink) {
   const keys = yield* generateKeys;
   return yield* pair({ link, keys, query: QUERY, guest: true });
-});
+}, withinOpenTimeout);
 
 /** A refusal of a guest route, or of the environment's gateway for a guest whose access ended. */
 export class GuestRequestError extends Schema.TaggedError<GuestRequestError>()(
@@ -71,6 +81,8 @@ export interface GuestRequestInit {
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: FormData | string;
   readonly signal?: AbortSignal;
+  /** Doesn't wait behind the page's other requests. */
+  readonly urgent?: boolean;
 }
 
 export interface GuestConnection {
@@ -86,7 +98,10 @@ export interface GuestConnection {
 
 /** @internal exported for tests */
 export const makeGuestConnection = (peer: RtcPeer): GuestConnection => {
-  const executor = makeRtcHttpExecutor(peer.channel, { maxOpenRequests: MAX_OPEN_REQUESTS });
+  const executor = makeRtcHttpExecutor(peer.channel, {
+    maxOpenRequests: ORDINARY_REQUESTS,
+    urgentRequests: URGENT_REQUESTS,
+  });
   const { promise: closed, resolve } = Promise.withResolvers<void>();
   const close = () => {
     peer.close();
@@ -94,6 +109,8 @@ export const makeGuestConnection = (peer: RtcPeer): GuestConnection => {
   };
   peer.channel.addEventListener("close", close);
   peer.onFailed(close);
+  // It can close while the dial still checks the certificate, before anyone listened.
+  if (peer.channel.readyState !== "open") close();
   return {
     request: async (path, init) => {
       const headers = new Headers(init?.headers);
@@ -110,6 +127,7 @@ export const makeGuestConnection = (peer: RtcPeer): GuestConnection => {
         headers,
         body,
         signal: init?.signal,
+        urgent: init?.urgent,
       });
       if (response.ok) return response;
       throw await refusalOf(response);
@@ -127,15 +145,18 @@ export const connectGuest = (input: {
   readonly saveStun: (stun: string | undefined) => Effect.Effect<void>;
 }) =>
   dial({ ...input, query: QUERY, guest: true }).pipe(
-    Effect.timeoutOrElse({
-      duration: RTC_SOCKET_OPEN_TIMEOUT,
-      orElse: () => Effect.fail(new RtcDialError({ reason: "peer_failed" })),
-    }),
+    withinOpenTimeout,
     Effect.map(makeGuestConnection),
   );
 
-/** The `data` of each server-sent event, until the body ends or fails. */
-export async function* readServerSentData(response: Response): AsyncGenerator<string> {
+/**
+ * The `data` of each server-sent event, until the body ends or fails. `onReceived` is called for
+ * whatever arrives, parts of an event and heartbeats included.
+ */
+export async function* readServerSentData(
+  response: Response,
+  onReceived?: (text: string) => void,
+): AsyncGenerator<string> {
   if (response.body === null) return;
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffered = "";
@@ -143,6 +164,7 @@ export async function* readServerSentData(response: Response): AsyncGenerator<st
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
+      onReceived?.(value);
       const events = (buffered + value).split("\n\n");
       buffered = events.pop()!;
       for (const event of events) {

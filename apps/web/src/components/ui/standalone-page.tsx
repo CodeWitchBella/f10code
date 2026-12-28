@@ -11,14 +11,21 @@ export function StandalonePage({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** For a heading's `ref`: moves focus to it once, when the page's step before it is gone. */
+export const focusHeading = (heading: HTMLHeadingElement | null) =>
+  heading?.focus({ preventScroll: true });
+
 export function StandalonePageHeader({
   context,
   title,
   description,
+  takesFocus = false,
 }: {
   readonly context?: ReactNode;
   readonly title: ReactNode;
   readonly description: ReactNode;
+  /** For a step that replaces the one with focus, so a screen reader reads on from here. */
+  readonly takesFocus?: boolean;
 }) {
   return (
     <>
@@ -30,7 +37,12 @@ export function StandalonePageHeader({
         </span>
         {context ? <span className="text-sm">{context}</span> : null}
       </div>
-      <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
+      <h1
+        className="mt-6 text-xl leading-tight font-semibold outline-none"
+        {...(takesFocus ? { ref: focusHeading, tabIndex: -1 } : {})}
+      >
+        {title}
+      </h1>
       <p className="mt-2 text-sm text-muted-foreground">{description}</p>
     </>
   );

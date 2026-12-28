@@ -36,6 +36,8 @@ export interface RtcHttpRequest {
   readonly headers?: Iterable<readonly [string, string]> | undefined;
   readonly body?: RtcHttpBody | undefined;
   readonly signal?: AbortSignal | undefined;
+  /** May also use the slots of `urgentRequests`, so it doesn't wait behind ordinary requests. */
+  readonly urgent?: boolean | undefined;
   /** Body bytes handed to the channel so far. */
   readonly onUploadProgress?: ((sentBytes: number) => void) | undefined;
 }
@@ -63,6 +65,7 @@ interface StreamState {
   readonly id: number;
   readonly method: string;
   readonly signal: AbortSignal | undefined;
+  readonly urgent: boolean;
   readonly onUploadProgress: ((sentBytes: number) => void) | undefined;
   head: { resolve: (response: Response) => void; reject: (error: unknown) => void } | undefined;
   controller: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -130,15 +133,19 @@ export const makeRtcHttpExecutor = (
     readonly makeResponse?: RtcResponseFactory | undefined;
     /** Requests past it wait for a slot. */
     readonly maxOpenRequests?: number | undefined;
+    /** Slots beside those, for `urgent` requests only. */
+    readonly urgentRequests?: number | undefined;
   },
 ): RtcHttpExecutor => {
   const maxOpenRequests = options?.maxOpenRequests ?? MAX_OPEN_REQUESTS;
+  const maxWithUrgent = maxOpenRequests + (options?.urgentRequests ?? 0);
   const makeResponse = options?.makeResponse ?? platformResponse;
   const streams = new Map<number, StreamState>();
   const sockets = new Map<number, RtcChannelSocket>();
   const socketPools = new Map<number, RtcSocketPool>();
   const poolOpen: Record<RtcSocketPool, number> = { app: 0, pipe: 0 };
-  const waitingForSlot: Array<() => void> = [];
+  const waitingForSlot: Array<{ readonly urgent: boolean; readonly start: () => void }> = [];
+  let openOrdinary = 0;
   let nextId = 1;
   let rotation = 0;
   let closed = channel.readyState !== "open";
@@ -164,13 +171,17 @@ export const makeRtcHttpExecutor = (
     closed = true;
     for (const stream of streams.values()) finish(stream, failure("the channel closed"));
     for (const socket of sockets.values()) socket.onChannelClosed();
-    for (const start of waitingForSlot.splice(0)) start();
+    for (const waiting of waitingForSlot.splice(0)) waiting.start();
   };
+
+  const hasSlot = (urgent: boolean) =>
+    streams.size < maxWithUrgent && (urgent || openOrdinary < maxOpenRequests);
 
   const release = (stream: StreamState) => {
     if (!streams.delete(stream.id)) return;
-    const start = waitingForSlot.shift();
-    if (start !== undefined) start();
+    if (!stream.urgent) openOrdinary -= 1;
+    const next = waitingForSlot.findIndex((waiting) => hasSlot(waiting.urgent));
+    if (next !== -1) waitingForSlot.splice(next, 1)[0]!.start();
   };
 
   /** Ends the stream locally; with an error, the response (or its body) fails with it. */
@@ -382,6 +393,7 @@ export const makeRtcHttpExecutor = (
       id,
       method: request.method.toUpperCase(),
       signal,
+      urgent: request.urgent === true,
       onUploadProgress: request.onUploadProgress,
       head: { resolve, reject },
       controller: undefined,
@@ -402,6 +414,7 @@ export const makeRtcHttpExecutor = (
       onAbort: undefined,
     };
     streams.set(id, stream);
+    if (!stream.urgent) openOrdinary += 1;
     if (signal !== undefined) {
       stream.onAbort = () => reset(stream, "cancel", abortReason(signal));
       signal.addEventListener("abort", stream.onAbort, { once: true });
@@ -441,10 +454,14 @@ export const makeRtcHttpExecutor = (
     socket: openSocket,
     request: (request) =>
       new Promise<Response>((resolve, reject) => {
-        if (streams.size < maxOpenRequests || closed) return start(request, resolve, reject);
-        const queued = () => {
-          request.signal?.removeEventListener("abort", onAbort);
-          start(request, resolve, reject);
+        const urgent = request.urgent === true;
+        if (hasSlot(urgent) || closed) return start(request, resolve, reject);
+        const queued = {
+          urgent,
+          start: () => {
+            request.signal?.removeEventListener("abort", onAbort);
+            start(request, resolve, reject);
+          },
         };
         const onAbort = () => {
           const index = waitingForSlot.indexOf(queued);

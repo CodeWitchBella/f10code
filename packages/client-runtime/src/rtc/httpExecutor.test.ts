@@ -159,6 +159,32 @@ describe.each([
     expect(server.ofType("reset")).toEqual([{ type: "reset", stream: 2, code: "cancel" }]);
   });
 
+  it("keeps a slot for an urgent request while the others are taken and queued", async () => {
+    const server = fakeChannel();
+    const executor = makeRtcHttpExecutor(server.channel, {
+      makeResponse,
+      maxOpenRequests: 2,
+      urgentRequests: 1,
+    });
+    const get = (path: string, urgent = false) => {
+      void executor.request({ method: "GET", path, urgent }).catch(() => undefined);
+    };
+    const paths = () => server.ofType("req").map((frame) => frame.head.p);
+    for (const path of ["/a", "/b", "/c"]) get(path);
+    get("/stream", true);
+    get("/session", true);
+    expect(paths()).toEqual(["/a", "/b", "/stream"]);
+    const answer = (stream: number) => {
+      server.deliver(encodeResponse(stream, { s: 204, h: [] }));
+      server.deliver(encodeEnd(stream));
+    };
+    // The urgent slot goes to the next urgent request, and an ordinary one to either.
+    answer(3);
+    expect(paths().slice(3)).toEqual(["/session"]);
+    answer(1);
+    expect(paths().slice(4)).toEqual(["/c"]);
+  });
+
   it("fails every open request when the channel closes", async () => {
     const server = fakeChannel();
     const executor = makeRtcHttpExecutor(server.channel, { makeResponse });

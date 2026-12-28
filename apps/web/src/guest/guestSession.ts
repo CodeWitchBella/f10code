@@ -15,8 +15,15 @@ import {
 } from "@t3tools/client-runtime/rtc/guest";
 import * as Schema from "effect/Schema";
 
-import type { GuestDialBudget } from "./guestDialBudget";
-import type { GuestAccess, GuestKeyStore } from "./guestKeyStore";
+import type { GuestDialBudget, GuestDialBudgets } from "./guestDialBudget";
+import {
+  type GuestAccess,
+  type GuestKeyStore,
+  isForLink,
+  isLongOver,
+  LONGEST_ACCESS_MS,
+} from "./guestKeyStore";
+import type { GuestTabs } from "./guestTabs";
 import type { GuestTransport } from "./guestTransport";
 
 /** Why the page isn't connected. */
@@ -24,20 +31,27 @@ export type GuestTrouble =
   /** Nobody answered the link: the owner's computer is off, or the link is closed or expired. */
   | "join_unanswered"
   | "unreachable"
+  /** Unreachable, and by this device's clock the link's time is up. */
+  | "time_up"
   | "signaling"
   | "clock"
   | "full"
   | "page_outdated"
   | "owner_outdated"
   | "browser_outdated"
+  /** Other tabs of this browser hold every connection it may have. */
+  | "tabs"
   /** Guest links are off on the owner's computer for now; the keys stay good. */
   | "paused"
   | "failed";
 
 interface Waiting {
   readonly trouble: GuestTrouble | null;
-  /** Epoch ms of the next try, when that is far enough off to tell; else null. */
-  readonly retryAt: number | null;
+  /**
+   * Epoch ms of the next try, when that is far enough off to tell; null when it is soon.
+   * "asked": only once the guest calls `retry`, since trying again by itself wouldn't help.
+   */
+  readonly retryAt: number | "asked" | null;
   /** Whether `retry` would do anything before then. */
   readonly canRetry: boolean;
 }
@@ -71,6 +85,10 @@ export interface GuestLinkSession {
    * for the connection; a message fails, so the guest sees it wasn't sent.
    */
   readonly request: (path: string, init?: GuestRequestInit) => Promise<Response>;
+  /** Resolves once connected; rejects when `signal` aborts or the link is closed. */
+  readonly connected: (signal: AbortSignal) => Promise<unknown>;
+  /** Asks whether the connection still answers, and makes a new one if it doesn't. */
+  readonly check: () => void;
   /** The share ended, as its stream says. */
   readonly end: () => void;
   readonly dispose: () => void;
@@ -78,24 +96,51 @@ export interface GuestLinkSession {
 
 /** After this many failures in a row. The last one stays, so a page left open costs little. */
 const RETRY_DELAYS_MS = [2_000, 15_000, 60_000, 150_000, 300_000, 600_000];
+/** Without access yet, a page left open all night still leaves the link's joins to others. */
+const JOIN_RETRY_DELAYS_MS = [...RETRY_DELAYS_MS, 1_800_000, 3_600_000];
+/** Trying again changes nothing until someone acts, and each try takes an answer from other guests. */
+const ONLY_WHEN_ASKED: ReadonlySet<GuestTrouble> = new Set([
+  "full",
+  "page_outdated",
+  "owner_outdated",
+  "browser_outdated",
+]);
 /** A shorter wait than this looks like one long try. */
 const TOLD_WAIT_MS = 20_000;
 const PAUSED_CHECK_MS = 30_000;
 const UNREADY_CHECK_MS = 5_000;
+const TABS_CHECK_MS = 10_000;
+/** Waits this long for another tab that is joining. */
+const JOIN_LOCK_TIMEOUT_MS = 90_000;
+/** For the few small answers that the page can't go on without. */
+const ANSWER_TIMEOUT_MS = 20_000;
 /** Asked after a tab was hidden this long: a computer that slept can hold a dead connection. */
 const PROBE_AFTER_MS = 30_000;
 const PROBE_TIMEOUT_MS = 8_000;
-/** The longest a guest link opens anything; the server's own time replaces it once connected. */
-const LONGEST_ACCESS_MS = 86_400_000;
 
 const decodeSession = Schema.decodeUnknownSync(Schema.toCodecJson(GuestSession));
 
+async function withDeadline<A>(ms: number, run: (signal: AbortSignal) => Promise<A>): Promise<A> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("No answer in time.", "TimeoutError")),
+    ms,
+  );
+  try {
+    return await run(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The offer may have reached the gateway, which then counted it even if its answer got lost. */
+const mayHaveBeenHeard = (error: unknown) =>
+  !isRtcDialError(error) || !["signaling_unavailable", "unsupported"].includes(error.reason);
+
 /** The gateway answered, which is what it counts. */
 const wasAnswered = (error: unknown) =>
-  !isRtcDialError(error) ||
-  !["no_answer", "signaling_unavailable", "unverified_answers", "unsupported"].includes(
-    error.reason,
-  );
+  mayHaveBeenHeard(error) &&
+  !(isRtcDialError(error) && ["no_answer", "unverified_answers"].includes(error.reason));
 
 export function dialTrouble(error: unknown): GuestTrouble {
   if (!isRtcDialError(error)) return "failed";
@@ -136,14 +181,16 @@ export interface GuestSessionOptions {
   readonly shareId: string;
   /** Absent on a reload, which goes by the stored keys. */
   readonly link: GuestLink | null;
+  /** This browser's, for the computer `link` names. */
   readonly access: GuestAccess | null;
   readonly store: GuestKeyStore;
   readonly transport: GuestTransport;
-  readonly budget: GuestDialBudget;
+  readonly budgets: GuestDialBudgets;
+  readonly tabs: GuestTabs;
 }
 
 export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSession {
-  const { shareId, link, store, transport, budget } = options;
+  const { shareId, link, store, transport, budgets, tabs } = options;
   let access = options.access;
   // A browser that keeps nothing (some private windows) holds its access in this tab alone.
   let stored = access !== null;
@@ -159,6 +206,7 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
   const connectionWaiters = new Set<() => void>();
   /** Ends the wait of `run`, early when the guest asks or the page comes back. */
   let wake: (() => void) | null = null;
+  let asked = false;
 
   const setState = (next: GuestSessionState) => {
     state = next;
@@ -186,7 +234,7 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
     if (stopped) return;
     stop();
     setState({ phase: "ended" });
-    budget.clear();
+    budgets.connects.clear();
     void store.remove(shareId).catch(() => undefined);
   };
 
@@ -208,14 +256,19 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
     }
   };
 
+  const waitUntilAsked = async () => {
+    asked = false;
+    while (!stopped && !asked) await waitUntil(null);
+  };
+
   let hiddenAt: number | null = null;
   const probe = async () => {
     const probed = connection;
     if (probed === null) return;
     try {
-      await probed.request(`${GUEST_ROUTE_PREFIX}/session`, {
-        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      });
+      await withDeadline(PROBE_TIMEOUT_MS, (signal) =>
+        probed.request(`${GUEST_ROUTE_PREFIX}/session`, { signal, urgent: true }),
+      );
     } catch (error) {
       if (isEnd(error)) end();
       else if (!isGuestRequestError(error)) probed.close();
@@ -241,12 +294,16 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
     await store.put(next);
   };
 
-  const dial = async <A>(run: () => Promise<A>): Promise<A> => {
+  const dial = async <A>(
+    budget: GuestDialBudget,
+    counts: (error: unknown) => boolean,
+    run: () => Promise<A>,
+  ): Promise<A> => {
     const refund = budget.take(Date.now());
     try {
       return await run();
     } catch (error) {
-      if (!wasAnswered(error)) refund();
+      if (!counts(error)) refund();
       throw error;
     }
   };
@@ -255,11 +312,14 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
   const enter = async (guestLink: GuestLink) => {
     const joinOnce = async () => {
       const found = await store.get(shareId, Date.now()).catch(() => null);
-      if (found !== null) {
+      if (found !== null && isForLink(found, guestLink)) {
         stored = true;
         return found;
       }
-      const joined = await dial(() => transport.join(guestLink));
+      const joined = await dial(budgets.joins, mayHaveBeenHeard, () => transport.join(guestLink));
+      // The gateway counts for each browser's keys, and the join was the first of these.
+      budgets.connects.clear();
+      budgets.connects.take(Date.now());
       const fresh: GuestAccess = {
         shareId: guestLink.shareId,
         environmentId: joined.environmentId,
@@ -273,17 +333,33 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
       );
       return fresh;
     };
-    access = await ("locks" in navigator
-      ? navigator.locks.request(`f10:guest-link:${shareId}`, joinOnce)
-      : joinOnce());
+    if ("locks" in navigator) {
+      const waiting = new AbortController();
+      const timer = setTimeout(() => waiting.abort(), JOIN_LOCK_TIMEOUT_MS);
+      access = await navigator.locks
+        .request(`f10:guest-link:${shareId}`, { signal: waiting.signal }, () => {
+          clearTimeout(timer);
+          return joinOnce();
+        })
+        .finally(() => clearTimeout(timer));
+    } else {
+      access = await joinOnce();
+    }
+    failures = 0;
     setState({ phase: "joined", session: null, connected: false, ...NOT_WAITING });
   };
 
-  const readSession = async (from: GuestConnection) =>
-    decodeSession(await (await from.request(`${GUEST_ROUTE_PREFIX}/session`)).json());
+  const readSession = (from: GuestConnection) =>
+    withDeadline(ANSWER_TIMEOUT_MS, async (signal) => {
+      const response = await from.request(`${GUEST_ROUTE_PREFIX}/session`, {
+        signal,
+        urgent: true,
+      });
+      return decodeSession(await response.json());
+    });
 
   const holdConnection = async (current: GuestAccess) => {
-    const opened = await dial(() =>
+    const opened = await dial(budgets.connects, wasAnswered, () =>
       transport.connect(current, async (stun) => {
         const { stun: _stun, ...pins } = current.pins;
         await save({ ...current, pins: stun === undefined ? pins : { ...pins, stun } }).catch(
@@ -305,9 +381,12 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
         session = await readSession(opened);
       } catch (error) {
         if (isEnd(error)) return end();
-        if (connection !== opened) throw new RtcDialError({ reason: "peer_failed" });
+        if (connection !== opened || !isGuestRequestError(error)) {
+          opened.close();
+          throw new RtcDialError({ reason: "peer_failed" });
+        }
         // The connection is fine and the server isn't ready for the guest: ask it again.
-        const paused = isGuestRequestError(error) && error.reason === "paused";
+        const paused = error.reason === "paused";
         const at = Date.now() + (paused ? PAUSED_CHECK_MS : UNREADY_CHECK_MS);
         update({ trouble: paused ? "paused" : "failed", ...toldWait(at, true) });
         await waitUntil(at);
@@ -334,6 +413,7 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
     window.addEventListener("online", onOnline);
     while (!stopped) {
       await whenShown();
+      const budget = access === null ? budgets.joins : budgets.connects;
       // At this browser's own limit an early try would go unheard.
       for (let at = budget.nextAt(Date.now()); !stopped && at > Date.now();) {
         update(toldWait(at, false));
@@ -352,18 +432,35 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
           if (stored && (await store.get(shareId, Date.now()).catch(() => access)) === null) {
             return end();
           }
-          if (access.expiresAt <= Date.now()) return end();
-          await holdConnection(access);
+          if (isLongOver(access, Date.now())) return end();
+          if (await tabs.full().catch(() => false)) {
+            update({ trouble: "tabs" });
+            await waitUntil(Date.now() + TABS_CHECK_MS);
+            continue;
+          }
+          const release = tabs.hold();
+          await holdConnection(access).finally(release);
         }
         continue;
       } catch (error) {
         if (stopped) return;
         if (isEnd(error)) return end();
-        const delay = RETRY_DELAYS_MS[Math.min(failures, RETRY_DELAYS_MS.length - 1)]!;
+        const cause = dialTrouble(error);
+        const trouble =
+          cause === "unreachable" && access !== null && access.expiresAt <= Date.now()
+            ? "time_up"
+            : cause;
+        if (ONLY_WHEN_ASKED.has(trouble)) {
+          update({ trouble, retryAt: "asked", canRetry: true });
+          await waitUntilAsked();
+          continue;
+        }
+        const delays = access === null ? JOIN_RETRY_DELAYS_MS : RETRY_DELAYS_MS;
+        const delay = delays[Math.min(failures, delays.length - 1)]!;
         failures += 1;
         const budgetAt = budget.nextAt(Date.now());
         const at = Math.max(Date.now() + delay, budgetAt);
-        update({ trouble: dialTrouble(error), ...toldWait(at, budgetAt <= Date.now()) });
+        update({ trouble, ...toldWait(at, budgetAt <= Date.now()) });
         await waitUntil(at);
       }
     }
@@ -372,6 +469,7 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
   if (access !== null) void run();
 
   const whenConnected = async (signal: AbortSignal | undefined) => {
+    signal?.throwIfAborted();
     while (connection === null || state.phase !== "joined" || !state.connected) {
       if (stopped) throw new TypeError("The guest link is closed.");
       await new Promise<void>((resolve, reject) => {
@@ -390,7 +488,6 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
   };
 
   const request: GuestLinkSession["request"] = async (path, init) => {
-    init?.signal?.throwIfAborted();
     const current = init?.method === "POST" ? connection : await whenConnected(init?.signal);
     if (current === null) throw new TypeError("Not connected.");
     try {
@@ -414,17 +511,25 @@ export function makeGuestLinkSession(options: GuestSessionOptions): GuestLinkSes
       void run();
     },
     retry: () => {
+      asked = true;
       wake?.();
     },
     setName: async (name) => {
-      const response = await request(`${GUEST_ROUTE_PREFIX}/redeem`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
+      const session = await withDeadline(ANSWER_TIMEOUT_MS, async (signal) => {
+        const response = await request(`${GUEST_ROUTE_PREFIX}/redeem`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+          signal,
+          urgent: true,
+        });
+        return decodeSession(await response.json());
       });
-      update({ session: decodeSession(await response.json()) });
+      update({ session });
     },
     request,
+    connected: whenConnected,
+    check: () => void probe(),
     end,
     dispose: stop,
   };

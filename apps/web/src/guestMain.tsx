@@ -21,9 +21,10 @@ import { GuestPage, type GuestLinkProblem } from "./components/guest/GuestPage";
 import { SharedTooltipProvider } from "./components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider } from "./components/ui/toast";
 import { type GuestAddress, guestAddress } from "./guest/guestAddress";
-import { guestDialBudget } from "./guest/guestDialBudget";
-import { guestKeyStore } from "./guest/guestKeyStore";
+import { guestDialBudgets } from "./guest/guestDialBudget";
+import { guestKeyStore, isForLink } from "./guest/guestKeyStore";
 import { type GuestLinkSession, makeGuestLinkSession } from "./guest/guestSession";
+import { guestTabs } from "./guest/guestTabs";
 import { guestTransport } from "./guest/guestTransport";
 import { hostedNtfyRefusal } from "./hostedApp";
 import { useBroadcastMode } from "./hooks/useBroadcastMode";
@@ -41,7 +42,8 @@ async function openGuestLink(address: GuestAddress): Promise<GuestLinkSession | 
   const shareId = parsed?.shareId ?? address.shareId;
   if (shareId === null) return "missing";
   // Without storage the link still works, for as long as this tab stays open.
-  const access = await guestKeyStore.get(shareId, Date.now()).catch(() => null);
+  const stored = await guestKeyStore.get(shareId, Date.now()).catch(() => null);
+  const access = stored !== null && parsed !== null && !isForLink(stored, parsed) ? null : stored;
   if (access === null && parsed === null) return "missing";
   const signaling = access?.pins.nt ?? parsed?.fragment.nt;
   if (signaling !== undefined && hostedNtfyRefusal(signaling) !== null) return "other_signaling";
@@ -51,7 +53,8 @@ async function openGuestLink(address: GuestAddress): Promise<GuestLinkSession | 
     access,
     store: guestKeyStore,
     transport: guestTransport,
-    budget: guestDialBudget(shareId),
+    budgets: guestDialBudgets(shareId),
+    tabs: guestTabs(shareId),
   });
 }
 

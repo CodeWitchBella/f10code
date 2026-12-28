@@ -45,7 +45,7 @@ const decodeFrame = Schema.decodeUnknownOption(
 
 /** Expanded rows on the guest page read through the guest routes. */
 export function guestTurnItemSource(
-  session: Pick<GuestLinkSession, "request" | "shareId">,
+  session: Pick<GuestLinkSession, "request" | "connected" | "check" | "shareId">,
 ): TurnItemSource {
   const itemUrl = (route: string, itemId: string) =>
     `${route}?${GUEST_SHARE_PARAM}=${encodeURIComponent(session.shareId)}&item=${encodeURIComponent(itemId)}`;
@@ -87,7 +87,8 @@ export function guestTurnItemSource(
               Queue.endUnsafe(queue);
               return "stop";
             },
-            onRefused: () => {
+            onTrouble: (error) => {
+              if (error === null || error.status === 429) return;
               Queue.failCauseUnsafe(
                 queue,
                 Cause.fail(

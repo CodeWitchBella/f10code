@@ -38,7 +38,7 @@ import {
 import { getMessages, msg, T, useGT, useMessages, type Msg } from "gt-react";
 
 import { followGuestEvents } from "~/guest/guestEvents";
-import { makeGuestMedia, readGuestFile } from "~/guest/guestFiles";
+import { asBytes, makeGuestMedia, readGuestFile } from "~/guest/guestFiles";
 import type { GuestLinkSession, GuestSessionState, GuestTrouble } from "~/guest/guestSession";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -64,7 +64,7 @@ import { PageMediaContext } from "../media/pageMedia";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { focusHeading, StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   applyGuestStreamEvent,
@@ -142,7 +142,7 @@ async function saveGuestFile(session: GuestLinkSession, file: { id: string; name
       guestAttachmentUrl(session.shareId, file.id),
       new AbortController().signal,
     );
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(asBytes(blob));
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = file.name;
@@ -177,7 +177,7 @@ const PROBLEM_COPY: Record<
   missing: {
     title: msg("Open your guest link again"),
     detail: msg(
-      "This browser has no access to a shared thread here. Its access may have ended, or the link was opened in another browser. If the link doesn't work any more, ask the owner for a new one.",
+      "This browser has no access to a shared thread here. The page may have been reloaded before you joined, its access may have ended, or the link was opened in another browser. If the link doesn't work any more, ask the owner for a new one.",
     ),
   },
   damaged: {
@@ -199,6 +199,9 @@ const TROUBLE_COPY: Record<GuestTrouble, Msg | string> = {
   unreachable: msg(
     "The owner's computer can't be reached. It may be off or offline, or a network in between may block direct connections.",
   ),
+  time_up: msg(
+    "The owner's computer can't be reached, and by this device's clock the link's time is up. If the clock is right, ask the owner for a new link.",
+  ),
   signaling: msg(
     "The server that sets up the connection can't be reached, or got too many requests. Check this device's internet connection.",
   ),
@@ -212,6 +215,9 @@ const TROUBLE_COPY: Record<GuestTrouble, Msg | string> = {
   owner_outdated: msg("The owner's F10 Code is too old for this page. Ask the owner to update it."),
   browser_outdated: msg(
     "This browser can't make the encrypted connection F10 Code needs. Update it or use another one.",
+  ),
+  tabs: msg(
+    "This guest link is open in too many tabs of this browser. Close one, and this page goes on.",
   ),
   paused: msg("The owner paused guest links. This page goes on once they are back on."),
   failed: msg("The owner's computer couldn't open the shared thread."),
@@ -237,15 +243,17 @@ export function GuestPage({ link }: { readonly link: GuestLinkSession | GuestLin
 function GuestNotice({
   title,
   detail,
+  takesFocus = false,
 }: {
   readonly title: Msg | string;
   readonly detail: Msg | string;
+  readonly takesFocus?: boolean;
 }) {
   const m = useMessages();
   return (
     <main className="min-h-0 flex-1">
       <StandalonePage>
-        <StandalonePageHeader title={m(title)} description={m(detail)} />
+        <StandalonePageHeader title={m(title)} description={m(detail)} takesFocus={takesFocus} />
       </StandalonePage>
     </main>
   );
@@ -258,13 +266,14 @@ function GuestLinkView({ link }: { readonly link: GuestLinkSession }) {
   if (state.phase === "joining" || state.session === null) {
     return <Connecting state={state} onRetry={link.retry} />;
   }
-  if (state.session.guestName === null) return <NameForm link={link} />;
+  if (state.session.guestName === null) return <NameForm link={link} state={state} />;
   return <GuestThreadView link={link} state={state} />;
 }
 
 function EndedNotice() {
   return (
     <GuestNotice
+      takesFocus
       title={msg("This guest link has ended")}
       detail={msg(
         "The owner stopped sharing the thread, or the link's time is up. Ask the owner for a new link if you still need it.",
@@ -303,11 +312,13 @@ type WaitingState = Pick<
   "trouble" | "retryAt" | "canRetry"
 >;
 
-/** When the page tries again, for as long as that is worth telling. */
-function useRetryText({ retryAt }: WaitingState): string | null {
+/** When the page tries again, unless that is up to someone else. */
+function useRetryText({ trouble, retryAt }: WaitingState): string | null {
   const gt = useGT();
   const locale = useFormattingLocale();
-  if (retryAt === null) return null;
+  if (trouble === null || trouble === "paused" || trouble === "tabs") return null;
+  if (retryAt === "asked") return null;
+  if (retryAt === null) return gt`Trying again…`;
   const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(
     retryAt,
   );
@@ -329,6 +340,7 @@ function Connecting({
       <StandalonePage>
         <div role="status">
           <StandalonePageHeader
+            takesFocus
             title={state.trouble === null ? gt`Connecting…` : gt`Not connected yet`}
             description={
               state.trouble === null
@@ -336,8 +348,8 @@ function Connecting({
                 : m(TROUBLE_COPY[state.trouble])
             }
           />
-          {state.trouble === null ? null : (
-            <p className="mt-3 text-sm text-muted-foreground">{retryText ?? gt`Trying again…`}</p>
+          {retryText === null ? null : (
+            <p className="mt-3 text-sm text-muted-foreground">{retryText}</p>
           )}
         </div>
         {state.trouble === "page_outdated" ? (
@@ -358,7 +370,13 @@ function Connecting({
   );
 }
 
-function NameForm({ link }: { readonly link: GuestLinkSession }) {
+function NameForm({
+  link,
+  state,
+}: {
+  readonly link: GuestLinkSession;
+  readonly state: Extract<GuestSessionState, { phase: "joined" }>;
+}) {
   const gt = useGT();
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -408,12 +426,15 @@ function NameForm({ link }: { readonly link: GuestLinkSession }) {
             </Button>
           </div>
         </form>
+        <div role="status" className="mt-6 empty:hidden">
+          {state.connected ? null : <ConnectionNotice state={state} onRetry={link.retry} />}
+        </div>
       </StandalonePage>
     </main>
   );
 }
 
-/** Says, above the composer, why the thread isn't live, and what the page does about it. */
+/** Says why the page isn't live, and what it does about it. Stands in a status region. */
 function ConnectionNotice({
   state,
   onRetry,
@@ -425,24 +446,27 @@ function ConnectionNotice({
   const m = useMessages();
   const retryText = useRetryText(state);
   return (
-    <div className={cn(LANE, "shrink-0 pb-2")}>
-      <Alert variant="warning" size="compact" role="status">
-        <WifiOffIcon aria-hidden />
-        <AlertDescription>
-          <span>
-            {state.trouble === null ? gt`Reconnecting…` : m(TROUBLE_COPY[state.trouble])}{" "}
-            {retryText}
-          </span>
-        </AlertDescription>
-        {state.canRetry ? (
-          <AlertAction>
-            <Button size="xs" variant="outline" onClick={onRetry}>
-              <T>Try again</T>
-            </Button>
-          </AlertAction>
-        ) : null}
-      </Alert>
-    </div>
+    <Alert variant="warning" size="compact" role="group">
+      <WifiOffIcon aria-hidden />
+      <AlertDescription>
+        <span>
+          {state.trouble === null ? gt`Reconnecting…` : m(TROUBLE_COPY[state.trouble])} {retryText}
+        </span>
+      </AlertDescription>
+      {state.trouble === "page_outdated" ? (
+        <AlertAction>
+          <Button size="xs" variant="outline" onClick={() => window.location.reload()}>
+            <T>Reload</T>
+          </Button>
+        </AlertAction>
+      ) : state.canRetry ? (
+        <AlertAction>
+          <Button size="xs" variant="outline" onClick={onRetry}>
+            <T>Try again</T>
+          </Button>
+        </AlertAction>
+      ) : null}
+    </Alert>
   );
 }
 
@@ -460,8 +484,8 @@ function GuestThreadView({
   }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the awaiting row ids to sessionStorage so a reload keeps them
   useEffect(() => writeAwaitingRowIds(stream.awaitingRowIds), [stream.awaitingRowIds]);
-  // Guest links are off for now, which only the stream learns while the connection holds.
-  const [paused, setPaused] = useState(false);
+  // Why the thread doesn't come although the connection holds, which only its stream learns.
+  const [streamTrouble, setStreamTrouble] = useState<GuestTrouble | null>(null);
   const pageGone = useRef<AbortController>(null);
 
   const [historyLoad, setHistoryLoad] = useState<{
@@ -536,7 +560,7 @@ function GuestThreadView({
       {
         signal: controller.signal,
         onData: (data) => {
-          setPaused(false);
+          setStreamTrouble(null);
           const event = parseGuestStreamEvent(data);
           if (event === null) return;
           if (event.type === "ended") {
@@ -548,8 +572,10 @@ function GuestThreadView({
             setHistoryLoad(null);
           }
           dispatch(event);
+          return event.type === "thread" ? "live" : undefined;
         },
-        onRefused: (error) => setPaused(error.reason === "paused"),
+        urgent: true,
+        onTrouble: (error) => setStreamTrouble(error?.reason === "paused" ? "paused" : "failed"),
       },
     );
     return () => {
@@ -560,9 +586,9 @@ function GuestThreadView({
 
   const waiting: WaitingState | null = !state.connected
     ? state
-    : paused
-      ? { trouble: "paused", retryAt: null, canRetry: false }
-      : null;
+    : streamTrouble === null
+      ? null
+      : { trouble: streamTrouble, retryAt: null, canRetry: false };
   if (stream.ended) return <EndedNotice />;
   if (stream.view === null || stream.projection === null) {
     return (
@@ -629,7 +655,12 @@ function GuestThread({
       value={gt({ context: "author of the thread owner's messages, on the guest page" })`Owner`}
     >
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2.5">
-        <h1 className="min-w-0 flex-1 truncate text-sm font-medium" dir={textDirection(title)}>
+        <h1
+          ref={focusHeading}
+          tabIndex={-1}
+          className="min-w-0 flex-1 truncate text-sm font-medium outline-none"
+          dir={textDirection(title)}
+        >
           {title}
         </h1>
         <ExpiryLabel expiresAt={expiresAt} />
@@ -666,7 +697,9 @@ function GuestThread({
           >
             {({ scrollToEnd }) => (
               <>
-                {notice}
+                <div role="status" className={cn(LANE, "shrink-0 pb-2 empty:hidden")}>
+                  {notice}
+                </div>
                 <div className={cn(LANE, "shrink-0 pb-4")}>
                   <GuestComposer link={link} model={model} onSent={scrollToEnd} />
                 </div>

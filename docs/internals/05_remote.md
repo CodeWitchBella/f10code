@@ -125,8 +125,11 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
 - **The guest page is its own entry, not a route of the app.** [`guestMain.tsx`](../../apps/web/src/guestMain.tsx)
   starts no connection runtime and no Service Worker, and keeps keys and pins per share in a database
   of its own, so a guest link never mixes with the user's environments, not even with the same
-  environment in the same browser. Files load as blob URLs. It counts its dials as the gateway does,
-  since one past the budget goes unanswered and looks like a closed link. For the same reason a
+  environment in the same browser. The app's worker controls it all the same where the app is used
+  too, so the worker refuses its requests: the thread is someone else's content and could name an
+  address of the user's environment. Files load as blob URLs. It counts its dials as the gateway does,
+  since one past the budget goes unanswered and looks like a closed link, and it retries a refusal
+  that someone has to act on only when the guest asks. For the same reason a
   removed guest should learn it over the open stream: Node says `ended` and tells the gateway to cut
   the connections a second later.
 - **A replaced session ends at the new one's first connection, not at pairing.** The pair offer names

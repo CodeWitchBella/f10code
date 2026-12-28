@@ -28,6 +28,7 @@ import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { act, render } from "../../../test/render";
+import type { GuestDialBudget } from "../../guest/guestDialBudget";
 import type { GuestAccess } from "../../guest/guestKeyStore";
 import { makeGuestLinkSession } from "../../guest/guestSession";
 import type { GuestTransport } from "../../guest/guestTransport";
@@ -218,6 +219,8 @@ const access: GuestAccess = {
   expiresAt: Number.MAX_SAFE_INTEGER,
 };
 
+const unlimited: GuestDialBudget = { nextAt: (now) => now, take: () => () => {}, clear: () => {} };
+
 /** A guest link over a transport the test plays, with this browser's keys for it if it has any. */
 function guestLink(options: {
   readonly transport: Partial<GuestTransport>;
@@ -242,7 +245,8 @@ function guestLink(options: {
       connect: () => Promise.reject(new Error("The page dialed without being asked.")),
       ...options.transport,
     },
-    budget: { nextAt: (now) => now, take: () => () => {}, clear: () => {} },
+    budgets: { joins: unlimited, connects: unlimited },
+    tabs: { full: async () => false, hold: () => () => {} },
   });
   return { link, kept: () => kept, [Symbol.dispose]: link.dispose };
 }

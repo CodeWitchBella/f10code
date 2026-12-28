@@ -1,4 +1,5 @@
 import type { EnvironmentId, RtcEnvironmentPins, RtcGuestShareId } from "@t3tools/contracts";
+import type { GuestLink } from "@t3tools/client-runtime/rtc/guest";
 import type { RtcKeys, WebRtcKeys } from "@t3tools/shared/rtc/protocol";
 import { webKeyPair } from "@t3tools/shared/rtc/rtcCrypto";
 
@@ -16,8 +17,24 @@ export interface GuestAccess {
   readonly expiresAt: number;
 }
 
+/** The longest a guest link opens anything; the server's own time replaces it once connected. */
+export const LONGEST_ACCESS_MS = 86_400_000;
+
+/**
+ * Whether nothing can open it any more, going by this device's clock alone. That may be wrong, so
+ * the keys are kept as long again past the end, and until then only the owner's computer tells.
+ */
+export const isLongOver = (access: GuestAccess, now: number) =>
+  access.expiresAt + LONGEST_ACCESS_MS <= now;
+
+/** Whether `access` is for the computer that `link` names. A share id alone is anyone's to write. */
+export const isForLink = (access: GuestAccess, link: GuestLink) =>
+  access.environmentId === link.fragment.env &&
+  access.pins.keys.sig === link.keys.sig &&
+  access.pins.keys.kem === link.keys.kem;
+
 export interface GuestKeyStore {
-  /** Also drops every guest access whose time is up, whichever share it is for. */
+  /** Also drops every guest access that is long over, whichever share it is for. */
   readonly get: (shareId: string, now: number) => Promise<GuestAccess | null>;
   readonly put: (access: GuestAccess) => Promise<void>;
   readonly remove: (shareId: string) => Promise<void>;
@@ -26,6 +43,8 @@ export interface GuestKeyStore {
 const DATABASE_NAME = "f10:guest-links";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "guests";
+/** Some private windows never answer. */
+const ANSWER_TIMEOUT_MS = 5_000;
 
 const openDatabase = () =>
   new Promise<IDBDatabase>((resolve, reject) => {
@@ -38,6 +57,21 @@ const openDatabase = () =>
   });
 
 async function inTransaction<A>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest<A>,
+): Promise<A> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silent = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("The key store didn't answer.")), ANSWER_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([transact(mode, run), silent]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function transact<A>(
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<A>,
 ): Promise<A> {
@@ -59,7 +93,7 @@ async function inTransaction<A>(
 export const guestKeyStore: GuestKeyStore = {
   get: async (shareId, now) => {
     const all = await inTransaction<GuestAccess[]>("readonly", (store) => store.getAll());
-    const live = all.filter((access) => access.expiresAt > now);
+    const live = all.filter((access) => !isLongOver(access, now));
     for (const access of all)
       if (!live.includes(access)) await guestKeyStore.remove(access.shareId);
     return live.find((access) => access.shareId === shareId) ?? null;
