@@ -1,7 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import {
+  vmLocalChangesLaunch,
+  vmLocalChangesOption,
+} from "@t3tools/client-runtime/vm-local-changes";
 import type { EnvironmentMachineKind } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -12,8 +18,14 @@ import { clearComposerDraft, forgetNewChatTarget } from "../../state/composerDra
 import { newChatDraftAtom, type PendingTask } from "../../state/newChat.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { clearReviewComments } from "../../state/reviewComments.ts";
-import { holdQueuedChat, removeQueuedChat, retryQueuedChat } from "../../state/threadOutbox.ts";
+import {
+  holdQueuedChat,
+  type QueuedNewChat,
+  removeQueuedChat,
+  retryQueuedChat,
+} from "../../state/threadOutbox.ts";
 import { environmentProjects } from "../../state/threads.ts";
+import { vcsEnvironment } from "../../state/vcs.ts";
 import { ContextMenu, type MenuEntry } from "../../ui/ContextMenu.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -69,6 +81,65 @@ async function confirmDelete(task: PendingTask): Promise<boolean> {
   }
 }
 
+/**
+ * Sends a refused chat again. The server takes the project folder's changes only as the user was shown
+ * them, so one that brings them asks again when the folder has other ones now.
+ */
+async function retryTask(task: QueuedNewChat): Promise<boolean> {
+  const { environmentId, messageId, localChanges: sent } = task;
+  if (sent === undefined) {
+    await retryQueuedChat(messageId);
+    return true;
+  }
+  const failedTitle = mNow(msg("Could not start thread"));
+  const read = await runAtomCommand(
+    appAtomRegistry,
+    vcsEnvironment.readVmLocalChanges,
+    { environmentId, input: { cwd: task.projectCwd } },
+    { reportFailure: false },
+  );
+  if (read._tag !== "Success") {
+    const error = Cause.squash(read.cause);
+    alert(
+      failedTitle,
+      errorDisplayMessage(error, mNow) ?? mNow(msg("Could not read the project folder's changes.")),
+    );
+    return false;
+  }
+  const state = read.value;
+  const choice = {
+    supported: true,
+    state,
+    selected: true,
+    branch: state.branch,
+    workspaceMode: task.workspaceMode,
+    pullRequest: false,
+  };
+  const { refusal, localChanges } = vmLocalChangesLaunch(choice, mNow);
+  if (localChanges === undefined) {
+    if (refusal !== undefined) alert(failedTitle, refusal);
+    return false;
+  }
+  const isAsSent =
+    localChanges.head === sent.head &&
+    localChanges.branch === sent.branch &&
+    localChanges.uncommittedFiles === sent.uncommittedFiles;
+  if (!isAsSent) {
+    const option = vmLocalChangesOption(choice, mNow);
+    const confirmed = await confirmAlert({
+      title: mNow(msg("The project folder has changed")),
+      message:
+        state.unpushedCommits + state.uncommittedFiles === 0
+          ? mNow(msg("It has no uncommitted files or unpushed commits now."))
+          : [option?.label, option?.detail].filter(Boolean).join("\n"),
+      confirmTitle: mNow(msg("Start thread")),
+    });
+    if (!confirmed) return false;
+  }
+  await retryQueuedChat(messageId, { branch: localChanges.branch, localChanges });
+  return true;
+}
+
 async function openTask(task: PendingTask, environmentLabel: string | null) {
   if ("draft" in task) {
     appAtomRegistry.set(newChatDraftAtom, task.draft);
@@ -85,7 +156,7 @@ async function openTask(task: PendingTask, environmentLabel: string | null) {
       { title: mNow(msg("Retry")) },
     ]);
     if (index === 1) await confirmDelete(task);
-    if (index === 2) await retryQueuedChat(task.messageId);
+    if (index === 2) await retryTask(task);
     return;
   }
   const index = await showAlert(
@@ -176,9 +247,7 @@ export function PendingTaskRow(props: {
     },
   ];
   const handleAction = (id: string): Promise<boolean> =>
-    id === "retry" && failed
-      ? retryQueuedChat(task.messageId).then(() => true)
-      : confirmDelete(task);
+    id === "retry" && failed ? retryTask(task) : confirmDelete(task);
 
   const titleInset = project === null ? 0 : PROJECT_ICON_SIZE + 8;
   const row = (

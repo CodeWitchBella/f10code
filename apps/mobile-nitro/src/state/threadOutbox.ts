@@ -499,10 +499,13 @@ export async function enqueueNewChat(
   return { queued };
 }
 
-/** Sends a refused chat again. */
-export function retryQueuedChat(messageId: MessageId): Promise<void> {
+/** Sends a refused chat again, with what the project folder has now if the user was shown that. */
+export function retryQueuedChat(
+  messageId: MessageId,
+  shown?: Required<Pick<QueuedNewChat, "branch" | "localChanges">>,
+): Promise<void> {
   attempts.delete(messageId);
-  return replaceChat(messageId, ({ failure: _failure, ...chat }) => chat);
+  return replaceChat(messageId, ({ failure: _failure, ...chat }) => ({ ...chat, ...shown }));
 }
 
 /** Keeps an unsent chat from sending, e.g. while its delete is confirmed; returns the release. */
