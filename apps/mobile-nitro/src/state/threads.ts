@@ -37,9 +37,8 @@ import { draftModelPickMatchesThread, modelSelectionsEqual } from "@t3tools/shar
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
-import { createForegroundReturnTracker } from "../connection/appStateWakeups.ts";
+import { foregroundReturnsAtom } from "./foregroundReturns.ts";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
-import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { randomUUID } from "../platform/native.ts";
 import { environmentCatalog, environmentPresentations, environmentShell } from "./environments.ts";
 import { readPreferences } from "./preferences.ts";
@@ -124,20 +123,6 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: () => NO_HIDDEN_TAGS,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
-
-// Kept outside the atom, so a rebuild of it does not look like a return to the steady rows.
-let foregroundReturns = 0;
-const foregroundReturnsAtom = Atom.make((get) => {
-  const returned = createForegroundReturnTracker(currentAppState());
-  get.addFinalizer(
-    onAppStateChange((state) => {
-      if (!returned(state)) return;
-      foregroundReturns += 1;
-      get.setSelf(foregroundReturns);
-    }),
-  );
-  return foregroundReturns;
-}).pipe(Atom.keepAlive, Atom.withLabel("nitro:foreground-returns"));
 
 /**
  * `flag` is true from the first mount of `mount` until its last unmount. The registry drops an

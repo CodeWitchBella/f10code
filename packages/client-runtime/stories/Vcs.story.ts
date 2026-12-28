@@ -438,4 +438,33 @@ describe("Spec: VCS Subscriptions, Cached Refs, and Stacked Actions", () => {
       );
     },
   );
+
+  it.effect("reads a folder's changes again when its status can't tell, only while shown", () => {
+    const box = Vcs.box("vcs-folder-changes");
+    return Story.make({ name: "vcs-folder-changes", hosts: [box] })(
+      Vcs.open(box, { registry: "microtask", statusStream: true, refsServer: {} }),
+      Vcs.mountFolderChanges(box, "/repo"),
+      Vcs.expectFolderChanges(box, { shown: [null, 1], reads: 1 }),
+
+      Vcs.writeFolderFile(box),
+      Vcs.run(box, "refreshStatus", { cwd: "/repo", omitResult: true }),
+      Vcs.expectFolderChanges(box, { shown: [null, 1, 2], reads: 2 }),
+      Vcs.writeFolderFile(box),
+      Vcs.returnToApp(box),
+      Vcs.expectFolderChanges(box, { shown: [null, 1, 2, 3], reads: 3 }),
+      // What was refused is gone at once, so it can't be sent again while the answer is on its way.
+      Vcs.writeFolderFile(box),
+      Vcs.refuseFolderLaunch(box),
+      Vcs.expectFolderChanges(box, { shown: [null, 1, 2, 3, null, 4], reads: 4 }),
+
+      Vcs.unmountFolderChanges(box),
+      Vcs.returnToApp(box),
+      Vcs.refuseFolderLaunch(box),
+      Vcs.run(box, "refreshStatus", { cwd: "/repo", omitResult: true }),
+      Vcs.expectFolderChanges(box, { shown: [null, 1, 2, 3, null, 4], reads: 4 }),
+      Vcs.mountFolderChanges(box, "/repo"),
+      Vcs.expectFolderChanges(box, { shown: [null, 4], reads: 5 }),
+      Vcs.disposeRegistry(box),
+    );
+  });
 });

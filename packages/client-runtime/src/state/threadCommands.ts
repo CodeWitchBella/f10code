@@ -75,6 +75,7 @@ import * as EnvironmentThreads from "./environmentThreads.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
+import { noteRefusedFolderLaunch } from "./refusedFolderLaunches.ts";
 
 export type LoadEarlierThreadHistoryInput = {
   readonly threadId: ThreadId;
@@ -243,6 +244,20 @@ export function createThreadEnvironmentAtoms<R, E>(
     input: { readonly threadId: ThreadId; readonly server: string; readonly noticeAt: number },
   ) =>
     mcpNoticeSignedInFamily(JSON.stringify([mcpSignInKey(environmentId, input), input.noticeAt]));
+  const startTurnCommand = threadCommand("start-turn", startThreadTurn);
+  const startTurn: typeof startTurnCommand = {
+    label: startTurnCommand.label,
+    run: (registry, target) =>
+      startTurnCommand.run(registry, target).pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            if (target.input.bootstrap?.localChanges !== undefined) {
+              noteRefusedFolderLaunch(registry, target.environmentId);
+            }
+          }),
+        ),
+      ),
+  };
   const sent = {
     armTitleRegeneration: threadCommand("regenerate-title", armTitleRegeneration),
 
@@ -278,7 +293,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     setRuntimeMode: threadCommand("set-runtime-mode", setThreadRuntimeMode),
     setInteractionMode: threadCommand("set-interaction-mode", setThreadInteractionMode),
     setToolOverrides: threadCommand("set-tool-overrides", setThreadToolOverrides),
-    startTurn: threadCommand("start-turn", startThreadTurn),
+    startTurn,
     interruptTurn: threadCommand("interrupt-turn", interruptTurn),
     respondToApproval: threadCommand("respond-to-approval", respondToThreadApproval),
     respondToUserInput: threadCommand("respond-to-user-input", respondToThreadUserInput),

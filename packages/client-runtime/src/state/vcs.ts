@@ -39,6 +39,7 @@ import {
   vcsRefsCacheStateAtom,
   withVcsRefsPersistenceLock,
 } from "./vcsRefInvalidation.ts";
+import { refusedFolderLaunchesAtom } from "./refusedFolderLaunches.ts";
 import * as VcsStatuses from "./vcsStatuses.ts";
 
 // Share freshness across search and pagination keys, but keep it local to this registry.
@@ -56,6 +57,9 @@ interface SeenRefs {
 const seenRefsAtom = Atom.family((_key: string) =>
   Atom.make<SeenRefs | null>(null).pipe(Atom.keepAlive),
 );
+
+// Counts the finished refreshes of a folder's status, also those that found nothing new.
+const statusRefreshesAtom = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
 
 type VcsRefsTarget = {
   readonly environmentId: EnvironmentId;
@@ -325,6 +329,10 @@ export function createVcsEnvironmentAtoms<R, E>(
     EnvironmentRegistry | Persistence.EnvironmentCacheStore | VcsStatuses.VcsStatuses | R,
     E
   >,
+  options: {
+    /** Changes when the user returns to the app, for clients that then refresh no Git status. */
+    readonly returnsAtom?: Atom.Atom<number>;
+  } = {},
 ) {
   /**
    * One flat family on purpose: families hold entries via WeakRef, so a nested
@@ -391,18 +399,25 @@ export function createVcsEnvironmentAtoms<R, E>(
   const vmLocalChanges = Atom.family((key: string) => {
     const [environmentId, cwd] = JSON.parse(key) as [EnvironmentId, string];
     const folderStatus = statusReader(JSON.stringify([{ environmentId, cwd }]));
+    const refusedLaunches = refusedFolderLaunchesAtom(environmentId);
     const read = runtime.atom((get) => {
-      // Asked again whenever the folder's files or the repository's branches change.
+      // Asked again whenever the folder's files or the repository's branches change. The status
+      // shows a new folder as one entry, whatever is in it, so also when it may have missed one.
       get(folderStatus);
       get(vcsRefsCacheStateAtom({ environmentId }));
+      get(statusRefreshesAtom(refsRevisionKey(environmentId, cwd)));
+      if (options.returnsAtom !== undefined) get(options.returnsAtom);
+      const refusals = get(refusedLaunches);
       return followStreamInEnvironment(
         environmentId,
         Stream.fromEffect(request(WS_METHODS.vcsVmLocalChanges, { cwd })),
-      );
+      ).pipe(Stream.map((state) => ({ state, refusals })));
     });
-    return Atom.make((get) => AsyncResult.getOrElse(get(read), () => null)).pipe(
-      Atom.withLabel(`environment-data:vcs:vm-local-changes:${key}`),
-    );
+    return Atom.make((get) => {
+      const answer = AsyncResult.getOrElse(get(read), () => null);
+      // Unknown until the next answer: sent again, the refused state would only be refused again.
+      return answer?.refusals === get(refusedLaunches) ? answer.state : null;
+    }).pipe(Atom.withLabel(`environment-data:vcs:vm-local-changes:${key}`));
   });
   // One shared stream per checkout, so a reader in another mode shows its last status at once.
   const checkoutStatus = Atom.family((key: string) => {
@@ -471,7 +486,12 @@ export function createVcsEnvironmentAtoms<R, E>(
       target: VcsRefsTarget,
       registry: AtomRegistry.AtomRegistry,
       exit: Exit.Exit<VcsRefreshStatusResponse, unknown>,
-    ) => (Exit.isSuccess(exit) ? Effect.void : invalidateRefs(target, registry)),
+    ) =>
+      Effect.suspend(() => {
+        const key = refsRevisionKey(target.environmentId, target.input.cwd);
+        registry.update(statusRefreshesAtom(key), (count) => count + 1);
+        return Exit.isSuccess(exit) ? Effect.void : invalidateRefs(target, registry);
+      }),
   };
 
   return {

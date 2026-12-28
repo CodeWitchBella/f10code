@@ -18,6 +18,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { scopedThreadKey } from "../lib/scopedEntities";
 import { appAtomRegistry } from "./atom-registry";
+import { foregroundReturnsAtom } from "./foreground-returns";
 import {
   pendingThreadCreationOutcomesAtom,
   selectThreadCreationDetail,
@@ -53,11 +54,6 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
-/** Counts the app's returns from the background; `App.tsx` adds them. */
-export const foregroundReturnsAtom = Atom.make(0).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("mobile-foreground-returns"),
-);
 /**
  * `flag` is true from the first mount of `mount` until its last unmount. The registry drops an
  * unmounted atom one task later, so a view that hands over to another in one commit keeps it true.
