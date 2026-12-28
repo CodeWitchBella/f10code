@@ -7215,6 +7215,7 @@
   "b554ce38015db36b": "El entorno rechazó la solicitud de autenticación.",
   "db50d2b507e02eee": "No se encontró el endpoint del entorno.",
   "c168c9fffdde7ad8": "El entorno no pudo autorizar la conexión.",
+  "82fdf10e12b49062": "Este es un enlace de invitado. Abre un hilo compartido en un navegador web y no se puede añadir como entorno. Ábrelo en una pestaña del navegador.",
   "306dc7a7b3d1ea18": [["host"], " se bloqueó durante ", ["seconds"], " s"],
   "3fefb8cc98706b0e": [
     "Su CPU está sobrecargada (carga ",

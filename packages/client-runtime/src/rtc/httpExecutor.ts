@@ -126,8 +126,13 @@ const expectedLength = (method: string, status: number, headers: Headers) => {
  */
 export const makeRtcHttpExecutor = (
   channel: DataChannelLike,
-  options?: { readonly makeResponse?: RtcResponseFactory | undefined },
+  options?: {
+    readonly makeResponse?: RtcResponseFactory | undefined;
+    /** Requests past it wait for a slot. */
+    readonly maxOpenRequests?: number | undefined;
+  },
 ): RtcHttpExecutor => {
+  const maxOpenRequests = options?.maxOpenRequests ?? MAX_OPEN_REQUESTS;
   const makeResponse = options?.makeResponse ?? platformResponse;
   const streams = new Map<number, StreamState>();
   const sockets = new Map<number, RtcChannelSocket>();
@@ -436,7 +441,7 @@ export const makeRtcHttpExecutor = (
     socket: openSocket,
     request: (request) =>
       new Promise<Response>((resolve, reject) => {
-        if (streams.size < MAX_OPEN_REQUESTS || closed) return start(request, resolve, reject);
+        if (streams.size < maxOpenRequests || closed) return start(request, resolve, reject);
         const queued = () => {
           request.signal?.removeEventListener("abort", onAbort);
           start(request, resolve, reject);

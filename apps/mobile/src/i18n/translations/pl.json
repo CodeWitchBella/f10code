@@ -7945,6 +7945,7 @@
   "b554ce38015db36b": "Środowisko odrzuciło żądanie uwierzytelnienia.",
   "db50d2b507e02eee": "Nie udało się znaleźć punktu końcowego środowiska.",
   "c168c9fffdde7ad8": "Środowisko nie mogło autoryzować połączenia.",
+  "82fdf10e12b49062": "To jest link gościa. Otwiera jeden udostępniony wątek w przeglądarce i nie można go dodać jako środowiska. Otwórz go w karcie przeglądarki.",
   "306dc7a7b3d1ea18": [["host"], " zawiśł na ", ["seconds"], " s"],
   "3fefb8cc98706b0e": [
     "Jego CPU jest przeciążony (obciążenie ",

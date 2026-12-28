@@ -7120,6 +7120,7 @@
   "b554ce38015db36b": "The environment rejected the authentication request.",
   "db50d2b507e02eee": "The environment endpoint could not be found.",
   "c168c9fffdde7ad8": "The environment could not authorize the connection.",
+  "82fdf10e12b49062": "This is a guest link. It opens one shared thread in a web browser and can't be added as an environment. Open it in a browser tab instead.",
   "306dc7a7b3d1ea18": [["host"], " froze for ", ["seconds"], "s"],
   "3fefb8cc98706b0e": [
     "Its CPU is overloaded (load ",

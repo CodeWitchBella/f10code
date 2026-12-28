@@ -208,6 +208,10 @@
       "types": "./src/rtc/index.ts",
       "default": "./src/rtc/index.ts"
     },
+    "./rtc/guest": {
+      "types": "./src/rtc/guest.ts",
+      "default": "./src/rtc/guest.ts"
+    },
     "./authorization": {
       "types": "./src/authorization/index.ts",
       "default": "./src/authorization/index.ts"

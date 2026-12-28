@@ -7179,6 +7179,7 @@
   "b554ce38015db36b": "Miljön avvisade autentiseringsbegäran.",
   "db50d2b507e02eee": "Miljöns slutpunkt hittades inte.",
   "c168c9fffdde7ad8": "Miljön kunde inte auktorisera anslutningen.",
+  "82fdf10e12b49062": "Det här är en gästlänk. Den öppnar en delad tråd i en webbläsare och kan inte läggas till som miljö. Öppna den i en webbläsarflik i stället.",
   "306dc7a7b3d1ea18": [["host"], " frös i ", ["seconds"], " s"],
   "3fefb8cc98706b0e": [
     "Processorn är överbelastad (belastning ",

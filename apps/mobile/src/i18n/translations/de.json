@@ -7192,6 +7192,7 @@
   "b554ce38015db36b": "Die Umgebung hat die Authentifizierungsanfrage abgelehnt.",
   "db50d2b507e02eee": "Der Endpunkt der Umgebung wurde nicht gefunden.",
   "c168c9fffdde7ad8": "Die Umgebung konnte die Verbindung nicht autorisieren.",
+  "82fdf10e12b49062": "Das ist ein Gastlink. Er öffnet einen geteilten Thread im Webbrowser und kann nicht als Umgebung hinzugefügt werden. Öffne ihn stattdessen in einem Browser-Tab.",
   "306dc7a7b3d1ea18": [["host"], " war ", ["seconds"], " s lang eingefroren"],
   "3fefb8cc98706b0e": [
     "Die CPU ist überlastet (Last ",

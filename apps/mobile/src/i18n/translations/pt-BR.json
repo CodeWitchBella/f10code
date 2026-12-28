@@ -7207,6 +7207,7 @@
   "b554ce38015db36b": "O ambiente rejeitou a solicitação de autenticação.",
   "db50d2b507e02eee": "Não foi possível encontrar o endpoint do ambiente.",
   "c168c9fffdde7ad8": "O ambiente não conseguiu autorizar a conexão.",
+  "82fdf10e12b49062": "Este é um link de convidado. Ele abre uma thread compartilhada em um navegador e não pode ser adicionado como ambiente. Abra-o em uma aba do navegador.",
   "306dc7a7b3d1ea18": [["host"], " travou por ", ["seconds"], "s"],
   "3fefb8cc98706b0e": [
     "A CPU está sobrecarregada (carga ",

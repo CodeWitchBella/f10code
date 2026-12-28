@@ -279,6 +279,8 @@ export const RtcKnownRefusalReason = Schema.Literals([
   "revoked",
   /** A new device could not be saved, so it isn't paired; the link still works. */
   "state_unsaved",
+  /** As many browsers as may opened the guest link already. */
+  "guest_full",
 ]);
 export type RtcKnownRefusalReason = typeof RtcKnownRefusalReason.Type;
 // `string & {}` keeps the known values in editor completions.

@@ -76,7 +76,8 @@ const unavailable = () => new TypeError("RTC HTTP: not connected");
 
 const encoder = new TextEncoder();
 
-async function requestBody(
+/** A `fetch` body as the executor takes it; sets the content type `fetch` would. */
+export async function requestBody(
   body: BodyInit | null | undefined,
   headers: Headers,
 ): Promise<Uint8Array<ArrayBuffer> | Blob | undefined> {

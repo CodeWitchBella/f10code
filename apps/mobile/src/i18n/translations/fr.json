@@ -7240,6 +7240,7 @@
   "b554ce38015db36b": "L’environnement a rejeté la demande d’authentification.",
   "db50d2b507e02eee": "Le point de terminaison de l’environnement est introuvable.",
   "c168c9fffdde7ad8": "L’environnement n’a pas pu autoriser la connexion.",
+  "82fdf10e12b49062": "Ceci est un lien invité. Il ouvre un fil partagé dans un navigateur web et ne peut pas être ajouté comme environnement. Ouvrez-le plutôt dans un onglet du navigateur.",
   "306dc7a7b3d1ea18": [["host"], " a été figé pendant ", ["seconds"], " s"],
   "3fefb8cc98706b0e": [
     "Son processeur est surchargé (charge ",

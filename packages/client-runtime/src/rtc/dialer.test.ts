@@ -31,6 +31,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as RtcDialer from "./dialer.ts";
 import { rtcDialConnectionError } from "./failures.ts";
+import { connectGuest, joinGuestLink } from "./guest.ts";
 import { RtcDialGate, type RtcPeer, RtcPeerFactory } from "./peer.ts";
 
 const ENV = EnvironmentId.make("environment-rtc");
@@ -104,6 +105,7 @@ function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<v
 function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE, onClose = () => {}) {
   const applied: Array<string> = [];
   const created: Array<string | undefined> = [];
+  const guests: Array<boolean> = [];
   let closed = 0;
   const openListeners: Array<(event: unknown) => void> = [];
   const channel = {
@@ -134,12 +136,13 @@ function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE, onClos
     },
   };
   const layer = Layer.succeed(RtcPeerFactory, {
-    create: ({ stun }) => {
+    create: ({ stun, guest }) => {
       created.push(stun);
+      guests.push(guest === true);
       return peer;
     },
   });
-  return { peer, applied, created, closed: () => closed, layer };
+  return { peer, applied, created, guests, closed: () => closed, layer };
 }
 
 /** Counts replies the dialer ignored, so a test can close the reply window after them. */
@@ -821,6 +824,69 @@ const noNtfy = Layer.succeed(
   HttpClient.HttpClient,
   HttpClient.make(() => Effect.die("ntfy used")),
 );
+
+describe("RtcGuest", () => {
+  it.effect("joins and dials as a guest, naming the orchestration protocol it speaks", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const compressed = (key: string) => Option.getOrThrow(compressPublicKey(key));
+      const url = Option.getOrThrow(
+        formatRtcPairingLink("https://f10.test", {
+          token: CODE,
+          env: ENV,
+          sig: compressed(environment.publicKeys.sig),
+          kem: compressed(environment.publicKeys.kem),
+          nt: NTFY_URL,
+          mb: PAIRING_MAILBOX,
+        }),
+      );
+      const link = parseRtcPairingLink(`${url}&g=${"g".repeat(22)}`);
+      if (link._tag !== "Guest") return expect.unreachable();
+      const query = `orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}`;
+      const pairOffers = yield* Queue.unbounded<{ readonly query: string; label?: unknown }>();
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic === PAIRING_MAILBOX) {
+            const offer = yield* openVerified({
+              frame,
+              environmentId: ENV,
+              typ: "pair-offer",
+              recipient: environment.kem,
+              pairingCode: CODE,
+            }).pipe(Effect.orDie);
+            return yield* Queue.offer(pairOffers, offer);
+          }
+          const offer = yield* openOffer(frame, environment, client);
+          expect(offer.query).toBe(query);
+          const answer = yield* sealAnswer(environment, client, {
+            re: offer.nonce,
+            sdp: yield* answerSdp("guest"),
+          });
+          yield* ntfy.deliver(offer.reply, answer);
+        }),
+      );
+      const { guests, closed, layer: peers } = makePeer();
+      yield* Effect.gen(function* () {
+        const joining = yield* Effect.forkChild(joinGuestLink(link));
+        const offer = yield* Queue.take(pairOffers);
+        expect(offer.query).toBe(query);
+        expect(offer.label).toBeUndefined();
+        yield* Fiber.interrupt(joining);
+        const connection = yield* connectGuest({
+          environmentId: ENV,
+          pins,
+          keys: client,
+          saveStun: () => Effect.void,
+        });
+        const closedBefore = closed();
+        connection.close();
+        yield* Effect.promise(() => connection.closed);
+        expect(closed()).toBe(closedBefore + 1);
+      }).pipe(Effect.provide([ntfy.layer, peers]));
+      expect(guests).toEqual([true, true]);
+    }),
+  );
+});
 
 describe("RtcDialer signaling transports", () => {
   it.effect("signals within this machine, keeping loopback candidates, without ntfy", () =>

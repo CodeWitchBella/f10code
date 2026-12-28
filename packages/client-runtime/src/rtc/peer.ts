@@ -6,7 +6,7 @@ import * as Option from "effect/Option";
 
 /** One client peer per dial: it offers, with reliable, ordered channels. */
 export interface RtcPeer {
-  /** "rpc", for `/ws`: the peer is ready once it is open. */
+  /** The channel whose opening makes the peer ready: "rpc", for `/ws`, or a guest's "http". */
   readonly channel: DataChannelLike;
   /**
    * "http", binary (`ArrayBuffer` messages): undefined until "rpc" opens, then created and opening.
@@ -50,6 +50,11 @@ export type RtcPath = "direct" | "nat-traversal";
 export interface RtcPeerConfig {
   /** A checked `stun:host[:port]` URL (`isRtcStunUrl`); without it, host candidates only. */
   readonly stun?: string | undefined;
+  /**
+   * The peer of a guest link: "http" is its only channel and takes the place of "rpc", since the
+   * environment ends a guest's peer that opens another. Only web pages dial as a guest.
+   */
+  readonly guest?: true | undefined;
 }
 
 export class RtcPeerFactory extends Context.Service<
@@ -258,8 +263,9 @@ const makeW3cRtcPeer = (
   const { pc, stun } = openPeerConnection(RTCPeerConnection, config);
   // Before the offer, so the offer has a data section. A v1 sidecar adopts whichever channel
   // opens first, so "http" waits for "rpc"; once SCTP is up, a new channel needs no renegotiation.
-  const channel = pc.createDataChannel("rpc", { ordered: true });
-  let httpChannel: DataChannelLike | undefined;
+  const channel = pc.createDataChannel(config.guest ? "http" : "rpc", { ordered: true });
+  if (config.guest) channel.binaryType = "arraybuffer";
+  let httpChannel: DataChannelLike | undefined = config.guest ? channel : undefined;
   let authChannel: DataChannelLike | undefined;
   channel.addEventListener("open", () => {
     if (httpChannel !== undefined || pc.connectionState === "closed") return;
@@ -271,6 +277,7 @@ const makeW3cRtcPeer = (
     channel,
     httpChannel: () => httpChannel,
     authChannel: () => {
+      if (config.guest) return undefined;
       if (authChannel !== undefined) return authChannel;
       if (channel.readyState !== "open" || pc.connectionState === "closed") return undefined;
       authChannel = pc.createDataChannel(RTC_AUTH_CHANNEL_LABEL, { ordered: true });

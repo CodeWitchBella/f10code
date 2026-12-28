@@ -4,6 +4,7 @@ import {
   type ConnectionCatalogEntry,
   DIRECT_CONNECTIONS,
   isRetiredRoute,
+  GUEST_LINK_REFUSAL,
 } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { CLI_COMMAND } from "@t3tools/shared/distribution";
@@ -181,7 +182,9 @@ function PairingForm({
       ? m(ENCRYPTED_PAIRING_LINK_SCAN_ONLY)
       : null) ??
     autoConnect.error ??
-    (encrypted !== null && encrypted._tag !== "Valid" ? m(INVALID_ENCRYPTED_PAIRING_LINK) : null);
+    (encrypted === null || encrypted._tag === "Valid"
+      ? null
+      : m(encrypted._tag === "Guest" ? GUEST_LINK_REFUSAL : INVALID_ENCRYPTED_PAIRING_LINK));
   // Pair again opens the scanner on arrival, asking for the camera if it may.
   const [cameraPermission, requestCameraPermission] = useCameraPermissions({
     request: pairAgain !== null,

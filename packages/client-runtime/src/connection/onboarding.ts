@@ -59,6 +59,7 @@ import {
 } from "./compatibility.ts";
 import { DirectConnections } from "./directConnections.ts";
 import { directPairingOffError } from "./errors.ts";
+import { GUEST_LINK_REFUSAL } from "./guestLink.ts";
 import { connectionRoutes, routeEntry, routeSshTarget } from "./routes.ts";
 
 export interface PairingConnectionInput {
@@ -279,7 +280,11 @@ const registerRtcPairingConnection = Effect.fn(
   if (parsed._tag !== "Valid") {
     return yield* new ConnectionBlockedError({
       reason: "configuration",
-      ...translatableDetail(msg("The end-to-end encrypted pairing link is invalid.")),
+      ...translatableDetail(
+        parsed._tag === "Guest"
+          ? GUEST_LINK_REFUSAL
+          : msg("The end-to-end encrypted pairing link is invalid."),
+      ),
     });
   }
   const fragment = parsed.fragment;

@@ -62,7 +62,7 @@ import type * as Scope from "effect/Scope";
 import type * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
-import { RtcDialGate, type RtcPeer, RtcPeerFactory } from "./peer.ts";
+import { RtcDialGate, type RtcPeer, type RtcPeerConfig, RtcPeerFactory } from "./peer.ts";
 
 /** Spec: a client waits this long for a valid reply before reporting what it saw. */
 const REPLY_TIMEOUT = Duration.seconds(15);
@@ -484,17 +484,14 @@ const connect = Effect.fn("RtcDialer.connect")(function* (peer: RtcPeer, answerS
 const usableStun = (stun: string | undefined) =>
   stun !== undefined && isRtcStunUrl(stun) ? stun : undefined;
 
-const createPeer = Effect.fn("RtcDialer.createPeer")(function* (stun: string | undefined) {
+const createPeer = Effect.fn("RtcDialer.createPeer")(function* (config: RtcPeerConfig) {
   const factory = yield* RtcPeerFactory;
-  return yield* Effect.try({ try: () => factory.create({ stun }), catch: peerFailed });
+  return yield* Effect.try({ try: () => factory.create(config), catch: peerFailed });
 });
 
 /** Runs `use` with a fresh peer, closing it when `use` fails or is interrupted. */
-const withPeer = <A, E, R>(
-  stun: string | undefined,
-  use: (peer: RtcPeer) => Effect.Effect<A, E, R>,
-) =>
-  Effect.flatMap(createPeer(stun), (peer) =>
+const withPeer = <A, E, R>(config: RtcPeerConfig, use: (peer: RtcPeer) => Effect.Effect<A, E, R>) =>
+  Effect.flatMap(createPeer(config), (peer) =>
     use(peer).pipe(Effect.onError(() => Effect.sync(peer.close))),
   );
 
@@ -506,6 +503,8 @@ export interface RtcDialInput {
   readonly keys: RtcKeys;
   /** The `/ws` query string, without `?`. */
   readonly query: string;
+  /** Dials as the browser of a guest link, with a guest's peer. */
+  readonly guest?: true | undefined;
   /** Saves the STUN server a verified answer named, when it differs from the pins'. */
   readonly saveStun?: (stun: string | undefined) => Effect.Effect<void>;
   /** Told of every failed socket dial, after the dial gave up. */
@@ -547,7 +546,7 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
   const usable = (stun: string | undefined) => (signaling.local ? undefined : usableStun(stun));
   const attempt = Effect.fnUntraced(function* (stun: string | undefined) {
     peer?.close();
-    peer = yield* createPeer(stun);
+    peer = yield* createPeer({ stun, guest: input.guest });
     return yield* negotiate({
       environmentId: input.environmentId,
       signaling,
@@ -709,6 +708,8 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
   readonly replaces?: RtcKeys | undefined;
   /** Defaults to the link's ntfy server. */
   readonly signaling?: RtcSignalingTransport | undefined;
+  /** The link is a guest link, so the offer comes from a guest's peer. */
+  readonly guest?: true | undefined;
 }) {
   const { link, keys } = input;
   const { fragment } = link;
@@ -726,7 +727,7 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
           Effect.tapError(() => Effect.logWarning("Could not sign for the replaced RTC pairing.")),
           Effect.orElseSucceed(() => undefined),
         );
-  const answer = yield* withPeer(undefined, (peer) =>
+  const answer = yield* withPeer({ guest: input.guest }, (peer) =>
     negotiate({
       environmentId: fragment.env,
       signaling,

@@ -105,8 +105,16 @@ class FakePeerConnection {
   constructor() {
     FakePeerConnection.last = this;
   }
-  createDataChannel() {
-    return { addEventListener: () => undefined, binaryType: "" } as never;
+  readonly channels: Array<string> = [];
+  createDataChannel(label: string) {
+    this.channels.push(label);
+    return {
+      binaryType: "",
+      readyState: "open",
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "open") listener();
+      },
+    } as never;
   }
   createOffer() {
     return Promise.resolve({ type: "offer", sdp: "v=0\r\n" });
@@ -200,6 +208,21 @@ describe("createOffer", () => {
       expect(sdp()).toBeUndefined();
       yield* advance(3_500);
       expect(sdp()).toBe(`v=0\r\n${HOST}`);
+    }).pipe(Effect.provide(layerW3c(FakePeerConnection))),
+  );
+});
+
+describe("channels", () => {
+  it.effect("a guest's peer has only http, which the environment allows it", () =>
+    Effect.gen(function* () {
+      const factory = yield* RtcPeerFactory;
+      const guest = factory.create({ guest: true });
+      expect(guest.authChannel?.()).toBeUndefined();
+      expect(guest.httpChannel()).toBe(guest.channel);
+      expect(FakePeerConnection.last!.channels).toEqual(["http"]);
+
+      factory.create({});
+      expect(FakePeerConnection.last!.channels).toEqual(["rpc", "http"]);
     }).pipe(Effect.provide(layerW3c(FakePeerConnection))),
   );
 });
