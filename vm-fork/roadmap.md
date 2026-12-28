@@ -61,6 +61,10 @@ Candidates not yet decided on: each needs a yes before it moves to a section abo
 it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12).
 
 - **Choose how long a guest link lasts.** Fixed at 24 hours. Asked for on 2026-12-28.
+- **HTML visuals for guests.** The guest page shows a line of text instead; [hidden.md](hidden.md) says what
+  it takes.
+- **A smaller guest page.** It loads 6.25 MB of scripts, since the timeline it shares with the app pulls in the
+  app's connection code.
 - **Smaller host reads.** The skill scan's cwd and the turn-start reservation lock key use the host
   project root for VM threads; they read and lock only.
 - **Check failures that also fail on upstream v0.1.16:** `vp run check:changed`'s unused-patches step

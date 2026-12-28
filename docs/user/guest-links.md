@@ -1,32 +1,44 @@
 # Guest links
 
-Share a single thread with a teammate in their browser—no account required. Guests see messages and agent activity stream live, and any message they send waits for your approval before running.
+Share one thread with someone in their browser, without an account. They follow the conversation live, and any message they send waits until you send it to the agent or dismiss it.
 
-## Prerequisites and sharing
+## Before you start
 
-- Enable **Settings → Labs → Guest links** on the host machine (turning it off pauses all active guest links on that machine).
-- The host needs a public address for guests to reach, and must stay online while the guest uses the link. This version of F10 Code cannot set one up yet, so creating a link fails with "Guest links need a public address for this server."
+- Turn on **Settings → Labs → Guest links** on the computer the thread runs on. Turning it off pauses every guest.
+- Set up [end-to-end encrypted access](./remote-access-encrypted.md) on that computer. Guests connect to it directly, so it must stay on.
 
-1. Open the thread's menu (or command palette / mobile long-press) and choose **Share with guest**.
-2. Send the copied link to one person. It works in several of their browsers and expires after 24 hours. They choose **Join** and, the first time, enter a name.
-3. Guest messages appear at the end of the thread (**Request** in the sidebar). Choose **Send** to run as a normal turn (in the thread's current permission mode—review text and files first) or **Dismiss**.
+## Share a thread
 
-Choose **Stop sharing** anytime to revoke immediately. Archiving the thread or generating a new link also ends the link.
+1. Open the thread's menu or the command palette and choose **Share with guest**.
+2. Create the link, copy it and send it. It is shown only once.
+3. The guest opens it, chooses **Join** and enters a name.
 
-## On the guest's side
+One link works for 24 hours, in up to 8 browsers, for example on the guest's laptop and phone. A thread has one guest at a time, and a new link ends the current one. A computer can have 16 guest links at once.
 
-- The guest needs only a browser. The page connects straight to your computer, end-to-end encrypted, and reconnects by itself. A reload or a second tab keeps working without the link.
-- When access ends, the page says so and deletes the keys it kept in that browser.
-- A guest link can't be added as an environment. Pasting one there says what it is.
+A guest's message appears at the end of the thread, and the sidebar shows **Request**. **Send** runs it like a message of yours, with the thread's permission mode, so read the text and files first.
 
-## What to know before you share
+## End access
 
-- Anyone who gets the link can join while it is open.
-- The guest's browser and your computer learn each other's network addresses. Some networks don't allow direct connections, and there is no relay, so a guest there can't join.
-- Whoever serves the web app the link opens could read what the guest reads.
+The sidebar marks shared threads: a chain while the link is open, a person while a guest is in. The thread's menu, the header and the command palette have:
 
-## What guests can see and attach
+- **Revoke guest link**: nobody else can join. A guest who is already in stays.
+- **Remove guest**: ends access at once in every browser they joined from, and closes the link. Messages that still wait are deleted.
 
-- **Visible**: Thread messages, files, agent replies, images, reasoning, plans, questions, and command output. Anything the agent printed is visible—only share threads you're comfortable exposing.
-- **Restricted**: No visuals (HTML pages the agent draws), diffs, file browser, worktree folder, VM notices about blocked hosts or kept worktrees, credential requests for a VM, model switching, forking, reverting, or answering approvals/questions.
-- **Attachments**: Up to 4 files (10 MB total) per message (PNG, JPEG, GIF, WebP images + other files), up to 20 MB total across pending unapproved messages. Guests download files, videos and audio instead of playing them on the page. Dismissing or ending the link deletes pending files.
+**Settings → Sharing & access → Guests** lists the guests and open links of all threads. Archiving a thread also ends its link.
+
+After 24 hours the guest is out, but messages you haven't answered stay. Send or dismiss them, or clear the ended link to delete them.
+
+## What guests see
+
+Everything in the thread: messages, files, images, reasoning, plans, questions and command output. Paths and anything else that a command printed show too, so share only threads you'd show in full.
+
+They can't see diffs, the project's files or the agent's HTML visuals, change settings, or answer the agent's questions and approvals. Images in a reply that are files in a VM don't show. Videos and audio can only be downloaded.
+
+They can attach up to 4 files to a message, 10 MB in total.
+
+## Good to know
+
+- Anyone who has the link can join while it is open. Send it privately, and revoke it once your guest is in.
+- The connection is end-to-end encrypted, but whoever hosts the web app that the link opens could read what the guest reads.
+- The guest's browser and your computer learn each other's network addresses.
+- There is no relay, so guests on some networks can't connect.
