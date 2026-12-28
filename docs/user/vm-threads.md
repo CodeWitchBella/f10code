@@ -112,7 +112,7 @@ These limits are defense in depth, not a security boundary: they make bugs in Li
    - **New branch** starts a branch of the thread's own, from the remote's default branch or another base you pick.
    - **Existing branch** works on a branch that's already on the remote. Several threads can work on the same one.
 
-   The VM has only what's on the remote. If the branch you pick has commits you haven't pushed, or changes you haven't committed, the new thread says so: commit and push them first if the agent needs them.
+   The VM has only what's on the remote. If the branch you pick has commits you haven't pushed, or changes you haven't committed, the new thread says so: push them first, or [include them](#include-your-local-changes), if the agent needs them.
 
 3. Send your first message. T3 Code starts the VM and checks out the branch in `/workspace`; your project folder doesn't change. A project's first VM thread takes longer to start, because T3 Code first makes the read-only copy of the repository that the project's VM threads share.
 
@@ -246,11 +246,24 @@ The agent reads the live conversation, with the commands, edits and tool results
 
 Take a thread back with the **×** beside it. That works at once, but what the agent already read stays in its own conversation, and any VM that can read that conversation gets it too. Threads that don't run in a VM and threads on other machines can't be handed over. A [subagent in a VM of its own](./subagents.md#a-subagent-in-its-own-vm) reads the same projects as its parent, but not the threads you handed over, so its parent has to put what matters in the task.
 
+## Include your local changes
+
+When your project folder has commits you haven't pushed or files you haven't committed, a new thread offers to **Include** them and says how many there are. It's off by default. With it on, the VM starts on what your folder has: the same commit, with the same files still uncommitted, deleted files and new ones included. Ignored files stay out, and nothing in your project folder changes.
+
+- It works with the branch your folder has checked out, as **Existing branch** or as the base of a **New branch**. Turning it on picks that branch, and picking another turns it off.
+- **The commits are pushed when the agent pushes its branch**, since they are part of it. The uncommitted files are pushed only if the agent commits them.
+- Only this thread's VM gets them. Your other local branches stay invisible to it too.
+- The VM gets your folder as it is when you send. If you commit or switch branches just before, T3 Code refuses and shows the new state.
+- It refuses, and names the files, when there are merge conflicts, changes in submodules or nested repositories, changed Git LFS files, or more than 50 MiB of uncommitted files. If the remote has commits on the branch that your folder doesn't, pull first or start a new branch.
+- Until the first push, a VM you [delete](#stop-or-delete-a-vm) starts from the same commits and files again. A subagent can't get a VM of its own until then if the folder's commit isn't on the remote.
+
+Scheduled tasks and threads that agents start always work from the remote.
+
 ## Git and pushes
 
 The agent works with your project's Git remote, through T3 Code: it fetches the remote's branches and pushes straight to them, with your Git credentials, which never enter the VM. The remote is `origin`, or the only one the project has. With several and none called `origin`, VM threads can't start; rename one.
 
-- **What you haven't pushed stays with you.** Your local branches and their unpushed commits aren't visible in VMs, not even by name. To hand them to an agent, push them.
+- **What you haven't pushed stays with you.** Your local branches and their unpushed commits aren't visible in VMs, not even by name. To hand them to an agent, push them, or [include them](#include-your-local-changes) when you start the thread.
 - **Pushes go to the remote first.** T3 Code pushes with your credentials, then your project folder knows the result as `origin/<branch>`, as if you had pushed it yourself: look at it with `git diff main...origin/<branch>` or check it out with `git switch <branch>`. T3 Code never changes your folder's files, nor your own branches unless the project has no remote. If the remote refuses, `git push` fails in the VM and the agent sees why, such as a branch protection rule.
 - **Any branch can be pushed**, one per push. Tags and deleting branches are refused with a `T3 Code refused …` message.
 - **A force-push has to know what it overwrites.** The agent can rebase and force-push, but if someone else pushed to the branch meanwhile, the push is refused until the agent fetches their commits. After that it can overwrite them.
@@ -350,7 +363,7 @@ To end everything running in a VM but keep its disk, choose **Stop VM…** from 
 
 Archiving a VM thread stops its VM the same way, ending a turn that's still running, and keeps its disk. After you unarchive the thread, the next turn or terminal starts the VM fresh, with the agent's files as it left them.
 
-**Delete VM…**, in the same menus, removes the VM and its disk, so uncommitted or unpushed work in the VM is lost, and credentials you [gave it](#when-an-agent-asks-for-a-credential) are deleted. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch as last pushed, or [saved](#save-work-without-pushing), and Claude continues the same conversation. Earlier turns' diffs go with the disk, and rewinding to an earlier message then keeps only the conversation, not the files. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
+**Delete VM…**, in the same menus, removes the VM and its disk, so uncommitted or unpushed work in the VM is lost, and credentials you [gave it](#when-an-agent-asks-for-a-credential) are deleted. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch as last pushed, or [saved](#save-work-without-pushing) (before that, from where the thread started), and Claude continues the same conversation. Earlier turns' diffs go with the disk, and rewinding to an earlier message then keeps only the conversation, not the files. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
 
 Deleting the thread deletes its VM as well.
 

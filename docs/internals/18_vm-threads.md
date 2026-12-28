@@ -340,7 +340,7 @@ A VM launch is the existing `worktree` workspace strategy plus `isolation: "vm"`
 `root` plus it for a branch that exists (`isVmWorkspaceStrategy`), and a VM thread carries
 `isolation?: "vm"` on its app thread and shell. A `root` VM launch works on the
 branch it names, or the remote's default one, as the remote has it: never the project folder's branch
-or files. It is refused when the remote lacks the branch, and never creates, renames, or deletes it.
+or files, unless the user chose that ([below](#guest-proxy)). It is refused when the remote lacks the branch, and never creates, renames, or deletes it.
 Never add a `vm` member to `workspaceStrategy`, `workspacePreparation`, `ThreadEnvMode`, or any
 other existing union. Older clients skip unknown event and turn-item types and ignore unknown
 struct keys, but fail on a known event whose payload holds an unknown union member. A
@@ -594,6 +594,13 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   the thread are in it too, but a clone doesn't ask for them. Its branches come from several
   repositories, and a pair such as `dev` and `dev/x` would fail the guest's whole fetch, so only one of
   them is served: the thread's own while its remote can take it, else the project's remote's.
+- **`localChanges` is the one way unpushed work gets into a VM** ([`VmLocalChanges.ts`](../../apps/server/src/vm/VmLocalChanges.ts)).
+  The thread's start is then a commit that may be on no remote, so don't take a start commit for a
+  published one. The uncommitted files are a second commit on top, made with an index of its own, that
+  only this VM can fetch, until its first push or save, under a ref the guest applies and drops. It must
+  never become a start, a parent or part of a layer or setup image: a push would publish it, and other
+  VMs would get it. Only the user's own launch may ask, with the HEAD they were shown; an agent or a
+  schedule would hand over files nobody looked at.
 - **Git must delete nothing through that repository.** The objects in it are the user's and nearly all
   the refs that need them are missing, so to `git gc` the user's unpushed branches, stashes and
   reflogs are garbage. Receive-pack starts maintenance after a push by default; the route turns that
