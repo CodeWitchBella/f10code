@@ -142,6 +142,7 @@ interface PendingRemarks {
 }
 
 interface LastRead {
+  readonly pullRequest: string;
   readonly pending?: PendingRemarks;
   readonly deferredThrough?: number;
   readonly at: number;
@@ -404,6 +405,11 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const readFailures = new Map<string, number>();
   /** The last sweep's groups, whose pull requests get host change feeds. */
   let currentGroups: ReadonlyArray<WatchGroup> = [];
+  /**
+   * The pull requests whose host reports changes itself. A host's feed can need a sign-in the
+   * account lacks, as GitHub's does, so any other's running checks are read every 30 seconds.
+   */
+  const followed = new Set<string>();
   // A pass reads watches and records new ones, so passes must not overlap.
   const passes = Semaphore.makeUnsafe(1);
   const lastReads = new Map<string, LastRead>();
@@ -1083,6 +1089,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     );
     const running = detail.checks.some((check) => check.status === "pending");
     lastReads.set(group.key, {
+      pullRequest: pullRequestOf(group),
       ...(pending && { pending }),
       ...(deferredThrough !== undefined && { deferredThrough }),
       at:
@@ -1172,7 +1179,9 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const pass = Effect.fnUntraced(function* (trigger: "sweep" | "checks" | { pullRequest: string }) {
     if (
       trigger === "checks" &&
-      !lastReads.values().some((read) => read.pendingChecks !== undefined)
+      !lastReads
+        .values()
+        .some((read) => read.pendingChecks !== undefined && !followed.has(read.pullRequest))
     ) {
       return;
     }
@@ -1202,7 +1211,12 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       const key = `${target.thread.projectId} ${threadPullRequestKeyOf(target.link)}`;
       if (trigger === "checks") {
         const last = lastReads.get(key);
-        if (last?.pendingChecks === undefined || !last.watches.has(watchKey(target))) continue;
+        if (
+          last?.pendingChecks === undefined ||
+          followed.has(threadPullRequestKeyOf(target.link)) ||
+          !last.watches.has(watchKey(target))
+        )
+          continue;
       }
       lifeOf(target);
       const reason = endsWithoutRead(target);
@@ -1441,7 +1455,10 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
           feeds,
           pullRequest,
         )(
-          feed.pipe(
+          Stream.suspend(() => {
+            followed.add(pullRequest);
+            return feed;
+          }).pipe(
             // A review sends an event per comment; those landing during a read make one more.
             Stream.buffer({ capacity: 1, strategy: "sliding" }),
             Stream.runForEach(() => {
@@ -1460,6 +1477,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
                 ),
               );
             }),
+            Effect.ensuring(Effect.sync(() => followed.delete(pullRequest))),
           ),
         );
       }
