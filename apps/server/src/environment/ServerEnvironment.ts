@@ -320,6 +320,7 @@ export const make = Effect.gen(function* () {
       vmServerPreviews:
         hostPlatform === "linux" &&
         (!(yield* HostProcess.InFlatpak) || serverConfig.desktopBrowserFd !== undefined),
+      vmLocalChanges: true,
       // False, unlike absent, still lists the links made earlier, to forget them.
       peerLinks: yield* MachineLinking,
       threadHandoffBlocked: true,

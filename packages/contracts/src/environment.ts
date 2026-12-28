@@ -206,6 +206,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * on older servers.
    */
   vmServerPreviews: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Answers `vcs.vmLocalChanges` and honors a launch's `localChanges`. Older servers drop the field
+   * and would start without the changes, so never send it there.
+   */
+  vmLocalChanges: Schema.optionalKey(Schema.Boolean),
   /** Server links to other environments (`PeerLink`) and its agents can work
       in them. Absent on servers from before linking, which clients must not
       offer linking for. */

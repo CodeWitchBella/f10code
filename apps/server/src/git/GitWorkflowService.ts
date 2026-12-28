@@ -14,6 +14,8 @@ import {
   type VcsCreateWorktreeResult,
   type VcsListRefsInput,
   type VcsListRefsResult,
+  type VcsVmLocalChangesInput,
+  type VcsVmLocalChangesResult,
   type GitManagerServiceError,
   type VcsError,
   type GitPreparePullRequestThreadInput,
@@ -99,6 +101,9 @@ export class GitWorkflowService extends Context.Service<
     readonly listRefs: (
       input: VcsListRefsInput,
     ) => Effect.Effect<VcsListRefsResult, GitCommandError>;
+    readonly vmLocalChanges: (
+      input: VcsVmLocalChangesInput,
+    ) => Effect.Effect<VcsVmLocalChangesResult, GitCommandError>;
     readonly createWorktree: (
       input: VcsCreateWorktreeInput,
       options?: GitVcsDriver.CreateWorktreeOptions,
@@ -535,6 +540,11 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               ? vmBranches.list(input)
               : git.listRefs(input),
         ),
+      );
+    }),
+    vmLocalChanges: Effect.fn("GitWorkflowService.vmLocalChanges")(function ({ cwd }) {
+      return ensureGitCommand("GitWorkflowService.vmLocalChanges", cwd).pipe(
+        Effect.andThen(vmBranches.localChanges(cwd)),
       );
     }),
     createWorktree: Effect.fn("GitWorkflowService.createWorktree")(function (input, options) {

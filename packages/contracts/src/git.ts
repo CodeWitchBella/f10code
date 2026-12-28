@@ -337,6 +337,41 @@ export const VcsListRefsResult = Schema.Struct({
 });
 export type VcsListRefsResult = typeof VcsListRefsResult.Type;
 
+export const VcsVmLocalChangesInput = Schema.Struct({ cwd: NonBlankString });
+export type VcsVmLocalChangesInput = typeof VcsVmLocalChangesInput.Type;
+
+/** Why a VM can't start from the project folder as it is. */
+export const VmLocalChangesProblem = Schema.Struct({
+  reason: Schema.Literals([
+    "no-commit",
+    "detached",
+    "several-remotes",
+    "conflicts",
+    "submodules",
+    "lfs",
+    "too-big",
+  ]),
+  /** The files it is about, the first few of them. */
+  files: Schema.Array(Schema.String),
+  fileCount: NonNegativeInt,
+});
+export type VmLocalChangesProblem = typeof VmLocalChangesProblem.Type;
+
+/** What a new VM thread can bring from the project folder that it wouldn't get from the remote. */
+export const VcsVmLocalChangesResult = Schema.Struct({
+  /** The checked-out commit and branch; null without a commit, or with no branch checked out. */
+  head: Schema.NullOr(NonBlankString),
+  branch: Schema.NullOr(GitRefName),
+  /** Commits of `head` that the remote doesn't have, by the last fetch. */
+  unpushedCommits: NonNegativeInt,
+  /** Changed, deleted and untracked files, without ignored ones. */
+  uncommittedFiles: NonNegativeInt,
+  /** The remote's branch of this name has commits that the folder lacks, by the last fetch. */
+  remoteAhead: Schema.Boolean,
+  problem: Schema.optionalKey(VmLocalChangesProblem),
+});
+export type VcsVmLocalChangesResult = typeof VcsVmLocalChangesResult.Type;
+
 export const VcsCreateWorktreeResult = Schema.Struct({
   worktree: VcsWorktree,
 });

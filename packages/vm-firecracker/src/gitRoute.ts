@@ -70,6 +70,7 @@ import {
   withAddresses,
   vmStartRef,
   vmThreadRefPrefix,
+  vmUncommittedRef,
 } from "./gitRefs.ts";
 import { answerText } from "./http.ts";
 import type { Route, RouteRequest, VmGitRepository, VmNetworkPolicy } from "./VmProxy.ts";
@@ -84,6 +85,11 @@ const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin";
 
 /** Where the thread's branch starts in a new VM. */
 export const VM_START_REF = "refs/t3/start";
+/**
+ * A commit on the start with what the project folder had uncommitted, whose files a new VM gets as
+ * uncommitted ones. Never the start itself: the branch would contain it.
+ */
+export const VM_UNCOMMITTED_REF = "refs/t3/uncommitted";
 const LOCAL_ONLY_REFS = "refs/t3/local-only";
 
 const HEADS = "refs/heads/";
@@ -106,6 +112,7 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["transfer.hideRefs", "refs"],
   ["transfer.hideRefs", "!refs/heads"],
   ["uploadpack.hideRefs", `!${VM_START_REF}`],
+  ["uploadpack.hideRefs", `!${VM_UNCOMMITTED_REF}`],
   ["uploadpack.hideRefs", `!${LOCAL_ONLY_REFS}`],
   ["http.getanyfile", "false"],
   ["http.receivepack", "true"],
@@ -636,6 +643,8 @@ interface ServedRefs {
   readonly defaultCommit: string | undefined;
   /** Where the thread's branch starts in a new VM. */
   readonly start: string | undefined;
+  /** What of the project folder comes on top of `start`, uncommitted. */
+  readonly uncommitted: string | undefined;
   readonly localOnly: ReadonlyMap<string, string>;
 }
 
@@ -728,6 +737,11 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
                 Effect.map(({ exitCode }) => exitCode === 0),
               ),
           }),
+    // Once a push or save has newer work, the folder's old files would undo it.
+    uncommitted:
+      branch === null || pushed !== undefined || commits.has(vmLocalOnlyRef(vmId, branch))
+        ? undefined
+        : commits.get(vmUncommittedRef(vmId, branch)),
     localOnly: namedBranches(commits, vmLocalOnlyPrefix(vmId)),
   };
 });
@@ -1039,6 +1053,9 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         ([name, commit]) => [`${LOCAL_ONLY_REFS}/${name}`, commit] as const,
       ),
       ...(served.start === undefined ? [] : [[VM_START_REF, served.start] as const]),
+      ...(served.uncommitted === undefined
+        ? []
+        : [[VM_UNCOMMITTED_REF, served.uncommitted] as const]),
     ];
     yield* fs.writeFileString(
       path.join(directory, "packed-refs"),
@@ -1714,7 +1731,8 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       return commit === undefined
         ? undefined
         : {
-            directory: yield* writeServed(repository, env, served),
+            // For what threads share, which must hold nothing of the user's folder.
+            directory: yield* writeServed(repository, env, { ...served, uncommitted: undefined }),
             commit,
             partial: isPartialClone(config),
           };

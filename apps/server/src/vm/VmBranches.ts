@@ -9,11 +9,13 @@ import {
   type VcsListRefsInput,
   type VcsListRefsResult,
   type VcsRef,
+  type VcsVmLocalChangesResult,
   type VmId,
 } from "@t3tools/contracts";
 import {
   branchesUnder,
   branchTarget,
+  defaultPushRemote,
   GIT_CONFIG_ARGS,
   type GitConfig,
   gitRefsArgs,
@@ -34,10 +36,14 @@ import {
   servedBranches,
   SEVERAL_REMOTES,
   VM_THREAD_REFS,
+  vmFolderChangesRef,
+  vmFolderCommitRef,
   vmPushedRef,
   vmStartBranches,
   vmStartRef,
   vmThreadRefPrefix,
+  vmUncommittedPrefix,
+  vmUncommittedRef,
   withAddresses,
 } from "@t3tools/vm-firecracker/git-refs";
 import { gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
@@ -45,13 +51,17 @@ import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definiti
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import type * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { availableBranchName } from "../vcs/gitRefs.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { filterBranchesForListQuery, paginateBranches } from "../vcs/GitVcsDriverCore.ts";
+import { makeLocalChanges, VmLocalChangesError } from "./VmLocalChanges.ts";
 
 const HEADS = "refs/heads/";
 const MAX_REFS_BYTES = 64 * 1024 * 1024;
@@ -67,6 +77,7 @@ export class VmBranchStartError extends Schema.TaggedError<VmBranchStartError>()
       "not-found",
       "branch-exists",
       "several-remotes",
+      "parent-not-on-remote",
       "not-provided",
     ]),
     branch: Schema.String,
@@ -80,6 +91,8 @@ export class VmBranchStartError extends Schema.TaggedError<VmBranchStartError>()
         return SEVERAL_REMOTES;
       case "not-found":
         return `The project's repository has no "${this.startPoint}" to start a VM thread from. Start from another branch.`;
+      case "parent-not-on-remote":
+        return `"${this.startPoint}" starts from commits of the user's that no remote has, which only this VM may have. Push "${this.startPoint}" first, then start the task in a new VM again. Or start it in this VM.`;
       case "branch-exists":
         return `There is already a branch "${this.branch}", or one whose name rules it out. Choose another name for the new branch.`;
       case "not-provided":
@@ -166,6 +179,11 @@ export class VmBranches extends Context.Reference<{
     readonly branch: string;
     readonly startPoint: string;
     readonly anyName: boolean;
+    /**
+     * For the branch of the thread that a VM is made for: what `captureFolder` recorded, if it did,
+     * goes before `startPoint`, and the folder's files come with it.
+     */
+    readonly fromFolder?: boolean;
     readonly taken?: ReadonlyArray<string>;
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
   /**
@@ -186,6 +204,24 @@ export class VmBranches extends Context.Reference<{
     readonly newBranch: string;
     readonly exactName?: boolean;
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
+  /** What of the project folder the remote doesn't have, by the last fetch. */
+  readonly localChanges: (cwd: string) => Effect.Effect<VcsVmLocalChangesResult, GitCommandError>;
+  /**
+   * Records the project folder's commit and uncommitted files for a VM that isn't made yet, while the
+   * commit is the one the user was shown. With `existing` the VM works on the checked-out branch;
+   * otherwise `start` gives a new one what was recorded. Nothing in the folder changes.
+   */
+  readonly captureFolder: (input: {
+    readonly vmId: VmId;
+    readonly cwd: string;
+    readonly shown: { readonly head: string; readonly branch: string };
+    readonly existing: boolean;
+  }) => Effect.Effect<void, GitCommandError | PlatformError | VmLocalChangesError>;
+  /** Takes back `captureFolder`, for a launch that failed or is tried again without the changes. */
+  readonly dropFolder: (input: {
+    readonly vmId: VmId;
+    readonly cwd: string;
+  }) => Effect.Effect<void, GitCommandError>;
   /** Takes back a `start` whose branch nothing came of. */
   readonly drop: (input: {
     readonly vmId: VmId;
@@ -237,6 +273,16 @@ export class VmBranches extends Context.Reference<{
       start: ({ startPoint, branch }) => notProvided(startPoint, branch),
       startFromVm: ({ from, branch }) => notProvided(from.branch, branch),
       rename: ({ oldBranch, newBranch }) => notProvided(oldBranch, newBranch),
+      localChanges: () =>
+        Effect.succeed({
+          head: null,
+          branch: null,
+          unpushedCommits: 0,
+          uncommittedFiles: 0,
+          remoteAhead: false,
+        }),
+      captureFolder: () => Effect.fail(new VmLocalChangesError({ reason: "not-provided" })),
+      dropFolder: () => Effect.void,
       drop: () => Effect.void,
       remoteHosts: () => Effect.succeed([]),
       pullRequestEnds: () => Effect.succeed({ kind: "none" }),
@@ -249,9 +295,10 @@ export class VmBranches extends Context.Reference<{
 const make = Effect.gen(function* (): Effect.fn.Return<
   Context.Service.Shape<typeof VmBranches>,
   never,
-  GitVcsDriver.GitVcsDriver
+  GitVcsDriver.GitVcsDriver | FileSystem.FileSystem | Path.Path
 > {
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const folder = yield* makeLocalChanges();
   const fetchMirror = yield* VmMirrorFetch;
   // Two launches often generate one name; the second must see that the first took it.
   const naming = yield* Semaphore.make(1);
@@ -477,6 +524,8 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       readonly taken?: ReadonlyArray<string>;
     },
     commit: string,
+    /** What of the project folder comes on top of it, uncommitted. */
+    changes?: string,
   ) {
     const { config, commits } = yield* readRepository(input.cwd);
     const own = vmThreadRefPrefix(input.vmId);
@@ -498,13 +547,79 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       });
     }
     const ref = vmStartRef(input.vmId, branch);
-    yield* updateRefs(input.cwd, [`update ${ref} ${commit}`]).pipe(
+    const uncommitted = vmUncommittedRef(input.vmId, branch);
+    yield* updateRefs(input.cwd, [
+      `update ${ref} ${commit}`,
+      // Without any, those of an earlier branch of the name.
+      changes === undefined ? `delete ${uncommitted}` : `update ${uncommitted} ${changes}`,
+    ]).pipe(
       // Git may have written it before the call failed, and no caller learns of its name.
       Effect.onError(() =>
-        commits.has(ref) ? Effect.void : Effect.ignore(updateRefs(input.cwd, [`delete ${ref}`])),
+        commits.has(ref)
+          ? Effect.void
+          : Effect.ignore(updateRefs(input.cwd, [`delete ${ref}`, `delete ${uncommitted}`])),
       ),
     );
     return { branch };
+  });
+
+  const isAncestor = (cwd: string, ancestor: string, commit: string) =>
+    git
+      .execute({
+        operation: "VmBranches.isAncestor",
+        cwd,
+        args: ["merge-base", "--is-ancestor", ancestor, commit],
+        allowNonZeroExit: true,
+      })
+      .pipe(Effect.map(({ exitCode }) => exitCode === 0));
+
+  /** Whether any remote had it at the last fetch, so that a VM may get it. */
+  const isOnRemote = (cwd: string, commit: string) =>
+    read(cwd, [
+      "for-each-ref",
+      "--count=1",
+      `--contains=${commit}`,
+      "refs/remotes",
+      "refs/t3/mirror",
+      "refs/t3/push-mirror",
+      "refs/t3/pull-request",
+    ]).pipe(Effect.map((holders) => holders !== ""));
+
+  /** Whether the remote's branch has commits that `head`, the folder's own, lacks. */
+  const isRemoteAhead = Effect.fnUntraced(function* (
+    cwd: string,
+    { config, commits }: GitRefs & { readonly config: GitConfig },
+    { head, branch }: { readonly head: string; readonly branch: string },
+  ) {
+    if (projectRemote(config).kind !== "remote") return false;
+    const { own } = servedBranches(config, commits, { branch });
+    return own !== undefined && own !== head && !(yield* isAncestor(cwd, own, head));
+  });
+
+  /** Deletes the refs of a VM's captured folder, and the starts that it was captured for. */
+  const dropFolder = Effect.fn("VmBranches.dropFolder")(function* ({
+    vmId,
+    cwd,
+  }: {
+    readonly vmId: VmId;
+    readonly cwd: string;
+  }) {
+    const own = vmThreadRefPrefix(vmId);
+    const { commits } = parseGitRefs(yield* read(cwd, gitRefsArgs(own)));
+    const captured = commits.get(vmFolderCommitRef(vmId));
+    if (captured === undefined) return;
+    const kept = new Set([vmFolderCommitRef(vmId), vmFolderChangesRef(vmId)]);
+    yield* updateRefs(
+      cwd,
+      Array.from(commits)
+        .filter(
+          ([name, commit]) =>
+            kept.has(name) ||
+            name.startsWith(vmUncommittedPrefix(vmId)) ||
+            (name.startsWith(`${own}start/`) && commit === captured),
+        )
+        .map(([name]) => `delete ${name}`),
+    );
   });
 
   const find = Effect.fn("VmBranches.find")(function* ({
@@ -631,17 +746,20 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       const mirrored = commits.get(`${mirrorPrefix(remote)}${branch}`);
       const tracked = commits.get(`refs/remotes/${remote}/${branch}`);
       if (mirrored === undefined || tracked === undefined) return mirrored ?? tracked ?? null;
-      const { exitCode } = yield* git.execute({
-        operation: "VmBranches.lastFetched",
-        cwd,
-        args: ["merge-base", "--is-ancestor", mirrored, tracked],
-        allowNonZeroExit: true,
-      });
-      return exitCode === 0 ? tracked : mirrored;
+      return (yield* isAncestor(cwd, mirrored, tracked)) ? tracked : mirrored;
     }),
 
     start: Effect.fn("VmBranches.start")(function* (input) {
-      const { cwd, startPoint } = input;
+      const { cwd, startPoint, vmId } = input;
+      if (input.fromFolder === true) {
+        const { commits } = parseGitRefs(yield* read(cwd, gitRefsArgs(vmThreadRefPrefix(vmId))));
+        const captured = commits.get(vmFolderCommitRef(vmId));
+        if (captured !== undefined) {
+          return yield* naming.withPermit(
+            record(input, captured, commits.get(vmFolderChangesRef(vmId))),
+          );
+        }
+      }
       const failed = (reason: VmBranchStartError["reason"]) =>
         new VmBranchStartError({ startPoint, branch: input.branch, reason });
       const commit = (yield* read(cwd, [
@@ -658,17 +776,8 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       const { config } = yield* readRepository(cwd);
       const { kind } = projectRemote(config);
       if (kind === "several") return yield* failed("several-remotes");
-      if (kind === "remote") {
-        const holders = yield* read(cwd, [
-          "for-each-ref",
-          "--count=1",
-          `--contains=${commit}`,
-          "refs/remotes",
-          "refs/t3/mirror",
-          "refs/t3/push-mirror",
-          "refs/t3/pull-request",
-        ]);
-        if (holders === "") return yield* failed("not-on-remote");
+      if (kind === "remote" && !(yield* isOnRemote(cwd, commit))) {
+        return yield* failed("not-on-remote");
       }
       return yield* naming.withPermit(record(input, commit));
     }),
@@ -678,7 +787,8 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       const { config, commits } = yield* readRepository(input.cwd);
       const failed = (reason: VmBranchStartError["reason"]) =>
         new VmBranchStartError({ startPoint: from.branch, branch: input.branch, reason });
-      if (projectRemote(config).kind === "several") return yield* failed("several-remotes");
+      const { kind } = projectRemote(config);
+      if (kind === "several") return yield* failed("several-remotes");
       const pushed = commits.get(vmPushedRef(from.vmId, from.branch));
       // As the git route has it for that VM itself, but for what only it was given to keep.
       const commit =
@@ -686,6 +796,14 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         servedBranches(config, commits, { branch: from.branch, pushed }).own ??
         pushed;
       if (commit === undefined) return yield* failed("not-found");
+      // The user gave the folder's own commits to that VM alone.
+      if (
+        kind === "remote" &&
+        commit === commits.get(vmFolderCommitRef(from.vmId)) &&
+        !(yield* isOnRemote(input.cwd, commit))
+      ) {
+        return yield* failed("parent-not-on-remote");
+      }
       return yield* naming.withPermit(
         record({ ...input, startPoint: from.branch, anyName: true }, commit),
       );
@@ -697,13 +815,11 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       exactName,
       ...input
     }) {
-      const commit = (yield* read(input.cwd, [
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        vmStartRef(input.vmId, oldBranch),
-      ])).trim();
-      if (commit === "") {
+      const { commits } = parseGitRefs(
+        yield* read(input.cwd, gitRefsArgs(vmThreadRefPrefix(input.vmId))),
+      );
+      const commit = commits.get(vmStartRef(input.vmId, oldBranch));
+      if (commit === undefined) {
         return yield* new VmBranchStartError({
           startPoint: oldBranch,
           branch: newBranch,
@@ -714,13 +830,98 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         record(
           { ...input, branch: newBranch, startPoint: oldBranch, anyName: exactName !== true },
           commit,
+          commits.get(vmUncommittedRef(input.vmId, oldBranch)),
         ),
       );
     }),
 
     drop: Effect.fn("VmBranches.drop")(function ({ vmId, cwd, branch }) {
-      return updateRefs(cwd, [`delete ${vmStartRef(vmId, branch)}`]);
+      return updateRefs(cwd, [
+        `delete ${vmStartRef(vmId, branch)}`,
+        `delete ${vmUncommittedRef(vmId, branch)}`,
+      ]);
     }),
+
+    localChanges: Effect.fn("VmBranches.localChanges")(function* (cwd) {
+      const [state, repository] = yield* Effect.all([folder.inspect(cwd), readRepository(cwd)], {
+        concurrency: "unbounded",
+      });
+      const { head, branch, uncommittedFiles } = state;
+      const project = projectRemote(repository.config);
+      const problem =
+        state.problem ??
+        (project.kind === "several"
+          ? { reason: "several-remotes" as const, files: [], fileCount: 0 }
+          : undefined);
+      const unpushed =
+        head === null || project.kind !== "remote"
+          ? 0
+          : Number.parseInt(
+              yield* read(cwd, [
+                "rev-list",
+                "--count",
+                head,
+                "--not",
+                // Where the VM's branches come from and where its pushes go.
+                ...[project.remote, defaultPushRemote(repository.config, project.remote)].flatMap(
+                  (remote) => [
+                    `--glob=refs/remotes/${remote}/*`,
+                    `--glob=${mirrorPrefix(remote)}*`,
+                    `--glob=${pushMirrorPrefix(remote)}*`,
+                  ],
+                ),
+              ]),
+              10,
+            );
+      return {
+        head,
+        branch,
+        unpushedCommits: Number.isNaN(unpushed) ? 0 : unpushed,
+        uncommittedFiles,
+        remoteAhead:
+          head !== null &&
+          branch !== null &&
+          (yield* isRemoteAhead(cwd, repository, { head, branch })),
+        ...(problem === undefined ? {} : { problem }),
+      };
+    }),
+
+    captureFolder: Effect.fn("VmBranches.captureFolder")(function* ({
+      vmId,
+      cwd,
+      shown,
+      existing,
+    }) {
+      const { branch } = shown;
+      const failed = (reason: VmLocalChangesError["reason"]) =>
+        new VmLocalChangesError({ reason, branch });
+      // Pushed since, the branch would only be refused at the agent's first push.
+      if (existing) yield* fetchMirror(cwd);
+      const repository = yield* readRepository(cwd);
+      if (projectRemote(repository.config).kind === "several") {
+        return yield* failed("several-remotes");
+      }
+      const { commit, changes } = yield* folder.capture(cwd, shown);
+      if (existing && (yield* isRemoteAhead(cwd, repository, shown))) {
+        return yield* failed("remote-ahead");
+      }
+      // What an earlier try of the launch left.
+      yield* dropFolder({ vmId, cwd });
+      const recorded = (ref: string, value: string | undefined) =>
+        value === undefined ? [] : [`update ${ref} ${value}`];
+      yield* updateRefs(cwd, [
+        ...recorded(vmFolderCommitRef(vmId), commit),
+        ...recorded(vmFolderChangesRef(vmId), changes),
+        ...(existing
+          ? [
+              ...recorded(vmStartRef(vmId, branch), commit),
+              ...recorded(vmUncommittedRef(vmId, branch), changes),
+            ]
+          : []),
+      ]).pipe(Effect.onError(() => Effect.ignore(dropFolder({ vmId, cwd }))));
+    }),
+
+    dropFolder,
 
     remoteHosts: Effect.fn("VmBranches.remoteHosts")(function* (cwd) {
       const project = projectRemote(parseGitConfig(yield* read(cwd, GIT_CONFIG_ARGS)));

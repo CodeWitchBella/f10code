@@ -3890,8 +3890,11 @@ const layerWsRpc = (
                         input.workspaceStrategy.baseRef === undefined
                           ? DateTime.formatIso(yield* DateTime.now)
                           : undefined;
-                      const workspaceStrategy =
-                        yield* threadLaunch.resolveClientWorkspaceStrategy(input);
+                      const { localChanges } = input;
+                      const workspaceStrategy = ThreadLaunchService.launchFromFolder(
+                        yield* threadLaunch.resolveClientWorkspaceStrategy(input),
+                        localChanges,
+                      );
                       yield* threadLaunch.checkWorktreeBase({
                         commandId: input.commandId,
                         projectId: input.projectId,
@@ -3915,6 +3918,7 @@ const layerWsRpc = (
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
                         ...(input.vmAccess === undefined ? {} : { vmAccess: input.vmAccess }),
+                        ...(localChanges === undefined ? {} : { localChanges }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
@@ -4945,6 +4949,7 @@ const layerWsRpc = (
               Effect.tap(() => refreshStatusForCwd(input.cwd)),
             ),
           [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
+          [WS_METHODS.vcsVmLocalChanges]: (input) => gitWorkflow.vmLocalChanges(input),
           [WS_METHODS.vcsCreateWorktree]: (input) =>
             // A project that tracks repositories gets a task folder, as its new worktree threads do.
             taskFolders.createForProjectFolder(input, { projectCommands }).pipe(

@@ -18,6 +18,7 @@ import {
   type OrchestrationV2LinkedSender,
   type OrchestrationV2ProviderThreadNativeMetadata,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2LaunchLocalChanges,
   type OrchestrationV2ThreadLaunchInput,
   type ProviderDriverKind,
   type ProviderInteractionMode,
@@ -95,10 +96,12 @@ import {
   ThreadLaunchVmProviderUnsupportedError,
   ThreadLaunchVmRepositoriesError,
   ThreadLaunchVmUnavailableError,
+  isThreadLaunchVmError,
 } from "./ThreadLaunchVmErrors.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { VmBranches, type VmBranchStartError } from "../vm/VmBranches.ts";
+import { VmLocalChangesError } from "../vm/VmLocalChanges.ts";
 import { HostThreads } from "../hostThreads.ts";
 
 // Only Claude runs in a VM. When it can't run at all, the launch says why rather than that it
@@ -135,6 +138,17 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly isolation?: "vm" | undefined;
     };
 
+/** The strategy of a launch that starts from the project folder: at the commit the user was shown. */
+export const launchFromFolder = (
+  strategy: ThreadLaunchWorkspaceStrategy,
+  shown: OrchestrationV2LaunchLocalChanges | undefined,
+): ThreadLaunchWorkspaceStrategy =>
+  shown === undefined || strategy.type === "existing_worktree"
+    ? strategy
+    : strategy.type === "root"
+      ? { ...strategy, branch: strategy.branch ?? shown.branch }
+      : { ...strategy, baseRef: shown.head };
+
 export interface ThreadLaunchInitialMessage {
   readonly messageId?: MessageId;
   readonly scheduledTaskId?: ScheduledTaskId;
@@ -167,6 +181,8 @@ export interface ThreadLaunchInput {
    * it: a person allowed to, or the thread an agent launches from.
    */
   readonly vmAccess?: VmAccessChange | undefined;
+  /** Bring the project folder's commit and uncommitted files into the new VM, as the user was shown. */
+  readonly localChanges?: OrchestrationV2LaunchLocalChanges | undefined;
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
@@ -341,6 +357,8 @@ export class ThreadLaunchService extends Context.Service<
       readonly projectId: ProjectId;
       readonly instanceId: ProviderInstanceId;
       readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+      /** The branch comes from the project folder, so the remote needn't have it. */
+      readonly fromFolder?: boolean;
       /** Skips the checks when this launch was already accepted, so its retry replays. */
       readonly commandId?: CommandId;
     }) => Effect.Effect<ThreadLaunchWorkspaceStrategy, ThreadLaunchVmError>;
@@ -779,6 +797,7 @@ const make = Effect.gen(function* () {
             projectTitle: project.title,
           });
         }
+        if (input.fromFolder === true) return { ...strategy, branch };
         const found = yield* (
           vmBranches
             .find({ cwd: project.workspaceRoot, branch })
@@ -1216,6 +1235,7 @@ const make = Effect.gen(function* () {
                 cwd: project.workspaceRoot,
                 branch: branch!,
                 startPoint: startRef,
+                fromFolder: true,
                 anyName: generatedTemporaryBranch || isTemporaryWorktreeBranch(branch!),
               })
               .pipe(
@@ -1852,15 +1872,47 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * What a VM's launch brings from the project folder, recorded before the thread exists: a refusal
+   * then starts nothing, and a retry of the accepted launch gets what the user was shown.
+   */
+  const captureFolder = Effect.fn("ThreadLaunchService.captureFolder")(function* (
+    vmId: VmId,
+    cwd: string,
+    strategy: ThreadLaunchWorkspaceStrategy,
+    shown: OrchestrationV2LaunchLocalChanges | undefined,
+  ) {
+    if (shown === undefined) return yield* vmBranches.dropFolder({ vmId, cwd });
+    const state = yield* Stream.runHead(vmRuntime.state(vmId));
+    if (Option.isSome(state) && state.value.status !== "absent") {
+      return yield* new VmLocalChangesError({ reason: "vm-exists" });
+    }
+    if (strategy.type === "root" && strategy.branch !== shown.branch) {
+      return yield* new VmLocalChangesError({ reason: "moved" });
+    }
+    yield* vmBranches.captureFolder({ vmId, cwd, shown, existing: strategy.type === "root" });
+  });
+
   const launch: ThreadLaunchService["Service"]["launch"] = Effect.fn("ThreadLaunchService.launch")(
     function* (request) {
+      const { localChanges } = request;
       const requestedStrategy = yield* resolveWorkspaceIsolation({
         projectId: request.projectId,
         instanceId: request.modelSelection.instanceId,
-        workspaceStrategy: request.workspaceStrategy,
+        workspaceStrategy: launchFromFolder(request.workspaceStrategy, localChanges),
+        fromFolder: localChanges !== undefined,
         commandId: request.commandId,
       });
       const vm = isVmWorkspaceStrategy(requestedStrategy);
+      if (
+        localChanges !== undefined &&
+        (!vm ||
+          request.createdBy !== "user" ||
+          request.linkOrigin !== undefined ||
+          request.initialMessage?.scheduledTaskId !== undefined)
+      ) {
+        return yield* new VmLocalChangesError({ reason: "not-allowed" });
+      }
       // Scratch has no Git repository. Normalize before folder allocation so
       // durable preparation and retries use the thread's own Scratch folder.
       const input: ThreadLaunchInput =
@@ -1995,6 +2047,20 @@ const make = Effect.gen(function* () {
                 : { outputSchema: input.initialMessage.outputSchema }),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };
+      if (vm && Option.isNone(launchReceipt)) {
+        yield* captureFolder(
+          VmId.make(candidateThreadId),
+          project.workspaceRoot,
+          workspaceStrategy,
+          localChanges,
+        ).pipe(
+          Effect.catchIf(
+            (error) => !isThreadLaunchVmError(error),
+            (error) => Effect.fail(mapError(input, "provision-worktree", candidateThreadId)(error)),
+          ),
+          Effect.interruptible,
+        );
+      }
       const claimDispatch =
         input.reuseExistingThread === true
           ? threads.dispatch({
@@ -2045,6 +2111,22 @@ const make = Effect.gen(function* () {
             input.reuseExistingThread === true ? "update-thread" : "create-thread",
             candidateThreadId,
           ),
+        ),
+        Effect.onError(() =>
+          // An accepted claim's retry still needs what was recorded.
+          localChanges === undefined
+            ? Effect.void
+            : readReceipt(input, input.commandId).pipe(
+                Effect.flatMap((receipt) =>
+                  Option.isSome(receipt)
+                    ? Effect.void
+                    : vmBranches.dropFolder({
+                        vmId: VmId.make(candidateThreadId),
+                        cwd: project.workspaceRoot,
+                      }),
+                ),
+                Effect.ignore,
+              ),
         ),
       );
       const threadId =

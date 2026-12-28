@@ -33,7 +33,13 @@ import {
   ownThread,
   type UpstreamReply,
 } from "./VmProxy.testkit.ts";
-import { mirrorPrefix, pullRequestHeadRef, vmLocalOnlyRef, vmStartRef } from "./gitRefs.ts";
+import {
+  mirrorPrefix,
+  pullRequestHeadRef,
+  vmLocalOnlyRef,
+  vmStartRef,
+  vmUncommittedRef,
+} from "./gitRefs.ts";
 
 const threadId = ThreadId.make("thread-proxy-test");
 const vmId = VmId.make(threadId);
@@ -1489,6 +1495,7 @@ const gitFixture = Effect.gen(function* () {
     blocked,
     socketPath: yield* serveProxy(proxy, vmId),
     git,
+    guestEnv,
     guest: (cwd: string, ...args: ReadonlyArray<string>) => runGit(cwd, args, guestEnv),
   };
 });
@@ -2053,6 +2060,63 @@ describe("VmProxy git route", () => {
         }).pipe(Effect.scoped);
       }
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("serves the project folder's own commit and files to one VM, until it pushes", () =>
+    Effect.gen(function* () {
+      const { root, project, proxy, git, guest, guestEnv, branch } = yield* gitFixture;
+      const bare = `${root}/origin.git`;
+      yield* git(root, "init", "-q", "--bare", "-b", "main", bare);
+      yield* git(project, "remote", "add", "origin", bare);
+      yield* git(project, "push", "-q", "origin", "main");
+      yield* git(project, "commit", "-q", "--allow-empty", "-m", "unpushed");
+      const start = yield* git(project, "rev-parse", "main");
+      const files = yield* git(project, "commit-tree", "main^{tree}", "-p", "main", "-m", "files");
+      const other = VmId.make("another-thread");
+      yield* git(project, "update-ref", vmStartRef(vmId, THREAD_BRANCH), start);
+      yield* git(project, "update-ref", vmUncommittedRef(vmId, THREAD_BRANCH), files);
+      const own = (yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/*")).stdout;
+      assert.equal(own, `${start}\trefs/t3/start\n${files}\trefs/t3/uncommitted\n`);
+
+      const otherPort = yield* serveProxyTcp(proxy, other);
+      const others = { ...guestEnv, http_proxy: `http://127.0.0.1:${otherPort}` };
+      const listed = yield* runGit(root, ["ls-remote", VmProxy.VM_GIT_REMOTE_URL], others);
+      assert.equal(listed.exitCode, 0, listed.stderr);
+      assert.notInclude(listed.stdout, start);
+      assert.notInclude(listed.stdout, files);
+      yield* runGit(root, ["clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "other"], others);
+      for (const commit of [start, files]) {
+        const args = ["fetch", "-q", "origin", commit];
+        const fetched = yield* runGit(`${root}/other`, args, others);
+        assert.notEqual(fetched.exitCode, 0, "another VM fetched it by id");
+      }
+      // Nor does what threads share have the files.
+      const repository = yield* proxy.repository(vmId);
+      const shared = yield* Effect.scoped(
+        Effect.flatMap(repository!.served, (served) =>
+          git(served!.directory, "for-each-ref", "--format=%(objectname)"),
+        ),
+      );
+      assert.notInclude(shared, files);
+
+      yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+      const work = `${root}/guest`;
+      yield* guest(work, "fetch", "-q", "origin", "+refs/t3/*:refs/t3/*");
+      yield* guest(work, "switch", "-q", "-c", THREAD_BRANCH, "refs/t3/start");
+      yield* guest(work, "commit", "-q", "--allow-empty", "-m", "of the agent");
+      const pushed = yield* guest(work, "push", "origin", THREAD_BRANCH);
+      assert.equal(pushed.exitCode, 0, pushed.stderr);
+      assert.equal(
+        yield* git(bare, "log", "--format=%s", `main..${THREAD_BRANCH}`),
+        "of the agent\nunpushed",
+      );
+      const left = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/*");
+      assert.notInclude(left.stdout, "refs/t3/uncommitted");
+      // Another branch of the thread's never had them.
+      yield* Ref.set(branch, "other");
+      const elsewhere = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL);
+      assert.notInclude(elsewhere.stdout, files);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("keeps a local-only push for its thread alone, until the branch is pushed", () =>

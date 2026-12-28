@@ -10,6 +10,8 @@ import {
   vmLocalOnlyRef,
   vmPushedRef,
   vmStartRef,
+  vmThreadRefPrefix,
+  vmUncommittedRef,
 } from "@t3tools/vm-firecracker/git-refs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -18,6 +20,7 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as ProcessLauncher from "../process/ProcessLauncher.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VmBranches from "./VmBranches.ts";
 
@@ -315,4 +318,230 @@ it.live("takes the default branch only from the remote, and lists what a VM gets
       branch: "develop",
     });
   }).pipe(Effect.scoped, Effect.provide(layer.pipe(Layer.provideMerge(layerNode)))),
+);
+
+// As the server starts Git, with the hooks and commands of a repository's config off.
+const layerHost = layer.pipe(
+  Layer.provideMerge(ProcessLauncher.layerServer),
+  Layer.provideMerge(layerNode),
+);
+
+/** A project folder whose `main` has two commits that origin lacks. */
+const folderAhead = Effect.fnUntraced(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-folder-" });
+  const project = path.join(root, "project");
+  const origin = path.join(root, "origin.git");
+  const driver = yield* GitVcsDriver.GitVcsDriver;
+  const git = (...args: ReadonlyArray<string>) =>
+    driver
+      .execute({
+        operation: "test",
+        cwd: project,
+        args: ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
+      })
+      .pipe(Effect.map(({ stdout }) => stdout.replace(/\n$/u, "")));
+  const write = (name: string, text: string) =>
+    fileSystem.writeFileString(path.join(project, name), text);
+  yield* fileSystem.makeDirectory(path.join(project, "dir"), { recursive: true });
+  yield* git("init", "-q", "-b", "main");
+  yield* git("init", "-q", "--bare", "-b", "main", origin);
+  for (const name of ["edited", "staged", "deleted", "dir/moved", "script"]) {
+    yield* write(name, `${name}\n`);
+  }
+  yield* write(".gitignore", "ignored\n");
+  yield* git("add", "-A");
+  yield* git("commit", "-q", "-m", "init");
+  yield* git("remote", "add", "origin", origin);
+  yield* git("push", "-q", "-u", "origin", "main");
+  for (const message of ["one", "two"]) yield* git("commit", "-q", "--allow-empty", "-m", message);
+  /** Everything of the user's that a launch must leave alone. */
+  const untouched = Effect.gen(function* () {
+    const index = yield* fileSystem.readFile(path.join(project, ".git/index"));
+    return {
+      index: Buffer.from(index).toString("base64"),
+      files: (yield* fileSystem.readDirectory(path.join(project, ".git")))
+        .filter((name) => name !== "objects" && name !== "refs")
+        .toSorted(),
+      head: yield* fileSystem.readFileString(path.join(project, ".git/HEAD")),
+      refs: yield* git("for-each-ref", "refs/heads", "refs/stash", "refs/remotes", "refs/tags"),
+      status: yield* git("status", "--porcelain=v2", "--untracked-files=all"),
+    };
+  });
+  return { project, origin, git, write, untouched, path, fileSystem };
+});
+
+it.live(
+  "records the project folder's commits and files for one VM and leaves the folder alone",
+  () =>
+    Effect.gen(function* () {
+      const { project, git, write, untouched, path, fileSystem } = yield* folderAhead();
+      const branches = yield* VmBranches.VmBranches;
+      // Nothing the repository's config names may run or write.
+      const hook = path.join(project, ".git/hooks/post-index-change");
+      yield* fileSystem.makeDirectory(path.dirname(hook), { recursive: true });
+      yield* fileSystem.writeFileString(hook, `#!/bin/sh\ntouch '${project}/hook-ran'\n`);
+      yield* fileSystem.chmod(hook, 0o755);
+      yield* git("config", "core.fsmonitor", hook);
+      yield* git("config", "core.splitIndex", "true");
+      yield* write("edited", "stashed\n");
+      yield* git("stash", "-q");
+      yield* write("edited", "edited twice\n");
+      yield* write("staged", "in the index\n");
+      yield* git("add", "staged");
+      yield* write("staged", "and since\n");
+      yield* fileSystem.remove(path.join(project, "deleted"));
+      yield* git("mv", "dir/moved", "dir/new name");
+      // The tests run with `core.fileMode` off.
+      yield* git("update-index", "--chmod=+x", "script");
+      yield* fileSystem.symlink("nowhere", path.join(project, "link"));
+      yield* write('dir/ünt"racked', "untracked\n");
+      yield* write("ignored", "secret\n");
+      const before = yield* untouched;
+
+      const { head, branch, ...shown } = yield* branches.localChanges(path.join(project, "dir"));
+      assert.deepEqual(shown, { unpushedCommits: 2, uncommittedFiles: 8, remoteAhead: false });
+      assert.equal(head, yield* git("rev-parse", "main"));
+      assert.equal(branch, "main");
+      const at = { head: head!, branch: branch! };
+      // The launch starts from the commit without asking the remote for a branch of that name.
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      assert.isNull(yield* driver.resolveWorktreeBaseRemote({ cwd: project, refName: head! }));
+      yield* branches.captureFolder({ vmId, cwd: project, shown: at, existing: false });
+      const start = (options: { readonly fromFolder?: boolean; readonly name: string }) =>
+        branches.start({
+          vmId,
+          cwd: project,
+          branch: options.name,
+          startPoint: "main",
+          anyName: false,
+          fromFolder: options.fromFolder === true,
+        });
+      // Another branch in the same VM doesn't start from the folder.
+      assert.equal((yield* Effect.flip(start({ name: "other" })))._tag, "VmBranchStartError");
+      yield* start({ name: "new", fromFolder: true });
+      yield* branches.rename({ vmId, cwd: project, oldBranch: "new", newBranch: "renamed" });
+      assert.equal(yield* git("rev-parse", vmStartRef(vmId, "renamed")), head);
+      const changes = vmUncommittedRef(vmId, "renamed");
+      assert.equal(yield* git("rev-parse", `${changes}^`), head);
+      assert.deepEqual(
+        (yield* git(
+          "-c",
+          "core.quotePath=false",
+          "diff-tree",
+          "-r",
+          "--no-renames",
+          head!,
+          changes,
+        ))
+          .split("\n")
+          .map((line) => line.replace(/^:(\d+) (\d+) \S+ \S+ (\w)\t/u, "$1 $2 $3 ")),
+        [
+          "100644 000000 D deleted",
+          "100644 000000 D dir/moved",
+          "000000 100644 A dir/new name",
+          '000000 100644 A "dir/ünt\\"racked"',
+          "100644 100644 M edited",
+          "000000 120000 A link",
+          "100644 100755 M script",
+          "100644 100644 M staged",
+        ],
+      );
+      assert.equal(yield* git("show", `${changes}:staged`), "and since");
+      assert.deepEqual(yield* untouched, before);
+      assert.isFalse(yield* fileSystem.exists(path.join(project, "hook-ran")));
+
+      // Only that VM may have the folder's commit, until it is on the remote.
+      const child = branches.startFromVm({
+        vmId: VmId.make("child"),
+        cwd: project,
+        branch: "task",
+        from: { vmId, branch: "renamed" },
+      });
+      assert.include((yield* Effect.flip(child)).message, 'Push "renamed" first');
+      yield* git("push", "-q", "origin", "main:elsewhere");
+      yield* child;
+
+      yield* branches.forget({ vmId, cwd: project });
+      assert.equal(yield* git("for-each-ref", vmThreadRefPrefix(vmId)), "");
+    }).pipe(Effect.scoped, Effect.provide(layerHost)),
+);
+
+it.live("refuses a project folder that can't go into a VM as the user was shown", () =>
+  Effect.gen(function* () {
+    const { project, git, write, untouched, path, fileSystem } = yield* folderAhead();
+    const branches = yield* VmBranches.VmBranches;
+    const shown = { head: yield* git("rev-parse", "HEAD"), branch: "main" };
+    const refusal = Effect.fnUntraced(function* (existing = false, at = shown) {
+      const before = yield* untouched;
+      const error = yield* branches
+        .captureFolder({ vmId, cwd: project, shown: at, existing })
+        .pipe(Effect.flip);
+      assert.deepEqual(yield* untouched, before);
+      assert.equal(yield* git("for-each-ref", vmThreadRefPrefix(vmId)), "");
+      return error._tag === "VmLocalChangesError" ? [error.reason, ...(error.files ?? [])] : error;
+    });
+    const problem = branches
+      .localChanges(project)
+      .pipe(Effect.map((state) => state.problem && [state.problem.reason, ...state.problem.files]));
+
+    yield* git("commit", "-q", "--allow-empty", "-m", "since");
+    assert.deepEqual(yield* refusal(), ["moved"]);
+    yield* git("reset", "-q", "--soft", shown.head);
+    yield* git("switch", "-q", "-c", "same-commit");
+    assert.deepEqual(yield* refusal(), ["moved"]);
+    yield* git("switch", "-q", "--detach");
+    assert.deepEqual(yield* problem, ["detached"]);
+    yield* git("switch", "-q", "main");
+
+    // A repository inside the folder, which Git would add as a commit nobody can fetch.
+    yield* fileSystem.makeDirectory(path.join(project, "dir/inner"));
+    yield* git("init", "-q", "dir/inner");
+    yield* git("-C", "dir/inner", "commit", "-q", "--allow-empty", "-m", "inner");
+    assert.deepEqual(yield* problem, ["submodules", "dir/inner"]);
+    assert.deepEqual(yield* refusal(), ["submodules", "dir/inner"]);
+    // As a submodule it is fine while it is clean.
+    yield* git("add", "dir/inner");
+    yield* git("commit", "-q", "-m", "submodule");
+    assert.isUndefined(yield* problem);
+    yield* fileSystem.writeFileString(path.join(project, "dir/inner/file"), "new");
+    assert.deepEqual(yield* problem, ["submodules", "dir/inner"]);
+    yield* git("reset", "-q", "--hard", shown.head);
+    yield* fileSystem.remove(path.join(project, "dir/inner"), { recursive: true });
+
+    yield* write(".gitattributes", "*.bin filter=lfs\n");
+    yield* write("large.bin", "content");
+    assert.deepEqual(yield* problem, ["lfs", "large.bin"]);
+    assert.deepEqual(yield* refusal(), ["lfs", "large.bin"]);
+    yield* fileSystem.remove(path.join(project, "large.bin"));
+
+    yield* write("huge", "");
+    yield* fileSystem.truncate(path.join(project, "huge"), 51 * 1024 * 1024);
+    assert.deepEqual((yield* problem)?.slice(0, 2), ["too-big", "huge"]);
+    assert.deepEqual(yield* refusal(), yield* problem);
+    yield* fileSystem.remove(path.join(project, "huge"));
+
+    // The remote's branch, unlike a new one, has to be one that the folder's commits go on.
+    yield* git("push", "-q", "origin", "main");
+    yield* git("reset", "-q", "--hard", "HEAD~1");
+    const behind = { ...shown, head: yield* git("rev-parse", "HEAD") };
+    assert.isTrue((yield* branches.localChanges(project)).remoteAhead);
+    assert.deepEqual(yield* refusal(true, behind), ["remote-ahead"]);
+    yield* branches.captureFolder({ vmId, cwd: project, shown: behind, existing: false });
+    yield* branches.dropFolder({ vmId, cwd: project });
+    yield* git("push", "-q", "-f", "origin", "main");
+    yield* branches.captureFolder({ vmId, cwd: project, shown: behind, existing: true });
+    assert.equal(yield* git("rev-parse", vmStartRef(vmId, "main")), behind.head);
+    yield* branches.dropFolder({ vmId, cwd: project });
+    assert.equal(yield* git("for-each-ref", vmThreadRefPrefix(vmId)), "");
+
+    yield* write("edited", "ours");
+    yield* git("commit", "-q", "-a", "-m", "ours");
+    yield* git("switch", "-q", "-c", "theirs", "HEAD~1");
+    yield* write("edited", "theirs");
+    yield* git("commit", "-q", "-a", "-m", "theirs");
+    yield* Effect.ignore(git("merge", "-q", "main"));
+    assert.deepEqual(yield* problem, ["conflicts", "edited"]);
+  }).pipe(Effect.scoped, Effect.provide(layerHost)),
 );

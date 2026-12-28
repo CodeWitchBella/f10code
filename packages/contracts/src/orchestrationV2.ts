@@ -962,7 +962,8 @@ const ExistingWorkspaceLaunchStrategies = [
     branch: Schema.optional(GitRefName),
     /**
      * Run the thread in its own VM on `branch` (the default branch when left out) as the
-     * project's remote has it. The folder itself is neither read nor changed.
+     * project's remote has it. The folder itself is never changed, and only read for a launch with
+     * `localChanges`.
      */
     isolation: Schema.optional(Schema.Literal("vm")),
   }),
@@ -4669,6 +4670,19 @@ export const OrchestrationV2ArchivedShellSnapshot = withCompactShellWire(
 );
 export type OrchestrationV2ArchivedShellSnapshot = typeof OrchestrationV2ArchivedShellSnapshot.Type;
 
+/**
+ * Starts a VM thread from the project folder's checked-out commit, pushed or not, with its
+ * uncommitted files uncommitted. Not part of the workspace strategy, which scheduled tasks and
+ * agents fill in too: only a person who was shown what goes in may choose it. Needs the
+ * `vmLocalChanges` capability.
+ */
+export const OrchestrationV2LaunchLocalChanges = Schema.Struct({
+  /** What the user was shown. The launch is refused when the folder has moved on since. */
+  head: TrimmedNonEmptyString,
+  branch: GitRefName,
+});
+export type OrchestrationV2LaunchLocalChanges = typeof OrchestrationV2LaunchLocalChanges.Type;
+
 export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   commandId: CommandId,
   creationSource: Schema.optional(OrchestrationV2CreationSource),
@@ -4696,6 +4710,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   group: Schema.optional(ThreadGroup),
   /** What this VM thread's access changes over its project's settings. Refused for a host thread. */
   vmAccess: Schema.optional(VmAccessChange),
+  localChanges: Schema.optional(OrchestrationV2LaunchLocalChanges),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

@@ -137,6 +137,7 @@ const NO_REPOSITORY_EXIT = 4;
 const PROVISION_SCRIPT = [
   "set -e",
   "cd /workspace",
+  "uncommitted=refs/t3/uncommitted",
   // Even a fresh disk has its layer's.
   `git rev-parse --git-dir >/dev/null || exit ${NO_REPOSITORY_EXIT}`,
   "take_branch() {",
@@ -155,7 +156,8 @@ const PROVISION_SCRIPT = [
   // A thread in another's VM shares its folder, so it takes the branch the folder has.
   '[ -z "$4" ] || [ -z "$provisioned" ] || set -- "$provisioned" "$2" "$3"',
   'if ! git rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
-  "  git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/t3/start:refs/t3/start' >&2",
+  // A pattern, since a plain name fails the fetch when there is none.
+  "  git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*' '+refs/t3/start:refs/t3/start' '+refs/t3/uncommitted*:refs/t3/uncommitted*' >&2",
   '  take_branch --no-track -B "$1" refs/t3/start',
   '  if git rev-parse --verify --quiet "refs/remotes/origin/$1" >/dev/null; then',
   '    git branch --quiet --set-upstream-to "origin/$1" >&2',
@@ -164,6 +166,30 @@ const PROVISION_SCRIPT = [
   "  git config --global push.autoSetupRemote true",
   'elif [ -n "$provisioned" ] && [ "$provisioned" != "$1" ]; then',
   '  take_branch "$1" --',
+  "fi",
+  // The project folder's uncommitted files. They were fetched before the branch was made and the ref goes
+  // last, so a start that was cut off goes on. `t3.changes` keeps a rename from doing this again.
+  'if changes=$(git rev-parse --verify --quiet "$uncommitted^{commit}"); then',
+  "  applied=$(git config --get t3.changes || true)",
+  '  if [ "$applied" != "$changes" ]; then',
+  // Refuses where it would overwrite something, unless that is what an earlier start left halfway.
+  '    if [ "$applied" = "started $changes" ]; then',
+  '      git read-tree --reset -u "$changes" >&2',
+  "    else",
+  '      git config --replace-all t3.changes "started $changes"',
+  "      git update-index -q --refresh >&2 || true",
+  '      if ! git read-tree -m -u HEAD "$changes" >&2; then',
+  "        git config --unset-all t3.changes",
+  `        exit ${UNCOMMITTED_EXIT}`,
+  "      fi",
+  "    fi",
+  // The index goes back on the branch, as if the commit had been reset.
+  "    git reset --quiet >&2",
+  "    sync",
+  '    git config --replace-all t3.changes "$changes"',
+  "    found=",
+  "  fi",
+  '  git update-ref -d "$uncommitted"',
   "fi",
   '[ "$provisioned" = "$1" ] || git config --replace-all t3.branch "$1"',
   '[ -z "$2" ] || git config --global user.name "$2"',

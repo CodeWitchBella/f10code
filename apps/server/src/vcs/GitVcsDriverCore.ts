@@ -10500,9 +10500,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       if (target === null) return null;
       const { remoteName, branchName } = target;
       // `<remote>/HEAD` is the remote's default-branch pointer, not a branch it can serve, and
-      // a revision expression such as `HEAD~1`, `@{-1}` or `:/text` is no branch name at all.
+      // a commit's id or a revision such as `HEAD~1`, `@{-1}` or `:/text` is no branch name at all.
       return remoteNames.includes(remoteName) &&
         branchName !== "HEAD" &&
+        !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(branchName) &&
         !branchName.startsWith("-") &&
         !/[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{/.test(branchName)
         ? { remoteName, branchName }

@@ -28,6 +28,19 @@ export const namedBranches = (commits: GitRefs["commits"], prefix: string) =>
 export const vmStartRef = (vmId: VmId, branch: string) =>
   named(`${vmThreadRefPrefix(vmId)}start/`, branch);
 
+/**
+ * What the user chose to bring from the project folder: its commit, and a commit on that one with the
+ * uncommitted files. The remote may have neither, so only this VM may get them.
+ */
+export const vmFolderCommitRef = (vmId: VmId) => `${vmThreadRefPrefix(vmId)}folder/commit`;
+export const vmFolderChangesRef = (vmId: VmId) => `${vmThreadRefPrefix(vmId)}folder/changes`;
+
+/** The folder's changes, for the branch that starts with them uncommitted. */
+export const vmUncommittedRef = (vmId: VmId, branch: string) =>
+  named(vmUncommittedPrefix(vmId), branch);
+
+export const vmUncommittedPrefix = (vmId: VmId) => `${vmThreadRefPrefix(vmId)}uncommitted/`;
+
 /** Holds what `git push -o local-only` saved of a VM's branches. */
 export const vmLocalOnlyPrefix = (vmId: VmId) => `${vmThreadRefPrefix(vmId)}local-only/`;
 

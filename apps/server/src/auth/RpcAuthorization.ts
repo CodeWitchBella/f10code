@@ -231,6 +231,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsListRefs]: AuthOrchestrationReadScope,
+  [WS_METHODS.vcsVmLocalChanges]: AuthOrchestrationReadScope,
   [WS_METHODS.reviewGetBranchCommits]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetDiffPreview]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetDiffFileContents]: AuthFilesystemReadScope,
@@ -353,6 +354,11 @@ const choosesVmAccess = (method: string, payload: unknown): boolean => {
   return command.type === "thread.create" && command.toolOverrides?.mcpServers !== undefined;
 };
 
+/** What it brings into the VM, whoever works in the thread can read there. */
+const bringsHostFiles = (method: string, payload: unknown): boolean =>
+  method === ORCHESTRATION_V2_WS_METHODS.launchThread &&
+  (payload as OrchestrationV2ThreadLaunchInput).localChanges !== undefined;
+
 const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
@@ -396,9 +402,13 @@ const requiredScopesForRpcCall = (
   const guarded = clientRpcRequiredScopes(method, payload);
   const declared = requiredScopeForRpcMethod(method);
   const scopes = guarded.length > 0 ? guarded : declared === null ? [] : [declared];
-  return sendsProviderSignOutPrompt(method, payload) || choosesVmAccess(method, payload)
-    ? [...scopes, AuthProvidersManageScope]
-    : scopes;
+  return [
+    ...scopes,
+    ...(sendsProviderSignOutPrompt(method, payload) || choosesVmAccess(method, payload)
+      ? [AuthProvidersManageScope]
+      : []),
+    ...(bringsHostFiles(method, payload) ? [AuthFilesystemReadScope] : []),
+  ];
 };
 
 /**

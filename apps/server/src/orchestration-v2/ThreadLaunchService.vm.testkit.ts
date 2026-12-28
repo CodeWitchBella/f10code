@@ -45,6 +45,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
+import { VmLocalChangesError } from "../vm/VmLocalChanges.ts";
 
 const projectId = ProjectId.make("project:launch-test");
 const modelSelection = {
@@ -90,6 +91,8 @@ interface HarnessOptions {
   readonly scratch?: boolean;
   /** Whether the remote can be fetched now; it always can by default. */
   readonly online?: () => boolean;
+  /** Whether the project folder has another commit than the user was shown. */
+  readonly folderMoved?: () => boolean;
 }
 
 /** The real launch over a repository whose Git writes are recorded instead of run. */
@@ -97,6 +100,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
   type Branches = Context.Service.Shape<typeof VmBranches>;
   const startedBranches: Array<Parameters<Branches["start"]>[0]> = [];
   const renamedBranches: Array<Parameters<Branches["rename"]>[0]> = [];
+  const folderCalls: Array<"captured" | "dropped"> = [];
   const createdWorktrees: Array<Parameters<Git["createWorktree"]>[0]> = [];
   const setupCalls: Array<ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput> = [];
   const { firstCheck } = options;
@@ -147,6 +151,11 @@ const makeHarness = (options: HarnessOptions = {}) => {
           startedBranches.push(input);
           return { branch: input.branch };
         }),
+      captureFolder: () =>
+        options.folderMoved?.() === true
+          ? Effect.fail(new VmLocalChangesError({ reason: "moved" }))
+          : Effect.sync(() => void folderCalls.push("captured")),
+      dropFolder: () => Effect.sync(() => void folderCalls.push("dropped")),
       rename: (input) =>
         Effect.sync(() => {
           renamedBranches.push(input);
@@ -198,8 +207,10 @@ const makeHarness = (options: HarnessOptions = {}) => {
               : Effect.succeed({ commitSha: "remote-main-sha", remoteRefName: "origin/main" }),
           hasCommit: () => Effect.succeed(false),
           currentBranch: () => Effect.die("a VM launch read the project folder's checkout"),
-          resolveWorktreeBaseRemote: () =>
-            Effect.succeed({ remoteName: "origin", branchName: "main" }),
+          resolveWorktreeBaseRemote: ({ refName }) =>
+            Effect.succeed(
+              /^[0-9a-f]{40}$/u.test(refName) ? null : { remoteName: "origin", branchName: "main" },
+            ),
           resolvePrimaryRemoteName: () => Effect.succeed("origin"),
           resolveDefaultBranchName: () => Effect.succeed("main"),
           remoteExists: () => Effect.succeed(true),
@@ -249,6 +260,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
   const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(Layer.provideMerge(overrides));
   return {
     startedBranches,
+    folderCalls,
     renamedBranches,
     createdWorktrees,
     setupCalls,
@@ -597,6 +609,56 @@ it.effect.each([
       isolation: "vm",
     });
     assert.equal(harness.createdWorktrees.length, 0);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("only a person's launch brings the folder's changes, as they were shown, once", () => {
+  let folderMoved = true;
+  const harness = vmHarness({
+    vmOnly: true,
+    defaultBranch: "main",
+    online: () => false,
+    folderMoved: () => folderMoved,
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const head = "a".repeat(40);
+    const input = {
+      ...launchInput({
+        command: "command:folder",
+        thread: "thread:launch:folder",
+        message: "Go on with this",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+      localChanges: { head, branch: "main" },
+    };
+    const refusal = (launch: ThreadLaunch.ThreadLaunchInput) =>
+      launches.launch(launch).pipe(
+        Effect.flip,
+        Effect.map((error) => ("reason" in error ? error.reason : error)),
+      );
+    const { initialMessage } = input;
+    for (const launch of [
+      { ...input, createdBy: "agent" as const },
+      {
+        ...input,
+        initialMessage: { ...initialMessage!, scheduledTaskId: ScheduledTaskId.make("task") },
+      },
+    ]) {
+      assert.equal(yield* refusal(launch), "not-allowed");
+    }
+    assert.equal(yield* refusal(input), "moved");
+    assert.isNull(yield* threads.getThreadShell(input.threadId));
+
+    folderMoved = false;
+    yield* launches.launch(input);
+    // Offline, and with the folder's commit on no remote.
+    yield* preparationSettled(input.threadId);
+    assert.deepInclude(harness.startedBranches[0], { startPoint: head, fromFolder: true });
+    folderMoved = true;
+    yield* launches.launch(input);
+    assert.deepEqual(harness.folderCalls, ["captured"]);
   }).pipe(Effect.provide(harness.layer));
 });
 
