@@ -109,7 +109,8 @@ describe("Spec: VCS Subscriptions, Cached Refs, and Stacked Actions", () => {
           { refName: "feature/full", aheadCount: 3 },
           { awaitRefName: "feature/full" },
         ),
-        Vcs.expectRefs(box, { revision: 0, clears: 0 }),
+        // The other branch name alone reloads the lists.
+        Vcs.expectRefs(box, { revision: 1, clears: 1 }),
 
         // Distinct remote refsRevision values invalidate the refs cache exactly once per revision.
         Vcs.pushStatus(
@@ -118,7 +119,7 @@ describe("Spec: VCS Subscriptions, Cached Refs, and Stacked Actions", () => {
           Vcs.remoteUpdated({ aheadCount: 3, behindCount: 1, refsRevision: 1 }),
         ),
         Vcs.expectStatus(box, "full", { behindCount: 1 }, { awaitBehindCount: 1 }),
-        Vcs.expectRefs(box, { revision: 1, clears: 1, cacheSize: 0 }),
+        Vcs.expectRefs(box, { revision: 2, clears: 2, cacheSize: 0 }),
 
         Vcs.pushStatus(
           box,
@@ -126,7 +127,7 @@ describe("Spec: VCS Subscriptions, Cached Refs, and Stacked Actions", () => {
           Vcs.remoteUpdated({ aheadCount: 3, behindCount: 2, refsRevision: 1 }),
         ),
         Vcs.expectStatus(box, "full", { behindCount: 2 }, { awaitBehindCount: 2 }),
-        Vcs.expectRefs(box, { revision: 1, clears: 1 }),
+        Vcs.expectRefs(box, { revision: 2, clears: 2 }),
 
         Vcs.pushStatus(
           box,
@@ -134,7 +135,7 @@ describe("Spec: VCS Subscriptions, Cached Refs, and Stacked Actions", () => {
           Vcs.remoteUpdated({ aheadCount: 3, behindCount: 3, refsRevision: 2 }),
         ),
         Vcs.expectStatus(box, "full", { behindCount: 3 }, { awaitBehindCount: 3 }),
-        Vcs.expectRefs(box, { revision: 2, clears: 2 }),
+        Vcs.expectRefs(box, { revision: 3, clears: 3 }),
         Vcs.expectStatusStream(box, {
           subscriptions: [localSlim, fullSlim],
           liveStreams: 1,
