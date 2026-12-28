@@ -40,6 +40,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { onShutdownSave } from "../shutdownSave.ts";
 import { GatewayHookChannel } from "./GatewayHookChannel.ts";
 import { runningGatewayIsOlder } from "./gatewayAge.ts";
+import * as GatewayGuests from "./GatewayGuests.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
 import { makeGatewayUpdate } from "./gatewayUpdate.ts";
 import {
@@ -230,6 +231,8 @@ class Link {
   /** Narrowings the gateway has yet to answer, oldest first. */
   private readonly narrowings: Array<Deferred.Deferred<void, GatewaySessions.NarrowingError>> = [];
   private answersNarrowings = true;
+  /** The gateway speaks protocol 3; an older one has no guests and faults on their frames. */
+  takesGuests = false;
   private staging:
     | { readonly version: string; readonly answer: Deferred.Deferred<StageResult> }
     | undefined;
@@ -254,6 +257,7 @@ class Link {
   ): Effect.Effect<void, GatewaySessions.NarrowingError> {
     return Effect.suspend(() => {
       if (this.closed) return Effect.fail(new GatewaySessions.GatewayLinkClosedError({}));
+      if ("shareId" in narrowing && !this.takesGuests) return Effect.void;
       this.write(narrowing);
       if (!this.answersNarrowings) return Effect.void;
       const answer = Deferred.makeUnsafe<void, GatewaySessions.NarrowingError>();
@@ -341,6 +345,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
   options: GatewayLinkOptions,
 ) {
   const sessions = yield* GatewaySessions.GatewaySessions;
+  const guests = yield* GatewayGuests.GatewayGuests;
   const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const settings = yield* ServerSettings.ServerSettingsService;
   const webhooks = yield* SubscriptionRef.make<ScheduledTaskWebhookAddress | undefined>(null);
@@ -364,6 +369,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
     const link = new Link(socket);
     // Before any frame: a session the gateway opens can always be revoked through the link.
     yield* sessions.attach((narrowing) => link.narrow(narrowing));
+    yield* guests.attach((narrowing) => link.narrow(narrowing));
     const reader = new LinkFrameReader();
     let greeted = false;
     let compatible = true;
@@ -451,7 +457,13 @@ const make = Effect.fn("GatewayLink.make")(function* (
         return;
       }
       // The gateway never opens these; refusing here is a second line, not the authority.
-      if (frame.kind === "hook" || identity === undefined || identity.scopes.length === 0) {
+      if (
+        frame.kind === "hook" ||
+        identity === undefined ||
+        (identity.guest === undefined
+          ? identity.scopes.length === 0
+          : frame.kind !== "http" || !link.takesGuests)
+      ) {
         return channel.close();
       }
       runSync(sessions.upsert(identity));
@@ -482,7 +494,13 @@ const make = Effect.fn("GatewayLink.make")(function* (
               { gatewayProtocol: protoMax },
             ),
           );
-        } else if (protoMax < 2) {
+        } else if (protoMax >= 3) {
+          link.takesGuests = true;
+        } else {
+          // It dropped every guest when it started.
+          runSync(SubscriptionRef.set(guests.guests, []));
+        }
+        if (compatible && protoMax < 2) {
           link.expectNoAnswers();
           runSync(
             Effect.logWarning(
@@ -524,9 +542,11 @@ const make = Effect.fn("GatewayLink.make")(function* (
           return runSync(sessions.upsert(frame.identity));
         case "revoked":
           return runSync(sessions.end(frame.sessionId));
-        // Node doesn't say protocol 3, so no gateway sends it.
         case "guests":
-          throw new LinkProtocolError({ reason: "order", frameType: T_GUESTS });
+          if (!link.takesGuests) {
+            throw new LinkProtocolError({ reason: "order", frameType: T_GUESTS });
+          }
+          return runSync(SubscriptionRef.set(guests.guests, frame.guests));
         case "narrowed":
           if (!link.onNarrowed(frame.saved)) throw new LinkProtocolError({ reason: "order" });
           return;

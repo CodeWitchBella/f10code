@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as GatewayGuests from "../gateway/GatewayGuests.ts";
 import * as GatewaySessions from "../gateway/GatewaySessions.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
@@ -1402,5 +1403,5 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(SessionStore, make).pipe(
   Layer.provideMerge(AuthSessions.layer),
-  Layer.provideMerge(GatewaySessions.layer),
+  Layer.provideMerge(Layer.merge(GatewaySessions.layer, GatewayGuests.layer)),
 );

@@ -1,11 +1,12 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The fake gateway's end of the link is a Node Duplex, like the real fd socket.
 import * as NodeStream from "node:stream";
 
-import { type AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
+import { type AuthEnvironmentScope, AuthSessionId, RtcGuestShareId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 
 import {
+  type GatewayGuest,
   type GatewayStatus,
   type Identity,
   LINK_PROTOCOL,
@@ -15,6 +16,7 @@ import {
   T_CREDIT,
   T_DATA_BIN,
   T_DATA_TEXT,
+  T_GUESTS,
   T_HELLO,
   T_NARROWED,
   T_OPEN,
@@ -61,6 +63,14 @@ export const identity = (
   issuedAt: now,
   expiresAt: now + 24 * 60 * 60 * 1000,
   local: false,
+});
+
+/** One browser of a guest, as the gateway describes it on OPEN. */
+export const guestIdentity = (id: string, shareId: string, now: number): Identity => ({
+  ...identity(id, [], now),
+  subject: "guest",
+  label: "Guest",
+  guest: RtcGuestShareId.make(shareId),
 });
 
 /**
@@ -110,6 +120,7 @@ export const makeFakeGateway = Effect.gen(function* () {
       json(T_SESSIONS, 0, {
         sessions: identities.map((identity) => ({ ...identity, connected: false })),
       }),
+    guests: (guests: ReadonlyArray<GatewayGuest>) => json(T_GUESTS, 0, { guests }),
     status: (status: GatewayStatus) => json(T_STATUS, 0, status),
     session: (identity: Identity) => json(T_SESSION, 0, identity),
     open: (

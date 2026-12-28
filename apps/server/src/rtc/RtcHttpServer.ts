@@ -1,7 +1,11 @@
 // Serves HTTP on an RTC peer's "http" channel: each request stream (framing and rules in
 // @t3tools/shared/rtc/httpChannelFrames) runs through the server's own router in-process, as the
 // channel's session. Never a loopback hop: that would make every channel request look local.
-import type { RtcHttpRequestHead, RtcHttpResetCode } from "@t3tools/contracts";
+import {
+  GUEST_ROUTE_PREFIX,
+  type RtcHttpRequestHead,
+  type RtcHttpResetCode,
+} from "@t3tools/contracts";
 import { isEpubReaderPath } from "@t3tools/shared/filePreview";
 import { type DataChannelLike, QUEUED_ENTRY_COST } from "@t3tools/shared/rtc/dataChannelSocket";
 import { Fifo } from "@t3tools/shared/rtc/fifo";
@@ -62,7 +66,7 @@ const MAX_WS_PARTS = 8 * 1024;
 
 // First-party routes only. Credential-minting routes (/oauth/*, /api/auth/browser-session,
 // /api/auth/websocket-ticket*, /api/auth/pairing-token: f10-auth grants, Node never does), outside
-// callers (MCP, guest and peer links, webhooks), browser traces and the static app are never
+// callers (MCP, guests, peer links, webhooks), browser traces and the static app are never
 // reachable, except the EPUB reader mobile opens in a grant.
 const ALLOWED_PATHS = new Set([
   "/api/auth/session",
@@ -111,7 +115,7 @@ const DROPPED_RESPONSE_HEADERS = new Set([
 ]);
 
 /** Whether a channel request may reach `pathname` (already normalized by URL parsing). */
-const isChannelRoute = (pathname: string) => {
+const isChannelRoute = (pathname: string, guest: boolean) => {
   // The router collapses repeated slashes and may decode an escaped one; a path that relies on
   // either could match a route other than the one checked here.
   if (pathname.includes("//") || /%(2f|5c)/i.test(pathname)) return false;
@@ -124,6 +128,8 @@ const isChannelRoute = (pathname: string) => {
   }
   if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
   path = path.toLowerCase();
+  // Nobody else reaches these: a device has no share to be the guest of.
+  if (guest) return path.startsWith(`${GUEST_ROUTE_PREFIX}/`);
   if (BLOCKED_PATHS.has(path)) return false;
   return (
     ALLOWED_PATHS.has(path) ||
@@ -133,14 +139,16 @@ const isChannelRoute = (pathname: string) => {
 };
 
 /** The URL and headers a request head reaches the router with, or undefined when it may not. */
-const channelRequestTarget = (head: RtcHttpRequestHead) => {
+const channelRequestTarget = (head: RtcHttpRequestHead, guest: boolean) => {
+  // No guest route takes a WebSocket.
+  if (guest && head.ws === true) return undefined;
   let url: URL;
   try {
     url = new URL(head.p, CHANNEL_ORIGIN);
   } catch {
     return undefined;
   }
-  if (url.origin !== CHANNEL_ORIGIN || !isChannelRoute(url.pathname)) return undefined;
+  if (url.origin !== CHANNEL_ORIGIN || !isChannelRoute(url.pathname, guest)) return undefined;
   for (const name of DROPPED_QUERY) url.searchParams.delete(name);
   const headers = new Headers();
   for (const [name, value] of head.h) {
@@ -845,7 +853,7 @@ export const make = Effect.gen(function* () {
     session: EnvironmentAuth.AuthenticatedSession,
   ) {
     yield* Effect.annotateCurrentSpan({ "http.request.method": head.m });
-    const target = channelRequestTarget(head);
+    const target = channelRequestTarget(head, session.guest !== undefined);
     if (target === undefined) {
       return yield* writeResponse(
         stream,

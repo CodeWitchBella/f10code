@@ -46,9 +46,11 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as RtcHttpServer from "./RtcHttpServer.ts";
 import * as GatewayLink from "../gateway/GatewayLink.ts";
-import { identity, makeFakeGateway } from "../gateway/GatewayLink.testkit.ts";
+import * as GatewaySessions from "../gateway/GatewaySessions.ts";
+import { guestIdentity, identity, makeFakeGateway } from "../gateway/GatewayLink.testkit.ts";
 import { T_CLOSE, T_DATA_BIN } from "../gateway/linkFrames.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { RtcChannelRequest } from "./RtcChannelRequest.ts";
 import { RtcHttpChannel } from "./RtcHttpChannel.ts";
 import { type ChannelResponse, FakeChannel, makeClient } from "./RtcHttpChannel.testkit.ts";
 
@@ -115,6 +117,22 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
         url: Option.getOrUndefined(requestUrl(request))?.href ?? null,
       });
     }).pipe(Effect.catch(deny)),
+  );
+  yield* router.add(
+    "GET",
+    "/api/guest/session",
+    Effect.map(RtcChannelRequest, (channel) =>
+      HttpServerResponse.jsonUnsafe({ guest: channel?.session.guest ?? null }),
+    ),
+  );
+  yield* router.add(
+    "GET",
+    "/api/guest/as-device",
+    HttpServerRequest.HttpServerRequest.pipe(
+      Effect.flatMap(auth.authenticateHttpRequest),
+      Effect.as(HttpServerResponse.text("authenticated")),
+      Effect.catch(deny),
+    ),
   );
   // Served with Range like the asset route: a file response, streamed from disk.
   yield* router.add(
@@ -224,6 +242,16 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
   return { reached, interrupted, releaseUpload, filled };
 });
 
+const serveSession = Effect.fn("serveSession")(function* (
+  session: EnvironmentAuth.AuthenticatedSession,
+) {
+  const frames = yield* Queue.unbounded<HttpChannelFrame>();
+  const channel = new FakeChannel(frames);
+  const server = yield* RtcHttpServer.make;
+  yield* Effect.forkScoped(server.serve(channel, session), { startImmediately: true });
+  return { channel, client: makeClient((bytes) => channel.deliver(bytes), frames) };
+});
+
 /** A channel served as a fresh session with read and operate scopes. */
 const serveChannel = Effect.fn("serveChannel")(function* () {
   const sessions = yield* SessionStore.SessionStore;
@@ -231,18 +259,13 @@ const serveChannel = Effect.fn("serveChannel")(function* () {
     subject: "rtc-device",
     scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
   });
-  const frames = yield* Queue.unbounded<HttpChannelFrame>();
-  const channel = new FakeChannel(frames);
-  const server = yield* RtcHttpServer.make;
   const session: EnvironmentAuth.AuthenticatedSession = {
     sessionId: issued.sessionId,
     subject: "rtc-device",
     method: issued.method,
     scopes: issued.scopes,
   };
-  yield* Effect.forkScoped(server.serve(channel, session), { startImmediately: true });
-  const client = makeClient((bytes) => channel.deliver(bytes), frames);
-  return { channel, client, session, sessions };
+  return { ...(yield* serveSession(session)), session, sessions };
 });
 
 const open = Effect.fn("open")(function* () {
@@ -337,7 +360,9 @@ describe("RtcHttpServer", () => {
           post("/api/auth/websocket-ticket/rpc"),
           get("/api/observability/v1/traces"),
           get("/mcp"),
-          get("/api/guest/thread"),
+          get("/api/guest/session"),
+          get("/api/Guest/session/"),
+          get("/api/assets/../guest/session"),
           get("/"),
           get("/api/voice/cloud/openrouter/callback"),
           // The router ignores case and a trailing slash, cuts at `;`, and decodes.
@@ -354,6 +379,43 @@ describe("RtcHttpServer", () => {
           assert.strictEqual((yield* client.response(id)).status, 404, head.p);
         }
         assert.deepStrictEqual(reached, { minted: 0, blocked: 0 });
+      }),
+    ),
+  );
+
+  it.effect("serves a guest the guest routes as its share, and nothing else", () =>
+    withChannel(
+      Effect.gen(function* () {
+        const { reached } = yield* addRoutes();
+        const share = "g".repeat(22);
+        const guest = guestIdentity("browser", share, yield* Clock.currentTimeMillis);
+        yield* (yield* GatewaySessions.GatewaySessions).upsert(guest);
+        const { client } = yield* serveSession(GatewaySessions.authenticatedSession(guest));
+        const answer = (head: RtcHttpRequestHead) => client.response(client.request(head));
+
+        assert.deepStrictEqual(json(yield* answer(get("/api/guest/session"))), { guest: share });
+        // Not even a route that asks only for some session takes a guest's.
+        assert.strictEqual((yield* answer(get("/api/guest/as-device"))).status, 401);
+        for (const path of [
+          "/",
+          "/api/guest",
+          "/api/guestbook",
+          "/api/projects",
+          "/api/assets/x",
+          "/api/auth/session",
+          "/epub-preview.html",
+          "/api/guest/../projects",
+          "/api/guest/%2e%2e/projects",
+          "/api/guest/..%2fprojects",
+          "/api/guest%2f..%2f..%2fapi/projects",
+          "/api/guest//projects",
+          "/api/guest;/../projects",
+        ]) {
+          assert.strictEqual((yield* answer(get(path))).status, 404, path);
+        }
+        const upgrade = { ...get("/api/guest/session"), ws: true } as const;
+        assert.strictEqual((yield* answer(upgrade)).status, 404);
+        assert.strictEqual(reached.blocked, 0);
       }),
     ),
   );

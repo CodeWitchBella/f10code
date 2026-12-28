@@ -8,10 +8,9 @@ import * as Schema from "effect/Schema";
 /**
  * Node and the gateway are updated one after the other, so a new version keeps the last one.
  * 2 adds NARROWED. HELLO and STAGE_UPDATE never change: with them Node stages the gateway that ends
- * a mismatch. 3 adds guests, and Node must not say 3 before it serves them: a gateway that hears 3
- * creates guest links and opens guests' channels.
+ * a mismatch. 3 adds guests: a gateway that hears 3 creates guest links and opens guests' channels.
  */
-export const LINK_PROTOCOL = { min: 1, max: 2 } as const;
+export const LINK_PROTOCOL = { min: 1, max: 3 } as const;
 
 export const T_HELLO = 0x01;
 export const T_OPEN = 0x02;

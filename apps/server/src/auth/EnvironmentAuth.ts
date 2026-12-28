@@ -24,6 +24,7 @@ import {
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
   mcpClientScopes,
+  type RtcGuestShareId,
 } from "@t3tools/contracts";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
@@ -134,6 +135,8 @@ export interface AuthenticatedSession {
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
   readonly proofKeyThumbprint?: string;
   readonly expiresAt?: DateTime.DateTime;
+  /** A guest's browser: it holds no scopes and reaches only the guest routes, as this share. */
+  readonly guest?: RtcGuestShareId;
 }
 
 const serverAuthInternalErrorContext = {
@@ -789,12 +792,23 @@ export const make = Effect.gen(function* () {
     ...config.devAllowedOrigins,
   ]);
 
+  // Being authenticated is enough for some routes, so a guest never is outside the guest routes,
+  // which don't ask here.
+  const refuseGuest = (session: AuthenticatedSession) =>
+    session.guest === undefined
+      ? Effect.succeed(session)
+      : Effect.fail(
+          new ServerAuthInvalidCredentialError({
+            diagnostic: "A guest reaches only the guest routes.",
+          }),
+        );
+
   // An RTC "http" channel request is its channel's session, whatever credentials it carries.
   const authenticateRequest = (
     request: HttpServerRequest.HttpServerRequest,
   ): Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError> =>
     Effect.flatMap(RtcChannelRequest, (channel) =>
-      channel === undefined ? authenticateCredential(request) : Effect.succeed(channel.session),
+      channel === undefined ? authenticateCredential(request) : refuseGuest(channel.session),
     );
 
   const authenticateCredential = (
@@ -1427,7 +1441,7 @@ export const make = Effect.gen(function* () {
   const authenticateWebSocketUpgrade: EnvironmentAuth["Service"]["authenticateWebSocketUpgrade"] =
     Effect.fn("EnvironmentAuth.authenticateWebSocketUpgrade")(function* (request, use) {
       const rtcSession = rtcWsSession(request) ?? (yield* RtcChannelRequest)?.session;
-      if (rtcSession !== undefined) return rtcSession;
+      if (rtcSession !== undefined) return yield* refuseGuest(rtcSession);
       const url = requestUrl(request);
       if (Option.isSome(url)) {
         const query = yield* decodeWebSocketUpgradeQuery(

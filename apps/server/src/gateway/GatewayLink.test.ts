@@ -7,6 +7,7 @@ import {
   AuthSessionId,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
+  RtcGuestShareId,
 } from "@t3tools/contracts";
 import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
 import * as Clock from "effect/Clock";
@@ -31,9 +32,16 @@ import { rtcWsSession } from "../rtc/RtcWsRequest.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ShutdownSaveListeners } from "../shutdownSave.ts";
 import * as GatewayHookChannel from "./GatewayHookChannel.ts";
+import * as GatewayGuests from "./GatewayGuests.ts";
 import * as GatewayLink from "./GatewayLink.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
-import { type FakeGateway, identity, jsonOf, makeFakeGateway } from "./GatewayLink.testkit.ts";
+import {
+  type FakeGateway,
+  guestIdentity,
+  identity,
+  jsonOf,
+  makeFakeGateway,
+} from "./GatewayLink.testkit.ts";
 import {
   LINK_PROTOCOL,
   T_CLOSE,
@@ -42,6 +50,8 @@ import {
   T_HELLO,
   T_INFO,
   T_REVOKE,
+  T_REVOKE_GUEST,
+  T_REVOKE_GUEST_LINK,
   T_REVOKE_OTHERS,
   T_STAGE_UPDATE,
 } from "./linkFrames.ts";
@@ -63,6 +73,7 @@ interface Linked {
   readonly fake: FakeGateway;
   readonly ended: Deferred.Deferred<GatewayLink.LinkEnd>;
   readonly sessions: GatewaySessions.GatewaySessions["Service"];
+  readonly guests: GatewayGuests.GatewayGuests["Service"];
   readonly webhooks: GatewayLink.GatewayLink["Service"]["webhooks"];
   /** Starts serving; `http` stands in for the router on "http" channels. */
   readonly run: (
@@ -86,6 +97,7 @@ const withLink = <A, E>(
         fake,
         ended,
         sessions,
+        guests: yield* GatewayGuests.GatewayGuests,
         webhooks: link.webhooks,
         run: (route, http, hook) =>
           Effect.asVoid(
@@ -108,7 +120,10 @@ const withLink = <A, E>(
           packaged: false,
           ...options,
           onEnd: (end) => Deferred.succeed(ended, end).pipe(Effect.asVoid),
-        }).pipe(Layer.provideMerge(GatewaySessions.layer), Layer.provide(layerEnvironment)),
+        }).pipe(
+          Layer.provideMerge(Layer.merge(GatewaySessions.layer, GatewayGuests.layer)),
+          Layer.provide(layerEnvironment),
+        ),
       ),
     );
   }).pipe(Effect.scoped);
@@ -133,7 +148,7 @@ describe("GatewayLink", () => {
         assert.deepStrictEqual(
           { ...hello, environmentId: typeof hello.environmentId },
           {
-            proto: [1, 2],
+            proto: [1, 3],
             server: packageJson.version,
             op: ORCHESTRATION_PROTOCOL_VERSION,
             environmentId: "string",
@@ -257,6 +272,72 @@ describe("GatewayLink", () => {
         while ((yield* fake.next(T_CLOSE)).chan !== 3) {
           // Channel 1's.
         }
+      }),
+    ),
+  );
+
+  it.effect("serves a guest its http channel, lists guests and takes their revocations", () =>
+    withLink(({ fake, ended, guests, sessions, run }) =>
+      Effect.gen(function* () {
+        const served = yield* Deferred.make<void>();
+        yield* run(unusedRoute, () =>
+          Deferred.succeed(served, undefined).pipe(Effect.andThen(Effect.never)),
+        );
+        yield* fake.next(T_HELLO);
+        const now = yield* Clock.currentTimeMillis;
+        const shareId = RtcGuestShareId.make("g".repeat(22));
+        const listed = [{ shareId, linkOpen: true, expiresAt: now + 1000 }];
+        assert.isUndefined(yield* SubscriptionRef.get(guests.guests));
+        fake.hello();
+        fake.guests(listed);
+        fake.open(1, { peer: 1, kind: "http", identity: guestIdentity("browser", shareId, now) });
+        yield* Deferred.await(served);
+        assert.deepStrictEqual(yield* SubscriptionRef.get(guests.guests), listed);
+
+        const link = yield* Effect.forkChild(guests.revokeLink(shareId));
+        assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE_GUEST_LINK)), { shareId });
+        fake.narrowed(true);
+        yield* Fiber.join(link);
+        const guest = yield* Effect.forkChild(Effect.flip(guests.revoke(shareId)));
+        assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE_GUEST)), { shareId });
+        fake.guests([]);
+        fake.narrowed(false);
+        assert.strictEqual((yield* Fiber.join(guest))._tag, "GatewayRevocationUnsavedError");
+        assert.deepStrictEqual(yield* SubscriptionRef.get(guests.guests), []);
+        // Its channel ends as any session's does.
+        yield* sessions.end(AuthSessionId.make("browser"));
+        assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);
+
+        // A guest gets no rpc channel; a gateway that opens one is broken.
+        fake.open(2, { peer: 1, kind: "rpc", identity: guestIdentity("other", shareId, now) });
+        assert.strictEqual((yield* Deferred.await(ended))._tag, "Fault");
+      }),
+    ),
+  );
+
+  it.effect("knows a gateway older than guest links has no guests, and tells it of none", () =>
+    withLink(({ fake, ended, guests, sessions, run }) =>
+      Effect.gen(function* () {
+        yield* run(unusedRoute, () => Effect.die("http reached"));
+        yield* fake.next(T_HELLO);
+        fake.hello({ proto: 2 });
+        const shareId = RtcGuestShareId.make("g".repeat(22));
+        const known = SubscriptionRef.changes(guests.guests).pipe(
+          Stream.filter((listed) => listed !== undefined),
+          Stream.runHead,
+        );
+        assert.deepStrictEqual(Option.getOrThrow(yield* known), []);
+        yield* guests.revoke(shareId);
+        yield* guests.revokeLink(shareId);
+        yield* Effect.forkChild(sessions.revokeOthers(AuthSessionId.make("laptop")));
+        // Neither was sent before this.
+        assert.strictEqual((yield* fake.take).type, T_REVOKE_OTHERS);
+
+        const now = yield* Clock.currentTimeMillis;
+        fake.open(1, { peer: 1, kind: "http", identity: guestIdentity("browser", shareId, now) });
+        assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);
+        fake.guests([]);
+        assert.strictEqual((yield* Deferred.await(ended))._tag, "Fault");
       }),
     ),
   );

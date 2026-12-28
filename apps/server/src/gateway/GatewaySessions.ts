@@ -1,7 +1,7 @@
 // Sessions the gateway authenticated, in memory only: the gateway owns devices and grants, Node
 // keeps their scopes for per-RPC checks and can only take access away. No SQLite rows, so nothing
 // that lists or revokes stored sessions can mistake one for a credential Node issued.
-import type { AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
+import type { AuthEnvironmentScope, AuthSessionId, RtcGuestShareId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -20,10 +20,11 @@ import type { Identity } from "./linkFrames.ts";
 /** Gateway sessions are bound to a device key, like the RTC sessions they replace. */
 const GATEWAY_SESSION_METHOD = "dpop-access-token" as const;
 
-/** What Node asks the gateway to take away; the link sends it as REVOKE / REVOKE_OTHERS. */
+/** What Node asks the gateway to take away; the link sends each as the frame of its name. */
 export type Narrowing =
   | { readonly type: "revoke"; readonly sessionId: AuthSessionId }
-  | { readonly type: "revokeOthers"; readonly keepSessionId: AuthSessionId };
+  | { readonly type: "revokeOthers"; readonly keepSessionId: AuthSessionId }
+  | { readonly type: "revokeGuest" | "revokeGuestLink"; readonly shareId: RtcGuestShareId };
 
 /** Node took access away here, but the link was gone before the gateway was told. */
 export class GatewayLinkClosedError extends Schema.TaggedError<GatewayLinkClosedError>()(
@@ -62,6 +63,7 @@ export const authenticatedSession = (identity: Identity): AuthenticatedSession =
   scopes: identity.scopes,
   proofKeyThumbprint: identity.kid,
   expiresAt: DateTime.makeUnsafe(identity.expiresAt),
+  ...(identity.guest === undefined ? {} : { guest: identity.guest }),
 });
 
 interface Entry {
