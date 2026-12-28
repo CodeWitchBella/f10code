@@ -21,6 +21,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as GatewayGuests from "../gateway/GatewayGuests.ts";
 import type { GatewayGuest } from "../gateway/linkFrames.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { forkParked } from "../serverActivation.ts";
 
@@ -57,6 +58,7 @@ const changesShares = (event: OrchestrationV2DomainEvent) =>
 const make = Effect.gen(function* () {
   const gateway = yield* GatewayGuests.GatewayGuests;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const eventSink = yield* EventSink.EventSinkV2;
   const random = yield* SecureRandom.SecureRandom;
   const wake = yield* Queue.sliding<void>(1);
 
@@ -153,14 +155,22 @@ const make = Effect.gen(function* () {
 
   const listen = <E>(changes: Stream.Stream<unknown, E>) =>
     forkParked(
-      Queue.offer(wake, undefined).pipe(
-        Effect.andThen(Stream.runForEach(changes, () => Queue.offer(wake, undefined))),
+      Stream.runForEach(changes, () => Queue.offer(wake, undefined)).pipe(
         // oxlint-disable-next-line t3code/no-unbounded-retry -- Deaf, it would leave a removed guest in; a retry only reads the event log again
         Effect.retry(Schedule.spaced("1 second")),
       ),
     );
   yield* listen(SubscriptionRef.changes(gateway.guests));
-  yield* listen(orchestrator.streamDomainEvents.pipe(Stream.filter(changesShares)));
+  // Woken again once the place to read from is known: a change before it is in the threads by then,
+  // and one after it is in the stream.
+  yield* listen(
+    Stream.unwrap(
+      eventSink.latestSequence().pipe(
+        Effect.tap(() => Queue.offer(wake, undefined)),
+        Effect.map((sequence) => orchestrator.streamDomainEventsFrom(sequence)),
+      ),
+    ).pipe(Stream.filter(changesShares)),
+  );
   yield* forkParked(
     Effect.gen(function* () {
       while (true) {

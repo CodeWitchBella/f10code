@@ -1703,5 +1703,52 @@ it.effect("keeps a browser to a few open streams, whatever the guest's others ha
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("sees a thread archived while it starts to listen", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* createThread(threadId);
+    const gateway = yield* makeGuestGateway;
+    const shareId = yield* gateway.create;
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.open",
+      commandId: CommandId.make("open-before-start"),
+      threadId,
+      shareId: GuestShareId.make(shareId),
+      expiresAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 24 })),
+    });
+    // The archive lands after the threads were read, and before the events are.
+    const reads = yield* Queue.unbounded<void>();
+    const archived = Effect.gen(function* () {
+      yield* Queue.take(reads);
+      yield* Queue.take(reads);
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make("archive-while-starting"),
+        threadId,
+      });
+    }).pipe(Effect.orDie);
+    const late = <A, E>(events: Stream.Stream<A, E>) => Stream.unwrap(Effect.as(archived, events));
+    yield* Layer.build(
+      GuestShareReconciler.layer.pipe(
+        Layer.provide(
+          Layer.succeed(
+            Orchestrator.OrchestratorV2,
+            Orchestrator.OrchestratorV2.of({
+              ...orchestrator,
+              getGuestShares: orchestrator.getGuestShares.pipe(
+                Effect.tap(() => Queue.offer(reads, undefined)),
+              ),
+              streamDomainEvents: late(orchestrator.streamDomainEvents),
+              streamDomainEventsFrom: (sequence) =>
+                late(orchestrator.streamDomainEventsFrom(sequence)),
+            }),
+          ),
+        ),
+      ),
+    );
+    assert.deepEqual(yield* Queue.take(gateway.revocations), { type: "revokeGuest", shareId });
+  }).pipe(Effect.scoped, Effect.provide(layerWithoutReconciler)),
+);
+
 import "./GuestShareService.vm.testkit.ts";
 export { browser, instanceId, layerTest, ownerRun, PNG, threadId };

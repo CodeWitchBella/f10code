@@ -470,7 +470,7 @@ export const layerProduction = Layer.mergeAll(
   layerFeedbackStoreProvided,
   GuestShareService.layer.pipe(
     Layer.provide(GuestShareReconciler.layer),
-    Layer.provide(layerOrchestratorProvided),
+    Layer.provide(Layer.merge(layerOrchestratorProvided, layerEventSink)),
   ),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
