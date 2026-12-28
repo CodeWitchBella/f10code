@@ -7,10 +7,7 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 The cut is **everyday VM use**: gaps you hit when working in a VM thread. Agreed on 2026-12-26.
 
-1. **Starting a VM thread from uncommitted local changes.** A choice on a new thread, off by default. It
-   works as if the changes were committed, the VM cloned that commit, and the commit was then reset:
-   the VM has the branch with the same changes uncommitted. The project folder stays as it is, and
-   ignored files stay out.
+No items are left in it.
 
 ## Later
 
