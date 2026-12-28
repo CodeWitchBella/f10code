@@ -2264,6 +2264,7 @@ mod tests {
             guest: device.guest.clone().map(|share_id| GuestBrowser {
                 share_id,
                 kid: device.kid.clone(),
+                joining: false,
             }),
             offer: OfferCtx {
                 nonce: String::new(),

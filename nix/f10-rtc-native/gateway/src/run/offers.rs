@@ -243,6 +243,7 @@ impl Gateway {
                 let guest = share.map(|share_id| GuestBrowser {
                     share_id,
                     kid: offer.kid.clone(),
+                    joining: true,
                 });
                 if let Some(guest) = &guest
                     && let Err(reason) = self.guest_offer(guest, wall)
@@ -290,6 +291,7 @@ impl Gateway {
                 let guest = device.guest.map(|share_id| GuestBrowser {
                     share_id,
                     kid: kid.clone(),
+                    joining: false,
                 });
                 if let Some(guest) = &guest
                     && let Err(reason) = self.guest_offer(guest, wall)
@@ -341,6 +343,7 @@ impl Gateway {
                 let guest = device.guest.map(|share_id| GuestBrowser {
                     share_id,
                     kid: kid.clone(),
+                    joining: false,
                 });
                 // Checked before the nonce is recorded: a device past its cap adds nothing to the
                 // window.
@@ -957,8 +960,10 @@ mod tests {
         assert_eq!(send(&mut gateway, &newcomer, named, true), "kid");
         assert_eq!(dial(&mut gateway, &newcomer), "kid");
 
-        for _ in 0..4 {
-            assert_eq!(join(&mut gateway, &newcomer), "guest_full");
+        // New keys each time get no further, and leave the browsers that are in their part.
+        for _ in 0..5 {
+            let another = EnvironmentKeys::generate().unwrap();
+            assert_eq!(join(&mut gateway, &another), "guest_full");
         }
         assert_eq!(join(&mut gateway, &newcomer), "guest publish cap");
         assert_eq!(dial(&mut gateway, &browsers[0]), "offer refused");
@@ -970,14 +975,15 @@ mod tests {
         assert_eq!(dial(&mut gateway, &browsers[0]), "offer refused");
         let state = gateway.state.as_mut().unwrap();
         state.revoke_guest(link.guest.as_deref().unwrap(), wall);
-        for browser in &browsers[..2] {
-            for _ in 0..3 {
-                assert_eq!(dial(&mut gateway, browser), "revoked");
-            }
-            assert_eq!(dial(&mut gateway, browser), "revoked reply cap");
+        for _ in 0..3 {
+            assert_eq!(dial(&mut gateway, &browsers[0]), "revoked");
+        }
+        assert_eq!(dial(&mut gateway, &browsers[0]), "revoked reply cap");
+        for _ in 0..2 {
+            assert_eq!(dial(&mut gateway, &browsers[1]), "revoked");
         }
         // Ten publishes for this guest by now.
-        assert_eq!(dial(&mut gateway, &browsers[2]), "revoked reply cap");
+        assert_eq!(dial(&mut gateway, &browsers[1]), "revoked reply cap");
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }

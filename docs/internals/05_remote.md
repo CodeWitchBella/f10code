@@ -119,8 +119,9 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   share the link's mailbox (joining needs no new subscription, which ntfy counts as a request too),
   and every answer and refusal to guests comes out of caps sized for the smallest ntfy limits we
   document ([`limits.rs`](../../nix/f10-rtc-native/gateway/src/signaling/limits.rs)). The guest page's
-  redials have to fit them. Who sent a frame there is decided by what opens it, the link's code or a
-  stored browser key; the sealed `kid` only picks which one signature to check.
+  redials have to fit them. Joining may use only part of them: whoever holds an open link can make up
+  a key for each try, and must not keep browsers that are already in from reconnecting. Who sent a
+  frame there is decided by what opens it, the link's code or a stored browser key; the sealed `kid` only picks which one signature to check.
 - **A replaced session ends at the new one's first connection, not at pairing.** The pair offer names
   the old key and carries that key's signature over the environment's id and key and the new key, so only a device
   that holds the old key can end its session. Until the new pairing has connected once it may still

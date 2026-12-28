@@ -85,6 +85,18 @@ const GUEST_SHARE: Rate = Rate {
     every_ms: 60_000,
     per_day: 120,
 };
+/// What new browsers may use of the two above. A link's holder joins with a new key each time, and
+/// the other half is what the browsers that are in reconnect with.
+const GUEST_JOINS: Rate = Rate {
+    burst: 6,
+    every_ms: 60_000,
+    per_day: 100,
+};
+const GUEST_SHARE_JOINS: Rate = Rate {
+    burst: 5,
+    every_ms: 120_000,
+    per_day: 60,
+};
 /// One browser: it joins and connects at once, with two tries to spare, and can't keep the others
 /// of its guest out.
 const GUEST_BROWSER: Rate = Rate {
@@ -122,32 +134,44 @@ fn recent(time: u64, now_ms: u64) -> bool {
     now_ms.saturating_sub(time) < DAY_MS
 }
 
-/// Whose publish it is. While a link is open its holder can make up keys, so only the share bounds
-/// those; a browser that got in is told apart by its own.
+/// Whose publish it is. While a link is open its holder can make up keys, so only the caps on joins
+/// bound those; a browser that got in is told apart by its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestBrowser {
     pub share_id: String,
     pub kid: String,
+    /// It asks to be let in with the link's code.
+    pub joining: bool,
 }
 
 /// What ntfy publishes guests may cause: answers and every refusal, `revoked` included. In memory.
 #[derive(Default)]
 pub struct GuestPublishBudget {
     overall: Spent,
-    /// By share, each with its browsers by kid. A share is here only after a publish, so there are
-    /// never more than [`GUESTS`] allows a day.
-    shares: HashMap<String, (Spent, HashMap<String, Spent>)>,
+    joins: Spent,
+    /// A share is here only after a publish, so there are never more than [`GUESTS`] allows a day.
+    shares: HashMap<String, ShareSpent>,
+}
+
+#[derive(Default)]
+struct ShareSpent {
+    all: Spent,
+    joins: Spent,
+    /// By kid.
+    browsers: HashMap<String, Spent>,
 }
 
 impl GuestPublishBudget {
     /// Whether `browser` could be answered now, without spending. Checked before its nonce is
     /// recorded, so what is over the budget adds nothing to the replay window.
     pub fn available(&self, browser: &GuestBrowser, now_ms: u64) -> bool {
-        let share = self.shares.get(&browser.share_id);
         self.overall.allows(&GUESTS, now_ms)
-            && share.is_none_or(|(share, browsers)| {
-                share.allows(&GUEST_SHARE, now_ms)
-                    && browsers
+            && (!browser.joining || self.joins.allows(&GUEST_JOINS, now_ms))
+            && self.shares.get(&browser.share_id).is_none_or(|share| {
+                share.all.allows(&GUEST_SHARE, now_ms)
+                    && (!browser.joining || share.joins.allows(&GUEST_SHARE_JOINS, now_ms))
+                    && share
+                        .browsers
                         .get(&browser.kid)
                         .is_none_or(|browser| browser.allows(&GUEST_BROWSER, now_ms))
             })
@@ -155,11 +179,16 @@ impl GuestPublishBudget {
 
     /// Spends one publish; called only for a frame that goes out.
     pub fn take(&mut self, browser: &GuestBrowser, now_ms: u64) {
-        self.shares.retain(|_, (share, _)| !share.is_over(now_ms));
+        self.shares.retain(|_, share| !share.all.is_over(now_ms));
         self.overall.take(&GUESTS, now_ms);
-        let (share, browsers) = self.shares.entry(browser.share_id.clone()).or_default();
-        share.take(&GUEST_SHARE, now_ms);
-        browsers
+        let share = self.shares.entry(browser.share_id.clone()).or_default();
+        share.all.take(&GUEST_SHARE, now_ms);
+        if browser.joining {
+            self.joins.take(&GUEST_JOINS, now_ms);
+            share.joins.take(&GUEST_SHARE_JOINS, now_ms);
+        }
+        share
+            .browsers
             .entry(browser.kid.clone())
             .or_default()
             .take(&GUEST_BROWSER, now_ms);
@@ -302,55 +331,78 @@ mod tests {
         assert!(!slots.attach("g", true));
     }
 
+    /// How many of `tries` publishes at `now` a browser of `share` gets.
+    fn publishes(
+        budget: &mut GuestPublishBudget,
+        (share, kid, joining): (&str, &str, bool),
+        tries: usize,
+        now: u64,
+    ) -> usize {
+        let browser = GuestBrowser {
+            share_id: share.into(),
+            kid: kid.into(),
+            joining,
+        };
+        (0..tries)
+            .filter(|_| {
+                let ok = budget.available(&browser, now);
+                if ok {
+                    budget.take(&browser, now);
+                }
+                ok
+            })
+            .count()
+    }
+
+    /// How many publishes a day of trying without pause gets, with new keys each time.
+    fn day(budget: &mut GuestPublishBudget, shares: &[&str], joining: bool) -> usize {
+        (0..DAY_MS / 10_000)
+            .flat_map(|step| shares.iter().map(move |share| (step, *share)))
+            .map(|(step, share)| {
+                let kid = step.to_string();
+                publishes(budget, (share, &kid, joining), 1, NOW + step * 10_000)
+            })
+            .sum()
+    }
+
     #[test]
     fn guests_get_a_part_of_the_smallest_ntfy_budget() {
         let mut budget = GuestPublishBudget::default();
-        // How many of `tries` publishes `share`'s browser `kid` gets.
-        let mut publishes = |share: &str, kid: &str, tries: usize, now| {
-            let browser = GuestBrowser {
-                share_id: share.into(),
-                kid: kid.into(),
-            };
-            (0..tries)
-                .filter(|_| {
-                    let ok = budget.available(&browser, now);
-                    if ok {
-                        budget.take(&browser, now);
-                    }
-                    ok
-                })
-                .count()
-        };
+        let mut get = |share, kid, now| publishes(&mut budget, (share, kid, false), 50, now);
         // One browser leaves room for the others of its guest, one guest for the others.
-        assert_eq!(publishes("a", "a1", 50, NOW), 4);
-        assert_eq!(publishes("a", "a2", 50, NOW), 4);
-        assert_eq!(publishes("a", "a3", 50, NOW), 2);
-        assert_eq!(publishes("b", "b1", 50, NOW), 2);
-        assert_eq!(publishes("c", "c1", 50, NOW + 29_999), 0);
-        assert_eq!(publishes("c", "c1", 50, NOW + 30_000), 1);
+        assert_eq!(get("a", "a1", NOW), 4);
+        assert_eq!(get("a", "a2", NOW), 4);
+        assert_eq!(get("a", "a3", NOW), 2);
+        assert_eq!(get("b", "b1", NOW), 2);
+        assert_eq!(get("c", "c1", NOW + 29_999), 0);
+        assert_eq!(get("c", "c1", NOW + 30_000), 1);
 
-        // A day of trying without pause, with new keys each time.
-        let day = |shares: &[&str]| {
-            let mut budget = GuestPublishBudget::default();
-            let mut sent = 0;
-            for step in 0..DAY_MS / 10_000 {
-                let now = NOW + step * 10_000;
-                for share in shares {
-                    let browser = GuestBrowser {
-                        share_id: (*share).into(),
-                        kid: step.to_string(),
-                    };
-                    if budget.available(&browser, now) {
-                        budget.take(&browser, now);
-                        sent += 1;
-                    }
-                }
-            }
-            sent
-        };
-        assert_eq!(day(&["a"]), 120);
-        assert_eq!(day(&["a", "b", "c"]), 200);
+        assert_eq!(day(&mut Default::default(), &["a"], false), 120);
+        let mut budget = GuestPublishBudget::default();
+        assert_eq!(day(&mut budget, &["a", "b", "c"], false), 200);
         // And no more than the day's share comes back with the next one.
-        assert_eq!(publishes("a", "a1", 50, NOW + 2 * DAY_MS), 4);
+        let next = NOW + 2 * DAY_MS;
+        assert_eq!(publishes(&mut budget, ("a", "a1", false), 50, next), 4);
+    }
+
+    /// Whoever holds an open link joins with a new key each time.
+    #[test]
+    fn joining_guests_leave_room_for_the_browsers_that_are_in() {
+        let mut budget = GuestPublishBudget::default();
+        let joined = (0..50)
+            .map(|n| publishes(&mut budget, ("a", &format!("new{n}"), true), 1, NOW))
+            .sum::<usize>();
+        assert_eq!(joined, 5);
+        assert_eq!(publishes(&mut budget, ("a", "in", false), 50, NOW), 4);
+        // Other links' too: the holder of two gets no more of what every guest shares.
+        assert_eq!(publishes(&mut budget, ("b", "new", true), 50, NOW), 1);
+
+        let mut budget = GuestPublishBudget::default();
+        assert_eq!(day(&mut budget, &["a"], true), 60);
+        let end = NOW + DAY_MS - 1;
+        assert_eq!(publishes(&mut budget, ("a", "in", false), 50, end), 4);
+        let mut budget = GuestPublishBudget::default();
+        assert_eq!(day(&mut budget, &["a", "b", "c"], true), 100);
+        assert_eq!(publishes(&mut budget, ("a", "in", false), 50, end), 4);
     }
 }
