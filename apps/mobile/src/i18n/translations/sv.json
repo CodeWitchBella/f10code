@@ -584,6 +584,10 @@
   "4aaff4a18bbcecf1": "Ta bort",
   "05c448e34ad034e3": "Kunde inte ta bort den väntande uppgiften",
   "83a3930d77ed6c30": "Uppgiften skickas.",
+  "d5c2380107e6bd13": "Kunde inte läsa projektmappens ändringar.",
+  "40622e4f20b14c76": "Projektmappen har ändrats",
+  "f16e44b6f149cc9d": "Den har inga ej committade filer eller ej pushade commits nu.",
+  "9271f6464e102e5a": "Starta tråd",
   "170a65c89426fe11": "Kunde inte starta tråden",
   "ee0820e62d23424b": "Skickas när miljön ansluter igen.",
   "0664e8245ff87941": ["Skickas när ", ["environment"], " ansluter igen."],
@@ -6974,6 +6978,18 @@
     "Ändrade Git LFS-filer kan inte följa med till en VM. Committa och pusha dem: ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Git-worktrees i projektmappen kan inte följa med till en VM. Lägg till dem i .gitignore: ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "De här går inte att läsa eller är inte vanliga filer. Åtgärda, flytta eller ignorera dem: ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "De ej pushade commitsen har Git LFS-filer, vars innehåll inte kan följa med till en VM. Pusha commitsen först: ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "De ej committade filerna är större än 50 MiB. Committa, ignorera eller flytta de största: ",
     ["files"]
@@ -6990,6 +7006,7 @@
     ["branch"],
     " har commits som projektmappen saknar. Kör pull först eller starta en ny gren."
   ],
+  "cea4cc87608a304b": ["Nya filer: ", ["files"]],
   "ef68af4fea339436": "Ta med ej committade filer och ej pushade commits",
   "a4ba41c9cc20bc79": [
     "Ta med ",

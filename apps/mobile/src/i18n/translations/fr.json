@@ -593,6 +593,10 @@
   "4aaff4a18bbcecf1": "Supprimer",
   "05c448e34ad034e3": "Impossible de supprimer la tâche en attente",
   "83a3930d77ed6c30": "La tâche est en cours d’envoi.",
+  "d5c2380107e6bd13": "Impossible de lire les modifications du dossier du projet.",
+  "40622e4f20b14c76": "Le dossier du projet a changé",
+  "f16e44b6f149cc9d": "Il n’a plus de fichiers non commités ni de commits non poussés.",
+  "9271f6464e102e5a": "Démarrer le fil",
   "170a65c89426fe11": "Impossible de démarrer le fil",
   "ee0820e62d23424b": "Sera envoyé quand son environnement se reconnectera.",
   "0664e8245ff87941": ["Sera envoyé quand ", ["environment"], " se reconnectera."],
@@ -7035,6 +7039,18 @@
     "Les fichiers Git LFS modifiés ne peuvent pas aller dans une VM. Commitez-les et poussez-les : ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Les worktrees Git dans le dossier du projet ne peuvent pas aller dans une VM. Ajoutez-les à .gitignore : ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "Ces fichiers sont illisibles ou ne sont pas des fichiers ordinaires. Corrigez-les, déplacez-les ou ignorez-les : ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "Les commits non poussés contiennent des fichiers Git LFS, dont le contenu ne peut pas aller dans une VM. Poussez d’abord les commits : ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "Les fichiers non commités dépassent 50 Mio. Commitez, ignorez ou déplacez les plus gros : ",
     ["files"]
@@ -7051,6 +7067,7 @@
     ["branch"],
     " du dépôt distant a des commits que le dossier du projet n’a pas. Faites d’abord un pull ou créez une nouvelle branche."
   ],
+  "cea4cc87608a304b": ["Nouveaux fichiers : ", ["files"]],
   "ef68af4fea339436": "Inclure les fichiers non commités et les commits non poussés",
   "a4ba41c9cc20bc79": [
     "Inclure ",

@@ -21682,6 +21682,18 @@
     "Ändrade Git LFS-filer kan inte följa med till en VM. Committa och pusha dem: ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Git-worktrees i projektmappen kan inte följa med till en VM. Lägg till dem i .gitignore: ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "De här går inte att läsa eller är inte vanliga filer. Åtgärda, flytta eller ignorera dem: ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "De ej pushade commitsen har Git LFS-filer, vars innehåll inte kan följa med till en VM. Pusha commitsen först: ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "De ej committade filerna är större än 50 MiB. Committa, ignorera eller flytta de största: ",
     ["files"]
@@ -21698,6 +21710,7 @@
     ["branch"],
     " har commits som projektmappen saknar. Kör pull först eller starta en ny gren."
   ],
+  "cea4cc87608a304b": ["Nya filer: ", ["files"]],
   "ef68af4fea339436": "Ta med ej committade filer och ej pushade commits",
   "a4ba41c9cc20bc79": [
     "Ta med ",

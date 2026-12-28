@@ -21913,6 +21913,18 @@
     "Les fichiers Git LFS modifiés ne peuvent pas aller dans une VM. Commitez-les et poussez-les : ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Les worktrees Git dans le dossier du projet ne peuvent pas aller dans une VM. Ajoutez-les à .gitignore : ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "Ces fichiers sont illisibles ou ne sont pas des fichiers ordinaires. Corrigez-les, déplacez-les ou ignorez-les : ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "Les commits non poussés contiennent des fichiers Git LFS, dont le contenu ne peut pas aller dans une VM. Poussez d’abord les commits : ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "Les fichiers non commités dépassent 50 Mio. Commitez, ignorez ou déplacez les plus gros : ",
     ["files"]
@@ -21929,6 +21941,7 @@
     ["branch"],
     " du dépôt distant a des commits que le dossier du projet n’a pas. Faites d’abord un pull ou créez une nouvelle branche."
   ],
+  "cea4cc87608a304b": ["Nouveaux fichiers : ", ["files"]],
   "ef68af4fea339436": "Inclure les fichiers non commités et les commits non poussés",
   "a4ba41c9cc20bc79": [
     "Inclure ",

@@ -600,6 +600,10 @@
   "4aaff4a18bbcecf1": "Löschen",
   "05c448e34ad034e3": "Ausstehende Aufgabe konnte nicht gelöscht werden",
   "83a3930d77ed6c30": "Die Aufgabe wird gesendet.",
+  "d5c2380107e6bd13": "Die Änderungen im Projektordner konnten nicht gelesen werden.",
+  "40622e4f20b14c76": "Der Projektordner hat sich geändert",
+  "f16e44b6f149cc9d": "Er hat jetzt keine nicht committeten Dateien und keine nicht gepushten Commits.",
+  "9271f6464e102e5a": "Thread starten",
   "170a65c89426fe11": "Thread konnte nicht gestartet werden",
   "ee0820e62d23424b": "Wird gesendet, sobald sich die Umgebung wieder verbindet.",
   "0664e8245ff87941": ["Wird gesendet, sobald sich ", ["environment"], " wieder verbindet."],
@@ -6992,6 +6996,18 @@
     "Geänderte Git-LFS-Dateien können nicht in eine VM übernommen werden. Committe und pushe sie: ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Git-Worktrees im Projektordner können nicht in eine VM übernommen werden. Füge sie zu .gitignore hinzu: ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "Diese Dateien sind nicht lesbar oder keine normalen Dateien. Behebe das, verschiebe oder ignoriere sie: ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "Die nicht gepushten Commits enthalten Git-LFS-Dateien, deren Inhalt nicht in eine VM übernommen werden kann. Pushe zuerst die Commits: ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "Die nicht committeten Dateien sind größer als 50 MiB. Committe, ignoriere oder verschiebe die größten: ",
     ["files"]
@@ -7007,6 +7023,7 @@
     ["branch"],
     " auf dem Remote hat Commits, die im Projektordner fehlen. Pulle zuerst oder starte einen neuen Branch."
   ],
+  "cea4cc87608a304b": ["Neue Dateien: ", ["files"]],
   "ef68af4fea339436": "Nicht committete Dateien und nicht gepushte Commits übernehmen",
   "a4ba41c9cc20bc79": [
     [

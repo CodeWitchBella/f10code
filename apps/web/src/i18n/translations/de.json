@@ -21860,6 +21860,18 @@
     "Geänderte Git-LFS-Dateien können nicht in eine VM übernommen werden. Committe und pushe sie: ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Git-Worktrees im Projektordner können nicht in eine VM übernommen werden. Füge sie zu .gitignore hinzu: ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "Diese Dateien sind nicht lesbar oder keine normalen Dateien. Behebe das, verschiebe oder ignoriere sie: ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "Die nicht gepushten Commits enthalten Git-LFS-Dateien, deren Inhalt nicht in eine VM übernommen werden kann. Pushe zuerst die Commits: ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "Die nicht committeten Dateien sind größer als 50 MiB. Committe, ignoriere oder verschiebe die größten: ",
     ["files"]
@@ -21875,6 +21887,7 @@
     ["branch"],
     " auf dem Remote hat Commits, die im Projektordner fehlen. Pulle zuerst oder starte einen neuen Branch."
   ],
+  "cea4cc87608a304b": ["Neue Dateien: ", ["files"]],
   "ef68af4fea339436": "Nicht committete Dateien und nicht gepushte Commits übernehmen",
   "a4ba41c9cc20bc79": [
     [

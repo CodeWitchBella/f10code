@@ -586,6 +586,10 @@
   "4aaff4a18bbcecf1": "Eliminar",
   "05c448e34ad034e3": "No se pudo eliminar la tarea pendiente",
   "83a3930d77ed6c30": "Se está enviando la tarea.",
+  "d5c2380107e6bd13": "No se pudieron leer los cambios de la carpeta del proyecto.",
+  "40622e4f20b14c76": "La carpeta del proyecto ha cambiado",
+  "f16e44b6f149cc9d": "Ahora no tiene archivos sin commit ni commits sin push.",
+  "9271f6464e102e5a": "Iniciar hilo",
   "170a65c89426fe11": "No se pudo iniciar el hilo",
   "ee0820e62d23424b": "Se enviará cuando su entorno se vuelva a conectar.",
   "0664e8245ff87941": ["Se enviará cuando ", ["environment"], " se vuelva a conectar."],
@@ -7014,6 +7018,18 @@
     "Los archivos de Git LFS modificados no pueden ir a una VM. Haz commit y push de ellos: ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Los worktrees de Git dentro de la carpeta del proyecto no pueden ir a una VM. Añádelos a .gitignore: ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "Estos no se pueden leer o no son archivos normales. Corrígelos, muévelos o ignóralos: ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "Los commits sin push contienen archivos de Git LFS, cuyo contenido no puede ir a una VM. Haz push de los commits primero: ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "Los archivos sin commit superan los 50 MiB. Haz commit de los más grandes, ignóralos o muévelos: ",
     ["files"]
@@ -7030,6 +7046,7 @@
     ["branch"],
     " del remoto tiene commits que la carpeta del proyecto no tiene. Haz pull primero o empieza una rama nueva."
   ],
+  "cea4cc87608a304b": ["Archivos nuevos: ", ["files"]],
   "ef68af4fea339436": "Incluir archivos sin commit y commits sin push",
   "a4ba41c9cc20bc79": [
     "Incluir ",

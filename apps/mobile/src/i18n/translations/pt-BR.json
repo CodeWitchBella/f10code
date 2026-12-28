@@ -586,6 +586,10 @@
   "4aaff4a18bbcecf1": "Excluir",
   "05c448e34ad034e3": "Não foi possível excluir a tarefa pendente",
   "83a3930d77ed6c30": "A tarefa está sendo enviada.",
+  "d5c2380107e6bd13": "Não foi possível ler as alterações da pasta do projeto.",
+  "40622e4f20b14c76": "A pasta do projeto mudou",
+  "f16e44b6f149cc9d": "Agora ela não tem arquivos sem commit nem commits sem push.",
+  "9271f6464e102e5a": "Iniciar thread",
   "170a65c89426fe11": "Não foi possível iniciar a thread",
   "ee0820e62d23424b": "Será enviada quando o ambiente se reconectar.",
   "0664e8245ff87941": ["Será enviada quando ", ["environment"], " se reconectar."],
@@ -7006,6 +7010,18 @@
     "Arquivos do Git LFS alterados não podem ir para uma VM. Faça commit e push deles: ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Worktrees do Git dentro da pasta do projeto não podem ir para uma VM. Adicione-as ao .gitignore: ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "Não é possível ler estes arquivos ou eles não são arquivos comuns. Corrija, mova ou ignore: ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "Os commits sem push têm arquivos do Git LFS, cujo conteúdo não pode ir para uma VM. Faça push dos commits primeiro: ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "Os arquivos sem commit passam de 50 MiB. Faça commit dos maiores, ignore-os ou mova-os: ",
     ["files"]
@@ -7022,6 +7038,7 @@
     ["branch"],
     " do remoto tem commits que a pasta do projeto não tem. Faça pull primeiro ou comece um branch novo."
   ],
+  "cea4cc87608a304b": ["Arquivos novos: ", ["files"]],
   "ef68af4fea339436": "Incluir arquivos sem commit e commits sem push",
   "a4ba41c9cc20bc79": [
     "Incluir ",

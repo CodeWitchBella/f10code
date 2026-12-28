@@ -577,6 +577,10 @@
   "4aaff4a18bbcecf1": "Delete",
   "05c448e34ad034e3": "Could not delete pending task",
   "83a3930d77ed6c30": "The task is being sent.",
+  "d5c2380107e6bd13": "Could not read the project folder's changes.",
+  "40622e4f20b14c76": "The project folder has changed",
+  "f16e44b6f149cc9d": "It has no uncommitted files or unpushed commits now.",
+  "9271f6464e102e5a": "Start thread",
   "170a65c89426fe11": "Could not start thread",
   "ee0820e62d23424b": "Sends when its environment reconnects.",
   "0664e8245ff87941": ["Sends when ", ["environment"], " reconnects."],
@@ -6919,6 +6923,18 @@
     "Changed Git LFS files can't go into a VM. Commit and push them: ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Git worktrees inside the project folder can't go into a VM. Add them to .gitignore: ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "These can't be read or aren't ordinary files. Fix, move or ignore them: ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "The unpushed commits have Git LFS files, whose content can't go into a VM. Push the commits first: ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "The uncommitted files are over 50 MiB. Commit, ignore or move the biggest: ",
     ["files"]
@@ -6935,6 +6951,7 @@
     ["branch"],
     " has commits that the project folder doesn't. Pull first, or start a new branch."
   ],
+  "cea4cc87608a304b": ["New files: ", ["files"]],
   "ef68af4fea339436": "Include uncommitted files and unpushed commits",
   "a4ba41c9cc20bc79": [
     "Include ",

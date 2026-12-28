@@ -650,6 +650,10 @@
   "4aaff4a18bbcecf1": "Usuń",
   "05c448e34ad034e3": "Nie udało się usunąć oczekującego zadania",
   "83a3930d77ed6c30": "The task is being sent.",
+  "d5c2380107e6bd13": "Nie udało się odczytać zmian w folderze projektu.",
+  "40622e4f20b14c76": "Folder projektu się zmienił",
+  "f16e44b6f149cc9d": "Nie ma teraz niezcommitowanych plików ani niewypchniętych commitów.",
+  "9271f6464e102e5a": "Uruchom wątek",
   "170a65c89426fe11": "Nie udało się uruchomić wątku",
   "ee0820e62d23424b": "Sends when its environment reconnects.",
   "0664e8245ff87941": ["Sends when ", ["environment"], " reconnects."],
@@ -7734,6 +7738,18 @@
     "Zmienionych plików Git LFS nie można przenieść do VM. Zacommituj je i wypchnij: ",
     ["files"]
   ],
+  "448e5ae32e34d758": [
+    "Drzew roboczych Git w folderze projektu nie można przenieść do VM. Dodaj je do .gitignore: ",
+    ["files"]
+  ],
+  "48f61afaaab42e99": [
+    "Tych plików nie można odczytać lub nie są zwykłymi plikami. Napraw je, przenieś lub zignoruj: ",
+    ["files"]
+  ],
+  "b714ca4ce595df1f": [
+    "Niewypchnięte commity zawierają pliki Git LFS, których treści nie można przenieść do VM. Najpierw wypchnij commity: ",
+    ["files"]
+  ],
   "28b4bb8777d993f5": [
     "Niezcommitowane pliki mają ponad 50 MiB. Zacommituj, zignoruj lub przenieś największe: ",
     ["files"]
@@ -7750,6 +7766,7 @@
     ["branch"],
     " ma commity, których nie ma w folderze projektu. Najpierw zrób pull albo zacznij nową gałąź."
   ],
+  "cea4cc87608a304b": ["Nowe pliki: ", ["files"]],
   "ef68af4fea339436": "Dołącz niezcommitowane pliki i niewypchnięte commity",
   "a4ba41c9cc20bc79": [
     "Dołącz ",
