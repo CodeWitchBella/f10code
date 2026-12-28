@@ -80,7 +80,9 @@ const told = (
     case "checks-passed":
       return {
         lines: [
-          `- All ${change.count} ${change.required ? "required " : ""}${change.count === 1 ? "check" : "checks"} passed.`,
+          change.count === 1
+            ? `- The ${change.required ? "required " : ""}check passed.`
+            : `- All ${change.count} ${change.required ? "required " : ""}checks passed.`,
         ],
         outcome: "completed",
         summary: "checks passed",
@@ -139,7 +141,7 @@ const ENDINGS = {
   },
   access: {
     text: "it is no longer one this VM may read. The user decides that with Forge in this thread's VM access, and only the project's own repository on github.com counts",
-    outcome: "failed",
+    outcome: "updated",
     summary: "this VM may no longer read it",
   },
   unconfirmed: {
