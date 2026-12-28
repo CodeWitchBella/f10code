@@ -101,7 +101,11 @@ export function VmBranchNotice({
           <span className="flex min-w-0 flex-col gap-0.5">
             <span id={labelId}>{option.label}</span>
             {option.detail === null ? null : (
-              <span id={detailId} role="status" className="break-words text-muted-foreground">
+              <span
+                id={detailId}
+                role="status"
+                className="break-words whitespace-pre-line text-muted-foreground"
+              >
                 {option.detail}
               </span>
             )}

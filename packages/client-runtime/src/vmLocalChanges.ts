@@ -23,10 +23,14 @@ export interface VmLocalChangesChoice {
   readonly pullRequest: boolean;
 }
 
+function namedFiles(files: ReadonlyArray<string>, total: number, resolve: M): string {
+  const names = files.map((file) => `"${file}"`).join(", ");
+  const count = total - files.length;
+  return count > 0 ? resolve(msg`${{ names }} and ${{ count }} more`) : names;
+}
+
 function folderProblem(problem: VmLocalChangesProblem, resolve: M): string {
-  const names = problem.files.map((file) => `"${file}"`).join(", ");
-  const count = problem.fileCount - problem.files.length;
-  const files = count > 0 ? resolve(msg`${{ names }} and ${{ count }} more`) : names;
+  const files = namedFiles(problem.files, problem.fileCount, resolve);
   switch (problem.reason) {
     case "no-commit":
       return resolve(msg("The project folder has no commit yet. Commit something first."));
@@ -51,6 +55,18 @@ function folderProblem(problem: VmLocalChangesProblem, resolve: M): string {
     case "lfs":
       return resolve(
         msg`Changed Git LFS files can't go into a VM. Commit and push them: ${{ files }}`,
+      );
+    case "linked-worktrees":
+      return resolve(
+        msg`Git worktrees inside the project folder can't go into a VM. Add them to .gitignore: ${{ files }}`,
+      );
+    case "unreadable":
+      return resolve(
+        msg`These can't be read or aren't ordinary files. Fix, move or ignore them: ${{ files }}`,
+      );
+    case "lfs-unpushed":
+      return resolve(
+        msg`The unpushed commits have Git LFS files, whose content can't go into a VM. Push the commits first: ${{ files }}`,
       );
     case "too-big":
       return resolve(
@@ -89,6 +105,7 @@ export function vmLocalChangesOption(
   resolve: M,
 ): {
   readonly label: string;
+  /** One sentence a line. */
   readonly detail: string | null;
   /** The branch that turning it on starts from; undefined while it can't be turned on. */
   readonly startsFrom: string | undefined;
@@ -100,6 +117,16 @@ export function vmLocalChangesOption(
   const hasChanges = choice.supported && branch !== null && commits + files > 0;
   if (!selected && (!hasChanges || choice.pullRequest)) return null;
   const problem = choiceProblem(choice, resolve);
+  const newFiles = state?.newFiles ?? { count: 0, names: [] };
+  const details = [
+    // Also before it is chosen: a secret is usually in a file nobody has committed.
+    ...(newFiles.count > 0
+      ? [resolve(msg`New files: ${{ files: namedFiles(newFiles.names, newFiles.count, resolve) }}`)]
+      : []),
+    ...(selected && commits > 0
+      ? [resolve(msg("The commits are pushed when the agent pushes its branch."))]
+      : []),
+  ];
   return {
     label: !hasChanges
       ? resolve(msg("Include uncommitted files and unpushed commits"))
@@ -138,11 +165,7 @@ export function vmLocalChangesOption(
                 },
               )} from ${{ branch }}`,
             ),
-    detail:
-      problem ??
-      (selected && commits > 0
-        ? resolve(msg("The commits are pushed when the agent pushes its branch."))
-        : null),
+    detail: problem ?? (details.length > 0 ? details.join("\n") : null),
     startsFrom: problem === null && branch !== null ? branch : undefined,
   };
 }
@@ -155,8 +178,8 @@ export function vmLocalChangesLaunch(
   if (!choice.selected) return {};
   const refusal = choiceProblem(choice, resolve);
   if (refusal !== null) return { refusal };
-  const { head, branch } = choice.state ?? {};
+  const { head, branch, uncommittedFiles } = choice.state ?? {};
   return head && branch
-    ? { localChanges: { head, branch } }
+    ? { localChanges: { head, branch, uncommittedFiles } }
     : { refusal: folderProblem({ reason: "no-commit", files: [], fileCount: 0 }, resolve) };
 }

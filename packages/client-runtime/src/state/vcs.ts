@@ -485,6 +485,11 @@ export function createVcsEnvironmentAtoms<R, E>(
     /** What of the project folder a new VM thread could bring; null until the server has answered. */
     vmLocalChanges: (target: { readonly environmentId: EnvironmentId; readonly cwd: string }) =>
       vmLocalChanges(JSON.stringify([target.environmentId, target.cwd])),
+    // For a queued launch that was refused: nothing on screen follows its project folder.
+    readVmLocalChanges: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:read-vm-local-changes",
+      tag: WS_METHODS.vcsVmLocalChanges,
+    }),
     // An uncached read for decisions that must match the repository now, not
     // the persisted list a picker renders from.
     readRefs: createEnvironmentRpcCommand(runtime, {
