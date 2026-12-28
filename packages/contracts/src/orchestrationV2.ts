@@ -4680,6 +4680,8 @@ export const OrchestrationV2LaunchLocalChanges = Schema.Struct({
   /** What the user was shown. The launch is refused when the folder has moved on since. */
   head: TrimmedNonEmptyString,
   branch: GitRefName,
+  /** How many uncommitted files. Refused without it too, but in words the user can act on. */
+  uncommittedFiles: Schema.optional(NonNegativeInt),
 });
 export type OrchestrationV2LaunchLocalChanges = typeof OrchestrationV2LaunchLocalChanges.Type;
 

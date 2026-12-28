@@ -3966,6 +3966,14 @@ const layerWsRpc = (
                       ...result,
                       projection: projectThreadProjectionForWire(result.projection),
                     })),
+                    // So that the client shows what the folder has now, which the user has to see.
+                    Effect.tapErrorTag("VmLocalChangesError", () =>
+                      projectService.getById(input.projectId).pipe(
+                        Effect.flatMap(Effect.fromOption),
+                        Effect.flatMap((project) => refreshStatusForCwd(project.workspaceRoot)),
+                        Effect.ignore,
+                      ),
+                    ),
                     Effect.catchIf(
                       ThreadLaunchVmErrors.isThreadLaunchVmError,
                       (cause) =>

@@ -6,6 +6,7 @@
  */
 import {
   GitCommandError,
+  type OrchestrationV2LaunchLocalChanges,
   type VcsListRefsInput,
   type VcsListRefsResult,
   type VcsRef,
@@ -49,6 +50,7 @@ import {
 import { gitConfigEntriesEnv } from "@t3tools/shared/hostGit";
 import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -58,15 +60,22 @@ import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { availableBranchName } from "../vcs/gitRefs.ts";
+import { availableBranchName, branchNameFromHeadRef } from "../vcs/gitRefs.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { filterBranchesForListQuery, paginateBranches } from "../vcs/GitVcsDriverCore.ts";
-import { makeLocalChanges, VmLocalChangesError } from "./VmLocalChanges.ts";
+import { makeLocalChanges, problemOf, VmLocalChangesError } from "./VmLocalChanges.ts";
 
 const HEADS = "refs/heads/";
 const MAX_REFS_BYTES = 64 * 1024 * 1024;
 // A launch waits for it, so an unreachable remote must not hold it long.
 const ASK_TIMEOUT_MS = 10_000;
+// The remote and the VM get the commits as they are, not what `git replace` shows for them.
+const AS_STORED = { GIT_NO_REPLACE_OBJECTS: "1" };
+/** A Git LFS pointer in what `git cat-file --batch` prints. */
+const LFS_POINTERS = /^([0-9a-f]+) blob\nversion https:\/\/git-lfs\.github\.com\/spec\/v1\n/gmu;
+// Git LFS takes nothing bigger for a pointer.
+const MAX_LFS_POINTER_BYTES = 1024;
+const BLOBS_AT_ONCE = 10_000;
 
 export class VmBranchStartError extends Schema.TaggedError<VmBranchStartError>()(
   "VmBranchStartError",
@@ -214,7 +223,7 @@ export class VmBranches extends Context.Reference<{
   readonly captureFolder: (input: {
     readonly vmId: VmId;
     readonly cwd: string;
-    readonly shown: { readonly head: string; readonly branch: string };
+    readonly shown: OrchestrationV2LaunchLocalChanges;
     readonly existing: boolean;
   }) => Effect.Effect<void, GitCommandError | PlatformError | VmLocalChangesError>;
   /** Takes back `captureFolder`, for a launch that failed or is tried again without the changes. */
@@ -279,6 +288,7 @@ export class VmBranches extends Context.Reference<{
           branch: null,
           unpushedCommits: 0,
           uncommittedFiles: 0,
+          newFiles: { count: 0, names: [] },
           remoteAhead: false,
         }),
       captureFolder: () => Effect.fail(new VmLocalChangesError({ reason: "not-provided" })),
@@ -311,6 +321,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         operation: "VmBranches.read",
         cwd,
         args,
+        env: AS_STORED,
         allowNonZeroExit: true,
         maxOutputBytes: MAX_REFS_BYTES,
       })
@@ -377,8 +388,8 @@ const make = Effect.gen(function* (): Effect.fn.Return<
   /** The default branch of a project without a remote. */
   const localDefaultBranch = Effect.fnUntraced(function* (cwd: string, { commits }: GitRefs) {
     const branches = branchesUnder(commits, HEADS);
-    const checkedOut = (yield* read(cwd, ["symbolic-ref", "--quiet", "--short", "HEAD"])).trim();
-    return [checkedOut, "main", "master"].find((name) => branches.has(name));
+    const checkedOut = branchNameFromHeadRef(yield* read(cwd, ["symbolic-ref", "--quiet", "HEAD"]));
+    return [checkedOut ?? "main", "main", "master"].find((name) => branches.has(name));
   });
 
   /** The commits of the user's own branch that are not in the one a VM gets. */
@@ -569,6 +580,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         operation: "VmBranches.isAncestor",
         cwd,
         args: ["merge-base", "--is-ancestor", ancestor, commit],
+        env: AS_STORED,
         allowNonZeroExit: true,
       })
       .pipe(Effect.map(({ exitCode }) => exitCode === 0));
@@ -595,6 +607,62 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     const { own } = servedBranches(config, commits, { branch });
     return own !== undefined && own !== head && !(yield* isAncestor(cwd, own, head));
   });
+
+  /**
+   * The Git LFS files in `commits`, by the pointers in them that the remote's commits don't have. Only
+   * a push from the folder uploads their content: a VM has just the pointers, and its push would leave
+   * the remote with them.
+   */
+  const unpushedLfsFiles = Effect.fn("VmBranches.unpushedLfsFiles")(function* (
+    cwd: string,
+    commits: ReadonlyArray<string>,
+  ) {
+    const ask = (args: ReadonlyArray<string>, stdin?: string) =>
+      git
+        .execute({
+          operation: "VmBranches.unpushedLfsFiles",
+          cwd,
+          args,
+          env: AS_STORED,
+          maxOutputBytes: MAX_REFS_BYTES,
+          ...(stdin === undefined ? {} : { stdin }),
+        })
+        .pipe(Effect.map(({ stdout }) => stdout));
+    const names = new Map(
+      (yield* ask([
+        "rev-list",
+        "--objects",
+        `--filter=combine:object:type=blob+blob:limit=${MAX_LFS_POINTER_BYTES + 1}`,
+        ...commits,
+      ]))
+        .split("\n")
+        .flatMap((line) => {
+          const space = line.indexOf(" ");
+          return space < 0 || space === line.length - 1
+            ? []
+            : [[line.slice(0, space), line.slice(space + 1)] as const];
+        }),
+    );
+    const pointers = yield* Effect.forEach(
+      Arr.chunksOf(Array.from(names.keys()), BLOBS_AT_ONCE),
+      (ids) =>
+        ask(
+          ["cat-file", "--batch=%(objectname) %(objecttype)"],
+          ids.map((id) => `${id}\n`).join(""),
+        ).pipe(Effect.map((stdout) => Array.from(stdout.matchAll(LFS_POINTERS), ([, id]) => id!))),
+    );
+    return pointers.flat().flatMap((id) => names.get(id) ?? []);
+  });
+
+  /** Arguments that leave out the commits that where the VM's branches come from or its pushes go has. */
+  const notPushed = (config: GitConfig, remote: string) => [
+    "--not",
+    ...[remote, defaultPushRemote(config, remote)].flatMap((name) => [
+      `--glob=refs/remotes/${name}/*`,
+      `--glob=${mirrorPrefix(name)}*`,
+      `--glob=${pushMirrorPrefix(name)}*`,
+    ]),
+  ];
 
   /** Deletes the refs of a VM's captured folder, and the starts that it was captured for. */
   const dropFolder = Effect.fn("VmBranches.dropFolder")(function* ({
@@ -846,38 +914,31 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       const [state, repository] = yield* Effect.all([folder.inspect(cwd), readRepository(cwd)], {
         concurrency: "unbounded",
       });
-      const { head, branch, uncommittedFiles } = state;
+      const { head, branch, uncommittedFiles, newFiles } = state;
       const project = projectRemote(repository.config);
+      const commits =
+        head === null || project.kind !== "remote"
+          ? undefined
+          : [head, ...notPushed(repository.config, project.remote)];
+      const unpushed =
+        commits === undefined
+          ? 0
+          : Number.parseInt(yield* read(cwd, ["rev-list", "--count", ...commits]), 10) || 0;
+      const lfsFiles =
+        commits === undefined || unpushed === 0 ? [] : yield* unpushedLfsFiles(cwd, commits);
       const problem =
         state.problem ??
         (project.kind === "several"
-          ? { reason: "several-remotes" as const, files: [], fileCount: 0 }
-          : undefined);
-      const unpushed =
-        head === null || project.kind !== "remote"
-          ? 0
-          : Number.parseInt(
-              yield* read(cwd, [
-                "rev-list",
-                "--count",
-                head,
-                "--not",
-                // Where the VM's branches come from and where its pushes go.
-                ...[project.remote, defaultPushRemote(repository.config, project.remote)].flatMap(
-                  (remote) => [
-                    `--glob=refs/remotes/${remote}/*`,
-                    `--glob=${mirrorPrefix(remote)}*`,
-                    `--glob=${pushMirrorPrefix(remote)}*`,
-                  ],
-                ),
-              ]),
-              10,
-            );
+          ? problemOf("several-remotes")
+          : lfsFiles.length > 0
+            ? problemOf("lfs-unpushed", lfsFiles)
+            : undefined);
       return {
         head,
         branch,
-        unpushedCommits: Number.isNaN(unpushed) ? 0 : unpushed,
+        unpushedCommits: unpushed,
         uncommittedFiles,
+        newFiles,
         remoteAhead:
           head !== null &&
           branch !== null &&
@@ -898,12 +959,18 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       // Pushed since, the branch would only be refused at the agent's first push.
       if (existing) yield* fetchMirror(cwd);
       const repository = yield* readRepository(cwd);
-      if (projectRemote(repository.config).kind === "several") {
-        return yield* failed("several-remotes");
-      }
+      const project = projectRemote(repository.config);
+      if (project.kind === "several") return yield* failed("several-remotes");
       const { commit, changes } = yield* folder.capture(cwd, shown);
       if (existing && (yield* isRemoteAhead(cwd, repository, shown))) {
         return yield* failed("remote-ahead");
+      }
+      const lfsFiles =
+        project.kind === "remote"
+          ? yield* unpushedLfsFiles(cwd, [commit, ...notPushed(repository.config, project.remote)])
+          : [];
+      if (lfsFiles.length > 0) {
+        return yield* new VmLocalChangesError(problemOf("lfs-unpushed", lfsFiles));
       }
       // What an earlier try of the launch left.
       yield* dropFolder({ vmId, cwd });

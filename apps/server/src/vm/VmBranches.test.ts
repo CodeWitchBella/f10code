@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { VmId } from "@t3tools/contracts";
+import { type OrchestrationV2LaunchLocalChanges, VmId } from "@t3tools/contracts";
 import {
   mirrorPrefix,
   pullRequestHeadRef,
@@ -398,13 +398,20 @@ it.live(
       yield* fileSystem.symlink("nowhere", path.join(project, "link"));
       yield* write('dir/ünt"racked', "untracked\n");
       yield* write("ignored", "secret\n");
+      // Git then calls the branch `heads/main` where it prints a short name.
+      yield* git("tag", "main", "HEAD~1");
       const before = yield* untouched;
 
       const { head, branch, ...shown } = yield* branches.localChanges(path.join(project, "dir"));
-      assert.deepEqual(shown, { unpushedCommits: 2, uncommittedFiles: 8, remoteAhead: false });
-      assert.equal(head, yield* git("rev-parse", "main"));
+      assert.deepEqual(shown, {
+        unpushedCommits: 2,
+        uncommittedFiles: 8,
+        newFiles: { count: 3, names: ["dir/new name", 'dir/ünt"racked', "link"] },
+        remoteAhead: false,
+      });
+      assert.equal(head, yield* git("rev-parse", "refs/heads/main"));
       assert.equal(branch, "main");
-      const at = { head: head!, branch: branch! };
+      const at = { head: head!, branch: branch!, uncommittedFiles: 8 };
       // The launch starts from the commit without asking the remote for a branch of that name.
       const driver = yield* GitVcsDriver.GitVcsDriver;
       assert.isNull(yield* driver.resolveWorktreeBaseRemote({ cwd: project, refName: head! }));
@@ -460,7 +467,7 @@ it.live(
         from: { vmId, branch: "renamed" },
       });
       assert.include((yield* Effect.flip(child)).message, 'Push "renamed" first');
-      yield* git("push", "-q", "origin", "main:elsewhere");
+      yield* git("push", "-q", "origin", "refs/heads/main:elsewhere");
       yield* child;
 
       yield* branches.forget({ vmId, cwd: project });
@@ -473,7 +480,10 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     const { project, git, write, untouched, path, fileSystem } = yield* folderAhead();
     const branches = yield* VmBranches.VmBranches;
     const shown = { head: yield* git("rev-parse", "HEAD"), branch: "main" };
-    const refusal = Effect.fnUntraced(function* (existing = false, at = shown) {
+    const refusal = Effect.fnUntraced(function* (
+      existing = false,
+      at: OrchestrationV2LaunchLocalChanges = shown,
+    ) {
       const before = yield* untouched;
       const error = yield* branches
         .captureFolder({ vmId, cwd: project, shown: at, existing })
@@ -495,6 +505,18 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     assert.deepEqual(yield* problem, ["detached"]);
     yield* git("switch", "-q", "main");
 
+    // Written after the user looked, it can be a secret, so one more file is refused too.
+    assert.deepEqual(yield* refusal(false, { ...shown, uncommittedFiles: 1 }), ["files-changed"]);
+    assert.deepEqual(yield* refusal(), ["files-changed"]);
+
+    yield* git("worktree", "add", "-q", "dir/checkout", "same-commit");
+    assert.deepEqual(yield* problem, ["linked-worktrees", "dir/checkout"]);
+    yield* git("worktree", "remove", "dir/checkout");
+    yield* write("unreadable", "");
+    yield* fileSystem.chmod(path.join(project, "unreadable"), 0);
+    assert.deepEqual(yield* problem, ["unreadable", "unreadable"]);
+    yield* fileSystem.remove(path.join(project, "unreadable"));
+
     // A repository inside the folder, which Git would add as a commit nobody can fetch.
     yield* fileSystem.makeDirectory(path.join(project, "dir/inner"));
     yield* git("init", "-q", "dir/inner");
@@ -515,6 +537,19 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     assert.deepEqual(yield* problem, ["lfs", "large.bin"]);
     assert.deepEqual(yield* refusal(), ["lfs", "large.bin"]);
     yield* fileSystem.remove(path.join(project, "large.bin"));
+    // As a commit has it, even when a later one takes it back.
+    yield* write(
+      "large.bin",
+      `version https://git-lfs.github.com/spec/v1\noid sha256:${"0".repeat(64)}\nsize 7\n`,
+    );
+    yield* git("-c", "filter.lfs.clean=cat", "add", "large.bin");
+    yield* git("commit", "-q", "-m", "large");
+    yield* git("rm", "-q", "large.bin");
+    yield* git("commit", "-q", "-m", "not large");
+    const withLfs = { ...shown, head: yield* git("rev-parse", "HEAD"), uncommittedFiles: 1 };
+    assert.deepEqual(yield* problem, ["lfs-unpushed", "large.bin"]);
+    assert.deepEqual(yield* refusal(false, withLfs), ["lfs-unpushed", "large.bin"]);
+    yield* git("reset", "-q", "--hard", shown.head);
 
     yield* write("huge", "");
     yield* fileSystem.truncate(path.join(project, "huge"), 51 * 1024 * 1024);
@@ -525,7 +560,8 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     // The remote's branch, unlike a new one, has to be one that the folder's commits go on.
     yield* git("push", "-q", "origin", "main");
     yield* git("reset", "-q", "--hard", "HEAD~1");
-    const behind = { ...shown, head: yield* git("rev-parse", "HEAD") };
+    const { uncommittedFiles } = yield* branches.localChanges(project);
+    const behind = { ...shown, head: yield* git("rev-parse", "HEAD"), uncommittedFiles };
     assert.isTrue((yield* branches.localChanges(project)).remoteAhead);
     assert.deepEqual(yield* refusal(true, behind), ["remote-ahead"]);
     yield* branches.captureFolder({ vmId, cwd: project, shown: behind, existing: false });

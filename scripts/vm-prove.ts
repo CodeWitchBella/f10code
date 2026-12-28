@@ -2610,7 +2610,13 @@ const proveFolder = Effect.fn("vmProve.proveFolder")(function* (input: {
       interactionMode: "default",
       workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
       ...(withChanges
-        ? { localChanges: { head: shown.head ?? "", branch: shown.branch ?? "" } }
+        ? {
+            localChanges: {
+              head: shown.head ?? "",
+              branch: shown.branch ?? "",
+              uncommittedFiles: shown.uncommittedFiles,
+            },
+          }
         : {}),
     });
     const started = yield* client["orchestration.subscribeThread"]({ threadId }).pipe(

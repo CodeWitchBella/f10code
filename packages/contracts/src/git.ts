@@ -348,7 +348,10 @@ export const VmLocalChangesProblem = Schema.Struct({
     "several-remotes",
     "conflicts",
     "submodules",
+    "linked-worktrees",
+    "unreadable",
     "lfs",
+    "lfs-unpushed",
     "too-big",
   ]),
   /** The files it is about, the first few of them. */
@@ -366,6 +369,8 @@ export const VcsVmLocalChangesResult = Schema.Struct({
   unpushedCommits: NonNegativeInt,
   /** Changed, deleted and untracked files, without ignored ones. */
   uncommittedFiles: NonNegativeInt,
+  /** Those of them that no commit has, where secrets sit, and the names of the first few. */
+  newFiles: Schema.Struct({ count: NonNegativeInt, names: Schema.Array(Schema.String) }),
   /** The remote's branch of this name has commits that the folder lacks, by the last fetch. */
   remoteAhead: Schema.Boolean,
   problem: Schema.optionalKey(VmLocalChangesProblem),
