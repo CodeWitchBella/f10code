@@ -22,6 +22,7 @@ import {
   encodeWsData,
   INITIAL_CREDIT,
   MAX_DATA_BYTES,
+  MAX_OPEN_GUEST_STREAMS,
   MAX_OPEN_STREAMS,
   MAX_WS_CHANNEL_OUTBOX_BYTES,
   MAX_WS_MESSAGE_BYTES,
@@ -54,13 +55,18 @@ import { RtcHttpChannel } from "./RtcHttpChannel.ts";
 const CHANNEL_ORIGIN = "http://rtc.invalid";
 /** Below the send window, so a stream waiting on it resumes with room for a few frames. */
 const LOW_WATER_BYTES = SEND_WINDOW_BYTES / 2;
-/** A request body that stops arriving while it has credit; Node's server timeouts don't apply. */
+/**
+ * A request body that stops arriving while it has credit, or a guest's response of which nothing
+ * could be sent; Node's server timeouts don't apply.
+ */
 const STALL_TIMEOUT = Duration.seconds(60);
 const STALL_SWEEP = Duration.seconds(5);
 /** No client grants more; a larger total is a broken or hostile peer. */
 const MAX_SEND_CREDIT = 2 ** 31;
 /** Credit is granted back once this much is consumed, not per DATA frame. */
 const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
+/** What a guest may leave unread on a channel, beside its largest response. */
+const MAX_GUEST_CHANNEL_OUTBOX_BYTES = 4 * 1024 * 1024;
 /** Parts of one unfinished message. A client sends up to 64 KiB in each, so it needs far fewer. */
 const MAX_WS_PARTS = 8 * 1024;
 
@@ -235,6 +241,8 @@ class ChannelStream implements UpgradeTransport {
   sendCredit = INITIAL_CREDIT;
   readonly outbox = new Fifo<Outgoing>();
   outboxBytes = 0;
+  /** While something is queued: when the last of it was sent, or when it was queued. */
+  unsentSince: bigint | undefined;
   queued = false;
   /** `outboxBytes`, with a fixed cost for each message after the first: tiny ones count too. */
   get outboxCost() {
@@ -292,7 +300,9 @@ class ChannelStream implements UpgradeTransport {
     if (this.ended || this.pendingEnd !== undefined) return;
     this.outbox.push(text === undefined ? { data, offset: 0 } : { data, offset: 0, text });
     this.outboxBytes += data.byteLength;
+    this.unsentSince ??= this.mux.now();
     this.mux.schedule(this);
+    this.mux.enforceGuestBudget();
   }
 
   /** Sends END after everything queued. */
@@ -447,19 +457,23 @@ class ChannelMux {
 
   private readonly channel: DataChannelLike;
   private readonly start: (stream: ChannelStream, head: RtcHttpRequestHead) => void;
-  private readonly now: () => bigint;
+  readonly now: () => bigint;
   readonly onClose: () => void;
+  /** Anyone passed a link is one, so what a guest leaves unread is bounded. A device is trusted. */
+  private readonly guest: boolean;
 
   constructor(
     channel: DataChannelLike,
     start: (stream: ChannelStream, head: RtcHttpRequestHead) => void,
     now: () => bigint,
     onClose: () => void,
+    guest: boolean,
   ) {
     this.channel = channel;
     this.start = start;
     this.now = now;
     this.onClose = onClose;
+    this.guest = guest;
   }
 
   /** Small frames (heads, credit, END, RESET) go out at once; only DATA waits for the window. */
@@ -494,7 +508,7 @@ class ChannelMux {
     if (frame.type === "req") {
       if (frame.stream <= this.lastId) return this.close();
       this.lastId = frame.stream;
-      if (this.streams.size >= MAX_OPEN_STREAMS) {
+      if (this.streams.size >= (this.guest ? MAX_OPEN_GUEST_STREAMS : MAX_OPEN_STREAMS)) {
         this.control(encodeReset(frame.stream, "refused"));
         return;
       }
@@ -646,6 +660,7 @@ class ChannelMux {
         stream.outboxBytes -= size;
         item.offset += size;
         if (!more) stream.outbox.shift();
+        stream.unsentSince = stream.outbox.length === 0 ? undefined : this.now();
         if (stream.outbox.length === 0 && stream.pendingEnd !== undefined) this.sendEnd(stream);
         stream.notifyDrained();
         this.schedule(stream);
@@ -691,6 +706,7 @@ class ChannelMux {
     this.streams.delete(stream.id);
     stream.outbox.clear();
     stream.outboxBytes = 0;
+    stream.unsentSince = undefined;
     stream.inbound.clear();
     stream.socket?.onClosed(1006, "");
     stream.notifyDrained();
@@ -713,11 +729,30 @@ class ChannelMux {
     }
   }
 
-  /** Resets streams whose request body stalled while the client had credit to send it. */
+  /** Resets a guest's fullest responses until what is queued beside the largest is within budget. */
+  enforceGuestBudget() {
+    while (this.guest) {
+      let total = 0;
+      let fullest: ChannelStream | undefined;
+      for (const stream of this.streams.values()) {
+        total += stream.outboxBytes;
+        if (fullest === undefined || stream.outboxBytes > fullest.outboxBytes) fullest = stream;
+      }
+      if (fullest === undefined) return;
+      if (total - fullest.outboxBytes <= MAX_GUEST_CHANNEL_OUTBOX_BYTES) return;
+      this.resetStream(fullest, "too_large");
+    }
+  }
+
+  /**
+   * Resets streams whose request body stalled while the client had credit to send it, and a guest's
+   * whose queued response did. An event stream with nothing to send has nothing queued.
+   */
   sweep(timeoutNanos: bigint) {
     const now = this.now();
     for (const stream of this.streams.values()) {
-      if (stream.waitingSince !== undefined && now - stream.waitingSince >= timeoutNanos) {
+      const since = stream.waitingSince ?? (this.guest ? stream.unsentSince : undefined);
+      if (since !== undefined && now - since >= timeoutNanos) {
         this.resetStream(stream, "timeout");
       }
     }
@@ -791,6 +826,8 @@ const writeResponse = (
     case "Stream":
       return body.stream.pipe(
         Stream.runForEachWhile((chunk) => write(chunk)),
+        // `toHandled` runs this uninterruptible: a quiet event stream would outlive its client.
+        Effect.interruptible,
         Effect.andThen(finish),
         Effect.catchCause(() => Effect.sync(() => stream.mux.resetStream(stream, "internal"))),
       );
@@ -937,6 +974,7 @@ export const make = Effect.gen(function* () {
       },
       () => clock.monotonicTimeNanosUnsafe(),
       () => Deferred.doneUnsafe(closed, Effect.void),
+      session.guest !== undefined,
     );
     channel.bufferedAmountLowThreshold = LOW_WATER_BYTES;
     channel.addEventListener("message", (event: unknown) =>

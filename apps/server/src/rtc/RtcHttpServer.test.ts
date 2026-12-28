@@ -22,6 +22,7 @@ import {
   type HttpChannelFrame,
   INITIAL_CREDIT,
   MAX_DATA_BYTES,
+  MAX_OPEN_GUEST_STREAMS,
   MAX_OPEN_STREAMS,
   SEND_WINDOW_BYTES,
 } from "@t3tools/shared/rtc/httpChannelFrames";
@@ -99,6 +100,7 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
   const assetPath = yield* tempFile(ASSET);
   const reached = { minted: 0, blocked: 0 };
   const interrupted = yield* Deferred.make<void>();
+  const quietEnded = yield* Deferred.make<void>();
   const releaseUpload = yield* Deferred.make<void>();
   const deny = () => Effect.succeed(HttpServerResponse.text("denied", { status: 401 }));
 
@@ -132,6 +134,24 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
       Effect.flatMap(auth.authenticateHttpRequest),
       Effect.as(HttpServerResponse.text("authenticated")),
       Effect.catch(deny),
+    ),
+  );
+  yield* router.add(
+    "GET",
+    "/api/guest/quiet",
+    Effect.succeed(
+      HttpServerResponse.stream(
+        Stream.concat(Stream.make(new Uint8Array(10)), Stream.never).pipe(
+          Stream.ensuring(Deferred.succeed(quietEnded, undefined)),
+        ),
+      ),
+    ),
+  );
+  yield* router.add(
+    "GET",
+    "/api/guest/mib/*",
+    Effect.map(HttpServerRequest.HttpServerRequest, ({ url }) =>
+      HttpServerResponse.uint8Array(new Uint8Array(Number(url.split("/").at(-1)) * 1024 * 1024)),
     ),
   );
   // Served with Range like the asset route: a file response, streamed from disk.
@@ -239,7 +259,7 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
       return HttpServerResponse.text("reached");
     }),
   );
-  return { reached, interrupted, releaseUpload, filled };
+  return { reached, interrupted, quietEnded, releaseUpload, filled };
 });
 
 const serveSession = Effect.fn("serveSession")(function* (
@@ -250,6 +270,12 @@ const serveSession = Effect.fn("serveSession")(function* (
   const server = yield* RtcHttpServer.make;
   yield* Effect.forkScoped(server.serve(channel, session), { startImmediately: true });
   return { channel, client: makeClient((bytes) => channel.deliver(bytes), frames) };
+});
+
+const serveGuest = Effect.fn("serveGuest")(function* (share: string) {
+  const guest = guestIdentity("browser", share, yield* Clock.currentTimeMillis);
+  yield* (yield* GatewaySessions.GatewaySessions).upsert(guest);
+  return yield* serveSession(GatewaySessions.authenticatedSession(guest));
 });
 
 /** A channel served as a fresh session with read and operate scopes. */
@@ -388,9 +414,7 @@ describe("RtcHttpServer", () => {
       Effect.gen(function* () {
         const { reached } = yield* addRoutes();
         const share = "g".repeat(22);
-        const guest = guestIdentity("browser", share, yield* Clock.currentTimeMillis);
-        yield* (yield* GatewaySessions.GatewaySessions).upsert(guest);
-        const { client } = yield* serveSession(GatewaySessions.authenticatedSession(guest));
+        const { client } = yield* serveGuest(share);
         const answer = (head: RtcHttpRequestHead) => client.response(client.request(head));
 
         assert.deepStrictEqual(json(yield* answer(get("/api/guest/session"))), { guest: share });
@@ -613,11 +637,18 @@ describe("RtcHttpServer", () => {
   it.effect("interrupts the route when the client cancels", () =>
     withChannel(
       Effect.gen(function* () {
-        const { client, interrupted } = yield* open();
+        const { client, interrupted, quietEnded } = yield* open();
         const id = client.request(get("/api/orchestration/hang"));
         yield* Effect.yieldNow;
         client.send(encodeReset(id, "cancel"));
         yield* Deferred.await(interrupted);
+
+        const { client: guest } = yield* serveGuest("g".repeat(22));
+        const stream = guest.request(get("/api/guest/quiet"));
+        assert.deepStrictEqual((yield* guest.take(stream)).type, "res");
+        assert.deepStrictEqual((yield* guest.take(stream)).type, "data");
+        guest.send(encodeReset(stream, "cancel"));
+        yield* Deferred.await(quietEnded);
       }),
     ),
   );
@@ -635,6 +666,76 @@ describe("RtcHttpServer", () => {
           stream: id,
           code: "timeout",
         });
+      }),
+    ),
+  );
+
+  it.effect("ends a guest's response that stays unread, never its quiet event stream", () =>
+    withChannel(
+      Effect.gen(function* () {
+        const { client: device } = yield* open();
+        const { client: guest } = yield* serveGuest("g".repeat(22));
+        const unread = guest.request(get("/api/guest/mib/1"));
+        const quiet = guest.request(get("/api/guest/quiet"));
+        const paused = device.request(get("/api/orchestration/big"));
+        const received = Effect.fn(function* (client: typeof guest, id: number, bytes: number) {
+          assert.strictEqual((yield* client.take(id)).type, "res");
+          for (let left = bytes; left > 0;) {
+            const frame = yield* client.take(id);
+            if (frame.type !== "data") return assert.fail(`expected DATA, got ${frame.type}`);
+            left -= frame.data.byteLength;
+          }
+        });
+        yield* received(guest, unread, INITIAL_CREDIT);
+        yield* received(guest, quiet, 10);
+        yield* received(device, paused, INITIAL_CREDIT);
+        for (let second = 0; second < 50; second += 5) yield* TestClock.adjust("5 seconds");
+        // Read a little: the wait starts again.
+        guest.send(encodeCredit(unread, 10));
+        for (let second = 0; second < 50; second += 5) yield* TestClock.adjust("5 seconds");
+        assert.deepStrictEqual(
+          (yield* guest.queued(unread)).map(({ type }) => type),
+          ["data"],
+        );
+        for (let second = 0; second < 600; second += 5) yield* TestClock.adjust("5 seconds");
+        assert.deepStrictEqual((yield* guest.queued(unread)).at(-1), {
+          type: "reset",
+          stream: unread,
+          code: "timeout",
+        });
+        assert.deepStrictEqual(yield* guest.queued(quiet), []);
+        assert.deepStrictEqual(yield* device.queued(paused), []);
+      }),
+    ),
+  );
+
+  it.effect("bounds what a guest's channel keeps open and leaves unread", () =>
+    withChannel(
+      Effect.gen(function* () {
+        yield* addRoutes();
+        const { client } = yield* serveGuest("g".repeat(22));
+        // One response may be any size; beside it there is room for one of these, not two.
+        const large = client.request(get("/api/guest/mib/8"));
+        const small = [3, 3].map((mib) => client.request(get(`/api/guest/mib/${mib}`)));
+        let frame = yield* client.take(large);
+        while (frame.type !== "reset") frame = yield* client.take(large);
+        assert.strictEqual(frame.code, "too_large");
+        for (const id of small) {
+          assert.notInclude(
+            (yield* client.queued(id)).map(({ type }) => type),
+            "reset",
+          );
+        }
+
+        const quiet = Array.from({ length: MAX_OPEN_GUEST_STREAMS - 1 }, () =>
+          client.request(get("/api/guest/quiet")),
+        );
+        assert.deepStrictEqual(yield* client.take(quiet.at(-1)!), {
+          type: "reset",
+          stream: quiet.at(-1)!,
+          code: "refused",
+        });
+        assert.strictEqual((yield* client.take(quiet.at(-2)!)).type, "res");
       }),
     ),
   );

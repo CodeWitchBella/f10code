@@ -252,7 +252,8 @@ previews, device hub) for that peer's session.
   both sides sent END, or either sent RESET; frames for an ended stream are ignored. Malformed
   frames, a non-increasing REQ id, a frame the sender's role may not send, and an id never opened
   close the channel; a frame breaking only its stream's rules (DATA past credit or after END) resets
-  it `protocol`. The server allows 128 open streams per channel (`refused` past that). The client
+  it `protocol`. The server allows 128 open streams per channel, 16 for a guest (`refused` past
+  that; the guest page has to queue its requests). The app's client
   splits them into pools: 32 plain requests (the rest wait), 32 for the app's own sockets and 64
   for desktop preview-tunnel pipes, so a preview page's many connections can't starve the app (a
   socket past its pool fails at once). When
@@ -283,8 +284,11 @@ previews, device hub) for that peer's session.
   Requests are remote for every network check (their host is `rtc.invalid`), but uploads get the direct 2 GiB
   limit (the RTC `/ws` advertises it too): there is no relay body limit to respect.
 - **The server owns the timeouts.** Node's HTTP server timeouts don't apply; a request body that
-  sends nothing for 60 s while it has credit is reset `timeout`. Responses wait on credit
-  indefinitely (a paused video holds its stream); the client resets what it no longer needs.
+  sends nothing for 60 s while it has credit is reset `timeout`. A device's responses wait on credit
+  indefinitely (a paused video holds its stream); the client resets what it no longer needs. A guest
+  isn't trusted with that: its response is reset `timeout` once part of it has been queued for 60 s
+  with none of it sent, and `too_large` when a channel leaves too much unread. An event stream with
+  nothing to send never times out.
 - **Routes that read Node's socket** go through `upgradeTransport`. The preview tunnel refuses
   every port this process listens on, read live from `/proc` (a channel request has no arrival
   port to compare; off Linux, direct requests compare only that), and device WebRTC streams answer 501

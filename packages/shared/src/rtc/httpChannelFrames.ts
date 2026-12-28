@@ -27,6 +27,8 @@ export const MAX_REQUEST_HEAD_BYTES = 16 * 1024;
 export const INITIAL_CREDIT = 256 * 1024;
 /** Per channel, requests and WebSockets together; the server resets a REQ over it `refused`. */
 export const MAX_OPEN_STREAMS = 128;
+/** The same for a guest's channel: a page's thread, a few running commands, and files beside them. */
+export const MAX_OPEN_GUEST_STREAMS = 16;
 /** Above this the next frame to send waits: "rpc" shares the association and must not queue far behind. */
 export const SEND_WINDOW_BYTES = 256 * 1024;
 
