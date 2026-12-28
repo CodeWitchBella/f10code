@@ -24,7 +24,9 @@ import { ZoomableImagePressable } from "./ZoomableImagePressable";
 import { assetImageCacheKey } from "../../lib/assetImageSource";
 import { environmentFetch } from "../../rtc/environmentFetch";
 import { filePreviewSourceIdentifier } from "../../lib/filePreviewGallery";
+import { HostFilesContext } from "../../lib/guestLoopback";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
+import { selfContainedSvg } from "../../lib/selfContainedSvg";
 import {
   decodeDataUriComponent,
   INLINE_SVG_DATA_URL,
@@ -63,28 +65,32 @@ async function readSvgXml(uri: string, signal: AbortSignal): Promise<string> {
   return response.text();
 }
 
+const VM_SVG = "vm:";
+
 type SvgDocument = { readonly ast: JsxAST; readonly size: ImageSize | null };
 
 // Feed rows unmount as they scroll away. Only parsed documents outlive their
 // readers (for the row that scrolls back); a failed load is dropped with its last
 // reader so the next mount fetches again.
-const parsedSvgDocumentAtom = Atom.family((_uri: string) =>
+const parsedSvgDocumentAtom = Atom.family((_source: string) =>
   Atom.make<SvgDocument | null>(null).pipe(
     Atom.setIdleTTL(60_000),
     Atom.withLabel("mobile:thread-markdown-svg-parsed"),
   ),
 );
 
-const svgDocumentAtom = Atom.family((uri: string) =>
+/** `source` is a URI, behind `VM_SVG` when it shows in a VM thread. */
+const svgDocumentAtom = Atom.family((source: string) =>
   Atom.make((get) => {
-    const parsed = parsedSvgDocumentAtom(uri);
+    const parsed = parsedSvgDocumentAtom(source);
     const cached = get(parsed);
     if (cached !== null) return Effect.succeed(cached);
     return Effect.tryPromise({
       try: async (signal): Promise<SvgDocument> => {
-        const xml = await readSvgXml(uri, signal);
+        const guest = source.startsWith(VM_SVG);
+        const xml = await readSvgXml(guest ? source.slice(VM_SVG.length) : source, signal);
         signal.throwIfAborted();
-        const ast = parse(xml);
+        const ast = parse(xml, guest ? selfContainedSvg : undefined);
         if (!ast) throw new Error("SVG has no root element");
         return { ast, size: resolveSvgImageSize(ast.props) };
       },
@@ -106,10 +112,13 @@ export function ThreadMarkdownImageView(props: {
   readonly alt: string | null;
   readonly knownSize?: { readonly width: number; readonly height: number } | undefined;
   readonly format?: "svg";
+  /** False when a VM thread's agent wrote it, if `HostFilesContext` doesn't already say so. */
+  readonly hostFiles?: boolean;
   readonly actionsSource?: MediaActionsSource;
   readonly onPressPreview: (source: FilePreviewSource) => void;
 }) {
   const gt = useGT();
+  const hostFiles = useContext(HostFilesContext) && props.hostFiles !== false;
   const withGallery = useFilePreviewGallery();
   const sourceIdentifier = useId();
   const mediaActions = useMediaActions(props.actionsSource);
@@ -120,7 +129,9 @@ export function ThreadMarkdownImageView(props: {
       ? Math.min(contextWidth, measuredWidth)
       : contextWidth || measuredWidth;
   const svg = useAtomValue(
-    props.format === "svg" && props.uri !== null ? svgDocumentAtom(props.uri) : noSvgDocumentAtom,
+    props.format === "svg" && props.uri !== null
+      ? svgDocumentAtom(hostFiles ? props.uri : VM_SVG + props.uri)
+      : noSvgDocumentAtom,
   );
   const svgDocument = AsyncResult.isSuccess(svg) ? svg.value : null;
   // Keyed by source so a new source drops the previous image's decoded dimensions.

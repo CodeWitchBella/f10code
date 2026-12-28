@@ -198,6 +198,7 @@ export function FileMarkdownPreview(props: {
           unavailable={false}
           alt={image.alt}
           format={media.mimeType === "image/svg+xml" ? "svg" : undefined}
+          hostFiles={hostFiles}
           actionsSource={preview?.source.actionsSource}
           onPressPreview={setExpandedFile}
         />
