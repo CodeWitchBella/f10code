@@ -927,6 +927,14 @@ the guest agent starts.
   under renamed repositories, and asking `mayRead` would drop those. `VmForge.mayLink` instead
   limits how many such links a VM tree adds and has open, with the layers of a claimed stack. A link wakes no agent and gives it no text
   of the forge: only a watch does, with its own `mayRead`.
+- **A client loads nothing by itself that a VM thread wrote, except from the thread's allowlist.** An
+  image address can carry what the agent read, and the reader's app is outside the guest's network. So
+  every surface that turns a thread's text or tool results into a request asks `vmAllowsLoad`
+  ([`pageNetwork.ts`](../../packages/shared/src/pageNetwork.ts)) first, with the address as the loader
+  will get it. The live allowlist comes with `VmState`, and one that isn't known allows nothing. A new
+  view of a thread's content has to say whose it is (`ContentThreadContext` and `HostFilesContext` on
+  web, `ThreadContentProvider` in `apps/mobile`, `imagePolicy` in `apps/mobile-nitro`): on web and in
+  `apps/mobile`, text of no thread loads anything. An allowed host's redirect is followed anywhere.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or
