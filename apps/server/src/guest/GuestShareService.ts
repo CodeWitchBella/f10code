@@ -92,6 +92,7 @@ const SHARED_THREAD_REPLIES_LIMIT = 64;
 const GUEST_ACCESS_MESSAGES = {
   ...GUEST_FAILURE,
   invalid: "This guest link is not valid.",
+  paused: "Guest links are paused on the owner's computer.",
   unnamed: "Enter your name to join.",
   stale_page: "This page is for an older guest link. Reload it to continue.",
   unavailable: "This item is not available.",
@@ -111,7 +112,9 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
   {
     reason: Schema.Literals([
       "invalid",
+      // For good: the page deletes its keys. What may pass is `paused` or `unavailable`.
       "inactive",
+      "paused",
       "unnamed",
       "busy",
       "stale_page",
@@ -145,6 +148,7 @@ const guestFailureReason = (cause: unknown): GuestShareAccessError["reason"] =>
         : "rejected";
 
 const inactive = new GuestShareAccessError({ reason: "inactive" });
+const unreadable = (cause: unknown) => new GuestShareAccessError({ reason: "unavailable", cause });
 
 /**
  * What a guest may do in the thread shared with it. `guest` is the share of the browser's gateway
@@ -297,15 +301,14 @@ const make = Effect.gen(function* () {
   const openShare = Effect.fn("GuestShareService.openShare")(function* (guest: GuestShareId) {
     const threadId = yield* orchestrator
       .findGuestShareThreadId(guest)
-      .pipe(Effect.mapError(() => inactive));
+      .pipe(Effect.mapError(unreadable));
     if (threadId === null) return yield* inactive;
     const { thread } = yield* orchestrator
       .getThreadRecords(threadId, [])
-      .pipe(Effect.mapError(() => inactive));
+      .pipe(Effect.mapError(unreadable));
     const share = thread.guestShare;
     const now = yield* DateTime.now;
     if (
-      !(yield* sharingEnabled) ||
       !share ||
       share.id !== guest ||
       thread.archivedAt !== null ||
@@ -314,6 +317,7 @@ const make = Effect.gen(function* () {
     ) {
       return yield* inactive;
     }
+    if (!(yield* sharingEnabled)) return yield* new GuestShareAccessError({ reason: "paused" });
     return { thread, share };
   });
 
@@ -589,7 +593,7 @@ const make = Effect.gen(function* () {
         userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
         pruneOffWindowMessages,
       })
-      .pipe(Effect.mapError(() => inactive));
+      .pipe(Effect.mapError(unreadable));
     // The share can end between authorize and this read; the live tail starts after it.
     if (
       snapshot.projection.thread.guestShare?.id !== share.id ||

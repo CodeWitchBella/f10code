@@ -383,7 +383,7 @@ it.effect("refuses new links and every guest request while the beta is off", () 
     assert.isFalse(received.some((event) => event.type === "ended"));
     const refused = guestShares.create({ threadId, shareId: yield* gateway.create });
     assert.equal((yield* Effect.flip(refused)).reason, "disabled");
-    assert.equal((yield* Effect.flip(guestShares.session(guest))).reason, "inactive");
+    assert.equal((yield* Effect.flip(guestShares.session(guest))).reason, "paused");
     // Turning it back on lets the same guest back in.
     yield* settings.updateSettings({ guestSharingEnabled: true });
     assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.session(guest))));
@@ -759,6 +759,15 @@ const joinedGuest = Effect.gen(function* () {
   return { ...shared, shareId: shared.guest };
 });
 
+/** The guest the gateway is told to drop next, a moment after its share ended here. */
+const nextRemoval = Effect.fn(function* (gateway: Effect.Success<typeof makeGuestGateway>) {
+  const removal = yield* Queue.take(gateway.revocations).pipe(
+    Effect.forkChild({ startImmediately: true }),
+  );
+  while (removal.pollUnsafe() === undefined) yield* TestClock.adjust("1 second");
+  return yield* Fiber.join(removal);
+});
+
 /** Completes once the thread's share is as `done` wants it. */
 const shareBecomes = Effect.fn(function* (
   id: ThreadId,
@@ -786,7 +795,7 @@ it.effect("takes a guest only once it is listed, while its link is open, and onl
     assert.deepInclude(share, { id: GuestShareId.make(early.shareId), linkOpen: true });
     assert.equal(Date.parse(share.expiresAt), early.expiresAt);
     // The link it replaced is gone everywhere, and can't come back on another thread.
-    assert.deepEqual(yield* Queue.take(gateway.revocations), {
+    assert.deepEqual(yield* nextRemoval(gateway), {
       type: "revokeGuest",
       shareId: RtcGuestShareId.make(guest),
     });
@@ -817,19 +826,25 @@ it.effect("revokes the guest at the gateway when its thread stops having it", ()
     assert.deepEqual(yield* Queue.take(gateway.revocations), { type: "revokeGuestLink", shareId });
     // The browsers that joined stay.
     yield* guestShares.session(guest);
+    const watching = yield* Stream.runCollect(yield* guestShares.stream(guest, browser)).pipe(
+      Effect.forkChild,
+    );
 
     yield* orchestrator.dispatch({
       type: "thread.archive",
       commandId: CommandId.make("archive-shared"),
       threadId,
     });
-    assert.deepEqual(yield* Queue.take(gateway.revocations), { type: "revokeGuest", shareId });
+    // Its browsers read that it ended before the gateway cuts them off.
+    assert.equal(Array.from(yield* Fiber.join(watching)).at(-1)?.type, "ended");
+    assert.equal(yield* Queue.size(gateway.revocations), 0);
+    assert.deepEqual(yield* nextRemoval(gateway), { type: "revokeGuest", shareId });
 
     // A guest whose create failed here has no thread either.
     const orphan = yield* gateway.create;
     const failed = yield* Effect.flip(guestShares.create({ threadId, shareId: orphan }));
     assert.equal(failed.reason, "thread_unavailable");
-    assert.deepEqual(yield* Queue.take(gateway.revocations), {
+    assert.deepEqual(yield* nextRemoval(gateway), {
       type: "revokeGuest",
       shareId: orphan,
     });
@@ -930,12 +945,12 @@ it.effect("brings both sides in line after a restart between the halves of a cha
     yield* shareBecomes(ThreadId.make("thread:before"), (share) => share === null);
 
     // The link that one replaced.
-    yield* Queue.take(gateway.revocations);
+    yield* nextRemoval(gateway);
     const unclaimed = yield* gateway.create;
     yield* TestClock.adjust("59 seconds");
     assert.equal(yield* Queue.size(gateway.revocations), 0);
     yield* TestClock.adjust("1 second");
-    assert.deepEqual(yield* Queue.take(gateway.revocations), {
+    assert.deepEqual(yield* nextRemoval(gateway), {
       type: "revokeGuest",
       shareId: unclaimed,
     });
@@ -1746,7 +1761,7 @@ it.effect("sees a thread archived while it starts to listen", () =>
         ),
       ),
     );
-    assert.deepEqual(yield* Queue.take(gateway.revocations), { type: "revokeGuest", shareId });
+    assert.deepEqual(yield* nextRemoval(gateway), { type: "revokeGuest", shareId });
   }).pipe(Effect.scoped, Effect.provide(layerWithoutReconciler)),
 );
 

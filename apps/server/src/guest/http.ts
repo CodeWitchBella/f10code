@@ -64,7 +64,10 @@ const errorResponse = (error: GuestShareAccessError) =>
     { reason: error.reason, message: error.message },
     {
       status:
-        error.reason === "invalid" || error.reason === "inactive" || error.reason === "unavailable"
+        error.reason === "invalid" ||
+        error.reason === "inactive" ||
+        error.reason === "paused" ||
+        error.reason === "unavailable"
           ? 403
           : error.reason === "empty" ||
               error.reason === "too_many_files" ||

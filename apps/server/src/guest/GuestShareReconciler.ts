@@ -32,6 +32,11 @@ const LISTED_WITHIN = Duration.seconds(5);
  * which thread, or never will.
  */
 const UNCLAIMED_FOR_MS = 60_000;
+/**
+ * How long a removed guest keeps its connections, which open nothing any more. The gateway cuts
+ * them without a word, so its browsers get to read that the link ended first.
+ */
+const GOODBYE_MS = 1_000;
 const RETRY_AFTER_MS = 30_000;
 
 export type ClaimRefusal = "link_unavailable" | "link_used";
@@ -142,11 +147,9 @@ const make = Effect.gen(function* () {
       }
       const since = unclaimedSince.get(shareId) ?? now;
       unclaimedSince.set(shareId, since);
-      if (settled.has(shareId) || now >= since + UNCLAIMED_FOR_MS) {
-        actions.push(logged(gateway.revoke(shareId)));
-      } else {
-        due = Math.min(due, since + UNCLAIMED_FOR_MS);
-      }
+      const until = since + (settled.has(shareId) ? GOODBYE_MS : UNCLAIMED_FOR_MS);
+      if (now >= until) actions.push(logged(gateway.revoke(shareId)));
+      else due = Math.min(due, until);
     }
 
     const results = yield* Effect.all(actions, { concurrency: "unbounded" });
