@@ -6,7 +6,7 @@ pub mod file;
 
 pub use decode::{Decoded, Undecodable};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use f10_rtc_crypto::{PAIRING_PSK_ID, PairingPsk, kid, pairing_psk};
@@ -37,8 +37,8 @@ pub const MAX_OPEN_GUEST_LINKS: usize = 16;
 pub const GUEST_TTL_MS: u64 = DAY_MS;
 /// Live browsers per guest.
 pub const MAX_GUEST_BROWSERS: usize = 8;
-/// Guest browsers over all guests, those removed but not yet expired included: each has a mailbox
-/// in the one subscription URL that devices are reached through too.
+/// Guest browsers over all guests, those removed but not yet expired included: a guest whose link is
+/// closed still has a mailbox in the one subscription URL that devices are reached through too.
 pub const MAX_GUEST_BROWSERS_TOTAL: usize = 64;
 pub const DEFAULT_STUN_URL: &str = "stun:stun.f10code.app:443";
 /// The F10 team's open ntfy (anonymous ACLs, no token). Normalized, as a saved URL is.
@@ -171,7 +171,8 @@ pub struct Device {
     /// Uncompressed points, base64url: a reconnect must be signed by exactly these.
     pub sig: String,
     pub kem: String,
-    /// The random part of the device mailbox topic (128 bits, base64url, as `RtcMailboxId`).
+    /// The random part of the device mailbox topic (128 bits, base64url, as `RtcMailboxId`). All
+    /// browsers of a guest have their link's: one that joins then needs no new ntfy subscription.
     pub mailbox: String,
     pub subject: Subject,
     pub label: Option<String>,
@@ -363,6 +364,11 @@ pub enum MailboxKind {
     Revoked {
         session_id: String,
     },
+    /// A guest's, for its link and all its browsers: which of them sent a frame is only known once
+    /// it opens.
+    Guest {
+        share_id: String,
+    },
 }
 
 /// Where a signaling frame came from.
@@ -371,12 +377,6 @@ pub enum FrameSource {
     Ntfy,
     /// The parent fd (the desktop window on this machine).
     Local,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Mailbox {
-    pub topic: String,
-    pub kind: MailboxKind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -588,9 +588,23 @@ impl State {
             || browsers().filter(|d| d.expires_at > now_ms).count() >= MAX_GUEST_BROWSERS_TOTAL
     }
 
-    /// Mailboxes the ntfy subscription reads: open non-desktop links, live and revoked-in-window
-    /// non-desktop devices. None without a configured prefix.
-    pub fn mailboxes(&self, now_ms: u64) -> Vec<Mailbox> {
+    /// A guest's link, while another browser can join with it.
+    pub fn open_guest_link(&self, share_id: &str, now_ms: u64) -> Option<&PairingLink> {
+        self.open_links(now_ms)
+            .find(|link| link.guest.as_deref() == Some(share_id))
+    }
+
+    /// A browser of this guest by its key, removed ones included.
+    pub fn guest_browser(&self, share_id: &str, kid: &str) -> Option<&Device> {
+        self.data
+            .devices
+            .iter()
+            .find(|device| device.kid == kid && device.guest.as_deref() == Some(share_id))
+    }
+
+    /// Topics the ntfy subscription reads, in order: open non-desktop links, live and
+    /// revoked-in-window non-desktop devices. None without a configured prefix.
+    pub fn mailbox_topics(&self, now_ms: u64) -> Vec<String> {
         let prefix = &self.data.settings.topic_prefix;
         if prefix.is_empty() {
             return Vec::new();
@@ -598,36 +612,22 @@ impl State {
         let links = self
             .open_links(now_ms)
             .filter(|link| link.subject != Subject::Desktop)
-            .map(|link| Mailbox {
-                topic: mailbox_topic(prefix, &link.mailbox),
-                kind: MailboxKind::Pairing {
-                    link_id: link.id.clone(),
-                },
-            });
+            .map(|link| &link.mailbox);
         let devices = self
             .data
             .devices
             .iter()
             .filter(|device| device.subject != Subject::Desktop)
-            .filter_map(|device| {
-                let session_id = device.session_id.clone();
-                let kind = if device.is_live(now_ms) {
-                    MailboxKind::Device { session_id }
-                } else if device.answers_revoked(now_ms) {
-                    MailboxKind::Revoked { session_id }
-                } else {
-                    return None;
-                };
-                Some(Mailbox {
-                    topic: mailbox_topic(prefix, &device.mailbox),
-                    kind,
-                })
-            });
-        links.chain(devices).collect()
+            .filter(|device| device.is_live(now_ms) || device.answers_revoked(now_ms))
+            .map(|device| &device.mailbox);
+        let ids: BTreeSet<&String> = links.chain(devices).collect();
+        ids.into_iter()
+            .map(|id| mailbox_topic(prefix, id))
+            .collect()
     }
 
     /// What `topic` means now, for a frame that arrived on it from `source`. Over ntfy only what
-    /// [`State::mailboxes`] subscribes counts: never a desktop link or device, and nothing without
+    /// [`State::mailbox_topics`] subscribes counts: never a desktop link or device, and nothing without
     /// a configured prefix (a hostile ntfy can put any topic in a stream message).
     pub fn mailbox(&self, topic: &str, source: FrameSource, now_ms: u64) -> Option<MailboxKind> {
         let ntfy = source == FrameSource::Ntfy;
@@ -649,8 +649,13 @@ impl State {
             .open_links(now_ms)
             .find(|link| link.mailbox == id && reachable(link.subject))
         {
-            return Some(MailboxKind::Pairing {
-                link_id: link.id.clone(),
+            return Some(match &link.guest {
+                Some(share_id) => MailboxKind::Guest {
+                    share_id: share_id.clone(),
+                },
+                None => MailboxKind::Pairing {
+                    link_id: link.id.clone(),
+                },
             });
         }
         let device = self
@@ -659,7 +664,13 @@ impl State {
             .iter()
             .find(|device| device.mailbox == id && reachable(device.subject))?;
         let session_id = device.session_id.clone();
-        if device.is_live(now_ms) {
+        if let Some(share_id) = &device.guest {
+            // Its browsers all end at once, so any of them stands for the others.
+            let read = device.is_live(now_ms) || device.answers_revoked(now_ms);
+            read.then(|| MailboxKind::Guest {
+                share_id: share_id.clone(),
+            })
+        } else if device.is_live(now_ms) {
             Some(MailboxKind::Device { session_id })
         } else if device.answers_revoked(now_ms) {
             Some(MailboxKind::Revoked { session_id })
@@ -801,7 +812,11 @@ impl State {
             kid: device_kid,
             sig: keys.sig.clone(),
             kem: keys.kem.clone(),
-            mailbox: new_mailbox_id().ok_or(PairError::Random)?,
+            mailbox: if is_guest {
+                link.mailbox
+            } else {
+                new_mailbox_id().ok_or(PairError::Random)?
+            },
             subject: link.subject,
             // The creator's label wins; the device's own only fills in when the link has none
             // (spec: `f10 pair --rtc` sets no label "so the device's own label wins").
@@ -1173,12 +1188,12 @@ pub(crate) mod tests {
         assert!(!state.topic_prefix_locked(NOW));
         state.data.settings.topic_prefix = "test".into();
         assert!(
-            state.mailboxes(NOW).is_empty(),
+            state.mailbox_topics(NOW).is_empty(),
             "desktop devices are never subscribed"
         );
         let phone = paired(&mut state, Subject::Device, &["orchestration:read"]);
         assert!(!state.bootstrap_allowed(NOW));
-        assert_eq!(state.mailboxes(NOW).len(), 1);
+        assert_eq!(state.mailbox_topics(NOW).len(), 1);
         assert_eq!(
             state.revoke_others(Some(&desktop.session_id), NOW).sessions,
             vec![phone.session_id]
@@ -1221,12 +1236,14 @@ pub(crate) mod tests {
         state.unpair(&second.session_id, link.clone());
         assert_eq!(state.data.pairing_links, std::slice::from_ref(&link));
 
-        // The parent fd never reaches a guest or its link.
-        for id in [&link.mailbox, &browser.mailbox] {
-            let topic = mailbox_topic("test", id);
-            assert!(state.mailbox(&topic, FrameSource::Ntfy, NOW).is_some());
-            assert_eq!(state.mailbox(&topic, FrameSource::Local, NOW), None);
-        }
+        // One mailbox for all of it, which the parent fd never reaches.
+        let topic = mailbox_topic("test", &link.mailbox);
+        assert_eq!(state.mailbox_topics(NOW), std::slice::from_ref(&topic));
+        let kind = MailboxKind::Guest {
+            share_id: share_id.clone(),
+        };
+        assert_eq!(state.mailbox(&topic, FrameSource::Ntfy, NOW), Some(kind));
+        assert_eq!(state.mailbox(&topic, FrameSource::Local, NOW), None);
 
         for _ in 1..MAX_GUEST_BROWSERS {
             assert!(!state.guest_full(&share_id, NOW));
@@ -1251,8 +1268,12 @@ pub(crate) mod tests {
         let (other_link, other) = guest(&mut state);
         let share_id = link.guest.unwrap();
 
+        // Its mailbox is read while a browser is in or a removed one may have to be told.
+        state.data.settings.topic_prefix = "test".into();
+        let topic = mailbox_topic("test", &link.mailbox);
         assert!(state.revoke_guest_link(&share_id));
         assert!(!state.revoke_guest_link(&share_id));
+        assert!(state.mailbox_topics(NOW).contains(&topic));
         assert!(state.live_device(&browser.session_id, NOW).is_some());
         assert_eq!(
             state.pair_device(&link.id, &client_keys(), None, NOW),
@@ -1269,6 +1290,9 @@ pub(crate) mod tests {
         let revoked = state.revoke_guest(&share_id, NOW);
         assert_eq!(revoked.sessions, [browser.session_id]);
         assert!(!state.revoke_guest(&share_id, NOW).changed);
+        assert!(state.mailbox(&topic, FrameSource::Ntfy, NOW).is_some());
+        assert!(state.mailbox_topics(NOW).contains(&topic));
+        assert!(!state.mailbox_topics(NOW + GUEST_TTL_MS).contains(&topic));
         assert_eq!(state.data.pairing_links, [other_link]);
 
         // A caller that isn't a guest can't keep one, and a link alone is a change too.

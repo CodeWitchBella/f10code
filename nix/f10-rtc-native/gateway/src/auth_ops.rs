@@ -1285,7 +1285,7 @@ mod tests {
         }
         assert_eq!(state.open_links(NOW).count(), MAX_OPEN_PAIRING_LINKS);
         assert_eq!(busy, 1_000 - MAX_OPEN_PAIRING_LINKS);
-        assert_eq!(state.mailboxes(NOW).len(), MAX_OPEN_PAIRING_LINKS + 1);
+        assert_eq!(state.mailbox_topics(NOW).len(), MAX_OPEN_PAIRING_LINKS + 1);
     }
 
     /// P9: URL rules, the prefix lock, and `settings:write` alone is not enough.

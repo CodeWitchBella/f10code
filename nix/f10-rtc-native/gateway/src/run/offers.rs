@@ -15,13 +15,14 @@ use super::output::log;
 use crate::peers::candidates::{self, Limit};
 use crate::peers::{Peer, PeerOptions, Reach};
 use crate::signaling::checks;
-use crate::signaling::frames::{MAX_PAYLOAD_BYTES, b64url_encode};
+use crate::signaling::frames::{MAX_PAYLOAD_BYTES, Reason, b64url_encode};
+use crate::signaling::limits::GuestBrowser;
 use crate::signaling::payload::{
     AnswerPayload, ENVIRONMENT_NAME_MAX_LENGTH, MessageType, OfferPayload, PublicKeys, ServerInfo,
     js_trim, mailbox_topic, utf16_len,
 };
 use crate::signaling::replay::Signer;
-use crate::store::{Device, FrameSource, MailboxKind, Subject, random_bytes};
+use crate::store::{Device, FrameSource, MailboxKind, PairingLink, State, Subject, random_bytes};
 
 const ORCHESTRATION_PROTOCOL_PARAM: &str = "orchestrationProtocol";
 const MAX_QUERY_NAME: usize = 32;
@@ -36,6 +37,18 @@ enum Outcome {
         frame: Vec<u8>,
     },
     Peer(u32),
+}
+
+/// Who sealed an offer: whoever has this link's code, or the device whose stored keys signed it.
+enum Sender {
+    Link {
+        link_id: String,
+        psk: PairingPsk,
+        /// A guest link's.
+        share: Option<String>,
+    },
+    /// Live, or revoked and to be told.
+    Device(Device),
 }
 
 fn decode_component(value: &str) -> String {
@@ -210,56 +223,45 @@ impl Gateway {
         {
             return Outcome::Dropped("remote access is off");
         }
-        let Some(mailbox) = state.mailbox(topic, source, wall) else {
-            return Outcome::Dropped("mailbox no longer read");
-        };
         let reach = match source {
             FrameSource::Local => Reach::Local,
             FrameSource::Ntfy => Reach::Remote,
         };
-        let env = state.environment_id().to_owned();
-        match mailbox {
-            MailboxKind::Pairing { link_id } => {
-                let Some(link) = state.link(&link_id) else {
-                    return Outcome::Dropped("link gone");
-                };
-                // The managed policy leaves only the desktop bootstrap (P14).
-                if !self.policy.remote_clients && link.subject != Subject::Desktop {
-                    return Outcome::Dropped("policy");
-                }
-                let share = link.guest.clone();
-                let Some(psk) = link.pairing_psk() else {
-                    return Outcome::Dropped("link");
-                };
-                let offer = match checks::open_pair_offer(frame, &env, &state.keys, &psk, wall) {
-                    Ok(offer) => offer,
-                    Err(reason) => return Outcome::Dropped(reason.as_str()),
-                };
+        let (sender, offer) = match self.open_frame(state, source, topic, frame, wall) {
+            Ok(opened) => opened,
+            Err(reason) => return Outcome::Dropped(reason),
+        };
+        match sender {
+            Sender::Link {
+                link_id,
+                psk,
+                share,
+            } => {
                 let Some(keys) = offer.keys.clone() else {
                     return Outcome::Dropped("malformed");
                 };
-                let guest = share.is_some();
-                if let Some(share) = &share
-                    && let Err(reason) = self.guest_offer(share, wall)
+                let guest = share.map(|share_id| GuestBrowser {
+                    share_id,
+                    kid: offer.kid.clone(),
+                });
+                if let Some(guest) = &guest
+                    && let Err(reason) = self.guest_offer(guest, wall)
                 {
                     return Outcome::Dropped(reason);
                 }
                 // Held from before the nonce is recorded: a busy environment leaves the link usable.
-                if !self.fd_room() || !self.slots.reserve_pending(None, guest) {
+                if !self.fd_room() || !self.slots.reserve_pending(None, guest.is_some()) {
                     return Outcome::Dropped("busy");
                 }
                 let signer = Signer::Pairing { link_id: &link_id };
                 if let Err(reason) = self.replay.accept(signer, &offer.nonce, offer.iat, wall) {
-                    self.slots.release_pending(guest);
+                    self.slots.release_pending(guest.is_some());
                     return Outcome::Dropped(reason.as_str());
                 }
-                if let Some(share) = &share {
-                    self.guest_offers.take(share, wall);
-                }
-                let full = share.is_some_and(|share| {
+                let full = guest.as_ref().is_some_and(|guest| {
                     self.state
                         .as_ref()
-                        .is_none_or(|s| s.guest_full(&share, wall))
+                        .is_none_or(|s| s.guest_full(&guest.share_id, wall))
                 });
                 let error = if !compatible_query(&offer.query, self.node_op) {
                     Some("orchestration_protocol_incompatible")
@@ -269,7 +271,7 @@ impl Gateway {
                     None
                 };
                 if let Some(error) = error {
-                    self.slots.release_pending(guest);
+                    self.slots.release_pending(guest.is_some());
                     let refused = self.refusal(
                         MessageType::PairAnswer,
                         &offer.nonce,
@@ -277,45 +279,39 @@ impl Gateway {
                         Some(&psk),
                         error,
                     );
-                    return refused_to(offer.reply, refused);
+                    return self.refuse(offer.reply, refused, guest.as_ref(), wall);
                 }
                 let kind = PeerKind::Pairing { link_id };
                 self.build_peer(kind, guest, offer, keys, reach, now)
             }
-            MailboxKind::Device { session_id } => {
-                let Some(device) = state.device(&session_id) else {
-                    return Outcome::Dropped("device gone");
-                };
-                let (keys, kid) = (device.keys(), device.kid.clone());
-                let share = device.guest.clone();
-                let guest = share.is_some();
-                let offer = match checks::open_offer(frame, &env, &state.keys, &keys, wall) {
-                    Ok(offer) => offer,
-                    Err(reason) => return Outcome::Dropped(reason.as_str()),
-                };
-                if offer.kid != kid {
-                    return Outcome::Dropped("kid");
-                }
-                if let Some(share) = &share
-                    && let Err(reason) = self.guest_offer(share, wall)
+            Sender::Device(device) if device.revoked_at.is_none() => {
+                let (session_id, keys, kid) =
+                    (device.session_id.clone(), device.keys(), device.kid);
+                let guest = device.guest.map(|share_id| GuestBrowser {
+                    share_id,
+                    kid: kid.clone(),
+                });
+                if let Some(guest) = &guest
+                    && let Err(reason) = self.guest_offer(guest, wall)
                 {
                     return Outcome::Dropped(reason);
                 }
-                if !self.fd_room() || !self.slots.reserve_pending(Some(&session_id), guest) {
+                if !self.fd_room()
+                    || !self
+                        .slots
+                        .reserve_pending(Some(&session_id), guest.is_some())
+                {
                     return Outcome::Dropped("busy");
                 }
                 if let Err(reason) =
                     self.replay
                         .accept(Signer::Device { kid: &kid }, &offer.nonce, offer.iat, wall)
                 {
-                    self.slots.release_pending(guest);
+                    self.slots.release_pending(guest.is_some());
                     return Outcome::Dropped(reason.as_str());
                 }
-                if let Some(share) = &share {
-                    self.guest_offers.take(share, wall);
-                }
                 if !compatible_query(&offer.query, self.node_op) {
-                    self.slots.release_pending(guest);
+                    self.slots.release_pending(guest.is_some());
                     let refused = self.refusal(
                         MessageType::Answer,
                         &offer.nonce,
@@ -323,7 +319,7 @@ impl Gateway {
                         None,
                         "orchestration_protocol_incompatible",
                     );
-                    return refused_to(offer.reply, refused);
+                    return self.refuse(offer.reply, refused, guest.as_ref(), wall);
                 }
                 // Resumed before the peer is built: a session that just ended builds none.
                 if self
@@ -332,7 +328,7 @@ impl Gateway {
                     .and_then(|s| s.resume(&session_id, &keys, wall))
                     .is_none()
                 {
-                    self.slots.release_pending(guest);
+                    self.slots.release_pending(guest.is_some());
                     return Outcome::Dropped("session not live");
                 }
                 self.mark_dirty();
@@ -340,21 +336,19 @@ impl Gateway {
                 let kind = PeerKind::Session { session_id };
                 self.build_peer(kind, guest, offer, keys, reach, now)
             }
-            MailboxKind::Revoked { session_id } => {
-                let Some(device) = state.device(&session_id) else {
-                    return Outcome::Dropped("device gone");
-                };
-                let (keys, kid) = (device.keys(), device.kid.clone());
-                let offer = match checks::open_offer(frame, &env, &state.keys, &keys, wall) {
-                    Ok(offer) => offer,
-                    Err(reason) => return Outcome::Dropped(reason.as_str()),
-                };
-                if offer.kid != kid {
-                    return Outcome::Dropped("kid");
-                }
+            Sender::Device(device) => {
+                let (keys, kid) = (device.keys(), device.kid);
+                let guest = device.guest.map(|share_id| GuestBrowser {
+                    share_id,
+                    kid: kid.clone(),
+                });
                 // Checked before the nonce is recorded: a device past its cap adds nothing to the
                 // window.
-                if !self.revoked_replies.available(&kid, wall) {
+                if guest
+                    .as_ref()
+                    .is_some_and(|guest| !self.guest_publishes.available(guest, wall))
+                    || !self.revoked_replies.available(&kid, guest.is_some(), wall)
+                {
                     return Outcome::Dropped("revoked reply cap");
                 }
                 if let Err(reason) =
@@ -363,29 +357,111 @@ impl Gateway {
                 {
                     return Outcome::Dropped(reason.as_str());
                 }
-                if !self.revoked_replies.take(&kid, wall) {
+                if !self.revoked_replies.take(&kid, guest.is_some(), wall) {
                     return Outcome::Dropped("revoked reply cap");
                 }
                 let refused =
                     self.refusal(MessageType::Answer, &offer.nonce, &keys, None, "revoked");
-                refused_to(offer.reply, refused)
+                self.refuse(offer.reply, refused, guest.as_ref(), wall)
             }
         }
     }
 
-    /// Whether a guest's verified offer may be answered at all; [`GuestOfferBudget::take`] once its
-    /// nonce is recorded.
-    ///
-    /// [`GuestOfferBudget::take`]: crate::signaling::limits::GuestOfferBudget::take
-    fn guest_offer(&mut self, share: &str, wall: u64) -> Result<(), &'static str> {
+    /// Opens a frame as whoever the topic belongs to. Costs at most two decryptions and one
+    /// signature check, whatever is sent.
+    fn open_frame(
+        &self,
+        state: &State,
+        source: FrameSource,
+        topic: &str,
+        frame: &[u8],
+        wall: u64,
+    ) -> Result<(Sender, OfferPayload), &'static str> {
+        let env = state.environment_id();
+        let device = |session_id: &str| state.device(session_id).cloned().ok_or("device gone");
+        let pair_offer = |link: &PairingLink| {
+            let psk = link.pairing_psk().ok_or("link")?;
+            let offer = checks::open_pair_offer(frame, env, &state.keys, &psk, wall);
+            let sender = Sender::Link {
+                link_id: link.id.clone(),
+                psk,
+                share: link.guest.clone(),
+            };
+            Ok::<_, &'static str>((sender, offer))
+        };
+        let (sender, offer) = match state
+            .mailbox(topic, source, wall)
+            .ok_or("mailbox no longer read")?
+        {
+            MailboxKind::Pairing { link_id } => {
+                let link = state.link(&link_id).ok_or("link gone")?;
+                // The managed policy leaves only the desktop bootstrap (P14).
+                if !self.policy.remote_clients && link.subject != Subject::Desktop {
+                    return Err("policy");
+                }
+                pair_offer(link)?
+            }
+            MailboxKind::Device { session_id } | MailboxKind::Revoked { session_id } => {
+                let device = device(&session_id)?;
+                let offer = checks::open_offer(frame, env, &state.keys, &device.keys(), wall);
+                (Sender::Device(device), offer)
+            }
+            MailboxKind::Guest { share_id } => {
+                // Only the link's code opens a pair offer, and nothing sealed with it opens as a
+                // browser's: which one this is needs no word of the sender's.
+                if let Some(link) = state.open_guest_link(&share_id, wall) {
+                    let (sender, offer) = pair_offer(link)?;
+                    if !matches!(offer, Err(Reason::Unopened)) {
+                        return offer.map(|offer| (sender, offer)).map_err(Reason::as_str);
+                    }
+                }
+                let mut browser = None;
+                let offer = checks::open_offer_from(
+                    frame,
+                    env,
+                    &state.keys,
+                    |kid| {
+                        browser = state.guest_browser(&share_id, kid).cloned();
+                        browser.as_ref().map(Device::keys)
+                    },
+                    wall,
+                );
+                let offer = offer.map_err(Reason::as_str)?;
+                (Sender::Device(browser.ok_or("device gone")?), Ok(offer))
+            }
+        };
+        offer.map(|offer| (sender, offer)).map_err(Reason::as_str)
+    }
+
+    /// A refusal to publish. It is what a guest's budget is for, so one that couldn't be sealed
+    /// costs nothing.
+    fn refuse(
+        &mut self,
+        reply: String,
+        frame: Option<Vec<u8>>,
+        guest: Option<&GuestBrowser>,
+        wall: u64,
+    ) -> Outcome {
+        let Some(frame) = frame else {
+            return Outcome::Dropped("could not seal a refusal");
+        };
+        if let Some(guest) = guest {
+            self.guest_publishes.take(guest, wall);
+        }
+        Outcome::Refused { reply, frame }
+    }
+
+    /// Whether a guest's verified offer may be answered at all. The publish itself is charged when
+    /// it goes out, so an offer that leads to none costs nothing.
+    fn guest_offer(&self, guest: &GuestBrowser, wall: u64) -> Result<(), &'static str> {
         if !self.takes_guests() {
             return Err("the server is too old for guests");
         }
         if !self.guest_fd_room() {
             return Err("busy");
         }
-        if !self.guest_offers.available(share, wall) {
-            return Err("guest offer cap");
+        if !self.guest_publishes.available(guest, wall) {
+            return Err("guest publish cap");
         }
         Ok(())
     }
@@ -394,7 +470,7 @@ impl Gateway {
     fn build_peer(
         &mut self,
         kind: PeerKind,
-        guest: bool,
+        guest: Option<GuestBrowser>,
         offer: OfferPayload,
         recipient: PublicKeys,
         reach: Reach,
@@ -403,7 +479,7 @@ impl Gateway {
         let options = PeerOptions {
             reach,
             pairing: matches!(kind, PeerKind::Pairing { .. }),
-            guest,
+            guest: guest.is_some(),
             stun: match reach {
                 Reach::Remote => self.stun_addrs.clone(),
                 Reach::Local => Vec::new(),
@@ -412,7 +488,7 @@ impl Gateway {
         let peer = match Peer::answer(&offer.sdp, options, now) {
             Ok(peer) => peer,
             Err(refusal) => {
-                self.slots.release_pending(guest);
+                self.slots.release_pending(guest.is_some());
                 log(format!("refused an offer: {refusal:?}"));
                 return Outcome::Dropped("offer refused");
             }
@@ -421,16 +497,16 @@ impl Gateway {
             peer,
             kind,
             local: reach == Reach::Local,
-            guest,
             offer: OfferCtx {
                 nonce: offer.nonce,
                 recipient,
                 label: offer.label,
                 // A guest replaces no session.
-                prev: offer.prev.filter(|_| !guest),
+                prev: offer.prev.filter(|_| guest.is_none()),
                 query: offer.query,
                 reply: offer.reply,
             },
+            guest,
             reply: None,
             pending: true,
             attached: false,
@@ -453,6 +529,14 @@ impl Gateway {
             return;
         };
         if entry.reply.is_none() {
+            return;
+        }
+        // Other offers may have used it up since this one was taken. Before anything is paired.
+        if let Some(guest) = &entry.guest
+            && !self.guest_publishes.available(guest, wall)
+        {
+            log(format!("peer {id}: guest publish cap"));
+            self.close_peer(id, now);
             return;
         }
         let reach = if entry.local {
@@ -562,6 +646,9 @@ impl Gateway {
                 if let (Some(mailbox), Some(entry)) = (payload.mb, self.peers.get_mut(&id))
                     && let Some(Reply::Ntfy { topic }) = entry.reply.take()
                 {
+                    if let Some(guest) = &entry.guest {
+                        self.guest_publishes.take(guest, wall);
+                    }
                     let held = Held {
                         peer: id,
                         mailbox,
@@ -606,11 +693,19 @@ impl Gateway {
     }
 
     fn deliver(&mut self, id: u32, frame: &[u8]) {
-        let Some(reply) = self.peers.get_mut(&id).and_then(|e| e.reply.take()) else {
+        let Some(entry) = self.peers.get_mut(&id) else {
+            return;
+        };
+        let Some(reply) = entry.reply.take() else {
             return;
         };
         match reply {
-            Reply::Ntfy { topic } => self.publish(&topic, frame),
+            Reply::Ntfy { topic } => {
+                if let Some(guest) = &entry.guest {
+                    self.guest_publishes.take(guest, now_ms());
+                }
+                self.publish(&topic, frame);
+            }
             Reply::Local { id: request } => {
                 self.local_waits.remove(&id);
                 if let Some(parent) = self.parent.as_mut() {
@@ -618,13 +713,6 @@ impl Gateway {
                 }
             }
         }
-    }
-}
-
-fn refused_to(reply: String, frame: Option<Vec<u8>>) -> Outcome {
-    match frame {
-        Some(frame) => Outcome::Refused { reply, frame },
-        None => Outcome::Dropped("could not seal a refusal"),
     }
 }
 
@@ -767,8 +855,8 @@ mod tests {
         );
     }
 
-    /// Without a Node that serves them a guest's offers go nowhere; a full guest is told so, and past
-    /// its budget it is dropped before it costs anything.
+    /// A guest's link and browsers share a mailbox, and only the code or the stored keys tell whose
+    /// frame it is. Only what is published is charged to the guest's budget.
     #[test]
     fn guest_offers() {
         use f10_rtc_crypto::pairing_psk;
@@ -793,83 +881,105 @@ mod tests {
         let (link, code) = state.create_guest_link("admin", wall).unwrap();
         let env = state.keys.public.clone();
         let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
-        let keys = EnvironmentKeys::generate().unwrap();
         let psk = pairing_psk(&code);
-        let offer = |gateway: &mut Gateway, source| {
+        // Everything goes to the link's own mailbox. `claimed` is the `kid` the frame carries.
+        let send = |gateway: &mut Gateway, keys: &EnvironmentKeys, claimed: &str, pairing| {
+            let (typ, answer) = if pairing {
+                (MessageType::PairOffer, MessageType::PairAnswer)
+            } else {
+                (MessageType::Offer, MessageType::Answer)
+            };
+            let psk = pairing.then_some(&psk);
             let payload = OfferPayload {
                 v: 1,
-                typ: MessageType::PairOffer.as_str().into(),
+                typ: typ.as_str().into(),
                 env: "env-1".into(),
-                kid: keys.kid.clone(),
+                kid: claimed.into(),
                 iat: now_ms(),
                 reply: format!("f10-reply-{}", nonce().unwrap()),
                 nonce: nonce().unwrap(),
                 sdp: "v=0".into(),
                 query: "orchestrationProtocol=2".into(),
-                keys: Some(keys.public.clone()),
+                keys: pairing.then(|| keys.public.clone()),
                 label: None,
                 prev: None,
             };
-            let frame = checks::seal_payload(
-                "env-1",
-                MessageType::PairOffer,
-                &payload,
-                &keys.kid,
-                &keys.sig,
-                &env,
-                Some(&psk),
-            )
-            .unwrap();
+            let json = serde_json::to_vec(&payload).unwrap();
+            let (_, kem) = crate::signaling::keys::raw_public_keys(&env).unwrap();
+            let frame =
+                crate::signaling::frames::seal("env-1", typ, &json, &keys.sig, &kem, psk).unwrap();
             let topic = mailbox_topic("test", &link.mailbox);
-            match gateway.offer(source, &topic, &frame, Instant::now()) {
+            match gateway.offer(FrameSource::Ntfy, &topic, &frame, Instant::now()) {
                 Outcome::Dropped(reason) => reason.to_owned(),
-                Outcome::Refused { frame, .. } => checks::open_answer(
-                    &frame,
-                    "env-1",
-                    MessageType::PairAnswer,
-                    &keys.kem,
-                    &env,
-                    Some(&psk),
-                    now_ms(),
-                )
-                .unwrap()
-                .error
-                .unwrap(),
+                Outcome::Refused { frame, .. } => {
+                    checks::open_answer(&frame, "env-1", answer, &keys.kem, &env, psk, now_ms())
+                        .unwrap()
+                        .error
+                        .unwrap()
+                }
                 Outcome::Peer(_) => "answered".into(),
             }
         };
+        let join =
+            |gateway: &mut Gateway, keys: &EnvironmentKeys| send(gateway, keys, &keys.kid, true);
+        let dial =
+            |gateway: &mut Gateway, keys: &EnvironmentKeys| send(gateway, keys, &keys.kid, false);
+        let newcomer = EnvironmentKeys::generate().unwrap();
         gateway.node_for_test("env-1", [1, 2]);
         assert_eq!(
-            offer(&mut gateway, FrameSource::Ntfy),
+            join(&mut gateway, &newcomer),
             "the server is too old for guests"
         );
         gateway.node_ready_for_test("env-1");
-        let local = offer(&mut gateway, FrameSource::Local);
-        assert_eq!(local, offer_to_nobody(&mut gateway));
-        // Every check passed, up to str0m.
-        assert_eq!(offer(&mut gateway, FrameSource::Ntfy), "offer refused");
-        for _ in 0..MAX_GUEST_BROWSERS {
-            let keys = EnvironmentKeys::generate().unwrap();
-            let state = gateway.state.as_mut().unwrap();
-            state
-                .pair_device(&link.id, &keys.public, None, wall)
-                .unwrap();
+        let topic = mailbox_topic("test", &link.mailbox);
+        assert!(matches!(
+            gateway.offer(FrameSource::Local, &topic, b"", Instant::now()),
+            Outcome::Dropped("mailbox no longer read")
+        ));
+
+        let browsers: Vec<EnvironmentKeys> = (0..MAX_GUEST_BROWSERS)
+            .map(|_| {
+                let keys = EnvironmentKeys::generate().unwrap();
+                let state = gateway.state.as_mut().unwrap();
+                state
+                    .pair_device(&link.id, &keys.public, None, wall)
+                    .unwrap();
+                keys
+            })
+            .collect();
+        // Every check passed, up to str0m. No answer went out, so none of these is charged.
+        for _ in 0..6 {
+            assert_eq!(dial(&mut gateway, &browsers[0]), "offer refused");
         }
-        for _ in 1..16 {
-            assert_eq!(offer(&mut gateway, FrameSource::Ntfy), "guest_full");
+        // Naming a browser, or having only the link's code, makes nobody one.
+        let named = &browsers[0].kid;
+        assert_eq!(send(&mut gateway, &newcomer, named, false), "signature");
+        assert_eq!(send(&mut gateway, &newcomer, named, true), "kid");
+        assert_eq!(dial(&mut gateway, &newcomer), "kid");
+
+        for _ in 0..4 {
+            assert_eq!(join(&mut gateway, &newcomer), "guest_full");
         }
-        assert_eq!(offer(&mut gateway, FrameSource::Ntfy), "guest offer cap");
+        assert_eq!(join(&mut gateway, &newcomer), "guest publish cap");
+        assert_eq!(dial(&mut gateway, &browsers[0]), "offer refused");
+
+        // The link gone, its code opens nothing, and the mailbox stays its browsers'.
+        let state = gateway.state.as_mut().unwrap();
+        assert!(state.revoke_guest_link(link.guest.as_deref().unwrap()));
+        assert_eq!(join(&mut gateway, &newcomer), "unopened");
+        assert_eq!(dial(&mut gateway, &browsers[0]), "offer refused");
+        let state = gateway.state.as_mut().unwrap();
+        state.revoke_guest(link.guest.as_deref().unwrap(), wall);
+        for browser in &browsers[..2] {
+            for _ in 0..3 {
+                assert_eq!(dial(&mut gateway, browser), "revoked");
+            }
+            assert_eq!(dial(&mut gateway, browser), "revoked reply cap");
+        }
+        // Ten publishes for this guest by now.
+        assert_eq!(dial(&mut gateway, &browsers[2]), "revoked reply cap");
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Why an offer for a mailbox that isn't there is dropped.
-    fn offer_to_nobody(gateway: &mut Gateway) -> &'static str {
-        let topic = mailbox_topic("test", &"A".repeat(22));
-        match gateway.offer(FrameSource::Local, &topic, b"", Instant::now()) {
-            Outcome::Dropped(reason) => reason,
-            _ => panic!("answered"),
-        }
     }
 
     /// A host with 16 addresses still pairs: its answer keeps the srflx candidate and as many
@@ -926,7 +1036,7 @@ mod tests {
                 link_id: link.id.clone(),
             },
             local: false,
-            guest: false,
+            guest: None,
             offer: OfferCtx {
                 nonce: nonce.clone(),
                 recipient: device.public.clone(),

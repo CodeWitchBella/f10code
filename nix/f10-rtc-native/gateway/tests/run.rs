@@ -1882,7 +1882,9 @@ fn guest_browsers_join_and_dial_over_ntfy() {
         assert_eq!(answer.name, None, "a guest isn't told the computer's name");
         (keys, answer.mb.unwrap())
     });
-    assert_ne!(browsers[0].1, browsers[1].1);
+    // Theirs is the link's mailbox, which is read already.
+    assert_eq!([&browsers[0].1, &browsers[1].1], [&mailbox; 2]);
+    assert_eq!(stub.subscriptions(), 1);
     let state = gw.state();
     let links = state["pairingLinks"].as_array().unwrap();
     assert_eq!(links.iter().filter(|l| l["guest"] == share).count(), 1);
@@ -1972,7 +1974,6 @@ mod ntfy_stub {
         }
 
         /// How often anyone subscribed, streams that ended included.
-        #[cfg(feature = "dev")]
         pub fn subscriptions(&self) -> usize {
             self.inner.0.lock().unwrap().subscriptions
         }

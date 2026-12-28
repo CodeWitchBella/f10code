@@ -25,8 +25,11 @@ impl Gateway {
     /// One `f10-auth` message from peer `id`. Only session peers carry channels (pairing peers
     /// never open one, r5 P5); every request re-reads the caller's session from the store.
     pub fn auth_message(&mut self, id: u32, binary: bool, data: &[u8], now: Instant) {
-        let Some(PeerKind::Session { session_id }) =
-            self.peers.get(&id).filter(|e| !e.guest).map(|e| &e.kind)
+        let Some(PeerKind::Session { session_id }) = self
+            .peers
+            .get(&id)
+            .filter(|e| e.guest.is_none())
+            .map(|e| &e.kind)
         else {
             return;
         };

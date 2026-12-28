@@ -34,7 +34,7 @@ use crate::auth_probe::ProbeError;
 use crate::hooks::listener::Delivery;
 use crate::peers::{Chan, Peer, PeerEvent};
 use crate::policy::{Policy, Source};
-use crate::signaling::limits::{GuestOfferBudget, PeerSlots, RevokedReplyBudget};
+use crate::signaling::limits::{GuestBrowser, GuestPublishBudget, PeerSlots, RevokedReplyBudget};
 use crate::signaling::local::{ParentLink, Request};
 use crate::signaling::ntfy::{Category, Failure, Ntfy, Publisher, SubEvent, SubStop};
 use crate::signaling::payload::PublicKeys;
@@ -135,9 +135,9 @@ pub(super) struct PeerEntry {
     pub kind: PeerKind,
     /// The offer came over the parent fd (design §3.3; S4 review F9).
     pub local: bool,
-    /// Pairs or carries a guest. Kept here: the store may have dropped the record before the peer
-    /// has ended.
-    pub guest: bool,
+    /// The guest's browser it pairs or carries. Kept here: the store may have dropped the record
+    /// before the peer has ended.
+    pub guest: Option<GuestBrowser>,
     pub offer: OfferCtx,
     /// Until the answer goes out.
     pub reply: Option<Reply>,
@@ -334,7 +334,7 @@ pub struct Gateway {
     pub(super) slots: PeerSlots,
     pub(super) replay: ReplayWindows,
     pub(super) revoked_replies: RevokedReplyBudget,
-    pub(super) guest_offers: GuestOfferBudget,
+    pub(super) guest_publishes: GuestPublishBudget,
     /// New session → the session it revokes when it first connects. In memory only: an older
     /// gateway refuses a state file with a field it doesn't know, so this can't be stored. A
     /// restart in between leaves the old session until it expires.
@@ -529,7 +529,7 @@ impl Gateway {
             slots: PeerSlots::default(),
             replay: ReplayWindows::default(),
             revoked_replies: RevokedReplyBudget::default(),
-            guest_offers: GuestOfferBudget::default(),
+            guest_publishes: GuestPublishBudget::default(),
             replaces: HashMap::new(),
             fd_budget: startup.fd_limit.saturating_sub(FD_RESERVE),
             parent,
@@ -1454,7 +1454,7 @@ impl Gateway {
 
     /// Whether another guest's peer fits: guests get at most a quarter of the descriptors.
     pub(super) fn guest_fd_room(&self) -> bool {
-        let guests = self.peers.values().filter(|e| e.guest);
+        let guests = self.peers.values().filter(|e| e.guest.is_some());
         let used: usize = guests.map(|e| e.peer.fds().len()).sum();
         used + SOCKETS_PER_PEER <= self.fd_budget / 4 && self.fd_room()
     }
@@ -1531,7 +1531,7 @@ impl Gateway {
                     };
                     self.auth.remove(&id);
                     if entry.pending {
-                        self.slots.release_pending(entry.guest);
+                        self.slots.release_pending(entry.guest.is_some());
                     }
                     if entry.attached
                         && let PeerKind::Session { session_id } = &entry.kind
@@ -1568,7 +1568,7 @@ impl Gateway {
     }
 
     fn channel_open(&mut self, id: u32, chan: Chan, now: Instant) {
-        let guest = self.peers.get(&id).is_some_and(|e| e.guest);
+        let guest = self.peers.get(&id).is_some_and(|e| e.guest.is_some());
         match chan {
             Chan::Http if guest => self.main_open(id, Chan::Http, now),
             // The peer ends itself before it says this; a second line.
@@ -1601,7 +1601,7 @@ impl Gateway {
             return;
         };
         let session_id = session_id.clone();
-        let guest = entry.guest;
+        let guest = entry.guest.is_some();
         if entry.pending {
             entry.pending = false;
             self.slots.release_pending(guest);
@@ -1703,7 +1703,7 @@ impl Gateway {
         };
         // Neither the peer nor the store alone decides what a guest gets.
         let guest = device.is_guest();
-        if guest != entry.guest || (guest && (chan != Chan::Http || entry.local)) {
+        if guest != entry.guest.is_some() || (guest && (chan != Chan::Http || entry.local)) {
             self.close_peer(id, now);
             return;
         }
@@ -1806,7 +1806,7 @@ impl Gateway {
                 .sum::<usize>();
             let queued = if id == sender { queued + len } else { queued };
             *sessions.entry(session_id).or_default() += queued;
-            peers.push((session_id, entry.guest && queued > 0, queued, id));
+            peers.push((session_id, entry.guest.is_some() && queued > 0, queued, id));
         }
         peers
             .into_iter()
@@ -2001,10 +2001,7 @@ impl Gateway {
             let s = state.settings();
             let on = self.policy.remote_clients && s.remote_enabled && s.remote_ready();
             on.then(|| {
-                let mut topics: Vec<String> =
-                    state.mailboxes(wall).into_iter().map(|m| m.topic).collect();
-                topics.sort();
-                topics.dedup();
+                let topics = state.mailbox_topics(wall);
                 (Ntfy::new(&s.ntfy_url, &s.ntfy_token), topics)
             })
         });
@@ -2264,7 +2261,10 @@ mod tests {
                 session_id: device.session_id.clone(),
             },
             local,
-            guest: device.is_guest(),
+            guest: device.guest.clone().map(|share_id| GuestBrowser {
+                share_id,
+                kid: device.kid.clone(),
+            }),
             offer: OfferCtx {
                 nonce: String::new(),
                 recipient: device.keys(),

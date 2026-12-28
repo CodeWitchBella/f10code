@@ -95,8 +95,37 @@ pub fn open_offer(
     signer: &PublicKeys,
     now_ms: u64,
 ) -> Result<OfferPayload, Reason> {
+    let opened = frames::open(frame, environment_id, MessageType::Offer, &keys.kem, None)?;
+    check_offer(&opened, environment_id, signer, now_ms)
+}
+
+/// As [`open_offer`], on a mailbox that several devices share: `signer` finds the stored keys of the
+/// sealed `kid`. That claim only picks the one signature that is checked, so a frame from someone
+/// who isn't among them costs no more than any other.
+pub fn open_offer_from(
+    frame: &[u8],
+    environment_id: &str,
+    keys: &EnvironmentKeys,
+    signer: impl FnOnce(&str) -> Option<PublicKeys>,
+    now_ms: u64,
+) -> Result<OfferPayload, Reason> {
+    #[derive(serde::Deserialize)]
+    struct Claim {
+        kid: String,
+    }
+    let opened = frames::open(frame, environment_id, MessageType::Offer, &keys.kem, None)?;
+    let claim: Claim = decode_json(&opened.payload)?;
+    let signer = signer(&claim.kid).ok_or(Reason::Kid)?;
+    check_offer(&opened, environment_id, &signer, now_ms)
+}
+
+fn check_offer(
+    opened: &frames::Opened,
+    environment_id: &str,
+    signer: &PublicKeys,
+    now_ms: u64,
+) -> Result<OfferPayload, Reason> {
     let typ = MessageType::Offer;
-    let opened = frames::open(frame, environment_id, typ, &keys.kem, None)?;
     let (sig, _) = raw_public_keys(signer).ok_or(Reason::Kid)?;
     if !opened.verify(&sig) {
         return Err(Reason::Signature);

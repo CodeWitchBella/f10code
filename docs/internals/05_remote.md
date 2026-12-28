@@ -114,6 +114,13 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   hour overall (in memory), then silence: each reply is a publish from the budget live devices
   reconnect with. The client treats `revoked` as blocked and redials only on a user action, not on
   wakeups. Revocation only marks sessions, so the `f10_rtc_devices` row survives for the window.
+- **A guest has one mailbox and its own publish budget.** Anyone the link was passed on to can make
+  the gateway publish from the budget devices reconnect with. So a guest's link and all its browsers
+  share the link's mailbox (joining needs no new subscription, which ntfy counts as a request too),
+  and every answer and refusal to guests comes out of caps sized for the smallest ntfy limits we
+  document ([`limits.rs`](../../nix/f10-rtc-native/gateway/src/signaling/limits.rs)). The guest page's
+  redials have to fit them. Who sent a frame there is decided by what opens it, the link's code or a
+  stored browser key; the sealed `kid` only picks which one signature to check.
 - **A replaced session ends at the new one's first connection, not at pairing.** The pair offer names
   the old key and carries that key's signature over the environment's id and key and the new key, so only a device
   that holds the old key can end its session. Until the new pairing has connected once it may still

@@ -34,4 +34,6 @@ The proxy keeps no access log, allows 32 KB of request headers (the environment'
 
 These are the self-hosted values from the user doc, except one. A device dial costs about three requests, and the environment keeps one subscription and publishes one answer per dial, building at most 16 peers at once, so the request and subscription limits hold even through a reconnect storm. The daily message limit is raised from 500 because the environment has no tier here: every answer comes out of its address's budget, which it may share with other environments and phones behind one public address. Raise another limit only when its 429s show up.
 
+Lowering the request or daily limits, here or in the user doc, needs the gateway's guest caps ([`limits.rs`](../../nix/f10-rtc-native/gateway/src/signaling/limits.rs)) lowered too: they are what keeps a guest link's holder from using up the environment's budget.
+
 ntfy also caps a topic name at 64 characters (F10's longest is 62), a subscription at 150 topics, and a body at 4,095 bytes (F10 sends at most 4,079).
