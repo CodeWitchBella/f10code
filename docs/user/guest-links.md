@@ -39,6 +39,7 @@ They can attach up to 4 files to a message, 10 MB in total.
 ## Good to know
 
 - Anyone who has the link can join while it is open. Send it privately, and revoke it once your guest is in.
+- A browser keeps the opened link in its history, which may sync to other devices. On a shared computer, open it in a private window.
 - The connection is end-to-end encrypted, but whoever hosts the web app that the link opens could read what the guest reads.
 - The guest's browser and your computer learn each other's network addresses.
 - There is no relay, so guests on some networks can't connect.

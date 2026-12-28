@@ -1,5 +1,6 @@
 // The first import of `bootstrap.ts`, and free of imports itself: a guest link's fragment holds its
-// code, so it leaves the address bar and the history before any other code of the app runs.
+// code, so it leaves the address bar and the tab's back list before any other code of the app runs.
+// The browser's own list of visited pages keeps the whole link: a page can't take it out of there.
 import { isGuestPage } from "../guestPage";
 
 export interface GuestAddress {
