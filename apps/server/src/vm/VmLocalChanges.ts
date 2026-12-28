@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
-export const MAX_LOCAL_CHANGES_BYTES = 50 * 1024 * 1024;
+const MAX_LOCAL_CHANGES_BYTES = 50 * 1024 * 1024;
 const MAX_LISTED_FILES = 20;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 // Every file is read, on a disk that may be slow.
@@ -97,7 +97,7 @@ interface Change {
 }
 
 /** `git status --porcelain=v2 -z --no-renames`, as the paths of each kind. */
-export const parseStatus = (stdout: string) => {
+const parseStatus = (stdout: string) => {
   const changes: Array<Change> = [];
   const conflicts: Array<string> = [];
   const repositories: Array<string> = [];
