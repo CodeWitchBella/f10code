@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  AuthSessionId,
   ChatAttachmentId,
   CommandId,
   EventId,
@@ -120,24 +121,25 @@ const layerAnalytics = AnalyticsService.layer.pipe(
   ),
   Layer.provide(FetchHttpClient.layer),
 );
-const layerTest = GuestShareService.layer.pipe(
-  Layer.provideMerge(GuestShareReconciler.layer),
-  Layer.provideMerge(GatewayGuests.layer),
+const layerWithoutReconciler = GatewayGuests.layer.pipe(
   Layer.provideMerge(
     CommandOutputHub.layer.pipe(
       Layer.provideMerge(layerOrchestration.pipe(Layer.provide(layerCleanup))),
     ),
   ),
-  Layer.provide(layerProviders),
   Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
-  Layer.provide(layerAnalytics),
-  Layer.provide(DocumentText.layer),
   Layer.provideMerge(layerConfig),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
+const layerTest = GuestShareService.layer.pipe(
+  Layer.provideMerge(GuestShareReconciler.layer),
+  Layer.provide(layerProviders),
+  Layer.provide(layerAnalytics),
+  Layer.provideMerge(layerWithoutReconciler),
+);
 const threadId = ThreadId.make("thread:guest-share-service");
 
-const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
+const createThread = Effect.fn(function* (threadId: ThreadId) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   yield* orchestrator.dispatch({
     type: "thread.create",
@@ -153,6 +155,11 @@ const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
     createdBy: "user",
     creationSource: "web",
   });
+});
+
+const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* createThread(threadId);
   const guestShares = yield* GuestShareService.GuestShareService;
   const gateway = yield* makeGuestGateway;
   const shareId = yield* gateway.create;
@@ -160,20 +167,21 @@ const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
   return { orchestrator, guestShares, gateway, guest: GuestShareId.make(shareId) };
 });
 const shareThread = shareThreadFor(threadId);
+const browser = AuthSessionId.make("guest-browser");
 /** A guest of the gateway that no thread has. */
 const stranger = GuestShareId.make("stranger".padEnd(22, "A"));
 
 it.effect("lets every browser in as the one named guest until the owner stops sharing", () =>
   Effect.gen(function* () {
     const { orchestrator, guestShares, guest } = yield* shareThread;
-    assert.equal((yield* Effect.flip(guestShares.stream(guest))).reason, "unnamed");
+    assert.equal((yield* Effect.flip(guestShares.stream(guest, browser))).reason, "unnamed");
     assert.equal((yield* guestShares.session(guest)).guestName, null);
     assert.equal((yield* guestShares.redeem(guest, { name: "Sam" })).guestName, "Sam");
     // A second browser that asked before the first one answered.
     assert.equal((yield* guestShares.redeem(guest, { name: "Eve" })).guestName, "Sam");
-    yield* guestShares.check(guest);
+    yield* guestShares.session(guest);
 
-    const events = yield* guestShares.stream(guest);
+    const events = yield* guestShares.stream(guest, browser);
     yield* orchestrator.dispatch({
       type: "thread.guest-share.close",
       commandId: CommandId.make("close-guest-share"),
@@ -184,8 +192,8 @@ it.effect("lets every browser in as the one named guest until the owner stops sh
       received.map((event) => (event.type === "thread" ? event.item.kind : event.type)),
       ["view", "snapshot", "ended"],
     );
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.stream(guest))));
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.check(guest))));
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.stream(guest, browser))));
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.session(guest))));
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -193,7 +201,7 @@ it.effect("streams the owner's thread events after the share and a snapshot", ()
   Effect.gen(function* () {
     const { orchestrator, guestShares, guest } = yield* shareThread;
     yield* guestShares.redeem(guest, { name: "Sam" });
-    const events = yield* guestShares.stream(guest);
+    const events = yield* guestShares.stream(guest, browser);
     yield* orchestrator.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make("owner-message"),
@@ -242,7 +250,7 @@ it.effect("starts a stream with the runs and items already in the thread", () =>
       creationSource: "web",
     });
     const [view, snapshot] = Array.from(
-      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(guest), 2)),
+      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(guest, browser), 2)),
     );
     assert.equal(view?.type, "view");
     if (snapshot?.type !== "thread" || snapshot.item.kind !== "snapshot") {
@@ -269,7 +277,7 @@ it.effect(
       const itemId = TurnItemId.make("item:delta");
 
       const collecting = yield* Stream.runCollect(
-        yield* guestShares.stream(guest, {
+        yield* guestShares.stream(guest, browser, {
           compactTurnItems: true,
           dedupeBodies: true,
           compactIds: true,
@@ -365,7 +373,7 @@ it.effect("refuses new links and every guest request while the beta is off", () 
   Effect.gen(function* () {
     const { guestShares, gateway, guest } = yield* shareThread;
     yield* guestShares.redeem(guest, { name: "Sam" });
-    const collecting = yield* Stream.runCollect(yield* guestShares.stream(guest)).pipe(
+    const collecting = yield* Stream.runCollect(yield* guestShares.stream(guest, browser)).pipe(
       Effect.forkChild,
     );
     const settings = yield* ServerSettings.ServerSettingsService;
@@ -375,10 +383,10 @@ it.effect("refuses new links and every guest request while the beta is off", () 
     assert.isFalse(received.some((event) => event.type === "ended"));
     const refused = guestShares.create({ threadId, shareId: yield* gateway.create });
     assert.equal((yield* Effect.flip(refused)).reason, "disabled");
-    assert.equal((yield* Effect.flip(guestShares.check(guest))).reason, "inactive");
+    assert.equal((yield* Effect.flip(guestShares.session(guest))).reason, "inactive");
     // Turning it back on lets the same guest back in.
     yield* settings.updateSettings({ guestSharingEnabled: true });
-    assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.check(guest))));
+    assert.isTrue(Exit.isSuccess(yield* Effect.exit(guestShares.session(guest))));
   }).pipe(Effect.provide(layerTest)),
 );
 
@@ -386,7 +394,7 @@ it.effect("ends an open guest stream when the link expires", () =>
   Effect.gen(function* () {
     const { guestShares, guest } = yield* shareThread;
     yield* guestShares.redeem(guest, { name: "Sam" });
-    const collecting = yield* Stream.runCollect(yield* guestShares.stream(guest)).pipe(
+    const collecting = yield* Stream.runCollect(yield* guestShares.stream(guest, browser)).pipe(
       Effect.forkChild,
     );
     yield* TestClock.adjust("25 hours");
@@ -499,7 +507,7 @@ it.effect("gives the guest a command's detail and output, but no file diffs", ()
       assert.doesNotHaveAnyKeys(change, ["diffStr", "oldStr", "newStr"]);
     }
     const frames = Array.from(
-      yield* Stream.runCollect(yield* guestShares.commandOutput(guest, command)),
+      yield* Stream.runCollect(yield* guestShares.commandOutput(guest, browser, command)),
     );
     assert.deepEqual(frames, [
       { kind: "replace", text: "/work/src/auth.ts\n", truncated: false, running: false },
@@ -508,7 +516,7 @@ it.effect("gives the guest a command's detail and output, but no file diffs", ()
     const refused: ReadonlyArray<Effect.Effect<unknown, GuestShareService.GuestShareAccessError>> =
       [
         guestShares.item(stranger, command),
-        guestShares.commandOutput(stranger, command),
+        guestShares.commandOutput(stranger, browser, command),
         guestShares.item(guest, "item:elsewhere"),
       ];
     for (const request of refused) {
@@ -530,7 +538,7 @@ it.effect("gives the guest a failed edit without the text it tried to write", ()
       });
     const before = yield* failedEdit("item:failed-before");
 
-    const events = yield* guestShares.stream(guest);
+    const events = yield* guestShares.stream(guest, browser);
     const during = yield* failedEdit("item:failed-during");
     const detail = (yield* guestShares.item(guest, before)).item;
     yield* orchestrator.dispatch({
@@ -624,7 +632,7 @@ it.effect("pages the guest back through turns older than the stream's snapshot",
     });
 
     const [, opening] = Array.from(
-      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(guest), 2)),
+      yield* Stream.runCollect(Stream.take(yield* guestShares.stream(guest, browser), 2)),
     );
     if (opening?.type !== "thread" || opening.item.kind !== "snapshot") {
       return assert.fail("Expected the thread snapshot second.");
@@ -667,7 +675,7 @@ it.effect.each(["thread.guest-share.close", "thread.archive"] as const)(
         output: "before-close\n",
       });
       const opened = yield* Deferred.make<void>();
-      const collecting = yield* (yield* guestShares.commandOutput(guest, command)).pipe(
+      const collecting = yield* (yield* guestShares.commandOutput(guest, browser, command)).pipe(
         Stream.tap(() => Deferred.succeed(opened, undefined)),
         Stream.runCollect,
         Effect.forkChild,
@@ -682,7 +690,9 @@ it.effect.each(["thread.guest-share.close", "thread.archive"] as const)(
       yield* TestClock.adjust("1 second");
       const frames = Array.from(yield* Fiber.join(collecting));
       assert.isFalse(frames.some((frame) => frame.text.includes("SECRET_AFTER_CLOSE")));
-      assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.commandOutput(guest, command))));
+      assert.isTrue(
+        Exit.isFailure(yield* Effect.exit(guestShares.commandOutput(guest, browser, command))),
+      );
     }).pipe(Effect.provide(layerTest)),
 );
 
@@ -697,7 +707,7 @@ it.effect("ends a running command's output when the link expires", () =>
       output: "before-expiry\n",
     });
     const opened = yield* Deferred.make<void>();
-    const collecting = yield* (yield* guestShares.commandOutput(guest, command)).pipe(
+    const collecting = yield* (yield* guestShares.commandOutput(guest, browser, command)).pipe(
       Stream.tap(() => Deferred.succeed(opened, undefined)),
       Stream.runCollect,
       Effect.forkChild,
@@ -806,7 +816,7 @@ it.effect("revokes the guest at the gateway when its thread stops having it", ()
     });
     assert.deepEqual(yield* Queue.take(gateway.revocations), { type: "revokeGuestLink", shareId });
     // The browsers that joined stay.
-    yield* guestShares.check(guest);
+    yield* guestShares.session(guest);
 
     yield* orchestrator.dispatch({
       type: "thread.archive",
@@ -829,7 +839,7 @@ it.effect("revokes the guest at the gateway when its thread stops having it", ()
 it.effect("follows the gateway when it closes a link or drops the guest", () =>
   Effect.gen(function* () {
     const { guestShares, gateway, guest } = yield* joinedGuest;
-    const watching = yield* Stream.runCollect(yield* guestShares.stream(guest)).pipe(
+    const watching = yield* Stream.runCollect(yield* guestShares.stream(guest, browser)).pipe(
       Effect.forkChild,
     );
     yield* gateway.closeLink(guest);
@@ -997,16 +1007,14 @@ it.effect("refuses too many files, too many bytes, and images that are not what 
         { type: "file", name: "notes.rtf", mimeType: "application/rtf", sizeBytes: 17 },
       ],
     );
-    // Agents read a guest's documents through the same extracted text as the owner's uploads.
+    // No parser has opened it: the owner hasn't sent the message.
     const { attachmentsDir } = yield* ServerConfig.ServerConfig;
     const document = resolveAttachmentPath({
       attachmentsDir,
       attachment: message!.attachments![2]!,
     });
     assert.isNotNull(document);
-    const extracted = yield* DocumentText.resolveExtractedTextPath(document);
-    assert.isDefined(extracted);
-    assert.equal(yield* (yield* FileSystem.FileSystem).readFileString(extracted), "Available");
+    assert.isUndefined(yield* DocumentText.resolveExtractedTextPath(document));
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
@@ -1343,7 +1351,7 @@ it.effect("serves an image on the host only when an agent reply the guest sees s
 
     // The guest's page opens, and its stream sends the replies the fork inherits.
     const sent = yield* Queue.unbounded<GuestStreamEvent>();
-    yield* Stream.runForEach(yield* guestShares.stream(guest), (event) =>
+    yield* Stream.runForEach(yield* guestShares.stream(guest, browser), (event) =>
       Queue.offer(sent, event),
     ).pipe(Effect.forkScoped);
     const sentItem = Effect.fn(function* (id: string) {
@@ -1535,7 +1543,7 @@ it.effect(
       const [, opening] = Array.from(
         yield* Stream.runCollect(
           Stream.take(
-            yield* guestShares.stream(guest, {
+            yield* guestShares.stream(guest, browser, {
               compactTurnItems: true,
               dedupeBodies: true,
               compactIds: true,
@@ -1571,5 +1579,129 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
+it.effect("takes one message at a time from a guest, and none it would refuse", () =>
+  Effect.gen(function* () {
+    const { guestShares, guest, shareId } = yield* joinedGuest;
+    let read = 0;
+    const receive = Effect.sync(() => {
+      read += 1;
+    });
+    const take = (bodyBytes = 0) =>
+      guestShares.takeMessage(guest, bodyBytes, receive).pipe(
+        Effect.as("taken" as const),
+        Effect.catch(({ reason }) => Effect.succeed(reason)),
+      );
+    const arriving = yield* Deferred.make<void>();
+    const arrived = yield* Deferred.make<void>();
+    const first = yield* guestShares
+      .takeMessage(
+        guest,
+        0,
+        Deferred.succeed(arriving, undefined).pipe(Effect.andThen(Deferred.await(arrived))),
+      )
+      .pipe(Effect.forkChild);
+    yield* Deferred.await(arriving);
+    assert.equal(yield* take(), "sending");
+    yield* Deferred.succeed(arrived, undefined);
+    yield* Fiber.join(first);
+    assert.equal(yield* take(), "taken");
+    assert.equal(yield* take(1024 * MIB), "files_busy");
+    assert.equal(read, 1);
+
+    for (let index = 0; index < 3; index += 1) {
+      yield* guestShares.submit(guest, { shareId, text: `note ${index}` }, []);
+    }
+    assert.equal(yield* take(), "busy");
+    assert.equal(read, 1);
+    // One that got past that together with others leaves no file either.
+    const before = yield* storedFiles;
+    const files = yield* uploadsOf([png("a.png")]);
+    const refused = yield* Effect.flip(guestShares.submit(guest, { shareId, text: "x" }, files));
+    assert.equal(refused.reason, "busy");
+    assert.deepEqual(yield* storedFiles, before);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("slows a guest that never stops asking down to a page's pace", () =>
+  Effect.gen(function* () {
+    const { guestShares, guest } = yield* joinedGuest;
+    const command = yield* writeItem("item:asked", {
+      type: "command_execution",
+      status: "completed",
+      input: "ls",
+      output: "",
+    });
+    const taken = Effect.fn(function* (
+      request: Effect.Effect<unknown, GuestShareService.GuestShareAccessError>,
+    ) {
+      for (let count = 0; ; count += 1) {
+        const reason = yield* request.pipe(
+          Effect.as(null),
+          Effect.catch((error) => Effect.succeed(error.reason)),
+        );
+        if (reason === null) continue;
+        assert.equal(reason, "too_many_requests");
+        return count;
+      }
+    });
+    const message = guestShares.takeMessage(guest, 0, Effect.void);
+    const messages = yield* taken(message);
+    assert.isTrue(messages >= 20 && messages <= 60, `${messages} messages`);
+    yield* TestClock.adjust("2 seconds");
+    assert.equal(yield* taken(message), 1);
+    // Eight browsers coming back at once, with a few commands open in each, fit.
+    const reads = yield* taken(guestShares.commandOutput(guest, browser, command));
+    assert.isTrue(reads >= 40 && reads <= 80, `${reads} reads`);
+    yield* TestClock.adjust("1 second");
+    assert.equal(yield* taken(guestShares.stream(guest, browser)), 1);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("keeps a browser to a few open streams, whatever the guest's others have", () =>
+  Effect.gen(function* () {
+    const { guestShares, guest } = yield* joinedGuest;
+    const command = yield* writeItem("item:streams", {
+      type: "command_execution",
+      status: "running",
+      input: "vp test",
+      output: "",
+    });
+    /** Runs a stream; done once its first event arrived. */
+    const open = Effect.fn(function* <A>(stream: Stream.Stream<A>) {
+      const opened = yield* Deferred.make<void>();
+      const fiber = yield* stream.pipe(
+        Stream.tap(() => Deferred.succeed(opened, undefined)),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* Deferred.await(opened);
+      return fiber;
+    });
+    const phone = AuthSessionId.make("guest-phone");
+    const onPhone = yield* open(yield* guestShares.stream(guest, phone));
+    const tabs = [];
+    for (let index = 0; index < 5; index += 1) {
+      tabs.push(yield* open(yield* guestShares.stream(guest, browser)));
+    }
+    // A reload may leave its stream behind, so the newest wins, and the page isn't told it ended.
+    const replaced = Array.from(yield* Fiber.join(tabs[0]!));
+    assert.notInclude(
+      replaced.map((event) => event.type),
+      "ended",
+    );
+    for (const fiber of [...tabs.slice(1), onPhone]) assert.isUndefined(fiber.pollUnsafe());
+
+    const commands = [];
+    for (let index = 0; index < 16; index += 1) {
+      commands.push(yield* open(yield* guestShares.commandOutput(guest, browser, command)));
+    }
+    const over = yield* Effect.flip(guestShares.commandOutput(guest, browser, command));
+    assert.equal(over.reason, "too_many_requests");
+    yield* open(yield* guestShares.commandOutput(guest, phone, command));
+    yield* Fiber.interrupt(commands[0]!);
+    yield* open(yield* guestShares.commandOutput(guest, browser, command));
+  }).pipe(Effect.provide(layerTest)),
+);
+
 import "./GuestShareService.vm.testkit.ts";
-export { instanceId, layerTest, ownerRun, PNG, threadId };
+export { browser, instanceId, layerTest, ownerRun, PNG, threadId };

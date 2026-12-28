@@ -38,6 +38,16 @@ export const GUEST_FAILURE = {
 const isExpired = (share: ThreadGuestShare, now: DateTime.Utc) =>
   DateTime.toEpochMillis(now) >= Date.parse(share.expiresAt);
 
+/** Why a guest's next message can't wait beside the ones that do, or null. */
+export function guestMessageRefusal(share: ThreadGuestShare, attachmentBytes: number) {
+  if (pendingGuestMessageCount(share) >= GUEST_PENDING_MESSAGE_LIMIT) return GUEST_FAILURE.busy;
+  const waitingBytes = pendingAttachments(share).reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
+  return attachmentBytes > 0 &&
+    waitingBytes + attachmentBytes > GUEST_PENDING_ATTACHMENT_BYTES_LIMIT
+    ? GUEST_FAILURE.filesBusy
+    : null;
+}
+
 const pendingAttachments = (share: ThreadGuestShare | null) =>
   share?.messages.flatMap((message) =>
     message.status === "pending" ? (message.attachments ?? []) : [],
@@ -165,17 +175,12 @@ export function decideGuestShareCommand(input: {
       ) {
         return Result.fail(GUEST_FAILURE.inactive);
       }
-      if (pendingGuestMessageCount(share) >= GUEST_PENDING_MESSAGE_LIMIT) {
-        return Result.fail(GUEST_FAILURE.busy);
-      }
       const attachments = command.attachments ?? [];
-      const pendingBytes = [...pendingAttachments(share), ...attachments].reduce(
-        (total, attachment) => total + attachment.sizeBytes,
-        0,
+      const refusal = guestMessageRefusal(
+        share,
+        attachments.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0),
       );
-      if (attachments.length > 0 && pendingBytes > GUEST_PENDING_ATTACHMENT_BYTES_LIMIT) {
-        return Result.fail(GUEST_FAILURE.filesBusy);
-      }
+      if (refusal !== null) return Result.fail(refusal);
       const guestShare: ThreadGuestShare = {
         ...share,
         messages: trimResolved([

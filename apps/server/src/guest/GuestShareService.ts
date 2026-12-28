@@ -1,4 +1,5 @@
 import {
+  type AuthSessionId,
   type ChatAttachment,
   ChatAttachmentId,
   CommandId,
@@ -19,17 +20,19 @@ import {
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
   type ThreadGuestShare,
-  type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
@@ -44,7 +47,7 @@ import {
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
-import { GUEST_FAILURE } from "../orchestration-v2/GuestShareDecider.ts";
+import { GUEST_FAILURE, guestMessageRefusal } from "../orchestration-v2/GuestShareDecider.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import {
   buildBoundedThreadProjection,
@@ -64,11 +67,12 @@ import {
   projectTurnItemForDetail,
   threadStreamEventItem,
 } from "../orchestration-v2/WireProjection.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
 import * as GuestShareReconciler from "./GuestShareReconciler.ts";
+import { makeGuestLimits } from "./guestLimits.ts";
+import { guestEvent, guestHistoryPage, guestItem, guestProjection } from "./guestThread.ts";
 import { guestShareView, guestThreadModel } from "./guestView.ts";
 import {
   classifyGuestUploads,
@@ -78,6 +82,9 @@ import {
   matchesImageSignature,
   repliesShowImage,
 } from "./guestAttachments.ts";
+
+/** What a message's body has besides its files: the text and the form's own lines. */
+export const GUEST_MESSAGE_FORM_BYTES = 64 * 1024;
 
 // Shares with no open guest stream whose sent image replies are still kept.
 const SHARED_THREAD_REPLIES_LIMIT = 64;
@@ -94,6 +101,8 @@ const GUEST_ACCESS_MESSAGES = {
   too_large: "Attached files can total up to 10 MB per message.",
   unsupported_file: "This file cannot be attached. Images must be PNG, JPEG, GIF, or WebP.",
   files_busy: GUEST_FAILURE.filesBusy,
+  sending: "Another message is still being sent. Try again in a moment.",
+  too_many_requests: "Too many requests. Try again in a moment.",
 } as const;
 
 /** What a guest is told. The message comes from `reason`, never from a cause. */
@@ -113,6 +122,10 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
       "too_large",
       "unsupported_file",
       "files_busy",
+      // Another browser of the guest is sending a message.
+      "sending",
+      // The guest asks faster, or keeps more open, than a page does.
+      "too_many_requests",
     ]),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -150,16 +163,26 @@ export class GuestShareService extends Context.Service<
       guest: GuestShareId,
       request: GuestRedeemRequest,
     ) => Effect.Effect<GuestSession, GuestShareAccessError>;
-    /** Succeeds while the guest is named and its share open, as every method below requires. */
-    readonly check: (guest: GuestShareId) => Effect.Effect<void, GuestShareAccessError>;
+    /**
+     * Runs `receive`, which reads a message of `bodyBytes` and submits it, if the guest may send one
+     * now: the server takes one at a time from each guest, and none it would only refuse. Like every
+     * method below, only while the guest is named and its share open.
+     */
+    readonly takeMessage: <A, E, R>(
+      guest: GuestShareId,
+      bodyBytes: number,
+      receive: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E | GuestShareAccessError, R>;
     /** Stores the guest's files as the thread's attachments and records the message with them. */
     readonly submit: (
       guest: GuestShareId,
       request: GuestSubmitRequest,
       uploads: ReadonlyArray<GuestUpload>,
     ) => Effect.Effect<void, GuestShareAccessError>;
+    /** A browser keeps a few at once: another one ends its oldest, without `ended`. */
     readonly stream: (
       guest: GuestShareId,
+      browser: AuthSessionId,
       options?: {
         readonly compactTurnItems?: boolean;
         readonly dedupeBodies?: boolean;
@@ -188,6 +211,7 @@ export class GuestShareService extends Context.Service<
     /** A command's output frames, as the owner's expanded row gets them, until the link ends. */
     readonly commandOutput: (
       guest: GuestShareId,
+      browser: AuthSessionId,
       itemId: string,
     ) => Effect.Effect<Stream.Stream<OrchestrationV2CommandOutputFrame>, GuestShareAccessError>;
     /** A file in the shared thread or one of the share's messages, never a dismissed one's. */
@@ -225,40 +249,6 @@ const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread |
   }
 };
 
-/** A guest sees that a file changed, never the text of the change, whatever its status. */
-const withoutFileText = (item: OrchestrationV2TurnItem): OrchestrationV2TurnItem => {
-  if (item.type !== "file_change") return item;
-  const { diffStr: _diff, oldStr: _old, newStr: _new, ...shown } = item;
-  return shown;
-};
-const rowWithoutFileText = <Row extends { readonly item: OrchestrationV2TurnItem }>(
-  row: Row,
-): Row => ({ ...row, item: withoutFileText(row.item) });
-
-/** Hosts, credentials and MCP servers the owner chose, and other threads, are not part of the conversation. */
-const withoutAccess = ({
-  vmId: _vmId,
-  vmWorktreePath: _vmWorktreePath,
-  vmAccess: _vmAccess,
-  toolOverrides: _toolOverrides,
-  ...shown
-}: OrchestrationV2AppThread): OrchestrationV2AppThread => shown;
-
-const namesAccess = (
-  event: OrchestrationV2DomainEvent,
-): event is Extract<OrchestrationV2DomainEvent, { readonly payload: OrchestrationV2AppThread }> =>
-  "vmId" in event.payload || "vmAccess" in event.payload || "toolOverrides" in event.payload;
-
-const changesAccess = (event: OrchestrationV2DomainEvent) =>
-  event.type === "thread.vm-access-updated" || event.type === "thread.tool-overrides-updated";
-
-const guestEvent = (event: OrchestrationV2DomainEvent): OrchestrationV2DomainEvent => {
-  if (event.type === "turn-item.updated") {
-    return { ...event, payload: withoutFileText(event.payload) };
-  }
-  return namesAccess(event) ? { ...event, payload: withoutAccess(event.payload) } : event;
-};
-
 const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -269,8 +259,8 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const analytics = yield* AnalyticsService.AnalyticsService;
-  const documents = yield* DocumentText.DocumentText;
   const reconciler = yield* GuestShareReconciler.GuestShareReconciler;
+  const limitsOf = makeGuestLimits();
   // A beta: while it is off, no link opens and every guest request is refused.
   const sharingEnabled = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.guestSharingEnabled),
@@ -371,6 +361,14 @@ const make = Effect.gen(function* () {
       );
   });
 
+  const tooManyRequests = new GuestShareAccessError({ reason: "too_many_requests" });
+  const takeWrite = Effect.fnUntraced(function* (guest: GuestShareId) {
+    if (!limitsOf(guest).takeWrite(yield* Clock.currentTimeMillis)) return yield* tooManyRequests;
+  });
+  const takeRead = Effect.fnUntraced(function* (guest: GuestShareId) {
+    if (!limitsOf(guest).takeRead(yield* Clock.currentTimeMillis)) return yield* tooManyRequests;
+  });
+
   const sessionOf = (share: ThreadGuestShare): GuestSession => ({
     shareId: share.id,
     guestName: share.guestName,
@@ -387,6 +385,7 @@ const make = Effect.gen(function* () {
   ) {
     const { thread, share } = yield* openShare(guest);
     if (share.guestName !== null) return sessionOf(share);
+    yield* takeWrite(guest);
     yield* dispatchGuestCommand({
       type: "thread.guest-share.redeem",
       commandId: yield* commandId("redeem"),
@@ -400,9 +399,31 @@ const make = Effect.gen(function* () {
     return yield* session(guest);
   });
 
-  const check = Effect.fn("GuestShareService.check")(function* (guest: GuestShareId) {
-    yield* authorize(guest);
-  });
+  /** Refuses what the decider would, which writes a row for each message it refuses. */
+  const refuseWaiting = (share: ThreadGuestShare, attachmentBytes: number) => {
+    const refusal = guestMessageRefusal(share, attachmentBytes);
+    return refusal === null
+      ? Effect.void
+      : Effect.fail(new GuestShareAccessError({ reason: guestFailureReason(refusal) }));
+  };
+
+  const takeMessage: GuestShareService["Service"]["takeMessage"] = (guest, bodyBytes, receive) =>
+    Effect.acquireUseRelease(
+      Effect.suspend(() => {
+        const limits = limitsOf(guest);
+        return limits.startSending()
+          ? Effect.succeed(limits)
+          : Effect.fail(new GuestShareAccessError({ reason: "sending" }));
+      }),
+      () =>
+        Effect.gen(function* () {
+          const { share } = yield* authorize(guest);
+          yield* refuseWaiting(share, Math.max(0, bodyBytes - GUEST_MESSAGE_FORM_BYTES));
+          yield* takeWrite(guest);
+          return yield* receive;
+        }),
+      (limits) => Effect.sync(() => limits.stopSending()),
+    ).pipe(Effect.withSpan("GuestShareService.takeMessage"));
 
   const uploadFailed = new GuestShareAccessError({ reason: "rejected" });
   const removeStored = (attachments: ReadonlyArray<ChatAttachment>) =>
@@ -420,10 +441,14 @@ const make = Effect.gen(function* () {
   /**
    * Checks the files and stores them as the thread's attachments, so a message can wait longer
    * than the day the pending-upload sweep allows. Send uses them as they are; dismissing the
-   * message or ending the share deletes them.
+   * message or ending the share deletes them. No parser opens a document before the owner sends it:
+   * the turn extracts its text then.
    */
   const storeUploads = Effect.fn("GuestShareService.storeUploads")(function* (
-    threadId: ThreadId,
+    {
+      thread,
+      share,
+    }: { readonly thread: OrchestrationV2AppThread; readonly share: ThreadGuestShare },
     uploads: ReadonlyArray<GuestUpload>,
   ) {
     const inspected = yield* Effect.forEach(uploads, (upload) =>
@@ -442,13 +467,17 @@ const make = Effect.gen(function* () {
     );
     const classified = classifyGuestUploads(inspected);
     if (!classified.ok) return yield* new GuestShareAccessError({ reason: classified.reason });
+    yield* refuseWaiting(
+      share,
+      classified.attachments.reduce((total, { sizeBytes }) => total + sizeBytes, 0),
+    );
     const stored: Array<ChatAttachment> = [];
     yield* Effect.forEach(
       classified.attachments,
       (draft, index) =>
         Effect.gen(function* () {
           const id = createAttachmentId(
-            threadId,
+            thread.id,
             draft.type === "file" ? attachmentFileExtension(draft.name) : undefined,
           );
           if (id === null) return yield* uploadFailed;
@@ -458,7 +487,6 @@ const make = Effect.gen(function* () {
           yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
           yield* fileSystem.copyFile(uploads[index]!.path, path);
           stored.push(attachment);
-          yield* documents.ensure(path);
         }).pipe(Effect.mapError(() => uploadFailed)),
       { discard: true },
     ).pipe(Effect.onError(() => removeStored(stored)));
@@ -477,7 +505,7 @@ const make = Effect.gen(function* () {
     if (request.text === "" && uploads.length === 0) {
       return yield* new GuestShareAccessError({ reason: "empty" });
     }
-    const attachments = yield* storeUploads(thread.id, uploads);
+    const attachments = yield* storeUploads({ thread, share }, uploads);
     yield* dispatchGuestCommand({
       type: "thread.guest-message.submit",
       commandId: yield* commandId("submit"),
@@ -539,6 +567,7 @@ const make = Effect.gen(function* () {
    */
   const stream = Effect.fn("GuestShareService.stream")(function* (
     guest: GuestShareId,
+    browser: AuthSessionId,
     options?: {
       readonly compactTurnItems?: boolean;
       readonly dedupeBodies?: boolean;
@@ -553,6 +582,7 @@ const make = Effect.gen(function* () {
     const textDeltas = options?.textDeltas === true;
     const compactItemBodies = options?.compactItemBodies === true;
     const pruneOffWindowMessages = options?.pruneOffWindowMessages === true;
+    yield* takeRead(guest);
     const snapshot = yield* orchestrator
       .getThreadSnapshotWindow(thread.id, {
         rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
@@ -585,14 +615,13 @@ const make = Effect.gen(function* () {
         // Ending the source here flushes what the coalescer holds, so `ended` is not held back.
         Stream.takeUntil((item) => endsShare(item.event)),
         coalesceThreadLiveStream,
-        Stream.filter(
-          (item): item is Extract<OrchestrationV2ThreadStreamItem, { readonly kind: "event" }> =>
-            item.kind === "event" && !changesAccess(item.event),
-        ),
-        Stream.map((item) => {
-          if (endsShare(item.event)) return item;
-          if (item.event.type === "turn-item.updated") rememberSent(share.id, [item.event.payload]);
-          return { ...item, event: guestEvent(item.event) };
+        Stream.filterMap((item) => {
+          if (item.kind !== "event") return Result.failVoid;
+          if (endsShare(item.event)) return Result.succeed(item);
+          const event = guestEvent(item.event);
+          if (event === null) return Result.failVoid;
+          if (event.type === "turn-item.updated") rememberSent(share.id, [event.payload]);
+          return Result.succeed({ ...item, event });
         }),
         // A failed read closes the response without `ended`: the browser reconnects, and
         // `authorize` decides whether the link still works.
@@ -601,16 +630,12 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
-    const bounded = buildBoundedThreadProjection({
+    const window = buildBoundedThreadProjection({
       snapshotSequence: snapshot.snapshotSequence,
-      projection: projectThreadProjectionForWire({
-        ...snapshot.projection,
-        thread: withoutAccess(snapshot.projection.thread),
-        turnItems: snapshot.projection.turnItems.map(withoutFileText),
-        visibleTurnItems: snapshot.projection.visibleTurnItems.map(rowWithoutFileText),
-      }),
+      projection: projectThreadProjectionForWire(snapshot.projection),
       pruneOffWindowMessages,
     });
+    const bounded = { ...window, projection: guestProjection(window.projection) };
     const openingSnapshot: OrchestrationV2ThreadStreamItem = {
       kind: "snapshot",
       snapshotSequence: snapshot.snapshotSequence,
@@ -671,9 +696,12 @@ const make = Effect.gen(function* () {
     );
     // The record is opened and counted when the stream runs, paired with its release, so a
     // response whose body never runs (HEAD) touches nothing.
+    const replaced = yield* Deferred.make<void>();
+    const limits = limitsOf(guest);
     return Stream.unwrap(
       Effect.acquireRelease(
         Effect.sync(() => {
+          limits.openThread(browser, replaced);
           const record = sentRecord(share.id);
           record.openStreams += 1;
           // Register before `dedupeBodies` blanks matching assistant reply text on the wire.
@@ -686,21 +714,22 @@ const make = Effect.gen(function* () {
         (record) =>
           Effect.sync(() => {
             record.openStreams -= 1;
+            limits.closeThread(browser, replaced);
           }),
-      ).pipe(Effect.as(events)),
+      ).pipe(Effect.as(events.pipe(Stream.interruptWhen(Deferred.await(replaced))))),
     );
   });
 
   const unavailable = new GuestShareAccessError({ reason: "unavailable" });
 
-  /** An item of the shared thread, read after the session check. */
+  /** An item of the shared thread as the guest sees it, read after the session check. */
   const threadItem = Effect.fn("GuestShareService.threadItem")(function* (
     guest: GuestShareId,
     itemId: string,
   ) {
     const { thread, share } = yield* authorize(guest);
     const id = TurnItemId.make(itemId);
-    const item =
+    const found =
       (yield* orchestrator
         .getTurnItem({ threadId: thread.id, itemId: id })
         .pipe(Effect.mapError(() => unavailable))) ??
@@ -711,6 +740,7 @@ const make = Effect.gen(function* () {
             Effect.map((page) => page.items[0]?.item ?? null),
             Effect.mapError(() => unavailable),
           ));
+    const item = found === null ? null : guestItem(found);
     return item === null ? yield* unavailable : { thread, share, item };
   });
 
@@ -732,7 +762,7 @@ const make = Effect.gen(function* () {
 
   const item = Effect.fn("GuestShareService.item")(function* (guest: GuestShareId, itemId: string) {
     const { item } = yield* threadItem(guest, itemId);
-    const detail = projectTurnItemForDetail(withoutFileText(item));
+    const detail = projectTurnItemForDetail(item);
     observe?.("guestDetail", [detail]);
     return { item: detail };
   });
@@ -743,24 +773,29 @@ const make = Effect.gen(function* () {
     options?: { readonly compactItemBodies?: boolean },
   ) {
     const { thread, share } = yield* authorize(guest);
-    const page = yield* orchestrator
-      .getThreadHistoryPage(thread.id, cursor)
-      .pipe(Effect.mapError(() => unavailable));
+    yield* takeRead(guest);
+    const page = yield* orchestrator.getThreadHistoryPage(thread.id, cursor).pipe(
+      Effect.mapError(() => unavailable),
+      Effect.map(guestHistoryPage),
+    );
     rememberSent(
       share.id,
       page.items.map((row) => row.item),
     );
     observe?.("guestHistory", page.items);
-    const stripped = { ...page, items: page.items.map(rowWithoutFileText) };
-    return options?.compactItemBodies === true ? compactHistoryPageForWire(stripped) : stripped;
+    return options?.compactItemBodies === true ? compactHistoryPageForWire(page) : page;
   });
 
   const commandOutput = Effect.fn("GuestShareService.commandOutput")(function* (
     guest: GuestShareId,
+    browser: AuthSessionId,
     itemId: string,
   ) {
     const { thread, share, item } = yield* threadItem(guest, itemId);
     if (item.type !== "command_execution") return yield* unavailable;
+    const limits = limitsOf(guest);
+    if (!limits.hasRoomForCommand(browser)) return yield* tooManyRequests;
+    yield* takeRead(guest);
     const afterSequence = yield* orchestrator
       .getThreadEventSequence(thread.id)
       .pipe(Effect.mapError(() => unavailable));
@@ -778,10 +813,17 @@ const make = Effect.gen(function* () {
     const untilExpiry = Effect.sleep(
       Math.max(0, Date.parse(share.expiresAt) - DateTime.toEpochMillis(yield* DateTime.now)),
     );
-    return commandOutputs.subscribe({ threadId: item.threadId, itemId: item.id }).pipe(
+    const output = commandOutputs.subscribe({ threadId: item.threadId, itemId: item.id }).pipe(
       // A lost hub stream ends the output; the row reloads it when reopened.
       Stream.catchCause(() => Stream.empty),
       Stream.interruptWhen(Effect.raceAll([shareEnded, untilExpiry, untilSharingOff])),
+    );
+    // Counted when it runs, as the thread's streams are; requests at once may all have found room.
+    return Stream.unwrap(
+      Effect.acquireRelease(
+        Effect.sync(() => limits.openCommand(browser)),
+        (opened) => Effect.sync(() => opened && limits.closeCommand(browser)),
+      ).pipe(Effect.map((opened) => (opened ? output : Stream.empty))),
     );
   });
 
@@ -859,7 +901,7 @@ const make = Effect.gen(function* () {
     create,
     session,
     redeem,
-    check,
+    takeMessage,
     submit,
     stream,
     render,

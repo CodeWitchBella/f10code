@@ -44,7 +44,6 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
@@ -98,7 +97,6 @@ const makeLayerGuest = () => {
     Layer.provide(ProviderRegistry.layerEmpty),
     Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
     Layer.provide(layerAnalytics),
-    Layer.provide(DocumentText.layer),
     Layer.provideMerge(layerConfig),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
@@ -252,7 +250,7 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
       yield* realGuestShares.create({ threadId, shareId });
 
       const seenStreamOptions: Array<
-        Parameters<GuestShareService.GuestShareService["Service"]["stream"]>[1]
+        Parameters<GuestShareService.GuestShareService["Service"]["stream"]>[2]
       > = [];
       const layerApp = GuestHttp.layer.pipe(
         Layer.provideMerge(
@@ -260,9 +258,9 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
             GuestShareService.GuestShareService,
             GuestShareService.GuestShareService.of({
               ...realGuestShares,
-              stream: (session, options) => {
+              stream: (guest, browser, options) => {
                 seenStreamOptions.push(options);
-                return realGuestShares.stream(session, options);
+                return realGuestShares.stream(guest, browser, options);
               },
             }),
           ),

@@ -32,7 +32,11 @@ import { eventStreamResponse } from "../eventStreamResponse.ts";
 import { assetFileResponse, downloadContentDisposition } from "../http.ts";
 import { RtcChannelRequest } from "../rtc/RtcChannelRequest.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
-import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
+import {
+  GUEST_MESSAGE_FORM_BYTES,
+  GuestShareAccessError,
+  GuestShareService,
+} from "./GuestShareService.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 // A file never runs as a page on this origin, whatever its bytes.
@@ -67,7 +71,9 @@ const errorResponse = (error: GuestShareAccessError) =>
               error.reason === "too_large" ||
               error.reason === "unsupported_file"
             ? 400
-            : 409,
+            : error.reason === "too_many_requests"
+              ? 429
+              : 409,
       headers: NO_STORE,
     },
   );
@@ -78,18 +84,20 @@ const badRequest = HttpServerResponse.json(
 );
 
 /**
- * The share of the browser's gateway session. Refused without one, as over plain HTTP, and for a
- * page of another share: a guest can hold several links in one browser.
+ * The share of the browser's gateway session, and that session. Refused without one, as over plain
+ * HTTP, and for a page of another share: a guest can hold several links in one browser.
  */
-const guestOf = Effect.gen(function* () {
-  const guest = (yield* RtcChannelRequest)?.session.guest;
+const guestBrowser = Effect.gen(function* () {
+  const session = (yield* RtcChannelRequest)?.session;
+  const guest = session?.guest;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const named = new URLSearchParams(request.url.split("?", 2)[1] ?? "").getAll(GUEST_SHARE_PARAM);
-  if (guest === undefined || named.some((shareId) => shareId !== guest)) {
+  if (session === undefined || guest === undefined || named.some((shareId) => shareId !== guest)) {
     return yield* new GuestShareAccessError({ reason: "invalid" });
   }
-  return GuestShareId.make(guest);
+  return { guest: GuestShareId.make(guest), browser: session.sessionId };
 });
+const guestOf = Effect.map(guestBrowser, ({ guest }) => guest);
 
 /** The `?item=` a per-item route names. */
 const itemParam = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
@@ -132,7 +140,7 @@ const redeemRoute = HttpRouter.add(
 const UPLOAD_LIMITS = Multipart.limitsServices({
   maxParts: GUEST_MESSAGE_MAX_ATTACHMENTS + 4,
   maxFileSize: GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
-  maxTotalSize: GUEST_MESSAGE_MAX_ATTACHMENT_BYTES + 64 * 1024,
+  maxTotalSize: GUEST_MESSAGE_MAX_ATTACHMENT_BYTES + GUEST_MESSAGE_FORM_BYTES,
   // By default a JSON part is read as a field, which would drop a guest's `.json` file.
   fieldMimeTypes: [],
 });
@@ -182,18 +190,21 @@ const submitRoute = HttpRouter.add(
   Effect.gen(function* () {
     const guest = yield* guestOf;
     const guestShares = yield* GuestShareService;
-    // The session is checked before the body is read, so only a guest can make the server parse
-    // and store up to 10 MB.
-    yield* guestShares.check(guest);
-    const submission = yield* readSubmission;
-    if (submission === null) return yield* badRequest;
-    yield* guestShares.submit(guest, submission.fields, submission.uploads);
-    return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
-  }).pipe(
-    Effect.catchTags({ GuestShareAccessError: errorResponse }),
-    // The parser's temporary files are removed once the response is ready.
-    Effect.scoped,
-  ),
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    // Asked before the body is read, so only a guest whose message can be taken makes the server
+    // parse and store up to 10 MB.
+    return yield* guestShares.takeMessage(
+      guest,
+      Number(request.headers["content-length"] ?? "0") || 0,
+      Effect.gen(function* () {
+        const submission = yield* readSubmission;
+        if (submission === null) return yield* badRequest;
+        yield* guestShares.submit(guest, submission.fields, submission.uploads);
+        return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
+        // The parser's temporary files are gone before the guest's next message is taken.
+      }).pipe(Effect.scoped),
+    );
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
 const streamRoute = HttpRouter.add(
@@ -209,8 +220,9 @@ const streamRoute = HttpRouter.add(
     const compactItemBodies = params.get("compactItemBodies") === "1";
     const pruneOffWindowMessages = params.get("pruneOffWindowMessages") === "1";
     const guestShares = yield* GuestShareService;
+    const { guest, browser } = yield* guestBrowser;
     return yield* guestShares
-      .stream(yield* guestOf, {
+      .stream(guest, browser, {
         compactTurnItems,
         dedupeBodies,
         compactIds,
@@ -306,8 +318,9 @@ const commandOutputRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
+    const { guest, browser } = yield* guestBrowser;
     return yield* guestShares
-      .commandOutput(yield* guestOf, itemId)
+      .commandOutput(guest, browser, itemId)
       .pipe(Effect.map((frames) => eventStreamResponse(frames, encodeOutputFrame)));
   }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );

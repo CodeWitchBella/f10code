@@ -16,5 +16,5 @@ Choose **Stop sharing** anytime to revoke immediately. Archiving the thread or g
 ## What guests can see and attach
 
 - **Visible**: Thread messages, files, agent replies, images, reasoning, plans, questions, and command output. Anything the agent printed is visible—only share threads you're comfortable exposing.
-- **Restricted**: No diffs, file browser, model switching, forking, reverting, or answering approvals/questions.
+- **Restricted**: No diffs, file browser, worktree folder, VM notices about blocked hosts or kept worktrees, credential requests for a VM, model switching, forking, reverting, or answering approvals/questions.
 - **Attachments**: Up to 4 files (10 MB total) per message (PNG, JPEG, GIF, WebP images + other files), up to 20 MB total across pending unapproved messages. Dismissing or ending the link deletes pending files.
