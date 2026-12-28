@@ -8,6 +8,11 @@ use std::collections::HashMap;
 pub const MAX_PENDING_PEERS: usize = 16;
 /// Live peers per device session.
 pub const MAX_PEERS_PER_SESSION: usize = 8;
+/// Of [`MAX_PENDING_PEERS`], how many guests may hold: anyone with a guest link can ask for one, and
+/// the rest stay for devices.
+pub const MAX_PENDING_GUEST_PEERS: usize = 4;
+/// Live peers per guest browser (its tabs, and one that a reload left behind).
+pub const MAX_PEERS_PER_GUEST_SESSION: usize = 4;
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
 const REPLIES_PER_DEVICE: usize = 3;
@@ -56,33 +61,78 @@ impl RevokedReplyBudget {
     }
 }
 
+/// Guest offers answered, per guest and over all of them, in [`GUEST_PERIOD_MS`]. Every browser of
+/// a guest can join and connect once within it.
+const GUEST_OFFERS_PER_SHARE: usize = 16;
+const GUEST_OFFERS_OVERALL: usize = 32;
+const GUEST_PERIOD_MS: u64 = 5 * 60 * 1000;
+
+/// An answer or refusal is an ntfy publish from the budget devices reconnect with (by default 60
+/// requests, then one every 5 s), and a guest link is held by anyone it was passed on to. So guests
+/// together get about half of it, and one guest half of that. In memory.
+#[derive(Default)]
+pub struct GuestOfferBudget {
+    /// When, and for which guest.
+    taken: Vec<(u64, String)>,
+}
+
+impl GuestOfferBudget {
+    /// Whether an offer for `share` could be answered now, without spending. Checked before its
+    /// nonce is recorded, so what is over the budget adds nothing to the replay window.
+    pub fn available(&mut self, share: &str, now_ms: u64) -> bool {
+        self.taken
+            .retain(|(time, _)| now_ms.saturating_sub(*time) < GUEST_PERIOD_MS);
+        self.taken.len() < GUEST_OFFERS_OVERALL
+            && self.taken.iter().filter(|(_, s)| s == share).count() < GUEST_OFFERS_PER_SHARE
+    }
+
+    /// Spends one answer. A replayed offer must not get here: it would cost the guest its budget.
+    pub fn take(&mut self, share: &str, now_ms: u64) {
+        self.taken.push((now_ms, share.to_owned()));
+    }
+}
+
 /// Counts peers being built and live peers per session; a reservation is released by its owner.
 #[derive(Default)]
 pub struct PeerSlots {
+    /// Guests' included.
     pending: usize,
+    pending_guests: usize,
     per_session: HashMap<String, usize>,
+}
+
+fn peers_per_session(guest: bool) -> usize {
+    if guest {
+        MAX_PEERS_PER_GUEST_SESSION
+    } else {
+        MAX_PEERS_PER_SESSION
+    }
 }
 
 impl PeerSlots {
     /// A slot for a peer being built, or `false` (drop the offer as busy).
-    pub fn reserve_pending(&mut self, session: Option<&str>) -> bool {
+    pub fn reserve_pending(&mut self, session: Option<&str>, guest: bool) -> bool {
         if self.pending >= MAX_PENDING_PEERS
-            || session.is_some_and(|s| self.live(s) >= MAX_PEERS_PER_SESSION)
+            || (guest && self.pending_guests >= MAX_PENDING_GUEST_PEERS)
+            || session.is_some_and(|s| self.live(s) >= peers_per_session(guest))
         {
             return false;
         }
         self.pending += 1;
+        self.pending_guests += usize::from(guest);
         true
     }
 
-    pub fn release_pending(&mut self) {
+    /// `guest` as it was reserved.
+    pub fn release_pending(&mut self, guest: bool) {
         self.pending = self.pending.saturating_sub(1);
+        self.pending_guests = self.pending_guests.saturating_sub(usize::from(guest));
     }
 
     /// A built peer joins its session; `false` when the session filled up meanwhile.
-    pub fn attach(&mut self, session: &str) -> bool {
+    pub fn attach(&mut self, session: &str, guest: bool) -> bool {
         let count = self.per_session.entry(session.to_owned()).or_insert(0);
-        if *count >= MAX_PEERS_PER_SESSION {
+        if *count >= peers_per_session(guest) {
             return false;
         }
         *count += 1;
@@ -135,18 +185,58 @@ mod tests {
     fn peer_slots() {
         let mut slots = PeerSlots::default();
         for _ in 0..MAX_PENDING_PEERS {
-            assert!(slots.reserve_pending(None));
+            assert!(slots.reserve_pending(None, false));
         }
-        assert!(!slots.reserve_pending(None));
-        slots.release_pending();
-        assert!(slots.reserve_pending(Some("s")));
+        assert!(!slots.reserve_pending(None, false));
+        slots.release_pending(false);
+        assert!(slots.reserve_pending(Some("s"), false));
         for _ in 0..MAX_PEERS_PER_SESSION {
-            assert!(slots.attach("s"));
+            assert!(slots.attach("s", false));
         }
-        assert!(!slots.attach("s"));
-        slots.release_pending();
-        assert!(!slots.reserve_pending(Some("s")));
+        assert!(!slots.attach("s", false));
+        slots.release_pending(false);
+        assert!(!slots.reserve_pending(Some("s"), false));
         slots.detach("s");
-        assert!(slots.reserve_pending(Some("s")));
+        assert!(slots.reserve_pending(Some("s"), false));
+    }
+
+    /// Whoever holds guest links can fill what guests get, never what devices need.
+    #[test]
+    fn guests_leave_room_for_devices() {
+        let mut slots = PeerSlots::default();
+        for _ in 0..MAX_PENDING_GUEST_PEERS {
+            assert!(slots.reserve_pending(None, true));
+        }
+        assert!(!slots.reserve_pending(None, true));
+        for _ in MAX_PENDING_GUEST_PEERS..MAX_PENDING_PEERS {
+            assert!(slots.reserve_pending(None, false));
+        }
+        slots.release_pending(false);
+        assert!(!slots.reserve_pending(None, true));
+        slots.release_pending(true);
+        assert!(slots.reserve_pending(None, true));
+        for _ in 0..MAX_PEERS_PER_GUEST_SESSION {
+            assert!(slots.attach("g", true));
+        }
+        assert!(!slots.attach("g", true));
+
+        let mut offers = GuestOfferBudget::default();
+        let mut answered = |share: &str, now| {
+            let ok = offers.available(share, now);
+            if ok {
+                offers.take(share, now);
+            }
+            ok
+        };
+        for _ in 0..GUEST_OFFERS_PER_SHARE {
+            assert!(answered("a", NOW));
+        }
+        assert!(!answered("a", NOW + GUEST_PERIOD_MS - 1));
+        // More guests don't add up past the overall cap.
+        let others = (0..GUEST_OFFERS_OVERALL)
+            .filter(|i| answered(&format!("s{i}"), NOW))
+            .count();
+        assert_eq!(others, GUEST_OFFERS_OVERALL - GUEST_OFFERS_PER_SHARE);
+        assert!(answered("a", NOW + GUEST_PERIOD_MS));
     }
 }

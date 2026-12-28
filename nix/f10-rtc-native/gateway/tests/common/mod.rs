@@ -119,6 +119,7 @@ pub fn options(reach: Reach) -> PeerOptions {
     PeerOptions {
         reach,
         pairing: false,
+        guest: false,
         stun: Vec::new(),
     }
 }
@@ -143,6 +144,8 @@ pub struct ClientOpts {
     /// After DTLS connects, sends nothing in the application epoch: the gateway sees `Connected`
     /// but never SCTP, so never a channel.
     pub stall_after_connected: bool,
+    /// The label of the channel offered with the connection.
+    pub first_channel: &'static str,
 }
 
 impl ClientOpts {
@@ -152,6 +155,7 @@ impl ClientOpts {
             bind,
             drop_last_server_flight: false,
             stall_after_connected: false,
+            first_channel: "rpc",
         }
     }
 }
@@ -189,7 +193,7 @@ impl Client {
         rtc.add_local_candidate(Candidate::host(local, "udp").unwrap())
             .unwrap();
         let mut api = rtc.sdp_api();
-        let rpc = api.add_channel("rpc".into());
+        let rpc = api.add_channel(opts.first_channel.into());
         let (offer, pending) = api.apply().unwrap();
         Client {
             rtc,
@@ -507,14 +511,15 @@ pub fn pump(
 
 /// Offer, answer and connect until the gateway reports `rpc` open (or `window` passes).
 pub fn connect(opts: ClientOpts, options: PeerOptions) -> (Gw, Client, bool) {
+    let main = if options.guest { Chan::Http } else { Chan::Rpc };
     let mut client = Client::new(opts);
     let mut gw = Gw::new(&client.offer, options);
     let answer = gw.answer();
     client.accept(&answer);
     let open = pump(&mut gw, &mut client, WINDOW, |g, _| {
-        g.opened().contains(&Chan::Rpc) || g.ended().is_some()
+        g.opened().contains(&main) || g.ended().is_some()
     });
-    let open = open && gw.opened().contains(&Chan::Rpc);
+    let open = open && gw.opened().contains(&main);
     (gw, client, open)
 }
 

@@ -16,7 +16,9 @@ pub const CAPACITY: usize = 10_000;
 pub const PER_KID: usize = 64;
 /// Pair-offers per open pairing link in a window, and their total (one share per open link).
 pub const PAIR_OFFERS_PER_LINK: usize = 64;
-pub const PAIR_OFFER_CAPACITY: usize = crate::store::MAX_OPEN_PAIRING_LINKS * PAIR_OFFERS_PER_LINK;
+pub const PAIR_OFFER_CAPACITY: usize = (crate::store::MAX_OPEN_PAIRING_LINKS
+    + crate::store::MAX_OPEN_GUEST_LINKS)
+    * PAIR_OFFERS_PER_LINK;
 
 struct Entry {
     seq: u64,
@@ -241,7 +243,7 @@ mod tests {
             windows.accept(link, "one more", NOW, NOW),
             Err(Reason::ReplayWindowFull)
         );
-        for link_index in 1..crate::store::MAX_OPEN_PAIRING_LINKS {
+        for link_index in 1..PAIR_OFFER_CAPACITY / PAIR_OFFERS_PER_LINK {
             let link_id = format!("link-{link_index}");
             for index in 0..PAIR_OFFERS_PER_LINK {
                 windows

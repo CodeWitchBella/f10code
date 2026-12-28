@@ -3,9 +3,10 @@
 //! and every `invalid_n2g` vector gets the outcome it names.
 
 use f10_gateway::run::link::{
-    FromNode, GatewayHello, Identity, LinkState, Open, Reader, SessionEntry, Status, T_CLOSE,
-    T_CREDIT, T_DATA_BIN, T_DATA_TEXT, T_HELLO, T_NARROWED, T_OPEN, T_REVOKED, T_SESSION,
-    T_SESSIONS, T_STAGE_RESULT, T_STATUS, ToNode,
+    FromNode, GatewayHello, GuestEntry, Identity, LinkState, Open, Reader, SessionEntry, Status,
+    T_CLOSE, T_CREDIT, T_DATA_BIN, T_DATA_TEXT, T_GUESTS, T_HELLO, T_NARROWED, T_OPEN,
+    T_REVOKE_GUEST, T_REVOKE_GUEST_LINK, T_REVOKED, T_SESSION, T_SESSIONS, T_STAGE_RESULT,
+    T_STATUS, ToNode,
 };
 use serde_json::{Value, json};
 
@@ -65,6 +66,7 @@ fn gateway_frame(case: &Value) -> ToNode {
             bytes: case["u32"].as_u64().unwrap() as u32,
         },
         T_SESSIONS => ToNode::Sessions(from::<Vec<SessionEntry>>(&json["sessions"])),
+        T_GUESTS => ToNode::Guests(from::<Vec<GuestEntry>>(&json["guests"])),
         T_SESSION => ToNode::Session(from::<Identity>(json)),
         T_REVOKED => ToNode::Revoked {
             session_id: json["sessionId"].as_str().unwrap().into(),
@@ -188,6 +190,14 @@ fn node_frames_decode_to_their_json() {
             FromNode::RevokeOthers { keep_session_id } => {
                 assert_eq!(keep_session_id, &json["keepSessionId"])
             }
+            FromNode::RevokeGuest { share_id } => {
+                assert_eq!(case["type"], T_REVOKE_GUEST);
+                assert_eq!(share_id, &json["shareId"]);
+            }
+            FromNode::RevokeGuestLink { share_id } => {
+                assert_eq!(case["type"], T_REVOKE_GUEST_LINK);
+                assert_eq!(share_id, &json["shareId"]);
+            }
             FromNode::StageUpdate { version } => assert_eq!(version, &json["version"]),
         }
     }
@@ -222,6 +232,9 @@ fn hostile_node_frames_get_the_outcome_they_name() {
                     [FromNode::Revoke { session_id }] => assert_eq!(session_id, "sess-phone"),
                     [FromNode::RevokeOthers { keep_session_id }] => {
                         assert_eq!(keep_session_id, "sess-phone")
+                    }
+                    [FromNode::RevokeGuest { share_id }] => {
+                        assert_eq!(share_id, "q83vEjRWeJASNFZ4kBI0Vg")
                     }
                     [FromNode::StageUpdate { version }] => assert_eq!(version, "9.9.9"),
                     [FromNode::Info(info)] => assert_eq!(info.name.as_deref(), Some("Box")),

@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use super::hooks::Hooks;
 use super::link::{
-    self, FromNode, GatewayHello, Identity, LinkState, NodeHello, Open, Outbox, Reader,
+    self, FromNode, GatewayHello, GuestEntry, Identity, LinkState, NodeHello, Open, Outbox, Reader,
     SessionEntry, Status, ToNode,
 };
 use super::output::log;
@@ -34,7 +34,7 @@ use crate::auth_probe::ProbeError;
 use crate::hooks::listener::Delivery;
 use crate::peers::{Chan, Peer, PeerEvent};
 use crate::policy::{Policy, Source};
-use crate::signaling::limits::{PeerSlots, RevokedReplyBudget};
+use crate::signaling::limits::{GuestOfferBudget, PeerSlots, RevokedReplyBudget};
 use crate::signaling::local::{ParentLink, Request};
 use crate::signaling::ntfy::{Category, Failure, Ntfy, Publisher, SubEvent, SubStop};
 use crate::signaling::payload::PublicKeys;
@@ -137,6 +137,9 @@ pub(super) struct PeerEntry {
     pub kind: PeerKind,
     /// The offer came over the parent fd (design §3.3; S4 review F9).
     pub local: bool,
+    /// Pairs or carries a guest. Kept here: the store may have dropped the record before the peer
+    /// has ended.
+    pub guest: bool,
     pub offer: OfferCtx,
     /// Until the answer goes out.
     pub reply: Option<Reply>,
@@ -168,6 +171,8 @@ pub(super) struct NodeLink {
     hello_by: Instant,
     /// How many STAGE_UPDATE came.
     pub staged: u32,
+    /// The last GUESTS sent on this link.
+    guests: Option<Vec<GuestEntry>>,
 }
 
 impl NodeLink {
@@ -179,6 +184,7 @@ impl NodeLink {
             outbox: Outbox::default(),
             hello_by: now + link::HELLO_TIMEOUT,
             staged: 0,
+            guests: None,
         }
     }
 
@@ -327,6 +333,7 @@ pub struct Gateway {
     pub(super) slots: PeerSlots,
     pub(super) replay: ReplayWindows,
     pub(super) revoked_replies: RevokedReplyBudget,
+    pub(super) guest_offers: GuestOfferBudget,
     /// New session → the session it revokes when it first connects. In memory only: an older
     /// gateway refuses a state file with a field it doesn't know, so this can't be stored. A
     /// restart in between leaves the old session until it expires.
@@ -521,6 +528,7 @@ impl Gateway {
             slots: PeerSlots::default(),
             replay: ReplayWindows::default(),
             revoked_replies: RevokedReplyBudget::default(),
+            guest_offers: GuestOfferBudget::default(),
             replaces: HashMap::new(),
             fd_budget: startup.fd_limit.saturating_sub(FD_RESERVE),
             parent,
@@ -609,6 +617,7 @@ impl Gateway {
             }
             self.flush_io();
             self.emit_status();
+            self.emit_guests();
 
             pollfds.clear();
             owners.clear();
@@ -1176,14 +1185,30 @@ impl Gateway {
                     .as_mut()
                     .map(|s| s.revoke_others(Some(&keep_session_id), wall))
                     .unwrap_or_default();
-                self.narrowed(!revoked.is_empty(), &revoked, now);
+                self.narrowed(revoked.changed, &revoked.sessions, now);
+            }
+            FromNode::RevokeGuest { share_id } => {
+                let wall = (self.clock)();
+                let revoked = self
+                    .state
+                    .as_mut()
+                    .map(|s| s.revoke_guest(&share_id, wall))
+                    .unwrap_or_default();
+                self.narrowed(revoked.changed, &revoked.sessions, now);
+            }
+            FromNode::RevokeGuestLink { share_id } => {
+                let changed = self
+                    .state
+                    .as_mut()
+                    .is_some_and(|s| s.revoke_guest_link(&share_id));
+                self.narrowed(changed, &[], now);
             }
             FromNode::StageUpdate { version } => self.stage(version),
         }
     }
 
-    /// Saves what Node's REVOKE or REVOKE_OTHERS did, applies it whether or not that worked, and
-    /// answers NARROWED.
+    /// Saves what Node's REVOKE, REVOKE_OTHERS, REVOKE_GUEST or REVOKE_GUEST_LINK did, applies it
+    /// whether or not that worked, and answers NARROWED.
     fn narrowed(&mut self, changed: bool, sessions: &[String], now: Instant) {
         // Without a change only the retry's timer writes: Node can't make the gateway write on.
         let saved = if changed {
@@ -1192,6 +1217,11 @@ impl Gateway {
             self.unsaved.is_none()
         };
         self.close_sessions(sessions, now);
+        if changed {
+            // A closed guest link's mailbox.
+            self.sync_ntfy(now);
+        }
+        self.emit_guests();
         if let Some(link) = self.link.as_mut().filter(|l| l.state.takes_narrowed()) {
             link.send(&ToNode::Narrowed { saved });
         }
@@ -1304,6 +1334,7 @@ impl Gateway {
         if let Some(link) = self.link.as_mut() {
             link.send(&ToNode::Sessions(sessions));
         }
+        self.emit_guests();
         self.last_status = None;
         self.update_works(now);
     }
@@ -1318,9 +1349,38 @@ impl Gateway {
             issued_at: device.created_at,
             expires_at: device.expires_at,
             local,
+            guest: device.guest.clone(),
         }
     }
 
+    /// Tells Node which guests there are, if that changed since it last heard.
+    pub(super) fn emit_guests(&mut self) {
+        let Some(link) = self.link.as_mut().filter(|l| l.state.takes_guests()) else {
+            return;
+        };
+        let guests: Vec<GuestEntry> = self
+            .state
+            .as_ref()
+            .map(|state| state.guests((self.clock)()))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|guest| GuestEntry {
+                share_id: guest.share_id.to_owned(),
+                link_open: guest.link_open,
+                expires_at: guest.expires_at,
+            })
+            .collect();
+        if link.guests.as_ref() != Some(&guests) {
+            link.send(&ToNode::Guests(guests.clone()));
+            link.guests = Some(guests);
+        }
+    }
+
+    pub(super) fn takes_guests(&self) -> bool {
+        self.link.as_ref().is_some_and(|l| l.state.takes_guests())
+    }
+
+    /// Guests are left out here and in SESSION: Node hears of one's session with its OPEN.
     fn sessions_snapshot(&self) -> Vec<SessionEntry> {
         let Some(state) = self.state.as_ref() else {
             return Vec::new();
@@ -1344,12 +1404,13 @@ impl Gateway {
             .collect()
     }
 
-    /// Upserts a session in Node's view (paired, extended, renamed).
+    /// Upserts a session in Node's view (paired, extended, renamed). Never a guest's.
     pub(super) fn session_changed(&mut self, session_id: &str) {
         let Some(device) = self
             .state
             .as_ref()
             .and_then(|s| s.live_device(session_id, now_ms()))
+            .filter(|device| !device.is_guest())
         else {
             return;
         };
@@ -1366,10 +1427,15 @@ impl Gateway {
     /// A compatible Node said HELLO, on a link nobody reads.
     #[cfg(test)]
     pub(super) fn node_ready_for_test(&mut self, environment_id: &str) {
+        self.node_for_test(environment_id, link::PROTOCOL);
+    }
+
+    #[cfg(test)]
+    pub(super) fn node_for_test(&mut self, environment_id: &str, proto: [u32; 2]) {
         let (ours, _node) = UnixStream::pair().unwrap();
         let mut link = NodeLink::new(ours, Instant::now());
         let hello = json!({
-            "proto": link::PROTOCOL, "server": "0", "op": 2, "environmentId": environment_id, "name": "Test"
+            "proto": proto, "server": "0", "op": 2, "environmentId": environment_id, "name": "Test"
         });
         let raw = link::RawFrame {
             kind: link::T_HELLO,
@@ -1389,6 +1455,13 @@ impl Gateway {
     pub(super) fn fd_room(&self) -> bool {
         let used: usize = self.peers.values().map(|e| e.peer.fds().len()).sum();
         used + SOCKETS_PER_PEER <= self.fd_budget
+    }
+
+    /// Whether another guest's peer fits: guests get at most a quarter of the descriptors.
+    pub(super) fn guest_fd_room(&self) -> bool {
+        let guests = self.peers.values().filter(|e| e.guest);
+        let used: usize = guests.map(|e| e.peer.fds().len()).sum();
+        used + SOCKETS_PER_PEER <= self.fd_budget / 4 && self.fd_room()
     }
 
     pub(super) fn add_peer(&mut self, entry: PeerEntry) -> u32 {
@@ -1463,7 +1536,7 @@ impl Gateway {
                     };
                     self.auth.remove(&id);
                     if entry.pending {
-                        self.slots.release_pending();
+                        self.slots.release_pending(entry.guest);
                     }
                     if entry.attached
                         && let PeerKind::Session { session_id } = &entry.kind
@@ -1500,8 +1573,12 @@ impl Gateway {
     }
 
     fn channel_open(&mut self, id: u32, chan: Chan, now: Instant) {
+        let guest = self.peers.get(&id).is_some_and(|e| e.guest);
         match chan {
-            Chan::Rpc => self.rpc_open(id, now),
+            Chan::Http if guest => self.main_open(id, Chan::Http, now),
+            // The peer ends itself before it says this; a second line.
+            _ if guest => self.close_peer(id, now),
+            Chan::Rpc => self.main_open(id, Chan::Rpc, now),
             Chan::Http => {
                 let Some(entry) = self.peers.get_mut(&id) else {
                     return;
@@ -1517,10 +1594,10 @@ impl Gateway {
         }
     }
 
-    /// The peer's success: it now counts as one of its session's peers, and Node gets OPEN with the
-    /// session's identity (never for a revoked, expired or empty-scope session, or without a
-    /// compatible Node).
-    fn rpc_open(&mut self, id: u32, now: Instant) {
+    /// The peer's success (`rpc` opened, or a guest's `http`): it now counts as one of its session's
+    /// peers, and Node gets OPEN with the session's identity (never for a revoked, expired or
+    /// empty-scope session, or without a compatible Node).
+    fn main_open(&mut self, id: u32, main: Chan, now: Instant) {
         let wall = now_ms();
         let Some(entry) = self.peers.get_mut(&id) else {
             return;
@@ -1529,22 +1606,23 @@ impl Gateway {
             return;
         };
         let session_id = session_id.clone();
+        let guest = entry.guest;
         if entry.pending {
             entry.pending = false;
-            self.slots.release_pending();
+            self.slots.release_pending(guest);
         }
         let live = self
             .state
             .as_ref()
             .and_then(|s| openable(s, &session_id, wall))
             .is_some();
-        if !live || !self.node_ready() || !self.slots.attach(&session_id) {
+        if !live || !self.node_ready() || !self.slots.attach(&session_id, guest) {
             self.close_peer(id, now);
             return;
         }
         if let Some(entry) = self.peers.get_mut(&id) {
             entry.attached = true;
-            entry.rpc_open = true;
+            entry.rpc_open = main == Chan::Rpc;
         }
         if let Some(device) = self.state.as_mut().and_then(|s| {
             s.data
@@ -1555,7 +1633,7 @@ impl Gateway {
             device.last_connected_at = Some(wall);
         }
         self.mark_dirty();
-        self.open_toward_node(id, Chan::Rpc, now);
+        self.open_toward_node(id, main, now);
         if self.peers.get(&id).is_some_and(|e| e.http_waiting) {
             self.open_toward_node(id, Chan::Http, now);
         }
@@ -1628,12 +1706,25 @@ impl Gateway {
             self.close_peer(id, now);
             return;
         };
+        // Neither the peer nor the store alone decides what a guest gets.
+        let guest = device.is_guest();
+        if guest != entry.guest || (guest && (chan != Chan::Http || entry.local)) {
+            self.close_peer(id, now);
+            return;
+        }
         let identity = Self::identity(device, entry.local);
-        let Some(link) = self.link.as_mut().filter(|l| l.state.ready()) else {
+        let serves = |l: &&mut NodeLink| {
+            if guest {
+                l.state.takes_guests()
+            } else {
+                l.state.ready()
+            }
+        };
+        let Some(link) = self.link.as_mut().filter(serves) else {
             self.close_peer(id, now);
             return;
         };
-        if chan == Chan::Rpc {
+        if chan == Chan::Rpc || guest {
             log(format!(
                 "peer {id} open: session {} ({}, local {}) scopes {}",
                 identity.session_id,
@@ -1701,7 +1792,9 @@ impl Gateway {
     }
 
     /// The peer with the most queued toward Node, of the session with the most: a device can't
-    /// spread it over several peers to have another one closed. `len` more from `sender` counts.
+    /// spread it over several peers to have another one closed. A guest with anything queued goes
+    /// first: a link opened in many browsers must not cost a device its connection. `len` more from
+    /// `sender` counts.
     fn most_queued(&self, sender: u32, len: usize) -> Option<u32> {
         let link = self.link.as_ref()?;
         let mut sessions: HashMap<&str, usize> = HashMap::new();
@@ -1718,12 +1811,14 @@ impl Gateway {
                 .sum::<usize>();
             let queued = if id == sender { queued + len } else { queued };
             *sessions.entry(session_id).or_default() += queued;
-            peers.push((session_id, queued, id));
+            peers.push((session_id, entry.guest && queued > 0, queued, id));
         }
         peers
             .into_iter()
-            .max_by_key(|&(session, queued, id)| (sessions[session.as_str()], queued, id))
-            .map(|(_, _, id)| id)
+            .max_by_key(|&(session, guest, queued, id)| {
+                (guest, sessions[session.as_str()], queued, id)
+            })
+            .map(|(.., id)| id)
     }
 
     // ---- parent fd ----------------------------------------------------------------------------
@@ -2109,11 +2204,11 @@ enum Owner {
 }
 
 /// The session Node may hear OPEN for: live (not revoked, not expired) and holding scopes
-/// (design §5.2, r5 A6).
+/// (design §5.2, r5 A6), or a guest's, which holds none.
 fn openable<'a>(state: &'a State, session_id: &str, wall: u64) -> Option<&'a Device> {
     state
         .live_device(session_id, wall)
-        .filter(|device| !device.scopes.is_empty())
+        .filter(|device| device.grant_ok())
 }
 
 pub(super) fn slot(chan: Chan) -> usize {
@@ -2149,14 +2244,21 @@ mod tests {
         TICK.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// A connected peer of `device` with its `rpc` channel open toward Node.
+    /// A connected peer of `device` with its `rpc` (a guest's `http`) channel open toward Node.
     fn connected(gateway: &mut Gateway, device: &Device, now: Instant) -> u32 {
+        let id = dial(gateway, device, false, now);
+        assert!(gateway.peers[&id].attached);
+        id
+    }
+
+    fn dial(gateway: &mut Gateway, device: &Device, local: bool, now: Instant) -> u32 {
         let id = gateway.add_peer(PeerEntry {
             peer: Peer::for_test(now),
             kind: PeerKind::Session {
                 session_id: device.session_id.clone(),
             },
-            local: false,
+            local,
+            guest: device.is_guest(),
             offer: OfferCtx {
                 nonce: String::new(),
                 recipient: device.keys(),
@@ -2172,9 +2274,116 @@ mod tests {
             rpc_open: false,
             http_waiting: false,
         });
-        gateway.rpc_open(id, now);
-        assert!(gateway.peers[&id].attached);
+        let main = if device.is_guest() {
+            Chan::Http
+        } else {
+            Chan::Rpc
+        };
+        gateway.channel_open(id, main, now);
         id
+    }
+
+    /// Everything queued toward Node: type and JSON.
+    fn sent_to_node(gateway: &mut Gateway) -> Vec<(u8, Value)> {
+        let mut bytes = Vec::new();
+        let link = gateway.link.as_mut().unwrap();
+        link.outbox
+            .flush(|part| {
+                bytes.extend_from_slice(part);
+                Ok(part.len())
+            })
+            .unwrap();
+        let mut reader = Reader::default();
+        reader.push(&bytes);
+        std::iter::from_fn(|| reader.next_frame().unwrap())
+            .map(|raw| {
+                let json = serde_json::from_slice(&raw.payload).unwrap_or_default();
+                (raw.kind, json)
+            })
+            .collect()
+    }
+
+    /// Only a Node that says protocol 3 hears of a guest, as its own kind of frame, and only for
+    /// `http` over the network.
+    #[test]
+    fn guests_reach_only_a_node_that_serves_them() {
+        let root = std::env::temp_dir().join(format!("f10-gateway-guests-{}", std::process::id()));
+        for proto in [[1, 2], [1, 3]] {
+            let _ = std::fs::remove_dir_all(&root);
+            let dir = StateDir::open(&root.join("gateway")).unwrap();
+            let wall = now_ms();
+            let mut state = dir.first_start("env-1", None).unwrap();
+            let (link, _) = state.create_guest_link("admin", wall).unwrap();
+            let share = link.guest.clone().unwrap();
+            let keys = EnvironmentKeys::generate().unwrap();
+            let browser = state
+                .pair_device(&link.id, &keys.public, None, wall)
+                .unwrap();
+            let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
+            gateway.node_for_test("env-1", proto);
+            let now = Instant::now();
+            gateway.session_changed(&browser.session_id);
+            let id = dial(&mut gateway, &browser, false, now);
+            let kinds =
+                |sent: &[(u8, Value)]| sent.iter().map(|(kind, _)| *kind).collect::<Vec<_>>();
+            let sent = sent_to_node(&mut gateway);
+            if proto[1] < 3 {
+                assert!(!gateway.peers.contains_key(&id));
+                for kind in [link::T_OPEN, link::T_GUESTS, link::T_SESSION] {
+                    assert!(!kinds(&sent).contains(&kind), "{sent:?}");
+                }
+                drop(gateway);
+                continue;
+            }
+            let of = |sent: &[(u8, Value)], kind| {
+                let found: Vec<Value> = sent
+                    .iter()
+                    .filter(|(k, _)| *k == kind)
+                    .map(|(_, json)| json.clone())
+                    .collect();
+                found
+            };
+            let [open] = &of(&sent, link::T_OPEN)[..] else {
+                panic!("{sent:?}");
+            };
+            assert_eq!(open["kind"], "http");
+            assert_eq!(open["identity"]["guest"], json!(share));
+            assert_eq!(open["identity"]["scopes"], json!([]));
+            let entry = |open: bool| json!({"guests": [{"shareId": share, "linkOpen": open, "expiresAt": link.expires_at}]});
+            assert_eq!(of(&sent, link::T_GUESTS), [entry(true)]);
+            assert!(!kinds(&sent).contains(&link::T_SESSION), "{sent:?}");
+            for (_, sessions) in sent.iter().filter(|(kind, _)| *kind == link::T_SESSIONS) {
+                assert_eq!(sessions["sessions"], json!([]));
+            }
+
+            // Another channel, or the same one over the parent fd, ends the peer.
+            let rpc = dial(&mut gateway, &browser, false, now);
+            gateway.channel_open(rpc, Chan::Rpc, now);
+            let local = dial(&mut gateway, &browser, true, now);
+            assert!(!gateway.peers.contains_key(&rpc) && !gateway.peers.contains_key(&local));
+            assert!(gateway.peers.contains_key(&id));
+
+            // Node may end the link, then the guest: GUESTS first, then the answer.
+            sent_to_node(&mut gateway);
+            let share_id = share.clone();
+            gateway.node_frame(FromNode::RevokeGuestLink { share_id }, now);
+            let sent = sent_to_node(&mut gateway);
+            assert_eq!(kinds(&sent), [link::T_GUESTS, link::T_NARROWED]);
+            assert_eq!(of(&sent, link::T_GUESTS), [entry(false)]);
+            assert!(gateway.peers.contains_key(&id));
+            let share_id = share.clone();
+            gateway.node_frame(FromNode::RevokeGuest { share_id }, now);
+            let sent = sent_to_node(&mut gateway);
+            assert_eq!(of(&sent, link::T_GUESTS), [json!({"guests": []})]);
+            assert_eq!(sent.last().unwrap().1, json!({"saved": true}));
+            assert!(gateway.peers.is_empty());
+            let file = std::fs::read(gateway.dir.path().join("gateway.json")).unwrap();
+            let saved: Value = serde_json::from_slice(&file).unwrap();
+            assert_eq!(saved["pairingLinks"], json!([]));
+            assert!(saved["devices"][0]["revokedAt"].is_u64());
+            drop(gateway);
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// r5 A6: no OPEN for a session without scopes, even one the store never holds.
@@ -2308,6 +2517,11 @@ mod tests {
                 .pair_device(&link.id, &keys.public, None, wall)
                 .unwrap()
         });
+        let (link, _) = state.create_guest_link("admin", wall).unwrap();
+        let keys = EnvironmentKeys::generate().unwrap();
+        let guest = state
+            .pair_device(&link.id, &keys.public, None, wall)
+            .unwrap();
         let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
         gateway.node_ready_for_test("env-1");
         let now = Instant::now();
@@ -2336,6 +2550,11 @@ mod tests {
         assert!(gateway.peers.contains_key(&most) && gateway.peers.contains_key(&next));
         assert_eq!(gateway.peers.len(), 9);
         assert!(queued(&gateway) <= link::DATA_QUEUE_CAP);
+
+        // A guest with anything queued goes before every device.
+        let guest = connected(&mut gateway, &guest, now);
+        gateway.message(guest, Chan::Http, true, vec![0; 64], now);
+        assert_eq!(gateway.most_queued(most, part.len()), Some(guest));
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }

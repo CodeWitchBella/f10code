@@ -55,6 +55,7 @@ import {
   MAX_DATA_BYTES,
   type NodeFrame,
   type StageResult,
+  T_GUESTS,
 } from "./linkFrames.ts";
 
 export class GatewayRequiredError extends Schema.TaggedError<GatewayRequiredError>()(
@@ -523,6 +524,9 @@ const make = Effect.fn("GatewayLink.make")(function* (
           return runSync(sessions.upsert(frame.identity));
         case "revoked":
           return runSync(sessions.end(frame.sessionId));
+        // Node doesn't say protocol 3, so no gateway sends it.
+        case "guests":
+          throw new LinkProtocolError({ reason: "order", frameType: T_GUESTS });
         case "narrowed":
           if (!link.onNarrowed(frame.saved)) throw new LinkProtocolError({ reason: "order" });
           return;

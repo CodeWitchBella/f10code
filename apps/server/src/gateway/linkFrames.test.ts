@@ -109,6 +109,8 @@ const expectedGatewayFrame = (frame: FixtureFrame): GatewayFrame => {
       return { type: "revoked", sessionId: json.sessionId } as unknown as GatewayFrame;
     case 0x0b:
       return { type: "narrowed", saved: json.saved } as unknown as GatewayFrame;
+    case 0x0d:
+      return { type: "guests", guests: json.guests } as unknown as GatewayFrame;
     case 0x0c:
       return { type: "stageResult", result: json } as unknown as GatewayFrame;
     default:
@@ -134,6 +136,10 @@ const nodeMessage = (frame: FixtureFrame): NodeFrame => {
       return { type: "revoke", ...json } as NodeFrame;
     case 0x13:
       return { type: "stageUpdate", ...json } as NodeFrame;
+    case 0x14:
+      return { type: "revokeGuest", ...json } as NodeFrame;
+    case 0x15:
+      return { type: "revokeGuestLink", ...json } as NodeFrame;
     default:
       return { type: "revokeOthers", ...json } as NodeFrame;
   }

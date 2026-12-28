@@ -25,7 +25,9 @@ impl Gateway {
     /// One `f10-auth` message from peer `id`. Only session peers carry channels (pairing peers
     /// never open one, r5 P5); every request re-reads the caller's session from the store.
     pub fn auth_message(&mut self, id: u32, binary: bool, data: &[u8], now: Instant) {
-        let Some(PeerKind::Session { session_id }) = self.peers.get(&id).map(|e| &e.kind) else {
+        let Some(PeerKind::Session { session_id }) =
+            self.peers.get(&id).filter(|e| !e.guest).map(|e| &e.kind)
+        else {
             return;
         };
         let session_id = session_id.clone();
@@ -46,6 +48,7 @@ impl Gateway {
         };
         let wall = now_ms();
         let connected = connected_sessions(self);
+        let takes_guests = self.takes_guests();
         let Some(state) = self.state.as_mut() else {
             let error = AuthError::new(ErrorCode::Unavailable);
             self.auth_send(id, &auth_channel::error(rid, &error), now);
@@ -56,6 +59,7 @@ impl Gateway {
             policy: &self.policy,
             now_ms: wall,
             connected: &|s: &str| connected.iter().any(|c| c == s),
+            takes_guests,
         };
         let result = auth_ops::dispatch(&session_id, &op, args.as_ref(), &mut ctx);
         let outcome = match result {
@@ -227,6 +231,7 @@ impl Gateway {
         }
         let wall = now_ms();
         let connected = connected_sessions(self);
+        let takes_guests = self.takes_guests();
         let status = self
             .auth
             .values()
@@ -243,6 +248,7 @@ impl Gateway {
                     policy: &self.policy,
                     now_ms: wall,
                     connected: &|s: &str| connected.iter().any(|c| c == s),
+                    takes_guests,
                 };
                 let snapshot = auth_ops::access_snapshot(&ctx, Some(session_id));
                 if let Some(event) = channel.event(Kind::Access, &snapshot) {
@@ -364,7 +370,8 @@ impl Gateway {
 }
 
 /// `state_reset` shows until a non-desktop device pairs after the reset (the fix the warning asks
-/// for). A desktop's own re-bootstrap doesn't count: the phones it lost would stay unexplained.
+/// for). A guest is no device, and a desktop's own re-bootstrap doesn't count: the phones it lost
+/// would stay unexplained.
 pub(super) fn state_reset_pending(
     state: Option<&State>,
     startup: Option<u64>,
@@ -373,8 +380,9 @@ pub(super) fn state_reset_pending(
     let reset_at = state.map_or(startup, |s| s.data.reset_at);
     reset_at.is_some_and(|at| {
         !state.is_some_and(|s| {
-            s.live_devices(now_ms)
-                .any(|d| d.created_at >= at && d.subject != Subject::Desktop)
+            s.live_devices(now_ms).any(|d| {
+                d.created_at >= at && !matches!(d.subject, Subject::Desktop | Subject::Guest)
+            })
         })
     })
 }

@@ -52,6 +52,7 @@ pub fn run(command: &Command) -> Option<ExitCode> {
             let result = ask(&state, &json!({ "op": "revoke", "id": id }))?;
             Ok(match result["revoked"].as_str() {
                 Some("device") => format!("Revoked device {id}.\n"),
+                Some("guest") => format!("Removed guest {id}.\n"),
                 _ => format!("Revoked pairing link {id}.\n"),
             })
         }),
@@ -176,6 +177,23 @@ fn devices_text(snapshot: &Value) -> String {
             link["id"].as_str().unwrap_or(""),
             printable(link["label"].as_str().unwrap_or("(no name)")),
             link["expiresAt"].as_str().unwrap_or(""),
+        ));
+    }
+    let guests = snapshot["guests"].as_array().unwrap_or(&empty);
+    if !guests.is_empty() {
+        out.push_str("Guests:\n");
+    }
+    for guest in guests {
+        out.push_str(&format!(
+            "  {}  link {}, {} browsers  ends {}\n",
+            guest["shareId"].as_str().unwrap_or(""),
+            if guest["linkOpen"] == true {
+                "open"
+            } else {
+                "closed"
+            },
+            guest["browsers"].as_array().map_or(0, Vec::len),
+            guest["expiresAt"].as_str().unwrap_or(""),
         ));
     }
     out

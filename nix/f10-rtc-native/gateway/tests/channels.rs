@@ -154,6 +154,62 @@ fn larger_message_ends_the_peer() {
     assert!(gw.events.contains(&PeerEvent::ChannelClosed(Chan::Rpc)));
 }
 
+/// A guest gets `http`, whose life is the peer's; asking for `rpc` or `f10-auth` ends it, however
+/// the channel is formed and whether or not `http` came first.
+#[test]
+fn a_guest_gets_only_http() {
+    let guest = |first_channel| {
+        let opts = ClientOpts {
+            first_channel,
+            ..local()
+        };
+        let options = PeerOptions {
+            guest: true,
+            ..options(Reach::Local)
+        };
+        connect(opts, options)
+    };
+    for first in ["rpc", "f10-auth"] {
+        let (gw, _client, open) = guest(first);
+        assert!(!open && gw.opened().is_empty(), "{:?}", gw.events);
+        assert_eq!(gw.ended().unwrap().reason, CloseReason::GuestChannel);
+    }
+    for (label, protocol) in [("rpc", ""), ("f10-auth", ""), ("rpc", "x")] {
+        let (mut gw, mut client, open) = guest("http");
+        assert!(open, "{:?} / {:?}", gw.events, client.events);
+        client.open(label, protocol, true);
+        assert!(pump(&mut gw, &mut client, WINDOW, |g, _| g
+            .ended()
+            .is_some()));
+        assert_eq!(gw.ended().unwrap().reason, CloseReason::GuestChannel);
+        assert_eq!(gw.opened(), [Chan::Http]);
+    }
+
+    let (mut gw, mut client, _) = guest("http");
+    let opened = Instant::now();
+    let http = client.rpc;
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(client.send(http, true, b"GET"));
+    assert!(pump(&mut gw, &mut client, WINDOW, |_, c| {
+        c.received(http).len() == 1
+    }));
+    // Nothing pings on `http`: what arrived since the open keeps the peer, then its absence ends it.
+    gw.peer
+        .timeout(opened + IDLE_TIMEOUT + Duration::from_millis(100));
+    while let Some(e) = gw.peer.poll_event() {
+        gw.events.push(e);
+    }
+    assert_ne!(
+        gw.ended().map(|e| e.reason),
+        Some(CloseReason::Idle),
+        "{:?}",
+        gw.events
+    );
+    let (mut gw, _client, _) = guest("http");
+    let ended = expire(&mut gw, IDLE_TIMEOUT).unwrap();
+    assert_eq!(ended.reason, CloseReason::Idle);
+}
+
 #[test]
 fn oversized_auth_message_ends_the_peer() {
     let (mut gw, mut client) = connected();

@@ -6,6 +6,8 @@ pub mod file;
 
 pub use decode::{Decoded, Undecodable};
 
+use std::collections::BTreeMap;
+
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use f10_rtc_crypto::{PAIRING_PSK_ID, PairingPsk, kid, pairing_psk};
 use serde::{Deserialize, Serialize};
@@ -29,6 +31,15 @@ pub const DEVICE_TTL_MS: u64 = 30 * DAY_MS;
 pub const REVOKED_RETENTION_MS: u64 = 30 * DAY_MS;
 /// Open pairing links at once (`busy` beyond it): each is a mailbox in the subscription URL.
 pub const MAX_OPEN_PAIRING_LINKS: usize = 16;
+/// Guest links are counted apart, so neither kind can use up the other's room.
+pub const MAX_OPEN_GUEST_LINKS: usize = 16;
+/// Every guest access ends this long after its link was made, whatever happens to it meanwhile.
+pub const GUEST_TTL_MS: u64 = DAY_MS;
+/// Live browsers per guest.
+pub const MAX_GUEST_BROWSERS: usize = 8;
+/// Guest browsers over all guests, those removed but not yet expired included: each has a mailbox
+/// in the one subscription URL that devices are reached through too.
+pub const MAX_GUEST_BROWSERS_TOTAL: usize = 64;
 pub const DEFAULT_STUN_URL: &str = "stun:stun.f10code.app:443";
 /// The F10 team's open ntfy (anonymous ACLs, no token). Normalized, as a saved URL is.
 pub const DEFAULT_NTFY_URL: &str = "https://ntfy.f10code.app/";
@@ -45,6 +56,9 @@ pub enum Subject {
     Desktop,
     /// Paired from `f10-gateway pair` (host CLI, SSH).
     Cli,
+    /// A browser that opened a guest link: holds no scopes and gets only the `http` channel. An
+    /// older gateway doesn't know the name, so it drops the record and keeps the others.
+    Guest,
 }
 
 impl Subject {
@@ -53,6 +67,7 @@ impl Subject {
             Self::Device => "device",
             Self::Desktop => "desktop",
             Self::Cli => "cli",
+            Self::Guest => "guest",
         }
     }
 }
@@ -167,9 +182,17 @@ pub struct Device {
     pub revoked_at: Option<u64>,
     /// The session that made the link, `admin` or `bootstrap`.
     pub created_by: String,
+    /// The guest (share id) a [`Subject::Guest`] belongs to. Left out of every other record: an
+    /// older gateway doesn't start on a field it doesn't know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<String>,
 }
 
 impl Device {
+    pub fn is_guest(&self) -> bool {
+        self.subject == Subject::Guest
+    }
+
     pub fn is_live(&self, now_ms: u64) -> bool {
         self.revoked_at.is_none() && self.expires_at > now_ms
     }
@@ -194,7 +217,13 @@ impl Device {
             && checked_public_keys(&keys).is_some_and(|(sig, _)| kid(&sig) == self.kid)
             && is_base64url(&self.mailbox, 22)
             && labels_ok(self.label.as_deref())
-            && scopes_ok(&self.scopes)
+            && self.grant_ok()
+            && guest_expiry_ok(self.subject, self.created_at, self.expires_at)
+    }
+
+    /// See [`grant_ok`].
+    pub fn grant_ok(&self) -> bool {
+        grant_ok(self.subject, self.guest.as_deref(), &self.scopes)
     }
 }
 
@@ -211,6 +240,9 @@ pub struct PairingLink {
     pub created_at: u64,
     pub expires_at: u64,
     pub created_by: String,
+    /// As [`Device::guest`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<String>,
 }
 
 impl std::fmt::Debug for PairingLink {
@@ -224,6 +256,7 @@ impl std::fmt::Debug for PairingLink {
             .field("created_at", &self.created_at)
             .field("expires_at", &self.expires_at)
             .field("created_by", &self.created_by)
+            .field("guest", &self.guest)
             .finish_non_exhaustive()
     }
 }
@@ -247,8 +280,27 @@ impl PairingLink {
             && is_base64url(&self.psk, 64)
             && is_base64url(&self.mailbox, 22)
             && labels_ok(self.label.as_deref())
-            && scopes_ok(&self.scopes)
+            && grant_ok(self.subject, self.guest.as_deref(), &self.scopes)
+            && guest_expiry_ok(self.subject, self.created_at, self.expires_at)
     }
+}
+
+/// A share id: 128 random bits, base64url.
+pub fn is_share_id(value: &str) -> bool {
+    is_base64url(value, 22)
+}
+
+/// Guests hold no scopes and name their share; everything else holds scopes and names none.
+fn grant_ok(subject: Subject, guest: Option<&str>, scopes: &[String]) -> bool {
+    if subject == Subject::Guest {
+        guest.is_some_and(is_share_id) && scopes.is_empty()
+    } else {
+        guest.is_none() && scopes_ok(scopes)
+    }
+}
+
+fn guest_expiry_ok(subject: Subject, created_at: u64, expires_at: u64) -> bool {
+    subject != Subject::Guest || expires_at <= created_at.saturating_add(GUEST_TTL_MS)
 }
 
 fn labels_ok(label: Option<&str>) -> bool {
@@ -333,8 +385,35 @@ pub enum PairError {
     LinkGone,
     /// A device with these keys already exists.
     DuplicateKeys,
+    /// [`State::guest_full`].
+    GuestFull,
     Keys,
     Random,
+}
+
+/// One guest: its link, while open, and the browsers that got in through it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestShare<'a> {
+    pub share_id: &'a str,
+    pub link_open: bool,
+    pub expires_at: u64,
+    /// The live ones.
+    pub browsers: Vec<&'a Device>,
+}
+
+impl GuestShare<'_> {
+    /// When its link was made; the link itself may be gone.
+    pub fn created_at(&self) -> u64 {
+        self.expires_at.saturating_sub(GUEST_TTL_MS)
+    }
+}
+
+/// What a revoke of several things at once did.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Revoked {
+    pub sessions: Vec<String>,
+    /// Also when only a link went.
+    pub changed: bool,
 }
 
 pub fn random_bytes<const N: usize>() -> Option<[u8; N]> {
@@ -468,10 +547,45 @@ impl State {
     }
 
     /// The desktop bootstrap (DECISIONS round 5): while no device is paired or every live device
-    /// is a desktop device.
+    /// is a desktop device. A guest is no device.
     pub fn bootstrap_allowed(&self, now_ms: u64) -> bool {
         self.live_devices(now_ms)
-            .all(|device| device.subject == Subject::Desktop)
+            .all(|device| matches!(device.subject, Subject::Desktop | Subject::Guest))
+    }
+
+    /// Guests whose link is open or that have a live browser, in a stable order.
+    pub fn guests(&self, now_ms: u64) -> Vec<GuestShare<'_>> {
+        let mut guests: BTreeMap<&str, GuestShare<'_>> = BTreeMap::new();
+        let links = self
+            .open_links(now_ms)
+            .filter_map(|link| Some((link.guest.as_deref()?, link.expires_at, None)));
+        let browsers = self
+            .live_devices(now_ms)
+            .filter_map(|device| Some((device.guest.as_deref()?, device.expires_at, Some(device))));
+        for (share_id, expires_at, browser) in links.chain(browsers) {
+            let guest = guests.entry(share_id).or_insert(GuestShare {
+                share_id,
+                link_open: false,
+                expires_at,
+                browsers: Vec::new(),
+            });
+            match browser {
+                Some(device) => guest.browsers.push(device),
+                None => guest.link_open = true,
+            }
+        }
+        guests.into_values().collect()
+    }
+
+    /// Whether no other browser may join this guest: it has [`MAX_GUEST_BROWSERS`], or all guests
+    /// together have [`MAX_GUEST_BROWSERS_TOTAL`].
+    pub fn guest_full(&self, share_id: &str, now_ms: u64) -> bool {
+        let browsers = || self.data.devices.iter().filter(|d| d.is_guest());
+        browsers()
+            .filter(|d| d.is_live(now_ms) && d.guest.as_deref() == Some(share_id))
+            .count()
+            >= MAX_GUEST_BROWSERS
+            || browsers().filter(|d| d.expires_at > now_ms).count() >= MAX_GUEST_BROWSERS_TOTAL
     }
 
     /// Mailboxes the ntfy subscription reads: open non-desktop links, live and revoked-in-window
@@ -525,7 +639,12 @@ impl State {
         } else {
             local_mailbox_id(topic)?
         };
-        let reachable = |subject: Subject| !ntfy || subject != Subject::Desktop;
+        // Guests are remote only: the parent fd is this machine's window.
+        let reachable = |subject: Subject| match subject {
+            Subject::Desktop => !ntfy,
+            Subject::Guest => ntfy,
+            Subject::Device | Subject::Cli => true,
+        };
         if let Some(link) = self
             .open_links(now_ms)
             .find(|link| link.mailbox == id && reachable(link.subject))
@@ -582,8 +701,31 @@ impl State {
             created_at: now_ms,
             expires_at: now_ms.saturating_add(ttl_ms),
             created_by: created_by.to_owned(),
+            guest: None,
         };
         self.data.pairing_links.push(link.clone());
+        Some((link, code))
+    }
+
+    /// The link of a new guest and its code (returned once, never stored). The caller checks
+    /// policy and the open-link cap.
+    pub fn create_guest_link(
+        &mut self,
+        created_by: &str,
+        now_ms: u64,
+    ) -> Option<(PairingLink, String)> {
+        let share_id = b64url_encode(&random_bytes::<16>()?);
+        let (mut link, code) = self.create_link(
+            Subject::Guest,
+            None,
+            Vec::new(),
+            GUEST_TTL_MS,
+            created_by,
+            now_ms,
+        )?;
+        link.guest = Some(share_id);
+        // Pushed just now.
+        *self.data.pairing_links.last_mut()? = link.clone();
         Some((link, code))
     }
 
@@ -593,8 +735,39 @@ impl State {
         before != self.data.pairing_links.len()
     }
 
-    /// Spends `link_id` and creates the device it pairs. Called only once the answer is sealed,
-    /// so a failure before leaves the link usable.
+    /// Closes a guest's link: no other browser gets in, those already in stay.
+    pub fn revoke_guest_link(&mut self, share_id: &str) -> bool {
+        let before = self.data.pairing_links.len();
+        self.data
+            .pairing_links
+            .retain(|link| link.guest.as_deref() != Some(share_id));
+        before != self.data.pairing_links.len()
+    }
+
+    /// Removes a guest: its link and every browser.
+    pub fn revoke_guest(&mut self, share_id: &str, now_ms: u64) -> Revoked {
+        let link = self.revoke_guest_link(share_id);
+        let sessions =
+            self.revoke_where(now_ms, |device| device.guest.as_deref() == Some(share_id));
+        Revoked {
+            changed: link || !sessions.is_empty(),
+            sessions,
+        }
+    }
+
+    fn revoke_where(&mut self, now_ms: u64, which: impl Fn(&Device) -> bool) -> Vec<String> {
+        let mut revoked = Vec::new();
+        for device in &mut self.data.devices {
+            if device.is_live(now_ms) && which(device) {
+                device.revoked_at = Some(now_ms);
+                revoked.push(device.session_id.clone());
+            }
+        }
+        revoked
+    }
+
+    /// Spends `link_id` (a guest's stays open for its other browsers) and creates the device it
+    /// pairs. Called only once the answer is sealed, so a failure before leaves the link usable.
     pub fn pair_device(
         &mut self,
         link_id: &str,
@@ -617,6 +790,12 @@ impl State {
         {
             return Err(PairError::DuplicateKeys);
         }
+        if let Some(share_id) = &link.guest
+            && self.guest_full(share_id, now_ms)
+        {
+            return Err(PairError::GuestFull);
+        }
+        let is_guest = link.subject == Subject::Guest;
         let device = Device {
             session_id: new_uuid().ok_or(PairError::Random)?,
             kid: device_kid,
@@ -626,27 +805,41 @@ impl State {
             subject: link.subject,
             // The creator's label wins; the device's own only fills in when the link has none
             // (spec: `f10 pair --rtc` sets no label "so the device's own label wins").
-            label: link.label.or_else(|| offer_label.and_then(device_label)),
+            // A guest names itself to Node, for its whole share.
+            label: link
+                .label
+                .or_else(|| offer_label.filter(|_| !is_guest).and_then(device_label)),
             scopes: link.scopes,
             created_at: now_ms,
-            expires_at: now_ms.saturating_add(DEVICE_TTL_MS),
+            expires_at: if is_guest {
+                link.expires_at
+            } else {
+                now_ms.saturating_add(DEVICE_TTL_MS)
+            },
             // Set when a channel opens (design §3.3), not at pairing.
             last_connected_at: None,
             revoked_at: None,
             created_by: link.created_by,
+            guest: link.guest,
         };
-        self.revoke_link(link_id);
+        if !is_guest {
+            self.revoke_link(link_id);
+        }
         self.data.devices.push(device.clone());
         Ok(device)
     }
 
     /// Undoes [`Self::pair_device`]: the device was never told, and the link can be used again.
+    /// A guest's link was never spent: adding it here would list it twice.
     pub fn unpair(&mut self, session_id: &str, link: PairingLink) {
         self.data.devices.retain(|d| d.session_id != session_id);
-        self.data.pairing_links.push(link);
+        if link.subject != Subject::Guest {
+            self.data.pairing_links.push(link);
+        }
     }
 
-    /// A verified reconnect from a live device whose stored keys equal `keys`: extends it.
+    /// A verified reconnect from a live device whose stored keys equal `keys`: extends it, except
+    /// a guest.
     pub fn resume(&mut self, session_id: &str, keys: &PublicKeys, now_ms: u64) -> Option<Device> {
         let device = self
             .data
@@ -654,13 +847,15 @@ impl State {
             .iter_mut()
             .find(|device| device.session_id == session_id && device.is_live(now_ms))
             .filter(|device| device.sig == keys.sig && device.kem == keys.kem)?;
-        device.expires_at = now_ms.saturating_add(DEVICE_TTL_MS);
+        if !device.is_guest() {
+            device.expires_at = now_ms.saturating_add(DEVICE_TTL_MS);
+        }
         Some(device.clone())
     }
 
     /// The live device a pair-offer proves it replaces (`previous`: a [`PreviousPairing`]), with
-    /// the offer's verified `new_kid`. Never this machine's desktop window. The proof only gives up
-    /// what the old key could: a device may always revoke itself.
+    /// the offer's verified `new_kid`. Never this machine's desktop window or a guest. The proof
+    /// only gives up what the old key could: a device may always revoke itself.
     pub fn replaced_by(
         &self,
         previous: &serde_json::Value,
@@ -669,7 +864,10 @@ impl State {
     ) -> Option<&Device> {
         let previous: PreviousPairing = serde_json::from_value(previous.clone()).ok()?;
         self.live_devices(now_ms)
-            .find(|device| device.kid == previous.kid && device.subject != Subject::Desktop)
+            .find(|device| {
+                device.kid == previous.kid
+                    && !matches!(device.subject, Subject::Desktop | Subject::Guest)
+            })
             .filter(|device| {
                 replacement_verifies(
                     &previous,
@@ -697,26 +895,26 @@ impl State {
         }
     }
 
-    /// Revokes every live device but `keep`; returns their session ids.
-    pub fn revoke_others(&mut self, keep: Option<&str>, now_ms: u64) -> Vec<String> {
-        let mut revoked = Vec::new();
-        for device in &mut self.data.devices {
-            if device.is_live(now_ms) && Some(device.session_id.as_str()) != keep {
-                device.revoked_at = Some(now_ms);
-                revoked.push(device.session_id.clone());
-            }
+    /// Revokes every live device but `keep`, and all guests with their links.
+    pub fn revoke_others(&mut self, keep: Option<&str>, now_ms: u64) -> Revoked {
+        let links = self.data.pairing_links.len();
+        self.data
+            .pairing_links
+            .retain(|link| link.subject != Subject::Guest);
+        let sessions = self.revoke_where(now_ms, |device| {
+            device.is_guest() || Some(device.session_id.as_str()) != keep
+        });
+        Revoked {
+            changed: links != self.data.pairing_links.len() || !sessions.is_empty(),
+            sessions,
         }
-        revoked
     }
 
-    /// `label` must already be a valid device label.
+    /// `label` must already be a valid device label. Guests have none.
     pub fn rename(&mut self, session_id: &str, label: String, now_ms: u64) -> bool {
-        match self
-            .data
-            .devices
-            .iter_mut()
-            .find(|device| device.session_id == session_id && device.is_live(now_ms))
-        {
+        match self.data.devices.iter_mut().find(|device| {
+            device.session_id == session_id && device.is_live(now_ms) && !device.is_guest()
+        }) {
             Some(device) => {
                 device.label = Some(label);
                 true
@@ -982,13 +1180,119 @@ pub(crate) mod tests {
         assert!(!state.bootstrap_allowed(NOW));
         assert_eq!(state.mailboxes(NOW).len(), 1);
         assert_eq!(
-            state.revoke_others(Some(&desktop.session_id), NOW),
+            state.revoke_others(Some(&desktop.session_id), NOW).sessions,
             vec![phone.session_id]
         );
         assert!(state.bootstrap_allowed(NOW));
+        guest(&mut state);
+        assert!(state.bootstrap_allowed(NOW), "a guest is no device");
     }
 
-    fn encode(data: &StateData) -> serde_json::Value {
+    /// A guest link and the first browser in.
+    fn guest(state: &mut State) -> (PairingLink, Device) {
+        let (link, _) = state.create_guest_link("admin", NOW).unwrap();
+        let browser = state
+            .pair_device(&link.id, &client_keys(), Some("Phone"), NOW)
+            .unwrap();
+        (link, browser)
+    }
+
+    #[test]
+    fn a_guest_link_lets_browsers_in_until_it_ends() {
+        let mut state = state();
+        state.data.settings.topic_prefix = "test".into();
+        let (link, browser) = guest(&mut state);
+        let share_id = link.guest.clone().unwrap();
+        assert!(is_share_id(&share_id));
+        assert_eq!(browser.guest.as_ref(), Some(&share_id));
+        assert_eq!((&browser.scopes, &browser.label), (&Vec::new(), &None));
+
+        // Joining later or coming back moves no end.
+        let later = NOW + 60_000;
+        let second = state
+            .pair_device(&link.id, &client_keys(), None, later)
+            .unwrap();
+        let ends = NOW + GUEST_TTL_MS;
+        assert_eq!((browser.expires_at, second.expires_at), (ends, ends));
+        let resumed = state.resume(&browser.session_id, &browser.keys(), later);
+        assert_eq!(resumed.unwrap().expires_at, ends);
+
+        // An answer that never went out leaves one open link, not two.
+        state.unpair(&second.session_id, link.clone());
+        assert_eq!(state.data.pairing_links, std::slice::from_ref(&link));
+
+        // The parent fd never reaches a guest or its link.
+        for id in [&link.mailbox, &browser.mailbox] {
+            let topic = mailbox_topic("test", id);
+            assert!(state.mailbox(&topic, FrameSource::Ntfy, NOW).is_some());
+            assert_eq!(state.mailbox(&topic, FrameSource::Local, NOW), None);
+        }
+
+        for _ in 1..MAX_GUEST_BROWSERS {
+            assert!(!state.guest_full(&share_id, NOW));
+            state
+                .pair_device(&link.id, &client_keys(), None, NOW)
+                .unwrap();
+        }
+        assert_eq!(
+            state.pair_device(&link.id, &client_keys(), None, NOW),
+            Err(PairError::GuestFull)
+        );
+        assert!(state.guests(ends).is_empty());
+        assert!(state.prune(ends));
+        assert!(state.data.devices.is_empty() && state.data.pairing_links.is_empty());
+    }
+
+    #[test]
+    fn a_guest_and_its_link_are_revoked_apart_from_everything_else() {
+        let mut state = state();
+        let phone = paired(&mut state, Subject::Device, &["orchestration:read"]);
+        let (link, browser) = guest(&mut state);
+        let (other_link, other) = guest(&mut state);
+        let share_id = link.guest.unwrap();
+
+        assert!(state.revoke_guest_link(&share_id));
+        assert!(!state.revoke_guest_link(&share_id));
+        assert!(state.live_device(&browser.session_id, NOW).is_some());
+        assert_eq!(
+            state.pair_device(&link.id, &client_keys(), None, NOW),
+            Err(PairError::LinkGone)
+        );
+        let guests = state.guests(NOW);
+        assert_eq!(guests.len(), 2);
+        assert!(
+            guests
+                .iter()
+                .all(|g| g.link_open == (g.share_id != share_id))
+        );
+
+        let revoked = state.revoke_guest(&share_id, NOW);
+        assert_eq!(revoked.sessions, [browser.session_id]);
+        assert!(!state.revoke_guest(&share_id, NOW).changed);
+        assert_eq!(state.data.pairing_links, [other_link]);
+
+        // A caller that isn't a guest can't keep one, and a link alone is a change too.
+        let revoked = state.revoke_others(Some(&phone.session_id), NOW);
+        assert_eq!(revoked.sessions, [other.session_id]);
+        assert!(state.guests(NOW).is_empty());
+        state.create_guest_link("admin", NOW).unwrap();
+        let revoked = state.revoke_others(Some(&phone.session_id), NOW);
+        assert!(revoked.changed && revoked.sessions.is_empty());
+        assert!(state.live_device(&phone.session_id, NOW).is_some());
+    }
+
+    #[test]
+    fn every_guest_together_has_a_limit_that_removing_one_does_not_reset() {
+        let mut state = state();
+        for _ in 0..MAX_GUEST_BROWSERS_TOTAL {
+            let (link, _) = guest(&mut state);
+            state.revoke_guest(link.guest.as_deref().unwrap(), NOW);
+        }
+        let (link, _) = state.create_guest_link("admin", NOW).unwrap();
+        assert!(state.guest_full(link.guest.as_deref().unwrap(), NOW));
+    }
+
+    fn encode(data: &impl Serialize) -> serde_json::Value {
         serde_json::to_value(data).unwrap()
     }
 
@@ -1034,6 +1338,122 @@ pub(crate) mod tests {
         );
         assert_eq!(decoded.state.data.settings.topic_prefix, "ok");
         assert_eq!(decoded.state.data.devices.len(), 2);
+    }
+
+    /// What the gateway before guests reads a record with (`Device`, `PairingLink` and `Subject`
+    /// as they were).
+    mod before_guests {
+        use serde::{Deserialize, Serialize};
+
+        #[derive(Serialize, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        pub enum Subject {
+            Device,
+            Desktop,
+            Cli,
+        }
+
+        #[derive(Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct Device {
+            pub session_id: String,
+            pub kid: String,
+            pub sig: String,
+            pub kem: String,
+            pub mailbox: String,
+            pub subject: Subject,
+            pub label: Option<String>,
+            pub scopes: Vec<String>,
+            pub created_at: u64,
+            pub expires_at: u64,
+            pub last_connected_at: Option<u64>,
+            pub revoked_at: Option<u64>,
+            pub created_by: String,
+        }
+
+        #[derive(Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct PairingLink {
+            pub id: String,
+            pub psk: String,
+            pub mailbox: String,
+            pub subject: Subject,
+            pub label: Option<String>,
+            pub scopes: Vec<String>,
+            pub created_at: u64,
+            pub expires_at: u64,
+            pub created_by: String,
+        }
+    }
+
+    #[test]
+    fn an_older_gateway_starts_without_the_guests() {
+        let mut state = state();
+        let phone = paired(&mut state, Subject::Device, &["orchestration:read"]);
+        let scopes = phone.scopes.clone();
+        let (link, _) = state
+            .create_link(Subject::Device, None, scopes, 600_000, "admin", NOW)
+            .unwrap();
+        let (guest_link, browser) = guest(&mut state);
+
+        // Ordinary records come back and serialize to the same bytes in the old shape.
+        let json = serde_json::to_string(&phone).unwrap();
+        let old: before_guests::Device = decode::record(encode(&phone), "").unwrap().unwrap();
+        assert_eq!(serde_json::to_string(&old).unwrap(), json);
+        let json = serde_json::to_string(&link).unwrap();
+        let old: before_guests::PairingLink = decode::record(encode(&link), "").unwrap().unwrap();
+        assert_eq!(serde_json::to_string(&old).unwrap(), json);
+        // A guest's are dropped one by one; an unknown field in a known record would be `Err`.
+        let old = decode::record::<before_guests::Device>(encode(&browser), "");
+        assert!(old.unwrap().is_none());
+        let old = decode::record::<before_guests::PairingLink>(encode(&guest_link), "");
+        assert!(old.unwrap().is_none());
+
+        let decoded = decode(&encode(&state.data)).unwrap();
+        assert!(decoded.dropped.is_empty());
+        assert_eq!(decoded.state.data, state.data);
+    }
+
+    #[test]
+    fn only_guests_hold_no_scopes_and_only_guests_name_a_share() {
+        let mut state = state();
+        paired(&mut state, Subject::Device, &["orchestration:read"]);
+        let (_, browser) = guest(&mut state);
+        let good = encode(&state.data);
+        for (what, index, path, value) in [
+            ("a device without scopes", 0, "scopes", json!([])),
+            ("a device with a share", 0, "guest", json!(browser.guest)),
+            ("a guest as a device", 1, "subject", json!("device")),
+            (
+                "a guest with scopes",
+                1,
+                "scopes",
+                json!(["orchestration:read"]),
+            ),
+            ("a guest with a bad share", 1, "guest", json!("short")),
+            (
+                "a guest past its day",
+                1,
+                "expiresAt",
+                json!(NOW + GUEST_TTL_MS + 1),
+            ),
+        ] {
+            let mut bad = good.clone();
+            bad["devices"][index][path] = value;
+            let decoded = decode(&bad).unwrap();
+            assert_eq!(decoded.dropped.len(), 1, "{what}");
+            assert_eq!(decoded.state.data.devices.len(), 1, "{what}");
+        }
+        for (path, value) in [
+            ("subject", json!("device")),
+            ("scopes", json!(["orchestration:read"])),
+            ("expiresAt", json!(NOW + GUEST_TTL_MS + 1)),
+        ] {
+            let mut bad = good.clone();
+            bad["pairingLinks"][0][path] = value;
+            let decoded = decode(&bad).unwrap();
+            assert!(decoded.state.data.pairing_links.is_empty(), "link {path}");
+        }
     }
 
     #[test]

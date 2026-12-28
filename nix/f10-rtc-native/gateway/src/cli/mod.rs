@@ -8,6 +8,8 @@ use std::os::fd::RawFd;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::store::is_share_id;
+
 pub const USAGE: &str = "\
 usage: f10-gateway <command> [flags]
 
@@ -166,7 +168,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, UsageE
             while let Some(arg) = args.next_str()? {
                 match arg.as_str() {
                     "--state" => once(&mut state, &arg, args.path(&arg)?)?,
-                    _ if arg.starts_with('-') => return unknown(&arg),
+                    // A guest's id is random base64url, so it may start with a dash.
+                    _ if arg.starts_with('-') && !is_share_id(&arg) => return unknown(&arg),
                     _ => positional.push(arg),
                 }
             }
@@ -505,6 +508,13 @@ mod tests {
             Ok(Command::Revoke {
                 state: Some("/s".into()),
                 id: "abc".into()
+            })
+        );
+        assert_eq!(
+            parse_str(&["revoke", "-_AAAAAAAAAAAAAAAAAAAA"]),
+            Ok(Command::Revoke {
+                state: None,
+                id: "-_AAAAAAAAAAAAAAAAAAAA".into()
             })
         );
         assert_eq!(

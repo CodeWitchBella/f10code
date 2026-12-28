@@ -35,6 +35,7 @@ pub const LEGACY_RESPONSE_SCOPES: &[&str] = &[
 
 pub const ACCESS_READ: &str = "access:read";
 pub const ACCESS_WRITE: &str = "access:write";
+pub const ORCHESTRATION_READ: &str = "orchestration:read";
 
 pub fn is_grant_scope(scope: &str) -> bool {
     GRANT_SCOPES.contains(&scope)

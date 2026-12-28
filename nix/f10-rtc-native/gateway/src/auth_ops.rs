@@ -6,14 +6,17 @@
 use serde_json::{Map, Value, json};
 
 use crate::policy::Policy;
-use crate::scopes::{self, ACCESS_READ, ACCESS_WRITE};
+use crate::scopes::{self, ACCESS_READ, ACCESS_WRITE, ORCHESTRATION_READ};
 use crate::signaling::keys::wipe_string;
 use crate::signaling::pairing_link::{
     LinkFragment, compress_point, format_link, is_hooks_listen, normalize_service_url,
     stun_url_problem,
 };
 use crate::signaling::payload::{device_label, is_topic_prefix, js_trim, mailbox_topic};
-use crate::store::{Device, MAX_OPEN_PAIRING_LINKS, PairingLink, State, Subject, is_ntfy_token};
+use crate::store::{
+    Device, MAX_OPEN_GUEST_LINKS, MAX_OPEN_PAIRING_LINKS, PairingLink, State, Subject,
+    is_ntfy_token,
+};
 
 /// `RtcAuthPairingCreateArgs.ttlMinutes` at most (7 days).
 pub const MAX_PAIRING_TTL_MINUTES: u64 = 7 * 24 * 60;
@@ -22,7 +25,7 @@ const BOOTSTRAP_TTL_MS: u64 = 10 * 60 * 1000;
 const MINUTE_MS: u64 = 60 * 1000;
 /// Why `topicPrefix` can't change (S3 review F4): devices and links read mailboxes under it.
 pub const PREFIX_LOCKED: &str = "the topic prefix can't change while a non-desktop device is \
-     paired or a pairing link is open: revoke them first";
+     paired, a pairing link is open or a guest has access: revoke them first";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
@@ -135,6 +138,8 @@ pub struct Ctx<'a> {
     pub now_ms: u64,
     /// Whether a session has a live peer now (for `connected` in the access snapshot).
     pub connected: &'a dyn Fn(&str) -> bool,
+    /// Whether the running server serves guests.
+    pub takes_guests: bool,
 }
 
 /// Whether `op`'s answer promises something is on disk. Anything not known to only read does.
@@ -155,6 +160,10 @@ pub fn dispatch(
     let Some(me) = ctx.state.live_device(caller, ctx.now_ms).cloned() else {
         return Err(AuthError::new(ErrorCode::Forbidden));
     };
+    // It has no `f10-auth` channel; ops on one's own session ask for no scope.
+    if me.is_guest() {
+        return Err(AuthError::new(ErrorCode::Forbidden));
+    }
     let empty = Map::new();
     let args = match args {
         None => &empty,
@@ -187,6 +196,29 @@ pub fn dispatch(
             let outcome = Outcome::result(json!({ "revoked": revoked }));
             Ok(if revoked { outcome.changed() } else { outcome })
         }
+        "guest.create" => {
+            // The link reads a thread, so its maker must be able to.
+            need(ACCESS_WRITE)?;
+            need(ORCHESTRATION_READ)?;
+            guest_create(&me, ctx)
+        }
+        "guest.revokeLink" => {
+            need(ACCESS_WRITE)?;
+            let share_id = js_trim(string_arg(args, "shareId")?);
+            let revoked = ctx.state.revoke_guest_link(share_id);
+            let outcome = Outcome::result(json!({ "revoked": revoked }));
+            Ok(if revoked { outcome.changed() } else { outcome })
+        }
+        "guest.revoke" => {
+            need(ACCESS_WRITE)?;
+            let share_id = js_trim(string_arg(args, "shareId")?);
+            let revoked = ctx.state.revoke_guest(share_id, ctx.now_ms);
+            Ok(Outcome {
+                changed: revoked.changed,
+                revoked: revoked.sessions,
+                ..Outcome::result(json!({ "revoked": revoked.changed }))
+            })
+        }
         "device.revoke" => {
             let target = js_trim(string_arg(args, "sessionId")?).to_owned();
             if target != caller {
@@ -204,9 +236,9 @@ pub fn dispatch(
             need(ACCESS_WRITE)?;
             let revoked = ctx.state.revoke_others(Some(caller), ctx.now_ms);
             Ok(Outcome {
-                reply: Reply::Result(json!({ "revokedCount": revoked.len() })),
-                changed: !revoked.is_empty(),
-                revoked,
+                reply: Reply::Result(json!({ "revokedCount": revoked.sessions.len() })),
+                changed: revoked.changed,
+                revoked: revoked.sessions,
                 revoke_others: true,
                 created_link: None,
             })
@@ -386,17 +418,59 @@ pub fn create_pairing_link(
         ttl_ms,
         created_by,
     } = link;
-    if subject == Subject::Desktop {
+    if matches!(subject, Subject::Desktop | Subject::Guest) {
         return Err(AuthError::new(ErrorCode::Forbidden));
     }
+    remote_links_allowed(state, policy)?;
+    if scopes.is_empty() || scopes::normalize(&scopes).as_deref() != Some(&scopes[..]) {
+        return Err(invalid("scopes"));
+    }
+    if open_links(state, false, now_ms) >= MAX_OPEN_PAIRING_LINKS {
+        return Err(AuthError::new(ErrorCode::Busy));
+    }
+    state.prune(now_ms);
+    let (link, code) = state
+        .create_link(subject, label, scopes, ttl_ms, created_by, now_ms)
+        .ok_or_else(|| AuthError::new(ErrorCode::Unavailable))?;
+    with_url(state, link, code)
+}
+
+/// `guest.create`: the link of a new guest. The server gives it a thread; until then it opens
+/// nothing.
+fn guest_create(me: &Device, ctx: &mut Ctx<'_>) -> Result<Outcome, AuthError> {
+    remote_links_allowed(ctx.state, ctx.policy)?;
+    if !ctx.takes_guests {
+        return Err(AuthError::with(
+            ErrorCode::Unavailable,
+            "the server is too old for guest links",
+        ));
+    }
+    if open_links(ctx.state, true, ctx.now_ms) >= MAX_OPEN_GUEST_LINKS {
+        return Err(AuthError::new(ErrorCode::Busy));
+    }
+    ctx.state.prune(ctx.now_ms);
+    let (link, code) = ctx
+        .state
+        .create_guest_link(&me.session_id, ctx.now_ms)
+        .ok_or_else(|| AuthError::new(ErrorCode::Unavailable))?;
+    let created = with_url(ctx.state, link, code)?;
+    let result = json!({
+        "shareId": created.link.guest,
+        "url": created.url,
+        "expiresAt": iso_time(created.link.expires_at),
+    });
+    Ok(Outcome {
+        created_link: Some(created.link.id.clone()),
+        ..Outcome::result(result).changed()
+    })
+}
+
+fn remote_links_allowed(state: &State, policy: &Policy) -> Result<(), AuthError> {
     if !policy.remote_clients {
         return Err(AuthError::with(
             ErrorCode::Policy,
             "a managed policy allows no remote clients",
         ));
-    }
-    if scopes.is_empty() || scopes::normalize(&scopes).as_deref() != Some(&scopes[..]) {
-        return Err(invalid("scopes"));
     }
     if !state.settings().remote_ready() {
         return Err(AuthError::with(
@@ -404,13 +478,19 @@ pub fn create_pairing_link(
             "remote access is not set up (ntfy URL, topic prefix and web app URL)",
         ));
     }
-    if state.open_links(now_ms).count() >= MAX_OPEN_PAIRING_LINKS {
-        return Err(AuthError::new(ErrorCode::Busy));
-    }
-    state.prune(now_ms);
-    let (link, code) = state
-        .create_link(subject, label, scopes, ttl_ms, created_by, now_ms)
-        .ok_or_else(|| AuthError::new(ErrorCode::Unavailable))?;
+    Ok(())
+}
+
+/// Open guest links, or all others.
+fn open_links(state: &State, guest: bool, now_ms: u64) -> usize {
+    state
+        .open_links(now_ms)
+        .filter(|link| (link.subject == Subject::Guest) == guest)
+        .count()
+}
+
+/// The new `link` with its URL; without one nobody can use it, so it is taken back.
+fn with_url(state: &mut State, link: PairingLink, code: String) -> Result<CreatedLink, AuthError> {
     let fragment = fragment(state, &link, code);
     let settings = state.settings();
     let Some(url) = format_link(&settings.web_app_url, &fragment) else {
@@ -432,6 +512,7 @@ fn fragment(state: &State, link: &PairingLink, code: String) -> LinkFragment {
         kem: compress_point(&state.keys.kem_public).unwrap_or_default(),
         nt: state.settings().ntfy_url.clone(),
         mb: mailbox_topic(state.topic_prefix(), &link.mailbox),
+        g: link.guest.clone(),
     }
 }
 
@@ -617,12 +698,14 @@ fn scope_fields(scopes: &[String]) -> (Value, Value) {
     (json!(scopes::legacy_response_scopes(scopes)), json!(scopes))
 }
 
-/// `AuthAccessSnapshot`: open pairing links and live devices (`current` = `caller`).
+/// `AuthAccessSnapshot`: open pairing links, live devices (`current` = `caller`) and, apart from
+/// both, guests.
 pub fn access_snapshot(ctx: &Ctx<'_>, caller: Option<&str>) -> Value {
     let now = ctx.now_ms;
     let links: Vec<Value> = ctx
         .state
         .open_links(now)
+        .filter(|link| link.subject != Subject::Guest)
         .map(|link| {
             let (legacy, permissions) = scope_fields(&link.scopes);
             let mut value = json!({
@@ -642,9 +725,34 @@ pub fn access_snapshot(ctx: &Ctx<'_>, caller: Option<&str>) -> Value {
     let sessions: Vec<Value> = ctx
         .state
         .live_devices(now)
+        .filter(|device| !device.is_guest())
         .map(|device| client_session(device, caller, (ctx.connected)(&device.session_id)))
         .collect();
-    json!({ "pairingLinks": links, "clientSessions": sessions })
+    let guests: Vec<Value> = ctx
+        .state
+        .guests(now)
+        .iter()
+        .map(|guest| {
+            let browsers: Vec<Value> = guest
+                .browsers
+                .iter()
+                .map(|browser| {
+                    json!({
+                        "joinedAt": iso_time(browser.created_at),
+                        "connected": (ctx.connected)(&browser.session_id),
+                    })
+                })
+                .collect();
+            json!({
+                "shareId": guest.share_id,
+                "linkOpen": guest.link_open,
+                "createdAt": iso_time(guest.created_at()),
+                "expiresAt": iso_time(guest.expires_at),
+                "browsers": browsers,
+            })
+        })
+        .collect();
+    json!({ "pairingLinks": links, "clientSessions": sessions, "guests": guests })
 }
 
 /// `AuthClientSession` for a gateway device.
@@ -722,6 +830,7 @@ mod tests {
             policy,
             now_ms: NOW,
             connected: &|_| false,
+            takes_guests: true,
         };
         dispatch(caller, op, Some(&args), &mut ctx)
     }
@@ -798,6 +907,114 @@ mod tests {
             )),
             ErrorCode::Forbidden
         );
+    }
+
+    #[test]
+    fn guests() {
+        let mut state = state();
+        let owner = paired(&mut state, Subject::Device, ALL);
+        let owner = owner.session_id.as_str();
+        let policy = Policy::none();
+        let create = |state: &mut State, caller: &str| {
+            run(state, &policy, caller, "guest.create", json!({}))
+        };
+        assert_eq!(code(create(&mut state, owner)), ErrorCode::Unavailable);
+        ready(&mut state);
+
+        // Making one needs both scopes, ending one `access:write`.
+        let operator = paired(&mut state, Subject::Device, &["orchestration:read"]);
+        let writer = paired(&mut state, Subject::Device, &["access:write"]);
+        for caller in [&operator, &writer] {
+            let refused = create(&mut state, &caller.session_id);
+            assert_eq!(code(refused), ErrorCode::Forbidden);
+        }
+        for op in ["guest.revokeLink", "guest.revoke"] {
+            let args = json!({ "shareId": "x" });
+            let refused = run(&mut state, &policy, &operator.session_id, op, args.clone());
+            assert_eq!(code(refused), ErrorCode::Forbidden, "{op}");
+            let unknown = run(&mut state, &policy, &writer.session_id, op, args).unwrap();
+            assert_eq!(unknown.reply, Reply::Result(json!({ "revoked": false })));
+            assert!(!unknown.changed);
+        }
+        // Nor for a server that wouldn't serve it, or under a policy without remote clients.
+        let before = state.data.clone();
+        let mut ctx = Ctx {
+            state: &mut state,
+            policy: &policy,
+            now_ms: NOW,
+            connected: &|_| false,
+            takes_guests: false,
+        };
+        let refused = dispatch(owner, "guest.create", None, &mut ctx);
+        assert_eq!(code(refused), ErrorCode::Unavailable);
+        let desktop_only = Policy::parse(
+            r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["desktop"]}}"#,
+        );
+        let refused = run(&mut state, &desktop_only, owner, "guest.create", json!({}));
+        assert_eq!(code(refused), ErrorCode::Policy);
+        assert_eq!(state.data, before);
+
+        let created = create(&mut state, owner).unwrap();
+        assert!(created.changed);
+        let link = state.data.pairing_links[0].clone();
+        assert_eq!(created.created_link.as_ref(), Some(&link.id));
+        let Reply::Result(result) = &created.reply else {
+            panic!()
+        };
+        let share_id = link.guest.as_deref().unwrap();
+        assert_eq!(result["shareId"], json!(share_id));
+        assert_eq!(result["expiresAt"], json!("2027-01-16T08:00:00.000Z"));
+        let url = result["url"].as_str().unwrap();
+        assert!(
+            url.starts_with("https://app.example.org/f10/guest#token="),
+            "{url}"
+        );
+        assert!(url.ends_with(&format!("&g={share_id}")), "{url}");
+
+        let browser = state
+            .pair_device(&link.id, &client_keys(), None, NOW)
+            .unwrap();
+        let mut ctx = Ctx {
+            state: &mut state,
+            policy: &policy,
+            now_ms: NOW,
+            connected: &|session| session == browser.session_id,
+            takes_guests: true,
+        };
+        // A guest may do nothing here, not even end its own session.
+        for op in ["guest.create", "device.revoke"] {
+            let args = json!({ "sessionId": browser.session_id });
+            let refused = dispatch(&browser.session_id, op, Some(&args), &mut ctx);
+            assert_eq!(code(refused), ErrorCode::Forbidden, "{op}");
+        }
+        let snapshot = access_snapshot(&ctx, Some(owner));
+        assert_eq!(snapshot["pairingLinks"], json!([]));
+        assert_eq!(snapshot["clientSessions"].as_array().unwrap().len(), 3);
+        assert_eq!(
+            snapshot["guests"],
+            json!([{
+                "shareId": share_id,
+                "linkOpen": true,
+                "createdAt": iso_time(NOW),
+                "expiresAt": "2027-01-16T08:00:00.000Z",
+                "browsers": [{ "joinedAt": iso_time(NOW), "connected": true }],
+            }])
+        );
+
+        let args = json!({ "shareId": share_id });
+        let closed = run(&mut state, &policy, owner, "guest.revokeLink", args.clone()).unwrap();
+        assert!(closed.changed && closed.revoked.is_empty());
+        assert!(state.live_device(&browser.session_id, NOW).is_some());
+        let ended = run(&mut state, &policy, owner, "guest.revoke", args).unwrap();
+        assert!(ended.changed);
+        assert_eq!(ended.revoked, std::slice::from_ref(&browser.session_id));
+
+        // Neither kind of link uses up the other's room.
+        for _ in 0..MAX_OPEN_GUEST_LINKS {
+            create(&mut state, owner).unwrap();
+        }
+        assert_eq!(code(create(&mut state, owner)), ErrorCode::Busy);
+        assert!(run(&mut state, &policy, owner, "pairing.create", json!({})).is_ok());
     }
 
     /// Reads need `access:read`; with it alone, a narrow device can read settings.

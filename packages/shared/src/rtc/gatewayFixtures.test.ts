@@ -71,6 +71,7 @@ interface RustFixture {
     readonly fragment: Record<string, string>;
     readonly url: string;
   };
+  readonly guestLink: { readonly shareId: string; readonly url: string };
   readonly labels: ReadonlyArray<{ readonly input: string; readonly label: string | null }>;
   readonly serviceUrls: ReadonlyArray<{ readonly input: string; readonly href: string | null }>;
   readonly stunUrls: ReadonlyArray<{ readonly input: string; readonly problem: string | null }>;
@@ -270,6 +271,12 @@ describe("gateway fixtures", () => {
       ),
       fixture.link.url,
     );
+    // Its guest link names the same environment, but is no pairing link.
+    const guest = parseRtcPairingLink(fixture.guestLink.url);
+    assert.strictEqual(guest._tag, "Guest");
+    if (guest._tag !== "Guest" || parsed._tag !== "Valid") return;
+    assert.strictEqual(guest.shareId, fixture.guestLink.shareId);
+    assert.deepStrictEqual([guest.fragment, guest.keys], [parsed.fragment, parsed.keys]);
   });
 
   it("agrees with the gateway on labels, service URLs, STUN URLs and host:port", () => {

@@ -1,17 +1,18 @@
 //! The gateway ↔ Node link on fd 8 (design §5.2, §5.3): `u32 BE len | u8 type | u32 BE chan |
 //! payload`. Node may only narrow: what it sends is HELLO, INFO, DATA, CLOSE, REVOKE,
-//! REVOKE_OTHERS and STAGE_UPDATE, and nothing it sends creates, restores or widens a session. Everything else
-//! from Node is a fault (the gateway closes the link and restarts Node). The Node codec
-//! (`apps/server/src/gateway/linkFrames.ts`) tests against the same `tests/fixtures/link-frames.json`.
+//! REVOKE_OTHERS, REVOKE_GUEST, REVOKE_GUEST_LINK and STAGE_UPDATE, and nothing it sends creates,
+//! restores or widens a session. Everything else from Node is a fault (the gateway closes the link
+//! and restarts Node). The Node codec (`apps/server/src/gateway/linkFrames.ts`) tests against the same `tests/fixtures/link-frames.json`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
 /// The link protocol versions this gateway speaks, as `[min, max]`. An update can leave either end
-/// a release behind the other, so a new version keeps the last one: 2 only adds NARROWED.
+/// a release behind the other, so a new version keeps the last one: 2 only adds NARROWED,
+/// 3 only guests (`Identity.guest`, GUESTS, REVOKE_GUEST, REVOKE_GUEST_LINK).
 /// HELLO and STAGE_UPDATE never change: with them a Node stages the gateway that ends a mismatch.
-pub const PROTOCOL: [u32; 2] = [1, 2];
+pub const PROTOCOL: [u32; 2] = [1, 3];
 
 pub const T_HELLO: u8 = 0x01;
 pub const T_OPEN: u8 = 0x02;
@@ -25,10 +26,13 @@ pub const T_REVOKED: u8 = 0x09;
 pub const T_STATUS: u8 = 0x0a;
 pub const T_NARROWED: u8 = 0x0b;
 pub const T_STAGE_RESULT: u8 = 0x0c;
+pub const T_GUESTS: u8 = 0x0d;
 pub const T_INFO: u8 = 0x10;
 pub const T_REVOKE: u8 = 0x11;
 pub const T_REVOKE_OTHERS: u8 = 0x12;
 pub const T_STAGE_UPDATE: u8 = 0x13;
+pub const T_REVOKE_GUEST: u8 = 0x14;
+pub const T_REVOKE_GUEST_LINK: u8 = 0x15;
 
 pub const HEADER: usize = 9;
 /// Bytes after the length field (type, chan and payload) at most.
@@ -58,6 +62,19 @@ pub struct Identity {
     pub issued_at: u64,
     pub expires_at: u64,
     pub local: bool,
+    /// The share id of a guest, whose scopes are always empty: a Node that doesn't know the field
+    /// closes a channel without scopes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<String>,
+}
+
+/// One guest whose link is open or that has a live browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestEntry {
+    pub share_id: String,
+    pub link_open: bool,
+    pub expires_at: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,8 +158,11 @@ pub enum ToNode {
         session_id: String,
     },
     Status(Status),
-    /// Answers each REVOKE and REVOKE_OTHERS, in order: applied, and whether it is on disk.
-    /// Protocol 2; an older Node gets none.
+    /// Every guest there is, after SESSIONS and on every change: one that is missing has ended.
+    /// Protocol 3; an older Node gets none.
+    Guests(Vec<GuestEntry>),
+    /// Answers each REVOKE, REVOKE_OTHERS, REVOKE_GUEST and REVOKE_GUEST_LINK, in order: applied,
+    /// and whether it is on disk. Protocol 2; an older Node gets none.
     Narrowed {
         saved: bool,
     },
@@ -192,6 +212,11 @@ struct SessionsBody<'a> {
 }
 
 #[derive(Serialize)]
+struct GuestsBody<'a> {
+    guests: &'a [GuestEntry],
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RevokedBody<'a> {
     session_id: &'a str,
@@ -235,6 +260,7 @@ impl ToNode {
             ),
             Self::Credit { chan, bytes } => frame(T_CREDIT, *chan, &bytes.to_be_bytes()),
             Self::Sessions(sessions) => json_frame(T_SESSIONS, 0, &SessionsBody { sessions }),
+            Self::Guests(guests) => json_frame(T_GUESTS, 0, &GuestsBody { guests }),
             Self::Session(identity) => json_frame(T_SESSION, 0, identity),
             Self::Revoked { session_id } => json_frame(T_REVOKED, 0, &RevokedBody { session_id }),
             Self::Status(status) => json_frame(T_STATUS, 0, status),
@@ -286,6 +312,13 @@ pub enum FromNode {
     },
     RevokeOthers {
         keep_session_id: String,
+    },
+    /// Its link and every browser. An id the gateway doesn't know changes nothing.
+    RevokeGuest {
+        share_id: String,
+    },
+    RevokeGuestLink {
+        share_id: String,
     },
     /// A signed gateway release is in Node's runtime folder of this version.
     StageUpdate {
@@ -426,6 +459,12 @@ struct RevokeBody {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RevokeGuestBody {
+    share_id: String,
+}
+
+#[derive(Deserialize)]
 struct StageUpdateBody {
     version: String,
 }
@@ -491,6 +530,11 @@ impl LinkState {
         self.hello.as_ref().is_some_and(|hello| hello.proto[1] >= 2)
     }
 
+    /// Node serves guests; below protocol 3 the gateway opens nothing for one.
+    pub fn takes_guests(&self) -> bool {
+        self.ready() && self.hello.as_ref().is_some_and(|hello| hello.proto[1] >= 3)
+    }
+
     pub fn issue(&mut self) -> u32 {
         self.last_issued += 1;
         self.open.insert(self.last_issued);
@@ -522,9 +566,9 @@ impl LinkState {
         } = raw;
         match kind {
             T_HELLO | T_INFO | T_DATA_TEXT | T_DATA_BIN | T_CLOSE | T_REVOKE | T_REVOKE_OTHERS
-            | T_STAGE_UPDATE => {}
+            | T_REVOKE_GUEST | T_REVOKE_GUEST_LINK | T_STAGE_UPDATE => {}
             T_OPEN | T_CREDIT | T_SESSIONS | T_SESSION | T_REVOKED | T_STATUS | T_NARROWED
-            | T_STAGE_RESULT => {
+            | T_STAGE_RESULT | T_GUESTS => {
                 return Err(Fault::GatewayType(kind));
             }
             _ => return Err(Fault::UnknownType(kind)),
@@ -614,6 +658,17 @@ impl LinkState {
                 }
                 Ok(Some(FromNode::RevokeOthers {
                     keep_session_id: body.keep_session_id,
+                }))
+            }
+            T_REVOKE_GUEST | T_REVOKE_GUEST_LINK => {
+                let RevokeGuestBody { share_id } = control(kind, &payload)?;
+                if chan != 0 || !id_ok(&share_id) {
+                    return Err(Fault::Payload(kind));
+                }
+                Ok(Some(if kind == T_REVOKE_GUEST {
+                    FromNode::RevokeGuest { share_id }
+                } else {
+                    FromNode::RevokeGuestLink { share_id }
                 }))
             }
             _ => {

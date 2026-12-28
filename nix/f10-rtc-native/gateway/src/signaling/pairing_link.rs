@@ -1,5 +1,6 @@
-//! Pairing links (`https://<web app>/pair#token=…&env=…&sig=…&kem=…&nt=…&mb=…`), pairing codes,
-//! compressed points, and the URL rules of `packages/contracts/src/rtc.ts` for the URLs the
+//! Pairing links (`https://<web app>/pair#token=…&env=…&sig=…&kem=…&nt=…&mb=…`), guest links (the
+//! same with `/guest` and `&g=<share id>`, so no client takes one for a pairing link), pairing
+//! codes, compressed points, and the URL rules of `packages/contracts/src/rtc.ts` for the URLs the
 //! gateway stores. Same output as `formatRtcPairingLink` (the shared fixtures check it).
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -10,6 +11,7 @@ use f10_rtc_crypto::PUBLIC_KEY_LEN;
 use super::frames::b64url_encode;
 use super::keys::wipe_string;
 use super::payload::{is_mailbox_topic, js_trim};
+use crate::store::is_share_id;
 
 pub const PAIRING_CODE_ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 pub const PAIRING_CODE_LENGTH: usize = 12;
@@ -64,6 +66,9 @@ pub struct LinkFragment {
     pub kem: String,
     pub nt: String,
     pub mb: String,
+    /// The share id, in a guest link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub g: Option<String>,
 }
 
 impl Drop for LinkFragment {
@@ -78,6 +83,7 @@ impl std::fmt::Debug for LinkFragment {
             .field("env", &self.env)
             .field("nt", &self.nt)
             .field("mb", &self.mb)
+            .field("g", &self.g)
             .finish_non_exhaustive()
     }
 }
@@ -110,6 +116,7 @@ pub fn format_link(web_app_url: &str, fragment: &LinkFragment) -> Option<String>
         || fragment.kem.len() != 66
         || normalize_service_url(&fragment.nt).is_none()
         || !is_mailbox_topic(&fragment.mb)
+        || fragment.g.as_deref().is_some_and(|g| !is_share_id(g))
     {
         return None;
     }
@@ -118,19 +125,26 @@ pub fn format_link(web_app_url: &str, fragment: &LinkFragment) -> Option<String>
     } else {
         format!("{base}/")
     };
-    let query = [
+    let mut fields = vec![
         ("token", &fragment.token),
         ("env", &fragment.env),
         ("sig", &fragment.sig),
         ("kem", &fragment.kem),
         ("nt", &fragment.nt),
         ("mb", &fragment.mb),
-    ]
-    .iter()
-    .map(|(key, value)| format!("{key}={}", encode_value(value)))
-    .collect::<Vec<_>>()
-    .join("&");
-    Some(format!("{base}pair#{query}"))
+    ];
+    fields.extend(fragment.g.as_ref().map(|g| ("g", g)));
+    let query = fields
+        .iter()
+        .map(|(key, value)| format!("{key}={}", encode_value(value)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let page = if fragment.g.is_some() {
+        "guest"
+    } else {
+        "pair"
+    };
+    Some(format!("{base}{page}#{query}"))
 }
 
 fn is_dns_label(label: &str) -> bool {

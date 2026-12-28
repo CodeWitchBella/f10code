@@ -1,14 +1,15 @@
 // The gateway ↔ Node link on fd 8: `u32 BE len | u8 type | u32 BE chan | payload`. The Rust codec
 // tests against the same fixture (nix/f10-rtc-native/gateway/tests/fixtures/link-frames.json).
 // Node may only narrow access: it never sends anything that grants.
-import { AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
+import { AuthEnvironmentScope, AuthSessionId, RtcGuestShareId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 /**
  * Node and the gateway are updated one after the other, so a new version keeps the last one.
  * 2 adds NARROWED. HELLO and STAGE_UPDATE never change: with them Node stages the gateway that ends
- * a mismatch.
+ * a mismatch. 3 adds guests, and Node must not say 3 before it serves them: a gateway that hears 3
+ * creates guest links and opens guests' channels.
  */
 export const LINK_PROTOCOL = { min: 1, max: 2 } as const;
 
@@ -24,10 +25,13 @@ export const T_REVOKED = 0x09;
 export const T_STATUS = 0x0a;
 export const T_NARROWED = 0x0b;
 export const T_STAGE_RESULT = 0x0c;
+export const T_GUESTS = 0x0d;
 export const T_INFO = 0x10;
 export const T_REVOKE = 0x11;
 export const T_REVOKE_OTHERS = 0x12;
 export const T_STAGE_UPDATE = 0x13;
+export const T_REVOKE_GUEST = 0x14;
+export const T_REVOKE_GUEST_LINK = 0x15;
 
 const HEADER_BYTES = 9;
 /** Bytes after the length field: type, chan and payload. */
@@ -74,7 +78,15 @@ const IdentityWire = Schema.Struct({
   issuedAt: EpochMillis,
   expiresAt: EpochMillis,
   local: Schema.Boolean,
+  /** The share id of a guest, whose `subject` is `guest` and who holds no scopes. */
+  guest: Schema.optionalKey(RtcGuestShareId),
 });
+
+/** `guest` and the subject say the same, and a guest is remote and holds nothing. */
+const isConsistent = (wire: typeof IdentityWire.Type) =>
+  wire.subject === "guest"
+    ? wire.guest !== undefined && wire.scopes.length === 0 && !wire.local
+    : wire.guest === undefined;
 
 const isScope = Schema.is(AuthEnvironmentScope);
 
@@ -120,6 +132,14 @@ const Sessions = Schema.Struct({
   sessions: Schema.Array(Schema.Struct({ ...IdentityWire.fields, connected: Schema.Boolean })),
 });
 
+const Guests = Schema.Struct({
+  guests: Schema.Array(
+    Schema.Struct({ shareId: RtcGuestShareId, linkOpen: Schema.Boolean, expiresAt: EpochMillis }),
+  ),
+});
+
+export type GatewayGuest = (typeof Guests.Type)["guests"][number];
+
 const Revoked = Schema.Struct({ sessionId: AuthSessionId });
 
 const Narrowed = Schema.Struct({ saved: Schema.Boolean });
@@ -160,7 +180,9 @@ export type GatewayFrame =
   | { readonly type: "sessions"; readonly sessions: ReadonlyArray<Identity> }
   | { readonly type: "session"; readonly identity: Identity }
   | { readonly type: "revoked"; readonly sessionId: AuthSessionId }
-  /** Answers each REVOKE and REVOKE_OTHERS, in order: applied, and whether it is on disk. */
+  /** Every guest there is, on connect and on every change: one that is missing has ended. */
+  | { readonly type: "guests"; readonly guests: ReadonlyArray<GatewayGuest> }
+  /** Answers each revoke of any kind, in order: applied, and whether it is on disk. */
   | { readonly type: "narrowed"; readonly saved: boolean }
   | { readonly type: "stageResult"; readonly result: StageResult }
   | { readonly type: "status"; readonly status: GatewayStatus };
@@ -185,6 +207,12 @@ export type NodeFrame =
   | { readonly type: "close"; readonly chan: number; readonly reason?: string }
   | { readonly type: "revoke"; readonly sessionId: AuthSessionId }
   | { readonly type: "revokeOthers"; readonly keepSessionId: AuthSessionId }
+  /**
+   * The guest's link and every browser, or only the link. Send neither to a gateway below protocol
+   * 3: it takes an unknown type for a broken Node and restarts it.
+   */
+  | { readonly type: "revokeGuest"; readonly shareId: RtcGuestShareId }
+  | { readonly type: "revokeGuestLink"; readonly shareId: RtcGuestShareId }
   /** `version`'s signed gateway release is in this home's runtime folder. */
   | { readonly type: "stageUpdate"; readonly version: string };
 
@@ -235,6 +263,10 @@ export const encodeNodeFrame = (message: NodeFrame): Uint8Array => {
       return json(T_REVOKE, 0, { sessionId: message.sessionId });
     case "revokeOthers":
       return json(T_REVOKE_OTHERS, 0, { keepSessionId: message.keepSessionId });
+    case "revokeGuest":
+      return json(T_REVOKE_GUEST, 0, { shareId: message.shareId });
+    case "revokeGuestLink":
+      return json(T_REVOKE_GUEST_LINK, 0, { shareId: message.shareId });
     case "stageUpdate":
       return json(T_STAGE_UPDATE, 0, { version: message.version });
   }
@@ -245,6 +277,7 @@ const decodeOpen = Schema.decodeUnknownOption(Schema.fromJsonString(Open));
 const decodeClose = Schema.decodeUnknownOption(Schema.fromJsonString(Close));
 const decodeSessions = Schema.decodeUnknownOption(Schema.fromJsonString(Sessions));
 const decodeIdentity = Schema.decodeUnknownOption(Schema.fromJsonString(IdentityWire));
+const decodeGuests = Schema.decodeUnknownOption(Schema.fromJsonString(Guests));
 const decodeRevoked = Schema.decodeUnknownOption(Schema.fromJsonString(Revoked));
 const decodeNarrowed = Schema.decodeUnknownOption(Schema.fromJsonString(Narrowed));
 const decodeStageResult = Schema.decodeUnknownOption(Schema.fromJsonString(StageResult));
@@ -268,6 +301,14 @@ const control = <A>(
   return decoded.value;
 };
 
+/** Guests come only with OPEN and GUESTS, never among the sessions Node keeps. */
+const toDeviceIdentity = (type: number, wire: typeof IdentityWire.Type) => {
+  if (wire.guest !== undefined || wire.subject === "guest") {
+    throw new LinkProtocolError({ reason: "payload", frameType: type });
+  }
+  return toIdentity(wire);
+};
+
 const isU32 = (value: number) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 
 /** One frame the gateway sent, or a LinkProtocolError for anything Node must never accept. */
@@ -281,7 +322,12 @@ export const decodeGatewayFrame = (
       return { type: "hello", hello: control(decodeHello, type, payload) };
     case T_OPEN: {
       const open = control(decodeOpen, type, payload);
-      if (chan === 0 || !isU32(open.peer)) {
+      if (
+        chan === 0 ||
+        !isU32(open.peer) ||
+        (open.identity !== undefined && !isConsistent(open.identity)) ||
+        (open.identity?.guest !== undefined && open.kind !== "http")
+      ) {
         throw new LinkProtocolError({ reason: "payload", frameType: type });
       }
       return {
@@ -326,11 +372,16 @@ export const decodeGatewayFrame = (
       return {
         type: "sessions",
         sessions: control(decodeSessions, type, payload).sessions.map(
-          ({ connected: _, ...identity }) => toIdentity(identity),
+          ({ connected: _, ...identity }) => toDeviceIdentity(type, identity),
         ),
       };
     case T_SESSION:
-      return { type: "session", identity: toIdentity(control(decodeIdentity, type, payload)) };
+      return {
+        type: "session",
+        identity: toDeviceIdentity(type, control(decodeIdentity, type, payload)),
+      };
+    case T_GUESTS:
+      return { type: "guests", guests: control(decodeGuests, type, payload).guests };
     case T_REVOKED:
       return { type: "revoked", sessionId: control(decodeRevoked, type, payload).sessionId };
     case T_NARROWED:

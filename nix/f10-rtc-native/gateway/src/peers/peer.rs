@@ -3,7 +3,8 @@
 //! `catch_unwind`, and after a panic the `Rtc` is dropped, never reused (design §3.1, §3.3).
 //!
 //! Success is the `rpc` channel opening, never `Event::Connected`: a DTLS client reports Connected
-//! before the server has checked its certificate (r1 §2).
+//! before the server has checked its certificate (r1 §2). A guest has only `http`, so that is its
+//! success and its end.
 
 use std::collections::VecDeque;
 use std::io::ErrorKind;
@@ -28,7 +29,9 @@ use super::sockets;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// A pairing peer carries no channels; the client never even applies its answer (spec, Pairing).
 pub const PAIRING_LIFETIME: Duration = Duration::from_secs(15);
-/// No inbound `rpc` data for this long closes the peer (the client pings every 10 s).
+/// No inbound `rpc` data for this long closes the peer (the client pings every 10 s). Nothing pings
+/// on `http`, so for a guest it is no packet at all: a browser that is there keeps sending ICE
+/// checks.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Largest inbound `f10-auth` message.
 pub const MAX_AUTH_MESSAGE: usize = 16 * 1024;
@@ -82,6 +85,8 @@ pub struct PeerOptions {
     pub reach: Reach,
     /// A peer built from a pair-offer: it answers, then only waits out [`PAIRING_LIFETIME`].
     pub pairing: bool,
+    /// Only `http` opens; `rpc` or `f10-auth` ends the peer.
+    pub guest: bool,
     /// The STUN server's resolved addresses (remote sessions); empty gathers no srflx.
     pub stun: Vec<SocketAddr>,
 }
@@ -90,13 +95,15 @@ pub struct PeerOptions {
 pub enum CloseReason {
     /// The offer passed the checks but str0m refused it, or the answer was not `passive`.
     Refused(OfferRefusal),
-    /// `rpc` never opened within [`CONNECT_TIMEOUT`].
+    /// `rpc` (a guest's `http`) never opened within [`CONNECT_TIMEOUT`].
     ConnectTimeout,
     /// A pairing peer's lifetime ended.
     PairingEnded,
     Idle,
-    /// The `rpc` channel closed (either side).
+    /// The `rpc` channel, or a guest's `http`, closed (either side).
     RpcClosed,
+    /// A guest opened `rpc` or `f10-auth`.
+    GuestChannel,
     /// An `f10-auth` message over [`MAX_AUTH_MESSAGE`].
     AuthMessageTooLarge,
     /// str0m failed: DTLS (incl. a fingerprint mismatch), SCTP (incl. a message over 256 KiB), ICE.
@@ -125,7 +132,7 @@ pub enum PeerEvent {
     /// str0m's answer (unfitted), once gathering is done; seal it after `candidates::filter`.
     Answer(String),
     IceConnected,
-    /// `rpc` opening is the peer's success.
+    /// `rpc` (a guest's `http`) opening is the peer's success.
     ChannelOpen(Chan),
     Message {
         chan: Chan,
@@ -205,7 +212,8 @@ struct Inner {
     turn: usize,
     ice_connected: bool,
     dtls_connected: bool,
-    last_rpc_inbound: Option<Instant>,
+    /// Since the main channel opened.
+    last_inbound: Option<Instant>,
     buf: Vec<u8>,
     #[cfg(test)]
     panic_next: bool,
@@ -323,14 +331,15 @@ impl Peer {
         out
     }
 
-    /// Closes one channel (Node closed its side). Closing `rpc` ends the peer.
+    /// Closes one channel (Node closed its side). Closing `rpc`, or a guest's `http`, ends the
+    /// peer.
     pub fn close_channel(&mut self, chan: Chan, now: Instant) {
         self.with(now, |inner, events, stats| {
             let slot = &mut inner.slots[chan.index()];
             let Some(id) = slot.id.filter(|_| !slot.closed) else {
                 return Ok(());
             };
-            if chan == Chan::Rpc {
+            if chan == inner.main() {
                 inner.say_closed(events, stats);
                 return Err(CloseReason::RpcClosed);
             }
@@ -445,7 +454,7 @@ impl Inner {
             turn: 0,
             ice_connected: false,
             dtls_connected: false,
-            last_rpc_inbound: None,
+            last_inbound: None,
             buf: vec![0; RECV_BUFFER],
             #[cfg(test)]
             panic_next: false,
@@ -480,11 +489,20 @@ impl Inner {
         Ok(())
     }
 
+    /// The channel whose life is the peer's.
+    fn main(&self) -> Chan {
+        if self.options.guest {
+            Chan::Http
+        } else {
+            Chan::Rpc
+        }
+    }
+
     fn deadline(&self) -> Instant {
         if self.options.pairing {
             return self.created + PAIRING_LIFETIME;
         }
-        match self.last_rpc_inbound {
+        match self.last_inbound {
             Some(at) => at + IDLE_TIMEOUT,
             None => self.created + CONNECT_TIMEOUT,
         }
@@ -499,7 +517,7 @@ impl Inner {
 
     fn check(&mut self, now: Instant) -> Step {
         if now >= self.deadline() {
-            return Err(match (self.options.pairing, self.last_rpc_inbound) {
+            return Err(match (self.options.pairing, self.last_inbound) {
                 (true, _) => CloseReason::PairingEnded,
                 (false, Some(_)) => CloseReason::Idle,
                 (false, None) => CloseReason::ConnectTimeout,
@@ -588,6 +606,9 @@ impl Inner {
                 stats.dropped_unverified += 1;
                 continue;
             }
+            if self.options.guest && self.last_inbound.is_some() {
+                self.last_inbound = Some(now);
+            }
             self.rtc.handle_input(input).map_err(|e| reason_of(&e))?;
             let invalidated = stats.invalidated;
             self.drain(events, stats)?;
@@ -653,7 +674,7 @@ impl Inner {
                 }
             }
             Event::Connected => self.dtls_connected = true,
-            Event::ChannelOpen(id, label) => self.channel_open(id, &label, events),
+            Event::ChannelOpen(id, label) => self.channel_open(id, &label, events)?,
             Event::ChannelData(d) => {
                 let Some(chan) = self.chan_of(d.id) else {
                     return Ok(());
@@ -662,7 +683,7 @@ impl Inner {
                     Chan::Auth if d.data.len() > MAX_AUTH_MESSAGE => {
                         return Err(CloseReason::AuthMessageTooLarge);
                     }
-                    Chan::Rpc => self.last_rpc_inbound = Some(Instant::now()),
+                    Chan::Rpc => self.last_inbound = Some(Instant::now()),
                     _ => {}
                 }
                 events.push_back(PeerEvent::Message {
@@ -682,8 +703,15 @@ impl Inner {
     }
 
     /// Exact label, no subprotocol, reliable and ordered, one of each kind per peer; nothing on a
-    /// pairing peer (r5 P5, P6). Anything else is closed and never reaches Node.
-    fn channel_open(&mut self, id: ChannelId, label: &str, events: &mut Events) {
+    /// pairing peer (r5 P5, P6). Anything else is closed and never reaches Node; `rpc` or
+    /// `f10-auth` from a guest, however formed, ends the peer.
+    fn channel_open(&mut self, id: ChannelId, label: &str, events: &mut Events) -> Step {
+        if self.options.guest
+            && !self.options.pairing
+            && Chan::from_label(label).is_some_and(|c| c != Chan::Http)
+        {
+            return Err(CloseReason::GuestChannel);
+        }
         let well_formed = self.rtc.channel(id).is_some_and(|c| {
             c.config().is_some_and(|c| {
                 c.protocol.is_empty() && c.ordered && matches!(c.reliability, Reliability::Reliable)
@@ -692,18 +720,21 @@ impl Inner {
         let chan = Chan::from_label(label).filter(|c| !self.slots[c.index()].used);
         let Some(chan) = chan.filter(|_| well_formed && !self.options.pairing) else {
             self.rtc.direct_api().close_data_channel(id);
-            return;
+            return Ok(());
         };
+        let main = self.main();
         let slot = &mut self.slots[chan.index()];
         slot.id = Some(id);
         slot.used = true;
-        if chan == Chan::Rpc {
-            self.last_rpc_inbound = Some(Instant::now());
+        if chan == main {
+            self.last_inbound = Some(Instant::now());
         }
         events.push_back(PeerEvent::ChannelOpen(chan));
+        Ok(())
     }
 
     fn channel_closed(&mut self, chan: Chan, events: &mut Events) -> Step {
+        let main = self.main();
         let slot = &mut self.slots[chan.index()];
         if slot.closed {
             return Ok(());
@@ -712,7 +743,7 @@ impl Inner {
         slot.overflow.clear();
         slot.overflow_bytes = 0;
         events.push_back(PeerEvent::ChannelClosed(chan));
-        if chan == Chan::Rpc {
+        if chan == main {
             return Err(CloseReason::RpcClosed);
         }
         Ok(())
@@ -813,6 +844,7 @@ mod tests {
         PeerOptions {
             reach: Reach::Local,
             pairing: false,
+            guest: false,
             stun: Vec::new(),
         }
     }

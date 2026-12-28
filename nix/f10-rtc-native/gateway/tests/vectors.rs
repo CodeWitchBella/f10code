@@ -408,7 +408,10 @@ fn rust_fixture() {
         kem: compress_point(&ts.environment.kem_public).unwrap(),
         nt: normalize_service_url("https://ntfy.example.org").unwrap(),
         mb: "f10-in-test-AbCdEfGhIjKlMnOpQrStUv".into(),
+        g: None,
     };
+    let mut guest = fragment.clone();
+    guest.g = Some("q83vEjRWeJASNFZ4kBI0Vg".into());
     let web_app_url = normalize_service_url("https://Example.org:443/f10").unwrap();
     let fixture = json!({
         "about": "Written by gateway/tests/vectors.rs (F10_WRITE_GATEWAY_FIXTURES=1); read by packages/shared/src/rtc/gatewayFixtures.test.ts.",
@@ -427,6 +430,10 @@ fn rust_fixture() {
             "webAppUrl": web_app_url,
             "fragment": fragment,
             "url": format_link(&web_app_url, &fragment).unwrap(),
+        },
+        "guestLink": {
+            "shareId": guest.g,
+            "url": format_link(&web_app_url, &guest).unwrap(),
         },
         "labels": LABELS.iter().map(|input| json!({ "input": input, "label": device_label(input) })).collect::<Vec<_>>(),
         "serviceUrls": SERVICE_URLS.iter().map(|input| json!({ "input": input, "href": normalize_service_url(input) })).collect::<Vec<_>>(),

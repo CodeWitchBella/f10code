@@ -212,6 +212,10 @@ fn stub_node() {
                                 body.to_string().as_bytes(),
                             );
                         }
+                        Some(other) if other.starts_with("revoke-guest ") => {
+                            let body = json!({"shareId": other[13..]}).to_string();
+                            write_frame(&mut socket, link::T_REVOKE_GUEST, 0, body.as_bytes());
+                        }
                         Some("exit") => std::process::exit(0),
                         Some(other) if other.starts_with("stage ") => {
                             let body = json!({"version": other[6..]}).to_string();
@@ -1815,6 +1819,107 @@ fn ntfy_offers_make_remote_sessions() {
     let open = opens(&gw).pop().unwrap();
     assert_eq!(open["json"]["identity"]["local"], false);
     assert_eq!(open["json"]["identity"]["subject"], "device");
+}
+
+/// A guest link over the same stub: two browsers join through it, each with its own keys, and one
+/// dials a session that has only `http`; ending the guest closes it, and its next offer is told.
+#[test]
+fn guest_browsers_join_and_dial_over_ntfy() {
+    let Some(client_ip) = common::remote_ip("guest_browsers_join_and_dial_over_ntfy", true) else {
+        return;
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("ntfy_guest");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let stub = ntfy_stub::NtfyStub::start();
+    ntfy::remote_state(&dir, &stub.url, "tk_stub");
+    let (link, code) = {
+        use f10_gateway::store::file::{Loaded, StateDir};
+        let sd = StateDir::open(&dir.join("gateway")).unwrap();
+        let Ok(Loaded::State { mut state, .. }) = sd.load(now_ms()) else {
+            panic!("no state");
+        };
+        let created = state.create_guest_link("admin", now_ms()).unwrap();
+        sd.write(&state).unwrap();
+        created
+    };
+    let share = link.guest.clone().unwrap();
+    let mailbox = f10_gateway::signaling::payload::mailbox_topic("s5test", &link.mailbox);
+    let mut gw = Gateway::start_in(&dir, "echo");
+    gw.status(Duration::from_secs(30), |s| {
+        s["nodeReady"] == true && s["remote"] == "ready"
+    });
+    let env = gw.env_keys();
+    let psk = pairing_psk(&code);
+    let exchange = |keys: &EnvironmentKeys, pairing: bool, topic: &str, sdp: &str| {
+        let (offer, answer) = if pairing {
+            (MessageType::PairOffer, MessageType::PairAnswer)
+        } else {
+            (MessageType::Offer, MessageType::Answer)
+        };
+        let psk = pairing.then_some(&psk);
+        let payload = offer_payload(keys, offer, sdp);
+        let frame =
+            checks::seal_payload(ENV_ID, offer, &payload, &keys.kid, &keys.sig, &env, psk).unwrap();
+        stub.publish(topic, &encode_body(&frame).unwrap());
+        let body = stub.wait_post(&payload.reply, Duration::from_secs(20));
+        let frame = decode_body(&body).unwrap();
+        checks::open_answer(&frame, ENV_ID, answer, &keys.kem, &env, psk, now_ms()).unwrap()
+    };
+    let http = || {
+        Client::new(ClientOpts {
+            first_channel: "http",
+            ..ClientOpts::new(client_ip)
+        })
+    };
+
+    let browsers = [(); 2].map(|()| {
+        let keys = EnvironmentKeys::generate().unwrap();
+        let answer = exchange(&keys, true, &mailbox, &http().offer);
+        assert!(answer.error.is_none(), "{answer:?}");
+        assert_eq!(answer.name, None, "a guest isn't told the computer's name");
+        (keys, answer.mb.unwrap())
+    });
+    assert_ne!(browsers[0].1, browsers[1].1);
+    let state = gw.state();
+    let links = state["pairingLinks"].as_array().unwrap();
+    assert_eq!(links.iter().filter(|l| l["guest"] == share).count(), 1);
+    assert_eq!(state["devices"].as_array().unwrap().len(), 2);
+
+    let (keys, own_mailbox) = &browsers[0];
+    let mut client = http();
+    let answer = exchange(keys, false, own_mailbox, &client.offer);
+    client.accept(&answer.sdp);
+    let opened = common::pump_client(&mut client, Duration::from_secs(10), |c| c.opened("http"));
+    assert!(opened, "{}", gw.log());
+    let chan = client.rpc;
+    assert!(echo(&mut client, chan, "GET"));
+    let [open] = &opens(&gw)[..] else {
+        panic!("{:?}", opens(&gw));
+    };
+    assert_eq!(open["json"]["kind"], "http");
+    let identity = &open["json"]["identity"];
+    assert_eq!(
+        (&identity["guest"], &identity["scopes"]),
+        (&json!(share), &json!([]))
+    );
+
+    client.send(chan, false, format!("cmd:revoke-guest {share}").as_bytes());
+    let closed = common::pump_client(&mut client, Duration::from_secs(10), |c| !c.rtc.is_alive());
+    assert!(closed, "{:?}", client.events);
+    for (keys, own_mailbox) in &browsers {
+        let answer = exchange(keys, false, own_mailbox, &http().offer);
+        assert_eq!(answer.error.as_deref(), Some("revoked"));
+    }
+    assert!(
+        gw.state()["pairingLinks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l.get("guest").is_none())
+    );
 }
 
 /// Enough of ntfy for the gateway: `GET /<topics>/json` streams (open, then messages on those

@@ -223,6 +223,7 @@ pub fn dispatch(
                 policy,
                 now_ms,
                 connected,
+                takes_guests: false,
             },
             None,
         ))),
@@ -297,7 +298,7 @@ fn pair(
     })
 }
 
-/// `revoke {id}`: a device session or a pairing link. Revoking a device again is fine: the first
+/// `revoke {id}`: a device session, a pairing link or a guest. Revoking a device again is fine: the first
 /// time may not have been saved.
 fn revoke(request: &Value, state: &mut State, now_ms: u64) -> Result<AdminOutcome, AuthError> {
     let id = request
@@ -322,10 +323,21 @@ fn revoke(request: &Value, state: &mut State, now_ms: u64) -> Result<AdminOutcom
             ..AdminOutcome::ok(json!({ "revoked": "pairingLink" }))
         });
     }
+    let guest = state.revoke_guest(id, now_ms);
+    if guest.changed {
+        return Ok(AdminOutcome {
+            changed: true,
+            writes: true,
+            revoked: guest.sessions,
+            ..AdminOutcome::ok(json!({ "revoked": "guest" }))
+        });
+    }
     // A link whose removal isn't saved yet is unknown here already.
     Ok(AdminOutcome {
         writes: true,
-        ..AdminOutcome::error(&invalid("no live device or open pairing link has this id"))
+        ..AdminOutcome::error(&invalid(
+            "no live device, open pairing link or guest has this id",
+        ))
     })
 }
 
@@ -363,6 +375,7 @@ fn config_set(
             policy,
             now_ms,
             connected,
+            takes_guests: false,
         },
     )?;
     let Reply::Result(settings) = reply else {

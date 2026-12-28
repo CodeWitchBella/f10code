@@ -40,7 +40,7 @@ fn unknown_key(original: &Value, known: &Value) -> Option<String> {
 }
 
 /// `value` as a `T`: `Ok(None)` when it doesn't decode, `Newer` when it has a field `T` lacks.
-fn record<T: DeserializeOwned + Serialize>(
+pub(super) fn record<T: DeserializeOwned + Serialize>(
     value: Value,
     path: &str,
 ) -> Result<Option<T>, Undecodable> {
