@@ -353,6 +353,7 @@ export function GatewayDevicesSettings({
   error,
   canWrite,
   delegatableScopes,
+  guests,
 }: {
   readonly environmentId: EnvironmentId;
   readonly pairingLinks: ReadonlyArray<ServerPairingLinkRecord>;
@@ -361,6 +362,8 @@ export function GatewayDevicesSettings({
   readonly error: string | null;
   readonly canWrite: boolean;
   readonly delegatableScopes: ReadonlyArray<AuthEnvironmentScope>;
+  /** How many guests and guest links there are: Revoke others ends them too. */
+  readonly guests: number;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -430,10 +433,10 @@ export function GatewayDevicesSettings({
 
   const handleRevokeOthers = async () => {
     const message = revokeOthersLocksOutDesktop(clientSessions)
-      ? gt`Revoke every other device? Each needs a new pairing link to connect again.
+      ? gt`Revoke every other device? Each needs a new pairing link to connect again. Guests lose access too, and guest links stop working.
 
 This includes the F10 Code desktop app on the host. It pairs itself again only while every paired device is a desktop, so it stays out while this device is paired. To let it back in, revoke this device too, or run f10-gateway revoke on the host, then reopen F10 Code.`
-      : gt`Revoke every other device? Each needs a new pairing link to connect again.`;
+      : gt`Revoke every other device? Each needs a new pairing link to connect again. Guests lose access too, and guest links stop working.`;
     if ((await requestConfirmDialog(message, { variant: "destructive" })) !== true) return;
     setRevokingOthers(true);
     const result = await revokeOtherClients({ environmentId, input: {} });
@@ -442,13 +445,17 @@ This includes the F10 Code desktop app on the host. It pairs itself again only w
       const { revokedCount } = result.value;
       toastManager.add({
         type: "success",
-        title: gt`${plural(
-          { count: revokedCount },
-          {
-            "=1": "Revoked 1 other device",
-            other: part`Revoked ${{ count: revokedCount }} other devices`,
-          },
-        )}`,
+        title:
+          // The gateway counts guests' browsers too.
+          guests > 0
+            ? gt`Revoked all other devices and guests`
+            : gt`${plural(
+                { count: revokedCount },
+                {
+                  "=1": "Revoked 1 other device",
+                  other: part`Revoked ${{ count: revokedCount }} other devices`,
+                },
+              )}`,
       });
     } else if (!isAtomCommandInterrupted(result)) {
       failed(
@@ -459,7 +466,7 @@ This includes the F10 Code desktop app on the host. It pairs itself again only w
     }
   };
 
-  const hasOthers = clientSessions.some((session) => !session.current);
+  const hasOthers = guests > 0 || clientSessions.some((session) => !session.current);
   return (
     <SettingsSection
       id="authorized-clients"

@@ -1,4 +1,8 @@
 import type { ContextMenuItem, KeybindingCommand, ThreadGroup } from "@t3tools/contracts";
+import {
+  GUEST_SHARE_ACTION_LABELS,
+  type GuestShareAction,
+} from "@t3tools/client-runtime/state/guest-share";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg } from "gt-react";
 
@@ -27,6 +31,7 @@ export type ThreadActionMenuId =
   | "organize"
   | "hand-off"
   | "share-guest"
+  | GuestShareAction
   | "move-workspace"
   | "continue-elsewhere"
   | "stop-vm"
@@ -138,6 +143,8 @@ export interface ThreadActionMenuState {
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
+  /** What ends the thread's guest link or guest, now. */
+  readonly guestShareActions?: ReadonlyArray<GuestShareAction>;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
@@ -379,6 +386,26 @@ function vmMenuItems(
   ];
 }
 
+const GUEST_SHARE_ACTION_ICONS: Record<GuestShareAction, string> = {
+  "revoke-guest-link": "unlink",
+  "remove-guest": "user-minus",
+  "clear-guest": "user-minus",
+};
+
+/** Revoke guest link and Remove guest, each one step away. Left out for who may not use them. */
+function guestShareItems(
+  state: Pick<ThreadActionMenuState, "canOperate" | "guestShareActions">,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (!state.canOperate) return [];
+  return (state.guestShareActions ?? []).map((action) => ({
+    id: action,
+    label: resolve(GUEST_SHARE_ACTION_LABELS[action]),
+    icon: GUEST_SHARE_ACTION_ICONS[action],
+    ...(action === "revoke-guest-link" ? {} : { destructive: true }),
+  }));
+}
+
 /** Joins groups of items with a separator before each group after the first non-empty one. */
 export function joinMenuGroups<T extends string>(
   groups: ReadonlyArray<ReadonlyArray<ContextMenuItem<T>>>,
@@ -580,6 +607,7 @@ export function buildSidebarThreadMenuItems(
         ),
       },
     ],
+    guestShareItems(state, resolve).map(({ icon: _icon, ...item }) => item),
     vmMenuItems(state, resolve).map(({ icon: _icon, ...item }) => item),
     [
       {
@@ -697,6 +725,7 @@ export function buildThreadActionMenuItems(
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),
+    ...guestShareItems(state, resolve),
     ...(state.canMoveWorkspace
       ? [
           {

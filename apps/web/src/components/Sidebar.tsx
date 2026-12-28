@@ -186,7 +186,9 @@ import {
   readCanStopThreadVm,
   threadVmDeletionNotes,
 } from "./chat/threadVm";
+import { guestShareView } from "@t3tools/client-runtime/state/guest-share";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import { runGuestShareAction } from "./chat/guestShareActions";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
@@ -3410,6 +3412,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
+                guestShareActions: guestShareView(thread.guestShare, Date.now())?.actions ?? [],
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
@@ -3513,6 +3516,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "share-guest":
             openGuestShareDialog(threadRef);
+            return;
+          case "revoke-guest-link":
+          case "remove-guest":
+          case "clear-guest":
+            await runGuestShareAction(threadRef, clicked.value);
             return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");

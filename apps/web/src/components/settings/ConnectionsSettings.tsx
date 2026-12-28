@@ -66,6 +66,7 @@ import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { RtcRemoteAccessSettings } from "./RtcRemoteAccessSettings";
 import { holdsEveryGrantScope, suggestRtcWebAppUrl } from "./RtcRemoteAccessSettings.logic";
 import { GatewayDevicesSettings } from "./GatewayDevicesSettings";
+import { GatewayGuestsSettings } from "./GatewayGuestsSettings";
 import { Input } from "../ui/input";
 import {
   Dialog,
@@ -539,6 +540,9 @@ function ConnectionsSettingsContent({
       ),
     );
   })();
+  // Absent from a gateway without guest links.
+  const guests =
+    authAccessChanges.data?.type === "snapshot" ? authAccessChanges.data.payload.guests : undefined;
   const isLocalBackendNetworkAccessible = desktopBridge
     ? desktopServerExposureState?.mode === "network-accessible"
     : isServerNetworkAccessible({
@@ -1507,6 +1511,14 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               error={desktopAccessManagementError}
               canWrite={canWriteAccess}
               delegatableScopes={currentSessionScopes ?? []}
+              guests={guests?.length ?? 0}
+            />
+          ) : null}
+          {gatewaySections.devices && guests !== undefined ? (
+            <GatewayGuestsSettings
+              environmentId={accessEnvironmentId}
+              guests={guests}
+              canWrite={canWriteAccess}
             />
           ) : null}
           {!isGatewayAccess && (canReadAccess || canWriteAccess) ? (

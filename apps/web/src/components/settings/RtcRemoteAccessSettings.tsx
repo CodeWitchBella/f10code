@@ -896,7 +896,7 @@ function RtcTopicPrefixField({
       title={<label htmlFor="rtc-topic-prefix">{gt`Topic prefix`}</label>}
       description={
         locked
-          ? gt`Fixed while a remote device is paired or a pairing link is open: their mailboxes use it. Revoke them under Devices to change it.`
+          ? gt`Fixed while a remote device is paired, a pairing link is open or a guest has access: their mailboxes use it. Revoke them under Devices and Guests to change it.`
           : saved && tokenSet
             ? gt`The token's ntfy access must cover topics with this prefix.`
             : saved

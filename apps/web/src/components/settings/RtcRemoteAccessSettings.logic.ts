@@ -188,7 +188,7 @@ export function gatewayErrorMessage(
     case "prefix_locked":
       return resolve(
         msg(
-          "The topic prefix can't change while a remote device is paired or a pairing link is open. Revoke them first.",
+          "The topic prefix can't change while a remote device is paired, a pairing link is open or a guest has access. Revoke them first.",
         ),
       );
     case "policy":

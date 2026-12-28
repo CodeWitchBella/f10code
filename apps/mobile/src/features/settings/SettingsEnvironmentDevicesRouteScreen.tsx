@@ -239,7 +239,7 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   function requestRevokeOthers() {
     Dialog.confirm({
       title: gt`Revoke all other devices?`,
-      message: gt`Every device except this one loses access, including desktop app windows on the environment's own machine. Each needs a new pairing link to come back.`,
+      message: gt`Every device except this one loses access, including desktop app windows on the environment's own machine. Each needs a new pairing link to come back. Guests are removed and their links stop working.`,
       cancelText: gt`Cancel`,
       confirmText: gt`Revoke others`,
       destructive: true,

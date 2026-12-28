@@ -71,6 +71,18 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
+  it("ends a guest link in one step, only for who may change the thread", () => {
+    const guestShareActions = ["revoke-guest-link", "remove-guest"] as const;
+    const guestIds = (canOperate: boolean) =>
+      [buildSidebarThreadMenuItems, buildThreadActionMenuItems].map((build) =>
+        build({ ...baseState, confirmsDelete: true, canOperate, guestShareActions })
+          .map((item) => item.id)
+          .filter((id) => guestShareActions.some((action) => action === id)),
+      );
+    expect(guestIds(true)).toEqual([guestShareActions, guestShareActions]);
+    expect(guestIds(false)).toEqual([[], []]);
+  });
+
   it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,

@@ -1,17 +1,21 @@
-import type {
-  AuthAccessSnapshot,
-  AuthAccessStreamEvent,
-  AuthAccessStreamSnapshotEvent,
-  AuthCreatePairingCredentialInput,
-  AuthRevokeClientSessionInput,
-  AuthRevokePairingLinkInput,
-  AuthSessionId,
-  RtcAuthPairingCreateArgs,
-  RtcGatewaySettingsPatch,
-  RtcGatewayStatus,
-  ThreadId,
+import {
+  type AuthAccessSnapshot,
+  type AuthAccessStreamEvent,
+  type AuthAccessStreamSnapshotEvent,
+  type AuthCreatePairingCredentialInput,
+  type AuthRevokeClientSessionInput,
+  type AuthRevokePairingLinkInput,
+  type AuthSessionId,
+  type RtcAuthPairingCreateArgs,
+  type RtcGatewaySettingsPatch,
+  type RtcGatewayStatus,
+  type ThreadId,
+  GuestShareId,
+  type RtcGuestShareId,
+  WS_METHODS,
 } from "@t3tools/contracts";
-import { WS_METHODS } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
 import * as Option from "effect/Option";
@@ -27,6 +31,7 @@ import {
 } from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { closeGuestShare } from "../operations/commands.ts";
 import { type RtcAuthClient, RtcAuthUnavailable } from "../rtc/authClient.ts";
 import { requestGuarded, subscribe } from "../rpc/client.ts";
 import { executeConnectedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
@@ -157,6 +162,32 @@ const createGuestShare = Effect.fn("clientRuntime.state.auth.createGuestShare")(
   return { url, share };
 });
 
+/** The server ends the guest's pages in words; the gateway cuts them off, so it gets to act second. */
+const GOODBYE = Duration.millis(300);
+/** A server that doesn't answer can't keep the guest in. */
+const GOODBYE_WITHIN = Duration.seconds(2);
+
+/**
+ * Removes a guest where the gateway's own answer matters: it says when it could not save the
+ * change, which a removal through the server can't. `threadId` is null when no thread has the guest.
+ */
+export const revokeGuest = Effect.fn("clientRuntime.state.auth.revokeGuest")(function* (input: {
+  readonly shareId: RtcGuestShareId;
+  readonly threadId: ThreadId | null;
+}) {
+  if (input.threadId !== null) {
+    yield* closeGuestShare({
+      threadId: input.threadId,
+      shareId: GuestShareId.make(input.shareId),
+    }).pipe(
+      Effect.andThen(Effect.sleep(GOODBYE)),
+      Effect.timeoutOption(GOODBYE_WITHIN),
+      Effect.ignore,
+    );
+  }
+  return yield* viaGateway((auth) => auth.request("guest.revoke", { shareId: input.shareId }));
+});
+
 /** Node only: on an RTC route the gateway alone grants access, so this never reaches Node there. */
 const nodeOnly = Effect.fn("clientRuntime.state.auth.nodeOnly")(function* <A, E, R>(
   node: Effect.Effect<A, E, R>,
@@ -224,7 +255,10 @@ export const createGuestShareCommand = <R, E>(
 
 /** Access management runs on the chosen environment with this client's own session there. */
 export function createAuthEnvironmentAtoms<R, E>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
+  runtime: Atom.AtomRuntime<
+    EnvironmentRegistry | HttpClient.HttpClient | SecureRandom.SecureRandom | R,
+    E
+  >,
 ) {
   return {
     createPairingCredential: createEnvironmentCommand(runtime, {
@@ -300,6 +334,16 @@ export function createAuthEnvironmentAtoms<R, E>(
       label: "environment-data:server:auth-rename-device",
       execute: (input: { readonly sessionId: AuthSessionId; readonly label: string }) =>
         viaGateway((auth) => auth.request("device.rename", input)),
+    }),
+    revokeGuest: createEnvironmentCommand(runtime, {
+      label: "environment-data:server:auth-revoke-guest",
+      execute: revokeGuest,
+    }),
+    /** The server follows the gateway here, and the guest's pages have nothing to be told. */
+    revokeGuestLink: createEnvironmentCommand(runtime, {
+      label: "environment-data:server:auth-revoke-guest-link",
+      execute: (input: { readonly shareId: RtcGuestShareId }) =>
+        viaGateway((auth) => auth.request("guest.revokeLink", input)),
     }),
     /** End-to-end encrypted pairing: the link carries the code in its fragment, never to a host. */
     rtcCreatePairingLink: createEnvironmentCommand(runtime, {

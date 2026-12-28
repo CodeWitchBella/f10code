@@ -24,6 +24,7 @@ import {
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
 } from "@t3tools/client-runtime/state/thread-sort";
+import { guestShareLabel } from "@t3tools/client-runtime/state/guest-share";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
   formatWorkingDurationLabel,
@@ -148,6 +149,8 @@ import { useQuietThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
+import { SidebarGuestShareLine, SidebarGuestShareSign } from "../chat/GuestShareSign";
+import { useGuestShareView } from "../chat/guestShareActions";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
@@ -425,6 +428,7 @@ function SidebarThreadTooltip({
             <MiddleTruncate value={formatWorktreePathForDisplay(worktreePath)} className="flex" />
           </div>
         ) : null}
+        <SidebarGuestShareLine share={thread.guestShare} />
         <SidebarThreadHostPressureLine environmentId={thread.environmentId} threadId={thread.id} />
         {branchMismatch ? (
           <div className="flex min-w-0 items-start gap-2 text-warning">
@@ -1361,9 +1365,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     ) : null;
 
+  const guestShare = useGuestShareView(thread.guestShare);
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
+    guestLabel: guestShare === null ? null : messages(guestShareLabel(guestShare)),
     projectDisplayName: props.projectDisplayName,
     isActive: props.isActive,
   });
@@ -1549,6 +1555,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />
+  );
+
+  const guestShareSign = (
+    <SidebarGuestShareSign
+      share={thread.guestShare}
+      // "Request" takes the room of the name.
+      named={variant === "card" && (thread.pendingGuestMessageCount ?? 0) === 0}
+    />
   );
 
   const environmentIcon = (
@@ -2012,6 +2026,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               titleLineItems
             ) : null}
             {pinIndicator}
+            {guestShareSign}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2236,6 +2251,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
+              {guestShareSign}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>

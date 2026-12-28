@@ -1870,6 +1870,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "guests",
+    title: msg("Guests"),
+    to: "/settings/access",
+    searchTerms: [msg("guest links shared threads revoke remove")],
+  },
+  {
     id: "gateway-webhooks",
     title: msg("Webhooks"),
     to: "/settings/access",

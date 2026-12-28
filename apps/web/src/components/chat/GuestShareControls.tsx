@@ -5,25 +5,35 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  GUEST_SHARE_ACTION_LABELS,
+  type GuestShareCreateFailure,
+  guestShareCreateFailure,
+  guestShareLabel,
+} from "@t3tools/client-runtime/state/guest-share";
+import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   type GuestMessageId,
   type ScopedThreadRef,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
-import { msg, T, useGT, plural, part } from "gt-react";
-import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState } from "react";
 import { Atom } from "effect/reactivity";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { useDeadlinePassed } from "~/hooks/useDeadline";
+import { useNowSecond } from "~/hooks/useNowSecond";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { useThreadShell } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { formatExpiresInLabel } from "~/timestampFormat";
 import { DialogWindow } from "../DialogWindow";
 import { Button } from "../ui/button";
 import {
@@ -36,12 +46,16 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { type ChatFileAttachment, isImageAttachment } from "../../types";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
 import { GuestMessageAttachments } from "./GuestMessageAttachments";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
-import { guestShareDialog } from "./guestShareDialogState";
+import { canShareWithGuestAtom } from "./guestShareAvailability";
+import { runGuestShareAction, useGuestShareView } from "./guestShareActions";
+import { guestShareDialog, openGuestShareDialog } from "./guestShareDialogState";
+import { GuestShareIcons } from "./GuestShareSign";
 
 const NO_THREAD = Atom.make(null);
 const selectGuestShare = (thread: EnvironmentThreadStructure | null) =>
@@ -69,7 +83,7 @@ type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
   | { readonly status: "created"; readonly url: string }
-  | { readonly status: "failed"; readonly message: string };
+  | ({ readonly status: "failed" } & GuestShareCreateFailure);
 
 function GuestShareDialog({
   threadRef,
@@ -79,7 +93,10 @@ function GuestShareDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const activeShare = useThreadGuestShare(threadRef);
+  // The list has every thread, also one that was never opened, so an active share always shows.
+  const thread = useThreadShell(threadRef);
+  const current = useGuestShareView(thread?.guestShare);
+  const messagesWait = (thread?.pendingGuestMessageCount ?? 0) > 0;
   const canCreate = useAtomValue(
     serverEnvironment.createGuestShare.permissionAtom(threadRef.environmentId),
   );
@@ -94,6 +111,8 @@ function GuestShareDialog({
     },
   });
   const [state, setState] = useState<CreateState>({ status: "idle" });
+  const m = useMessages();
+  const view = useOwnerWindow();
 
   const create = async () => {
     setState({ status: "creating" });
@@ -109,11 +128,7 @@ function GuestShareDialog({
       setState({ status: "idle" });
       return;
     }
-    const error = squashAtomCommandFailure(result);
-    setState({
-      status: "failed",
-      message: error instanceof Error ? error.message : gt`Could not create a guest link.`,
-    });
+    setState({ status: "failed", ...guestShareCreateFailure(squashAtomCommandFailure(result)) });
   };
 
   return (
@@ -130,36 +145,68 @@ function GuestShareDialog({
           </DialogTitle>
           <DialogDescription>
             <T>
-              The guest sees the thread as you do, including command output and the agent&apos;s
-              reasoning. Each message they send waits for you.
+              The guest watches this thread live, including command output and the agent&apos;s
+              reasoning. Each message they send waits until you send or dismiss it.
             </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {state.status === "created" ? (
-            <div className="flex items-center gap-2">
-              <Input
-                data-broadcast-field
-                readOnly
-                aria-label={gt`Guest link`}
-                value={state.url}
-                onFocus={(event) => event.currentTarget.select()}
-              />
-              <Button size="sm" variant="outline" onClick={() => copyToClipboard(state.url)}>
-                {isCopied ? <CheckIcon /> : <CopyIcon />}
-                {isCopied ? gt`Copied` : gt({ context: "verb, copy the link" })`Copy`}
-              </Button>
-            </div>
+            <>
+              <div className="flex items-center gap-2">
+                <Input
+                  data-broadcast-field
+                  readOnly
+                  aria-label={gt`Guest link`}
+                  value={state.url}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+                <Button size="sm" variant="outline" onClick={() => copyToClipboard(state.url)}>
+                  {isCopied ? <CheckIcon /> : <CopyIcon />}
+                  {isCopied ? gt`Copied` : gt({ context: "verb, copy the link" })`Copy`}
+                </Button>
+              </div>
+              <p className="text-foreground text-sm">
+                <T>Copy it now: this link is shown only once.</T>
+              </p>
+              <GuestLinkTerms />
+            </>
           ) : (
-            <p className="text-muted-foreground text-sm">
-              {activeShare !== null
-                ? gt`A new link ends the current one.`
-                : gt`The link works once and expires in 24 hours.`}
-            </p>
+            <>
+              <GuestLinkTerms />
+              {messagesWait ? (
+                <p className="text-sm text-warning-foreground">
+                  <T>
+                    Send or dismiss the guest messages that wait in the thread before you create a
+                    new link.
+                  </T>
+                </p>
+              ) : current === null || current.status === "ended" ? null : (
+                <p className="text-sm text-warning-foreground">
+                  {current.guestName === null
+                    ? gt`A new link ends the current one, for everyone who joined with it.`
+                    : gt`A new link ends the current one, and ${{ guestName: current.guestName }} loses access in every browser.`}
+                </p>
+              )}
+            </>
           )}
           {state.status === "failed" ? (
-            <p role="alert" className="text-destructive text-xs">
-              {state.message}
+            <p role="alert" className="text-destructive-foreground text-sm">
+              {m(state.message)}{" "}
+              {state.setup === undefined ? null : (
+                <Link
+                  to={state.setup === "labs" ? "/settings/labs" : "/settings/access"}
+                  hash={state.setup === "labs" ? "guest-links" : ""}
+                  search={{ machine: threadRef.environmentId }}
+                  className="underline"
+                  onClick={() => {
+                    if (view !== window) void window.desktopBridge?.revealWindow();
+                    onClose();
+                  }}
+                >
+                  {gt`Open Settings`}
+                </Link>
+              )}
             </p>
           ) : null}
         </DialogPanel>
@@ -181,7 +228,7 @@ function GuestShareDialog({
               <Button
                 size="sm"
                 onClick={() => void create()}
-                disabled={!canCreate || state.status === "creating"}
+                disabled={!canCreate || messagesWait || state.status === "creating"}
               >
                 {state.status === "creating" ? gt`Creating...` : gt`Create link`}
               </Button>
@@ -193,55 +240,77 @@ function GuestShareDialog({
   );
 }
 
-/** Header status for a shared thread, with the way to end the share. */
-export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  const share = useThreadGuestShare(threadRef);
-  const closeGuestShare = useOrchestrationCommand(threadEnvironment.closeGuestShare, {
-    label: "stop guest share",
-  });
-  const [closing, setClosing] = useState(false);
-  if (share === null) return null;
+function GuestLinkTerms() {
   return (
-    <div className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
-      <UserIcon aria-hidden className="size-3.5" />
-      <GuestShareStatus share={share} />
-      <Button
-        size="xs"
-        variant="ghost-muted"
-        disabled={closing}
-        onClick={async () => {
-          setClosing(true);
-          await closeGuestShare({
-            environmentId: threadRef.environmentId,
-            input: { threadId: threadRef.threadId },
-          });
-          setClosing(false);
-        }}
-      >
-        <T>Stop sharing</T>
-      </Button>
-    </div>
+    <ul className="list-disc space-y-1 ps-4 text-muted-foreground text-sm">
+      <li>
+        <T>It works for 24 hours, in several browsers. Then access ends.</T>
+      </li>
+      <li>
+        <T>Anyone who has the link can join until you revoke it.</T>
+      </li>
+    </ul>
   );
 }
 
-function GuestShareStatus({ share }: { readonly share: ThreadGuestShare }) {
+/** Header sign of a shared thread. Its menu ends the link or the guest. */
+export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
-  const expired = useDeadlinePassed(Date.parse(share.expiresAt));
-  // The share stays on the thread after it expires, until the owner clears it.
-  if (expired) {
-    return (
-      <span>
-        <T>Guest link expired</T>
-      </span>
-    );
-  }
+  const m = useMessages();
+  const share = useThreadGuestShare(threadRef);
+  const view = useGuestShareView(share);
+  const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+  const canShare = useAtomValue(canShareWithGuestAtom(threadRef.environmentId));
+  if (share === null || view === null) return null;
+  const label = m(guestShareLabel(view));
   return (
-    <span>
-      {share.guestName !== null
-        ? gt`${{ guestName: share.guestName }} is a guest`
-        : gt`Guest link active`}
-    </span>
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button size="xs" variant="ghost-muted" aria-label={gt`Guest access: ${{ label }}`} />
+        }
+      >
+        <GuestShareIcons view={view} />
+        <span className="max-w-40 truncate max-sm:sr-only">
+          {view.status === "joined" ? (view.guestName ?? label) : label}
+        </span>
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuGroup>
+          <MenuGroupLabel>
+            {label}
+            {view.status === "ended" ? null : (
+              <>
+                {" · "}
+                <ExpiresIn expiresAt={share.expiresAt} />
+              </>
+            )}
+          </MenuGroupLabel>
+          {canOperate
+            ? view.actions.map((action) => (
+                <MenuItem
+                  key={action}
+                  variant={action === "revoke-guest-link" ? "default" : "destructive"}
+                  onClick={() => void runGuestShareAction(threadRef, action)}
+                >
+                  {m(GUEST_SHARE_ACTION_LABELS[action])}
+                </MenuItem>
+              ))
+            : null}
+          {canShare ? (
+            <MenuItem onClick={() => openGuestShareDialog(threadRef)}>
+              <T>Create a new link…</T>
+            </MenuItem>
+          ) : null}
+        </MenuGroup>
+      </MenuPopup>
+    </Menu>
   );
+}
+
+function ExpiresIn({ expiresAt }: { readonly expiresAt: string }) {
+  const m = useMessages();
+  return formatExpiresInLabel(expiresAt, useNowSecond(), m);
 }
 
 /**

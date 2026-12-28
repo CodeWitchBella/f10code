@@ -45,6 +45,7 @@ describe("GatewayDevicesSettings", () => {
           error={null}
           canWrite
           delegatableScopes={[...AuthGrantScope.literals]}
+          guests={0}
         />
       </AppAtomRegistryProvider>,
     );

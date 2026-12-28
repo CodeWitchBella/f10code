@@ -7,6 +7,8 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+import { guestShareView } from "@t3tools/client-runtime/state/guest-share";
+import { runGuestShareAction } from "../components/chat/guestShareActions";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -179,6 +181,7 @@ export function useThreadActionMenu(input: {
         supports,
         snoozePresets,
         canShareWithGuest,
+        guestShareActions: guestShareView(thread.guestShare, now.getTime())?.actions ?? [],
         canMoveWorkspace:
           thread.lineage.relationshipToParent !== "subagent" &&
           threadCanStartHandoff(thread.handoff) &&
@@ -364,6 +367,11 @@ export function useThreadActionMenu(input: {
           return;
         case "share-guest":
           openGuestShareDialog(threadRef);
+          return;
+        case "revoke-guest-link":
+        case "remove-guest":
+        case "clear-guest":
+          await runGuestShareAction(threadRef, action);
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);

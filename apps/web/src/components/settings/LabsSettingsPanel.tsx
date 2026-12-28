@@ -283,9 +283,8 @@ function GuestLinksRow() {
       settingKeys={["guestSharingEnabled"]}
       description={
         <T>
-          Share a thread with a guest who watches live and sends messages you approve. Needs a
-          public address for this machine, which this version cannot set up yet. Turning it off ends
-          all guest links.
+          Share one thread by a link. The guest watches live in a browser and sends messages you
+          approve. Needs end-to-end encrypted connections. Turning it off pauses guests.
         </T>
       }
       control={

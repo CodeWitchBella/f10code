@@ -1,5 +1,13 @@
-import { AuthSessionId, EnvironmentId, type RtcGatewayStatus } from "@t3tools/contracts";
+import {
+  AuthSessionId,
+  EnvironmentId,
+  ORCHESTRATION_V2_WS_METHODS,
+  type RtcGatewayStatus,
+  RtcGuestShareId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -7,6 +15,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   type PreparedConnection,
@@ -16,7 +25,12 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import { type RtcAuthClient, RtcAuthUnavailable } from "../rtc/authClient.ts";
-import { applyAuthAccessStreamEvent, EMPTY_AUTH_ACCESS_SNAPSHOT, followGatewayOr } from "./auth.ts";
+import {
+  applyAuthAccessStreamEvent,
+  EMPTY_AUTH_ACCESS_SNAPSHOT,
+  followGatewayOr,
+  revokeGuest,
+} from "./auth.ts";
 
 describe("applyAuthAccessStreamEvent", () => {
   it("accumulates rapid pairing-link and client updates into one snapshot", () => {
@@ -64,6 +78,28 @@ describe("applyAuthAccessStreamEvent", () => {
   });
 });
 
+const makeSupervisor = Effect.fnUntraced(function* (
+  auth: RtcAuthClient,
+  session: SubscriptionRef.SubscriptionRef<Option.Option<RpcSession.RpcSession>>,
+) {
+  return EnvironmentSupervisor.EnvironmentSupervisor.of({
+    target: new RtcConnectionTarget({
+      environmentId: EnvironmentId.make("environment-rtc"),
+      label: "Desk",
+      connectionId: "rtc:environment-rtc",
+    }),
+    state: yield* SubscriptionRef.make({} as SupervisorConnectionState),
+    session,
+    prepared: yield* SubscriptionRef.make(
+      Option.some({ rtcHttp: { auth } } as unknown as PreparedConnection),
+    ),
+    connect: Effect.void,
+    disconnect: Effect.void,
+    retryNow: Effect.void,
+    checkHttpOrigin: Effect.void,
+  });
+});
+
 describe("followGatewayOr", () => {
   it.effect("subscribes again on the next session after the channel closes", () =>
     Effect.gen(function* () {
@@ -92,22 +128,7 @@ describe("followGatewayOr", () => {
         },
       } as RtcAuthClient;
       const session = yield* SubscriptionRef.make(Option.some({} as RpcSession.RpcSession));
-      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
-        target: new RtcConnectionTarget({
-          environmentId: EnvironmentId.make("environment-rtc"),
-          label: "Desk",
-          connectionId: "rtc:environment-rtc",
-        }),
-        state: yield* SubscriptionRef.make({} as SupervisorConnectionState),
-        session,
-        prepared: yield* SubscriptionRef.make(
-          Option.some({ rtcHttp: { auth } } as unknown as PreparedConnection),
-        ),
-        connect: Effect.void,
-        disconnect: Effect.void,
-        retryNow: Effect.void,
-        checkHttpOrigin: Effect.void,
-      });
+      const supervisor = yield* makeSupervisor(auth, session);
       const updates = yield* followGatewayOr(
         (client) => client.subscribe("status.subscribe").pipe(Stream.map((update) => update.value)),
         Stream.never,
@@ -124,6 +145,43 @@ describe("followGatewayOr", () => {
       yield* SubscriptionRef.set(session, Option.none());
       yield* SubscriptionRef.set(session, Option.some({} as RpcSession.RpcSession));
       expect(yield* Fiber.join(updates)).toEqual([status(1), status(2)]);
+    }),
+  );
+});
+
+describe("revokeGuest", () => {
+  it.effect("tells the guest first, and removes them also when the server doesn't answer", () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const auth = {
+        request: (op: string) => Effect.sync(() => void calls.push(op)),
+      } as unknown as RtcAuthClient;
+      const client = {
+        [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: { type: string }) => {
+          calls.push(command.type);
+          return Effect.never;
+        },
+      };
+      const supervisor = yield* makeSupervisor(
+        auth,
+        yield* SubscriptionRef.make(
+          Option.some({ client, initialConfig: Effect.never } as unknown as RpcSession.RpcSession),
+        ),
+      );
+      const removal = yield* revokeGuest({
+        shareId: RtcGuestShareId.make("a".repeat(22)),
+        threadId: ThreadId.make("thread-1"),
+      }).pipe(
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.provideService(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size)),
+        ),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("2 seconds");
+      yield* Fiber.join(removal);
+      expect(calls).toEqual(["thread.guest-share.close", "guest.revoke"]);
     }),
   );
 });
