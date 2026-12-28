@@ -50,9 +50,6 @@ No items are left in it.
 - **The user's stdio MCP servers in the Flatpak.** They run on the server's side, not in the guest
   (`ClaudeVm.ts`), and their commands (`npx`, `uvx`, `docker`, …) aren't in the sandbox, so they
   don't start there. Likely fixable by running them in the sandbox.
-- **A public URL setting for guest links.** Guest links need a public hostname, which T3 Connect
-  provided and this fork dropped. A server setting for this server's public URL
-  would feed the existing `GuestShareHost` reference (`GuestShareService.ts`).
 - **EPUB over an encrypted connection without serving HTML or scripts over the channel.** Mobile
   opens EPUBs on RTC routes by serving the web reader page, a sandbox shim and flat `/assets/*`
   build files through a render grant. Investigate a reader bundled in the app, so only the book
@@ -63,6 +60,7 @@ No items are left in it.
 Candidates not yet decided on: each needs a yes before it moves to a section above, or a no to drop
 it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12).
 
+- **Choose how long a guest link lasts.** Fixed at 24 hours. Asked for on 2026-12-28.
 - **Smaller host reads.** The skill scan's cwd and the turn-start reservation lock key use the host
   project root for VM threads; they read and lock only.
 - **Check failures that also fail on upstream v0.1.16:** `vp run check:changed`'s unused-patches step
