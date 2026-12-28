@@ -24,6 +24,7 @@ import { ZoomableImagePressable } from "./ZoomableImagePressable";
 import { assetImageCacheKey } from "../../lib/assetImageSource";
 import { environmentFetch } from "../../rtc/environmentFetch";
 import { filePreviewSourceIdentifier } from "../../lib/filePreviewGallery";
+import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import {
   decodeDataUriComponent,
   INLINE_SVG_DATA_URL,
@@ -388,5 +389,27 @@ export function ThreadMarkdownImageUnavailable(props: { readonly alt: string | n
       alt={props.alt}
       onPressPreview={() => undefined}
     />
+  );
+}
+
+/** For media of a VM thread whose site its allowlist leaves out: opened only by a tap. */
+export function ThreadMarkdownMediaBlocked(props: {
+  readonly alt: string | null;
+  readonly url: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={() => void tryOpenWebLink(props.url, "markdown-link")}
+      className="self-start gap-0.5 rounded-[10px] bg-md-code-bg px-3 py-2 active:opacity-70"
+    >
+      <Text className="text-xs text-foreground-muted">
+        {props.alt ? `${props.alt} · ` : null}
+        <T>This site isn't allowed in this thread</T>
+      </Text>
+      <Text numberOfLines={1} ellipsizeMode="middle" className="text-xs text-primary-text">
+        {props.url}
+      </Text>
+    </Pressable>
   );
 }

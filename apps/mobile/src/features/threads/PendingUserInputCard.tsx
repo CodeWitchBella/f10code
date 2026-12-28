@@ -45,7 +45,11 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
-import { HostFilesContext, useStopGuestLoopback } from "../../lib/guestLoopback";
+import {
+  HostFilesContext,
+  useStopGuestLoopback,
+  VmAllowlistContext,
+} from "../../lib/guestLoopback";
 
 export interface PendingUserInputCardProps {
   readonly environmentId: EnvironmentId;
@@ -98,7 +102,7 @@ function QuestionText(props: {
   const markdown = useLiveThreadLinkLabels(props.markdown, props.environmentId);
   const navigation = useNavigation();
   const openPullRequest = useOpenPullRequest();
-  const { hostFiles, guestRoot, workspaceRoot } = useThreadLinkRoot(
+  const { hostFiles, guestRoot, workspaceRoot, allowlist } = useThreadLinkRoot(
     props.environmentId,
     props.threadId,
     props.workspaceRoot,
@@ -133,17 +137,19 @@ function QuestionText(props: {
   };
   return (
     <HostFilesContext value={hostFiles}>
-      <SelectableMarkdownText
-        markdown={markdown}
-        textStyle={styles.nativeTextStyle}
-        writingDirection={markdownProseDirection(markdown)}
-        // Android's renderer aligns relative to each paragraph's direction.
-        textAlign={
-          Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
-        }
-        onLinkPress={openLink}
-        preserveSoftBreaks={props.preserveSoftBreaks}
-      />
+      <VmAllowlistContext value={allowlist}>
+        <SelectableMarkdownText
+          markdown={markdown}
+          textStyle={styles.nativeTextStyle}
+          writingDirection={markdownProseDirection(markdown)}
+          // Android's renderer aligns relative to each paragraph's direction.
+          textAlign={
+            Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
+          }
+          onLinkPress={openLink}
+          preserveSoftBreaks={props.preserveSoftBreaks}
+        />
+      </VmAllowlistContext>
     </HostFilesContext>
   );
 }

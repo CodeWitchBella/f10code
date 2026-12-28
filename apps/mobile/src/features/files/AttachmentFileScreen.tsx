@@ -1,5 +1,6 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   clampFileAttachmentUploadBytes,
@@ -19,7 +20,8 @@ import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { isFileBackedComposerAttachment } from "../../lib/composerImages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { removeComposerDraftAttachment, useComposerDraft } from "../../state/use-composer-drafts";
-import { useEnvironmentServerConfig } from "../../state/entities";
+import { useEnvironmentServerConfig, useQuietThreadShell } from "../../state/entities";
+import { ThreadContentProvider } from "../../state/ThreadContentProvider";
 import { useRefreshAssetUrl } from "../../state/assets";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -41,6 +43,24 @@ export type AttachmentFileRouteParams = {
 type AttachmentFileScreenProps = StaticScreenProps<AttachmentFileRouteParams>;
 
 export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
+  const { environmentId, threadId, draftKey } = props.route.params;
+  const threadRef =
+    environmentId?.trim() && threadId
+      ? scopeThreadRef(EnvironmentId.make(environmentId), ThreadId.make(threadId))
+      : null;
+  const thread = useQuietThreadShell(threadRef);
+  return (
+    // A draft's files are the user's own. Any other could be from a VM thread's agent.
+    <ThreadContentProvider
+      threadRef={threadRef}
+      hostFiles={draftKey != null || (thread !== null && thread.isolation !== "vm")}
+    >
+      <AttachmentFile {...props} />
+    </ThreadContentProvider>
+  );
+}
+
+function AttachmentFile(props: AttachmentFileScreenProps) {
   const navigation = useNavigation();
   const gt = useGT();
   const messages = useMessages();

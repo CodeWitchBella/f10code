@@ -7,6 +7,9 @@ import * as Dialog from "../components/ui/Dialog";
 /** Whether the files and pages below come from a thread on the host, or from none. */
 export const HostFilesContext = createContext(true);
 
+/** The allowlist of the VM thread that wrote what is below; undefined, so nothing, if unknown. */
+export const VmAllowlistContext = createContext<ReadonlyArray<string> | undefined>(undefined);
+
 /**
  * Stops a link that a VM thread wrote to a loopback address: its guest means its own ports, and
  * this device would open its own. Returns true, and says so, when it stopped one.

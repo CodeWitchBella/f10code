@@ -1,7 +1,7 @@
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import { useEnvironmentConnection } from "../state/presentation";
 import { useEnvironmentQuery } from "../state/query";
-import { resolveMobileMarkdownMediaSource } from "../lib/markdownMediaSource";
+import { mayLoadUnasked, resolveMobileMarkdownMediaSource } from "../lib/markdownMediaSource";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { MarkdownImageSourceResolver } from "./SelectableMarkdownText.types";
@@ -20,10 +20,11 @@ export function useMarkdownImageSource(props: {
   readonly threadId: ThreadId | null;
   readonly workspaceRoot: string | null;
   readonly hostFiles: boolean;
+  readonly allowlist: ReadonlyArray<string> | undefined;
   readonly captured?: boolean;
 }): MarkdownImageSourceResolver {
   const m = useMessages();
-  const { environmentId, threadId, workspaceRoot, hostFiles, captured } = props;
+  const { environmentId, threadId, workspaceRoot, hostFiles, allowlist, captured } = props;
   const connection = usePreparedConnection(environmentId);
   const environment = useEnvironmentConnection(environmentId);
   const connectionPhase = environment.connection?.phase;
@@ -47,7 +48,13 @@ export function useMarkdownImageSource(props: {
         hostFiles,
         imageEmbed: true,
       });
-      if (media?.access === "direct") return { uri: normalizeNativeMarkdownUrl(media.uri) };
+      if (media?.access === "direct") {
+        // A failure is asked again with the next resolver, so after the allowlist changes.
+        if (!mayLoadUnasked({ hostFiles, allowlist }, media.uri)) {
+          throw new Error("The thread's allowlist leaves out this image's site");
+        }
+        return { uri: normalizeNativeMarkdownUrl(media.uri) };
+      }
       if (
         captured ||
         !fileAccess.canReadFiles ||
@@ -76,6 +83,7 @@ export function useMarkdownImageSource(props: {
       threadId,
       workspaceRoot,
       hostFiles,
+      allowlist,
     ],
   );
 }

@@ -9,7 +9,11 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { sharesVmFolder, vmThreadHasFiles } from "@t3tools/client-runtime/vm-access";
+import {
+  sharesVmFolder,
+  vmThreadAllowlist,
+  vmThreadHasFiles,
+} from "@t3tools/client-runtime/vm-access";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { orchestrationEnvironment } from "./orchestration";
@@ -84,6 +88,19 @@ export function useVmStopped(
   );
 }
 
+/** The hosts a VM thread's content may load from; undefined, so none, until the server has said. */
+export function useVmAllowlist(threadRef: ScopedThreadRef | null) {
+  return useAtomValue(
+    useIsVmThread(threadRef) && threadRef !== null
+      ? orchestrationEnvironment.vmState({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId },
+        })
+      : NO_VM_STATE,
+    vmThreadAllowlist,
+  );
+}
+
 /**
  * Where a thread's links resolve. `hostFiles` says whether its paths may be given to a host API:
  * the same path in a VM's guest is another file, so a thread that can't be read counts as a VM's.
@@ -98,5 +115,6 @@ export function useThreadLinkRoot(
   );
   const hostFiles = useAtomValue(shellAtom, runsOnHost);
   const guestRoot = useAtomValue(shellAtom, guestFolder);
-  return { hostFiles, guestRoot, workspaceRoot: hostFiles ? hostRoot : guestRoot };
+  const allowlist = useVmAllowlist(scopeThreadRef(environmentId, threadId));
+  return { hostFiles, guestRoot, workspaceRoot: hostFiles ? hostRoot : guestRoot, allowlist };
 }

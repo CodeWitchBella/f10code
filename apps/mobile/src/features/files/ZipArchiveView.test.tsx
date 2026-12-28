@@ -15,6 +15,10 @@ const server = vi.hoisted(() => ({
 
 vi.mock("../../state/entities", () => ({
   useEnvironmentServerConfig: () => ({ environment: { capabilities: server.capabilities } }),
+  useQuietThreadShell: () => null,
+}));
+vi.mock("../../state/ThreadContentProvider", () => ({
+  ThreadContentProvider: (props: { readonly children: ReactNode }) => props.children,
 }));
 vi.mock("../../state/assets", () => ({
   useRefreshAssetUrl: () => server.refresh,

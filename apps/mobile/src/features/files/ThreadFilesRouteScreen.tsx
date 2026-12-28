@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
@@ -99,7 +100,7 @@ import {
 } from "./filePath";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
-import { HostFilesContext } from "../../lib/guestLoopback";
+import { ThreadContentProvider } from "../../state/ThreadContentProvider";
 
 function FilesBrowserHeader(props: {
   readonly projectName: string;
@@ -1254,7 +1255,14 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         actions={fileMenuActions}
       />
       <ScreenContent>
-        <HostFilesContext value={!guestFiles}>
+        <ThreadContentProvider
+          threadRef={
+            environmentId === null || threadId === null
+              ? null
+              : scopeThreadRef(environmentId, threadId)
+          }
+          hostFiles={!guestFiles}
+        >
           <FileContent
             key={previewKey}
             activeMode={resolvedActiveMode}
@@ -1294,7 +1302,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
               return fileQuery.refresh();
             }}
           />
-        </HostFilesContext>
+        </ThreadContentProvider>
         {canQuoteLines ? (
           <ReviewSelectionActionBar
             bottomInset={insets.bottom}

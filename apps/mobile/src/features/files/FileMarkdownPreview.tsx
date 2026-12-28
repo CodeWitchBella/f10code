@@ -6,11 +6,11 @@ import {
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
-import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
+import { blockedMediaUrl, resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
 import { getBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { use, useState } from "react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
@@ -30,6 +30,7 @@ import {
   ThreadMarkdownImage,
   ThreadMarkdownImageView,
   ThreadMarkdownImageUnavailable,
+  ThreadMarkdownMediaBlocked,
 } from "../threads/ThreadMarkdownImage";
 import { ThreadMarkdownVideo } from "../threads/ThreadMarkdownVideo";
 import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
@@ -55,7 +56,11 @@ import {
 import { SourceFileSurface } from "./SourceFileSurface";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
-import { useStopGuestLoopback } from "../../lib/guestLoopback";
+import {
+  HostFilesContext,
+  useStopGuestLoopback,
+  VmAllowlistContext,
+} from "../../lib/guestLoopback";
 import { useOpenVmLink } from "../browser/vmBrowser";
 
 interface MarkdownPreviewStyles {
@@ -123,7 +128,9 @@ export function FileMarkdownPreview(props: {
     await settlePromise(async () => props.onRefresh?.());
     setIsPullRefreshing(false);
   };
-  const hostFiles = vmWorkspaceThreadId(props.cwd) === undefined;
+  // An attachment names no folder; its screen says whether a VM thread's agent wrote it.
+  const hostFiles = use(HostFilesContext) && vmWorkspaceThreadId(props.cwd) === undefined;
+  const allowlist = use(VmAllowlistContext);
   const stopGuestLoopback = useStopGuestLoopback(hostFiles);
   const openVmLink = useOpenVmLink(
     hostFiles || props.threadId === null
@@ -135,6 +142,8 @@ export function FileMarkdownPreview(props: {
     resolveWorkspaceFilePath(root, props.relativePath),
   );
   const renderImage: MarkdownImageRenderer = (image) => {
+    const blockedUrl = blockedMediaUrl(image.href, { hostFiles, allowlist });
+    if (blockedUrl !== null) return <ThreadMarkdownMediaBlocked alt={image.alt} url={blockedUrl} />;
     const media = resolveMobileMarkdownMediaSource(image.href, {
       threadId: props.threadId ?? undefined,
       workspaceRoot: markdownDirectory,
@@ -221,6 +230,7 @@ export function FileMarkdownPreview(props: {
     threadId: props.threadId,
     workspaceRoot: markdownDirectory,
     hostFiles,
+    allowlist,
     captured: props.captured,
   });
   const openMedia = (href: string, imageEmbed = false) => {

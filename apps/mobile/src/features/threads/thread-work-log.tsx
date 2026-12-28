@@ -68,8 +68,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { commandNotificationLabel } from "@t3tools/shared/toolActivity";
 import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
-import { nativeDeviceLoopbackAddress } from "@t3tools/shared/hostClassification";
-import { HostFilesContext } from "../../lib/guestLoopback";
+import { mayLoadUnasked } from "../../lib/markdownMediaSource";
+import { HostFilesContext, VmAllowlistContext } from "../../lib/guestLoopback";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { useMarkdownCodeHighlight } from "./markdownCodeHighlightState";
 import { highlightCommand, type HighlightedLines, withTokenStarts } from "../../lib/highlights";
@@ -1910,9 +1910,8 @@ function ToolActivityIconView(props: {
   readonly themeAppearance: "light" | "dark";
 }) {
   const iconsAllowed = useWebsiteIconsAllowed();
-  const hostFiles = use(HostFilesContext);
-  // The address can come from a VM's guest, and loads without a tap.
-  const mayLoad = (source: string) => hostFiles || nativeDeviceLoopbackAddress(source) === null;
+  const thread = { hostFiles: use(HostFilesContext), allowlist: use(VmAllowlistContext) };
+  const mayLoad = (source: string) => mayLoadUnasked(thread, source);
   if (!props.icon) {
     return <WorkLogIcon icon={props.fallback} color={props.fallbackColor} />;
   }

@@ -29,21 +29,24 @@ describe("resolveMarkdownMediaPreview", () => {
     },
   );
 
-  it("loads localhost media for a host thread only, as a VM guest's is its own", () => {
+  it("loads localhost media for a host thread only, as a VM guest's is its own", async () => {
     for (const file of ["a.png", "b.mp4", "c.mp3", "d.pdf"]) {
       const href = `http://app.localhost:3000/${file}`;
       expect(resolveMarkdownMediaPreview(href, input)).not.toBeNull();
       expect(resolveMarkdownMediaPreview(href, { ...input, hostFiles: false })).toBeNull();
     }
-    const shown = (href: string) => guestMarkdownImageSource({ href }).uri;
-    expect(shown("//example.com/a.png")).toBe("https://example.com/a.png");
+    const shown = async (href: string) =>
+      (await guestMarkdownImageSource(["example.com"])({ href })).uri;
+    expect(await shown("//example.com/a.png")).toBe("https://example.com/a.png");
+    await expect(shown("https://evil.example/a.png")).rejects.toThrow();
+    await expect(guestMarkdownImageSource(undefined)({ href: "//a.example/a" })).rejects.toThrow();
     for (const href of [
       "//localhost/a.png",
       "http://local%EF%B8%8Fhost/a",
       "a.png",
       "/etc/a.png",
     ]) {
-      expect(shown(href), href).toBe("");
+      expect(await shown(href), href).toBe("");
     }
   });
 

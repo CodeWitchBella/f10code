@@ -3,6 +3,7 @@ import { imageMimeType } from "@t3tools/shared/image";
 import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types";
 import { remoteAttachmentImageSource } from "../../lib/filePreviewGallery";
 import { markdownImageSources } from "../../lib/markdownImageSources";
+import { blockedMediaUrl } from "../../lib/markdownMediaSource";
 import { resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
 
 export function messageImageGallery(
@@ -12,6 +13,7 @@ export function messageImageGallery(
     threadId: ThreadId;
     workspaceRoot: string | null | undefined;
     hostFiles: boolean;
+    allowlist: ReadonlyArray<string> | undefined;
   },
 ): FilePreviewItem[] {
   const images: FilePreviewItem[] = [];
@@ -20,6 +22,8 @@ export function messageImageGallery(
     images.push(remoteAttachmentImageSource(context.environmentId, attachment.id, attachment));
   }
   for (const href of markdownImageSources(message.text)) {
+    // The viewer loads the images around the one it was opened for.
+    if (blockedMediaUrl(href, context) !== null) continue;
     const preview = resolveMarkdownMediaPreview(href, { ...context, imageEmbed: true });
     if (preview?.kind === "image") images.push(preview.source);
   }
