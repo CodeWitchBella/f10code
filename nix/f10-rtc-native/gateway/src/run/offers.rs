@@ -553,7 +553,7 @@ impl Gateway {
             self.expect_replacement(id, &device, wall);
             // Its mailbox is read from now on, however it paired (desktop mailboxes never are).
             if device.subject != Subject::Desktop {
-                self.sync_ntfy(now);
+                self.sync_ntfy();
             }
             let remote =
                 !self.peers.get(&id).is_some_and(|e| e.local) && device.subject != Subject::Desktop;

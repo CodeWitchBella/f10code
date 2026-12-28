@@ -61,8 +61,6 @@ pub const TEST_FAST_HOUSEKEEPING_ENV: &str = "F10_GATEWAY_TEST_FAST_HOUSEKEEPING
 /// A pair-answer waits this long for the new device mailbox to be read (the client reconnects
 /// there at once, and ntfy keeps nothing for later subscribers).
 pub const MAILBOX_OPEN_TIMEOUT: Duration = Duration::from_secs(15);
-/// How long a replaced ntfy subscription keeps reading while the new one opens.
-const SWAP_OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 /// Longer than a device waits between tries (`RETRY_MAX_DELAY_MS` in client-runtime's
 /// supervisor.ts), so one that keeps failing keeps the status from flapping.
 const REFUSED_FOR: Duration = Duration::from_secs(6 * 60);
@@ -213,8 +211,11 @@ pub(super) struct NtfyState {
     pub topics: Vec<String>,
     pub generation: u64,
     pub stop: Option<SubStop>,
-    /// The subscription being replaced, until the new one opens.
-    pub previous: Option<(u64, SubStop, Instant)>,
+    /// The stream of `generation` is open.
+    open: bool,
+    /// The open stream being replaced, until the newest one opens: ntfy may refuse that one for a
+    /// while, and keeps nothing for later, so until then this is what devices are heard on.
+    previous: Option<(u64, SubStop)>,
     pub status: Subscription,
     /// The last answer didn't go out, so no device can connect however well the subscription
     /// does. Cleared by the next one that does; see also [`NtfyState::forget_refused`].
@@ -539,6 +540,7 @@ impl Gateway {
                 topics: Vec::new(),
                 generation: 0,
                 stop: None,
+                open: false,
                 previous: None,
                 status: Subscription::Off,
                 refused: None,
@@ -811,7 +813,6 @@ impl Gateway {
         for held in &self.held {
             take(Some(held.deadline));
         }
-        take(self.ntfy.previous.as_ref().map(|(_, _, at)| *at));
         take(self.next_expiry(now));
         take(self.admin.as_ref().and_then(AdminServer::next_wake));
         take(self.auth_wake());
@@ -888,12 +889,6 @@ impl Gateway {
                 self.held.push(held);
             }
         }
-        if let Some((_, stop, deadline)) = &self.ntfy.previous
-            && now >= *deadline
-        {
-            stop.stop();
-            self.ntfy.previous = None;
-        }
         if self
             .link
             .as_ref()
@@ -939,7 +934,7 @@ impl Gateway {
             let _ = self.save();
         }
         if pruned {
-            self.sync_ntfy(now);
+            self.sync_ntfy();
         }
     }
 
@@ -1219,7 +1214,7 @@ impl Gateway {
         self.close_sessions(sessions, now);
         if changed {
             // A closed guest link's mailbox.
-            self.sync_ntfy(now);
+            self.sync_ntfy();
         }
         self.emit_guests();
         if let Some(link) = self.link.as_mut().filter(|l| l.state.takes_narrowed()) {
@@ -1991,13 +1986,13 @@ impl Gateway {
                 dns.set(&url);
             }
         }
-        self.sync_ntfy(Instant::now());
+        self.sync_ntfy();
         self.sync_hooks();
     }
 
     /// Subscribes to the current mailbox set (a new subscription when it or the config changed;
     /// the old one keeps reading until the new one opens).
-    pub fn sync_ntfy(&mut self, now: Instant) {
+    pub fn sync_ntfy(&mut self) {
         if self.shutdown {
             return;
         }
@@ -2027,7 +2022,10 @@ impl Gateway {
         {
             return;
         }
-        let same_config = self.ntfy.config.as_ref() == Some(&config);
+        if self.ntfy.config.as_ref() != Some(&config) {
+            self.stop_subscription();
+            self.ntfy.refused = None;
+        }
         self.ntfy.config = Some(config.clone());
         self.ntfy.topics = topics.clone();
         self.ntfy.generation += 1;
@@ -2036,20 +2034,13 @@ impl Gateway {
             self.ntfy.status = Subscription::Idle;
             return;
         }
-        // The old subscription keeps reading while this one opens, unless its config is stale.
         if let Some(old) = self.ntfy.stop.take() {
-            if same_config {
-                if let Some((_, previous, _)) = self.ntfy.previous.take() {
-                    previous.stop();
-                }
-                self.ntfy.previous = Some((self.ntfy.generation - 1, old, now + SWAP_OPEN_TIMEOUT));
+            // One that never opened goes; a `previous` then still waits for a stream to open.
+            if std::mem::take(&mut self.ntfy.open) {
+                self.ntfy.previous = Some((self.ntfy.generation - 1, old));
             } else {
                 old.stop();
             }
-        }
-        if !same_config {
-            self.ntfy.refused = None;
-            self.ntfy.open_topics.clear();
         }
         let generation = self.ntfy.generation;
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
@@ -2083,9 +2074,10 @@ impl Gateway {
         if let Some(stop) = self.ntfy.stop.take() {
             stop.stop();
         }
-        if let Some((_, stop, _)) = self.ntfy.previous.take() {
+        if let Some((_, stop)) = self.ntfy.previous.take() {
             stop.stop();
         }
+        self.ntfy.open = false;
         self.ntfy.open_topics.clear();
     }
 
@@ -2122,6 +2114,7 @@ impl Gateway {
         }
         match event {
             SubEvent::Open if current => {
+                self.ntfy.open = true;
                 self.ntfy.open_topics = self.ntfy.topics.iter().cloned().collect();
                 self.ntfy.status = Subscription::Live;
                 // It can be reached again.
@@ -2129,7 +2122,7 @@ impl Gateway {
                     .ntfy
                     .refused
                     .take_if(|(failure, _)| failure.category != Category::Unreachable);
-                if let Some((_, stop, _)) = self.ntfy.previous.take() {
+                if let Some((_, stop)) = self.ntfy.previous.take() {
                     stop.stop();
                 }
                 let held = std::mem::take(&mut self.held);
@@ -2147,8 +2140,21 @@ impl Gateway {
                     failure.category.as_str(),
                     delay.as_secs()
                 ));
-                self.ntfy.open_topics.clear();
+                self.ntfy.open = false;
+                if self.ntfy.previous.is_none() {
+                    self.ntfy.open_topics.clear();
+                }
                 self.ntfy.status = Subscription::Retrying(failure);
+            }
+            // The newest one is on its way: this one needn't try again.
+            SubEvent::Retrying { .. } => {
+                if let Some((_, stop)) = self.ntfy.previous.take() {
+                    stop.stop();
+                }
+                self.ntfy.open_topics.clear();
+                if self.ntfy.status == Subscription::Live {
+                    self.ntfy.status = Subscription::Connecting;
+                }
             }
             SubEvent::Frame { topic, id, frame } => {
                 // Two subscriptions overlap while the mailbox set changes.
@@ -2605,6 +2611,101 @@ mod tests {
         assert!(!gateway.shutdown);
         gateway.node_frame(hello(false), Instant::now());
         assert!(gateway.shutdown);
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// ntfy keeps nothing, so whatever happens to newer subscriptions, the open one is read until
+    /// one of them opens.
+    #[test]
+    fn mailboxes_that_change_twice_are_never_unread() {
+        use std::io::BufRead;
+        use std::net::{TcpListener, TcpStream};
+
+        let root = std::env::temp_dir().join(format!("f10-gateway-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let ntfy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut state = dir.first_start("env-1", None).unwrap();
+        let settings = &mut state.data.settings;
+        settings.remote_enabled = true;
+        settings.ntfy_url = format!("http://{}", ntfy.local_addr().unwrap());
+        settings.topic_prefix = "test".into();
+        settings.web_app_url = "http://localhost:1".into();
+        settings.stun_url = String::new();
+        let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
+
+        // A subscription, not answered yet.
+        let subscribed = || {
+            let (stream, _) = ntfy.accept().unwrap();
+            let mut request = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while line != "\r\n" {
+                line.clear();
+                assert_ne!(request.read_line(&mut line).unwrap(), 0);
+            }
+            stream
+        };
+        let change = |gateway: &mut Gateway| {
+            let state = gateway.state.as_mut().unwrap();
+            state.create_guest_link("admin", now_ms()).unwrap();
+            gateway.sync_ntfy();
+            subscribed()
+        };
+        let event = |mut stream: &TcpStream, id: &str, event: &str, topic: &str| {
+            let line = json!({"id": id, "event": event, "topic": topic, "message": "AQ"});
+            stream.write_all(format!("{line}\n").as_bytes()).unwrap();
+        };
+        let open = |mut stream: &TcpStream| {
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            event(stream, "open", "open", "");
+        };
+        let hear = |gateway: &mut Gateway| {
+            let message = gateway.rx.recv_timeout(Duration::from_secs(10));
+            let Ok(Msg::Sub { generation, event }) = message else {
+                panic!("heard nothing");
+            };
+            gateway.subscription_event(generation, event, Instant::now());
+        };
+
+        let first = change(&mut gateway);
+        open(&first);
+        hear(&mut gateway);
+        assert_eq!(gateway.ntfy.status, Subscription::Live);
+        let topic = gateway.ntfy.topics[0].clone();
+
+        let _second = change(&mut gateway);
+        let mut third = change(&mut gateway);
+        event(&first, "during-swap", "message", &topic);
+        hear(&mut gateway);
+        assert!(gateway.ntfy.seen_set.contains("during-swap"));
+
+        third
+            .write_all(
+                b"HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+            )
+            .unwrap();
+        hear(&mut gateway);
+        assert!(matches!(gateway.ntfy.status, Subscription::Retrying(_)));
+        event(&first, "after-429", "message", &topic);
+        hear(&mut gateway);
+        assert!(gateway.ntfy.seen_set.contains("after-429"));
+
+        let retry = subscribed();
+        open(&retry);
+        hear(&mut gateway);
+        assert_eq!(gateway.ntfy.status, Subscription::Live);
+        first
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let read = (&first).read(&mut [0; 16]);
+        let ended = |error: &std::io::Error| error.kind() == io::ErrorKind::ConnectionReset;
+        assert!(
+            matches!(&read, Ok(0)) || read.as_ref().is_err_and(ended),
+            "{read:?}"
+        );
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }
