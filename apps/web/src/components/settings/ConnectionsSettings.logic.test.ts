@@ -183,6 +183,16 @@ describe("RTC pairing links", () => {
     expect(parsePairingUrlFields(damaged)).toBeNull();
     expect(() => parseRemotePairingFields({ host: damaged, pairingCode: "" })).toThrow();
   });
+
+  it("pairs no guest link as an environment", () => {
+    const guest = `${link.replace("/pair#", "/guest#")}&g=q83vEjRWeJASNFZ4kBI0Vg`;
+    expect(parsePairingUrlFields(guest)).toBeNull();
+    expect(() => parseRemotePairingFields({ host: guest, pairingCode: "" })).toThrow();
+    __resetRtcPairingRequestForTests();
+    const history = { state: null, replaceState: () => {} };
+    expect(takeRtcPairingRequest("/pair", history, guest)).toEqual({ _tag: "Invalid" });
+    __resetRtcPairingRequestForTests();
+  });
 });
 
 describe("takeRtcPairingRequest", () => {

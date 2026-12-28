@@ -7,7 +7,7 @@ const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "w
 
 // Same list as `rtc/pairingLink`, kept here so this module stays free of the RTC crypto imports.
 // `kh` is refused too, never handed to cookie pairing.
-const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh"] as const;
+const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh", "g"] as const;
 
 /**
  * Whether pasted or scanned text is an RTC-shaped pairing link (query, fragment, or bare fragment).

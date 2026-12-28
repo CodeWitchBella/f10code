@@ -1,7 +1,11 @@
 // `https://<web app>/pair#token=..&env=..&sig=..&kem=..&nt=..&mb=..`: everything is in the fragment,
 // so the web app's server never sees it. The parser ignores the origin: desktop accepts a pasted
-// link from any.
-import { isAllowedRtcServiceUrl, RtcPairingLinkFragment } from "@t3tools/contracts";
+// link from any. A guest link is the same with `/guest` and `&g=<share id>`.
+import {
+  isAllowedRtcServiceUrl,
+  RtcGuestShareId,
+  RtcPairingLinkFragment,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -16,8 +20,9 @@ const FRAGMENT_KEYS = ["token", "env", "sig", "kem", "nt", "mb"] as const;
  * Any of these makes a link RTC-shaped. `kh` is not a parameter links carry; it is refused, never
  * handed to cookie pairing, so a stray one can't downgrade the link.
  */
-export const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh"] as const;
+export const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh", "g"] as const;
 const decodeFragment = Schema.decodeUnknownOption(RtcPairingLinkFragment);
+const isShareId = Schema.is(RtcGuestShareId);
 
 export type RtcPairingLinkParse =
   | { readonly _tag: "NotRtc" }
@@ -28,9 +33,16 @@ export type RtcPairingLinkParse =
       readonly fragment: RtcPairingLinkFragment;
       /** The fragment's keys, decompressed: the only keys a pairing offer may be sealed to. */
       readonly keys: VerifiedRtcPublicKeys;
+    }
+  /** Opens one thread to a guest: never paired as an environment. */
+  | {
+      readonly _tag: "Guest";
+      readonly fragment: RtcPairingLinkFragment;
+      readonly keys: VerifiedRtcPublicKeys;
+      readonly shareId: RtcGuestShareId;
     };
 
-/** A pasted link, a `/pair` URL, or a bare fragment (with or without `#`). */
+/** A pasted link, a `/pair` or `/guest` URL, or a bare fragment (with or without `#`). */
 export const parseRtcPairingLink = (input: string): RtcPairingLinkParse => {
   const hash = input.indexOf("#");
   const params = new URLSearchParams(hash === -1 ? input.trim() : input.slice(hash + 1));
@@ -46,8 +58,17 @@ export const parseRtcPairingLink = (input: string): RtcPairingLinkParse => {
     }),
   );
   const keys = Option.flatMap(fragment, pinnedKeysFromLink);
-  return Option.isSome(fragment) && Option.isSome(keys)
-    ? { _tag: "Valid", fragment: fragment.value, keys: keys.value }
+  if (Option.isNone(fragment) || Option.isNone(keys)) return { _tag: "Invalid" };
+  const shareIds = params.getAll("g");
+  if (shareIds.length === 0) {
+    // A guest link that lost its `g` would pair like any other.
+    return hash !== -1 && /\/guest\/?(?:\?|$)/i.test(input.slice(0, hash))
+      ? { _tag: "Invalid" }
+      : { _tag: "Valid", fragment: fragment.value, keys: keys.value };
+  }
+  const [shareId] = shareIds;
+  return shareIds.length === 1 && isShareId(shareId)
+    ? { _tag: "Guest", fragment: fragment.value, keys: keys.value, shareId }
     : { _tag: "Invalid" };
 };
 

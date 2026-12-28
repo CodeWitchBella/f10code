@@ -43,6 +43,10 @@ export type RtcTopicPrefix = typeof RtcTopicPrefix.Type;
 export const RtcMailboxId = base64Url(22);
 export type RtcMailboxId = typeof RtcMailboxId.Type;
 
+/** Names one guest: its link and every browser that joined through it (128 random bits). */
+export const RtcGuestShareId = base64Url(22);
+export type RtcGuestShareId = typeof RtcGuestShareId.Type;
+
 /** Full topic of a mailbox the environment reads: `f10-in-<prefix>-<128 random bits>`. */
 export const RtcMailboxTopic = Schema.String.check(
   Schema.isPattern(/^f10-in-[A-Za-z0-9_-]{1,32}-[A-Za-z0-9_-]{22}$/),
@@ -335,6 +339,14 @@ export const RtcCreatePairingLinkResult = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
 });
 export type RtcCreatePairingLinkResult = typeof RtcCreatePairingLinkResult.Type;
+
+/** `url` carries the link's code and is shown only here: the gateway doesn't keep it. */
+export const RtcCreateGuestLinkResult = Schema.Struct({
+  shareId: RtcGuestShareId,
+  url: TrimmedNonEmptyString,
+  expiresAt: Schema.DateTimeUtc,
+});
+export type RtcCreateGuestLinkResult = typeof RtcCreateGuestLinkResult.Type;
 
 export const RtcSignalingCheckId = Schema.Literals([
   "reach",

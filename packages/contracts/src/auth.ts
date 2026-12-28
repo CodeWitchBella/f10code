@@ -11,6 +11,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
+import { RtcGuestShareId } from "./rtc.ts";
 
 export const ServerAuthPolicy = Schema.Literals([
   "desktop-managed-local",
@@ -392,9 +393,24 @@ export const AuthClientSession = Schema.Struct({
 });
 export type AuthClientSession = typeof AuthClientSession.Type;
 
+/** One guest of an f10-gateway. Everything it has ends at `expiresAt`. */
+export const AuthGuest = Schema.Struct({
+  shareId: RtcGuestShareId,
+  /** Whether another browser can still join. */
+  linkOpen: Schema.Boolean,
+  createdAt: Schema.DateTimeUtc,
+  expiresAt: Schema.DateTimeUtc,
+  browsers: Schema.Array(
+    Schema.Struct({ joinedAt: Schema.DateTimeUtc, connected: Schema.Boolean }),
+  ),
+});
+export type AuthGuest = typeof AuthGuest.Type;
+
 export const AuthAccessSnapshot = Schema.Struct({
   pairingLinks: Schema.Array(AuthPairingLink),
   clientSessions: Schema.Array(AuthClientSession),
+  /** Never among the two above. Only an f10-gateway that knows guests sends it. */
+  guests: Schema.optionalKey(Schema.Array(AuthGuest)),
 });
 export type AuthAccessSnapshot = typeof AuthAccessSnapshot.Type;
 

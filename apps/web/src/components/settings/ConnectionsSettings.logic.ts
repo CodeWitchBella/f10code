@@ -313,7 +313,7 @@ export function parseRemotePairingFields(
     if (refusal !== null) throw new Error(resolve(refusal));
     return { kind: "rtc", pairingLink: input.host.trim() };
   }
-  if (rtc._tag === "Invalid") throw new Error(resolve(INVALID_RTC_PAIRING_LINK));
+  if (rtc._tag !== "NotRtc") throw new Error(resolve(INVALID_RTC_PAIRING_LINK));
   if (DIRECT_PAIRING_REFUSAL !== null) throw new Error(resolve(DIRECT_PAIRING_REFUSAL));
   const parsedPairingUrl = parsePairingUrlFields(input.host);
   if (parsedPairingUrl) return { kind: "bearer", ...parsedPairingUrl };

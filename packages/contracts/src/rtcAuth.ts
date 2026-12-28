@@ -18,8 +18,10 @@ import {
   isAllowedRtcServiceUrl,
   isRtcHostPort,
   isRtcStunUrl,
+  RtcCreateGuestLinkResult,
   RtcCreatePairingLinkResult,
   RtcDeviceLabel,
+  RtcGuestShareId,
   RtcSignalingStatus,
   RtcTestSignalingResult,
   RtcTopicPrefix,
@@ -60,16 +62,16 @@ const RTC_AUTH_ERROR_CODES = [
   "scope_not_held",
   "invalid",
   "unknown_op",
-  /** Too many open pairing links, or too many requests. */
+  /** Too many open pairing or guest links, or too many requests. */
   "busy",
-  /** The topic prefix can't change while a non-desktop device is paired. */
+  /** The topic prefix can't change while a non-desktop device is paired or a guest has access. */
   "prefix_locked",
   "unavailable",
   "duplicate_id",
   /** A managed policy forbids it (for example the webhook listener under `webhookTasks: false`). */
   "policy",
   /**
-   * The gateway could not write its state. A new pairing link was not created; any other change is
+   * The gateway could not write its state. A new pairing or guest link was not created; any other change is
    * in effect, but a restart may undo it until the gateway manages to save it.
    */
   "state_unsaved",
@@ -227,6 +229,9 @@ export const RtcGatewayStatus = Schema.Struct({
 export type RtcGatewayStatus = typeof RtcGatewayStatus.Type;
 
 const NoArgs = Schema.Struct({});
+const GuestArgs = Schema.Struct({ shareId: RtcGuestShareId });
+/** False: there was nothing to end. */
+const GuestRevokeResult = Schema.Struct({ revoked: Schema.Boolean });
 
 /**
  * Every op: its args, its result and, for subscriptions, the event kind that follows it. A
@@ -243,12 +248,22 @@ export const RTC_AUTH_OPS = {
     args: Schema.Struct({ pairingLinkId: TrimmedNonEmptyString }),
     result: AuthPairingLinkRevokeResult,
   },
+  /**
+   * `access:write` and `orchestration:read`. A link for a new guest, good for 24 hours. It opens
+   * nothing until the server ties `shareId` to a thread. `unavailable` also when that server is too
+   * old for guests.
+   */
+  "guest.create": { args: NoArgs, result: RtcCreateGuestLinkResult },
+  /** `access:write`. No other browser gets in; those already in stay until the guest ends. */
+  "guest.revokeLink": { args: GuestArgs, result: GuestRevokeResult },
+  /** `access:write`. The guest's link and all its browsers. */
+  "guest.revoke": { args: GuestArgs, result: GuestRevokeResult },
   /** `access:write`, or the caller's own session ("forget this device"). */
   "device.revoke": {
     args: Schema.Struct({ sessionId: AuthSessionId }),
     result: AuthClientSessionRevokeResult,
   },
-  /** `access:write`. */
+  /** `access:write`. Ends every guest and guest link too; their browsers count in the result. */
   "device.revokeOthers": { args: NoArgs, result: AuthOtherClientSessionsRevokeResult },
   /** `access:write`, or the caller's own session. */
   "device.rename": {

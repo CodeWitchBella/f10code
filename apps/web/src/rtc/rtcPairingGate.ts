@@ -33,7 +33,8 @@ export function takeRtcPairingRequest(
   stripped.hash = "";
   for (const param of LINK_PARAMS) stripped.searchParams.delete(param);
   history.replaceState(history.state, "", stripped.toString());
-  pending = parsed._tag === "Valid" ? { _tag: "Valid", fragment: parsed.fragment } : parsed;
+  pending =
+    parsed._tag === "Valid" ? { _tag: "Valid", fragment: parsed.fragment } : { _tag: "Invalid" };
   return pending;
 }
 

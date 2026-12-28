@@ -42,7 +42,7 @@ describe("remote", () => {
 
   it("never sends an end-to-end encrypted link's code to the web app that hosts the link", () => {
     // Any one RTC parameter is enough, including a stray `kh`.
-    for (const param of ["env", "sig", "kem", "nt", "mb", "kh"]) {
+    for (const param of ["env", "sig", "kem", "nt", "mb", "kh", "g"]) {
       expect(() =>
         resolveRemotePairingTarget({
           pairingUrl: `https://f10.example.com/pair#token=23456789ABCD&${param}=x`,

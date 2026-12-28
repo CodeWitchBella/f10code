@@ -21,6 +21,8 @@ const fragment = {
   mb: "f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g",
 };
 const link = Option.getOrThrow(formatRtcPairingLink("https://f10.example.com/app", fragment));
+const SHARE = "q83vEjRWeJASNFZ4kBI0Vg";
+const guestLink = `${link.replace("/pair#", "/guest#")}&g=${SHARE}`;
 
 describe("rtc pairing link", () => {
   it("formats a compact link that parses back to the pinned keys", () => {
@@ -61,6 +63,16 @@ describe("rtc pairing link", () => {
       [link.replace("token=23456789ABCD", "token=not-a-code"), "Invalid"],
       [link.replace("https://ntfy", "http://ntfy"), "Invalid"],
       [link.replace("f10-in-", "f10-reply-"), "Invalid"],
+      // A guest link never pairs as an environment, damaged or not.
+      [guestLink, "Guest"],
+      [guestLink.replace("/guest#", "/pair#"), "Guest"],
+      [guestLink.slice(guestLink.indexOf("#")), "Guest"],
+      [guestLink.replace(`&g=${SHARE}`, ""), "Invalid"],
+      [guestLink.replace(`/guest#`, "/guest/?x=1#").replace(`&g=${SHARE}`, ""), "Invalid"],
+      [guestLink.replace(SHARE, "short"), "Invalid"],
+      [guestLink.replace(SHARE, ""), "Invalid"],
+      [`${guestLink}&g=${SHARE}`, "Invalid"],
+      [`https://f10.example.com/guest#token=23456789ABCD&g=${SHARE}`, "Invalid"],
     ];
     for (const [input, tag] of rows)
       assert.strictEqual(parseRtcPairingLink(input)._tag, tag, input);

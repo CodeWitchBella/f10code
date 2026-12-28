@@ -181,7 +181,7 @@ function PairingForm({
       ? m(ENCRYPTED_PAIRING_LINK_SCAN_ONLY)
       : null) ??
     autoConnect.error ??
-    (encrypted?._tag === "Invalid" ? m(INVALID_ENCRYPTED_PAIRING_LINK) : null);
+    (encrypted !== null && encrypted._tag !== "Valid" ? m(INVALID_ENCRYPTED_PAIRING_LINK) : null);
   // Pair again opens the scanner on arrival, asking for the camera if it may.
   const [cameraPermission, requestCameraPermission] = useCameraPermissions({
     request: pairAgain !== null,

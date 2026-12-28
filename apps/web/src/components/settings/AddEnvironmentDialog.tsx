@@ -679,7 +679,7 @@ export function AddEnvironmentDialog({
       </div>
       {rtcPairingLink._tag === "Valid" ? (
         renderRtcPairingFields(new URL(rtcPairingLink.fragment.nt).host)
-      ) : rtcPairingLink._tag === "Invalid" ? (
+      ) : rtcPairingLink._tag !== "NotRtc" ? (
         <p className="text-xs text-destructive">{m(INVALID_RTC_PAIRING_LINK)}</p>
       ) : linkOnly ? null : (
         <div>
