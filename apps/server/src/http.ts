@@ -1142,8 +1142,11 @@ const streamStaticFile = (file: FileSystem.File, size: bigint) =>
   );
 
 // The app can approve agents and start threads in one click, so no other site may frame it.
-const SPA_FRAME_HEADERS = {
+// Over plain HTTP, Firefox looks up the host of every link on a page, and the name in a link that a
+// VM thread's agent wrote can carry what it read.
+const SPA_HEADERS = {
   "Content-Security-Policy": "frame-ancestors 'none'",
+  "X-DNS-Prefetch-Control": "off",
   "X-Frame-Options": "DENY",
 };
 
@@ -1265,7 +1268,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     };
     const headers: Record<string, string> = {
       "Cache-Control": cacheControl,
-      ...(isHtml ? SPA_FRAME_HEADERS : {}),
+      ...(isHtml ? SPA_HEADERS : {}),
       ...validators(fileInfo),
     };
     const etag = headers.ETag;
@@ -1318,7 +1321,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
         HttpServerResponse.uint8Array(bytes, {
           headers: {
             "Cache-Control": cacheControl,
-            ...(isHtml ? SPA_FRAME_HEADERS : {}),
+            ...(isHtml ? SPA_HEADERS : {}),
             ...fallbackValidators,
           },
           contentType,
