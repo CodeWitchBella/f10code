@@ -45,6 +45,7 @@ const COMMAND_FEATURES: {
   "queued-message.promote-to-steer": () => ({ feature: "queue.steer" }),
   "queued-run.edit": () => ({ feature: "queue.edit" }),
   "thread.guest-share.close": () => ({ feature: "guest_share.close" }),
+  "thread.guest-share.close-link": () => ({ feature: "guest_share.close_link" }),
   "thread.guest-message.dismiss": () => ({ feature: "guest_message.dismiss" }),
 };
 

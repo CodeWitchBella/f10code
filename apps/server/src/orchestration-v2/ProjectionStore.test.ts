@@ -2335,7 +2335,7 @@ const guestShareLookupUsesAnIndex = Effect.gen(function* () {
             ? null
             : {
                 id: GuestShareId.make(shareId),
-                host: "guest.example.test",
+                linkOpen: true,
                 createdAt: DateTime.formatIso(now),
                 expiresAt: DateTime.formatIso(now),
                 guestName: null,

@@ -5,6 +5,7 @@ import {
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
+  threadGuestShareSummary,
   ProviderRequestKind,
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
@@ -62,7 +63,6 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
-  GuestShareId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
@@ -96,6 +96,7 @@ import {
   CheckpointScopeId,
   CheckpointId,
   EnvironmentId,
+  GuestShareId,
   ThreadId,
   VmId,
   TurnItemId,
@@ -261,6 +262,11 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "snoozedUntil"
 >;
 
+export interface GuestShareRow {
+  readonly threadId: ThreadId;
+  readonly shareId: GuestShareId;
+  readonly linkOpen: boolean;
+}
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
 
 export type ProjectionThreadPullRequests = Pick<
@@ -998,10 +1004,12 @@ export interface ProjectionStoreV2Shape {
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
-  /** The thread whose current guest share has this id. Scans thread rows; only redeem uses it. */
+  /** The thread whose current guest share has this id. */
   readonly findGuestShareThreadId: (
     shareId: GuestShareId,
   ) => Effect.Effect<ThreadId | null, ProjectionStoreV2Error>;
+  /** Every guest share of a thread that is neither archived nor deleted. */
+  readonly getGuestShares: Effect.Effect<ReadonlyArray<GuestShareRow>, ProjectionStoreV2Error>;
   readonly getThread: (
     threadId: ThreadId,
   ) => Effect.Effect<OrchestrationV2AppThread, ProjectionStoreV2Error>;
@@ -2560,6 +2568,9 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
+    ...(projection.thread.guestShare
+      ? { guestShare: threadGuestShareSummary(projection.thread.guestShare) }
+      : {}),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
@@ -2859,6 +2870,9 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
+    ...(input.state.thread.guestShare
+      ? { guestShare: threadGuestShareSummary(input.state.thread.guestShare) }
+      : {}),
     latestVisibleMessage: null,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
@@ -13741,6 +13755,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return rows[0] === undefined ? null : ThreadId.make(rows[0].thread_id);
     }, Effect.mapError(shellSnapshotReadError));
 
+    const getGuestShares = Effect.gen(function* () {
+      const rows = yield* sql<{
+        readonly thread_id: string;
+        readonly share_id: string;
+        readonly link_open: number | null;
+      }>`
+        SELECT
+          thread_id,
+          json_extract(payload_json, '$.guestShare.id') AS share_id,
+          json_extract(payload_json, '$.guestShare.linkOpen') AS link_open
+        FROM orchestration_v2_projection_threads
+        WHERE CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.guestShare.id') END IS NOT NULL
+          AND archived_at IS NULL
+          AND deleted_at IS NULL
+      `;
+      return rows.map((row) => ({
+        threadId: ThreadId.make(row.thread_id),
+        shareId: GuestShareId.make(row.share_id),
+        linkOpen: row.link_open === 1,
+      }));
+    }).pipe(
+      Effect.mapError(shellSnapshotReadError),
+      Effect.withSpan("ProjectionStore.getGuestShares"),
+    );
+
     const listOlderSettledThreads: ProjectionStoreV2Shape["listOlderSettledThreads"] = Effect.fn(
       "ProjectionStore.listOlderSettledThreads",
     )(function* ({ before, projectIds, limit }) {
@@ -13857,6 +13896,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadShell: readOnReader(getThreadShell),
       hasProviderThread: readOnReader(hasProviderThread),
       findGuestShareThreadId: readOnReader(findGuestShareThreadId),
+      getGuestShares: getGuestShares.pipe(NodeSqliteClient.readOnly),
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),
       findAttachmentThread: readOnReader(findAttachmentThread),

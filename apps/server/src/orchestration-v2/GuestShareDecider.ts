@@ -20,6 +20,7 @@ export type GuestShareCommand = Extract<
       | "thread.guest-share.open"
       | "thread.guest-share.redeem"
       | "thread.guest-share.close"
+      | "thread.guest-share.close-link"
       | "thread.guest-message.submit"
       | "thread.guest-message.dismiss";
   }
@@ -28,7 +29,6 @@ export type GuestShareCommand = Extract<
 /** Failures a guest may be told about. Any other dispatch failure reaches them as "rejected". */
 export const GUEST_FAILURE = {
   inactive: "This guest link is no longer active.",
-  used: "This guest link was already used.",
   busy: "Wait for the owner to answer your earlier messages.",
   filesBusy: "Wait for the owner to answer your earlier messages before you attach more files.",
 } as const;
@@ -98,7 +98,7 @@ const resolveMessage = (
 
 /**
  * Applies a guest share command to the thread. The orchestrator runs commands one at a time, so
- * checking state here is what makes a link redeem once and a message send once.
+ * checking state here is what lets only the first browser name the guest and a message send once.
  */
 export function decideGuestShareCommand(input: {
   readonly thread: OrchestrationV2AppThread;
@@ -118,7 +118,7 @@ export function decideGuestShareCommand(input: {
       }
       return withShare({
         id: command.shareId,
-        host: command.host,
+        linkOpen: true,
         createdAt: DateTime.formatIso(now),
         expiresAt: command.expiresAt,
         guestName: null,
@@ -126,7 +126,13 @@ export function decideGuestShareCommand(input: {
       });
     }
     case "thread.guest-share.close":
-      return share === null ? Result.succeed(thread) : withShare(null);
+      return share === null || (command.shareId !== undefined && share.id !== command.shareId)
+        ? Result.succeed(thread)
+        : withShare(null);
+    case "thread.guest-share.close-link":
+      return share?.id === command.shareId && share.linkOpen
+        ? withShare({ ...share, linkOpen: false })
+        : Result.succeed(thread);
     case "thread.guest-share.redeem": {
       if (
         thread.archivedAt !== null ||
@@ -137,8 +143,9 @@ export function decideGuestShareCommand(input: {
       ) {
         return Result.fail(GUEST_FAILURE.inactive);
       }
-      if (share.guestName !== null) return Result.fail(GUEST_FAILURE.used);
-      return withShare({ ...share, guestName: command.guestName });
+      return share.guestName === null
+        ? withShare({ ...share, guestName: command.guestName })
+        : Result.succeed(thread);
     }
     case "thread.guest-message.submit": {
       if (

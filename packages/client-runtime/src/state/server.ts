@@ -59,6 +59,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
+import { createGuestShareCommand } from "./auth.ts";
 import { createVmHostAtoms } from "./vmHost.ts";
 import { sameData } from "./sameData.ts";
 import {
@@ -2154,10 +2155,7 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: workflowDefinitionScheduler,
       concurrency: workflowDefinitionConcurrency,
     }),
-    createGuestShare: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:guest-share:create",
-      tag: WS_METHODS.guestShareCreate,
-    }),
+    createGuestShare: createGuestShareCommand(runtime),
     // Off the config lane: answering a card must not queue behind settings
     // edits. One answer per card at a time.
     answerSecretRequest: createEnvironmentRpcCommand(runtime, {

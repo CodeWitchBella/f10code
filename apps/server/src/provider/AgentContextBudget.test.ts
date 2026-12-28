@@ -25,6 +25,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
+import * as GatewayGuests from "../gateway/GatewayGuests.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
@@ -297,6 +298,7 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
   Layer.provide(layerPeersAndHandoff),
+  Layer.provide(GatewayGuests.layer),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

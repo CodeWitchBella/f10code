@@ -232,6 +232,7 @@ import {
   emptyProjection,
   isSnoozed,
   threadShellFromProjection,
+  type GuestShareRow,
   ProjectionStoreV2,
   type ProjectionRecordField,
   type ProjectionTimelinePage,
@@ -706,6 +707,7 @@ export interface OrchestratorV2Shape {
   readonly findGuestShareThreadId: (
     shareId: GuestShareId,
   ) => Effect.Effect<ThreadId | null, OrchestratorV2Error>;
+  readonly getGuestShares: Effect.Effect<ReadonlyArray<GuestShareRow>, OrchestratorV2Error>;
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
@@ -821,6 +823,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.guest-share.open":
     case "thread.guest-share.redeem":
     case "thread.guest-share.close":
+    case "thread.guest-share.close-link":
     case "thread.guest-message.submit":
     case "thread.guest-message.dismiss":
     case "thread.settle":
@@ -19127,6 +19130,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.guest-share.open":
       case "thread.guest-share.redeem":
       case "thread.guest-share.close":
+      case "thread.guest-share.close-link":
       case "thread.guest-message.submit":
       case "thread.guest-message.dismiss":
         yield* dispatchGuestShare(command, events, effects);
@@ -19597,8 +19601,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.stop" ||
           (command.type === "run.interrupt" && command.allowAlreadySettled === true) ||
           command.type === "subagent.stop" ||
-          // Closing a share again, or after it ended, is not an error.
+          // Closing a share again, or after it ended, is not an error. Nor is a second browser of
+          // a guest that has its name.
           command.type === "thread.guest-share.close" ||
+          command.type === "thread.guest-share.close-link" ||
+          command.type === "thread.guest-share.redeem" ||
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
@@ -21019,6 +21026,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .findGuestShareThreadId(shareId)
         .pipe(Effect.mapError(shellProjectionError));
     }),
+    getGuestShares: projectionStore.getGuestShares.pipe(Effect.mapError(shellProjectionError)),
     getThreadLinkMetadata: Effect.fn("OrchestratorV2.getThreadLinkMetadata")(function (threadIds) {
       return projectionStore
         .getThreadLinkMetadata(threadIds)

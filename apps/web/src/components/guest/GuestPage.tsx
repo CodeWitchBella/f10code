@@ -242,7 +242,6 @@ export function GuestPage() {
         <Notice title={gt`Connecting...`} />
       ) : access === "name" && credential !== null ? (
         <NameForm
-          credential={credential}
           onJoined={() => {
             // The invite is spent; a remount must open the session, not the name form again.
             capturedEntry = { credential: null, shareId };
@@ -391,13 +390,7 @@ function Notice({ title, detail }: { readonly title: string; readonly detail?: s
   );
 }
 
-function NameForm({
-  credential,
-  onJoined,
-}: {
-  readonly credential: string;
-  readonly onJoined: () => void;
-}) {
+function NameForm({ onJoined }: { readonly onJoined: () => void }) {
   const gt = useGT();
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -407,7 +400,7 @@ function NameForm({
     const trimmed = name.trim();
     if (trimmed === "" || submitting) return;
     setSubmitting(true);
-    const failure = await postGuest("redeem", { credential, name: trimmed });
+    const failure = await postGuest("redeem", { name: trimmed });
     setSubmitting(false);
     if (failure === null) onJoined();
     else setError(failure);

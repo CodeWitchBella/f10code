@@ -1132,6 +1132,43 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
   });
 }
 
+/**
+ * A command made of more than one RPC's request, with its own input and result. `tag` is the RPC
+ * whose scopes it needs; they are checked before `execute` starts.
+ */
+export function createGuardedEnvironmentCommand<R, ER, Input, A, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+  options: {
+    readonly label: string;
+    readonly tag: EnvironmentUnaryRpcTag;
+    readonly execute: (
+      input: Input,
+    ) => Effect.Effect<
+      A,
+      E,
+      EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry | R
+    >;
+  },
+) {
+  const permissions = createCommandPermissions(runtime, options.tag);
+  const command = createEnvironmentCommand(runtime, {
+    label: options.label,
+    execute: (input: Input, registry, environmentId) =>
+      permissions.authorize(registry, environmentId, input).pipe(
+        Effect.andThen(options.execute(input)),
+        Effect.provideService(RpcPermissionGuard, {
+          authorize: (id, method, payload) =>
+            createCommandPermissions(runtime, method).authorize(registry, id, payload),
+        }),
+      ),
+  });
+  return {
+    ...command,
+    requiredScopes: permissions.requiredScopes,
+    permissionAtom: permissions.permissionAtom,
+  };
+}
+
 export function createEnvironmentRpcCommand<
   R,
   ER,

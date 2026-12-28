@@ -89,7 +89,7 @@ it.each(["expired", "stopped", "redeemed"] as const)(
     sharing.messages = [];
     const share: ThreadGuestShare = {
       id: GuestShareId.make("created"),
-      host: "env.t3.test",
+      linkOpen: true,
       createdAt: "1970-01-01T00:00:00.100Z",
       expiresAt: "1970-01-01T00:00:01.000Z",
       guestName: null,

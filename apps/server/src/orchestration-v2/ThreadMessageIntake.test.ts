@@ -201,7 +201,7 @@ it.effect("sends a guest message with the guest's files, never ones the client n
     const guestThread = makeThread(threadId, now, {
       guestShare: {
         id: GuestShareId.make("share:guest-files"),
-        host: "guest.example.test",
+        linkOpen: true,
         createdAt: nowIso,
         expiresAt: DateTime.formatIso(DateTime.add(now, { hours: 24 })),
         guestName: "Guest",

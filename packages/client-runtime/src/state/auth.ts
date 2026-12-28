@@ -9,6 +9,7 @@ import type {
   RtcAuthPairingCreateArgs,
   RtcGatewaySettingsPatch,
   RtcGatewayStatus,
+  ThreadId,
 } from "@t3tools/contracts";
 import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -34,6 +35,7 @@ import {
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
   createEnvironmentSubscriptionAtomFamily,
+  createGuardedEnvironmentCommand,
 } from "./runtime.ts";
 
 const ACCESS_REQUEST_TIMEOUT_MS = 8_000;
@@ -135,6 +137,26 @@ const viaGatewayOr = Effect.fn("clientRuntime.state.auth.viaGatewayOr")(function
 const viaGateway = <A, E>(gateway: (auth: RtcAuthClient) => Effect.Effect<A, E>) =>
   viaGatewayOr(gateway, Effect.fail(new RtcAuthUnavailable({ reason: "no_gateway" })));
 
+/**
+ * The gateway makes the link and Node says which thread it opens. The URL holds the guest's key, so
+ * it comes from the gateway and never reaches Node.
+ */
+const createGuestShare = Effect.fn("clientRuntime.state.auth.createGuestShare")(function* (input: {
+  readonly threadId: ThreadId;
+}) {
+  const { shareId, url } = yield* viaGateway((auth) => auth.request("guest.create", {}));
+  const { share } = yield* requestGuarded(WS_METHODS.guestShareCreate, {
+    threadId: input.threadId,
+    shareId,
+  }).pipe(
+    // Node revokes it too, once it knows; this also covers a Node that never heard.
+    Effect.onError(() =>
+      viaGateway((auth) => auth.request("guest.revoke", { shareId })).pipe(Effect.ignore),
+    ),
+  );
+  return { url, share };
+});
+
 /** Node only: on an RTC route the gateway alone grants access, so this never reaches Node there. */
 const nodeOnly = Effect.fn("clientRuntime.state.auth.nodeOnly")(function* <A, E, R>(
   node: Effect.Effect<A, E, R>,
@@ -190,6 +212,15 @@ const gatewayAccessChanges = (auth: RtcAuthClient) =>
           : update.value,
       ),
     );
+
+export const createGuestShareCommand = <R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) =>
+  createGuardedEnvironmentCommand(runtime, {
+    label: "environment-data:server:guest-share:create",
+    tag: WS_METHODS.guestShareCreate,
+    execute: createGuestShare,
+  });
 
 /** Access management runs on the chosen environment with this client's own session there. */
 export function createAuthEnvironmentAtoms<R, E>(

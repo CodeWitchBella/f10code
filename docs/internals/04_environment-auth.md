@@ -51,12 +51,14 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
 
 ## Non-standard principals
 
-- **Guest links are not sessions.** [GuestShareService](../../apps/server/src/guest/GuestShareService.ts)
-  issues HMAC tokens bound to one share in the thread projection—never `SessionStore` rows—so no
-  RPC, WebSocket, or MCP route can accept one. Closing, replacing, or archiving the share revokes
-  every token. Guest routes also require the configured `GuestShareHost` to still serve the link's
-  hostname (never rely on the request `Host` header alone). It is unset by default, so no guest
-  link opens until something provides a public host.
+- **A guest's session opens only the guest routes.** f10-gateway makes the link, pairs each browser
+  and names the share on the channel it opens; the session has no scopes, `EnvironmentAuth` refuses
+  it, and the RTC http channel keeps it to `/api/guest/*`, which no other session and no plain HTTP
+  request reaches. The share always comes from the session: a request that names one is only checked
+  against it. The gateway knows who the guest is and the thread projection what they see, and either
+  process may stop between the two halves of a change, so
+  [GuestShareReconciler](../../apps/server/src/guest/GuestShareReconciler.ts) compares both rather
+  than follow events. Turning guest sharing off pauses guests, so nothing is revoked for it.
 - **MCP clients (`mcp-client`) are a separate audience.** Outside agents authenticate on `/mcp` via
   PKCE OAuth ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)), with stateless client
   registration so unauthenticated callers cannot grow server state. Users grant read-only access or

@@ -9,18 +9,17 @@ import {
   GUEST_SHARE_PARAM,
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
   GUEST_MESSAGE_MAX_ATTACHMENTS,
-  GUEST_SHARE_TTL_MS,
   GuestRedeemRequest,
+  GuestSession,
+  GuestShareId,
   GuestStreamEvent,
   GuestSubmitRequest,
-  guestSessionCookieName,
   isProviderSendTurnSupportedImageMimeType,
   OrchestrationV2CommandOutputFrame,
   OrchestrationV2GetTurnItemResult,
   OrchestrationV2ThreadHistoryPage,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -31,6 +30,7 @@ import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 
 import { eventStreamResponse } from "../eventStreamResponse.ts";
 import { assetFileResponse, downloadContentDisposition } from "../http.ts";
+import { RtcChannelRequest } from "../rtc/RtcChannelRequest.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
 import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
 
@@ -51,6 +51,7 @@ const encodeStreamEvent = Schema.encodeEffect(
 const encodeOutputFrame = Schema.encodeEffect(
   Schema.fromJsonString(OrchestrationV2CommandOutputFrame),
 );
+const encodeSession = Schema.encodeEffect(Schema.toCodecJson(GuestSession));
 const encodeItem = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2GetTurnItemResult));
 const encodeHistoryPage = Schema.encodeEffect(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage));
 
@@ -76,23 +77,26 @@ const badRequest = HttpServerResponse.json(
   { status: 400, headers: NO_STORE },
 );
 
-const sessionFor = (request: HttpServerRequest.HttpServerRequest, shareId: string | null) =>
-  shareId === null ? "" : (request.cookies[guestSessionCookieName(shareId)] ?? "");
-
-const requestedShareId = (request: HttpServerRequest.HttpServerRequest) =>
-  new URLSearchParams(request.url.split("?", 2)[1] ?? "").get(GUEST_SHARE_PARAM);
-
-/** The session for the share the request names in `?share=`. */
-const sessionToken = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
-  sessionFor(request, requestedShareId(request)),
-);
+/**
+ * The share of the browser's gateway session. Refused without one, as over plain HTTP, and for a
+ * page of another share: a guest can hold several links in one browser.
+ */
+const guestOf = Effect.gen(function* () {
+  const guest = (yield* RtcChannelRequest)?.session.guest;
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const named = new URLSearchParams(request.url.split("?", 2)[1] ?? "").getAll(GUEST_SHARE_PARAM);
+  if (guest === undefined || named.some((shareId) => shareId !== guest)) {
+    return yield* new GuestShareAccessError({ reason: "invalid" });
+  }
+  return GuestShareId.make(guest);
+});
 
 /** The `?item=` a per-item route names. */
 const itemParam = Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
   new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("item"),
 );
 
-// Guest JSON bodies are a name or one message; anyone who can reach the tunnel can post them.
+// Guest JSON bodies are a name or one message; anyone with the link can post them.
 const JSON_MAX_BODY_BYTES = 64 * 1024;
 const readJson = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -105,28 +109,22 @@ const readJson = Effect.gen(function* () {
   );
 });
 
+const sessionResponse = (session: GuestSession) =>
+  encodeSession(session).pipe(
+    Effect.mapError((cause) => new GuestShareAccessError({ reason: "unavailable", cause })),
+    Effect.map((body) => HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE })),
+  );
+
 const redeemRoute = HttpRouter.add(
   "POST",
   `${GUEST_ROUTE_PREFIX}/redeem`,
   Effect.gen(function* () {
+    const guest = yield* guestOf;
     const body = yield* readJson.pipe(Effect.flatMap(decodeRedeem), Effect.option);
     if (body._tag === "None") return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.redeem(body.value).pipe(
-      Effect.flatMap(({ token, shareId }) =>
-        HttpServerResponse.empty({ status: 204, headers: NO_STORE }).pipe(
-          HttpServerResponse.setCookie(guestSessionCookieName(shareId), token, {
-            httpOnly: true,
-            secure: true,
-            sameSite: "strict",
-            path: GUEST_ROUTE_PREFIX,
-            maxAge: Duration.millis(GUEST_SHARE_TTL_MS),
-          }),
-        ),
-      ),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
-    );
-  }),
+    return yield* guestShares.redeem(guest, body.value).pipe(Effect.flatMap(sessionResponse));
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
 // The parser stops a request with too many parts or bytes before it reaches the disk; the
@@ -182,16 +180,14 @@ const submitRoute = HttpRouter.add(
   "POST",
   `${GUEST_ROUTE_PREFIX}/messages`,
   Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
+    const guest = yield* guestOf;
     const guestShares = yield* GuestShareService;
     // The session is checked before the body is read, so only a guest can make the server parse
     // and store up to 10 MB.
-    const shareId = requestedShareId(request);
-    const session = sessionFor(request, shareId);
-    yield* guestShares.check(session);
+    yield* guestShares.check(guest);
     const submission = yield* readSubmission;
-    if (submission === null || submission.fields.shareId !== shareId) return yield* badRequest;
-    yield* guestShares.submit(session, submission.fields, submission.uploads);
+    if (submission === null) return yield* badRequest;
+    yield* guestShares.submit(guest, submission.fields, submission.uploads);
     return HttpServerResponse.empty({ status: 204, headers: NO_STORE });
   }).pipe(
     Effect.catchTags({ GuestShareAccessError: errorResponse }),
@@ -214,7 +210,7 @@ const streamRoute = HttpRouter.add(
     const pruneOffWindowMessages = params.get("pruneOffWindowMessages") === "1";
     const guestShares = yield* GuestShareService;
     return yield* guestShares
-      .stream(yield* sessionToken, {
+      .stream(yield* guestOf, {
         compactTurnItems,
         dedupeBodies,
         compactIds,
@@ -222,30 +218,22 @@ const streamRoute = HttpRouter.add(
         compactItemBodies,
         pruneOffWindowMessages,
       })
-      .pipe(
-        Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)),
-        Effect.catchTags({ GuestShareAccessError: errorResponse }),
-      );
-  }),
+      .pipe(Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)));
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
-// Lets a returning guest skip the name form when this browser already joined the share.
+// Tells the page whether to ask for a name.
 const sessionRoute = HttpRouter.add(
   "GET",
   `${GUEST_ROUTE_PREFIX}/session`,
   Effect.gen(function* () {
     const guestShares = yield* GuestShareService;
-    return yield* guestShares
-      .check(yield* sessionToken)
-      .pipe(
-        Effect.as(HttpServerResponse.empty({ status: 204, headers: NO_STORE })),
-        Effect.catchTags({ GuestShareAccessError: errorResponse }),
-      );
-  }),
+    return yield* guestShares.session(yield* guestOf).pipe(Effect.flatMap(sessionResponse));
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
 // The response carries the asset route's sandbox CSP: the page gets an opaque origin, so its
-// scripts cannot send the guest cookie or call these routes as the guest.
+// scripts cannot call these routes as the guest.
 const renderRoute = HttpRouter.add(
   "GET",
   GUEST_RENDER_ROUTE,
@@ -253,7 +241,7 @@ const renderRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.render(yield* sessionToken, itemId).pipe(
+    return yield* guestShares.render(yield* guestOf, itemId).pipe(
       Effect.flatMap(({ path, title }) =>
         assetFileResponse({
           path,
@@ -265,9 +253,8 @@ const renderRoute = HttpRouter.add(
       ),
       // Each load re-checks the share, so a closed, replaced, or expired link stops it at once.
       Effect.map((response) => HttpServerResponse.setHeaders(response, NO_STORE)),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
     );
-  }),
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
 const itemRoute = HttpRouter.add(
@@ -277,16 +264,15 @@ const itemRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.item(yield* sessionToken, itemId).pipe(
+    return yield* guestShares.item(yield* guestOf, itemId).pipe(
       Effect.flatMap((result) =>
         encodeItem(result).pipe(
           Effect.mapError((cause) => new GuestShareAccessError({ reason: "unavailable", cause })),
         ),
       ),
       Effect.map((body) => HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE })),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
     );
-  }),
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
 const historyRoute = HttpRouter.add(
@@ -300,16 +286,15 @@ const historyRoute = HttpRouter.add(
     const compactIds = params.get("compactIds") === "1";
     const compactItemBodies = params.get("compactItemBodies") === "1";
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.history(yield* sessionToken, cursor, { compactItemBodies }).pipe(
+    return yield* guestShares.history(yield* guestOf, cursor, { compactItemBodies }).pipe(
       Effect.flatMap((page) =>
         encodeHistoryPage(compactIds ? { ...page, idTable: true as const } : page).pipe(
           Effect.mapError((cause) => new GuestShareAccessError({ reason: "unavailable", cause })),
         ),
       ),
       Effect.map((body) => HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE })),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
     );
-  }),
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
 // Ends when the command settles; the page closes its EventSource on that last frame, so the
@@ -321,11 +306,10 @@ const commandOutputRoute = HttpRouter.add(
     const itemId = yield* itemParam;
     if (!itemId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.commandOutput(yield* sessionToken, itemId).pipe(
-      Effect.map((frames) => eventStreamResponse(frames, encodeOutputFrame)),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
-    );
-  }),
+    return yield* guestShares
+      .commandOutput(yield* guestOf, itemId)
+      .pipe(Effect.map((frames) => eventStreamResponse(frames, encodeOutputFrame)));
+  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
 // Images of the four checked types load inline; anything else downloads as bytes, so a guest's
@@ -338,7 +322,7 @@ const attachmentRoute = HttpRouter.add(
     const attachmentId = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("id");
     if (!attachmentId) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.attachment(yield* sessionToken, attachmentId).pipe(
+    return yield* guestShares.attachment(yield* guestOf, attachmentId).pipe(
       Effect.flatMap(({ path, attachment }) =>
         HttpServerResponse.file(path, {
           headers: {
@@ -353,10 +337,11 @@ const attachmentRoute = HttpRouter.add(
           },
         }),
       ),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
-      Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500, headers: NO_STORE })),
     );
-  }),
+  }).pipe(
+    Effect.catchTags({ GuestShareAccessError: errorResponse }),
+    Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500, headers: NO_STORE })),
+  ),
 );
 
 // Only an image an agent reply shows loads; anything else on the host is refused.
@@ -368,14 +353,24 @@ const mediaRoute = HttpRouter.add(
     const path = new URLSearchParams(request.url.split("?", 2)[1] ?? "").get("path");
     if (!path) return yield* badRequest;
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.media(yield* sessionToken, path).pipe(
-      Effect.flatMap(({ path, mimeType }) =>
-        HttpServerResponse.file(path, { headers: { ...FILE_HEADERS, "content-type": mimeType } }),
-      ),
-      Effect.catchTags({ GuestShareAccessError: errorResponse }),
-      Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500, headers: NO_STORE })),
-    );
-  }),
+    return yield* guestShares
+      .media(yield* guestOf, path)
+      .pipe(
+        Effect.flatMap(({ path, mimeType }) =>
+          HttpServerResponse.file(path, { headers: { ...FILE_HEADERS, "content-type": mimeType } }),
+        ),
+      );
+  }).pipe(
+    Effect.catchTags({ GuestShareAccessError: errorResponse }),
+    Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500, headers: NO_STORE })),
+  ),
+);
+
+// Without it a path no guest route has would reach the static app's fallback.
+const unknownRoute = HttpRouter.add(
+  "*",
+  `${GUEST_ROUTE_PREFIX}/*`,
+  HttpServerResponse.empty({ status: 404, headers: NO_STORE }),
 );
 
 export const layer = Layer.mergeAll(
@@ -389,4 +384,5 @@ export const layer = Layer.mergeAll(
   commandOutputRoute,
   attachmentRoute,
   mediaRoute,
+  unknownRoute,
 );

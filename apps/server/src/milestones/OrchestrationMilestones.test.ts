@@ -197,7 +197,7 @@ it.effect("tells each thread transition once, with its lineage", () =>
             ? null
             : {
                 id: shareId,
-                host: "tunnel.example",
+                linkOpen: true,
                 createdAt: DateTime.formatIso(now),
                 expiresAt: DateTime.formatIso(now),
                 guestName: "Sam",

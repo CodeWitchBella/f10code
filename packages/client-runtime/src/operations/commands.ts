@@ -35,6 +35,7 @@ import {
   type ThreadEnvMode,
   type UploadChatAttachment,
   type GuestMessageId,
+  type GuestShareId,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
@@ -631,10 +632,26 @@ export const deleteThread = Effect.fn("EnvironmentCommands.deleteThread")(functi
 });
 
 export type CloseGuestShareInput = ThreadCommandInput;
+/** Removes the guest: its link and every browser. */
 export const closeGuestShare = Effect.fn("EnvironmentCommands.closeGuestShare")(function* (
   input: CloseGuestShareInput,
 ) {
   return yield* simpleThreadCommand("thread.guest-share.close", input);
+});
+
+export interface CloseGuestShareLinkInput extends ThreadCommandInput {
+  readonly shareId: GuestShareId;
+}
+/** No other browser can join; those already in stay. */
+export const closeGuestShareLink = Effect.fn("EnvironmentCommands.closeGuestShareLink")(function* (
+  input: CloseGuestShareLinkInput,
+) {
+  return yield* dispatch({
+    type: "thread.guest-share.close-link",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    shareId: input.shareId,
+  });
 });
 
 export interface ResolveGuestMessageInput extends ThreadCommandInput {

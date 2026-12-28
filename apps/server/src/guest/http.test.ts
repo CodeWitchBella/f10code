@@ -8,7 +8,6 @@ import {
   GUEST_RENDER_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
-  GuestShareId,
   GuestStreamEvent,
   MessageId,
   OrchestrationV2ThreadHistoryPage,
@@ -16,12 +15,14 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RtcGuestShareId,
   ThreadId,
   TurnItemId,
-  guestSessionCookieName,
+  AuthSessionId,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { assert, it } from "@effect/vitest";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -31,13 +32,14 @@ import * as Schema from "effect/Schema";
 import { HttpRouter } from "effect/http";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as GatewayGuests from "../gateway/GatewayGuests.ts";
+import { makeGuestGateway } from "../gateway/GatewayGuests.testkit.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -46,6 +48,8 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
+import { RtcChannelRequest } from "../rtc/RtcChannelRequest.ts";
+import * as GuestShareReconciler from "./GuestShareReconciler.ts";
 import * as GuestShareService from "./GuestShareService.ts";
 import * as GuestHttp from "./http.ts";
 
@@ -88,12 +92,12 @@ const makeLayerGuest = () => {
     Layer.provide(FetchHttpClient.layer),
   );
   return GuestShareService.layer.pipe(
+    Layer.provideMerge(GuestShareReconciler.layer),
+    Layer.provideMerge(GatewayGuests.layer),
     Layer.provideMerge(CommandOutputHub.layer.pipe(Layer.provideMerge(layerOrchestration))),
     Layer.provide(ProviderRegistry.layerEmpty),
     Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
-    Layer.provide(Layer.succeed(GuestShareService.GuestShareHost, Effect.succeed("env.t3.test"))),
     Layer.provide(layerAnalytics),
-    Layer.provide(ServerSecretStore.layer),
     Layer.provide(DocumentText.layer),
     Layer.provideMerge(layerConfig),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -141,6 +145,19 @@ async function readFirstThreadSseEventJson(response: Response): Promise<string> 
   }
   return assert.fail("Expected a thread SSE event.");
 }
+
+/** A request on an "http" channel of a guest's browser, as `RtcHttpServer` hands it to the router. */
+const guestRequest = (shareId: string) =>
+  Context.make(RtcChannelRequest, {
+    session: {
+      sessionId: AuthSessionId.make("guest-session"),
+      subject: "guest",
+      method: "dpop-access-token",
+      scopes: [],
+      guest: RtcGuestShareId.make(shareId),
+    },
+    transport: { buffered: () => 0, drained: () => Effect.void, destroy: () => {} },
+  });
 
 it.live("negotiates compact guest SSE snapshots and history pages on the wire", () =>
   Effect.scoped(
@@ -231,9 +248,8 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
         ],
       });
 
-      const { url } = yield* realGuestShares.create({ threadId });
-      const credential = url.slice(url.indexOf("#") + 1);
-      const { token, shareId } = yield* realGuestShares.redeem({ credential, name: "Sam" });
+      const shareId = yield* (yield* makeGuestGateway).create;
+      yield* realGuestShares.create({ threadId, shareId });
 
       const seenStreamOptions: Array<
         Parameters<GuestShareService.GuestShareService["Service"]["stream"]>[1]
@@ -257,15 +273,41 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
       );
       const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
       yield* Effect.addFinalizer(() => Effect.promise(dispose));
-      const cookie = `${guestSessionCookieName(shareId)}=${token}`;
+      const asGuest = guestRequest(shareId);
+      const send = (url: string, init?: RequestInit) =>
+        Effect.promise(() => handler(new Request(url, init), asGuest));
+
+      const sessionUrl = `http://localhost${GUEST_ROUTE_PREFIX}/session?${GUEST_SHARE_PARAM}=${shareId}`;
+      const unnamed = yield* send(sessionUrl);
+      assert.deepInclude(yield* Effect.promise(() => unnamed.json()), {
+        shareId,
+        guestName: null,
+      });
+      const redeemed = yield* send(`http://localhost${GUEST_ROUTE_PREFIX}/redeem`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Sam" }),
+      });
+      assert.deepInclude(yield* Effect.promise(() => redeemed.json()), { guestName: "Sam" });
+      assert.isNull(redeemed.headers.get("set-cookie"));
+
+      // A page of another share, and any request that isn't on a guest's channel.
+      const other = yield* send(`${sessionUrl}&${GUEST_SHARE_PARAM}=${"B".repeat(22)}`);
+      const plain = yield* Effect.promise(() =>
+        handler(new Request(sessionUrl), Context.empty() as typeof asGuest),
+      );
+      for (const refused of [other, plain]) {
+        assert.strictEqual(refused.status, 403);
+        assert.deepInclude(yield* Effect.promise(() => refused.json()), { reason: "invalid" });
+      }
 
       // Default requests without opt-in flags stay uncompacted for older guest pages.
       const defaultStreamResponse = yield* Effect.promise(() =>
         handler(
           new Request(
             `http://localhost${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${shareId}`,
-            { headers: { cookie } },
           ),
+          asGuest,
         ),
       );
       assert.strictEqual(defaultStreamResponse.status, 200);
@@ -291,10 +333,8 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
         handler(
           new Request(
             `http://localhost${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${shareId}&compactTurnItems=1&dedupeBodies=1&compactIds=1&textDeltas=1&compactItemBodies=1&pruneOffWindowMessages=1`,
-            {
-              headers: { cookie },
-            },
           ),
+          asGuest,
         ),
       );
       assert.strictEqual(streamResponse.status, 200);
@@ -336,8 +376,8 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
         handler(
           new Request(
             `http://localhost${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${shareId}&cursor=${encodeURIComponent(historyCursor!)}`,
-            { headers: { cookie } },
           ),
+          asGuest,
         ),
       );
       assert.strictEqual(defaultHistoryResponse.status, 200);
@@ -350,8 +390,8 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
         handler(
           new Request(
             `http://localhost${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${shareId}&cursor=${encodeURIComponent(historyCursor!)}&compactIds=1&compactItemBodies=1`,
-            { headers: { cookie } },
           ),
+          asGuest,
         ),
       );
       assert.strictEqual(historyResponse.status, 200);
@@ -387,13 +427,14 @@ it.effect("serves a shared render as a page the browser keeps offline", () =>
     );
     const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
-    const shareId = GuestShareId.make("share-render");
+    const shareId = "share-render".padEnd(22, "A");
+    const asGuest = guestRequest(shareId);
     const response = yield* Effect.promise(() =>
       handler(
         new Request(
           `http://192.168.1.20${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${shareId}&item=render`,
-          { headers: { cookie: `${guestSessionCookieName(shareId)}=session-token` } },
         ),
+        asGuest,
       ),
     );
     assert.strictEqual(response.status, 200);

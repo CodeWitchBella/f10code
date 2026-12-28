@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
+  GuestShareId,
   GuestStreamEvent,
   MessageId,
   ProjectId,
@@ -16,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { makeGuestGateway } from "../gateway/GatewayGuests.testkit.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as GuestShareService from "./GuestShareService.ts";
@@ -47,11 +49,10 @@ it.effect.each([
         createdBy: "user",
         creationSource: "web",
       });
-      const { url } = yield* guestShares.create({ threadId });
-      const { token: session } = yield* guestShares.redeem({
-        credential: url.slice(url.indexOf("#") + 1),
-        name: "Sam",
-      });
+      const shareId = yield* (yield* makeGuestGateway).create;
+      yield* guestShares.create({ threadId, shareId });
+      const guest = GuestShareId.make(shareId);
+      yield* guestShares.redeem(guest, { name: "Sam" });
       const runId = yield* ownerRun;
       const now = yield* DateTime.now;
       const id = TurnItemId.make("item:vm-media");
@@ -88,8 +89,8 @@ it.effect.each([
         ],
       });
       // Opening the stream sends the reply, which is what allows its images.
-      yield* Stream.runDrain(Stream.take(yield* guestShares.stream(session), 2));
-      const outcome = yield* guestShares.media(session, image).pipe(
+      yield* Stream.runDrain(Stream.take(yield* guestShares.stream(guest), 2));
+      const outcome = yield* guestShares.media(guest, image).pipe(
         Effect.map(({ path }) => path),
         Effect.catch(({ reason }) => Effect.succeed(reason)),
       );
@@ -125,12 +126,11 @@ it.effect("never shows a guest what the thread may reach", () =>
       createdBy: "user",
       creationSource: "web",
     });
-    const { url } = yield* guestShares.create({ threadId });
-    const { token: session } = yield* guestShares.redeem({
-      credential: url.slice(url.indexOf("#") + 1),
-      name: "Sam",
-    });
-    const events = yield* guestShares.stream(session);
+    const shareId = yield* (yield* makeGuestGateway).create;
+    yield* guestShares.create({ threadId, shareId });
+    const guest = GuestShareId.make(shareId);
+    yield* guestShares.redeem(guest, { name: "Sam" });
+    const events = yield* guestShares.stream(guest);
     yield* orchestrator.dispatch({
       type: "thread.vm-access.update",
       commandId: CommandId.make("vm-access:update"),
