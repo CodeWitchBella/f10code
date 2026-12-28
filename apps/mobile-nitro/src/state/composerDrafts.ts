@@ -38,6 +38,7 @@ const NewChat = Schema.Struct({
   workspaceMode: Schema.NullOr(Schema.Literals(["local", "worktree"])),
   baseBranch: Schema.NullOr(Schema.String),
   pullRequestReference: Schema.optionalKey(Schema.String),
+  includesLocalChanges: Schema.optionalKey(Schema.Boolean),
 });
 
 // What a new chat's composer holds only in memory: its model and permission picks and its files,

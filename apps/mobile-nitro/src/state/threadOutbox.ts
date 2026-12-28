@@ -19,6 +19,7 @@ import {
   MessageId,
   ModelSelection,
   OrchestrationMessageContext,
+  OrchestrationV2LaunchLocalChanges,
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -79,6 +80,8 @@ const QueuedNewChat = Schema.Struct({
   repositories: Schema.optional(Schema.Array(Schema.String)),
   /** A pull request whose branch the thread's VM works on, prepared at its head first. */
   pullRequestReference: Schema.optional(Schema.String),
+  /** What the project folder had when this was sent; the server refuses it once that changed. */
+  localChanges: Schema.optional(OrchestrationV2LaunchLocalChanges),
   /** Context chips the first message carries, such as the pull request it is about. */
   context: Schema.optional(OrchestrationMessageContext),
   createdAt: Schema.String,
@@ -374,6 +377,7 @@ async function deliver(chat: QueuedNewChat) {
                   runSetupScript: true,
                 }
               : {}),
+            ...(chat.localChanges === undefined ? {} : { localChanges: chat.localChanges }),
           },
           createdAt: chat.createdAt,
         },

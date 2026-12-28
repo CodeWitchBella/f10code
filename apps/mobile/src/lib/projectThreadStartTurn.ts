@@ -5,6 +5,7 @@ import {
   type ChatAttachment,
   type ModelSelection,
   type OrchestrationMessageContext,
+  type OrchestrationV2LaunchLocalChanges,
   type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -42,6 +43,8 @@ export interface ProjectThreadStartTurnSpec {
   readonly worktreeRepositories?: ReadonlyArray<string>;
   /** Absent makes the thread follow its project's VM access. */
   readonly vmAccess?: VmAccessChange;
+  /** What the VM gets of the project folder's checkout. */
+  readonly localChanges?: OrchestrationV2LaunchLocalChanges;
 }
 
 export function buildProjectThreadStartTurnInput(
@@ -92,6 +95,7 @@ export function buildProjectThreadStartTurnInput(
             runSetupScript: true,
           }
         : {}),
+      ...(spec.localChanges === undefined ? {} : { localChanges: spec.localChanges }),
     },
     createdAt: spec.createdAt,
   };

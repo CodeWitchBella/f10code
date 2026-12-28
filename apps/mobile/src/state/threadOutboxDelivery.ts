@@ -559,6 +559,9 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
                 ...(queuedMessage.creation.repositories !== undefined
                   ? { repositories: queuedMessage.creation.repositories }
                   : {}),
+                ...(queuedMessage.creation.localChanges === undefined
+                  ? {}
+                  : { includesLocalChanges: true }),
               },
             }
           : {}),
@@ -1248,6 +1251,7 @@ export function createThreadOutboxDelivery(): {
             ? {}
             : { worktreeRepositories: workspace.repositories }),
           ...(creation.vmAccess === undefined ? {} : { vmAccess: creation.vmAccess }),
+          ...(creation.localChanges === undefined ? {} : { localChanges: creation.localChanges }),
         },
         m,
       ),

@@ -11,6 +11,7 @@ import {
   MessageId,
   ModelSelection,
   OrchestrationMessageContext,
+  OrchestrationV2LaunchLocalChanges,
   ProjectId,
   ProviderInteractionMode,
   RuntimeMode,
@@ -47,6 +48,8 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 const THREAD_OUTBOX_SCHEMA_VERSION = 4;
 // An app that can't read `vmAccess` would drop it and launch wider, so it must not decode these.
 const THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION = 5;
+// Nor these: it would start the thread without the project folder's changes.
+const THREAD_OUTBOX_LOCAL_CHANGES_SCHEMA_VERSION = 6;
 
 const QueuedThreadCreationSchema = Schema.Struct({
   projectId: ProjectId,
@@ -59,6 +62,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   repositories: Schema.optional(Schema.Array(Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
   vmAccess: Schema.optional(VmAccessChange),
+  localChanges: Schema.optional(OrchestrationV2LaunchLocalChanges),
 });
 
 export const QueuedThreadMessageSchema = Schema.Struct({
@@ -68,6 +72,7 @@ export const QueuedThreadMessageSchema = Schema.Struct({
     3,
     THREAD_OUTBOX_SCHEMA_VERSION,
     THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION,
+    THREAD_OUTBOX_LOCAL_CHANGES_SCHEMA_VERSION,
   ]),
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -104,6 +109,8 @@ export interface QueuedThreadCreation {
   readonly startsFromRepositoryDefaults?: boolean;
   /** The access chosen for its VM; absent follows the project. */
   readonly vmAccess?: VmAccessChange;
+  /** What the project folder had when this was sent; the server refuses it once that changed. */
+  readonly localChanges?: OrchestrationV2LaunchLocalChanges;
 }
 
 export interface QueuedThreadMessage {
@@ -183,9 +190,11 @@ export function modelSelectionsEqual(left: ModelSelectionType, right: ModelSelec
 export function encodeQueuedThreadMessage(message: QueuedThreadMessage): unknown {
   return encodeStoredQueuedThreadMessage({
     schemaVersion:
-      message.creation?.vmAccess === undefined
-        ? THREAD_OUTBOX_SCHEMA_VERSION
-        : THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION,
+      message.creation?.localChanges !== undefined
+        ? THREAD_OUTBOX_LOCAL_CHANGES_SCHEMA_VERSION
+        : message.creation?.vmAccess === undefined
+          ? THREAD_OUTBOX_SCHEMA_VERSION
+          : THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION,
     ...message,
   });
 }

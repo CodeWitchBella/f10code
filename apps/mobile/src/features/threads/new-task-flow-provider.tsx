@@ -11,6 +11,7 @@ import React, { useRef, useState } from "react";
 import type {
   EnvironmentId,
   ModelSelection,
+  OrchestrationV2LaunchLocalChanges,
   ProviderOptionSelection,
   RuntimeMode,
   ServerProvider,
@@ -125,6 +126,8 @@ type NewTaskFlowContextValue = {
   readonly isGitRepoKnown: boolean;
   readonly canChooseWorkspace: boolean;
   readonly selectedBranchName: string | null;
+  /** The VM gets what the project folder has on that branch. */
+  readonly includesLocalChanges: boolean;
   /** Where the draft's agent will run: the selected worktree, else the project root. */
   readonly workspaceCwd: string | null;
   readonly resolveWorkspaceSelection: (
@@ -176,7 +179,10 @@ type NewTaskFlowContextValue = {
   readonly selectBranch: (branch: VcsRef) => void;
   /** The draft's own VM access; undefined follows the project. */
   readonly vmAccess: VmAccessChange | undefined;
-  readonly buildPendingTaskMessage: (metadata: TurnCommandMetadata) => QueuedThreadMessage | null;
+  readonly buildPendingTaskMessage: (
+    metadata: TurnCommandMetadata,
+    localChanges?: OrchestrationV2LaunchLocalChanges,
+  ) => QueuedThreadMessage | null;
   readonly setPrompt: (value: string) => void;
   readonly replaceAttachments: (attachments: ReadonlyArray<DraftComposerAttachment>) => void;
   /** Appends draft attachments; returns how many the live cap rejected. */
@@ -643,6 +649,7 @@ export function NewTaskFlowProvider(
           chosenBranch(selectedProjectDraft.workspaceSelection) ??
           (mode === "local" ? selectedBranchName : null),
         worktreePath: null,
+        ...(workspaceSelection.includesLocalChanges ? { includesLocalChanges: true } : {}),
       },
     });
   };
@@ -671,7 +678,10 @@ export function NewTaskFlowProvider(
     }
   };
 
-  const buildPendingTaskMessage = (metadata: TurnCommandMetadata): QueuedThreadMessage | null => {
+  const buildPendingTaskMessage: NewTaskFlowContextValue["buildPendingTaskMessage"] = (
+    metadata,
+    localChanges,
+  ) => {
     if (!selectedProject || !selectedProjectDraftKey) {
       return null;
     }
@@ -724,6 +734,7 @@ export function NewTaskFlowProvider(
         branch: workspaceSelection.branch,
         worktreePath: null,
         ...(draft.vmAccess === undefined ? {} : { vmAccess: draft.vmAccess }),
+        ...(localChanges === undefined ? {} : { localChanges }),
       },
       createdAt: metadata.createdAt,
     };
@@ -809,6 +820,7 @@ export function NewTaskFlowProvider(
     isGitRepoKnown: knownIsGitRepo !== null,
     canChooseWorkspace,
     selectedBranchName,
+    includesLocalChanges: workspaceSelection.includesLocalChanges === true,
     workspaceCwd,
     resolveWorkspaceSelection,
     draftKey: selectedProjectDraftKey,

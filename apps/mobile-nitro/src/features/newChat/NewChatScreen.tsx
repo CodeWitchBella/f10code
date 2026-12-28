@@ -9,6 +9,11 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
+  supportsVmLocalChanges,
+  vmLocalChangesOption,
+} from "@t3tools/client-runtime/vm-local-changes";
+import {
+  AuthFilesystemReadScope,
   type OrchestrationMessageContext,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
@@ -46,6 +51,7 @@ import {
 } from "../../state/newChat.ts";
 import { projectCloneAtom } from "../../state/projectClones.ts";
 import { projectEnvironment } from "../../state/projects.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { type ComposerSettings, composerSettingsAtom } from "../../state/threads.ts";
@@ -60,6 +66,7 @@ import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../home/ThreadListRow.tsx";
 import { changeRequestTermKind } from "../pull-requests/pullRequestPresentation.ts";
 import { Composer } from "../thread/Composer.tsx";
+import { Switch } from "../settings/controls.tsx";
 import { useNewChatContext } from "./newChatContext.ts";
 import { ProjectCloneBanner } from "./ProjectCloneBanner.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
@@ -118,8 +125,10 @@ function InlineControl(props: {
   );
 }
 
-/** Says when the thread's VM won't get what the user has on the chosen branch. */
+/** Says what the thread's VM won't get of the project folder, or offers to include it. */
 function BranchNotice(props: {
+  readonly draft: NewChatDraft;
+  readonly disabled: boolean;
   readonly project: EnvironmentProject;
   readonly branch: string | null;
   readonly workspaceMode: "local" | "worktree";
@@ -137,15 +146,74 @@ function BranchNotice(props: {
         }),
   );
   const notice = vmBranchNotice({ workspaceMode, branch, state }, m);
-  return notice === null ? null : (
-    <Text
-      fontSize={12}
-      color={theme.muted}
-      numberOfLines={0}
-      layout={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 6 }}
-    >
-      {notice}
-    </Text>
+  const { environmentId, workspaceRoot } = project;
+  const selected = props.draft.includesLocalChanges === true;
+  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const supported =
+    supportsVmLocalChanges(useAtomValue(serverEnvironment.configValueAtom(environmentId))) &&
+    canReadFiles;
+  const localState = useAtomValue(
+    !supported || workspaceRoot === ""
+      ? NO_BRANCH_STATE
+      : vcsEnvironment.vmLocalChanges({ environmentId, cwd: workspaceRoot }),
+  );
+  const option = vmLocalChangesOption(
+    { supported, state: localState, selected, branch, workspaceMode, pullRequest: false },
+    m,
+  );
+  const change = (on: boolean) => {
+    if (!on) updateNewChat({ includesLocalChanges: false });
+    else if (option?.startsFrom !== undefined) {
+      updateNewChat({
+        environmentId,
+        projectId: project.id,
+        workspaceMode,
+        baseBranch: option.startsFrom,
+        includesLocalChanges: true,
+      });
+    }
+  };
+  return (
+    <>
+      {notice === null || selected ? null : (
+        <Text
+          fontSize={12}
+          color={theme.muted}
+          numberOfLines={0}
+          layout={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 6 }}
+        >
+          {notice}
+        </Text>
+      )}
+      {option === null ? null : (
+        <View
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            paddingLeft: 8,
+            paddingRight: 8,
+            paddingBottom: 6,
+          }}
+        >
+          <View layout={{ flex: 1, gap: 2 }}>
+            <Text fontSize={14} color={theme.foreground} numberOfLines={0}>
+              {option.label}
+            </Text>
+            {option.detail === null ? null : (
+              <Text fontSize={12} color={theme.muted} numberOfLines={0}>
+                {option.detail}
+              </Text>
+            )}
+          </View>
+          <Switch
+            value={selected}
+            disabled={props.disabled || (!selected && option.startsFrom === undefined)}
+            onChange={change}
+          />
+        </View>
+      )}
+    </>
   );
 }
 
@@ -496,7 +564,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           <>
             {workspaceControls}
             {pullRequestReference === undefined ? (
-              <BranchNotice project={project} branch={baseBranch} workspaceMode={workspaceMode} />
+              <BranchNotice
+                draft={draft}
+                disabled={submitting}
+                project={project}
+                branch={baseBranch}
+                workspaceMode={workspaceMode}
+              />
             ) : null}
           </>
         )}

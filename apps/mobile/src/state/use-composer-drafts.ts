@@ -544,6 +544,8 @@ export interface ComposerDraftWorkspaceSelection {
    * server's default applies.
    */
   readonly repositories?: ReadonlyArray<string>;
+  /** The VM gets what the project folder has on `branch`; choosing another branch ends it. */
+  readonly includesLocalChanges?: boolean;
 }
 
 export type ComposerDraftSettingsUpdate = Pick<
@@ -563,6 +565,7 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   pullRequestReference: Schema.optional(Schema.String),
   repositories: Schema.optional(Schema.Array(Schema.String)),
+  includesLocalChanges: Schema.optional(Schema.Boolean),
 });
 
 const ComposerDraftProjectSchema = Schema.Struct({
@@ -1368,6 +1371,8 @@ export async function removeDeliveredCloudQueuedMessage(
             editor.workspaceSelection.worktreePath !== message.creation?.worktreePath ||
             editor.workspaceSelection.pullRequestReference !==
               message.creation?.pullRequestReference ||
+            (editor.workspaceSelection.includesLocalChanges === true) !==
+              (message.creation?.localChanges !== undefined) ||
             JSON.stringify(editor.workspaceSelection.repositories) !==
               JSON.stringify(message.creation?.repositories))))
     )

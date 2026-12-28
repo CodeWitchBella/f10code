@@ -2,6 +2,10 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
+  supportsVmLocalChanges,
+  vmLocalChangesLaunch,
+} from "@t3tools/client-runtime/vm-local-changes";
+import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_SERVER_SETTINGS,
@@ -47,6 +51,7 @@ import {
   threadPendingMessageAtom,
 } from "./threadOutbox.ts";
 import { composerSettingsAtom, environmentProjects, environmentThreadShells } from "./threads.ts";
+import { vcsEnvironment } from "./vcs.ts";
 
 /**
  * The new-thread draft, like apps/mobile's new-task flow: where it runs and on which branch. The
@@ -63,6 +68,8 @@ export type NewChatDraft = {
   readonly baseBranch: string | null;
   /** A pull request whose branch the VM works on, while the draft names no other branch. */
   readonly pullRequestReference?: string;
+  /** The VM gets what the project folder has on `baseBranch`; choosing another branch ends it. */
+  readonly includesLocalChanges?: boolean;
 };
 
 const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
@@ -242,13 +249,15 @@ export function beginNewChatFromPullRequest(input: {
 export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): void {
   const current = appAtomRegistry.get(newChatDraftAtom);
   if (current === null) return;
-  const { pullRequestReference, ...rest } = current;
+  const { pullRequestReference, includesLocalChanges, ...rest } = current;
   // A pull request belongs to the project it was opened on.
   const sameProject =
     (patch.environmentId === undefined || patch.environmentId === current.environmentId) &&
     (patch.projectId === undefined || patch.projectId === current.projectId);
   // Choosing how the VM's branch is made leaves the pull request too.
   const kept = sameProject && patch.workspaceMode === undefined;
+  const sameBranch =
+    sameProject && (patch.baseBranch === undefined || patch.baseBranch === current.baseBranch);
   appAtomRegistry.set(newChatDraftAtom, {
     ...rest,
     ...(pullRequestReference === undefined
@@ -257,6 +266,7 @@ export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): v
         ? { pullRequestReference }
         : // Its mode came with it, and would work on the next project's default branch.
           { workspaceMode: null }),
+    ...(includesLocalChanges && sameBranch ? { includesLocalChanges } : {}),
     ...patch,
   });
 }
@@ -383,6 +393,23 @@ export async function startNewChat(input: {
   ) {
     return { failure: mNow(msg("Choose a branch for the VM first.")) };
   }
+  const supported = supportsVmLocalChanges(config);
+  const { refusal, localChanges } = vmLocalChangesLaunch(
+    {
+      supported,
+      state: supported
+        ? appAtomRegistry.get(
+            vcsEnvironment.vmLocalChanges({ environmentId, cwd: project.workspaceRoot }),
+          )
+        : null,
+      selected: draft.includesLocalChanges === true,
+      branch,
+      workspaceMode,
+      pullRequest: pullRequestReference !== undefined,
+    },
+    mNow,
+  );
+  if (refusal !== undefined) return { failure: refusal };
   // Context chips added to the draft, such as the pull request it starts from.
   const chips = takeReviewComments({ environmentId, threadId: draft.threadId }, text);
   const records = [...(input.mentions?.records ?? []), ...(chips.context?.records ?? [])];
@@ -405,6 +432,7 @@ export async function startNewChat(input: {
     projectCwd: project.workspaceRoot,
     workspaceMode,
     branch,
+    ...(localChanges === undefined ? {} : { localChanges }),
     createdAt: new Date().toISOString(),
   });
   if (outcome === null) {

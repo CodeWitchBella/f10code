@@ -1,4 +1,9 @@
 import { vmBranchNotice, vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
+import {
+  supportsVmLocalChanges,
+  vmLocalChangesLaunch,
+  vmLocalChangesOption,
+} from "@t3tools/client-runtime/vm-local-changes";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -36,6 +41,7 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { KeyboardController, KeyboardStickyView } from "react-native-keyboard-controller";
 
 import {
+  AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -55,6 +61,7 @@ import {
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
@@ -163,8 +170,11 @@ function NewTaskWorkspaceIcon(props: {
 
 const NO_BRANCH_STATE = Atom.make(null);
 
-/** Says when the thread's VM won't get what the user has on the chosen branch. */
+/** Says what the thread's VM won't get of the project folder, or offers to include it. */
 function VmBranchNotice(props: {
+  readonly draftKey: string | null;
+  readonly includesLocalChanges: boolean;
+  readonly disabled: boolean;
   readonly project: EnvironmentProject;
   readonly branch: string | null;
   readonly workspaceMode: "local" | "worktree";
@@ -182,8 +192,63 @@ function VmBranchNotice(props: {
         }),
   );
   const notice = vmBranchNotice({ workspaceMode: props.workspaceMode, branch, state }, m);
-  return notice === null ? null : (
-    <Text className="px-4 pt-1 text-xs text-foreground-muted">{notice}</Text>
+  const { draftKey, includesLocalChanges: selected } = props;
+  const { environmentId, workspaceRoot } = props.project;
+  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const supported =
+    supportsVmLocalChanges(useEnvironmentServerConfig(environmentId)) && canReadFiles;
+  const localState = useAtomValue(
+    !supported || workspaceRoot === ""
+      ? NO_BRANCH_STATE
+      : vcsEnvironment.vmLocalChanges({ environmentId, cwd: workspaceRoot }),
+  );
+  const option = vmLocalChangesOption(
+    {
+      supported,
+      state: localState,
+      selected,
+      branch: props.branch,
+      workspaceMode: props.workspaceMode,
+      pullRequest: props.pullRequest,
+    },
+    m,
+  );
+  const change = (on: boolean) => {
+    if (draftKey === null) return;
+    const branch = on ? option?.startsFrom : props.branch;
+    if (branch === undefined) return;
+    updateComposerDraftSettings(draftKey, {
+      workspaceSelection: {
+        mode: props.workspaceMode,
+        branch,
+        worktreePath: null,
+        ...(on ? { includesLocalChanges: true } : {}),
+      },
+    });
+  };
+  return (
+    <>
+      {notice === null || selected ? null : (
+        <Text className="px-4 pt-1 text-xs text-foreground-muted">{notice}</Text>
+      )}
+      {option === null || draftKey === null ? null : (
+        <View className="flex-row items-center gap-3 px-4 pt-1">
+          <View className="flex-1 gap-0.5">
+            <Text className="text-sm text-foreground">{option.label}</Text>
+            {option.detail === null ? null : (
+              <Text className="text-xs text-foreground-muted">{option.detail}</Text>
+            )}
+          </View>
+          <ThemedSwitch
+            accessibilityLabel={option.label}
+            {...(option.detail === null ? {} : { accessibilityHint: option.detail })}
+            disabled={props.disabled || (!selected && option.startsFrom === undefined)}
+            onValueChange={change}
+            value={selected}
+          />
+        </View>
+      )}
+    </>
   );
 }
 
@@ -712,7 +777,30 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
 
-    const message = flow.buildPendingTaskMessage(creationMetadata);
+    const supportsLocalChanges = supportsVmLocalChanges(selectedEnvironmentServerConfig);
+    const { refusal, localChanges } = vmLocalChangesLaunch(
+      {
+        supported: supportsLocalChanges,
+        state: supportsLocalChanges
+          ? appAtomRegistry.get(
+              vcsEnvironment.vmLocalChanges({
+                environmentId: selectedProject.environmentId,
+                cwd: selectedProject.workspaceRoot,
+              }),
+            )
+          : null,
+        selected: workspaceSelection.includesLocalChanges === true,
+        branch: selectedBranchName,
+        workspaceMode: workspaceSelection.mode,
+        pullRequest: false,
+      },
+      m,
+    );
+    if (refusal !== undefined) {
+      Dialog.alert(gt`Could not include the project folder's changes`, refusal);
+      return null;
+    }
+    const message = flow.buildPendingTaskMessage(creationMetadata, localChanges);
     if (!message) {
       return null;
     }
@@ -1035,6 +1123,9 @@ export function NewTaskDraftScreen(props: {
             branch={flow.selectedBranchName}
             workspaceMode={flow.workspaceMode}
             pullRequest={flow.pullRequestReference !== undefined}
+            draftKey={flow.draftKey}
+            includesLocalChanges={flow.includesLocalChanges}
+            disabled={isComposerInteractionLocked}
           />
         </>
       ) : (
