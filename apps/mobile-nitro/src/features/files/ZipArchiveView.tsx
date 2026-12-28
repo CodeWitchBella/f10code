@@ -622,7 +622,7 @@ function ZipEntryPreview(props: {
         />
       ) : decoded !== null ? (
         isSvg && rendered ? (
-          <SvgFilePreview svg={decoded.text} />
+          <SvgFilePreview svg={decoded.text} hostFile={props.imagePolicy === null} />
         ) : table !== null && rendered ? (
           <DelimitedFilePreview table={table} />
         ) : kind === "markdown" && rendered ? (

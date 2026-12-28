@@ -368,7 +368,7 @@ function AttachmentText(props: {
           <ListMessage icon="ellipsis" title={m(msg("Loading file..."))} />
         )
       ) : props.kind === "svg" && rendered ? (
-        <SvgFilePreview svg={content.text} />
+        <SvgFilePreview svg={content.text} hostFile={props.imagePolicy === null} />
       ) : table !== null && rendered ? (
         <DelimitedFilePreview table={table} />
       ) : props.kind === "markdown" && rendered ? (

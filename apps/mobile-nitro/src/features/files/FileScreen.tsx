@@ -45,6 +45,7 @@ import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrl } from "../../state/assets.ts";
 import { useFilesystemReadAccess } from "../../state/filesystem.ts";
 import { formatQueryError } from "../../state/forge.ts";
+import { useIsHostThread } from "../../state/orchestration.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { addReviewComment } from "../../state/reviewComments.ts";
@@ -323,6 +324,7 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const insets = useSafeArea("bottom", "left", "right");
   const { threadRef, cwd, path } = props;
+  const hostFile = useIsHostThread(threadRef);
   const [rendered, setRendered] = useState(props.line === undefined);
   const defaultWordWrap = useAtomValue(preferencesAtom, (p) => p.codeWordBreak);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
@@ -516,7 +518,7 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
     if (previewsHtml) return <HtmlFilePreview url={htmlUrl} />;
     if (file === null) return <ListMessage icon="ellipsis" title={m(msg("Loading file..."))} />;
     if (props.kind === "svg" && rendered) {
-      return <SvgFilePreview svg={file.contents} />;
+      return <SvgFilePreview svg={file.contents} hostFile={hostFile} />;
     }
     if (table !== null && rendered) {
       return <DelimitedFilePreview table={table} />;
