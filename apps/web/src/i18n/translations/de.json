@@ -21572,7 +21572,7 @@
   "126f5f90fba8cbd2": "In VM-Threads ist kein MCP-Server erlaubt. Erlaube einen in den Einstellungen unter „VM-Threads“.",
   "39070504b3ce9074": "In VM-Threads nicht erlaubt",
   "fd7911fccbbb9c59": "Beenden",
-  "92192ffd0c40c0af": "GitHub-Pull-Requests und CI-Protokolle, über dein Konto",
+  "cf90eaf283192741": "GitHub-Pull-Requests und CI-Protokolle, über dein Konto. Egal, was du wählst: Die VM kann in jeden Branch des Projekts pushen, auch in main.",
   "0bbbf97aedb64d1e": "Threads, die du übergibst, und jeder VM-Thread in den eingeschalteten Projekten. Agenten lesen sie, können sie aber nicht ändern.",
   "c15cc9b225b38899": "Kein VM-Thread oder Projekt mit diesem Titel.",
   "fb2c506b98bed5dc": "Die Änderung konnte nicht bestätigt werden. Prüfe sie, sobald du wieder verbunden bist.",

@@ -14249,7 +14249,7 @@
   "42f4247489933e8e": "Wyłączone dla tego zadania",
   "1fa20fb79cf41d92": "Wyłączone dla tego wątku",
   "1998fb93a9882372": "Forge",
-  "7889ced1944963eb": "Pull requesty na GitHubie i logi CI, przez twoje konto",
+  "b7eebc4045744b77": "Pull requesty na GitHubie i logi CI, przez twoje konto. Niezależnie od wyboru VM może wypychać zmiany do każdej gałęzi projektu, także main.",
   "632ea1a4ddfccf8d": "Ustawienie projektu",
   "0c45f8e92c98da66": "Może czytać",
   "64e303450a5beb93": "Przekazane wątki oraz każdy wątek VM we włączonych projektach. Agenci mogą je czytać, ale nie mogą ich zmieniać.",

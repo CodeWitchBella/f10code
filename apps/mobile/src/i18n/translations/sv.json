@@ -13061,7 +13061,7 @@
   "42f4247489933e8e": "Av för den här uppgiften",
   "1fa20fb79cf41d92": "Av för den här tråden",
   "1998fb93a9882372": "Forge",
-  "7889ced1944963eb": "Pull requests på GitHub och CI-loggar, via ditt konto",
+  "b7eebc4045744b77": "Pull requests på GitHub och CI-loggar, via ditt konto. Vad du än väljer kan VM:en pusha till alla projektets grenar, även main.",
   "632ea1a4ddfccf8d": "Projektets inställning",
   "0c45f8e92c98da66": "Får läsa",
   "64e303450a5beb93": "Trådar du lämnar över och alla VM-trådar i projekt som är på. Agenter läser dem men kan inte ändra dem.",

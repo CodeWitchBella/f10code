@@ -171,7 +171,7 @@ export function VmAccessList({
             oneOf: {
               chosen: m(VM_FORGE_ACCESS_LABELS[view.forge.value]),
             },
-            about: gt`GitHub pull requests and CI logs, with your account`,
+            about: gt`GitHub pull requests and CI logs, with your account. Whatever you pick, the VM can push to any of the project's branches, main included.`,
             rows: VM_FORGE_ACCESS_OPTIONS.map((option) => ({
               id: m(VM_FORGE_ACCESS_LABELS[option]),
               on: option === view.forge.value,

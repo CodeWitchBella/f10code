@@ -13175,7 +13175,7 @@
   "42f4247489933e8e": "Desactivado para esta tarea",
   "1fa20fb79cf41d92": "Desactivado para este hilo",
   "1998fb93a9882372": "Forja",
-  "7889ced1944963eb": "Pull requests de GitHub y registros de CI, con tu cuenta",
+  "b7eebc4045744b77": "Pull requests de GitHub y registros de CI, con tu cuenta. Elijas lo que elijas, la VM puede hacer push a cualquier rama del proyecto, main incluida.",
   "632ea1a4ddfccf8d": "El ajuste del proyecto",
   "0c45f8e92c98da66": "Puede leer",
   "64e303450a5beb93": "Los hilos que entregues y todos los hilos en VM de los proyectos activados. Los agentes los leen, pero no pueden cambiarlos.",

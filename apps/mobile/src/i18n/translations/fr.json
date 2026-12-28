@@ -13194,7 +13194,7 @@
   "42f4247489933e8e": "Désactivé pour cette tâche",
   "1fa20fb79cf41d92": "Désactivé pour ce fil",
   "1998fb93a9882372": "Forge",
-  "7889ced1944963eb": "Pull requests GitHub et journaux de CI, avec votre compte",
+  "b7eebc4045744b77": "Pull requests GitHub et journaux de CI, avec votre compte. Quel que soit votre choix, la VM peut pousser vers toutes les branches du projet, main comprise.",
   "632ea1a4ddfccf8d": "Le réglage du projet",
   "0c45f8e92c98da66": "Peut lire",
   "64e303450a5beb93": "Les fils que vous confiez, et tous les fils en VM des projets activés. Les agents les lisent, mais ne peuvent pas les modifier.",

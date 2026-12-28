@@ -23172,7 +23172,7 @@
   "126f5f90fba8cbd2": "Żaden serwer MCP nie jest dozwolony w wątkach VM. Zezwól na któryś w Ustawieniach, w sekcji Wątki VM.",
   "39070504b3ce9074": "Niedozwolony w wątkach VM",
   "fd7911fccbbb9c59": "Zakończ",
-  "92192ffd0c40c0af": "Pull requesty na GitHubie i logi CI, przez twoje konto",
+  "cf90eaf283192741": "Pull requesty na GitHubie i logi CI, przez twoje konto. Niezależnie od wyboru VM może wypychać zmiany do każdej gałęzi projektu, także main.",
   "0bbbf97aedb64d1e": "Przekazane wątki oraz każdy wątek VM we włączonych projektach. Agenci mogą je czytać, ale nie mogą ich zmieniać.",
   "c15cc9b225b38899": "Brak wątku VM lub projektu o tym tytule.",
   "fb2c506b98bed5dc": "Nie udało się potwierdzić zmiany. Sprawdź ją po ponownym połączeniu.",

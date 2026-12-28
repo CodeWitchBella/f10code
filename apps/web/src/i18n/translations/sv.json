@@ -21392,7 +21392,7 @@
   "126f5f90fba8cbd2": "Ingen MCP-server är tillåten i VM-trådar. Tillåt en i Inställningar, under VM-trådar.",
   "39070504b3ce9074": "Inte tillåten i VM-trådar",
   "fd7911fccbbb9c59": "Avsluta",
-  "92192ffd0c40c0af": "Pull requests på GitHub och CI-loggar, via ditt konto",
+  "cf90eaf283192741": "Pull requests på GitHub och CI-loggar, via ditt konto. Vad du än väljer kan VM:en pusha till alla projektets grenar, även main.",
   "0bbbf97aedb64d1e": "Trådar du lämnar över och alla VM-trådar i projekt som är på. Agenter läser dem men kan inte ändra dem.",
   "c15cc9b225b38899": "Ingen VM-tråd eller projekt med den titeln.",
   "fb2c506b98bed5dc": "Det gick inte att bekräfta ändringen. Kontrollera den när du är ansluten igen.",

@@ -745,7 +745,10 @@ function ForgeRow({ view, canChange, change }: AccessProps) {
         />
       </div>
       <p className="ps-8 pe-2 text-muted-foreground text-xs leading-4">
-        <T>GitHub pull requests and CI logs, with your account</T>
+        <T>
+          GitHub pull requests and CI logs, with your account. Whatever you pick, the VM can push to
+          any of the project's branches, main included.
+        </T>
       </p>
     </div>
   );

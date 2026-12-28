@@ -21520,7 +21520,7 @@
   "126f5f90fba8cbd2": "No hay ningún servidor MCP permitido en los hilos en VM. Permite uno en Ajustes, en Hilos en VM.",
   "39070504b3ce9074": "No permitido en los hilos en VM",
   "fd7911fccbbb9c59": "Finalizar",
-  "92192ffd0c40c0af": "Pull requests de GitHub y registros de CI, con tu cuenta",
+  "cf90eaf283192741": "Pull requests de GitHub y registros de CI, con tu cuenta. Elijas lo que elijas, la VM puede hacer push a cualquier rama del proyecto, main incluida.",
   "0bbbf97aedb64d1e": "Los hilos que entregues y todos los hilos en VM de los proyectos activados. Los agentes los leen, pero no pueden cambiarlos.",
   "c15cc9b225b38899": "Ningún hilo en VM ni proyecto con ese título.",
   "fb2c506b98bed5dc": "No se pudo confirmar el cambio. Compruébalo cuando vuelvas a tener conexión.",

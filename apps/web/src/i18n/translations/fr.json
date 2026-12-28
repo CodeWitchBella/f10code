@@ -21618,7 +21618,7 @@
   "126f5f90fba8cbd2": "Aucun serveur MCP n’est autorisé dans les fils en VM. Autorisez-en un dans les paramètres, sous Fils en VM.",
   "39070504b3ce9074": "Non autorisé dans les fils en VM",
   "fd7911fccbbb9c59": "Mettre fin",
-  "92192ffd0c40c0af": "Pull requests GitHub et journaux de CI, avec votre compte",
+  "cf90eaf283192741": "Pull requests GitHub et journaux de CI, avec votre compte. Quel que soit votre choix, la VM peut pousser vers toutes les branches du projet, main comprise.",
   "0bbbf97aedb64d1e": "Les fils que vous confiez, et tous les fils en VM des projets activés. Les agents les lisent, mais ne peuvent pas les modifier.",
   "c15cc9b225b38899": "Aucun fil en VM ni projet avec ce titre.",
   "fb2c506b98bed5dc": "Impossible de confirmer la modification. Vérifiez-la une fois reconnecté.",

@@ -13186,7 +13186,7 @@
   "42f4247489933e8e": "Für diese Aufgabe ausgeschaltet",
   "1fa20fb79cf41d92": "Für diesen Thread ausgeschaltet",
   "1998fb93a9882372": "Forge",
-  "7889ced1944963eb": "GitHub-Pull-Requests und CI-Protokolle, über dein Konto",
+  "b7eebc4045744b77": "GitHub-Pull-Requests und CI-Protokolle, über dein Konto. Egal, was du wählst: Die VM kann in jeden Branch des Projekts pushen, auch in main.",
   "632ea1a4ddfccf8d": "Die Einstellung des Projekts",
   "0c45f8e92c98da66": "Darf lesen",
   "64e303450a5beb93": "Threads, die du übergibst, und jeder VM-Thread in den eingeschalteten Projekten. Agenten lesen sie, können sie aber nicht ändern.",

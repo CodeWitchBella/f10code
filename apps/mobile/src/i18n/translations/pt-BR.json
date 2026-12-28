@@ -13175,7 +13175,7 @@
   "42f4247489933e8e": "Desativado para esta tarefa",
   "1fa20fb79cf41d92": "Desativado para esta thread",
   "1998fb93a9882372": "Forja",
-  "7889ced1944963eb": "Pull requests do GitHub e logs de CI, com a sua conta",
+  "b7eebc4045744b77": "Pull requests do GitHub e logs de CI, com a sua conta. Seja qual for a escolha, a VM pode fazer push para qualquer branch do projeto, inclusive a main.",
   "632ea1a4ddfccf8d": "A configuração do projeto",
   "0c45f8e92c98da66": "Pode ler",
   "64e303450a5beb93": "As threads que você entregar e todas as threads em VM dos projetos ativados. Os agentes as leem, mas não podem alterá-las.",

@@ -12984,7 +12984,7 @@
   "42f4247489933e8e": "Turned off for this task",
   "1fa20fb79cf41d92": "Turned off for this thread",
   "1998fb93a9882372": "Forge",
-  "7889ced1944963eb": "GitHub pull requests and CI logs, with your account",
+  "b7eebc4045744b77": "GitHub pull requests and CI logs, with your account. Whatever you pick, the VM can push to any of the project's branches, main included.",
   "632ea1a4ddfccf8d": "The project's setting",
   "0c45f8e92c98da66": "Can read",
   "64e303450a5beb93": "Threads you hand over, and every VM thread in the projects that are on. Agents read them, but can't change them.",
