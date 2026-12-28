@@ -78,6 +78,8 @@ import { alertGuestLoopback } from "./guestLoopback.ts";
 import { VideoFilePreview } from "../files/VideoFilePreview.tsx";
 import { forgeMediaUri } from "../forge/forgeMediaSource.ts";
 import { Markdown, type MarkdownImage } from "../markdown/Markdown.tsx";
+import { useImagePolicy } from "../markdown/useImagePolicy.ts";
+import type { MarkdownImagePolicy } from "../markdown/markdownDocument.ts";
 import type { MarkdownStyleVariant } from "../markdown/markdownStyle.ts";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import {
@@ -793,6 +795,7 @@ function InlineResolvedMarkdown(props: {
   readonly text: string;
   readonly streaming?: boolean | undefined;
   readonly environmentId: EnvironmentId;
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly inlineAssets: ReadonlyArray<InlineAssetEntry>;
   readonly onLinkPress: (url: string) => void;
   readonly linkMenusJson: string;
@@ -838,6 +841,7 @@ function InlineResolvedMarkdown(props: {
       ))}
       <Markdown
         text={rewrittenText}
+        imagePolicy={props.imagePolicy}
         streaming={props.streaming}
         onLinkPress={props.onLinkPress}
         linkMenusJson={props.linkMenusJson}
@@ -934,6 +938,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
       ? props.workspaceRoot
       : null;
   const guestFolder = threadGuestFolder(threadRef);
+  const imagePolicy = useImagePolicy(threadRef);
   const navigation = useNavigation<Navigation>();
   const m = useMessages();
   const windowsDrivePaths = useAtomValue(
@@ -971,9 +976,17 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
       threadId: threadRef.threadId,
       workspaceRoot: workspaceRoot ?? guestFolder,
       hostFiles: workspaceRoot !== null,
+      imagePolicy,
       directory,
     }),
-    [threadRef.environmentId, threadRef.threadId, workspaceRoot, guestFolder, directory],
+    [
+      threadRef.environmentId,
+      threadRef.threadId,
+      workspaceRoot,
+      guestFolder,
+      imagePolicy,
+      directory,
+    ],
   );
 
   const { gallery, inlineAssets, videoLinks } = useMemo(() => {
@@ -1122,6 +1135,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
         text={videoLinks?.text ?? text}
         streaming={props.streaming}
         environmentId={threadRef.environmentId}
+        imagePolicy={imagePolicy}
         inlineAssets={inlineAssets}
         onLinkPress={openInlineLink}
         linkMenusJson={linkMenusJson}
@@ -1138,6 +1152,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
   return (
     <Markdown
       text={videoLinks?.text ?? text}
+      imagePolicy={imagePolicy}
       streaming={props.streaming}
       onLinkPress={openInlineLink}
       linkMenusJson={linkMenusJson}
@@ -1203,6 +1218,7 @@ function MessageImage(props: {
   readonly onLinkPress: (url: string) => void;
 }) {
   const theme = useTheme();
+  const m = useMessages();
   const navigation = useNavigation<Navigation>();
   const width = useTimelineEmbedWidth();
   const { threadRef, mediaContext, image, gallery, onLinkPress } = props;
@@ -1223,6 +1239,25 @@ function MessageImage(props: {
 
   if (resolved.kind === "unavailable") {
     return <ImageUnavailableBox width={width} alt={resolved.alt} />;
+  }
+
+  if (resolved.kind === "blocked") {
+    return (
+      <Pressable onPress={() => onLinkPress(resolved.uri)}>
+        <View
+          layout={{ padding: 10, gap: 2, maxWidth: width }}
+          style={{ background: theme.codeBackground, cornerRadius: 10 }}
+        >
+          <Text fontSize={12} color={theme.muted} numberOfLines={0}>
+            {resolved.alt ? `${resolved.alt} · ` : ""}
+            {m(msg("This site isn't allowed in this thread"))}
+          </Text>
+          <Text fontSize={12} color={theme.variables["--color-md-link"]} numberOfLines={1}>
+            {resolved.uri}
+          </Text>
+        </View>
+      </Pressable>
+    );
   }
 
   if (resolved.kind === "direct-video") {

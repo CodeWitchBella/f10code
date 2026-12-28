@@ -62,6 +62,7 @@ import {
   isSameReviewCommentSelectionScope,
   reviewCommentSelectionAtom,
 } from "../review/reviewCommentSelection.ts";
+import { useImagePolicy } from "../markdown/useImagePolicy.ts";
 import { MessageMarkdown } from "../thread/MessageMarkdown.tsx";
 import { AudioFilePreview } from "./AudioFilePreview.tsx";
 import { DelimitedFilePreview } from "./DelimitedFilePreview.tsx";
@@ -262,6 +263,7 @@ interface FileProps {
 
 /** A binary, media, archive, or document file shown through its signed URL. */
 function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
+  const imagePolicy = useImagePolicy(props.threadRef);
   const theme = useTheme();
   const m = useMessages();
   const url = useAssetUrl(
@@ -308,7 +310,7 @@ function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
       ) : props.view === "epub" ? (
         <EpubFilePreview url={url} name={props.title} />
       ) : (
-        <ZipArchiveView name={props.title} url={url} />
+        <ZipArchiveView name={props.title} url={url} imagePolicy={imagePolicy} />
       )}
     </View>
   );

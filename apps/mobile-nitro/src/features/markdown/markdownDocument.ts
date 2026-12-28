@@ -933,3 +933,60 @@ export const markdownWithNativeAutolinks = cached(wrapNativeAutolinks);
 export const markdownWithHtmlImages = cached((markdown: string): string =>
   rewriteInlineMarkdownImageUrls(markdown, NO_REPLACEMENTS),
 );
+
+/** What of a text's images may load on its own, and what a link in place of another says. */
+export interface MarkdownImagePolicy {
+  readonly mayLoad: (url: string) => boolean;
+  readonly blockedLabel: (url: string) => string;
+}
+
+/**
+ * The document with links in place of the images its thread may not load: the native renderer
+ * fetches every image it finds, with no hook to refuse one. So `![` that this scan can't read as an
+ * image, but the renderer might, becomes plain text.
+ */
+export function markdownWithBlockedImages(markdown: string, policy: MarkdownImagePolicy): string {
+  const source = markdownWithHtmlImages(markdown);
+  if (!source.includes("![")) return source;
+  const scan = mediaScanSource(source);
+  const definitions = source.includes("]:")
+    ? collectReferenceDefinitions(scan.split(/\r?\n/))
+    : new Map<string, string>();
+  let out = "";
+  let cursor = 0;
+  const replace = (start: number, end: number, text: string) => {
+    out += source.slice(cursor, start) + text;
+    cursor = end;
+  };
+  visitMarkdownLines(scan, (line, lineStart, code) => {
+    if (code || !line.includes("![")) return;
+    let pos = 0;
+    while (pos < line.length) {
+      if (line[pos] === "`") {
+        const ticks = /^`+/.exec(line.slice(pos))![0].length;
+        const close = line.indexOf("`".repeat(ticks), pos + ticks);
+        pos = close >= 0 ? close + ticks : pos + ticks;
+        continue;
+      }
+      if (line[pos] !== "!" || line[pos + 1] !== "[") {
+        pos += 1;
+        continue;
+      }
+      const start = lineStart + pos;
+      const parsed = parseMarkdownImageAt(line, pos, definitions);
+      if (parsed === null) {
+        // `\![` is a literal "!" and a link already.
+        if (!isEscapedAt(line, pos)) replace(start, start + 2, "!\\[");
+        pos += 2;
+        continue;
+      }
+      const { alt, url } = parsed.image;
+      if (!policy.mayLoad(url)) {
+        const label = WEB_DESTINATION.test(url) ? policy.blockedLabel(url) : alt || url;
+        replace(start, lineStart + parsed.end, mediaMarkdown(label, mediaDestination(url), "link"));
+      }
+      pos = parsed.end;
+    }
+  });
+  return out + source.slice(cursor);
+}

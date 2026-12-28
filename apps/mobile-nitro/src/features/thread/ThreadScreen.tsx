@@ -142,6 +142,8 @@ import { ThreadFilesInspectorPane } from "../files/FilesScreen.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands.ts";
 import { prewarmMarkdown } from "../markdown/Markdown.tsx";
+import type { MarkdownImagePolicy } from "../markdown/markdownDocument.ts";
+import { useImagePolicy } from "../markdown/useImagePolicy.ts";
 import { PendingReviewComments } from "../review/PendingReviewComments.tsx";
 import { ThreadReviewScreen } from "../review/ThreadReviewScreen.tsx";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
@@ -1687,6 +1689,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     syncWorktreeSetupDetails(worktreeSetupProps);
   }, [worktreeSetupProps]);
 
+  const imagePolicy = useImagePolicy(threadRef);
   const prewarmedEntriesRef = useRef<{
     readonly environmentId: string;
     readonly threadId: string;
@@ -1695,6 +1698,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     readonly m: MessageResolver;
     readonly typographyKey: string;
     readonly windowsDrivePaths: boolean | undefined;
+    readonly imagePolicy: MarkdownImagePolicy | null;
     readonly entries: ReadonlyMap<string, string>;
   } | null>(null);
 
@@ -1864,7 +1868,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           previous.theme === theme &&
           previous.m === m &&
           previous.typographyKey === typographyKey &&
-          previous.windowsDrivePaths === windowsDrivePaths
+          previous.windowsDrivePaths === windowsDrivePaths &&
+          previous.imagePolicy === imagePolicy
             ? previous.entries
             : null;
         const nextEntries = new Map<string, string>();
@@ -1884,6 +1889,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           prewarmed += 1;
           if (previousEntries?.get(entry.id) !== text) {
             prewarmMarkdown(text, theme, m, {
+              imagePolicy,
               splitImages: true,
               width: embedWidth,
               windowsDrivePaths,
@@ -1898,6 +1904,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           m,
           typographyKey,
           windowsDrivePaths,
+          imagePolicy,
           entries: nextEntries,
         };
       }, 450);
@@ -1984,6 +1991,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     threadId,
     toolCallVisibility,
     windowsDrivePaths,
+    imagePolicy,
     windowsHost,
     worktreeSetupProps,
   ]);

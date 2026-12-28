@@ -11,7 +11,7 @@ import { fileBasename } from "@t3tools/shared/path";
 
 import type { ImageGalleryItem } from "../files/FilePreviews.tsx";
 import { forgeMediaSource } from "../forge/forgeMediaSource.ts";
-import type { MarkdownImage } from "../markdown/markdownDocument.ts";
+import type { MarkdownImage, MarkdownImagePolicy } from "../markdown/markdownDocument.ts";
 
 const DIRECT_SVG_DATA_URL = /^data:image\/svg\+xml\b/i;
 
@@ -21,6 +21,8 @@ export interface MessageImageContext {
   readonly workspaceRoot: string | null;
   /** Whether paths name files on the host. A VM thread's name its guest's, which get no signed URL. */
   readonly hostFiles: boolean;
+  /** Which web media may load on their own; null in a host thread. */
+  readonly imagePolicy: Pick<MarkdownImagePolicy, "mayLoad"> | null;
   readonly directory?: string | null;
 }
 
@@ -68,6 +70,12 @@ export type ResolvedMessageMedia =
       readonly kind: "file-link";
       readonly href: string;
       readonly label: string;
+    }
+  | {
+      /** The thread's network allowlist leaves out its site. */
+      readonly kind: "blocked";
+      readonly uri: string;
+      readonly alt: string;
     }
   | {
       readonly kind: "unavailable";
@@ -125,6 +133,9 @@ export function resolveMessageMedia(
 
   if (classified._tag === "Direct") {
     const uri = normalizeDirectUri(classified.uri);
+    if (media !== null && context.imagePolicy?.mayLoad(uri) === false) {
+      return { kind: "blocked", uri, alt };
+    }
     const reference = mediaUrlReference(uri);
     const title =
       alt ||

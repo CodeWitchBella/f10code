@@ -1,4 +1,5 @@
 import { EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET, ThreadId } from "@t3tools/contracts";
+import { vmAllowsLoad } from "@t3tools/shared/pageNetwork";
 import { describe, expect, it } from "vite-plus/test";
 
 import { decodeDataImageUri, decodeInlineSvgDataUrl } from "../../ui/dataImageUri.ts";
@@ -9,6 +10,7 @@ const baseContext = {
   threadId: ThreadId.make("thread-1"),
   workspaceRoot: "/Users/julius/repo",
   hostFiles: true,
+  imagePolicy: null,
 };
 
 describe("resolveMessageMedia", () => {
@@ -23,6 +25,22 @@ describe("resolveMessageMedia", () => {
       });
     },
   );
+
+  it("draws web media only from a site the thread's allowlist has", () => {
+    const guest = {
+      ...baseContext,
+      workspaceRoot: "/workspace",
+      hostFiles: false,
+      imagePolicy: { mayLoad: (url: string) => vmAllowsLoad(["*.allowed.example"], url) },
+    };
+    for (const url of ["https://evil.example/a.png?secret", "https://evil.example/a.mp4"]) {
+      expect(resolveMessageMedia(url, "", guest)).toEqual({ kind: "blocked", uri: url, alt: "" });
+      expect(buildMessageImageGallery([{ url, alt: "" }], guest).items).toEqual([]);
+    }
+    expect(resolveMessageMedia("https://img.allowed.example/a.png", "", guest)).toMatchObject({
+      kind: "direct-image",
+    });
+  });
 
   it("resolves absolute host paths outside the workspace, even when workspaceRoot is null", () => {
     const path = "/Users/julius/.t3/userdata/scratch/before.png";

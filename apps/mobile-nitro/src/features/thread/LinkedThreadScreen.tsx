@@ -30,6 +30,7 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
+import { useGuestImagePolicy } from "../markdown/useImagePolicy.ts";
 import { alertGuestLoopback } from "./guestLoopback.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
@@ -40,10 +41,12 @@ function openGuestLink(url: string) {
 }
 
 function LinkedThreadMarkdown(props: { readonly text: string; readonly guest: boolean }) {
+  // Another environment's allowlist isn't read here, so none of its images load.
+  const policy = useGuestImagePolicy(undefined);
   return props.guest ? (
-    <Markdown text={props.text} onLinkPress={openGuestLink} />
+    <Markdown text={props.text} imagePolicy={policy} onLinkPress={openGuestLink} />
   ) : (
-    <Markdown text={props.text} />
+    <Markdown text={props.text} imagePolicy={null} />
   );
 }
 

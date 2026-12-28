@@ -29,6 +29,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { shareFile, shareUrl } from "../../ui/uikit.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { Markdown } from "../markdown/Markdown.tsx";
+import type { MarkdownImagePolicy } from "../markdown/markdownDocument.ts";
 import { DelimitedFilePreview } from "./DelimitedFilePreview.tsx";
 import { FilePasswordPrompt } from "./FilePasswordPrompt.tsx";
 import { SourceView } from "./SourceView.tsx";
@@ -140,6 +141,7 @@ async function openArchive(
 
 /** apps/mobile's ZipArchiveView: downloads, unlocks, searches, and previews entries inside a ZIP archive. */
 export function ZipArchiveView(props: {
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly name: string;
   readonly url: string | null;
   readonly sizeBytes?: number;
@@ -151,6 +153,7 @@ export function ZipArchiveView(props: {
       key={`${props.url ?? ""}:${revision}:${loadAnyway}`}
       name={props.name}
       url={props.url}
+      imagePolicy={props.imagePolicy}
       {...(props.sizeBytes === undefined ? {} : { sizeBytes: props.sizeBytes })}
       limit={loadAnyway ? Infinity : ARCHIVE_MAX_BYTES}
       onLoadAnyway={() => setLoadAnyway(true)}
@@ -160,6 +163,7 @@ export function ZipArchiveView(props: {
 }
 
 function ZipArchiveSession(props: {
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly name: string;
   readonly url: string | null;
   readonly sizeBytes?: number;
@@ -281,6 +285,7 @@ function ZipArchiveSession(props: {
       <ZipEntryPreview
         archiveName={props.name}
         entry={selectedEntry}
+        imagePolicy={props.imagePolicy}
         onBack={() => setSelectedEntry(null)}
       />
     );
@@ -523,6 +528,7 @@ function ZipArchiveSession(props: {
 }
 
 function ZipEntryPreview(props: {
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly archiveName: string;
   readonly entry: ZipEntry;
   readonly onBack: () => void;
@@ -622,7 +628,7 @@ function ZipEntryPreview(props: {
         ) : kind === "markdown" && rendered ? (
           <ScrollView layout={{ flex: 1 }}>
             <ScrollViewContent layout={{ padding: 16 }}>
-              <Markdown text={decoded.text} />
+              <Markdown text={decoded.text} imagePolicy={props.imagePolicy} />
             </ScrollViewContent>
           </ScrollView>
         ) : (

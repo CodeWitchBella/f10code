@@ -1,3 +1,4 @@
+import { vmAllowsLoad } from "@t3tools/shared/pageNetwork";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -8,6 +9,7 @@ import {
   markdownWithMultilineFileLinks,
   markdownWithNativeAutolinks,
   markdownWithReadOnlyTasks,
+  markdownWithBlockedImages,
   markdownWithHtmlImages,
   rewriteInlineMarkdownImageUrls,
 } from "./markdownDocument.ts";
@@ -340,4 +342,36 @@ describe("markdownLinksJson", () => {
       "notes.md · L10",
     ]);
   });
+});
+
+describe("markdownWithBlockedImages", () => {
+  const block = (markdown: string) =>
+    markdownWithBlockedImages(markdown, {
+      mayLoad: (url) => vmAllowsLoad(["ok.example"], url),
+      blockedLabel: (url) => `blocked ${url}`,
+    });
+  const link = "[blocked https://evil.example/a?s=1](<https://evil.example/a?s=1>)";
+
+  it.each([
+    ["- a ![x](https://evil.example/a?s=1) b", `- a ${link} b`],
+    ["> <img src='https://evil.example/a?s=1'>", `> ${link}`],
+    ["[![x](https://evil.example/a?s=1)](https://ok.example)", `[${link}](https://ok.example)`],
+    ["![x][r]\n\n[r]: https://evil.example/a?s=1", `${link}\n\n[r]: https://evil.example/a?s=1`],
+    // The renderer reads what this scan can't; it finds no image there either.
+    ["![a\nb](https://evil.example/a)", "!\\[a\nb](https://evil.example/a)"],
+    // Read as the renderer does, which unescapes first.
+    [
+      "![x](https://ok.example\\@evil.example/)",
+      "[blocked https://ok.example@evil.example/](<https://ok.example@evil.example/>)",
+    ],
+  ])("never leaves the renderer an image it may not load: %s", (markdown, expected) => {
+    expect(block(markdown)).toBe(expected);
+  });
+
+  it.each(["a ![x](https://ok.example/a.png) b", "`vec![1]`", "```\nvec![1](x)\n```", "\\![a](b)"])(
+    "leaves the rest as it is: %s",
+    (markdown) => {
+      expect(block(markdown)).toBe(markdown);
+    },
+  );
 });

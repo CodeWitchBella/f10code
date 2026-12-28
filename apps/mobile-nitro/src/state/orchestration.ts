@@ -2,7 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { createOrchestrationEnvironmentAtoms } from "@t3tools/client-runtime/state/orchestration";
-import { sharesVmFolder, vmThreadHasFiles } from "@t3tools/client-runtime/vm-access";
+import {
+  sharesVmFolder,
+  vmThreadAllowlist,
+  vmThreadHasFiles,
+} from "@t3tools/client-runtime/vm-access";
 import type { EnvironmentId, ScopedThreadRef, ThreadId, VmState } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -15,6 +19,8 @@ export const orchestrationEnvironment = createOrchestrationEnvironmentAtoms(conn
   shellState: environmentShell.stateValueAtom,
 });
 
+const runsOnHost = (thread: EnvironmentThreadShell | null) =>
+  thread !== null && thread.isolation !== "vm";
 const isVmThread = (thread: EnvironmentThreadShell | null) => thread?.isolation === "vm";
 
 const NO_VM_STATE = Atom.make(AsyncResult.initial<VmState>());
@@ -52,3 +58,21 @@ export function useVmThreadHasFiles(threadRef: ScopedThreadRef | null): boolean 
   );
   return !inVm || hasFiles;
 }
+
+/** The hosts a VM thread's content may load from; undefined, so none, until the server has said. */
+export function useVmAllowlist(threadRef: ScopedThreadRef) {
+  const inVm = useAtomValue(environmentThreadShells.quietThreadShellAtom(threadRef), isVmThread);
+  return useAtomValue(
+    inVm
+      ? orchestrationEnvironment.vmState({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId },
+        })
+      : NO_VM_STATE,
+    vmThreadAllowlist,
+  );
+}
+
+/** Whether a thread is known to run on the host, so that its text may load what it likes. */
+export const useIsHostThread = (threadRef: ScopedThreadRef) =>
+  useAtomValue(environmentThreadShells.quietThreadShellAtom(threadRef), runsOnHost);

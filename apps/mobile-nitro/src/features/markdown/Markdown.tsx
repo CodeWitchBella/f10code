@@ -11,7 +11,9 @@ import {
   joinLinksJson,
   type MarkdownImage,
   markdownLinksJson,
+  type MarkdownImagePolicy,
   markdownParts,
+  markdownWithBlockedImages,
   markdownWithHtmlImages,
   markdownWithMultilineFileLinks,
   markdownWithNativeAutolinks,
@@ -67,8 +69,15 @@ const NativeMarkdown = registerView("T3MarkdownView", () => new T3MarkdownView()
   },
 });
 
-function preparedMarkdown(text: string, windowsDrivePaths: boolean | undefined): string {
-  const markdown = markdownWithHtmlImages(text);
+function preparedMarkdown(
+  text: string,
+  windowsDrivePaths: boolean | undefined,
+  imagePolicy: MarkdownImagePolicy | null,
+): string {
+  const markdown =
+    imagePolicy === null
+      ? markdownWithHtmlImages(text)
+      : markdownWithBlockedImages(text, imagePolicy);
   // Only the iOS renderer parses with md4c; Android's links these URLs itself.
   return markdownWithMultilineFileLinks(
     Platform.OS === "ios" ? markdownWithNativeAutolinks(markdown) : markdown,
@@ -83,7 +92,8 @@ export function prewarmMarkdown(
   text: string,
   theme: Theme,
   m: MessageResolver,
-  options?: {
+  options: {
+    readonly imagePolicy: MarkdownImagePolicy | null;
     readonly splitImages?: boolean;
     readonly width?: number;
     readonly windowsDrivePaths?: boolean;
@@ -92,20 +102,20 @@ export function prewarmMarkdown(
   if (text.trim().length === 0) return;
   prewarmHost ??= new T3MarkdownView();
   const typography = appAtomRegistry.get(appearanceTypographyAtom);
-  const windowsDrivePaths = options?.windowsDrivePaths;
+  const windowsDrivePaths = options.windowsDrivePaths;
   const styleJson = markdownStyleJson(theme, m, typography, undefined, windowsDrivePaths);
   const fileColor = fileLinkColor(theme);
-  const width = options?.width ?? 0;
-  if (options?.splitImages) {
+  const width = options.width ?? 0;
+  if (options.splitImages) {
     const parts = markdownParts(text);
     for (const part of parts) {
       if (part.kind !== "markdown" || part.text.trim().length === 0) continue;
-      const prepared = preparedMarkdown(part.text, windowsDrivePaths);
+      const prepared = preparedMarkdown(part.text, windowsDrivePaths, options.imagePolicy);
       prewarmHost.prewarm(prepared, styleJson, markdownLinksJson(prepared, fileColor), width);
     }
     return;
   }
-  const prepared = preparedMarkdown(text, windowsDrivePaths);
+  const prepared = preparedMarkdown(text, windowsDrivePaths, options.imagePolicy);
   prewarmHost.prewarm(prepared, styleJson, markdownLinksJson(prepared, fileColor), width);
 }
 
@@ -113,6 +123,8 @@ export type { MarkdownImage };
 
 export interface MarkdownProps {
   readonly text: string;
+  /** Which images may load on their own. Null only for text that no VM thread wrote. */
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly streaming?: boolean;
   /** A link tapped, or opened from the default menu; without it, web links open in Safari. */
   readonly onLinkPress?: (url: string) => void;
@@ -153,6 +165,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     ) : (
       <MarkdownText
         text={props.text}
+        imagePolicy={props.imagePolicy}
         streaming={props.streaming}
         onLinkPress={props.onLinkPress}
         linkMenusJson={props.linkMenusJson}
@@ -179,6 +192,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
           <MarkdownText
             key={`md:${part.line}`}
             text={part.text}
+            imagePolicy={props.imagePolicy}
             streaming={props.streaming === true && index === parts.length - 1}
             onLinkPress={props.onLinkPress}
             linkMenusJson={props.linkMenusJson}
@@ -199,6 +213,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
 
 const MarkdownText = memo(function MarkdownText(props: {
   readonly text: string;
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly streaming?: boolean | undefined;
   readonly onLinkPress?: ((url: string) => void) | undefined;
   readonly linkMenusJson?: string | undefined;
@@ -217,7 +232,7 @@ const MarkdownText = memo(function MarkdownText(props: {
   const typography = useAppearanceTypography();
   const m = useMessages();
   const styleJson = markdownStyleJson(theme, m, typography, props.variant, props.windowsDrivePaths);
-  const preparedText = preparedMarkdown(props.text, props.windowsDrivePaths);
+  const preparedText = preparedMarkdown(props.text, props.windowsDrivePaths, props.imagePolicy);
   const linksJson = joinLinksJson(
     props.linksJson ?? "",
     markdownLinksJson(preparedText, fileLinkColor(theme)),
