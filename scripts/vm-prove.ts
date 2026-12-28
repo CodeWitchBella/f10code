@@ -2614,7 +2614,7 @@ const proveFolder = Effect.fn("vmProve.proveFolder")(function* (input: {
             localChanges: {
               head: shown.head ?? "",
               branch: shown.branch ?? "",
-              uncommittedFiles: shown.uncommittedFiles,
+              fingerprint: shown.fingerprint,
             },
           }
         : {}),

@@ -7014,6 +7014,10 @@
     "Worktrees do Git dentro da pasta do projeto não podem ir para uma VM. Adicione-as ao .gitignore: ",
     ["files"]
   ],
+  "7a2854e89257a2d2": [
+    "Não é possível ler estes arquivos ou eles não são arquivos comuns. Corrija, mova ou ignore; no caso de uma pasta, ignore o próprio nome dela: ",
+    ["files"]
+  ],
   "48f61afaaab42e99": [
     "Não é possível ler estes arquivos ou eles não são arquivos comuns. Corrija, mova ou ignore: ",
     ["files"]

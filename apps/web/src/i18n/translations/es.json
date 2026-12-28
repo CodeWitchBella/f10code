@@ -21817,6 +21817,10 @@
     "Los worktrees de Git dentro de la carpeta del proyecto no pueden ir a una VM. Añádelos a .gitignore: ",
     ["files"]
   ],
+  "7a2854e89257a2d2": [
+    "Estos no se pueden leer o no son archivos normales. Corrígelos, muévelos o ignóralos; las carpetas, por su propio nombre: ",
+    ["files"]
+  ],
   "48f61afaaab42e99": [
     "Estos no se pueden leer o no son archivos normales. Corrígelos, muévelos o ignóralos: ",
     ["files"]

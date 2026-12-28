@@ -9,7 +9,10 @@ import {
   type VcsVmLocalChangesResult,
   VmLocalChangesProblem,
 } from "@t3tools/contracts";
+import { shownPath } from "@t3tools/shared/hostPath";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -21,6 +24,8 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 const MAX_LOCAL_CHANGES_BYTES = 50 * 1024 * 1024;
 const MAX_LISTED_FILES = 20;
 const MAX_NEW_FILE_NAMES = 5;
+const MAX_REMEMBERED_FOLDERS = 8;
+const MAX_REMEMBERED_FILES = 10_000;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 // Every file is read, on a disk that may be slow.
 const SNAPSHOT_TIMEOUT_MS = 5 * 60_000;
@@ -44,7 +49,7 @@ const PLAIN_CONFIG = [
 ].flatMap(([key, value]) => ["-c", `${key}=${value}`]);
 
 const listed = (files: ReadonlyArray<string>, count: number) => {
-  const shown = files.map((file) => `"${file}"`).join(", ");
+  const shown = files.map((file) => `"${shownPath(file)}"`).join(", ");
   return count > files.length ? `${shown} and ${count - files.length} more` : shown;
 };
 
@@ -66,8 +71,6 @@ export class VmLocalChangesError extends Schema.TaggedError<VmLocalChangesError>
     branch: Schema.optional(Schema.String),
     files: Schema.optional(Schema.Array(Schema.String)),
     fileCount: Schema.optional(Schema.Number),
-    /** The uncommitted files the user was shown; absent when their app didn't say. */
-    shownCount: Schema.optional(Schema.Number),
   },
 ) {
   override get message(): string {
@@ -86,7 +89,7 @@ export class VmLocalChangesError extends Schema.TaggedError<VmLocalChangesError>
       case "linked-worktrees":
         return `Git worktrees inside the project folder can't go into a VM. Add them to .gitignore, or start without the folder's changes: ${files}`;
       case "unreadable":
-        return `These can't be read or aren't ordinary files, so they can't go into a VM. Fix, move or ignore them, or start without the folder's changes: ${files}`;
+        return `These can't be read or aren't ordinary files, so they can't go into a VM. Fix, move or ignore them (a folder by its own name), or start without the folder's changes: ${files}`;
       case "lfs":
         return `Changed Git LFS files can't go into a VM. Commit and push them first, or start without the folder's changes: ${files}`;
       case "lfs-unpushed":
@@ -96,9 +99,7 @@ export class VmLocalChangesError extends Schema.TaggedError<VmLocalChangesError>
       case "moved":
         return "The project folder has other commits or another branch checked out than when you chose to include its changes, so no thread was started. Check what it has now, then start again.";
       case "files-changed":
-        return this.shownCount === undefined
-          ? "This app didn't say how many uncommitted files it showed you, so no thread was started. Update the app, check what the project folder has now, then start again."
-          : `The number of uncommitted files in the project folder is ${this.fileCount} now, not ${this.shownCount}, so no thread was started. Check them, then start again.`;
+        return `The project folder's uncommitted files aren't the ones you were shown any more, so no thread was started. Check them, then start again.${files === "" ? "" : ` Changed since: ${files}`}`;
       case "remote-ahead":
         return `The remote's "${this.branch}" has commits that the project folder doesn't. Pull them first, or start a new branch.`;
       case "vm-exists":
@@ -111,6 +112,13 @@ export class VmLocalChangesError extends Schema.TaggedError<VmLocalChangesError>
   }
 }
 
+const filesChanged = (files: ReadonlyArray<string>) =>
+  new VmLocalChangesError({
+    reason: "files-changed",
+    files: files.slice(0, MAX_LISTED_FILES),
+    fileCount: files.length,
+  });
+
 export const problemOf = (
   reason: VmLocalChangesProblem["reason"],
   files: ReadonlyArray<string> = [],
@@ -122,10 +130,11 @@ export const problemOf = (
 
 interface Change {
   readonly path: string;
-  readonly deleted: boolean;
-  /** In no commit yet, staged or not. */
-  readonly added: boolean;
+  /** Against the commit, staged or not. */
+  readonly kind: "added" | "modified" | "deleted";
 }
+
+const entryOf = ({ path, kind }: Change) => `${kind} ${path}`;
 
 /** `git status --porcelain=v2 -z --no-renames`, as the paths of each kind. */
 const parseStatus = (stdout: string) => {
@@ -138,7 +147,7 @@ const parseStatus = (stdout: string) => {
       const path = entry.slice(2);
       // Untracked files are listed one by one, so a folder here is a repository of its own.
       if (path.endsWith("/")) repositories.push(path.slice(0, -1));
-      else changes.push({ path, deleted: false, added: true });
+      else changes.push({ path, kind: "added" });
     } else if (kind === "u") {
       conflicts.push(entry.split(" ").slice(10).join(" "));
     } else if (kind === "1") {
@@ -148,8 +157,10 @@ const parseStatus = (stdout: string) => {
         fields[2]?.startsWith("S") === true || fields.slice(3, 6).includes(GITLINK);
       if (isRepository) repositories.push(path);
       else {
-        const deleted = fields[5] === "000000";
-        changes.push({ path, deleted, added: !deleted && fields[3] === "000000" });
+        changes.push({
+          path,
+          kind: fields[5] === "000000" ? "deleted" : fields[3] === "000000" ? "added" : "modified",
+        });
       }
     }
   }
@@ -160,7 +171,7 @@ const parseStatus = (stdout: string) => {
 const parseUnreadableFolders = (stderr: string) =>
   Array.from(
     stderr.matchAll(/^warning: could not open directory '(.+)\/': /gmu),
-    ([, folder]) => folder!,
+    ([, folder]) => `${folder}/`,
   );
 
 export interface FolderState {
@@ -168,8 +179,9 @@ export interface FolderState {
   readonly head: string | null;
   readonly branch: string | null;
   readonly uncommittedFiles: number;
-  /** The changed files, by path from `topLevel`. */
-  readonly changedFiles: ReadonlySet<string>;
+  readonly fingerprint: string;
+  /** The changed files with their kind of change, as the fingerprint has them. */
+  readonly entries: ReadonlySet<string>;
   readonly newFiles: VcsVmLocalChangesResult["newFiles"];
   readonly problem?: VmLocalChangesProblem;
 }
@@ -178,6 +190,26 @@ export const makeLocalChanges = Effect.fn("VmLocalChanges.make")(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const digest = yield* Digest.Digest;
+  // What was shown last, by fingerprint, only so that a refusal can name what changed since.
+  const shownEntries = new Map<string, ReadonlySet<string>>();
+  const remember = ({ fingerprint, entries }: FolderState) => {
+    shownEntries.delete(fingerprint);
+    if (entries.size > MAX_REMEMBERED_FILES) return;
+    shownEntries.set(fingerprint, entries);
+    for (const oldest of shownEntries.keys()) {
+      if (shownEntries.size <= MAX_REMEMBERED_FOLDERS) break;
+      shownEntries.delete(oldest);
+    }
+  };
+  const changedSince = (shown: string, { entries }: FolderState) => {
+    const before = shownEntries.get(shown);
+    if (before === undefined) return [];
+    const paths = [...entries.difference(before), ...before.difference(entries)].map((entry) =>
+      entry.slice(entry.indexOf(" ") + 1),
+    );
+    return Array.from(new Set(paths));
+  };
 
   const execute = (
     cwd: string,
@@ -291,12 +323,23 @@ export const makeLocalChanges = Effect.fn("VmLocalChanges.make")(function* () {
       { concurrency: "unbounded" },
     );
     const { changes, conflicts, repositories } = parseStatus(status.stdout);
-    const added = changes.filter((change) => change.added);
+    const added = changes.filter(({ kind }) => kind === "added");
+    // By name, not in Git's order: staging a file moves it there and changes nothing for a VM.
+    const entries = [
+      ...changes.map(entryOf),
+      ...conflicts.map((file) => `conflict ${file}`),
+      ...repositories.map((file) => `repository ${file}`),
+    ].toSorted();
     const found = {
       topLevel,
       ...at,
       uncommittedFiles: changes.length + conflicts.length + repositories.length,
-      changedFiles: new Set(changes.map((change) => change.path)),
+      fingerprint: Hex.encode(
+        yield* digest
+          .digest(Digest.sha256, new TextEncoder().encode([at.head ?? "", ...entries].join("\0")))
+          .pipe(Effect.orDie),
+      ),
+      entries: new Set(entries),
       newFiles: {
         count: added.length,
         names: added.slice(0, MAX_NEW_FILE_NAMES).map((change) => change.path),
@@ -316,7 +359,7 @@ export const makeLocalChanges = Effect.fn("VmLocalChanges.make")(function* () {
       };
     }
     const files = yield* Effect.forEach(
-      changes.filter(({ deleted }) => !deleted),
+      changes.filter(({ kind }) => kind !== "deleted"),
       ({ path: file }) =>
         sizeOf(path.join(topLevel, file)).pipe(Effect.map((size) => ({ path: file, size }))),
       { concurrency: 16 },
@@ -335,7 +378,7 @@ export const makeLocalChanges = Effect.fn("VmLocalChanges.make")(function* () {
 
   /** The folder's files as a commit on `head`; undefined when they are the commit's. */
   const snapshot = Effect.fn("VmLocalChanges.snapshot")(function* (
-    { topLevel, changedFiles, uncommittedFiles }: FolderState,
+    { topLevel, entries: shown }: FolderState,
     head: string,
   ) {
     const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-changes-" });
@@ -372,25 +415,24 @@ export const makeLocalChanges = Effect.fn("VmLocalChanges.make")(function* () {
     ])).split("\0");
     const files: Array<{ readonly path: string; readonly blob: string }> = [];
     const repositories: Array<string> = [];
-    let unseen = 0;
+    const unseen: Array<string> = [];
     for (let at = 0; at + 1 < entries.length; at += 2) {
       const [from = "", to = "", , blob = ""] = entries[at]!.slice(1).split(" ");
       const file = entries[at + 1]!;
-      if (!changedFiles.has(file)) unseen += 1;
+      const kind = to === "000000" ? "deleted" : from === "000000" ? "added" : "modified";
+      if (
+        !shown.has(entryOf({ path: file, kind })) &&
+        !shown.has(entryOf({ path: file, kind: "added" }))
+      )
+        unseen.push(file);
       if (from === GITLINK || to === GITLINK) repositories.push(file);
       else if (to !== "000000") files.push({ path: file, blob });
     }
     if (repositories.length > 0) {
       return yield* new VmLocalChangesError(problemOf("submodules", repositories));
     }
-    // Written since they were counted.
-    if (unseen > 0) {
-      return yield* new VmLocalChangesError({
-        reason: "files-changed",
-        fileCount: uncommittedFiles + unseen,
-        shownCount: uncommittedFiles,
-      });
-    }
+    // Written since `inspect` looked.
+    if (unseen.length > 0) return yield* filesChanged(unseen);
     const sizes = (yield* run(topLevel, ["cat-file", "--batch-check=%(objectsize)"], {
       stdin: files.map(({ blob }) => `${blob}\n`).join(""),
     })).split("\n");
@@ -416,12 +458,8 @@ export const makeLocalChanges = Effect.fn("VmLocalChanges.make")(function* () {
       at.head !== shown.head || at.branch !== shown.branch;
     if (moved(folder)) return yield* new VmLocalChangesError({ reason: "moved" });
     if (folder.problem !== undefined) return yield* new VmLocalChangesError(folder.problem);
-    if (folder.uncommittedFiles !== shown.uncommittedFiles) {
-      return yield* new VmLocalChangesError({
-        reason: "files-changed",
-        fileCount: folder.uncommittedFiles,
-        shownCount: shown.uncommittedFiles,
-      });
+    if (folder.fingerprint !== shown.fingerprint) {
+      return yield* filesChanged(changedSince(shown.fingerprint, folder));
     }
     const changes = yield* snapshot(folder, shown.head);
     // A commit or checkout meanwhile would mix two commits' files.
@@ -429,5 +467,10 @@ export const makeLocalChanges = Effect.fn("VmLocalChanges.make")(function* () {
     return { commit: shown.head, changes };
   });
 
-  return { inspect, capture };
+  return {
+    /** What to show the user, which a launch then has to find unchanged. */
+    show: (cwd: string) =>
+      inspect(cwd).pipe(Effect.tap((state) => Effect.sync(() => remember(state)))),
+    capture,
+  };
 });

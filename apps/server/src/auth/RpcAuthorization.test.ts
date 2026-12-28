@@ -937,7 +937,7 @@ it.effect(
           ...start,
           commandId,
           workspaceStrategy: { type: "root" },
-          localChanges: { head: "head", branch: "main" },
+          localChanges: { head: "head", branch: "main", fingerprint: "shown" },
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthFilesystemReadScope });
     }),

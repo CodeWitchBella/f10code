@@ -6927,6 +6927,10 @@
     "Git worktrees inside the project folder can't go into a VM. Add them to .gitignore: ",
     ["files"]
   ],
+  "7a2854e89257a2d2": [
+    "These can't be read or aren't ordinary files. Fix, move or ignore them, and a folder by its own name: ",
+    ["files"]
+  ],
   "48f61afaaab42e99": [
     "These can't be read or aren't ordinary files. Fix, move or ignore them: ",
     ["files"]

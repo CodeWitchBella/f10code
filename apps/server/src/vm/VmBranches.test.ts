@@ -402,7 +402,9 @@ it.live(
       yield* git("tag", "main", "HEAD~1");
       const before = yield* untouched;
 
-      const { head, branch, ...shown } = yield* branches.localChanges(path.join(project, "dir"));
+      const { head, branch, fingerprint, ...shown } = yield* branches.localChanges(
+        path.join(project, "dir"),
+      );
       assert.deepEqual(shown, {
         unpushedCommits: 2,
         uncommittedFiles: 8,
@@ -411,7 +413,7 @@ it.live(
       });
       assert.equal(head, yield* git("rev-parse", "refs/heads/main"));
       assert.equal(branch, "main");
-      const at = { head: head!, branch: branch!, uncommittedFiles: 8 };
+      const at = { head: head!, branch: branch!, fingerprint };
       // The launch starts from the commit without asking the remote for a branch of that name.
       const driver = yield* GitVcsDriver.GitVcsDriver;
       assert.isNull(yield* driver.resolveWorktreeBaseRemote({ cwd: project, refName: head! }));
@@ -479,7 +481,14 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
   Effect.gen(function* () {
     const { project, git, write, untouched, path, fileSystem } = yield* folderAhead();
     const branches = yield* VmBranches.VmBranches;
-    const shown = { head: yield* git("rev-parse", "HEAD"), branch: "main" };
+    const look = branches.localChanges(project).pipe(
+      Effect.map(({ head, branch, fingerprint }) => ({
+        head: head!,
+        branch: branch!,
+        fingerprint,
+      })),
+    );
+    const shown = yield* look;
     const refusal = Effect.fnUntraced(function* (
       existing = false,
       at: OrchestrationV2LaunchLocalChanges = shown,
@@ -505,9 +514,25 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     assert.deepEqual(yield* problem, ["detached"]);
     yield* git("switch", "-q", "main");
 
-    // Written after the user looked, it can be a secret, so one more file is refused too.
-    assert.deepEqual(yield* refusal(false, { ...shown, uncommittedFiles: 1 }), ["files-changed"]);
-    assert.deepEqual(yield* refusal(), ["files-changed"]);
+    // Written after the user looked, it can be a secret, so also when there are as many files.
+    yield* fileSystem.makeDirectory(path.join(project, "feature"));
+    yield* write("feature/one.ts", "one");
+    const withOne = yield* look;
+    yield* git("add", "feature/one.ts");
+    assert.deepEqual(yield* look, withOne, "staged, and the same for a VM");
+    yield* git("rm", "-q", "--cached", "feature/one.ts");
+    yield* fileSystem.rename(
+      path.join(project, "feature/one.ts"),
+      path.join(project, "feature/.env"),
+    );
+    assert.deepEqual(yield* refusal(false, withOne), [
+      "files-changed",
+      "feature/.env",
+      "feature/one.ts",
+    ]);
+    const unknown = { ...shown, fingerprint: "of an earlier server" };
+    assert.deepEqual(yield* refusal(false, unknown), ["files-changed"]);
+    yield* fileSystem.remove(path.join(project, "feature"), { recursive: true });
 
     yield* git("worktree", "add", "-q", "dir/checkout", "same-commit");
     assert.deepEqual(yield* problem, ["linked-worktrees", "dir/checkout"]);
@@ -516,6 +541,14 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     yield* fileSystem.chmod(path.join(project, "unreadable"), 0);
     assert.deepEqual(yield* problem, ["unreadable", "unreadable"]);
     yield* fileSystem.remove(path.join(project, "unreadable"));
+    yield* fileSystem.makeDirectory(path.join(project, "data"));
+    yield* write("data/.gitignore", "*\n");
+    yield* fileSystem.chmod(path.join(project, "data"), 0);
+    assert.deepEqual(yield* problem, ["unreadable", "data/"]);
+    yield* write(".git/info/exclude", "data/\n");
+    assert.isUndefined(yield* problem, "ignored itself");
+    yield* fileSystem.chmod(path.join(project, "data"), 0o755);
+    yield* fileSystem.remove(path.join(project, "data"), { recursive: true });
 
     // A repository inside the folder, which Git would add as a commit nobody can fetch.
     yield* fileSystem.makeDirectory(path.join(project, "dir/inner"));
@@ -546,7 +579,7 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     yield* git("commit", "-q", "-m", "large");
     yield* git("rm", "-q", "large.bin");
     yield* git("commit", "-q", "-m", "not large");
-    const withLfs = { ...shown, head: yield* git("rev-parse", "HEAD"), uncommittedFiles: 1 };
+    const withLfs = yield* look;
     assert.deepEqual(yield* problem, ["lfs-unpushed", "large.bin"]);
     assert.deepEqual(yield* refusal(false, withLfs), ["lfs-unpushed", "large.bin"]);
     yield* git("reset", "-q", "--hard", shown.head);
@@ -560,8 +593,7 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     // The remote's branch, unlike a new one, has to be one that the folder's commits go on.
     yield* git("push", "-q", "origin", "main");
     yield* git("reset", "-q", "--hard", "HEAD~1");
-    const { uncommittedFiles } = yield* branches.localChanges(project);
-    const behind = { ...shown, head: yield* git("rev-parse", "HEAD"), uncommittedFiles };
+    const behind = yield* look;
     assert.isTrue((yield* branches.localChanges(project)).remoteAhead);
     assert.deepEqual(yield* refusal(true, behind), ["remote-ahead"]);
     yield* branches.captureFolder({ vmId, cwd: project, shown: behind, existing: false });
@@ -579,5 +611,88 @@ it.live("refuses a project folder that can't go into a VM as the user was shown"
     yield* git("commit", "-q", "-a", "-m", "theirs");
     yield* Effect.ignore(git("merge", "-q", "main"));
     assert.deepEqual(yield* problem, ["conflicts", "edited"]);
+  }).pipe(Effect.scoped, Effect.provide(layerHost)),
+);
+
+it.live("refuses a file written while the project folder is captured", () =>
+  Effect.gen(function* () {
+    const { project, git, write } = yield* folderAhead();
+    yield* write("edited", "edited twice\n");
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const layerWritesMeanwhile = VmBranches.layer.pipe(
+      Layer.provide(
+        Layer.succeed(GitVcsDriver.GitVcsDriver, {
+          ...driver,
+          execute: (input) =>
+            input.args.includes("add")
+              ? write(".env", "secret").pipe(Effect.orDie, Effect.andThen(driver.execute(input)))
+              : driver.execute(input),
+        }),
+      ),
+      Layer.provide(ServerConfig.layerTest(project, { prefix: "t3-vm-meanwhile-" })),
+    );
+    const error = yield* Effect.gen(function* () {
+      const branches = yield* VmBranches.VmBranches;
+      const { head, branch, fingerprint } = yield* branches.localChanges(project);
+      const shown = { head: head!, branch: branch!, fingerprint };
+      return yield* branches
+        .captureFolder({ vmId, cwd: project, shown, existing: false })
+        .pipe(Effect.flip);
+    }).pipe(Effect.provide(layerWritesMeanwhile, { local: true }));
+    assert.deepInclude(error, { reason: "files-changed", files: [".env"] });
+    assert.equal(yield* git("for-each-ref", vmThreadRefPrefix(vmId)), "");
+  }).pipe(Effect.scoped, Effect.provide(layerHost)),
+);
+
+it.live("knows the captures that no thread came of, of this server only", () =>
+  Effect.gen(function* () {
+    const { project, git, path, fileSystem } = yield* folderAhead();
+    const homes = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-homes-" });
+    // Several servers with a state of their own and one repository.
+    const on = <A, E, R>(home: string, use: Effect.Effect<A, E, R>) =>
+      use.pipe(
+        Effect.provide(
+          VmBranches.layer.pipe(
+            Layer.provide(ServerConfig.layerTest(project, path.join(homes, home))),
+          ),
+          { local: true },
+        ),
+      );
+    const branches = VmBranches.VmBranches;
+    const capture = (id: string) =>
+      branches.use((service) =>
+        Effect.gen(function* () {
+          const { head, branch, fingerprint } = yield* service.localChanges(project);
+          yield* service.captureFolder({
+            vmId: VmId.make(id),
+            cwd: project,
+            shown: { head: head!, branch: branch!, fingerprint },
+            existing: true,
+          });
+        }),
+      );
+    const unclaimed = branches
+      .use((service) => service.unclaimedFolders)
+      .pipe(Effect.map((folders) => folders.map((folder) => folder.vmId).toSorted()));
+
+    yield* on("ours", Effect.andThen(capture("crashed"), capture("claimed")));
+    yield* on("theirs", capture("launching"));
+    yield* on(
+      "ours",
+      branches.use((service) => service.keepFolder(VmId.make("claimed"))),
+    );
+    assert.deepEqual(yield* on("ours", unclaimed), ["crashed"]);
+    yield* fileSystem.copy(path.join(homes, "theirs"), path.join(homes, "copy"));
+    assert.deepEqual(yield* on("copy", unclaimed), [], "a copied state doesn't own them");
+
+    const refs = (id: string) => git("for-each-ref", vmThreadRefPrefix(VmId.make(id)));
+    const kept = yield* Effect.all([refs("claimed"), refs("launching")]);
+    yield* on(
+      "ours",
+      branches.use((service) => service.dropFolder({ vmId: VmId.make("crashed"), cwd: project })),
+    );
+    assert.equal(yield* refs("crashed"), "");
+    assert.deepEqual(yield* Effect.all([refs("claimed"), refs("launching")]), kept);
+    assert.deepEqual(yield* on("ours", unclaimed), []);
   }).pipe(Effect.scoped, Effect.provide(layerHost)),
 );

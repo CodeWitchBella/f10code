@@ -123,7 +123,7 @@ async function retryTask(task: QueuedNewChat): Promise<boolean> {
   const isAsSent =
     localChanges.head === sent.head &&
     localChanges.branch === sent.branch &&
-    localChanges.uncommittedFiles === sent.uncommittedFiles;
+    localChanges.fingerprint === sent.fingerprint;
   if (!isAsSent) {
     const option = vmLocalChangesOption(choice, mNow);
     const confirmed = await confirmAlert({

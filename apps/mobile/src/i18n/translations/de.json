@@ -7000,6 +7000,10 @@
     "Git-Worktrees im Projektordner können nicht in eine VM übernommen werden. Füge sie zu .gitignore hinzu: ",
     ["files"]
   ],
+  "7a2854e89257a2d2": [
+    "Diese Dateien sind nicht lesbar oder keine normalen Dateien. Behebe das, verschiebe oder ignoriere sie, einen Ordner mit seinem eigenen Namen: ",
+    ["files"]
+  ],
   "48f61afaaab42e99": [
     "Diese Dateien sind nicht lesbar oder keine normalen Dateien. Behebe das, verschiebe oder ignoriere sie: ",
     ["files"]

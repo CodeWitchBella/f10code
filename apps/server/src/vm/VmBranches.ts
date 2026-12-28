@@ -11,7 +11,7 @@ import {
   type VcsListRefsResult,
   type VcsRef,
   type VcsVmLocalChangesResult,
-  type VmId,
+  VmId,
 } from "@t3tools/contracts";
 import {
   branchesUnder,
@@ -52,14 +52,17 @@ import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definiti
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
+import type * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import type * as Path from "effect/Path";
+import * as Path from "effect/Path";
 import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Base64Url from "effect/encoding/Base64Url";
 
+import * as ServerConfig from "../config.ts";
 import { availableBranchName, branchNameFromHeadRef } from "../vcs/gitRefs.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { filterBranchesForListQuery, paginateBranches } from "../vcs/GitVcsDriverCore.ts";
@@ -71,6 +74,11 @@ const MAX_REFS_BYTES = 64 * 1024 * 1024;
 const ASK_TIMEOUT_MS = 10_000;
 // The remote and the VM get the commits as they are, not what `git replace` shows for them.
 const AS_STORED = { GIT_NO_REPLACE_OBJECTS: "1" };
+const UnclaimedFolder = Schema.fromJsonString(
+  Schema.Struct({ vmId: VmId, cwd: Schema.String, stateDir: Schema.String }),
+);
+const encodeUnclaimedFolder = Schema.encodeEffect(UnclaimedFolder);
+const decodeUnclaimedFolder = Schema.decodeEffect(UnclaimedFolder);
 /** A Git LFS pointer in what `git cat-file --batch` prints. */
 const LFS_POINTERS = /^([0-9a-f]+) blob\nversion https:\/\/git-lfs\.github\.com\/spec\/v1\n/gmu;
 // Git LFS takes nothing bigger for a pointer.
@@ -231,6 +239,12 @@ export class VmBranches extends Context.Reference<{
     readonly vmId: VmId;
     readonly cwd: string;
   }) => Effect.Effect<void, GitCommandError>;
+  /** Ends the note that a captured folder still has no thread: the launch was accepted. */
+  readonly keepFolder: (vmId: VmId) => Effect.Effect<void>;
+  /** The folders this server captured whose launch neither made a thread nor took them back. */
+  readonly unclaimedFolders: Effect.Effect<
+    ReadonlyArray<{ readonly vmId: VmId; readonly cwd: string }>
+  >;
   /** Takes back a `start` whose branch nothing came of. */
   readonly drop: (input: {
     readonly vmId: VmId;
@@ -288,11 +302,14 @@ export class VmBranches extends Context.Reference<{
           branch: null,
           unpushedCommits: 0,
           uncommittedFiles: 0,
+          fingerprint: "none",
           newFiles: { count: 0, names: [] },
           remoteAhead: false,
         }),
       captureFolder: () => Effect.fail(new VmLocalChangesError({ reason: "not-provided" })),
       dropFolder: () => Effect.void,
+      keepFolder: () => Effect.void,
+      unclaimedFolders: Effect.succeed([]),
       drop: () => Effect.void,
       remoteHosts: () => Effect.succeed([]),
       pullRequestEnds: () => Effect.succeed({ kind: "none" }),
@@ -305,9 +322,16 @@ export class VmBranches extends Context.Reference<{
 const make = Effect.gen(function* (): Effect.fn.Return<
   Context.Service.Shape<typeof VmBranches>,
   never,
-  GitVcsDriver.GitVcsDriver | FileSystem.FileSystem | Path.Path
+  | Digest.Digest
+  | GitVcsDriver.GitVcsDriver
+  | FileSystem.FileSystem
+  | Path.Path
+  | ServerConfig.ServerConfig
 > {
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
   const folder = yield* makeLocalChanges();
   const fetchMirror = yield* VmMirrorFetch;
   // Two launches often generate one name; the second must see that the first took it.
@@ -664,6 +688,25 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     ]),
   ];
 
+  // A note from before a folder is captured until its launch settles, for a server that ends in
+  // between. It is beside the database that has the threads, so it stands for this server's own
+  // captures: the repository's refs don't say which of several servers made them.
+  const unclaimedDirectory = path.join(stateDir, "vm-folder-captures");
+  const unclaimedFile = (vmId: VmId) =>
+    path.join(unclaimedDirectory, `${Base64Url.encode(vmId)}.json`);
+  const noteUnclaimed = Effect.fnUntraced(function* (capture: { vmId: VmId; cwd: string }) {
+    yield* fileSystem.makeDirectory(unclaimedDirectory, { recursive: true });
+    yield* fileSystem.writeFileString(
+      unclaimedFile(capture.vmId),
+      yield* encodeUnclaimedFolder({ ...capture, stateDir }).pipe(Effect.orDie),
+    );
+  });
+  const keepFolder = Effect.fn("VmBranches.keepFolder")(function* (vmId: VmId) {
+    yield* fileSystem
+      .remove(unclaimedFile(vmId), { force: true })
+      .pipe(Effect.ignoreCause({ log: true }));
+  });
+
   /** Deletes the refs of a VM's captured folder, and the starts that it was captured for. */
   const dropFolder = Effect.fn("VmBranches.dropFolder")(function* ({
     vmId,
@@ -675,7 +718,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     const own = vmThreadRefPrefix(vmId);
     const { commits } = parseGitRefs(yield* read(cwd, gitRefsArgs(own)));
     const captured = commits.get(vmFolderCommitRef(vmId));
-    if (captured === undefined) return;
+    if (captured === undefined) return yield* keepFolder(vmId);
     const kept = new Set([vmFolderCommitRef(vmId), vmFolderChangesRef(vmId)]);
     yield* updateRefs(
       cwd,
@@ -688,6 +731,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         )
         .map(([name]) => `delete ${name}`),
     );
+    yield* keepFolder(vmId);
   });
 
   const find = Effect.fn("VmBranches.find")(function* ({
@@ -911,10 +955,10 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     }),
 
     localChanges: Effect.fn("VmBranches.localChanges")(function* (cwd) {
-      const [state, repository] = yield* Effect.all([folder.inspect(cwd), readRepository(cwd)], {
+      const [state, repository] = yield* Effect.all([folder.show(cwd), readRepository(cwd)], {
         concurrency: "unbounded",
       });
-      const { head, branch, uncommittedFiles, newFiles } = state;
+      const { head, branch, uncommittedFiles, fingerprint, newFiles } = state;
       const project = projectRemote(repository.config);
       const commits =
         head === null || project.kind !== "remote"
@@ -938,6 +982,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
         branch,
         unpushedCommits: unpushed,
         uncommittedFiles,
+        fingerprint,
         newFiles,
         remoteAhead:
           head !== null &&
@@ -974,6 +1019,7 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       }
       // What an earlier try of the launch left.
       yield* dropFolder({ vmId, cwd });
+      yield* noteUnclaimed({ vmId, cwd });
       const recorded = (ref: string, value: string | undefined) =>
         value === undefined ? [] : [`update ${ref} ${value}`];
       yield* updateRefs(cwd, [
@@ -989,6 +1035,18 @@ const make = Effect.gen(function* (): Effect.fn.Return<
     }),
 
     dropFolder,
+    keepFolder,
+
+    unclaimedFolders: Effect.gen(function* () {
+      const names = yield* fileSystem.readDirectory(unclaimedDirectory);
+      const found = yield* Effect.forEach(names, (name) =>
+        fileSystem
+          .readFileString(path.join(unclaimedDirectory, name))
+          .pipe(Effect.flatMap(decodeUnclaimedFolder), Effect.option),
+      );
+      // In a copy of another server's state, the captures are that server's.
+      return Arr.getSomes(found).filter((capture) => capture.stateDir === stateDir);
+    }).pipe(Effect.orElseSucceed(() => [])),
 
     remoteHosts: Effect.fn("VmBranches.remoteHosts")(function* (cwd) {
       const project = projectRemote(parseGitConfig(yield* read(cwd, GIT_CONFIG_ARGS)));

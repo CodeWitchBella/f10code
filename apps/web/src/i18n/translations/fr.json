@@ -21917,6 +21917,10 @@
     "Les worktrees Git dans le dossier du projet ne peuvent pas aller dans une VM. Ajoutez-les à .gitignore : ",
     ["files"]
   ],
+  "7a2854e89257a2d2": [
+    "Ces fichiers sont illisibles ou ne sont pas des fichiers ordinaires. Corrigez-les, déplacez-les ou ignorez-les ; pour un dossier, ignorez son propre nom : ",
+    ["files"]
+  ],
   "48f61afaaab42e99": [
     "Ces fichiers sont illisibles ou ne sont pas des fichiers ordinaires. Corrigez-les, déplacez-les ou ignorez-les : ",
     ["files"]

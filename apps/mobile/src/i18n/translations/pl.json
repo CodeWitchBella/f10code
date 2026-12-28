@@ -7742,6 +7742,10 @@
     "Drzew roboczych Git w folderze projektu nie można przenieść do VM. Dodaj je do .gitignore: ",
     ["files"]
   ],
+  "7a2854e89257a2d2": [
+    "Tych plików nie można odczytać lub nie są zwykłymi plikami. Napraw je, przenieś lub zignoruj, a folder zignoruj po jego własnej nazwie: ",
+    ["files"]
+  ],
   "48f61afaaab42e99": [
     "Tych plików nie można odczytać lub nie są zwykłymi plikami. Napraw je, przenieś lub zignoruj: ",
     ["files"]

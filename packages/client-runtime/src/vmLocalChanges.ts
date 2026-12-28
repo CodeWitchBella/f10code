@@ -5,6 +5,7 @@ import type {
   VcsVmLocalChangesResult,
   VmLocalChangesProblem,
 } from "@t3tools/contracts";
+import { shownPath } from "@t3tools/shared/hostPath";
 import { msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -24,7 +25,7 @@ export interface VmLocalChangesChoice {
 }
 
 function namedFiles(files: ReadonlyArray<string>, total: number, resolve: M): string {
-  const names = files.map((file) => `"${file}"`).join(", ");
+  const names = files.map((file) => `"${shownPath(file)}"`).join(", ");
   const count = total - files.length;
   return count > 0 ? resolve(msg`${{ names }} and ${{ count }} more`) : names;
 }
@@ -61,9 +62,14 @@ function folderProblem(problem: VmLocalChangesProblem, resolve: M): string {
         msg`Git worktrees inside the project folder can't go into a VM. Add them to .gitignore: ${{ files }}`,
       );
     case "unreadable":
-      return resolve(
-        msg`These can't be read or aren't ordinary files. Fix, move or ignore them: ${{ files }}`,
-      );
+      return problem.files.some((file) => file.endsWith("/"))
+        ? // Ignoring only what is in it leaves Git a folder to look into.
+          resolve(
+            msg`These can't be read or aren't ordinary files. Fix, move or ignore them, and a folder by its own name: ${{ files }}`,
+          )
+        : resolve(
+            msg`These can't be read or aren't ordinary files. Fix, move or ignore them: ${{ files }}`,
+          );
     case "lfs-unpushed":
       return resolve(
         msg`The unpushed commits have Git LFS files, whose content can't go into a VM. Push the commits first: ${{ files }}`,
@@ -178,8 +184,8 @@ export function vmLocalChangesLaunch(
   if (!choice.selected) return {};
   const refusal = choiceProblem(choice, resolve);
   if (refusal !== null) return { refusal };
-  const { head, branch, uncommittedFiles } = choice.state ?? {};
-  return head && branch
-    ? { localChanges: { head, branch, uncommittedFiles } }
+  const { head, branch, fingerprint } = choice.state ?? {};
+  return head && branch && fingerprint
+    ? { localChanges: { head, branch, fingerprint } }
     : { refusal: folderProblem({ reason: "no-commit", files: [], fileCount: 0 }, resolve) };
 }

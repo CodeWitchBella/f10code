@@ -369,6 +369,8 @@ export const VcsVmLocalChangesResult = Schema.Struct({
   unpushedCommits: NonNegativeInt,
   /** Changed, deleted and untracked files, without ignored ones. */
   uncommittedFiles: NonNegativeInt,
+  /** Of the commit and each file's path and kind of change, for a launch to send back. */
+  fingerprint: NonBlankString,
   /** Those of them that no commit has, where secrets sit, and the names of the first few. */
   newFiles: Schema.Struct({ count: NonNegativeInt, names: Schema.Array(Schema.String) }),
   /** The remote's branch of this name has commits that the folder lacks, by the last fetch. */

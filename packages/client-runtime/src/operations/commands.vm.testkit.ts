@@ -72,7 +72,7 @@ describe("V2 environment commands", () => {
     () =>
       Effect.gen(function* () {
         const launches: OrchestrationV2ThreadLaunchInput[] = [];
-        const localChanges = { head: "a".repeat(40), branch: "main" };
+        const localChanges = { head: "a".repeat(40), branch: "main", fingerprint: "shown" };
         const start = Effect.fnUntraced(function* (advertiseVmLocalChanges: boolean) {
           const supervisor = yield* makeSupervisor({
             commands: [],

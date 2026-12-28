@@ -6982,6 +6982,10 @@
     "Git-worktrees i projektmappen kan inte följa med till en VM. Lägg till dem i .gitignore: ",
     ["files"]
   ],
+  "7a2854e89257a2d2": [
+    "De här går inte att läsa eller är inte vanliga filer. Åtgärda, flytta eller ignorera dem, och en mapp med dess eget namn: ",
+    ["files"]
+  ],
   "48f61afaaab42e99": [
     "De här går inte att läsa eller är inte vanliga filer. Åtgärda, flytta eller ignorera dem: ",
     ["files"]
