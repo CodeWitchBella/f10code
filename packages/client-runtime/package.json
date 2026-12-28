@@ -772,6 +772,10 @@
       "types": "./src/vmAccess.ts",
       "default": "./src/vmAccess.ts"
     },
+    "./vm-local-changes": {
+      "types": "./src/vmLocalChanges.ts",
+      "default": "./src/vmLocalChanges.ts"
+    },
     "./vm-task-limit-request": {
       "types": "./src/vmTaskLimitRequest.ts",
       "default": "./src/vmTaskLimitRequest.ts"

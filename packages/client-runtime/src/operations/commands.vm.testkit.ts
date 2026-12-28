@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
+import { shouldRetryThreadOutboxDelivery } from "../state/threadOutbox.ts";
 import { makeSupervisor } from "./commands.test.ts";
 import { startThreadTurn } from "./commands.ts";
 
@@ -64,5 +65,42 @@ describe("V2 environment commands", () => {
         isolation: "vm",
       });
     }).pipe(Effect.provide(layerTestRandom)),
+  );
+
+  it.effect(
+    "never starts a thread without the folder's changes on a server that ignores them",
+    () =>
+      Effect.gen(function* () {
+        const launches: OrchestrationV2ThreadLaunchInput[] = [];
+        const localChanges = { head: "a".repeat(40), branch: "main" };
+        const start = Effect.fnUntraced(function* (advertiseVmLocalChanges: boolean) {
+          const supervisor = yield* makeSupervisor({
+            commands: [],
+            projects: [],
+            launches,
+            advertiseVmLocalChanges,
+          });
+          return yield* startThreadTurn({
+            commandId: CommandId.make("launch-changes"),
+            threadId: v2ThreadId,
+            message: {
+              messageId: MessageId.make("message-changes"),
+              role: "user",
+              text: "Go on with this",
+              attachments: [],
+            },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            bootstrap: { vmBranch: "main", localChanges },
+          }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+        });
+
+        const refused = yield* start(false).pipe(Effect.flip);
+        expect(refused).toMatchObject({ _tag: "VmLocalChangesUnsupportedError" });
+        expect(shouldRetryThreadOutboxDelivery(refused)).toBe(false);
+        expect(launches).toEqual([]);
+        yield* start(true);
+        expect(launches[0]?.localChanges).toEqual(localChanges);
+      }).pipe(Effect.provide(layerTestRandom)),
   );
 });

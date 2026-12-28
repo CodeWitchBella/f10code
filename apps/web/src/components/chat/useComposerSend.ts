@@ -179,6 +179,7 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
 import type { DraftSessionState } from "../../composerDraftStore";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
+import { readDraftLocalChanges } from "../VmBranchNotice";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
@@ -1219,6 +1220,22 @@ export function useComposerSend(input: ComposerSendInput) {
       multipleTargets.push(resolved);
     }
 
+    // Before anything is sent, so it is what the user saw when they pressed Send.
+    const { refusal: localChangesRefusal, localChanges } = readDraftLocalChanges(
+      {
+        draftId: isLocalDraftThread ? draftId : null,
+        environmentId,
+        cwd: activeProject.workspaceRoot,
+        branch: activeThreadBranch,
+        envMode: sendEnvMode,
+      },
+      m,
+    );
+    if (localChangesRefusal !== undefined) {
+      setThreadError(threadIdForSend, localChangesRefusal);
+      return;
+    }
+
     const draftBeforePreparation = useComposerDraftStore
       .getState()
       .getComposerDraft(composerDraftTarget);
@@ -1499,6 +1516,7 @@ export function useComposerSend(input: ComposerSendInput) {
         threadId: threadIdForSend,
         project: activeProject,
         branch: activeThreadBranch!,
+        localChanges,
         selections: multipleModelSelections,
         targets: multipleTargets,
         sendSnapshot,
@@ -1679,6 +1697,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 : vmOnExistingBranch
                   ? { vmBranch: activeThreadBranch }
                   : {}),
+              ...(localChanges === undefined ? {} : { localChanges }),
             }
           : undefined;
       const backgroundThreadRef =

@@ -4,6 +4,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type EnvironmentId,
   type ModelSelection,
+  type OrchestrationV2LaunchLocalChanges,
   type RuntimeMode,
   type ThreadId,
   type VmAccessChange,
@@ -92,6 +93,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     threadId,
     project,
     branch,
+    localChanges,
     selections,
     targets,
     sendSnapshot,
@@ -107,6 +109,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly threadId: ThreadId;
     readonly project: EnvironmentProject;
     readonly branch: string;
+    readonly localChanges: OrchestrationV2LaunchLocalChanges | undefined;
     readonly selections: ReadonlyArray<ModelSelection>;
     readonly targets: ReadonlyArray<MultipleModelTarget>;
     readonly sendSnapshot: ComposerSendSnapshot;
@@ -216,6 +219,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                       requireWorktree: true,
                     },
                     runSetupScript: true,
+                    ...(localChanges === undefined ? {} : { localChanges }),
                   },
                   createdAt: createdAt,
                 },

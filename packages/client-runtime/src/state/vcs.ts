@@ -388,6 +388,22 @@ export function createVcsEnvironmentAtoms<R, E>(
       return fetched === null ? null : stateOf(fetched);
     }).pipe(Atom.withLabel(`environment-data:vcs:vm-branch-state:${key}`));
   });
+  const vmLocalChanges = Atom.family((key: string) => {
+    const [environmentId, cwd] = JSON.parse(key) as [EnvironmentId, string];
+    const folderStatus = statusReader(JSON.stringify([{ environmentId, cwd }]));
+    const read = runtime.atom((get) => {
+      // Asked again whenever the folder's files or the repository's branches change.
+      get(folderStatus);
+      get(vcsRefsCacheStateAtom({ environmentId }));
+      return followStreamInEnvironment(
+        environmentId,
+        Stream.fromEffect(request(WS_METHODS.vcsVmLocalChanges, { cwd })),
+      );
+    });
+    return Atom.make((get) => AsyncResult.getOrElse(get(read), () => null)).pipe(
+      Atom.withLabel(`environment-data:vcs:vm-local-changes:${key}`),
+    );
+  });
   // One shared stream per checkout, so a reader in another mode shows its last status at once.
   const checkoutStatus = Atom.family((key: string) => {
     const [environmentId, cwd] = JSON.parse(key) as [EnvironmentId, string];
@@ -466,6 +482,9 @@ export function createVcsEnvironmentAtoms<R, E>(
       readonly cwd: string;
       readonly branch: string;
     }) => vmBranchState(JSON.stringify([target.environmentId, target.cwd, target.branch])),
+    /** What of the project folder a new VM thread could bring; null until the server has answered. */
+    vmLocalChanges: (target: { readonly environmentId: EnvironmentId; readonly cwd: string }) =>
+      vmLocalChanges(JSON.stringify([target.environmentId, target.cwd])),
     // An uncached read for decisions that must match the repository now, not
     // the persisted list a picker renders from.
     readRefs: createEnvironmentRpcCommand(runtime, {

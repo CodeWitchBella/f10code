@@ -66,6 +66,21 @@ describe("composerDraftStore checkout pull request", () => {
     expect(store().getDraftSession(draftId)?.worktreeRepositories).toBeUndefined();
   });
 
+  it("includes the project folder's changes until the draft leaves their branch", () => {
+    const included = () => store().getDraftSession(draftId)?.includesLocalChanges;
+    store().setProjectDraftThreadId(projectRef, draftId, { threadId, branch: "main" });
+    const include = () =>
+      store().setDraftThreadContext(draftId, { branch: "main", includesLocalChanges: true });
+    for (const leave of [{ branch: "release" }, { projectRef: otherProjectRef }]) {
+      store().setDraftThreadContext(draftId, { projectRef, branch: "main" });
+      include();
+      store().setDraftThreadContext(draftId, { envMode: "local", branch: "main" });
+      expect(included()).toBe(true);
+      store().setDraftThreadContext(draftId, leave);
+      expect(included()).toBeUndefined();
+    }
+  });
+
   it("persists the pull request and still restores drafts saved without one", async () => {
     vi.useFakeTimers();
     try {

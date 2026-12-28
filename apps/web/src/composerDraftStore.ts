@@ -494,6 +494,7 @@ const PersistedDraftThreadState = Schema.Struct({
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
   vmAccess: Schema.optionalKey(VmAccessChange),
+  includesLocalChanges: Schema.optionalKey(Schema.Boolean),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -613,6 +614,8 @@ export interface DraftSessionState {
   worktreeRepositories?: ReadonlyArray<string>;
   /** What the thread's access changes over its project's settings; another project's drops it. */
   vmAccess?: VmAccessChange;
+  /** Its VM gets what the project folder has on `branch`; another branch ends it. */
+  includesLocalChanges?: true;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -738,6 +741,7 @@ interface ComposerDraftStoreState {
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
       vmAccess?: VmAccessChange | null;
+      includesLocalChanges?: boolean;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1883,6 +1887,10 @@ function createDraftThreadState(
   );
   const group = options?.group === undefined ? existingThread?.group : options.group;
   const vmAccess = options?.vmAccess ?? (projectChanged ? undefined : existingThread?.vmAccess);
+  const includesLocalChanges =
+    !projectChanged &&
+    nextBranch === existingThread?.branch &&
+    existingThread.includesLocalChanges === true;
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1918,6 +1926,7 @@ function createDraftThreadState(
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
     ...(vmAccess ? { vmAccess } : {}),
+    ...(includesLocalChanges ? { includesLocalChanges } : {}),
     ...(group ? { group } : {}),
     promotedTo: null,
   };
@@ -1994,6 +2003,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     left.vmAccess === right.vmAccess &&
+    left.includesLocalChanges === right.includesLocalChanges &&
     sameThreadGroup(left.group, right.group) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2194,6 +2204,9 @@ function normalizePersistedDraftThreads(
           : {}),
         ...(isVmAccessChange(candidateDraftThread.vmAccess)
           ? { vmAccess: candidateDraftThread.vmAccess }
+          : {}),
+        ...(candidateDraftThread.includesLocalChanges === true
+          ? { includesLocalChanges: true }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
@@ -3056,6 +3069,7 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.vmAccess ? { vmAccess: persistedDraftThread.vmAccess } : {}),
+    ...(persistedDraftThread.includesLocalChanges ? { includesLocalChanges: true } : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3336,6 +3350,11 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.vmAccess
                 : (options.vmAccess ?? undefined);
+            const includesLocalChanges =
+              options.includesLocalChanges ??
+              (!projectChanged &&
+                nextBranch === existing.branch &&
+                existing.includesLocalChanges === true);
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3368,6 +3387,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(vmAccess ? { vmAccess } : {}),
+              ...(includesLocalChanges ? { includesLocalChanges: true as const } : {}),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
@@ -3395,6 +3415,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 existing.worktreeRepositories,
               ) &&
               nextDraftThread.vmAccess === existing.vmAccess &&
+              nextDraftThread.includesLocalChanges === existing.includesLocalChanges &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;

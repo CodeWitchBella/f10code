@@ -1710,6 +1710,7 @@ export default function ChatView(props: ChatViewProps) {
     canAutoBalanceDraft &&
     // The choices are for this machine's project; a move would drop them.
     !draftThread?.vmAccess &&
+    !draftThread?.includesLocalChanges &&
     draftThread?.environmentSelection !== "manual" &&
     (!composerHasAttachments || Boolean(draftThread?.loadBalancedEnvironmentId)) &&
     (!draftThread?.branch || draftThread.environmentSelection === "auto") &&
@@ -4833,6 +4834,7 @@ export default function ChatView(props: ChatViewProps) {
                               branch={activeThreadBranch}
                               envMode={envMode}
                               pullRequestBranch={draftThread?.checkoutPullRequest?.branch ?? null}
+                              draftId={draftId}
                             />
                           ) : null}
                           {composerBannerItems.length > 0 ? (

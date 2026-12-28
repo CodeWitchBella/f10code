@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { translatableMessage } from "../errors/translatable.ts";
+import { MarkedText, translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
   type ThreadLinkedPullRequest,
@@ -16,6 +16,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
+  type OrchestrationV2LaunchLocalChanges,
   type PlanId,
   type ProjectId,
   type ProjectIconOverride,
@@ -42,6 +43,7 @@ import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -56,6 +58,7 @@ import {
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
+import { supportsVmLocalChanges } from "../vmLocalChanges.ts";
 
 interface CommandMetadata {
   readonly commandId?: CommandId;
@@ -221,6 +224,8 @@ interface StartThreadBootstrap {
     /** A VM thread: the server rejects it together with `repositories`. */
     readonly isolation?: "vm";
   };
+  /** Starts the VM from the project folder's checkout as the user was shown it. */
+  readonly localChanges?: OrchestrationV2LaunchLocalChanges;
   /** Without `prepareWorktree`: the branch the thread's VM works on, or the default one when null. */
   readonly vmBranch?: string | null;
   readonly runSetupScript?: boolean;
@@ -884,9 +889,26 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
+class VmLocalChangesUnsupportedError extends Schema.TaggedError<VmLocalChangesUnsupportedError>()(
+  "VmLocalChangesUnsupportedError",
+  { message: Schema.String, i18nMessage: Schema.optionalKey(MarkedText) },
+) {}
+
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
 ) {
+  const localChanges = input.bootstrap?.localChanges;
+  if (
+    localChanges !== undefined &&
+    // An older server ignores the field and would start the thread without them.
+    !supportsVmLocalChanges(yield* getInitialServerConfig())
+  ) {
+    return yield* new VmLocalChangesUnsupportedError(
+      translatableMessage(
+        msg("This server can't include the project folder's changes. Update it, or turn this off."),
+      ),
+    );
+  }
   const commandId = yield* allocateCommandId(input);
   const attachments = yield* persistAttachments(
     input.threadId,
@@ -952,6 +974,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
       ...(bootstrap?.vmAccess === undefined ? {} : { vmAccess: bootstrap.vmAccess }),
+      ...(localChanges === undefined ? {} : { localChanges }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,
