@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { shownPath } from "./hostPath.ts";
 import {
   browserSetupCommand,
   databaseRepairCommand,
@@ -94,5 +95,13 @@ describe("host commands", () => {
   it("installs the browser's libraries only with a package manager it knows", () => {
     expect(browserSetupCommand({ need: "libraries", packages: "dnf" })).toMatch(/^sudo dnf /);
     expect(browserSetupCommand({ need: "libraries" })).toBeNull();
+  });
+
+  it("shows a file's name without letting it change or flood the text around it", () => {
+    expect(shownPath("dir/ünt racked.ts")).toBe("dir/ünt racked.ts");
+    expect(shownPath("a\n\u202Egnp.exe")).toBe("a\uFFFD\uFFFDgnp.exe");
+    const long = shownPath(`packages/${"nested/".repeat(40)}😀.env`);
+    expect(Array.from(long)).toHaveLength(60);
+    expect(long).toMatch(/^packages\/nested.*….*\/😀\.env$/u);
   });
 });

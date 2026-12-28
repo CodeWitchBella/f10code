@@ -18,3 +18,18 @@ export const hostPathWord = (path: string): string | null =>
     : PLAIN.test(path)
       ? path
       : `'${path.replaceAll("'", `'\\''`)}'`;
+
+const MAX_SHOWN_PATH = 60;
+
+/** A file's path to read, not to use: a name must not reorder, hide or flood the text around it. */
+export const shownPath = (path: string): string => {
+  const characters = Array.from(path, (character) =>
+    hasUnseenCharacter(character) ? "\uFFFD" : character,
+  );
+  if (characters.length <= MAX_SHOWN_PATH) return characters.join("");
+  // More of the end, which has the file's name.
+  const start = Math.floor(MAX_SHOWN_PATH / 3);
+  return [...characters.slice(0, start), "…", ...characters.slice(start + 1 - MAX_SHOWN_PATH)].join(
+    "",
+  );
+};
