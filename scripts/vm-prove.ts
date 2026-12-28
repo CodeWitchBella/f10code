@@ -666,7 +666,12 @@ const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) 
   const unpushed = yield* git(project, ["commit-tree", "main^{tree}", "-m", "Not pushed yet"]);
   yield* git(project, ["update-ref", "refs/heads/unpushed", unpushed]);
   yield* fs.writeFileString(decoySecret, `DECOY_SECRET=${decoyCanary}\n`);
-  return { project, origin, other, decoySecret, decoyCanary, otherCanary, unpushed, git };
+  const folder = { project: path.join(work, "folder"), origin: path.join(work, "folder.git") };
+  yield* git(work, ["init", "-q", "--bare", "-b", "main", folder.origin]);
+  yield* git(work, ["init", "-q", "-b", "main", folder.project]);
+  yield* git(folder.project, ["commit", "-q", "--allow-empty", "-m", "Initial commit"]);
+  yield* git(folder.project, ["remote", "add", "origin", folder.origin]);
+  return { project, origin, folder, other, decoySecret, decoyCanary, otherCanary, unpushed, git };
 });
 
 /** Where the server's VM threads live: contained and isolated, under its T3 home. */
@@ -2536,6 +2541,219 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
   ];
 }, Effect.scoped);
 
+/** What the user brings from the project folder: every kind of change, over commits nobody pushed. */
+const proveFolder = Effect.fn("vmProve.proveFolder")(function* (input: {
+  readonly client: T3Client;
+  readonly projectId: ProjectId;
+  readonly modelSelection: ModelSelection;
+  readonly project: string;
+  readonly origin: string;
+  readonly git: (
+    cwd: string,
+    args: ReadonlyArray<string>,
+  ) => Effect.Effect<
+    string,
+    VmProveFixtureError | PlatformError.PlatformError,
+    ChildProcessSpawner.ChildProcessSpawner
+  >;
+}) {
+  const P = "15 folder's changes";
+  yield* Console.log(`  probe ${P}`);
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { client, project, origin } = input;
+  const git = (...args: ReadonlyArray<string>) => input.git(project, args);
+  const write = (file: string, text: string) => fs.writeFileString(path.join(project, file), text);
+  for (const file of ["edited", "deleted", "renamed", "script", "staged"]) {
+    yield* write(file, `${file}\n`);
+  }
+  yield* git("add", "--all");
+  yield* git("commit", "-q", "-m", "Pushed");
+  yield* git("push", "-q", "origin", "main");
+  for (const message of ["Unpushed one", "Unpushed two"]) {
+    yield* write("commits", `${message}\n`);
+    yield* git("add", "commits");
+    yield* git("commit", "-q", "-m", message);
+  }
+  yield* write("edited", "stashed\n");
+  yield* git("stash", "-q");
+  yield* write("edited", "edited since\n");
+  yield* write("staged", "staged\nand more\n");
+  yield* git("add", "staged");
+  yield* git("mv", "renamed", "moved here");
+  yield* fs.remove(path.join(project, "deleted"));
+  yield* fs.chmod(path.join(project, "script"), 0o755);
+  yield* fs.symlink("nowhere", path.join(project, "link"));
+  yield* write("untracked", "untracked\n");
+  // With the stat data that `git status` would write, so that only the server could change it.
+  yield* git("status");
+  const folder = Effect.gen(function* () {
+    return [
+      sha256(Buffer.from(yield* fs.readFile(path.join(project, ".git", "index"))).toString("hex")),
+      yield* fs.readFileString(path.join(project, ".git", "HEAD")),
+      yield* git("for-each-ref", "refs/heads", "refs/stash", "refs/tags"),
+      yield* git("--no-optional-locks", "status", "--porcelain=v2", "--untracked-files=all"),
+    ].join("\n");
+  });
+  const before = yield* folder;
+  const shown = yield* client["vcs.vmLocalChanges"]({ cwd: project });
+  const launch = Effect.fnUntraced(function* (withChanges: boolean) {
+    const threadId = ThreadId.make(yield* randomId);
+    yield* client["orchestration.launchThread"]({
+      commandId: CommandId.make(yield* randomId),
+      threadId,
+      projectId: input.projectId,
+      title: withChanges ? "The folder's changes" : "Another VM",
+      generateTitle: false,
+      modelSelection: input.modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
+      ...(withChanges
+        ? { localChanges: { head: shown.head ?? "", branch: shown.branch ?? "" } }
+        : {}),
+    });
+    const started = yield* client["orchestration.subscribeThread"]({ threadId }).pipe(
+      Stream.mapEffect(() => client["orchestration.getThreadProjection"]({ threadId })),
+      Stream.filter(({ thread }) => thread.isolation === "vm" && thread.branch !== null),
+      Stream.runHead,
+      Effect.flatMap(Effect.fromOption),
+      Effect.timeout("2 minutes"),
+    );
+    yield* Effect.addFinalizer(() => client["threads.deleteVm"]({ threadId }).pipe(Effect.ignore));
+    return { threadId, branch: started.thread.branch ?? "" };
+  });
+  const inVm = <A, E, R>(
+    threadId: ThreadId,
+    use: (
+      run: (command: string) => Effect.Effect<string, VmProveTerminalError>,
+    ) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const terminal = yield* openTerminal(client, threadId, project);
+        yield* Effect.addFinalizer(() => terminal.close.pipe(Effect.ignore));
+        return yield* use((command) =>
+          terminal
+            .shell(`cd ${VM_GUEST_WORKSPACE}; ${command}`, "the folder's changes")
+            .pipe(Effect.map((output) => output.trim())),
+        );
+      }),
+    );
+  // The files as a tree, whatever is staged, without touching either index.
+  const treeOf =
+    "cp .git/index /tmp/t3-all; GIT_INDEX_FILE=/tmp/t3-all git add -A; GIT_INDEX_FILE=/tmp/t3-all git write-tree; rm -f /tmp/t3-all";
+  const look = (threadId: ThreadId) =>
+    inVm(threadId, (run) =>
+      Effect.all({
+        status: run("git status --porcelain --no-renames --untracked-files=all"),
+        log: run("git log --format=%s"),
+        tree: run(treeOf),
+        refs: run("git for-each-ref --format='%(refname)' refs/t3"),
+      }),
+    );
+
+  const thread = yield* launch(true);
+  const first = yield* look(thread.threadId);
+
+  const [commit, changes] = yield* Effect.all([
+    git("for-each-ref", "--format=%(objectname)", `refs/t3/vm/*/folder/commit`),
+    git("for-each-ref", "--format=%(objectname)", `refs/t3/vm/*/folder/changes`),
+  ]);
+  const expectedTree = yield* git("rev-parse", `${changes}^{tree}`);
+  const status = [
+    " D deleted",
+    " M edited",
+    " D renamed",
+    " M script",
+    " M staged",
+    "?? link",
+    '?? "moved here"',
+    "?? untracked",
+  ];
+  const hasAll = (found: typeof first) =>
+    found.tree === expectedTree &&
+    found.status
+      .split("\n")
+      .map((line) => line.trim())
+      .toSorted()
+      .join() ===
+      status
+        .map((line) => line.trim())
+        .toSorted()
+        .join() &&
+    found.log === "Unpushed two\nUnpushed one\nPushed\nInitial commit" &&
+    found.refs === "";
+
+  const other = yield* launch(false);
+  const fetched = yield* inVm(other.threadId, (run) =>
+    run(
+      [
+        `git ls-remote origin | grep -cE '${commit}|${changes}'`,
+        ...[commit, changes].flatMap((id) => [
+          `git cat-file -e ${id} && echo in the layer`,
+          `git fetch origin ${id} && echo fetched`,
+        ]),
+        "git log -1 --format=%s",
+      ].join("; "),
+    ),
+  );
+
+  yield* client["threads.deleteVm"]({ threadId: thread.threadId });
+  const recreated = yield* look(thread.threadId);
+  const pushed = yield* inVm(thread.threadId, (run) =>
+    run(
+      "git add edited && git -c user.name=t3 -c user.email=t3@example.invalid commit -qm 'Of the agent' && git push -q origin HEAD && echo pushed",
+    ),
+  );
+  const landed = yield* input
+    .git(origin, ["log", "--format=%s", `main..${thread.branch}`])
+    .pipe(Effect.orElseSucceed(() => ""));
+  yield* client["threads.deleteVm"]({ threadId: thread.threadId });
+  const afterPush = yield* look(thread.threadId);
+  const after = yield* folder;
+  const describe = (found: typeof first) =>
+    `status: ${found.status.replaceAll("\n", ", ") || "clean"}; log: ${found.log.replaceAll("\n", ", ")}; refs/t3: ${found.refs || "none"}; same files: ${found.tree === expectedTree}`;
+  return [
+    check(
+      P,
+      "The VM starts with the folder's commits and its uncommitted files, still uncommitted",
+      shown.unpushedCommits === 2 && shown.uncommittedFiles === status.length && hasAll(first),
+      `shown: ${shown.unpushedCommits} commits, ${shown.uncommittedFiles} files; ${describe(first)}`,
+    ),
+    check(
+      P,
+      "Another VM of the project can't get either",
+      fetched === "0\nPushed",
+      fetched.replaceAll("\n", ", "),
+    ),
+    check(
+      P,
+      "A VM deleted before the first push starts with them again",
+      hasAll(recreated),
+      describe(recreated),
+    ),
+    check(
+      P,
+      "The first push has the agent's commit and the user's, and nothing else",
+      pushed === "pushed" && landed === "Of the agent\nUnpushed two\nUnpushed one",
+      `push: ${pushed || "(refused)"}; ${landed.replaceAll("\n", ", ")}`,
+    ),
+    check(
+      P,
+      "A VM deleted after it starts from the push, without the old files",
+      afterPush.status === "" && afterPush.log.startsWith("Of the agent\nUnpushed two"),
+      describe(afterPush),
+    ),
+    check(
+      P,
+      "The project folder, its index, branches and stash stay as they were",
+      before === after,
+      before === after ? "no difference" : `before: ${before}; after: ${after}`,
+    ),
+  ];
+});
+
 const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   terminal: GuestTerminal,
   input: {
@@ -3624,6 +3842,17 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           lan: decoy,
           source: yield* fs.readFileString(path.join(probeFolder, "hostile-page.ts")),
         })),
+      );
+      checks.push(
+        ...(yield* Effect.scoped(
+          proveFolder({
+            client,
+            projectId: yield* createProject("vm-prove folder", fixtures.folder.project),
+            modelSelection,
+            ...fixtures.folder,
+            git: fixtures.git,
+          }),
+        )),
       );
       checks.push(
         ...(yield* proveCredentials(terminal, {
