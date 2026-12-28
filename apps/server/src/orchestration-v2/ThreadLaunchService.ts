@@ -444,7 +444,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const vmRuntime = yield* VmRuntime;
   const vmBranches = yield* VmBranches;
-  // From looking whether a thread exists until it is claimed, so that no launch replaces another's.
+  // From looking whether a thread is taken until it is, so that no launch replaces another's.
   const folderCaptures = yield* KeyedLock.make<ThreadId>();
   const hostThreads = yield* HostThreads;
   // A launch on an existing branch that names none gets the default one in a VM, and records the
@@ -461,6 +461,26 @@ const make = Effect.gen(function* () {
   const preparationScope = yield* Scope.make("sequential");
   const scheduledLaunches = yield* Ref.make<ReadonlySet<CommandId>>(new Set());
   yield* Effect.addFinalizer(() => Scope.close(preparationScope, Exit.void));
+
+  // Refs with the user's files, left by a server that ended between recording them and starting the
+  // thread. Read before any launch can add its own.
+  const unclaimedFolders = yield* vmBranches.unclaimedFolders;
+  yield* Effect.forEach(
+    unclaimedFolders,
+    ({ vmId, cwd }) => {
+      const threadId = ThreadId.make(vmId);
+      // By its events, not its projection, which may be behind. A deleted thread's refs go with it.
+      const settle = threads
+        .getThreadEventSequence(threadId)
+        .pipe(
+          Effect.flatMap((sequence) =>
+            sequence > 0 ? vmBranches.keepFolder(vmId) : vmBranches.dropFolder({ vmId, cwd }),
+          ),
+        );
+      return folderCaptures.withLock(threadId, settle).pipe(Effect.ignoreCause({ log: true }));
+    },
+    { discard: true },
+  ).pipe(Effect.forkIn(preparationScope));
 
   const mapError =
     (input: PreparationInput, operation: ThreadLaunchError["operation"], threadId?: ThreadId) =>
@@ -2113,6 +2133,10 @@ const make = Effect.gen(function* () {
                 .pipe(Effect.mapError(mapError(input, "create-thread", candidateThreadId)))) !==
               null;
         if (isTaken) return yield* claim;
+        if (input.reuseExistingThread === true) {
+          // Another launch into it may have been claimed since the check above.
+          yield* validateReusableThread(input, candidateThreadId);
+        }
         const vmId = VmId.make(candidateThreadId);
         yield* captureFolder(vmId, project.workspaceRoot, workspaceStrategy, localChanges).pipe(
           Effect.catchIf(
@@ -2123,12 +2147,13 @@ const make = Effect.gen(function* () {
         );
         if (localChanges === undefined) return yield* claim;
         return yield* claim.pipe(
+          Effect.tap(() => vmBranches.keepFolder(vmId)),
           Effect.onError(() =>
             readReceipt(input, input.commandId).pipe(
               Effect.flatMap((receipt) =>
                 // An accepted claim's retry still needs what was recorded.
                 Option.isSome(receipt) && receipt.value.status === "accepted"
-                  ? Effect.void
+                  ? vmBranches.keepFolder(vmId)
                   : vmBranches.dropFolder({ vmId, cwd: project.workspaceRoot }),
               ),
               Effect.ignore,
@@ -2136,69 +2161,88 @@ const make = Effect.gen(function* () {
           ),
         );
       });
-      const claimed = yield* vm && Option.isNone(launchReceipt)
-        ? folderCaptures.withLock(candidateThreadId, claimWithFolder)
-        : claim;
-      const threadId =
-        claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
-          .threadId ?? candidateThreadId;
-      const committedThread = yield* threads
-        .getThreadShell(threadId)
-        .pipe(Effect.mapError(mapError(input, "resolve-project", threadId)));
-      if (committedThread?.projectId !== input.projectId) {
-        return yield* mapError(input, "resolve-project", threadId)("Project identity changed.");
-      }
-      let runId: RunId | null = null;
-      let messageSequence: number | undefined;
-      let messageWasAlreadyAccepted = false;
-      if (initialMessage !== undefined) {
-        // A new thread's claim carries its first message. A reused thread, or a replayed
-        // claim that carried none, takes it in a command of its own.
-        let accepted = claimed;
-        if (!claimed.storedEvents.some((stored) => stored.event.type === "run.created")) {
-          const messageCommandId = initialMessageCommandId(input.commandId);
-          const messageReceipt = yield* readReceipt(input, messageCommandId);
-          messageWasAlreadyAccepted = Option.isSome(messageReceipt);
-          accepted = yield* threads
-            .dispatch({
-              ...initialMessage,
-              type: "message.dispatch",
-              commandId: messageCommandId,
+      const send = Effect.gen(function* () {
+        const claimed = yield* vm && Option.isNone(launchReceipt) ? claimWithFolder : claim;
+        const threadId =
+          claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
+            .threadId ?? candidateThreadId;
+        const committedThread = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError(mapError(input, "resolve-project", threadId)));
+        if (committedThread?.projectId !== input.projectId) {
+          return yield* mapError(input, "resolve-project", threadId)("Project identity changed.");
+        }
+        let runId: RunId | null = null;
+        let messageSequence: number | undefined;
+        let messageWasAlreadyAccepted = false;
+        if (initialMessage !== undefined) {
+          // A new thread's claim carries its first message. A reused thread, or a replayed
+          // claim that carried none, takes it in a command of its own.
+          let accepted = claimed;
+          if (!claimed.storedEvents.some((stored) => stored.event.type === "run.created")) {
+            const messageCommandId = initialMessageCommandId(input.commandId);
+            const messageReceipt = yield* readReceipt(input, messageCommandId);
+            messageWasAlreadyAccepted = Option.isSome(messageReceipt);
+            accepted = yield* threads
+              .dispatch({
+                ...initialMessage,
+                type: "message.dispatch",
+                commandId: messageCommandId,
+                threadId,
+                modelSelection: input.modelSelection,
+                dispatchMode: { type: "defer_start", workspaceStrategy },
+                createdBy: input.createdBy,
+                creationSource: input.creationSource,
+              })
+              .pipe(
+                // An agent's launch can land on a thread that a replay, or a concurrent
+                // launch with the same key, created with broader modes. The orchestrator
+                // refuses the message under the thread's lock; the user's own clients
+                // launch into their own drafts, whatever modes those hold.
+                input.createdBy === "agent"
+                  ? Effect.provideService(DispatchModeLimit, {
+                      runtimeMode: input.runtimeMode,
+                      interactionMode: input.interactionMode,
+                    })
+                  : (effect) => effect,
+                Effect.mapError(mapError(input, "dispatch-message", threadId)),
+              );
+          }
+          // A concurrent retry can read no receipt and still replay the dispatch.
+          messageWasAlreadyAccepted ||= accepted.replayed === true;
+          messageSequence = accepted.sequence;
+          const runCreated = accepted.storedEvents.find(
+            (stored) => stored.event.type === "run.created",
+          );
+          runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
+          if (runId === null) {
+            return yield* mapError(
+              input,
+              "dispatch-message",
               threadId,
-              modelSelection: input.modelSelection,
-              dispatchMode: { type: "defer_start", workspaceStrategy },
-              createdBy: input.createdBy,
-              creationSource: input.creationSource,
-            })
-            .pipe(
-              // An agent's launch can land on a thread that a replay, or a concurrent
-              // launch with the same key, created with broader modes. The orchestrator
-              // refuses the message under the thread's lock; the user's own clients
-              // launch into their own drafts, whatever modes those hold.
-              input.createdBy === "agent"
-                ? Effect.provideService(DispatchModeLimit, {
-                    runtimeMode: input.runtimeMode,
-                    interactionMode: input.interactionMode,
-                  })
-                : (effect) => effect,
-              Effect.mapError(mapError(input, "dispatch-message", threadId)),
-            );
+            )("Initial message was accepted without a durable run.");
+          }
         }
-        // A concurrent retry can read no receipt and still replay the dispatch.
-        messageWasAlreadyAccepted ||= accepted.replayed === true;
-        messageSequence = accepted.sequence;
-        const runCreated = accepted.storedEvents.find(
-          (stored) => stored.event.type === "run.created",
-        );
-        runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
-        if (runId === null) {
-          return yield* mapError(
-            input,
-            "dispatch-message",
-            threadId,
-          )("Initial message was accepted without a durable run.");
-        }
-      }
+        return {
+          claimed,
+          threadId,
+          committedThread,
+          runId,
+          messageSequence,
+          messageWasAlreadyAccepted,
+        };
+      });
+      // Through the message: a reused thread is empty until it has one.
+      const {
+        claimed,
+        threadId,
+        committedThread,
+        runId,
+        messageSequence,
+        messageWasAlreadyAccepted,
+      } = yield* vm && Option.isNone(launchReceipt)
+        ? folderCaptures.withLock(candidateThreadId, send)
+        : send;
 
       // Fork preparation before the full projection read; it is only part of the reply.
       // An empty launch has no run to resume: its retry prepares the worktree again

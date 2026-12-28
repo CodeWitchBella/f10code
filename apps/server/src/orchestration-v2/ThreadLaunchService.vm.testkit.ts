@@ -93,6 +93,7 @@ interface HarnessOptions {
   readonly online?: () => boolean;
   /** Whether the project folder has another commit than the user was shown. */
   readonly folderMoved?: () => boolean;
+  readonly unclaimedFolders?: ReadonlyArray<string>;
 }
 
 /** The real launch over a repository whose Git writes are recorded instead of run. */
@@ -100,7 +101,8 @@ const makeHarness = (options: HarnessOptions = {}) => {
   type Branches = Context.Service.Shape<typeof VmBranches>;
   const startedBranches: Array<Parameters<Branches["start"]>[0]> = [];
   const renamedBranches: Array<Parameters<Branches["rename"]>[0]> = [];
-  const folderCalls: Array<"captured" | "dropped"> = [];
+  const folderCalls: Array<"captured" | "dropped" | "kept"> = [];
+  const droppedFolders: Array<string> = [];
   const createdWorktrees: Array<Parameters<Git["createWorktree"]>[0]> = [];
   const setupCalls: Array<ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput> = [];
   const { firstCheck } = options;
@@ -155,7 +157,18 @@ const makeHarness = (options: HarnessOptions = {}) => {
         options.folderMoved?.() === true
           ? Effect.fail(new VmLocalChangesError({ reason: "moved" }))
           : Effect.sync(() => void folderCalls.push("captured")),
-      dropFolder: () => Effect.sync(() => void folderCalls.push("dropped")),
+      dropFolder: ({ vmId }) =>
+        Effect.sync(() => {
+          folderCalls.push("dropped");
+          droppedFolders.push(vmId);
+        }),
+      keepFolder: () => Effect.sync(() => void folderCalls.push("kept")),
+      unclaimedFolders: Effect.succeed(
+        (options.unclaimedFolders ?? []).map((id) => ({
+          vmId: VmId.make(id),
+          cwd: project.workspaceRoot,
+        })),
+      ),
       rename: (input) =>
         Effect.sync(() => {
           renamedBranches.push(input);
@@ -263,6 +276,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
     folderCalls,
     renamedBranches,
     createdWorktrees,
+    droppedFolders,
     setupCalls,
     layer: Layer.fresh(ScheduledTasks.layer).pipe(Layer.provideMerge(layerLaunch)),
   };
@@ -631,7 +645,7 @@ it.effect("only a person's launch brings the folder's changes, as they were show
         message: "Go on with this",
         workspace: { type: "worktree", baseRef: "main" },
       }),
-      localChanges: { head, branch: "main" },
+      localChanges: { head, branch: "main", fingerprint: "shown" },
     };
     const refusal = (launch: ThreadLaunch.ThreadLaunchInput) =>
       launches.launch(launch).pipe(
@@ -658,7 +672,7 @@ it.effect("only a person's launch brings the folder's changes, as they were show
     assert.deepInclude(harness.startedBranches[0], { startPoint: head, fromFolder: true });
     folderMoved = true;
     yield* launches.launch(input);
-    assert.deepEqual(harness.folderCalls, ["captured"]);
+    assert.deepEqual(harness.folderCalls, ["captured", "kept"]);
 
     // A client whose answer got lost sends the thread again under a new command, with or without them.
     folderMoved = false;
@@ -666,7 +680,7 @@ it.effect("only a person's launch brings the folder's changes, as they were show
     for (const [index, launch] of [input, plain].entries()) {
       const commandId = CommandId.make(`command:folder:again:${index}`);
       yield* launches.launch({ ...launch, commandId }).pipe(Effect.flip);
-      assert.deepEqual(harness.folderCalls, ["captured"]);
+      assert.deepEqual(harness.folderCalls, ["captured", "kept"]);
     }
     // A refused launch leaves nothing of the user's files, though it has a receipt.
     yield* threads.dispatch({
@@ -677,7 +691,40 @@ it.effect("only a person's launch brings the folder's changes, as they were show
     yield* launches
       .launch({ ...input, commandId: CommandId.make("command:folder:deleted") })
       .pipe(Effect.flip);
-    assert.deepEqual(harness.folderCalls, ["captured", "captured", "dropped"]);
+    assert.deepEqual(harness.folderCalls, ["captured", "kept", "captured", "dropped"]);
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("only one of two launches into an empty thread captures the folder", () => {
+  const harness = vmHarness({
+    vmOnly: true,
+    defaultBranch: "main",
+    unclaimedFolders: ["thread:launch:crashed"],
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const thread = "thread:launch:folder-reused";
+    yield* launches.launch(launchInput({ command: "command:folder-idle", thread }));
+    const launch = (command: string) =>
+      launches
+        .launch({
+          ...launchInput({
+            command,
+            thread,
+            message: "Go on with this",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+          reuseExistingThread: true,
+          localChanges: { head: "a".repeat(40), branch: "main", fingerprint: "shown" },
+        })
+        .pipe(Effect.option);
+    const launched = yield* Effect.all([launch("command:folder-a"), launch("command:folder-b")], {
+      concurrency: "unbounded",
+    });
+    assert.equal(launched.filter(Option.isSome).length, 1);
+    assert.equal(harness.folderCalls.filter((call) => call === "captured").length, 1);
+    // One each: the first launch carried nothing, and a server that ended left the other.
+    assert.deepEqual(harness.droppedFolders.toSorted(), ["thread:launch:crashed", thread]);
   }).pipe(Effect.provide(harness.layer));
 });
 
