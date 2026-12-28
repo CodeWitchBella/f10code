@@ -5,7 +5,6 @@ import {
   CommandId,
   EventId,
   GUEST_HISTORY_ROUTE,
-  GUEST_RENDER_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
   GuestStreamEvent,
@@ -25,7 +24,6 @@ import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -401,42 +399,4 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
       assert.isTrue(decodedHistory.items.some((row) => row.item.id === olderItemId));
     }),
   ).pipe(Effect.provide(makeLayerGuest())),
-);
-
-it.effect("serves a shared render as a page the browser keeps offline", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "guest-render-" });
-    const path = `${directory}/render.html`;
-    yield* fs.writeFileString(path, "<h1>Shared</h1>");
-    const layerApp = GuestHttp.layer.pipe(
-      Layer.provideMerge(
-        Layer.effect(
-          GuestShareService.GuestShareService,
-          GuestShareService.GuestShareService.useSync((shares) => ({
-            ...shares,
-            render: () => Effect.succeed({ path, title: "Shared" }),
-          })),
-        ).pipe(Layer.provide(makeLayerGuest())),
-      ),
-      Layer.provideMerge(
-        Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer, NodeCrypto.layerDigest),
-      ),
-    );
-    const { handler, dispose } = HttpRouter.toWebHandler(layerApp, { disableLogger: true });
-    yield* Effect.addFinalizer(() => Effect.promise(dispose));
-    const shareId = "share-render".padEnd(22, "A");
-    const asGuest = guestRequest(shareId);
-    const response = yield* Effect.promise(() =>
-      handler(
-        new Request(
-          `http://192.168.1.20${GUEST_RENDER_ROUTE}?${GUEST_SHARE_PARAM}=${shareId}&item=render`,
-        ),
-        asGuest,
-      ),
-    );
-    assert.strictEqual(response.status, 200);
-    assert.strictEqual(response.headers.get("connection-allowlist"), "(response-origin)");
-    assert.strictEqual(response.headers.get("x-dns-prefetch-control"), "off");
-  }).pipe(Effect.provide(NodeServices.layer)),
 );

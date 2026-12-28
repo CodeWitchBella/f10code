@@ -4,7 +4,6 @@ import {
   GUEST_HISTORY_ROUTE,
   GUEST_ITEM_ROUTE,
   GUEST_MEDIA_ROUTE,
-  GUEST_RENDER_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
   GUEST_MESSAGE_MAX_ATTACHMENT_BYTES,
@@ -26,10 +25,8 @@ import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse, Multipart } from "effect/http";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
-import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
-
 import { eventStreamResponse } from "../eventStreamResponse.ts";
-import { assetFileResponse, downloadContentDisposition } from "../http.ts";
+import { downloadContentDisposition } from "../http.ts";
 import { RtcChannelRequest } from "../rtc/RtcChannelRequest.ts";
 import type { GuestUpload } from "./guestAttachments.ts";
 import {
@@ -247,31 +244,6 @@ const sessionRoute = HttpRouter.add(
   }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
 );
 
-// The response carries the asset route's sandbox CSP: the page gets an opaque origin, so its
-// scripts cannot call these routes as the guest.
-const renderRoute = HttpRouter.add(
-  "GET",
-  GUEST_RENDER_ROUTE,
-  Effect.gen(function* () {
-    const itemId = yield* itemParam;
-    if (!itemId) return yield* badRequest;
-    const guestShares = yield* GuestShareService;
-    return yield* guestShares.render(yield* guestOf, itemId).pipe(
-      Effect.flatMap(({ path, title }) =>
-        assetFileResponse({
-          path,
-          mimeType: "text/html",
-          fileName: htmlRenderFileName(title),
-          // The guest page is the only reader of this route, and it frames it.
-          framed: true,
-        }),
-      ),
-      // Each load re-checks the share, so a closed, replaced, or expired link stops it at once.
-      Effect.map((response) => HttpServerResponse.setHeaders(response, NO_STORE)),
-    );
-  }).pipe(Effect.catchTags({ GuestShareAccessError: errorResponse })),
-);
-
 const itemRoute = HttpRouter.add(
   "GET",
   GUEST_ITEM_ROUTE,
@@ -394,7 +366,6 @@ export const layer = Layer.mergeAll(
   sessionRoute,
   submitRoute,
   streamRoute,
-  renderRoute,
   itemRoute,
   historyRoute,
   commandOutputRoute,

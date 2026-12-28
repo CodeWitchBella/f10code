@@ -22,7 +22,6 @@ import {
   type ThreadGuestShare,
   TurnItemId,
 } from "@t3tools/contracts";
-import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -42,8 +41,6 @@ import {
   createAttachmentId,
   removeAttachmentFiles,
   resolveAttachmentPath,
-  resolveAttachmentPathById,
-  threadHtmlRenderAttachmentIds,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as CommandOutputHub from "../orchestration-v2/CommandOutputHub.ts";
@@ -196,11 +193,6 @@ export class GuestShareService extends Context.Service<
         readonly pruneOffWindowMessages?: boolean;
       },
     ) => Effect.Effect<Stream.Stream<GuestStreamEvent>, GuestShareAccessError>;
-    /** The file of an HTML render in the shared thread, and its title. */
-    readonly render: (
-      guest: GuestShareId,
-      itemId: string,
-    ) => Effect.Effect<{ readonly path: string; readonly title: string }, GuestShareAccessError>;
     /** One item of the shared thread, as the owner's expanded row loads it, without file diffs. */
     readonly item: (
       guest: GuestShareId,
@@ -748,22 +740,6 @@ const make = Effect.gen(function* () {
     return item === null ? yield* unavailable : { thread, share, item };
   });
 
-  const render = Effect.fn("GuestShareService.render")(function* (
-    guest: GuestShareId,
-    itemId: string,
-  ) {
-    const { item } = yield* threadItem(guest, itemId);
-    if (item.type !== "dynamic_tool") return yield* unavailable;
-    const reference = htmlRenderFromToolItem(item);
-    const [attachmentId] = threadHtmlRenderAttachmentIds(item.threadId, [item]);
-    const path =
-      attachmentId === undefined
-        ? null
-        : resolveAttachmentPathById({ attachmentsDir, attachmentId });
-    if (reference === undefined || path === null) return yield* unavailable;
-    return { path, title: reference.title };
-  });
-
   const item = Effect.fn("GuestShareService.item")(function* (guest: GuestShareId, itemId: string) {
     const { item } = yield* threadItem(guest, itemId);
     const detail = projectTurnItemForDetail(item);
@@ -908,7 +884,6 @@ const make = Effect.gen(function* () {
     takeMessage,
     submit,
     stream,
-    render,
     item,
     history,
     commandOutput,

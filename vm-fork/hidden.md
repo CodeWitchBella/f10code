@@ -86,6 +86,8 @@ The code behind each entry is still there; **Where** names the condition that hi
   must be isolated and offline. The hosted page's content security policy allows no frame that is both, since a frame from a
   blob URL or `srcdoc` inherits the policy, and a sandboxed frame bypasses the Service Worker.
 - **To bring it back:** for visuals, a frame page on the web app's host, sandboxed by its own response headers, that takes the HTML by message.
+  The server needs a guest route for the HTML again, limited to visuals of the shared thread.
   For players, a full blob of the file, or a Service Worker the guest page may use.
 - **Where:** `renderHtmlRender` in `apps/web/src/components/guest/GuestPage.tsx`, and `playable` in
-  `apps/web/src/components/chat/TimelineUserMessageRow.tsx`. The server still serves both to guests.
+  `apps/web/src/components/chat/TimelineUserMessageRow.tsx`. The server still serves videos
+  and audio to guests.

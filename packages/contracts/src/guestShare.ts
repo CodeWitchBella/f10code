@@ -165,8 +165,6 @@ export const GUEST_ROUTE_PREFIX = "/api/guest";
  */
 export const GUEST_SHARE_PARAM = "share";
 
-/** Serves one HTML render in the shared thread: `?share=<share id>&item=<turn item id>`. */
-export const GUEST_RENDER_ROUTE = `${GUEST_ROUTE_PREFIX}/render`;
 /** One item of the shared thread, as an expanded row loads it: `?share=<share id>&item=<id>`. */
 export const GUEST_ITEM_ROUTE = `${GUEST_ROUTE_PREFIX}/item`;
 /**
