@@ -599,7 +599,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   published one. The uncommitted files are a second commit on top, made with an index of its own, that
   only this VM can fetch, until its first push or save, under a ref the guest applies and drops. It must
   never become a start, a parent or part of a layer or setup image: a push would publish it, and other
-  VMs would get it. Only the user's own launch may ask, with the HEAD they were shown; an agent or a
+  VMs would get it. Only the user's own launch may ask, with the HEAD and the number of files they were shown; an agent or a
   schedule would hand over files nobody looked at.
 - **Git must delete nothing through that repository.** The objects in it are the user's and nearly all
   the refs that need them are missing, so to `git gc` the user's unpushed branches, stashes and

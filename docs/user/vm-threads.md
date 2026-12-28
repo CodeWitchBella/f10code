@@ -249,13 +249,13 @@ Take a thread back with the **×** beside it. That works at once, but what the a
 
 ## Include your local changes
 
-When your project folder has commits you haven't pushed or files you haven't committed, a new thread offers to **Include** them and says how many there are. It's off by default. With it on, the VM starts on what your folder has: the same commit, with the same files still uncommitted, deleted files and new ones included. Ignored files stay out, and nothing in your project folder changes.
+When your project folder has commits you haven't pushed or files you haven't committed, a new thread offers to **Include** them and says how many there are, with the names of the first new files: check those for secrets. It's off by default. With it on, the VM starts on what your folder has: the same commit, with the same files still uncommitted, deleted files and new ones included. Ignored files stay out, unless you force-added them to Git: those arrive, but the VM's `git status` doesn't list them. Files you marked with `git update-index --assume-unchanged` or `--skip-worktree` arrive without your changes. Nothing in your project folder changes.
 
 - It works with the branch your folder has checked out, as **Existing branch** or as the base of a **New branch**. Turning it on picks that branch, and picking another turns it off.
 - **The commits are pushed when the agent pushes its branch**, since they are part of it. The uncommitted files are pushed only if the agent commits them.
 - Only this thread's VM gets them. Your other local branches stay invisible to it too.
-- The VM gets your folder as it is when you send. If you commit or switch branches just before, T3 Code refuses and shows the new state.
-- It refuses, and names the files, when there are merge conflicts, changes in submodules or nested repositories, changed Git LFS files, or more than 50 MiB of uncommitted files. If the remote has commits on the branch that your folder doesn't, pull first or start a new branch.
+- The VM gets your folder as it is when you send. If its branch, its commit or the number of uncommitted files is no longer what you were shown, T3 Code refuses, so that you can check it and send again. That also goes for a message that waited on your phone.
+- It refuses, and names the files, when there are merge conflicts, changes in submodules or nested repositories, worktrees inside the folder that Git doesn't ignore, files it can't read, Git LFS files that changed or that are in your unpushed commits, or more than 50 MiB of uncommitted files. If the remote has commits on the branch that your folder doesn't, pull first or start a new branch.
 - Until the first push, a VM you [delete](#stop-or-delete-a-vm) starts from the same commits and files again. A subagent can't get a VM of its own until then if the folder's commit isn't on the remote.
 
 Scheduled tasks and threads that agents start always work from the remote.
