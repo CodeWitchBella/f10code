@@ -1,3 +1,4 @@
+import { GUEST_LINK_REFUSAL } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import * as DateTime from "effect/DateTime";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -295,6 +296,10 @@ export const INVALID_RTC_PAIRING_LINK = msg(
   "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
 );
 
+/** Why an encrypted link that isn't a pairing link can't add an environment. */
+export const rtcPairingLinkRefusal = (link: { readonly _tag: "Invalid" | "Guest" }) =>
+  link._tag === "Guest" ? GUEST_LINK_REFUSAL : INVALID_RTC_PAIRING_LINK;
+
 export type RemotePairingFields =
   | { readonly kind: "bearer"; readonly host: string; readonly pairingCode: string }
   /** The whole link, fragment included: the code, key hash and mailbox all live there. */
@@ -313,7 +318,7 @@ export function parseRemotePairingFields(
     if (refusal !== null) throw new Error(resolve(refusal));
     return { kind: "rtc", pairingLink: input.host.trim() };
   }
-  if (rtc._tag !== "NotRtc") throw new Error(resolve(INVALID_RTC_PAIRING_LINK));
+  if (rtc._tag !== "NotRtc") throw new Error(resolve(rtcPairingLinkRefusal(rtc)));
   if (DIRECT_PAIRING_REFUSAL !== null) throw new Error(resolve(DIRECT_PAIRING_REFUSAL));
   const parsedPairingUrl = parsePairingUrlFields(input.host);
   if (parsedPairingUrl) return { kind: "bearer", ...parsedPairingUrl };

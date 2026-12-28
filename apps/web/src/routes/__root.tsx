@@ -57,7 +57,6 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
-import { GUEST_PAGE_PATH } from "../guestPage";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { type RtcPairingHost, takeRtcPairingRequest } from "../rtc/rtcPairingGate";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
@@ -78,16 +77,6 @@ let hostedPairingPageOpened = false;
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
     if (location.pathname !== "/pair") hostedPairingPageOpened = false;
-    // Guest links open on the owner's tunnel host in a browser with no T3 session, and must
-    // not trigger pairing or an environment connection.
-    if (location.pathname === GUEST_PAGE_PATH) {
-      return {
-        authGateState: {
-          status: "guest",
-        } as const,
-      };
-    }
-
     // Before hosted pairing and the server auth gate: both would send the link's code to a host
     // other than the environment it names.
     const rtcPairing = takeRtcPairingRequest(location.pathname);

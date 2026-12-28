@@ -72,6 +72,7 @@ import {
   parseManualDesktopSshTarget,
   parsePairingUrlFields,
   parseRemotePairingFields,
+  rtcPairingLinkRefusal,
   formatDesktopSshConnectionError,
 } from "./ConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -680,7 +681,7 @@ export function AddEnvironmentDialog({
       {rtcPairingLink._tag === "Valid" ? (
         renderRtcPairingFields(new URL(rtcPairingLink.fragment.nt).host)
       ) : rtcPairingLink._tag !== "NotRtc" ? (
-        <p className="text-xs text-destructive">{m(INVALID_RTC_PAIRING_LINK)}</p>
+        <p className="text-xs text-destructive">{m(rtcPairingLinkRefusal(rtcPairingLink))}</p>
       ) : linkOnly ? null : (
         <div>
           <span className="mt-1 block text-2xs text-muted-foreground">

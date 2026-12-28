@@ -187,10 +187,12 @@ describe("RTC pairing links", () => {
   it("pairs no guest link as an environment", () => {
     const guest = `${link.replace("/pair#", "/guest#")}&g=q83vEjRWeJASNFZ4kBI0Vg`;
     expect(parsePairingUrlFields(guest)).toBeNull();
-    expect(() => parseRemotePairingFields({ host: guest, pairingCode: "" })).toThrow();
+    expect(() => parseRemotePairingFields({ host: guest, pairingCode: "" })).toThrow(
+      "This is a guest link.",
+    );
     __resetRtcPairingRequestForTests();
     const history = { state: null, replaceState: () => {} };
-    expect(takeRtcPairingRequest("/pair", history, guest)).toEqual({ _tag: "Invalid" });
+    expect(takeRtcPairingRequest("/pair", history, guest)).toEqual({ _tag: "Guest" });
     __resetRtcPairingRequestForTests();
   });
 });

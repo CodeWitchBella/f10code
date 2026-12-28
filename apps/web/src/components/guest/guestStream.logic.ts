@@ -201,15 +201,6 @@ export function formatGuestExpiry(
     : resolve(msg`${{ minutes }}m left`);
 }
 
-/**
- * The share an invite (`<shareId>.<signature>`) opens. Only used to name the share in the page
- * URL and to find this browser's session for it; the server checks the signature.
- */
-export function inviteShareId(credential: string): string | null {
-  const [shareId, signature] = credential.split(".");
-  return shareId && signature ? shareId : null;
-}
-
 /** Where the guest page loads a file of the shared thread or of a waiting message. */
 export const guestAttachmentUrl = (shareId: string, attachmentId: string) =>
   `${GUEST_ATTACHMENT_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&id=${encodeURIComponent(attachmentId)}`;

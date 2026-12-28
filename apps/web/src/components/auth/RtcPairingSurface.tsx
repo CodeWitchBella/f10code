@@ -16,7 +16,7 @@ import { hostedNtfyRefusal } from "../../hostedApp";
 import type { RtcPairingHost, RtcPairingRequest } from "../../rtc/rtcPairingGate";
 import { savedEncryptedPairingLabel } from "../../rtc/rtcRepair";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { INVALID_RTC_PAIRING_LINK } from "../settings/ConnectionsSettings.logic";
+import { rtcPairingLinkRefusal } from "../settings/ConnectionsSettings.logic";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -43,12 +43,12 @@ export function RtcPairingSurface({
   const [errorMessage, setErrorMessage] = useState("");
   const openApp = () => void navigate({ to: "/", replace: true });
 
-  if (request._tag === "Invalid") {
+  if (request._tag !== "Valid") {
     return (
       <StandalonePage>
         <StandalonePageHeader
-          title={gt`Pairing link not valid`}
-          description={m(INVALID_RTC_PAIRING_LINK)}
+          title={request._tag === "Guest" ? gt`Not a pairing link` : gt`Pairing link not valid`}
+          description={m(rtcPairingLinkRefusal(request))}
         />
         <div className="mt-6">
           <Button size="sm" variant="outline" onClick={openApp}>

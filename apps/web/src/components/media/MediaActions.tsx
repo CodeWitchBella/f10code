@@ -22,7 +22,7 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages, msg } from "gt-react";
-import { useRef, useState, type ReactElement } from "react";
+import { use, useRef, useState, type ReactElement } from "react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
@@ -36,6 +36,7 @@ import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { downloadMedia, readMediaBlob, readMediaPng } from "./mediaContent";
+import { PageMediaContext } from "./pageMedia";
 import { focusedClipboard } from "../../threadPopoutStore";
 
 export interface MediaActionSource {
@@ -75,6 +76,7 @@ export function useMediaActions(source: MediaActionSource) {
     hostEnvironmentId === null ? null : environmentSession.sessionStateAtom(hostEnvironmentId),
   );
   const hostFiles = useHostFiles(null);
+  const pageMedia = use(PageMediaContext);
   const canReadMedia =
     hostEnvironmentId === null ||
     (hostFiles &&
@@ -96,7 +98,14 @@ export function useMediaActions(source: MediaActionSource) {
       if (!source.src) {
         throw new Error(m(msg("This media is unavailable. Try reopening the preview.")));
       }
-      return source.src;
+      if (pageMedia?.loads(source.src) !== true) return source.src;
+      const { url, release } = pageMedia.acquire(source.src);
+      try {
+        return await url;
+      } finally {
+        // Past the read of it that follows.
+        setTimeout(release, 60_000);
+      }
     }
     const { environmentId, resource } = source.asset;
     const connection = readHttpPreparedConnection(environmentId);

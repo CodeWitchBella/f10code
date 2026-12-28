@@ -1,3 +1,5 @@
+// First: takes a guest link out of the address bar before anything else can read it.
+import { guestAddress } from "./guest/guestAddress";
 import { showBootError } from "./lib/bootError";
 import { chunkLoadState, handleChunkLoadErrors } from "./lib/chunkReloadGuard";
 
@@ -11,7 +13,7 @@ for (const name of ["dispose", "asyncDispose"] as const) {
 }
 
 // Shared dev chunks need the React refresh preamble first. Catch failures before React mounts.
-export const boot = import("./main")
+export const boot = (guestAddress === null ? import("./main") : import("./guestMain"))
   .then(({ startup }) => startup)
   .catch((error: unknown) => {
     if (!chunkLoadState.reloadScheduled) showBootError(error);

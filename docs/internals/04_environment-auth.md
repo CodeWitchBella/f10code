@@ -60,7 +60,8 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   [GuestShareReconciler](../../apps/server/src/guest/GuestShareReconciler.ts) compares both rather
   than follow events. An expired share whose messages still wait for the owner stays on the thread,
   closed to the guest, until they are answered: only a share the gateway drops before its time closes
-  with them. Turning guest sharing off pauses guests, so nothing is revoked for it.
+  with them. Turning guest sharing off pauses guests, so nothing is revoked for it, and routes answer
+  `paused`, not `inactive`: a guest's browser deletes its keys on the latter.
 - **MCP clients (`mcp-client`) are a separate audience.** Outside agents authenticate on `/mcp` via
   PKCE OAuth ([McpOAuth](../../apps/server/src/auth/McpOAuth.ts)), with stateless client
   registration so unauthenticated callers cannot grow server state. Users grant read-only access or

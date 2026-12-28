@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type SyntheticEvent } from "react";
 import { isHeicImageFile } from "../../lib/imageCompression";
+import { usePageMediaUrl } from "./pageMedia";
 
 type AttachmentImageProps = ComponentProps<"img"> & {
   name: string;
@@ -16,8 +17,10 @@ export function AttachmentImage({
   mimeType,
   allowLargeFile = false,
   onDecodeError,
-  ...props
+  src: source,
+  ...rest
 }: AttachmentImageProps) {
+  const props = { ...rest, src: usePageMediaUrl(source) };
   const fallback =
     isHeicImageFile({ name, type: mimeType ?? "" }) ||
     /\.tiff?$/i.test(name) ||

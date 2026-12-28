@@ -58,6 +58,7 @@ import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { useEnvironmentHttpUnavailable } from "../../state/session";
 import { AttachmentImage } from "../media/AttachmentImage";
+import { PageMediaContext } from "../media/pageMedia";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
   buildAttachmentVideoAsset,
@@ -672,14 +673,16 @@ function UserTimelineRow({
   );
   const userImages = (messageWithPreviews.attachments ?? []).filter(isImageAttachment);
   const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
-  const userVideos = userFiles.filter(isVideoAttachment);
-  const userAudio = userFiles.filter(
+  // A page that loads its own media has nothing a player can stream from, so it lists the file.
+  const playable = use(PageMediaContext) === null ? userFiles : [];
+  const userVideos = playable.filter(isVideoAttachment);
+  const userAudio = playable.filter(
     (file) =>
       voiceMessageDuration(file) !== null ||
       (file.downloadable !== false && filePreviewKind(file) === "audio"),
   );
   const otherUserFiles = userFiles.filter(
-    (file) => !isVideoAttachment(file) && !userAudio.includes(file),
+    (file) => !userVideos.includes(file) && !userAudio.includes(file),
   );
   const unknownAttachments = (row.message.attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),

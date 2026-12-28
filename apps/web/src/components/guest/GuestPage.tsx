@@ -1,4 +1,4 @@
-import { APP_DISPLAY_NAME } from "~/branding";
+import { APP_BASE_NAME, APP_DISPLAY_NAME } from "~/branding";
 import { useBroadcastModeEnabled } from "~/hooks/useBroadcastMode";
 import {
   GUEST_MESSAGE_MAX_LENGTH,
@@ -7,7 +7,6 @@ import {
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
   GuestMessageId,
-  type GuestRedeemRequest,
   type GuestShareView,
   type GuestThreadModel,
   OrchestrationV2ThreadHistoryPage,
@@ -17,24 +16,30 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { isGuestRequestError } from "@t3tools/client-runtime/rtc/guest";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import {
   EMPTY_EARLIER_HISTORY_CONTINUATION_BUDGET,
   nextEarlierHistoryContinuationBudget,
 } from "@t3tools/client-runtime/state/thread-history-merge";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, PaperclipIcon, WifiOffIcon, XIcon } from "lucide-react";
 import {
   useEffect,
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { getMessages, msg, T, useGT, useMessages, type Msg } from "gt-react";
 
+import { followGuestEvents } from "~/guest/guestEvents";
+import { makeGuestMedia, readGuestFile } from "~/guest/guestFiles";
+import type { GuestLinkSession, GuestSessionState, GuestTrouble } from "~/guest/guestSession";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -42,6 +47,7 @@ import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
+import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
 import { GuestMessageAttachments } from "../chat/GuestMessageAttachments";
 import { HostImageUrlContext } from "../chat/hostImageUrl";
@@ -54,9 +60,12 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getDisplayModelName, getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import type { TimelineRow } from "../chat/timelineRowContext";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
-import { GuestHtmlRender } from "./GuestHtmlRender";
+import { PageMediaContext } from "../media/pageMedia";
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   applyGuestStreamEvent,
   formatGuestExpiry,
@@ -65,20 +74,11 @@ import {
   createGuestAttachmentUrls,
   guestFilesProblem,
   initialGuestStreamState,
-  inviteShareId,
   type GuestStreamState,
   parseGuestStreamEvent,
   unplacedGuestMessages,
 } from "./guestStream.logic";
 import { guestTurnItemSource } from "./guestTurnItemSource";
-
-interface GuestEntry {
-  /** Unspent invite from the URL hash, if this load came from a link. */
-  readonly credential: string | null;
-  readonly shareId: string | null;
-}
-
-let capturedEntry: GuestEntry | null = null;
 
 // A reload keeps the tab's session, so it keeps which messages still wait for a row too.
 const AWAITING_ROWS_KEY = "t3:guest-awaiting-rows";
@@ -103,89 +103,61 @@ function writeAwaitingRowIds(ids: ReadonlySet<GuestMessageId>) {
   } catch {}
 }
 
-/**
- * The invite credential travels in the URL hash so it never reaches a server log. It is read
- * once and removed from history, so it lives only in memory. Opening the page never redeems it:
- * only submitting a name does, so a reload before that leaves the link usable.
- */
-function takeGuestEntry(): GuestEntry {
-  if (capturedEntry === null) {
-    // A malformed fragment is an invalid link, not a crash.
-    let credential = "";
-    try {
-      credential = decodeURIComponent(window.location.hash.slice(1)).trim();
-    } catch {}
-    const shareId =
-      credential !== ""
-        ? inviteShareId(credential)
-        : new URLSearchParams(window.location.search).get(GUEST_SHARE_PARAM);
-    // The share stays in the URL, so a reload or bookmark finds this browser's session for it.
-    window.history.replaceState(
-      window.history.state,
-      "",
-      shareId === null
-        ? window.location.pathname
-        : `${window.location.pathname}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
-    );
-    capturedEntry = { credential: credential === "" ? null : credential, shareId };
-  }
-  return capturedEntry;
-}
-
-const decodeErrorBody = Schema.decodeUnknownOption(Schema.Struct({ message: Schema.String }));
 const decodeHistoryPage = Schema.decodeUnknownOption(
   Schema.toCodecJson(OrchestrationV2ThreadHistoryPage),
 );
 
+/** What the server says about a refusal, or null when the request never got an answer. */
+const refusalMessage = (error: unknown) =>
+  isGuestRequestError(error) && error.message !== "" ? error.message : null;
+
 /** Resolves to the page, or to a message the guest can read. */
 async function fetchGuestHistoryPage(
-  shareId: string,
+  session: GuestLinkSession,
   cursor: string,
+  signal: AbortSignal,
 ): Promise<OrchestrationV2ThreadHistoryPage | string> {
   const m = await getMessages();
   const failed = m(msg("Could not load earlier turns. Try again."));
   try {
-    const response = await fetch(
-      `${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&cursor=${encodeURIComponent(cursor)}&compactIds=1&compactItemBodies=1`,
+    const response = await session.request(
+      `${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${encodeURIComponent(session.shareId)}&cursor=${encodeURIComponent(cursor)}&compactIds=1&compactItemBodies=1`,
+      { signal },
     );
-    const json: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      return Option.match(decodeErrorBody(json), {
-        onNone: () => failed,
-        onSome: ({ message }) => message,
-      });
-    }
-    return Option.getOrElse(decodeHistoryPage(json), () => failed);
-  } catch {
-    return m(msg("Could not reach the server."));
+    return Option.getOrElse(decodeHistoryPage(await response.json()), () => failed);
+  } catch (error) {
+    return refusalMessage(error) ?? failed;
   }
 }
 
-/** Resolves to null on success, or to a message the guest can read. */
-async function postGuest(
-  path: "redeem" | `messages?${string}`,
-  body: typeof GuestRedeemRequest.Encoded | FormData,
-): Promise<string | null> {
+async function saveGuestFile(session: GuestLinkSession, file: { id: string; name: string }) {
   const m = await getMessages();
+  const progress = toastManager.add({
+    type: "loading",
+    title: m(msg`Downloading ${{ name: file.name }}…`),
+  });
   try {
-    const response = await fetch(
-      `${GUEST_ROUTE_PREFIX}/${path}`,
-      body instanceof FormData
-        ? { method: "POST", body }
-        : {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(body),
-          },
+    const blob = await readGuestFile(
+      session,
+      guestAttachmentUrl(session.shareId, file.id),
+      new AbortController().signal,
     );
-    if (response.ok) return null;
-    const json: unknown = await response.json().catch(() => null);
-    return Option.match(decodeErrorBody(json), {
-      onNone: () => m(msg("Something went wrong. Try again.")),
-      onSome: ({ message }) => message,
-    });
-  } catch {
-    return (await getMessages())(msg("Could not reach the server."));
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.name;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    toastManager.close(progress);
+  } catch (error) {
+    toastManager.update(
+      progress,
+      stackedThreadToast({
+        type: "error",
+        title: m(msg`Could not download ${{ name: file.name }}`),
+        description: refusalMessage(error) ?? m(msg("Try again once this page is connected.")),
+      }),
+    );
   }
 }
 
@@ -195,84 +167,302 @@ const STATUS_LABEL: Record<ThreadGuestMessageStatus, string | Msg> = {
   dismissed: msg("Not sent"),
 };
 
+/** Why there is no guest link to open here. */
+export type GuestLinkProblem = "missing" | "damaged" | "other_signaling";
+
+const PROBLEM_COPY: Record<
+  GuestLinkProblem,
+  { readonly title: Msg | string; readonly detail: Msg | string }
+> = {
+  missing: {
+    title: msg("Open your guest link again"),
+    detail: msg(
+      "This browser has no access to a shared thread here. Its access may have ended, or the link was opened in another browser. If the link doesn't work any more, ask the owner for a new one.",
+    ),
+  },
+  damaged: {
+    title: msg("This guest link is damaged"),
+    detail: msg("Part of the link is missing or changed. Copy the whole link and open it again."),
+  },
+  other_signaling: {
+    title: msg("This link doesn't work here"),
+    detail: msg(
+      "This web app only works with F10's own signaling server, and this link uses another one. Ask the owner for a link to a web app that allows it.",
+    ),
+  },
+};
+
+const TROUBLE_COPY: Record<GuestTrouble, Msg | string> = {
+  join_unanswered: msg(
+    "The owner's computer didn't answer. It may be off or offline, or the link may be closed or expired.",
+  ),
+  unreachable: msg(
+    "The owner's computer can't be reached. It may be off or offline, or a network in between may block direct connections.",
+  ),
+  signaling: msg(
+    "The server that sets up the connection can't be reached, or got too many requests. Check this device's internet connection.",
+  ),
+  clock: msg(
+    "The clock of this device or of the owner's computer is wrong. Set the time automatically, then try again.",
+  ),
+  full: msg(
+    "This link is already open in as many browsers as it allows. Ask the owner for a new one.",
+  ),
+  page_outdated: msg("The owner's F10 Code is newer than this page. Reload the page."),
+  owner_outdated: msg("The owner's F10 Code is too old for this page. Ask the owner to update it."),
+  browser_outdated: msg(
+    "This browser can't make the encrypted connection F10 Code needs. Update it or use another one.",
+  ),
+  paused: msg("The owner paused guest links. This page goes on once they are back on."),
+  failed: msg("The owner's computer couldn't open the shared thread."),
+};
+
 /** Same column as the owner's timeline, so both views wrap text at the same width. */
 const LANE = "chat-content-lane px-4";
 
-type GuestAccess = "checking" | "session" | "name" | "none";
-
-export function GuestPage() {
-  const gt = useGT();
-  const [{ credential, shareId }] = useState(takeGuestEntry);
-  // A browser that already joined this share goes straight back in, even from the spent link.
-  // Without an invite credential in the hash, skip `/session` and let `/stream` validate directly.
-  const [access, setAccess] = useState<GuestAccess>(
-    shareId === null ? "none" : credential === null ? "session" : "checking",
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches whether this browser already has a guest session and ignores the answer after cleanup
-  useEffect(() => {
-    if (shareId === null || credential === null) return;
-    let live = true;
-    void fetch(`${GUEST_ROUTE_PREFIX}/session?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`)
-      .then(
-        (response): GuestAccess => (response.ok ? "session" : "name"),
-        // Offline: an invite still needs the name form.
-        (): GuestAccess => "name",
-      )
-      .then((next) => {
-        if (live) setAccess(next);
-      });
-    return () => {
-      live = false;
-    };
-  }, [credential, shareId]);
-  // Pasting another guest link into this tab changes only the hash, which does not reload the
-  // page; reload so the new invite is read instead of the one already captured.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hashchange listener reloads the page when another guest link is pasted into this tab
-  useEffect(() => {
-    const onHashChange = () => {
-      if (window.location.hash !== "") window.location.reload();
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-
+/** The page a guest link opens. `link` is this browser's use of it, or why there is none. */
+export function GuestPage({ link }: { readonly link: GuestLinkSession | GuestLinkProblem }) {
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      {access === "checking" ? (
-        <Notice title={gt`Connecting...`} />
-      ) : access === "name" && credential !== null ? (
-        <NameForm
-          onJoined={() => {
-            // The invite is spent; a remount must open the session, not the name form again.
-            capturedEntry = { credential: null, shareId };
-            setAccess("session");
-          }}
-        />
-      ) : access === "session" && shareId !== null ? (
-        <GuestSession shareId={shareId} />
+      {typeof link === "string" ? (
+        <GuestNotice {...PROBLEM_COPY[link]} />
       ) : (
-        <Notice
-          title={gt`This link has ended or is not valid`}
-          detail={gt`Ask the owner for a new link. Each link works in one browser.`}
-        />
+        <GuestLinkView link={link} />
       )}
       <ConfirmDialogHost />
     </div>
   );
 }
 
-function GuestSession({ shareId }: { readonly shareId: string }) {
+function GuestNotice({
+  title,
+  detail,
+}: {
+  readonly title: Msg | string;
+  readonly detail: Msg | string;
+}) {
   const m = useMessages();
+  return (
+    <main className="min-h-0 flex-1">
+      <StandalonePage>
+        <StandalonePageHeader title={m(title)} description={m(detail)} />
+      </StandalonePage>
+    </main>
+  );
+}
+
+function GuestLinkView({ link }: { readonly link: GuestLinkSession }) {
+  const state = useSyncExternalStore(link.subscribe, link.getState);
+  if (state.phase === "ended") return <EndedNotice />;
+  if (state.phase === "invited") return <Invitation onJoin={link.join} />;
+  if (state.phase === "joining" || state.session === null) {
+    return <Connecting state={state} onRetry={link.retry} />;
+  }
+  if (state.session.guestName === null) return <NameForm link={link} />;
+  return <GuestThreadView link={link} state={state} />;
+}
+
+function EndedNotice() {
+  return (
+    <GuestNotice
+      title={msg("This guest link has ended")}
+      detail={msg(
+        "The owner stopped sharing the thread, or the link's time is up. Ask the owner for a new link if you still need it.",
+      )}
+    />
+  );
+}
+
+function Invitation({ onJoin }: { readonly onJoin: () => void }) {
   const gt = useGT();
+  return (
+    <main className="min-h-0 flex-1">
+      <StandalonePage>
+        <StandalonePageHeader
+          title={gt`Join a shared thread`}
+          description={gt`Someone shared a thread from their ${{ app: APP_BASE_NAME }} with you. You can follow it live and suggest messages, which the owner approves.`}
+        />
+        <p className="mt-3 text-sm text-muted-foreground">
+          <T>
+            Joining connects this browser straight to the owner's computer, end-to-end encrypted.
+            That computer can see your IP address.
+          </T>
+        </p>
+        <div className="mt-6">
+          <Button onClick={onJoin}>
+            <T context="verb, join a shared thread">Join</T>
+          </Button>
+        </div>
+      </StandalonePage>
+    </main>
+  );
+}
+
+type WaitingState = Pick<
+  Extract<GuestSessionState, { phase: "joining" }>,
+  "trouble" | "retryAt" | "canRetry"
+>;
+
+/** When the page tries again, for as long as that is worth telling. */
+function useRetryText({ retryAt }: WaitingState): string | null {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  if (retryAt === null) return null;
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(
+    retryAt,
+  );
+  return gt`This page tries again by itself at ${{ time }}.`;
+}
+
+function Connecting({
+  state,
+  onRetry,
+}: {
+  readonly state: WaitingState;
+  readonly onRetry: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const retryText = useRetryText(state);
+  return (
+    <main className="min-h-0 flex-1">
+      <StandalonePage>
+        <div role="status">
+          <StandalonePageHeader
+            title={state.trouble === null ? gt`Connecting…` : gt`Not connected yet`}
+            description={
+              state.trouble === null
+                ? gt`Reaching the owner's computer. This can take a few seconds.`
+                : m(TROUBLE_COPY[state.trouble])
+            }
+          />
+          {state.trouble === null ? null : (
+            <p className="mt-3 text-sm text-muted-foreground">{retryText ?? gt`Trying again…`}</p>
+          )}
+        </div>
+        {state.trouble === "page_outdated" ? (
+          <div className="mt-6">
+            <Button onClick={() => window.location.reload()}>
+              <T>Reload</T>
+            </Button>
+          </div>
+        ) : state.canRetry ? (
+          <div className="mt-6">
+            <Button variant="outline" onClick={onRetry}>
+              <T>Try again</T>
+            </Button>
+          </div>
+        ) : null}
+      </StandalonePage>
+    </main>
+  );
+}
+
+function NameForm({ link }: { readonly link: GuestLinkSession }) {
+  const gt = useGT();
+  const [name, setName] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (trimmed === "" || submitting) return;
+    setSubmitting(true);
+    setError(null);
+    await link.setName(trimmed).catch(async (cause: unknown) => {
+      const m = await getMessages();
+      setError(refusalMessage(cause) ?? m(msg("The connection was lost. Try again in a moment.")));
+    });
+    setSubmitting(false);
+  };
+  return (
+    <main className="min-h-0 flex-1">
+      <StandalonePage>
+        <StandalonePageHeader
+          title={gt`What's your name?`}
+          description={gt`The owner sees it with your messages, and approves each one before the agent gets it.`}
+        />
+        <form className="mt-6 flex max-w-xs flex-col gap-3" onSubmit={submit}>
+          <label className="flex flex-col gap-1.5 text-sm" htmlFor="guest-name">
+            {gt`Your name`}
+            <Input
+              id="guest-name"
+              autoFocus
+              autoComplete="name"
+              dir="auto"
+              maxLength={GUEST_NAME_MAX_LENGTH}
+              aria-invalid={error !== null || undefined}
+              aria-describedby={error === null ? undefined : "guest-name-error"}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          {error !== null ? (
+            <p id="guest-name-error" role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <div>
+            <Button type="submit" disabled={submitting || name.trim() === ""}>
+              <T context="verb, open the shared thread">Continue</T>
+            </Button>
+          </div>
+        </form>
+      </StandalonePage>
+    </main>
+  );
+}
+
+/** Says, above the composer, why the thread isn't live, and what the page does about it. */
+function ConnectionNotice({
+  state,
+  onRetry,
+}: {
+  readonly state: WaitingState;
+  readonly onRetry: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const retryText = useRetryText(state);
+  return (
+    <div className={cn(LANE, "shrink-0 pb-2")}>
+      <Alert variant="warning" size="compact" role="status">
+        <WifiOffIcon aria-hidden />
+        <AlertDescription>
+          <span>
+            {state.trouble === null ? gt`Reconnecting…` : m(TROUBLE_COPY[state.trouble])}{" "}
+            {retryText}
+          </span>
+        </AlertDescription>
+        {state.canRetry ? (
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={onRetry}>
+              <T>Try again</T>
+            </Button>
+          </AlertAction>
+        ) : null}
+      </Alert>
+    </div>
+  );
+}
+
+function GuestThreadView({
+  link,
+  state,
+}: {
+  readonly link: GuestLinkSession;
+  readonly state: Extract<GuestSessionState, { phase: "joined" }>;
+}) {
+  const m = useMessages();
   const [stream, dispatch] = useReducer(applyGuestStreamEvent, null, () => ({
     ...initialGuestStreamState,
     awaitingRowIds: readAwaitingRowIds(),
   }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the awaiting row ids to sessionStorage so a reload keeps them
   useEffect(() => writeAwaitingRowIds(stream.awaitingRowIds), [stream.awaitingRowIds]);
-  // EventSource closes for good only on a non-200 response, which the guest routes send for a
-  // missing, invalid, or ended session. Network drops reconnect on their own.
-  const [rejected, setRejected] = useState(false);
+  // Guest links are off for now, which only the stream learns while the connection holds.
+  const [paused, setPaused] = useState(false);
+  const pageGone = useRef<AbortController>(null);
 
   const [historyLoad, setHistoryLoad] = useState<{
     readonly cursor: string;
@@ -292,7 +482,11 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
     while (true) {
       const request = { cursor, error: null };
       setHistoryLoad(request);
-      const result = await fetchGuestHistoryPage(shareId, cursor);
+      const result = await fetchGuestHistoryPage(
+        link,
+        cursor,
+        pageGone.current?.signal ?? AbortSignal.abort(),
+      );
       if (snapshotGenRef.current !== startGen) return;
       if (typeof result === "string") {
         setHistoryLoad((current) =>
@@ -332,135 +526,102 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
     if (stream.view) document.title = broadcasting ? APP_DISPLAY_NAME : stream.view.title;
   }, [broadcasting, stream.view]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the guest EventSource stream and closes it on cleanup
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the shared thread's stream over the guest connection until unmount
   useEffect(() => {
-    const source = new EventSource(
-      `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}&compactTurnItems=1&dedupeBodies=1&compactIds=1&textDeltas=1&compactItemBodies=1&pruneOffWindowMessages=1`,
+    const controller = new AbortController();
+    pageGone.current = controller;
+    void followGuestEvents(
+      link,
+      `${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${encodeURIComponent(link.shareId)}&compactTurnItems=1&dedupeBodies=1&compactIds=1&textDeltas=1&compactItemBodies=1&pruneOffWindowMessages=1`,
+      {
+        signal: controller.signal,
+        onData: (data) => {
+          setPaused(false);
+          const event = parseGuestStreamEvent(data);
+          if (event === null) return;
+          if (event.type === "ended") {
+            link.end();
+            return "stop";
+          }
+          if (event.type === "thread" && event.item.kind === "snapshot") {
+            snapshotGenRef.current += 1;
+            setHistoryLoad(null);
+          }
+          dispatch(event);
+        },
+        onRefused: (error) => setPaused(error.reason === "paused"),
+      },
     );
-    source.addEventListener("message", (message) => {
-      const event = parseGuestStreamEvent(message.data);
-      if (event === null) return;
-      if (event.type === "thread" && event.item.kind === "snapshot") {
-        snapshotGenRef.current += 1;
-        setHistoryLoad(null);
-      }
-      dispatch(event);
-      if (event.type === "ended") source.close();
-    });
-    source.addEventListener("error", () => {
-      if (source.readyState === EventSource.CLOSED) setRejected(true);
-    });
     return () => {
       snapshotGenRef.current += 1;
-      source.close();
+      controller.abort();
     };
-  }, [shareId]);
+  }, [link]);
 
-  if (stream.ended || (rejected && stream.view !== null)) {
+  const waiting: WaitingState | null = !state.connected
+    ? state
+    : paused
+      ? { trouble: "paused", retryAt: null, canRetry: false }
+      : null;
+  if (stream.ended) return <EndedNotice />;
+  if (stream.view === null || stream.projection === null) {
     return (
-      <Notice title={gt`This link has ended`} detail={gt`The owner stopped sharing this thread.`} />
-    );
-  }
-  if (stream.view !== null) {
-    if (stream.projection === null) return <Notice title={gt`Connecting...`} />;
-    return (
-      <GuestThread
-        view={stream.view}
-        projection={stream.projection}
-        awaitingRowIds={stream.awaitingRowIds}
-        historyControls={historyControls}
+      <Connecting
+        state={waiting ?? { trouble: null, retryAt: null, canRetry: false }}
+        onRetry={link.retry}
       />
     );
   }
-  if (!rejected) return <Notice title={gt`Connecting...`} />;
   return (
-    <Notice
-      title={gt`This link has ended or is not valid`}
-      detail={gt`Ask the owner for a new link. Each link works in one browser.`}
+    <GuestThread
+      link={link}
+      view={stream.view}
+      projection={stream.projection}
+      awaitingRowIds={stream.awaitingRowIds}
+      historyControls={historyControls}
+      notice={waiting === null ? null : <ConnectionNotice state={waiting} onRetry={link.retry} />}
     />
-  );
-}
-
-function Notice({ title, detail }: { readonly title: string; readonly detail?: string }) {
-  return (
-    <div className="m-auto flex max-w-sm flex-col gap-1 p-6 text-center">
-      <p className="text-sm font-medium">{title}</p>
-      {detail ? <p className="text-xs text-muted-foreground">{detail}</p> : null}
-    </div>
-  );
-}
-
-function NameForm({ onJoined }: { readonly onJoined: () => void }) {
-  const gt = useGT();
-  const [name, setName] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (trimmed === "" || submitting) return;
-    setSubmitting(true);
-    const failure = await postGuest("redeem", { name: trimmed });
-    setSubmitting(false);
-    if (failure === null) onJoined();
-    else setError(failure);
-  };
-  return (
-    <form className="m-auto flex w-full max-w-xs flex-col gap-3 p-6" onSubmit={submit}>
-      <h1 className="text-base font-medium">
-        <T>Join a shared thread</T>
-      </h1>
-      <label className="flex flex-col gap-1.5 text-sm" htmlFor="guest-name">
-        {gt`Your name`}
-        <Input
-          id="guest-name"
-          autoFocus
-          autoComplete="name"
-          dir="auto"
-          maxLength={GUEST_NAME_MAX_LENGTH}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </label>
-      {error !== null ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <Button type="submit" disabled={submitting || name.trim() === ""}>
-        <T context="verb, join a shared thread">Join</T>
-      </Button>
-      <p className="text-xs text-muted-foreground">
-        <T>The owner sees your name and approves each message before the agent gets it.</T>
-      </p>
-    </form>
   );
 }
 
 /** The owner's timeline, read-only, with the guest's own messages and composer below it. */
 function GuestThread({
+  link,
   view: { shareId, title, expiresAt, messages, model },
   projection,
   awaitingRowIds,
   historyControls,
+  notice,
 }: {
+  readonly link: GuestLinkSession;
   readonly view: GuestShareView;
   readonly projection: OrchestrationV2ThreadProjection;
   readonly awaitingRowIds: GuestStreamState["awaitingRowIds"];
   readonly historyControls: MessagesTimelineHistoryControls | undefined;
+  /** Stands above the composer while the thread isn't live. */
+  readonly notice: ReactNode;
 }) {
   const gt = useGT();
-  // Files load through the guest route.
+  // The routes name the thread's files; `media` reads them over the guest's connection.
+  const [media] = useState(() => makeGuestMedia(link));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- frees the blob URLs when the thread leaves the page
+  useEffect(() => () => media.dispose(), [media]);
+  const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [attachmentUrls] = useState(() => createGuestAttachmentUrls(shareId));
   // Expanded rows read detail and command output through the guest routes.
-  const [turnItemSource] = useState(() => guestTurnItemSource(shareId));
-  const openFile = useStableCallback((file: { readonly id: string }) =>
-    openInNewTab(guestAttachmentUrl(shareId, file.id)),
+  const [turnItemSource] = useState(() => guestTurnItemSource(link));
+  const saveFile = useStableCallback(
+    (file: { readonly id: string; readonly name: string }) => void saveGuestFile(link, file),
+  );
+  const expandImage = useStableCallback((preview: ExpandedImagePreview) =>
+    setExpandedImage(preview),
   );
   const hostImageUrl = useStableCallback((path: string) => guestMediaUrl(shareId, path));
   const renderHtmlRender = useStableCallback(
     (row: Extract<TimelineRow, { kind: "html-render" }>) => (
-      <GuestHtmlRender itemId={row.id} reference={row.htmlRender} shareId={shareId} />
+      <p className="rounded-lg border border-border px-3 py-2.5 text-xs text-muted-foreground">
+        {gt`Visual: ${{ title: row.htmlRender.title }}. Guests can't open visuals. Ask the owner to show it to you.`}
+      </p>
     ),
   );
   return (
@@ -473,37 +634,50 @@ function GuestThread({
         </h1>
         <ExpiryLabel expiresAt={expiresAt} />
       </header>
-      <HostImageUrlContext value={hostImageUrl}>
-        <ReadOnlyThreadTimeline
-          // No ":" so the timeline finds no environment thread behind the key.
-          threadKey={`guest-${shareId}`}
-          projection={projection}
-          historyControls={historyControls}
-          turnItemSource={turnItemSource}
-          attachmentUrls={attachmentUrls}
-          onImageExpand={openExpandedImage}
-          onFileOpen={openFile}
-          renderHtmlRender={renderHtmlRender}
-          renderFooter={(items) => {
-            const unplaced = unplacedGuestMessages(messages, items, awaitingRowIds);
-            return unplaced.length === 0 ? null : (
-              <ol className="chat-content-lane flex flex-col gap-4 pb-4">
-                {unplaced.map((message) => (
-                  <li key={message.id}>
-                    <UnplacedGuestMessage shareId={shareId} message={message} />
-                  </li>
-                ))}
-              </ol>
-            );
-          }}
-        >
-          {({ scrollToEnd }) => (
-            <div className={cn(LANE, "shrink-0 pb-4")}>
-              <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
-            </div>
-          )}
-        </ReadOnlyThreadTimeline>
-      </HostImageUrlContext>
+      <PageMediaContext value={media}>
+        <HostImageUrlContext value={hostImageUrl}>
+          <ReadOnlyThreadTimeline
+            // No ":" so the timeline finds no environment thread behind the key.
+            threadKey={`guest-${shareId}`}
+            projection={projection}
+            historyControls={historyControls}
+            turnItemSource={turnItemSource}
+            attachmentUrls={attachmentUrls}
+            onImageExpand={expandImage}
+            onFileOpen={saveFile}
+            renderHtmlRender={renderHtmlRender}
+            renderFooter={(items) => {
+              const unplaced = unplacedGuestMessages(messages, items, awaitingRowIds);
+              return unplaced.length === 0 ? null : (
+                <ol className="chat-content-lane flex flex-col gap-4 pb-4">
+                  {unplaced.map((message) => (
+                    <li key={message.id}>
+                      <UnplacedGuestMessage
+                        shareId={shareId}
+                        message={message}
+                        onExpandImage={expandImage}
+                        onSaveFile={saveFile}
+                      />
+                    </li>
+                  ))}
+                </ol>
+              );
+            }}
+          >
+            {({ scrollToEnd }) => (
+              <>
+                {notice}
+                <div className={cn(LANE, "shrink-0 pb-4")}>
+                  <GuestComposer link={link} model={model} onSent={scrollToEnd} />
+                </div>
+              </>
+            )}
+          </ReadOnlyThreadTimeline>
+        </HostImageUrlContext>
+        {expandedImage === null ? null : (
+          <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
+        )}
+      </PageMediaContext>
     </OwnerMessageAuthorContext>
   );
 }
@@ -522,20 +696,17 @@ function ExpiryLabel({ expiresAt }: { readonly expiresAt: string }) {
 const BUBBLE =
   "flex min-w-0 max-w-[80%] flex-col gap-2 rounded-2xl p-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]";
 
-const openInNewTab = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
-/** Guests have no image viewer; the browser shows the picture in its own tab. */
-const openExpandedImage = (preview: ExpandedImagePreview) => {
-  const src = preview.images[preview.index]?.src;
-  if (src) openInNewTab(src);
-};
-
 /** A guest message the owner has not sent yet, or chose not to send. */
 function UnplacedGuestMessage({
   shareId,
   message,
+  onExpandImage,
+  onSaveFile,
 }: {
   readonly shareId: GuestShareView["shareId"];
   readonly message: ThreadGuestMessage;
+  readonly onExpandImage: (preview: ExpandedImagePreview) => void;
+  readonly onSaveFile: (file: { readonly id: string; readonly name: string }) => void;
 }) {
   // A dismissed message's files are deleted, so only their names remain.
   const served = message.status !== "dismissed";
@@ -555,8 +726,15 @@ function UnplacedGuestMessage({
         <GuestMessageAttachments
           attachments={message.attachments ?? []}
           imageUrl={(attachment) => (served ? url(attachment) : undefined)}
-          onOpenImage={(attachment) => openInNewTab(url(attachment))}
-          {...(served ? { fileHref: url } : {})}
+          onOpenImage={(attachment) =>
+            onExpandImage({
+              images: [
+                { src: url(attachment), name: attachment.name, mimeType: attachment.mimeType },
+              ],
+              index: 0,
+            })
+          }
+          {...(served ? { onOpenFile: onSaveFile, savesFiles: true } : {})}
         />
         {message.text ? <span>{message.text}</span> : null}
       </div>
@@ -612,12 +790,37 @@ function StagedImage({ file }: { readonly file: File }) {
   );
 }
 
+/** Resolves to null once the server has the message, or to why it may not. */
+async function postGuestMessage(link: GuestLinkSession, form: FormData): Promise<string | null> {
+  const m = await getMessages();
+  const state = link.getState();
+  if (state.phase === "joined" && !state.connected) {
+    return m(msg("Not connected. Send it once this page has reconnected."));
+  }
+  try {
+    await link.request(
+      `${GUEST_ROUTE_PREFIX}/messages?${GUEST_SHARE_PARAM}=${encodeURIComponent(link.shareId)}`,
+      { method: "POST", body: form },
+    );
+    return null;
+  } catch (error) {
+    if (isGuestRequestError(error)) {
+      return refusalMessage(error) ?? m(msg("Something went wrong. Try again."));
+    }
+    return m(
+      msg(
+        "The connection was lost while sending. If the message doesn't show up above, send it again.",
+      ),
+    );
+  }
+}
+
 function GuestComposer({
-  shareId,
+  link,
   model,
   onSent,
 }: {
-  readonly shareId: GuestShareView["shareId"];
+  readonly link: GuestLinkSession;
   readonly model: GuestThreadModel;
   /** The guest's own message comes into view even if they had scrolled up, as the owner's does. */
   readonly onSent: () => void;
@@ -653,13 +856,10 @@ function GuestComposer({
     const sentFiles = files;
     const sentTextEdit = textEdits.current;
     const form = new FormData();
-    form.append("shareId", shareId);
+    form.append("shareId", link.shareId);
     form.append("text", trimmed);
     for (const staged of sentFiles) form.append("file", staged.file, staged.file.name);
-    const failure = await postGuest(
-      `messages?${GUEST_SHARE_PARAM}=${encodeURIComponent(shareId)}`,
-      form,
-    );
+    const failure = await postGuestMessage(link, form);
     setSending(false);
     setError(failure);
     // Keep anything typed or attached while the request was in flight.

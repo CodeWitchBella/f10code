@@ -4,7 +4,9 @@ import { parseRtcPairingLink, RTC_PAIRING_LINK_PARAMS } from "@t3tools/shared/rt
 export type RtcPairingRequest =
   | { readonly _tag: "Valid"; readonly fragment: RtcPairingLinkFragment }
   /** Looked like an RTC link but wasn't one: refused, never retried as cookie pairing. */
-  | { readonly _tag: "Invalid" };
+  | { readonly _tag: "Invalid" }
+  /** A guest link, which opens at /guest and never pairs an environment. */
+  | { readonly _tag: "Guest" };
 
 /** Where the page runs, which decides whether it may save another environment. */
 export type RtcPairingHost = "static" | "signed-in" | "signed-out";
@@ -34,7 +36,7 @@ export function takeRtcPairingRequest(
   for (const param of LINK_PARAMS) stripped.searchParams.delete(param);
   history.replaceState(history.state, "", stripped.toString());
   pending =
-    parsed._tag === "Valid" ? { _tag: "Valid", fragment: parsed.fragment } : { _tag: "Invalid" };
+    parsed._tag === "Valid" ? { _tag: "Valid", fragment: parsed.fragment } : { _tag: parsed._tag };
   return pending;
 }
 
