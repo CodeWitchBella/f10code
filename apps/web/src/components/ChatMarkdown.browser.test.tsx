@@ -695,6 +695,22 @@ describe("ChatMarkdown favicon privacy", () => {
   });
 });
 
+describe("ChatMarkdown image sources", () => {
+  // There the Service Worker answers for environments, with this device's rights.
+  it("loads no image from the app's own address", async () => {
+    setup();
+    const own = `${window.location.host}/apple-touch-icon.png`;
+    await using screen = await render(
+      <ChatMarkdown
+        cwd="/tmp/project"
+        text={`![a](${window.location.protocol}//${own})\n\n![b](//${own})`}
+      />,
+    );
+    expect(screen.container.querySelectorAll("img")).toHaveLength(0);
+    expect(screen.container.querySelectorAll("[data-markdown-copy]")).toHaveLength(2);
+  });
+});
+
 describe("ChatMarkdown details", () => {
   it("opens collapsed details by click, and by keyboard without losing focus", async () => {
     setup();

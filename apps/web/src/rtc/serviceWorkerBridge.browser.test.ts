@@ -191,6 +191,15 @@ it.effect("refuses navigations the app never makes and still lets it frame asset
     expect(json.contentDocument?.body.textContent).toBe("Forbidden");
     expect(methods).toEqual([]);
 
+    // A guest link's thread is someone else's: its page gets nothing with this device's rights.
+    const guest = yield* element("iframe");
+    yield* loaded(guest, () => (guest.src = "/guest"));
+    const refused = yield* Effect.promise(() =>
+      (guest.contentWindow as Window & typeof globalThis).fetch(`${base}api/assets/tok.sig/a.png`),
+    );
+    expect(refused.status).toBe(403);
+    expect(methods).toEqual([]);
+
     // `frame-ancestors 'self'` still lets the app frame it (a rendered one shows its child frame).
     const own = yield* element("iframe");
     yield* loaded(own, () => (own.src = `${base}api/assets/tok.sig/doc.html`));

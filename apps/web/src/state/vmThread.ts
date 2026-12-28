@@ -119,11 +119,15 @@ export function useMayLoad(ref: ScopedThreadRef | null | undefined): (url: strin
       : null,
     vmThreadAllowlist,
   );
-  return (url) =>
-    hostFiles ||
+  return (url) => {
     // An embedded image's address can be megabytes long.
-    /^(?:data|blob):/iu.test(url) ||
-    vmAllowsLoad(allowlist, URL.parse(url, documentBase())?.href ?? "");
+    if (/^(?:data|blob):/iu.test(url)) return true;
+    const target = URL.parse(url, documentBase());
+    // The app's own address would answer with the user's rights. By host, since a page on https
+    // loads an http image over https.
+    if (target?.host === window.location.host && /^https?:$/u.test(target.protocol)) return false;
+    return hostFiles || vmAllowsLoad(allowlist, target?.href ?? "");
+  };
 }
 
 /** The desktop app's own scheme gives `//host` no web host; the app opens those with https. */

@@ -74,7 +74,14 @@ const fromAnotherSite = (request) => {
   }
 };
 
+/** A guest link's thread is someone else's content, and its page needs nothing from here. */
+async function fromGuestPage(event) {
+  const client = await self.clients.get(event.clientId);
+  return client !== undefined && /^\/guest\/?$/.test(new URL(client.url).pathname);
+}
+
 async function respond(event, url) {
+  if (await fromGuestPage(event)) return plain(403, "Forbidden");
   const rest = url.pathname.slice(PREFIX.length);
   const slash = rest.indexOf("/");
   if (slash <= 0) return plain(404, "Not Found");
