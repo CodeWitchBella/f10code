@@ -176,7 +176,9 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   a Rust process on str0m that starts Node and is the only way into the environment. It must never
   disable DTLS fingerprint verification or get a TURN server: its only ICE server is the setting's
   `stun:` URL, and the environment never relays. DTLS prefers the post-quantum hybrid X25519MLKEM768
-  and falls back to X25519 for clients without it; signaling (HPKE) and all signatures are still
+  and falls back to X25519 for clients without it. Don't drop the fallback yet: Safari 27, and so every
+  browser on iOS, has DTLS 1.3 without the hybrid. A client that offers the hybrid always gets it, as
+  the handshake authenticates the offered groups. Signaling (HPKE) and all signatures are still
   classical, so don't call remote access post-quantum as a whole. Each peer carries an `rpc` channel (`/ws`) and an
   `http` channel in one scope, so revoke, idle and gateway death end both. Releases bundle it beside
   `t3` and never ship a build that doesn't match the sha256 their bundle pins
