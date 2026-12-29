@@ -130,6 +130,8 @@ export class PreviewBrowser extends Context.Service<
       PreviewBrowserInstallError | PreviewBrowserInstallingError | PreviewBrowserUnsupportedError
     >;
     readonly installed: Effect.Effect<Option.Option<string>>;
+    /** How far a running install is, without waiting for it or starting one. */
+    readonly installing: Effect.Effect<Option.Option<PreviewBrowserInstallingError>>;
   }
 >()("@t3tools/host-files/previewBrowser") {}
 
@@ -407,6 +409,13 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
       }),
     );
 
+  const installProgress = (release: PreviewBrowserRelease) =>
+    new PreviewBrowserInstallingError({
+      downloadedBytes: progress.downloadedBytes,
+      totalBytes: release.bytes,
+      unpacking: progress.unpacking,
+    });
+
   const executable = Effect.gen(function* () {
     if (release === null) {
       return yield* new PreviewBrowserUnsupportedError({ platform, arch });
@@ -422,14 +431,7 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
           Effect.tapError(clearFailure),
           Effect.timeoutOrElse({
             duration: wait,
-            orElse: () =>
-              Effect.fail(
-                new PreviewBrowserInstallingError({
-                  downloadedBytes: progress.downloadedBytes,
-                  totalBytes: release.bytes,
-                  unpacking: progress.unpacking,
-                }),
-              ),
+            orElse: () => Effect.fail(installProgress(release)),
           }),
         );
     }
@@ -437,5 +439,11 @@ export const makePreviewBrowser = Effect.fn("PreviewBrowser.make")(function* (
 
   const installed = release === null ? Effect.succeedNone : installedExecutable(release);
 
-  return PreviewBrowser.of({ executable, installed });
+  const installing = Effect.sync(() =>
+    release !== null && state._tag === "installing"
+      ? Option.some(installProgress(release))
+      : Option.none(),
+  );
+
+  return PreviewBrowser.of({ executable, installed, installing });
 });

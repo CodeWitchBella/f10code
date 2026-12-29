@@ -145,6 +145,8 @@ const DESKTOP_ATTACH_TIMEOUT = "10 seconds";
 const VIEWER_STILL_TIMEOUT_MS = 2_000;
 const SCREENCAST_START_TRIES = 10;
 const SCREENCAST_START_RETRY_MS = 50;
+/** How often a viewer hears how far the browser's install is; agents wait it out instead. */
+const VIEWER_INSTALL_WAIT = "2 seconds";
 const VIEWER_OUTPUT_LIMIT = 64;
 const RECORDING_SCREENCAST = { format: "jpeg", quality: 90, everyNthFrame: 1 } as const;
 const RECORDING_BINARY_EXPORT_MIN_BYTES = 8 * 1024 * 1024;
@@ -3947,10 +3949,22 @@ const make = Effect.gen(function* () {
         : tab.vm.setVisible([...tab.viewers].some((viewer) => !viewer.paused)),
     );
 
+  const failWhileInstalling = previewBrowser.installing.pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (cause) => Effect.fail(new ServerBrowserLaunchError({ cause })),
+      }),
+    ),
+    Effect.delay(VIEWER_INSTALL_WAIT),
+    Effect.forever,
+  );
+
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
     "ServerBrowser.attachViewer",
   )(function* (input) {
-    const tab = yield* findTab(input.threadId, input.tabId);
+    // The tab goes on opening for the viewer's next try.
+    const tab = yield* Effect.raceFirst(findTab(input.threadId, input.tabId), failWhileInstalling);
     const output = yield* Queue.make<ServerBrowserViewerOutput>({
       capacity: VIEWER_OUTPUT_LIMIT,
       strategy: "dropping",
