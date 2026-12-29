@@ -3,8 +3,9 @@
 # tree, then moves the current branch there. Every path is in exactly one commit, so a rebase stops
 # at most once per area and never twice for a file. Upstream files the fork deleted come first (their
 # conflicts all have one answer, settle-deletions.sh), then files only the fork has (which can't
-# conflict), then edits to upstream's files by folder. Each commit lists the subjects it folds; a
-# list an earlier reshape made under another area's name moves to the area with most of its files.
+# conflict), then edits to upstream's files by folder. Each commit names the tip it was reshaped from
+# and the commit that held its area there, so a line can be traced to its original commit while that
+# tip is kept.
 # Usage: reshape.sh <base>, on a branch other than main.
 set -euo pipefail -f # -f: the area globs below match paths, not files here
 
@@ -40,7 +41,6 @@ areas=(
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-declare -A areaOf=()
 areaFor() { # <status> <path>
   local i glob
   for i in "${!areas[@]}"; do
@@ -65,32 +65,8 @@ while IFS=$'\t' read -r status path; do
   else
     area=$(areaFor "$status" "$path")
   fi
-  areaOf[$path]=$area
   printf '%s\n' "$path" >>"$work/files-$area"
 done < <(git diff --no-renames --name-status "$base" "$tip")
-
-isArea() {
-  local area
-  for area in "${areas[@]}"; do [[ $1 == "${area%%|*}" ]] && return 0; done
-  return 1
-}
-
-declare -A listArea=()
-while read -r c s; do
-  isArea "$s" && continue
-  counts=()
-  while IFS= read -r path; do
-    i=${areaOf[$path]:-}
-    [[ -z $i ]] || counts[i]=$((${counts[i]:-0} + 1))
-  done < <(git diff-tree -r --no-commit-id --name-only "$c")
-  most=0
-  for i in "${!counts[@]}"; do
-    if ((counts[i] > most)); then
-      most=${counts[i]}
-      listArea[$c]=$i
-    fi
-  done
-done < <(git log --format='%H %s' --grep='^Folded commits:$' "$base..$tip")
 
 export GIT_INDEX_FILE="$work/index"
 git read-tree "$base"
@@ -98,26 +74,18 @@ parent=$base
 for i in "${!areas[@]}"; do
   [[ -s $work/files-$i ]] || continue
   subject=${areas[$i]%%|*}
-  mapfile -t files <"$work/files-$i"
-  # This area's message from the last reshape, if any, plus each other commit that touched it.
-  message=$subject
-  while read -r c s; do
-    [[ $s == "$subject" ]] && message=$(git log -1 --format=%B "$c") && break
-  done < <(git log --format='%H %s' "$base..$tip")
-  folded=""
-  while read -r c s; do
-    isArea "$s" && continue
-    if [[ -z ${listArea[$c]:-} ]]; then
-      folded+=$'\n'"- $s"
-    elif [[ ${listArea[$c]} == "$i" ]]; then
-      folded+=$'\n'$(git log -1 --format=%B "$c" | sed -n '/^Folded commits:$/,$ { /^- /p }')
-    fi
-  done < <(git log --reverse --format='%H %s' "$base..$tip" -- "${files[@]}")
-  if [[ -n $folded ]]; then
-    grep -qx 'Folded commits:' <<<"$message" || message+=$'\n\nFolded commits:'
-    message+=$folded
-  fi
-  printf '%s\n' "$message" >"$work/message-$i"
+  # This area's commit from the last reshape, if any.
+  previous=$(git log --format='%H %s' "$base..$tip" | awk -v s="$subject" 'substr($0, 42) == s && !h { h = $1 } END { print h }')
+  cat >"$work/message-$i" <<MESSAGE
+$subject
+
+Reshaped from $tip
+${previous:+Previous fold: $previous
+}
+For the commit behind a line, run git blame on its file at the tip above (git log for a deleted
+file). If that finds an earlier fold, repeat at the tip it names. origin keeps each tip as a
+backup/ branch.
+MESSAGE
   git restore --source="$tip" --staged --pathspec-from-file="$work/files-$i"
   parent=$(git commit-tree "$(git write-tree)" -p "$parent" -F "$work/message-$i")
 done

@@ -25,7 +25,6 @@ Push only to `origin`, never to `upstream`.
 
 - Crypto and transport pins move only for a security advisory (`pins.md` lists them).
 - What the fork removed stays removed: T3 Connect above all, and the list in `conflicts.md`.
-- `reshape.sh` keeps the lists of folded commits in its messages.
 
 ## 1. Check, back up, pin the refs
 
@@ -82,7 +81,7 @@ echo "RESHAPED=$(git rev-parse HEAD)" >> "$tools/refs"
 bash "$tools/git.sh" rebase "$NEW_BASE"
 ```
 
-`reshape.sh` folds the branch into one commit per area and keeps the tree: first the deletions, then the files only the fork has, then edits to upstream's files by folder. No file is in two commits, so nothing conflicts twice. `git.sh` is git with this rebase's settings (catalog and lockfile merge drivers, `diff3` markers, `rerere`). It sets them for that one command and writes nothing to the shared config, which other worktrees use. Run **every** `rebase`, `rebase --continue` and `rebase --abort` through it.
+`reshape.sh` folds the branch into one commit per area and keeps the tree: first the deletions, then the files only the fork has, then edits to upstream's files by folder. Each commit's message names the old tip and the area's previous fold, which is how the original commits are found later. No file is in two commits, so nothing conflicts twice. `git.sh` is git with this rebase's settings (catalog and lockfile merge drivers, `diff3` markers, `rerere`). It sets them for that one command and writes nothing to the shared config, which other worktrees use. Run **every** `rebase`, `rebase --continue` and `rebase --abort` through it.
 
 Read `conflicts.md` now. Then, at each stop:
 
@@ -203,5 +202,5 @@ Show the user a summary: the release the branch now sits on and how far upstream
 4. `git push --force-with-lease=main:$FORK_TIP origin main`. The nightly release builds whatever `main` holds at 03:00 UTC.
 5. Carry over the branches the user chose, each in its own worktree: it must already contain `FORK_TIP` (merge the old `main` into it before step 4 if not), then `git rebase --onto main $FORK_TIP <branch>`. This flattens merge commits. A branch that isn't carried over must not be merged later; tell the threads that own them.
 6. If `nix/` changed, wait for the **F10 host files** workflow, then rerun `vp run mobile:rtc-native --pin`, which must change nothing. Watch the first nightly.
-7. Remove the worktree, the `main-rebase` branch, the dry-run branch and `$tools`. Keep `BACKUP`, locally and on the fork, until the user drops it.
+7. Remove the worktree, the `main-rebase` branch, the dry-run branch and `$tools`. Keep `BACKUP` and every older `backup/` branch, locally and on the fork: the reshaped commits point into them, and they are the only copy of the original commits. If the user wants to drop one, say so first.
 8. Update this skill with what this rebase taught: rules in `conflicts.md`, and delete the notes on the release you just passed.

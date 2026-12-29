@@ -113,6 +113,10 @@ Most code changes do not need an internal documentation change. Agents can read 
 - When you hide or drop an upstream feature, add it to [`vm-fork/hidden.md`](vm-fork/hidden.md): what it is, why, what bringing it back takes, and where the condition is.
 - `docs/operations/` holds maintainer setup, release, and debugging runbooks. Keep end-user server instructions in `docs/user/`.
 
+## Finding why a fork line exists
+
+Each rebase folds the fork's commits into one per area, so `git blame` on `main` often ends at a fold such as `feat: files only the fork has`. Its message names the old tip (`Reshaped from`) and the area's `Previous fold`: blame the file again at that tip (`git log` for a deleted one). The folds of 2026-12-24 name neither: use `origin/backup/2026-12-24-v0.1.16`, then `origin/backup/2026-12-12-v0.1.15-nightly.20261206.5838`, then `origin/backup/2026-12-07-v0.1.14-nightly.20261204.5706`.
+
 ## Plans and work artifacts
 
 - Do not commit implementation plans, research notes, or agent scratch files (keep temporary material outside the worktree).
