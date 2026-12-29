@@ -1386,26 +1386,14 @@ function PhonePairing() {
     <>
       <p className="text-sm text-foreground">
         <T>
-          Create a link in Settings, then scan its QR code in the app under Connect locally instead.
+          In Settings, allow encrypted connections and pair a device, then scan the QR code in the
+          app.
         </T>
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {isElectron ? (
-          <T>
-            Network access must be on there so your phone can reach this computer. Turning it on
-            restarts this app.
-          </T>
-        ) : (
-          <T>
-            Your phone must be able to reach this computer, so start the server with{" "}
-            <code>--lan</code>.
-          </T>
-        )}
       </p>
       <Button
         variant="outline"
         size="xs"
-        render={<Link to="/settings/access" hash="connections-environment" />}
+        render={<Link to="/settings/access" hash="rtc-remote-access" />}
       >
         {gt`Open Sharing & access`}
       </Button>

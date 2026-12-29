@@ -359,7 +359,7 @@ it("pairs a phone through Settings, and still shows the found projects on return
     await act(async () => phone.querySelector("button")!.click());
     await vi.waitFor(() =>
       expect(phone.querySelector("a")?.getAttribute("href")).toBe(
-        "/settings/access#connections-environment",
+        "/settings/access#rtc-remote-access",
       ),
     );
     expect(phone.textContent).not.toContain("T3 Connect");

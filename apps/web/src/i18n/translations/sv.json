@@ -12679,6 +12679,7 @@
   ],
   "0070a15f6b693068": "Använd T3 Code på telefonen",
   "09058032516a03d0": "Skanna med din Android-telefon för att hämta T3 Code-appen.",
+  "f9f2a2592fe70c06": "Tillåt krypterade anslutningar och parkoppla en enhet i inställningarna, och skanna sedan QR-koden i appen.",
   "fc05a3512bf05489": "Kontrollerar…",
   "9d9b9624c7bd95df": "Andra mappar",
   "cf0f6af764c149e2": [
@@ -23566,18 +23567,6 @@
   "c8d876b256b9e178": "Använd Git och SSH med dina nycklar",
   "749661faa18fdb21": "Kör agenter i isolerade VM:ar",
   "f4fdd309ec4d2e28": "Fler VM-inställningar",
-  "bdd46be6689bfacb": "Skapa en länk i Inställningar och skanna sedan dess QR-kod i appen under ”Anslut lokalt i stället”.",
-  "621ed180b9203338": "Nätverksåtkomst måste vara på där för att telefonen ska nå den här datorn. När du slår på den startas den här appen om.",
-  "b628980561978203": [
-    "Telefonen måste kunna nå den här datorn, så starta servern med",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "--lan"
-    },
-    "."
-  ],
   "6bba12d2afe8316c": [
     ["host"],
     " uppger sig vara ",

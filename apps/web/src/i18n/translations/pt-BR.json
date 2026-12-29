@@ -12763,6 +12763,7 @@
   ],
   "0070a15f6b693068": "Use o T3 Code no seu celular",
   "09058032516a03d0": "Escaneie com seu celular Android para baixar o app T3 Code.",
+  "f9f2a2592fe70c06": "Nas configurações, permita conexões criptografadas e pareie um dispositivo; depois, escaneie o código QR no aplicativo.",
   "fc05a3512bf05489": "Verificando…",
   "9d9b9624c7bd95df": "Outras pastas",
   "cf0f6af764c149e2": [
@@ -23746,18 +23747,6 @@
   "c8d876b256b9e178": "Use Git e SSH com suas chaves",
   "749661faa18fdb21": "Rodar agentes em VMs isoladas",
   "f4fdd309ec4d2e28": "Mais configurações de VM",
-  "bdd46be6689bfacb": "Crie um link nas Configurações e escaneie o QR code dele no app, em “Conectar localmente”.",
-  "621ed180b9203338": "O acesso à rede precisa estar ativado lá para que seu celular alcance este computador. Ativá-lo reinicia este app.",
-  "b628980561978203": [
-    "Seu celular precisa alcançar este computador, então inicie o servidor com",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "--lan"
-    },
-    "."
-  ],
   "6bba12d2afe8316c": [
     ["host"],
     " diz ser ",

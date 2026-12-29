@@ -12829,6 +12829,7 @@
   ],
   "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
   "09058032516a03d0": "Scanne mit deinem Android-Smartphone, um die T3 Code App zu holen.",
+  "f9f2a2592fe70c06": "Erlaube in den Einstellungen verschlüsselte Verbindungen und kopple ein Gerät, dann scanne den QR-Code in der App.",
   "fc05a3512bf05489": "Wird geprüft…",
   "9d9b9624c7bd95df": "Andere Ordner",
   "cf0f6af764c149e2": [
@@ -23749,18 +23750,6 @@
   "c8d876b256b9e178": "Git und SSH mit deinen Schlüsseln nutzen",
   "749661faa18fdb21": "Agents in isolierten VMs ausführen",
   "f4fdd309ec4d2e28": "Weitere VM-Einstellungen",
-  "bdd46be6689bfacb": "Erstelle in den Einstellungen einen Link und scanne dann seinen QR-Code in der App unter „Stattdessen lokal verbinden“.",
-  "621ed180b9203338": "Dort muss der Netzwerkzugriff aktiv sein, damit dein Smartphone diesen Computer erreichen kann. Das Aktivieren startet diese App neu.",
-  "b628980561978203": [
-    "Dein Smartphone muss diesen Computer erreichen können. Starte den Server deshalb mit",
-    " ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "--lan"
-    },
-    "."
-  ],
   "6bba12d2afe8316c": [
     ["host"],
     " gibt sich als ",
