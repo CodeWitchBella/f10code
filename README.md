@@ -18,7 +18,7 @@ F10 Code is a fork of [T3 Code](https://github.com/pingdotgg/t3code), the open-s
 
 What the fork adds:
 
-- **VM threads.** Run Claude in its own Firecracker VM, with a network allowlist and pushes you approve. See [VM threads](./docs/user/vm-threads.md) for what it isolates and what it needs.
+- **VM threads.** Run Claude in its own Firecracker VM, with a network allowlist and pushes only to the project's own remote. See [VM threads](./docs/user/vm-threads.md) for what it isolates and what it needs.
 - **Encrypted remote access without a VPN.** Reach your computer from the desktop or web app over a direct, end-to-end encrypted WebRTC connection. Your traffic never passes through a relay. It's experimental, and some networks, mobile ones especially, block direct connections. See [End-to-end encrypted remote access](./docs/user/remote-access-encrypted.md) for what it needs.
 - **Its own Linux releases.** Nightly builds, and a Stable track that promotes each nightly after a week, served from [f10code.app](https://f10code.app).
 
