@@ -1540,24 +1540,34 @@ export async function markThreadsUnread(inputThreads: ReadonlyArray<Thread>): Pr
   return succeededCount;
 }
 
-export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promise<number> {
-  const threads = deduplicateLiveThreads(inputThreads);
-  if (threads.length === 0) return 0;
-  const failures: string[] = [];
-  const eligible: Thread[] = [];
-  for (const thread of threads) {
-    if (!hasPermission(thread)) {
-      failures.push(m(msg("This connection cannot change threads.")));
-      continue;
-    }
-    if (!threadRuntimeCanArchive(thread.runtime)) {
-      failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
-      continue;
-    }
-    eligible.push(thread);
-  }
+/** `onAgreed` runs once nothing is left to ask. */
+export async function archiveThreads(
+  inputThreads: ReadonlyArray<Thread>,
+  onAgreed?: () => void,
+): Promise<number> {
+  let failures: string[] = [];
+  const readEligible = () => {
+    failures = [];
+    return deduplicateLiveThreads(inputThreads).filter((thread) => {
+      if (!hasPermission(thread)) {
+        failures.push(m(msg("This connection cannot change threads.")));
+        return false;
+      }
+      if (!threadRuntimeCanArchive(thread.runtime)) {
+        failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
+        return false;
+      }
+      return true;
+    });
+  };
+  let eligible = readEligible();
   const loss = readGuestAccessLoss("archive", eligible);
-  if (loss.length > 0 && !(await confirmArchive(eligible, loss))) return 0;
+  if (loss.length > 0) {
+    if (!(await confirmArchive(eligible, loss))) return 0;
+    // A thread can start working while the question is open.
+    eligible = readEligible();
+  }
+  onAgreed?.();
   if (eligible.length > 0) impactHaptic();
   let succeededCount = 0;
   await Promise.all(

@@ -471,17 +471,19 @@ describe("thread action undo", () => {
   });
 });
 
+const RUNNING = {
+  status: "running",
+  activeRunId: RunId.make("active-run"),
+  providerInstanceId: ProviderInstanceId.make("codex"),
+  providerName: "codex",
+  lastError: null,
+  updatedAt: "2026-09-02T00:00:00.000Z",
+} as const;
+
 describe("thread archive guard", () => {
   it("keeps active provider runs out of the archive", async () => {
     const thread = makeThread({
-      runtime: {
-        status: "running",
-        activeRunId: RunId.make("active-run"),
-        providerInstanceId: ProviderInstanceId.make("codex"),
-        providerName: "codex",
-        lastError: null,
-        updatedAt: "2026-09-02T00:00:00.000Z",
-      },
+      runtime: RUNNING,
     });
     expect(await useThreadListActions().archiveThread(thread)).toBe(false);
     expect(state.requests).toEqual([]);
@@ -532,6 +534,20 @@ describe("threads shared with a guest", () => {
 
     await actions.confirmDeleteThread(shared);
     expect(state.dialogs[3]!.message).toContain("Sam");
+
+    // A bulk archive keeps the selection until the user agrees, and leaves what started meanwhile.
+    state.requests = [];
+    const cancelled = vi.fn();
+    const refused = actions.archiveThreads([shared, plain], cancelled);
+    state.dialogs[4]!.onCancel!();
+    expect(await refused).toBe(0);
+    expect(cancelled).not.toHaveBeenCalled();
+    const accepted = actions.archiveThreads([shared, plain], cancelled);
+    state.shells = [shared, { ...plain, runtime: RUNNING }];
+    state.dialogs[5]!.onConfirm();
+    expect(await accepted).toBe(1);
+    expect(cancelled).toHaveBeenCalledOnce();
+    expect(state.requests).toEqual([expect.objectContaining({ action: "archive" })]);
   });
 });
 

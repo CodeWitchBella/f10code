@@ -69,7 +69,10 @@ const UNREAD_CLOCK_GRACE_MS = 24 * 60 * 60 * 1000;
  * clock. This device's can be hours off, and must not hide a guest who is still in, also while
  * the environment hasn't been reached yet and its threads come from the cache.
  */
-export const guestShareEnded = (environmentId: EnvironmentId, share: Share): ClockStore<boolean> =>
+export const guestShareEnded = (
+  environmentId: EnvironmentId | null,
+  share: Share,
+): ClockStore<boolean> =>
   serverDeadlineStore(
     environmentId,
     share == null ? null : Date.parse(share.expiresAt),

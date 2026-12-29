@@ -346,7 +346,11 @@ export function useThreadListActions(): {
     threads: ReadonlyArray<EnvironmentThreadShell>,
   ) => Promise<number>;
   readonly markThreadsUnread: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
-  readonly archiveThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
+  /** `onAgreed` runs once nothing is left to ask. */
+  readonly archiveThreads: (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    onAgreed?: () => void,
+  ) => Promise<number>;
   readonly confirmDeleteThreads: (
     threads: ReadonlyArray<EnvironmentThreadShell>,
     onDeleted?: (deletedKeys: ReadonlySet<string>) => void,
@@ -1611,24 +1615,33 @@ export function useThreadListActions(): {
     return succeededCount;
   };
 
-  const archiveThreads = async (inputThreads: ReadonlyArray<EnvironmentThreadShell>) => {
-    const threads = deduplicateLiveThreads(inputThreads);
-    if (threads.length === 0) return 0;
-    const failures: string[] = [];
-    const eligible: EnvironmentThreadShell[] = [];
-    for (const thread of threads) {
-      if (!hasThreadOperationPermission(thread)) {
-        failures.push(m(msg("This connection cannot change threads.")));
-        continue;
-      }
-      if (!threadCanArchive(thread.runtime)) {
-        failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
-        continue;
-      }
-      eligible.push(thread);
-    }
+  const archiveThreads = async (
+    inputThreads: ReadonlyArray<EnvironmentThreadShell>,
+    onAgreed?: () => void,
+  ) => {
+    let failures: string[] = [];
+    const readEligible = () => {
+      failures = [];
+      return deduplicateLiveThreads(inputThreads).filter((thread) => {
+        if (!hasThreadOperationPermission(thread)) {
+          failures.push(m(msg("This connection cannot change threads.")));
+          return false;
+        }
+        if (!threadCanArchive(thread.runtime)) {
+          failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
+          return false;
+        }
+        return true;
+      });
+    };
+    let eligible = readEligible();
     const loss = readGuestAccessLoss("archive", eligible, m);
-    if (loss.length > 0 && !(await confirmArchive(m, eligible, loss))) return 0;
+    if (loss.length > 0) {
+      if (!(await confirmArchive(m, eligible, loss))) return 0;
+      // A thread can start working while the question is open.
+      eligible = readEligible();
+    }
+    onAgreed?.();
     if (eligible.length > 0) selectionHaptic();
     let succeededCount = 0;
     const refreshedEnvironments = new Set<EnvironmentThreadShell["environmentId"]>();

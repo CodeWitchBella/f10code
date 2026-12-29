@@ -259,6 +259,7 @@ export function AppBar(props: AppBarProps) {
           <Toolbar.Button
             icon="xmark"
             accessibilityLabel={props.closeAccessibilityLabel ?? gt`Close`}
+            disabled={props.closeDisabled}
             onPress={props.onClose}
           />
         </Toolbar>

@@ -12,11 +12,7 @@ import {
   GUEST_SHARE_ACTION_LABELS,
   type GuestShareAction,
 } from "@t3tools/client-runtime/state/guest-share";
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts";
 import {
   foldSearchQuery,
   PALETTE_MESSAGE_LIMIT,
@@ -347,7 +343,7 @@ export function CommandPalette(props: {
     AuthOrchestrationOperateScope,
   );
   const guestShare = useGuestShareView(
-    activeThread?.environmentId ?? EnvironmentId.make(""),
+    activeThread?.environmentId ?? null,
     activeThread?.guestShare,
   );
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);

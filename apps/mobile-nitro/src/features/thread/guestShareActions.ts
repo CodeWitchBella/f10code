@@ -39,7 +39,7 @@ export const GUEST_SHARE_ACTION_ICONS: Record<GuestShareAction, string> = {
 
 /** What a share is now; it turns into an ended one by itself. */
 export function useGuestShareView(
-  environmentId: EnvironmentId,
+  environmentId: EnvironmentId | null,
   share: ThreadGuestShareSummary | null | undefined,
 ) {
   const ended = guestShareEnded(environmentId, share);

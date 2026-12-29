@@ -266,11 +266,11 @@ export function deadlineStore(deadlineMs: number | null): DeadlineStore {
  * Until the first reading, this device's clock has to be `unreadGraceMs` past it.
  */
 export function serverDeadlineStore(
-  environmentId: EnvironmentId,
+  environmentId: EnvironmentId | null,
   deadlineMs: number | null,
   unreadGraceMs: number,
 ): ClockStore<boolean> {
-  if (deadlineMs === null) return neverPassed;
+  if (environmentId === null || deadlineMs === null) return neverPassed;
   const current = () =>
     deadlineStore(deadlineMs - (serverClockOffsets.get(environmentId) ?? -unreadGraceMs));
   return {

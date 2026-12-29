@@ -1,6 +1,6 @@
-/** Schemes the browser engine loads itself; every other scheme names an app the OS opens. */
 import { parseUrl } from "./url.ts";
 
+/** Schemes the browser engine loads itself; every other scheme names an app the OS opens. */
 const BROWSER_PROTOCOLS = [
   "about:",
   "blob:",

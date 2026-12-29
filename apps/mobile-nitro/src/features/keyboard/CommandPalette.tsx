@@ -395,7 +395,7 @@ function OpenCommandPaletteContent() {
     AuthOrchestrationOperateScope,
   );
   const guestShare = useGuestShareView(
-    activeThread?.environmentId ?? EnvironmentId.make(""),
+    activeThread?.environmentId ?? null,
     activeThread?.guestShare,
   );
   const shareWithGuestAllowed = useAtomValue(

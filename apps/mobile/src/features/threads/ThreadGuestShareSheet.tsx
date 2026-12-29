@@ -266,7 +266,7 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
 
   return (
     <View collapsable={false} className="flex-1 bg-header">
-      <AppBar title={m(TITLE)} hideBottomBorder onClose={close} />
+      <AppBar title={m(TITLE)} hideBottomBorder onClose={close} closeDisabled={creating} />
       <ScreenContent>{content}</ScreenContent>
     </View>
   );
