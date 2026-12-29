@@ -433,11 +433,35 @@ Both workflows can be run by hand from the Actions tab, or with `gh workflow run
 
 A failed publish can simply run again: a version folder is unreachable until a feed names it, so overwriting it is safe. Publishing or staging a version that already is does nothing, so a failed job can be re-run. A promotion that failed after the feed moved is finished by promoting the same version again, by name.
 
-To rehearse feed changes without R2, point the script at a local directory: `F10_FEED=$dir scripts/f10-release.sh publish <build-dir> <version> <sha>`, with build artifacts from `gh run download` and a `references.txt` written as the bundle job does. `prepare` and then `stage` put it up for `promote`. A local feed is promoted without the [attestation check](#staged-builds). Serving `$dir` (for example `python3 -m http.server 48231`) and building with `T3CODE_DESKTOP_UPDATE_URL=http://127.0.0.1:48231/releases` rehearses an update; a test server takes the same feed through `T3CODE_RELEASE_BASE_URL`. The Flatpak finds no update there until `F10_FEED=$dir F10_SITE_URL=http://127.0.0.1:48231 scripts/f10-flatpak.sh publish <flatpak-builds-dir> <version> nightly`, with a throwaway `F10_FLATPAK_GPG_PRIVATE_KEY`, has written its repository and feed; it installs from the remote it came from, so install the test copy from that repository. Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it.
+To rehearse feed changes without R2, point the script at a local directory: `F10_FEED=$dir scripts/f10-release.sh publish <build-dir> <version> <sha>`, with build artifacts from `gh run download` and a `references.txt` written as the bundle job does. `prepare` and then `stage` put it up for `promote`. A local feed is promoted without the [attestation check](#staged-builds). Serving `$dir` (for example `python3 -m http.server 48231`) and building with `T3CODE_DESKTOP_UPDATE_URL=http://127.0.0.1:48231/releases` rehearses an update; a test server takes the same feed through `T3CODE_RELEASE_BASE_URL`. The Flatpak finds no update there until `F10_FEED=$dir F10_SITE_URL=http://127.0.0.1:48231 scripts/f10-flatpak.sh publish <flatpak-builds-dir> <version> nightly`, with a throwaway `F10_FLATPAK_GPG_PRIVATE_KEY`, has written its repository and feed; it installs from the remote it came from, so install the test copy from that repository (below). Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it.
+
+To rehearse the Flatpak's update, take both versions from release runs whose `sign` job ran. A gateway's signed description names one version and one commit, and `publish` refuses a build without it. For each, at that run's commit:
+
+1. Download the run's `gateway-release` artifact into `signed/` and its server archive (`cli-linux-<arch>`).
+2. Build the unpacked app under the run's version with the `T3CODE_DESKTOP_UPDATE_URL` above.
+3. Run `scripts/f10-flatpak.sh build <unpacked.tar> <server-archive> <flatpak-builds-dir>/f10code.tar signed <version>`.
+
+Quit the installed F10 Code before you start the test copy: they have the same app id, and with it one runtime folder and one VM helper, whatever `HOME` is. Then use the throwaway `HOME` for every `flatpak` command, not only `flatpak run`: `remote-add` and `install` write to the user installation in it, and would otherwise change your own. The app's data is in `~/.var/app/app.f10code.F10Code` of that `HOME`.
+
+```sh
+export HOME="$(mktemp -d ~/.cache/f10-rehearsal.XXXXXX)"
+unset XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_STATE_HOME
+flatpak remote-add --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user f10code-test http://127.0.0.1:48231/flatpak/f10code.flatpakrepo
+flatpak install --user f10code-test app.f10code.F10Code//nightly
+flatpak run --user app.f10code.F10Code//nightly
+```
 
 ## Pulling a bad release
 
-Installed copies never downgrade. Hold the staged builds that carry the problem and fix forward with a higher version, or re-upload the previous release's feed files, the `flatpak-*` ones too, to stop copies that have not updated yet. That only stops the app from offering the build: a plain `flatpak update` still gets it from the repository.
+Installed copies never downgrade. Hold the staged builds that carry the problem and fix forward with a higher version. To stop copies that have not updated yet until then:
+
+- **Servers:** re-upload the previous release's feed files, `<track>-linux.yml` and `<track>-linux-arm64.yml`.
+- **The Flatpak:** delete `releases/flatpak-<track>-linux.yml` and `releases/flatpak-<track>-linux-arm64.yml` from the bucket. A missing feed means no update. Don't restore the previous version there: Flatpak installs the newest build in the repository whatever the feed names, so older copies would be offered the previous version and get the bad one. The next publish writes the feeds again.
+
+Until that publish, don't run an older release's jobs again. The feed is what tells `publish` that a newer version is out, so without it an old `flatpak_publish` job puts its old build on the branch.
+
+Deleting the feeds only stops the app from offering the build: a plain `flatpak update` still gets it from the repository.
 
 ## Hosted web app
 
