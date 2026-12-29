@@ -8261,6 +8261,8 @@
     ["path"],
     "\"."
   ],
+  "8753af244a920fdd": "The VM started fresh after an update. Anything left running in it has ended.",
+  "ec3ae27502371df3": "The VM started fresh instead of resuming. Anything left running in it has ended.",
   "296c5fe93457b38b": "A later boot got it.",
   "e21c125eb4b3a316": "It's tried again the next time the VM boots.",
   "e8f8c6d9d4065968": [

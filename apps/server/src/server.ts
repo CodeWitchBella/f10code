@@ -172,7 +172,7 @@ import * as VmTaskAccess from "./vm/VmTaskAccess.ts";
 import * as VmClaude from "./vm/VmClaude.ts";
 import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
-import * as VmSetupNotices from "./vm/VmSetupNotices.ts";
+import * as VmStartNotices from "./vm/VmStartNotices.ts";
 import * as VmUserMcp from "./vm/VmUserMcp.ts";
 import { launcherAptSuite } from "./vm/agentsUnavailable.ts";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
@@ -901,7 +901,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
   ),
   VmClaude.layerBind.pipe(Layer.provide(ProjectionStoreV2.layer)),
-  VmSetupNotices.layer.pipe(
+  VmStartNotices.layer.pipe(
     Layer.provide(
       Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer, IdAllocator.layer),
     ),

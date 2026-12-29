@@ -378,6 +378,7 @@ export const layer = (
             }),
           ),
         setupRemakes: Stream.empty,
+        freshStarts: Stream.empty,
       };
 
       return Context.make(VmRuntime, runtime).pipe(

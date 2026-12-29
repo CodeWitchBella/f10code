@@ -8409,6 +8409,8 @@
     ["path"],
     "\"."
   ],
+  "8753af244a920fdd": "A VM foi iniciada do zero após uma atualização. Tudo o que ainda estava rodando nela foi encerrado.",
+  "ec3ae27502371df3": "A VM foi iniciada do zero em vez de ser retomada. Tudo o que ainda estava rodando nela foi encerrado.",
   "296c5fe93457b38b": "Uma inicialização posterior já a teve.",
   "e21c125eb4b3a316": "Haverá uma nova tentativa na próxima vez que a VM for inicializada.",
   "e8f8c6d9d4065968": [

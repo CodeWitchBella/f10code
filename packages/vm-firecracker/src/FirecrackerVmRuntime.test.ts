@@ -781,6 +781,7 @@ describe("FirecrackerVmRuntime", () => {
         const vmId = VmId.make("vm-shutdown-test");
         const hibernation = () => path.join(vmDirectory(baseDir, vmId), "hibernation");
         let saves = 0;
+        const lost = yield* Queue.unbounded<string>();
         const start = (shutdownLimit?: Duration.Duration, proxyCaMadeAt?: number) =>
           Effect.gen(function* () {
             const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
@@ -794,6 +795,10 @@ describe("FirecrackerVmRuntime", () => {
               onShutdownSave: () => (saves += 1),
               repository: () => Effect.succeed(repositoryAt(path.join(project, ".git"))),
             });
+            yield* runtime.freshStarts.pipe(
+              Stream.runForEach(({ cause }) => Queue.offer(lost, cause)),
+              Effect.forkScoped({ startImmediately: true }),
+            );
             return { scope, runtime, handle: yield* runtime.ensure(vmId) };
           });
         const sleeper = (handle: VmHandle, command = "sleep 9999") =>
@@ -834,8 +839,10 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
           assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
 
+          assert.equal(yield* Queue.size(lost), 0);
           const third = yield* start();
           assert.equal(yield* sleeper(third.handle), "");
+          assert.equal(yield* Queue.take(lost), "other");
           yield* startDetached(third.handle, "sleep 9999");
           yield* Scope.close(third.scope, Exit.void);
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
@@ -939,6 +946,12 @@ describe("FirecrackerVmRuntime", () => {
             handle
               .exec({ command: ["sha256sum", "/dev/shm/blob"] })
               .pipe(Effect.map((result) => result.stdout));
+
+          const lost = yield* Queue.unbounded<string>();
+          yield* runtime.freshStarts.pipe(
+            Stream.runForEach(({ cause }) => Queue.offer(lost, cause)),
+            Effect.forkScoped({ startImmediately: true }),
+          );
 
           const booted = yield* runtime.ensure(vmId);
           // A detached process the agent leaves behind, and a connection a guest process holds
@@ -1101,6 +1114,10 @@ describe("FirecrackerVmRuntime", () => {
           );
           assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
           assert.equal(yield* sleeper(resized), "");
+          // The three boots that lost a snapshot nobody discarded: no restore, first boot or start
+          // after a stop.
+          assert.deepEqual(yield* Queue.takeN(lost, 3), ["other", "other", "other"]);
+          assert.equal(yield* Queue.size(lost), 0);
         }).pipe(
           Effect.provide(Logger.layer([logger])),
           Effect.provideService(References.MinimumLogLevel, "Debug"),

@@ -69,6 +69,7 @@ import {
 import { HAS_CTRL_ALT_DEL } from "./guestArchitecture.ts";
 import { GuestArchiveError, replaceDirectoryFromTar } from "./guestTar.ts";
 import {
+  changedByUpdate,
   changedHibernationInputs,
   encodeHibernationInputs,
   hibernationInputs,
@@ -158,6 +159,7 @@ import {
   type VmHandle,
   type VmPersistentProcess,
   type VmProcess,
+  type VmFreshStarted,
   type VmSetupRemake,
   type VmSignal,
   type VmThreadRepository,
@@ -351,6 +353,11 @@ interface ThreadPaths {
   readonly record: string;
   /** Delete VM leaves it alone in the directory: the thread's VM existed. */
   readonly deleted: string;
+  /**
+   * There from each boot until a stop somebody asked for. A cold boot that finds it lost what ran,
+   * whatever ended the VM: a failed or dropped snapshot, a crash, or a server that died.
+   */
+  readonly unstopped: string;
   /**
    * `snapshot.state` makes the VM restorable and only exists complete and unused. `snapshot.memory`
    * stays while the VM that loaded or last snapshotted it runs, as the file its next diff writes into.
@@ -704,6 +711,7 @@ const make = Effect.gen(function* () {
   const threads = new Map<VmId, ThreadEntry>();
   const changes = yield* PubSub.unbounded<VmId>();
   const setupRemakes = yield* PubSub.sliding<VmSetupRemake>(256);
+  const freshStarts = yield* PubSub.sliding<VmFreshStarted>(256);
   const usedCids = new Set<number>();
 
   const entryFor = (vmId: VmId): ThreadEntry => {
@@ -761,6 +769,7 @@ const make = Effect.gen(function* () {
       firecrackerLog: inDirectory(IN_DIRECTORY.firecrackerLog),
       record: inDirectory(RECORD_FILE),
       deleted: inDirectory("deleted"),
+      unstopped: inDirectory("unstopped"),
       hibernation,
       snapshot: {
         state: inDirectory(IN_DIRECTORY.snapshot.state),
@@ -2368,6 +2377,12 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.onError(() => cleanup));
     });
 
+    const markUnstopped = fs
+      .writeFile(paths.unstopped, new Uint8Array())
+      .pipe(
+        Effect.catch((cause) => Effect.logWarning("Could not mark a started VM", { vmId, cause })),
+      );
+
     // Restorable only while a cold boot would run over the same files, and the thread's links are
     // still those files.
     const recorded =
@@ -2411,6 +2426,7 @@ const make = Effect.gen(function* () {
       );
       if (Option.isSome(restored)) {
         yield* Effect.logInfo("Restored a hibernated VM", { vmId });
+        yield* markUnstopped;
         return { vm: restored.value, createdDisk, restored: true };
       }
       // The guest may have run on past its memory before it failed, so nothing may resume from it.
@@ -2449,7 +2465,16 @@ const make = Effect.gen(function* () {
       Effect.andThen(losePersistent(entry)),
       Effect.uninterruptible,
     );
+    // A snapshot without the mark is from before VMs had one.
+    const lost = !createdDisk && (recorded !== undefined || (yield* exists(paths.unstopped)));
     const vm = yield* launch(undefined);
+    yield* markUnstopped;
+    if (lost) {
+      yield* PubSub.publish(freshStarts, {
+        vmId,
+        cause: changedByUpdate(changed ?? []) ? ("update" as const) : ("other" as const),
+      });
+    }
     if (remake !== undefined) yield* PubSub.publish(setupRemakes, remake);
     return { vm, createdDisk, restored: false };
   });
@@ -3144,7 +3169,8 @@ const make = Effect.gen(function* () {
         if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
         // A stop ends everything the agent started, hibernated or not.
         yield* locate(vmId).pipe(
-          Effect.flatMap(discardHibernation),
+          Effect.tap(discardHibernation),
+          Effect.flatMap((paths) => fs.remove(paths.unstopped, { force: true })),
           Effect.catch((cause) =>
             Effect.logWarning("Could not discard a hibernated VM", { vmId, cause }),
           ),
@@ -3382,6 +3408,7 @@ const make = Effect.gen(function* () {
     delete: deleteVm,
     state,
     setupRemakes: Stream.fromPubSub(setupRemakes),
+    freshStarts: Stream.fromPubSub(freshStarts),
     removeSetup,
   };
 });

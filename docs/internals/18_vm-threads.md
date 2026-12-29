@@ -1035,6 +1035,9 @@ memory then belongs to one moment of its data disk.
   A cold boot, and every stop but a hibernate, deletes the whole directory, and a boot never
   restores over a disk it just created; anything that rewrites the data disk in place must delete
   the directory first.
+- **A thread says when its VM lost what ran in it.** Each boot leaves an `unstopped` file in the
+  thread directory, and only a stop somebody asked for removes it, so a cold boot that finds it
+  writes a notice, whatever ended the VM. A new way to stop a VM for the user must remove it too.
 - **A restore resets vsock.** It drops guest agent connections and guest connections through the
   proxy socket (so does starting any snapshot, made or not: a VM that runs on after one reattaches
   its persistent processes), so an idle VM hibernates only when it has neither: agent connections hold runtime

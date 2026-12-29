@@ -202,6 +202,7 @@ const ITEM_FIELDS: {
       ...(madeLater === undefined ? {} : { madeLater }),
     }),
     vmWorktreeKept: false,
+    vmFreshStart: true,
   },
   error: {
     failure: (failure) => ({ ...failure, message: withoutMissingFolder(failure.message) }),

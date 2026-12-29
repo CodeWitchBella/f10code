@@ -231,6 +231,13 @@ export const VmSetupMissing = Schema.Struct({
 });
 export type VmSetupMissing = typeof VmSetupMissing.Type;
 
+/**
+ * A VM booted fresh though nobody had stopped it, so what ran in it ended. `update`: the app now
+ * boots VMs over other files or settings than the saved one had.
+ */
+export const VmFreshStart = Schema.Struct({ cause: Schema.Literals(["update", "other"]) });
+export type VmFreshStart = typeof VmFreshStart.Type;
+
 /** A deleted thread's Git worktree that stayed in the VM, since something in it would be lost. */
 export const VmWorktreeKept = Schema.Struct({
   /** Of the deleted thread. */

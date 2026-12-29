@@ -46,6 +46,13 @@ function worktreeKeptText(kept: NonNullable<SystemNotice["vmWorktreeKept"]>, res
 
 export function systemNoticeText(item: SystemNotice, resolve: M): string {
   if (item.vmWorktreeKept !== undefined) return worktreeKeptText(item.vmWorktreeKept, resolve);
+  if (item.vmFreshStart !== undefined) {
+    return item.vmFreshStart.cause === "update"
+      ? resolve(msg("The VM started fresh after an update. Anything left running in it has ended."))
+      : resolve(
+          msg("The VM started fresh instead of resuming. Anything left running in it has ended."),
+        );
+  }
   const missing = item.vmSetupMissing;
   if (missing === undefined) return item.message;
   const next =

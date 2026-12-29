@@ -27,19 +27,20 @@ export const writeTurnItem = Effect.fn("vm.writeTurnItem")(function* (
   });
 });
 
-/** A warning about the thread's VM, in its active run, or after the last one. */
+/** A warning (or what `level` says) about the thread's VM, in its active run, or after the last one. */
 export const writeVmNotice = Effect.fn("vm.writeNotice")(function* (
   threadId: ThreadId,
   notice: { readonly id: TurnItemId; readonly title: string; readonly message: string } & Pick<
     SystemNotice,
-    "vmSetupMissing" | "vmWorktreeKept"
-  >,
+    "vmSetupMissing" | "vmWorktreeKept" | "vmFreshStart"
+  > & { readonly level?: SystemNotice["level"] },
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const shell = yield* projections.getThreadShell(threadId);
   if (shell === null) return;
   const now = yield* DateTime.now;
   yield* writeTurnItem({
+    level: "warning",
     ...notice,
     threadId,
     // Without a run it would sort above the whole thread.
@@ -56,6 +57,5 @@ export const writeVmNotice = Effect.fn("vm.writeNotice")(function* (
     completedAt: now,
     updatedAt: now,
     type: "system_notice",
-    level: "warning",
   });
 });

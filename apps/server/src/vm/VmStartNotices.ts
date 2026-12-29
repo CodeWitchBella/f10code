@@ -1,6 +1,10 @@
 import { type ThreadId, TurnItemId } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import { VmRuntime, type VmSetupRemake } from "@t3tools/vm-firecracker/runtime";
+import {
+  VmRuntime,
+  type VmFreshStarted,
+  type VmSetupRemake,
+} from "@t3tools/vm-firecracker/runtime";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,13 +20,13 @@ import { vmMembers } from "./VmMembers.ts";
  * run, or after the last one when a terminal, say, started it. A later boot that has the setup
  * marks the thread's notices so.
  */
-const reportSetupRemakes = Effect.fn("VmSetupNotices.reportSetupRemakes")(function* (
+const reportSetupRemakes = Effect.fn("VmStartNotices.reportSetupRemakes")(function* (
   remakes: Stream.Stream<VmSetupRemake>,
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
 
-  const report = Effect.fn("VmSetupNotices.reportSetupRemake")(
+  const report = Effect.fn("VmStartNotices.reportSetupRemake")(
     function* (threadId: ThreadId, missing: VmSetupRemake["missing"]) {
       if (missing === undefined) {
         const now = yield* DateTime.now;
@@ -66,9 +70,42 @@ const reportSetupRemakes = Effect.fn("VmSetupNotices.reportSetupRemakes")(functi
   );
 });
 
+/**
+ * A `system_notice` for each start of a VM that lost what ran in it, placed like the others. Not a
+ * warning: nothing is left to do about it.
+ */
+const reportFreshStarts = Effect.fn("VmStartNotices.reportFreshStarts")(function* (
+  starts: Stream.Stream<VmFreshStarted>,
+) {
+  const ids = yield* IdAllocator.IdAllocatorV2;
+
+  const report = Effect.fn("VmStartNotices.reportFreshStart")(
+    function* ({ vmId, cause }: VmFreshStarted) {
+      for (const { id: threadId } of yield* vmMembers(vmId)) {
+        yield* writeVmNotice(threadId, {
+          id: TurnItemId.make(`turn-item:vm-fresh:${yield* ids.allocate.event({ threadId })}`),
+          title: "VM started fresh",
+          message:
+            cause === "update"
+              ? "The VM started fresh after an update. Anything left running in it has ended."
+              : "The VM started fresh instead of resuming. Anything left running in it has ended.",
+          level: "info",
+          vmFreshStart: { cause },
+        });
+      }
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not record a fresh start of a VM", { cause }),
+    ),
+  );
+
+  yield* starts.pipe(Stream.runForEach(report));
+});
+
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const runtime = yield* VmRuntime;
     yield* forkParked(reportSetupRemakes(runtime.setupRemakes));
+    yield* forkParked(reportFreshStarts(runtime.freshStarts));
   }),
 );

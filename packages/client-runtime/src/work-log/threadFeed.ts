@@ -992,6 +992,7 @@ export function formatItemFullDetail(
   if (item.type === "system_notice" && item.vmSetupMissing !== undefined) {
     return item.vmSetupMissing.output ?? "";
   }
+  if (item.type === "system_notice" && item.vmFreshStart !== undefined) return "";
   return JSON.stringify(
     {
       visibility: row.visibility,

@@ -83,6 +83,7 @@ import {
   VmAccessChange,
   VmAccessOverrides,
   VmId,
+  VmFreshStart,
   VmSetupMissing,
   VmWorktreeKept,
   VmWorktreePath,
@@ -2435,6 +2436,7 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       networkBlocked: Schema.optional(OrchestrationV2NetworkBlocked),
       vmSetupMissing: Schema.optional(OrchestrationV2VmSetupMissing),
       vmWorktreeKept: Schema.optional(VmWorktreeKept),
+      vmFreshStart: Schema.optional(VmFreshStart),
     }),
     Schema.Struct({
       ...base,

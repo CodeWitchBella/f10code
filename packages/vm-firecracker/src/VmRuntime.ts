@@ -7,6 +7,7 @@ import {
   type ThreadId,
   VmId,
   type VmAvailability,
+  type VmFreshStart,
   type VmSettings,
   type VmSetupMissing,
   type VmState,
@@ -454,6 +455,10 @@ export interface VmSetupRemake {
   readonly missing?: VmSetupMissing;
 }
 
+export interface VmFreshStarted extends VmFreshStart {
+  readonly vmId: VmId;
+}
+
 export interface VmEnsureOptions {
   /**
    * What must be there once the VM's earlier stops and deletes are done, or `ensure` fails with
@@ -495,6 +500,11 @@ export class VmRuntime extends Context.Reference<{
    */
   readonly setupRemakes: Stream.Stream<VmSetupRemake>;
   /**
+   * Every cold boot of a VM that ended or lost its saved memory without `stop`: its snapshot no
+   * longer fit or didn't load, expired or had no room, or the VM or its server died.
+   */
+  readonly freshStarts: Stream.Stream<VmFreshStarted>;
+  /**
    * A sandboxed server's Remove VM setup: kills every VM, then its host VM broker deletes the VM
    * folder (disks, images, layers) and uninstalls itself. Every VM then reads as not created.
    */
@@ -509,6 +519,7 @@ export class VmRuntime extends Context.Reference<{
     delete: () => Effect.void,
     state: () => Stream.make({ status: "absent" }),
     setupRemakes: Stream.empty,
+    freshStarts: Stream.empty,
     removeSetup: Effect.fail(new VmSetupRemoveError({ detail: NO_VM_SETUP })),
   }),
 }) {}

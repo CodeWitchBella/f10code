@@ -7,9 +7,7 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 **Ready to announce, part 2** is done, agreed and finished on 2026-12-29. Left from it:
 
-1. **Say when a VM started fresh.** An app update that changes the guest agent boots a hibernated VM anew, which
-   ends what ran in it, and the thread doesn't say so.
-2. **The `mcp-tool-use` evals** for what a preview tells the agent about download-only hosts. They need an API key.
+1. **The `mcp-tool-use` evals** for what a preview tells the agent about download-only hosts. They need an API key.
 
 ## Later
 

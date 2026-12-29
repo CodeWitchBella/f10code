@@ -105,6 +105,22 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
   } satisfies HibernationInputs;
 });
 
+/**
+ * Inputs only another version of the app or its VM image changes. Not `claude`: that also changes
+ * with the provider instance, and while the host's version is unknown.
+ */
+const UPDATED_INPUTS: ReadonlySet<string> = new Set<keyof HibernationInputs>([
+  "firecracker",
+  "kernel",
+  "rootfs",
+  "agent",
+  "dataDiskCacheType",
+  "dataDiskDiscard",
+  "nestedVirtualization",
+]);
+export const changedByUpdate = (changed: ReadonlyArray<string>) =>
+  changed.some((input) => UPDATED_INPUTS.has(input));
+
 /** The inputs that differ from `recorded`, or `record` when it can't be read. */
 export const changedHibernationInputs = (recorded: string, current: HibernationInputs) =>
   decodeInputs(recorded).pipe(

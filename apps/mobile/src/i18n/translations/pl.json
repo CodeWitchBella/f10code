@@ -9202,6 +9202,8 @@
     ["path"],
     "\"."
   ],
+  "8753af244a920fdd": "Po aktualizacji VM uruchomiła się od nowa. Wszystko, co jeszcze w niej działało, zostało zakończone.",
+  "ec3ae27502371df3": "VM uruchomiła się od nowa, zamiast wznowić działanie. Wszystko, co jeszcze w niej działało, zostało zakończone.",
   "296c5fe93457b38b": "Przy późniejszym rozruchu już była.",
   "e21c125eb4b3a316": "Kolejna próba nastąpi przy następnym rozruchu VM.",
   "e8f8c6d9d4065968": [
