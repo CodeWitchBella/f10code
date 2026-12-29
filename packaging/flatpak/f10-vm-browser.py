@@ -270,7 +270,7 @@ def watch(inside):
     if None in networks or len(networks) != 2 or not folders:
         end_all(EXIT_SANDBOX, "the browser's sandbox is not its own")
     files = UnnamedFiles()
-    ready, deadline = False, time.monotonic() + START_SECONDS
+    ready, limited, deadline = False, set(), time.monotonic() + START_SECONDS
     while True:
         found = list(processes())
         used = sum(int(status.get(key, "0").split()[0]) * 1024 for _, status in found
@@ -285,17 +285,20 @@ def watch(inside):
         if free_memory() < LEAST_FREE_MEMORY:
             end_all(EXIT_MEMORY, "this computer is out of memory")
         if not ready:
-            # The sandbox that zypak asked the portal for, and Chrome's own within it.
-            boxed = {pid: status["NSpid"].split()[1] for pid, status in found
-                     if len(status["NSpid"].split()) == 2}
-            alone = [pid for pid in boxed if network_of(pid) not in {None, *networks}]
-            if alone and any(map(is_zygote, boxed)):
-                for pid, pid_inside in boxed.items():
-                    # The first is bubblewrap's own, which starts nothing more. Ubuntu's AppArmor
-                    # refuses to have it limited.
-                    if pid_inside != "1":
-                        with contextlib.suppress(ProcessLookupError):
-                            limit(pid)
+            # The sandbox that zypak asked the portal for, and Chrome's own within it. Its first process is
+            # bubblewrap's own, which starts nothing more and runs before Chrome's, with Chrome's
+            # arguments in its own. Ubuntu's AppArmor refuses to have it limited.
+            boxed = {pid for pid, status in found
+                     if len(inside := status["NSpid"].split()) == 2 and inside[1] != "1"}
+            if any(is_zygote(pid) and network_of(pid) not in {None, *networks} for pid in boxed):
+                new = boxed - limited
+                for pid in new:
+                    with contextlib.suppress(ProcessLookupError):
+                        limit(pid)
+                limited |= new
+                # One of them may have started another before it was limited.
+                if new:
+                    continue
                 ready = True
                 print("ready", flush=True)
             elif time.monotonic() > deadline:
