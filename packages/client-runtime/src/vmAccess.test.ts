@@ -13,6 +13,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   allowlistCandidateHost,
   previewVmAccess,
+  vmHostToAdd,
   vmReadingRows,
   vmRowReachChange,
   mergeVmAccessChange,
@@ -30,6 +31,41 @@ describe("allowlistCandidateHost", () => {
     ["  ", null],
   ])("offers %j to the allowlist as %j", (hostname, expected) => {
     expect(allowlistCandidateHost(hostname)).toBe(expected);
+  });
+});
+
+describe("vmHostToAdd", () => {
+  const npm = { registry: "npm" as const };
+  const rows = [
+    { entry: "listed.test" },
+    { entry: "off.test", on: false },
+    { entry: "*.all.test" },
+    { entry: "*.down.test", download: {} },
+    { entry: "*.off.test", on: false },
+    { entry: "*.blocked.test", on: false, blockedBy: "a.blocked.test" },
+  ];
+  const pick = { entry: "cdn.test", next: {} };
+
+  it.each([
+    ["cdn.test", null, { entry: "cdn.test", download: undefined, addable: true }],
+    ["CDN.test", pick, { entry: "cdn.test", download: {}, addable: true }],
+    // A choice for one host never widens or narrows another.
+    ["cdn.test2", pick, { entry: "cdn.test2", download: undefined, addable: true }],
+    ["registry.npmjs.org", pick, { entry: "registry.npmjs.org", download: npm, addable: true }],
+    ["*.cdn.test", null, { entry: "*.cdn.test", download: undefined, addable: true }],
+    ["listed.test", null, { entry: null, addable: false, error: "Already on the allowlist." }],
+    // The VM can't reach these, so "already on the allowlist" would mislead.
+    ["off.test", null, { addable: false, error: "Turned off. Turn it on in the list." }],
+    ["*.blocked.test", null, { addable: false, error: "Off while a.blocked.test is off." }],
+    ["a.off.test", null, { entry: "a.off.test", addable: true }],
+    // Under a wildcard only the other type adds anything.
+    ["a.all.test", null, { entry: null, download: undefined, addable: true }],
+    ["a.all.test", { entry: "a.all.test", next: {} }, { entry: "a.all.test", addable: true }],
+    ["a.down.test", null, { entry: "a.down.test", download: undefined, addable: true }],
+    ["10.0.0.1", null, { entry: null, addable: false }],
+    ["", null, { entry: null, addable: false }],
+  ] as const)("adds %j with the pick %j as %j", (draft, picked, expected) => {
+    expect(vmHostToAdd(draft, picked, rows)).toMatchObject(expected);
   });
 });
 

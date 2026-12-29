@@ -560,13 +560,16 @@ export function allowlistCandidateHost(hostname: string): string | null {
 
 type VmHostRow = ReturnType<typeof vmAllowlistRow>;
 
+/** A thread also lists the hosts turned off for it. */
+type ListedHost = VmHostRow & { readonly on?: boolean; readonly blockedBy?: string };
+
 /**
  * The entry a draft adds to a project's VM network allowlist, or why it can't. Matching is
  * case-insensitive and `*.example.com` covers only the names below `example.com`, as in the proxy.
  */
 export function validateVmAllowlistEntry(
   draft: string,
-  rows: ReadonlyArray<VmHostRow>,
+  rows: ReadonlyArray<ListedHost>,
   resolve: M = mSource,
   /** To add it as download only. */
   download?: VmDownloadAccess,
@@ -597,11 +600,17 @@ export function validateVmAllowlistEntry(
       ),
     );
   }
-  if (rows.some((row) => row.entry === entry)) {
-    return refuse(resolve(msg("Already on the allowlist.")));
+  const listed = rows.find((row) => row.entry === entry);
+  if (listed?.blockedBy !== undefined) {
+    return refuse(resolve(msg`Off while ${{ host: listed.blockedBy }} is off.`));
   }
+  if (listed?.on === false) {
+    return refuse(resolve(msg("Turned off. Turn it on in the list.")));
+  }
+  if (listed !== undefined) return refuse(resolve(msg("Already on the allowlist.")));
   // Under a wildcard, an entry that takes the same adds nothing.
-  const wildcard = rows
+  const reachable = rows.filter((row) => row.on !== false);
+  const wildcard = reachable
     .filter((row) => vmHostMatches(row.entry, entry))
     .reduce<VmHostRow | undefined>(
       (best, row) => (best === undefined || row.entry.length > best.entry.length ? row : best),
@@ -610,7 +619,7 @@ export function validateVmAllowlistEntry(
   if (wildcard !== undefined && Equal.equals(wildcard.download, download)) {
     return refuse(resolve(msg`Already allowed by ${{ wildcard: wildcard.entry }}.`));
   }
-  if (rows.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
+  if (reachable.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
     return refuse(resolve(msg("The allowlist holds up to 200 hosts.")));
   }
   return { entry, error: null };
@@ -636,20 +645,41 @@ const SUGGESTED_DOWNLOADS: Readonly<Record<string, VmDownloadAccess>> = {
 const suggestedVmDownload = (entry: string): VmDownloadAccess | undefined =>
   Object.hasOwn(SUGGESTED_DOWNLOADS, entry) ? SUGGESTED_DOWNLOADS[entry] : undefined;
 
+/** A type picked by hand for the host being typed. It holds for that host only. */
+export interface VmPickedReach {
+  readonly entry: string;
+  readonly next: "all" | VmDownloadAccess;
+}
+
 /**
- * What to offer instead of adding a draft for all requests: download only, for a known registry and
- * for a name that a wildcard already lets take everything.
+ * The host a draft adds and what it takes: what was picked for that very host, else download only
+ * for a known registry and all requests for any other.
  */
-export function vmDownloadOffer(
+export function vmHostToAdd(
   draft: string,
-  entry: string | null,
-  validate: (download: VmDownloadAccess) => { readonly entry: string | null },
-): { readonly download: VmDownloadAccess; readonly known: boolean } | undefined {
-  const suggested = suggestedVmDownload(normalizeVmHostName(draft));
-  const known = suggested !== undefined;
-  if (!known && entry !== null) return undefined;
-  const download = suggested ?? {};
-  return validate(download).entry === null ? undefined : { download, known };
+  picked: VmPickedReach | null,
+  rows: ReadonlyArray<ListedHost>,
+  resolve: M = mSource,
+): {
+  /** The typed name, also where it can't be added as `download`. */
+  readonly host: string;
+  /** Undefined for all requests. */
+  readonly download: VmDownloadAccess | undefined;
+  /** Whether some type can be picked with which the host can be added. */
+  readonly addable: boolean;
+  /** Null when it can't be added as `download`. */
+  readonly entry: string | null;
+  readonly error: string | null;
+} {
+  const host = normalizeVmHostName(draft);
+  const reach = picked?.entry === host ? picked.next : (suggestedVmDownload(host) ?? "all");
+  const download = reach === "all" ? undefined : reach;
+  const { entry, error } = validateVmAllowlistEntry(draft, rows, resolve, download);
+  // A wildcard that takes the same leaves the other type to pick.
+  const other = download === undefined ? {} : undefined;
+  const addable =
+    entry !== null || validateVmAllowlistEntry(draft, rows, resolve, other).entry !== null;
+  return { host, download, addable, entry, error };
 }
 
 const NPM_REGISTRY: VmDownloadAccess = { registry: "npm" };

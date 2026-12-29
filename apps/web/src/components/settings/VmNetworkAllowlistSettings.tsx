@@ -6,10 +6,10 @@ import {
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useEnvironmentsWithScope } from "../../state/session";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsChips } from "./SettingsChips";
@@ -22,9 +22,9 @@ import {
 } from "./useScopedSettings";
 import {
   setVmHost,
-  vmDownloadOffer,
-  validateVmAllowlistEntry,
+  type VmPickedReach,
   vmHostRows,
+  vmHostToAdd,
 } from "@t3tools/client-runtime/vm-access";
 import { VmReachMenu } from "../vmAccess/VmReachMenu";
 import { vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
@@ -50,6 +50,8 @@ export function VmNetworkAllowlistRow() {
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
   const prefill = useSearch({ strict: false, select: (search) => search.vmAllowHost });
   const [draft, setDraft] = useState(prefill ?? "");
+  const [picked, setPicked] = useState<VmPickedReach | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [seenPrefill, setSeenPrefill] = useState(prefill);
   if (seenPrefill !== prefill) {
     setSeenPrefill(prefill);
@@ -62,17 +64,16 @@ export function VmNetworkAllowlistRow() {
         ? gt`This project's checkouts have different allowlists. Pick one checkout to change its allowlist.`
         : gt`These environments have different allowlists. Pick one environment to change its allowlist.`
       : null);
-  const validate = (download?: VmDownloadAccess) =>
-    validateVmAllowlistEntry(draft, rows, m, download);
-  const validation = validate();
-  const offer = vmDownloadOffer(draft, validation.entry, validate);
+  const adding = vmHostToAdd(draft, picked, rows, m);
   const save = (entry: string, reach: "all" | "off" | VmDownloadAccess) =>
     updateSettings({ vmNetworkAllowlist: setVmHost(vmNetworkAllowlist, entry, reach) });
-  const add = (download?: VmDownloadAccess) => {
-    const { entry } = validate(download);
-    if (entry === null || readOnlyReason !== null) return;
-    save(entry, download ?? "all");
+  const add = () => {
+    if (adding.entry === null || readOnlyReason !== null) return;
+    save(adding.entry, adding.download ?? "all");
     setDraft("");
+    setPicked(null);
+    // The Add button goes away. On a touch screen, focus would open the keyboard again.
+    if (!window.matchMedia("(pointer: coarse)").matches) inputRef.current?.focus();
     if (prefill === undefined) return;
     // The link's host is used up; a reload should not offer it again.
     void navigate({
@@ -98,9 +99,10 @@ export function VmNetworkAllowlistRow() {
       status={readOnlyReason}
     >
       <div className="mt-3 pb-2">
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-start gap-2">
+          <div className="min-w-0 flex-1 basis-56 space-y-1">
             <Input
+              ref={inputRef}
               size="sm"
               value={draft}
               maxLength={VM_HOST_NAME_MAX_LENGTH}
@@ -109,7 +111,7 @@ export function VmNetworkAllowlistRow() {
               disabled={readOnlyReason !== null}
               placeholder={gt`registry.npmjs.org or *.example.com`}
               aria-label={gt`Host to allow`}
-              aria-invalid={validation.error !== null}
+              aria-invalid={adding.error !== null}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -118,32 +120,30 @@ export function VmNetworkAllowlistRow() {
                 add();
               }}
             />
-            {validation.error ? (
-              <p className="text-xs text-destructive">{validation.error}</p>
-            ) : null}
-            {offer !== undefined && readOnlyReason === null ? (
-              <p className="text-xs text-muted-foreground">
-                {offer.known ? (
-                  <>
-                    <T>Threads usually only download from this host.</T>{" "}
-                  </>
-                ) : null}
-                <InlineButton onClick={() => add(offer.download)}>
-                  <T>Add as download only</T>
-                </InlineButton>
-              </p>
-            ) : null}
+            {adding.error ? <p className="text-xs text-destructive">{adding.error}</p> : null}
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={validation.entry === null || readOnlyReason !== null}
-            onClick={() => add()}
-          >
-            <PlusIcon />
-            <T context="verb, adds a host to the allowlist">Add</T>
-          </Button>
+          {adding.addable && readOnlyReason === null ? (
+            <div className="flex max-w-full flex-wrap items-center gap-2">
+              <VmReachMenu
+                field
+                entry={adding.host}
+                download={adding.download}
+                onPick={(next) => setPicked({ entry: adding.host, next })}
+              />
+              <div className="ms-auto">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={adding.entry === null}
+                  onClick={add}
+                >
+                  <PlusIcon />
+                  <T context="verb, adds a host to the allowlist">Add</T>
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </div>
         {rows.length > 0 ? (
           <SettingsChips.List aria-label={gt`Allowed hosts`}>

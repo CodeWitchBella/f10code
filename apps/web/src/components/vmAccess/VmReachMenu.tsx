@@ -7,6 +7,7 @@ import type { VmDownloadAccess } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 
+import { composerFloatingLayerProps } from "../chat/composerEventScope";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -22,13 +23,16 @@ import {
 export function VmReachMenu({
   entry,
   download,
-  disabled,
+  disabled = false,
+  field = false,
   onPick,
 }: {
   readonly entry: string;
   /** Undefined for all requests. */
   readonly download: VmDownloadAccess | undefined;
-  readonly disabled: boolean;
+  readonly disabled?: boolean;
+  /** Looks like the fields beside it, for a form rather than a listed host. */
+  readonly field?: boolean;
   readonly onPick: (next: "all" | VmDownloadAccess) => void;
 }) {
   const gt = useGT();
@@ -40,8 +44,8 @@ export function VmReachMenu({
       <MenuTrigger
         render={
           <Button
-            size="xs"
-            variant="ghost-muted"
+            size={field ? "sm" : "xs"}
+            variant={field ? "outline" : "ghost-muted"}
             disabled={disabled}
             aria-label={gt`What ${{ host: entry }} takes: ${{ choice: label }}`}
           />
@@ -50,7 +54,12 @@ export function VmReachMenu({
         {label}
         <ChevronDownIcon />
       </MenuTrigger>
-      <MenuPopup align="end" className="w-80 max-w-[calc(100vw-2rem)]">
+      <MenuPopup
+        align={field ? "start" : "end"}
+        className="w-80 max-w-[calc(100vw-2rem)]"
+        // Or a phone's composer collapses under it, and the access menu closes with it.
+        {...composerFloatingLayerProps}
+      >
         {/* Open after a pick: download only brings its own choices. */}
         <MenuRadioGroup value={reach.find(({ on }) => on)?.id}>
           {reach.map((choice) => (

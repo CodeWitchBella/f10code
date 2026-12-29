@@ -135,11 +135,11 @@ function renderEditor(path: string, { manageable }: { manageable: boolean }) {
 }
 
 it("fills in the host from a blocked-request link and adds it only when the user does", async () => {
-  await using screen = await renderEditor("/settings/projects?vmAllowHost=pypi.org", {
+  await using screen = await renderEditor("/settings/projects?vmAllowHost=registry.npmjs.org", {
     manageable: true,
   });
   const input = screen.getByRole("textbox", { name: "Host to allow" });
-  await expect.element(input).toHaveValue("pypi.org");
+  await expect.element(input).toHaveValue("registry.npmjs.org");
   expect(state.updateSettings).not.toHaveBeenCalled();
 
   await screen.getByRole("button", { name: "Add", exact: true }).click();
@@ -151,7 +151,10 @@ it("fills in the host from a blocked-request link and adds it only when the user
         input: {
           patch: {
             projectSettingsOverrides: {
-              [projectId]: { vmNetworkAllowlist: ["pypi.org"] },
+              // A known registry starts as download only.
+              [projectId]: {
+                vmNetworkAllowlist: [{ host: "registry.npmjs.org", registry: "npm" }],
+              },
             },
           },
         },
@@ -162,28 +165,6 @@ it("fills in the host from a blocked-request link and adds it only when the user
   // A reload must not offer the used-up host again.
   await vi.waitFor(() =>
     expect(screen.router?.state.location.search).not.toHaveProperty("vmAllowHost"),
-  );
-});
-
-it("adds a known npm registry as download only in one click", async () => {
-  await using screen = await renderEditor("/settings/projects?vmAllowHost=registry.npmjs.org", {
-    manageable: true,
-  });
-  await screen.getByRole("button", { name: "Add as download only" }).click();
-  await vi.waitFor(() =>
-    expect(state.updateSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        input: {
-          patch: {
-            projectSettingsOverrides: {
-              [projectId]: {
-                vmNetworkAllowlist: [{ host: "registry.npmjs.org", registry: "npm" }],
-              },
-            },
-          },
-        },
-      }),
-    ),
   );
 });
 

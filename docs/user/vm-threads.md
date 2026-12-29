@@ -207,7 +207,7 @@ A VM can hold 512 connections through the proxy at once. Past that, new ones get
 
 Many package registries take uploads on the same host as downloads, so a thread that can install from `registry.npmjs.org` could also publish your project's source there. Choose **Download only** for such a host: threads can fetch from it, and T3 Code refuses uploads.
 
-Pick it in the menu on the host's row, in settings, in a thread's [**Access**](#access), or on your phone. New hosts start at **All requests**. When you add a well-known registry, such as npm's, PyPI or crates.io, the form offers **Add as download only**.
+Pick it when you add the host, or later in the menu on its row: in settings, in a thread's [**Access**](#access), or on your phone. New hosts start at **All requests**, and well-known registries, such as npm's, PyPI or crates.io, at **Download only**.
 
 - **It isn't a full stop to leaks.** The address of a download can still carry data to the host, any number of times. Go's module proxy (`proxy.golang.org`) goes further: it contacts the address in a module's path itself, so data put in that path can reach a stranger's server.
 - **T3 Code decrypts the host's traffic** to tell downloads from uploads, the same way it does [for a credential](#network-credentials). Tools that don't use the VM's certificates, such as Java's (Maven, Gradle), fail for these hosts.
@@ -215,7 +215,7 @@ Pick it in the menu on the host's row, in settings, in a thread's [**Access**](#
 - **Pages can't use these hosts.** T3 Code can't hold a page to downloads, so [visuals](./html-renders.md), MCP apps and [the VM's servers](#open-a-vms-servers) you open load nothing from them, nor from a wildcard that covers one. When a page asked for such a host, a line below it names the host, and **Allow all requests** asks before it changes that one host for this thread, not a wildcard it falls under, and loads the page again.
 - **Wildcards:** the most specific entry decides. With `*.example.com` as download only and `cdn.example.com` at **All requests**, `cdn.example.com` takes everything and the other names only downloads. The other way round works too, so removing a download-only host that a wildcard at **All requests** covers allows uploads to it again.
 
-For an npm registry, also turn on **npm registry** in the same menu; for `registry.npmjs.org` the suggestion does it. Any host can be marked as one, for private registries. `npm audit` then works although it uploads: it sends the registry the list of packages the project uses, with their versions. T3 Code doesn't check what is in such a request, so the agent could send something else that way. Turn off **Allow npm audit** to refuse that too; `npm install` works without it.
+For an npm registry, also turn on **npm registry** in the same menu; for `registry.npmjs.org` it's already on when you add the host. Any host can be marked as one, for private registries. `npm audit` then works although it uploads: it sends the registry the list of packages the project uses, with their versions. T3 Code doesn't check what is in such a request, so the agent could send something else that way. Turn off **Allow npm audit** to refuse that too; `npm install` works without it.
 
 Allowing all requests needs provider management permission; without it, the notices have no button.
 

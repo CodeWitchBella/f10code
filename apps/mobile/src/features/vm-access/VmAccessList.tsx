@@ -1,13 +1,13 @@
 import { LegendList } from "@legendapp/list/react-native";
 import {
-  vmDownloadOffer,
-  validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   VM_FORGE_ACCESS_LABELS,
   VM_FORGE_ACCESS_OPTIONS,
   VM_DOWNLOAD_ONLY_ABOUT,
   vmCredentialKind,
   vmGivenCredentialDetail,
+  vmHostToAdd,
+  type VmPickedReach,
   type VmReadingRow,
   vmReachChoices,
   vmReachLabel,
@@ -120,6 +120,7 @@ export function VmAccessList({
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState<SectionId | null>(findHost === "" ? null : "network");
   const [search, setSearch] = useState(findHost);
+  const [picked, setPicked] = useState<VmPickedReach | null>(null);
   const [tried, setTried] = useState(false);
   const fieldRef = useRef<TextInputInstance | null>(null);
   const { view, change, removeGiven, endTaskRaise, canManage } = access;
@@ -392,35 +393,20 @@ export function VmAccessList({
   });
 
   const networkRows = view?.network ?? [];
-  const validate = (download?: VmDownloadAccess) =>
-    validateVmAllowlistEntry(
-      search,
-      networkRows.filter((row) => row.on),
-      m,
-      download,
-    );
-  const validation = validate();
-  const offer = vmDownloadOffer(search, validation.entry, validate);
+  const adding = vmHostToAdd(search, picked, networkRows, m);
   // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
   const hostError =
     tried || !networkRows.some((row) => row.entry.toLowerCase().includes(term))
-      ? validation.error
+      ? adding.error
       : null;
-  const addHost = (download?: VmDownloadAccess) => {
-    const { entry } = validate(download);
-    if (entry === null) {
+  const addHost = () => {
+    if (adding.entry === null) {
       setTried(true);
       return;
     }
-    const known = networkRows.find((row) => row.entry === entry);
-    void change(
-      known === undefined
-        ? vmHostChange(entry, download ?? "all")
-        : download === undefined
-          ? vmRowSwitchChange(known, true)
-          : vmRowReachChange(known, download),
-    );
+    void change(vmHostChange(adding.entry, adding.download ?? "all"));
     setSearch("");
+    setPicked(null);
     setTried(false);
   };
 
@@ -433,29 +419,20 @@ export function VmAccessList({
         : null;
     return (
       <View className="gap-2 px-4 pt-1 pb-3">
-        <View className="flex-row flex-wrap items-center gap-2">
-          <View className="min-w-[180px] flex-1 flex-row">
-            <SearchField
-              autoFocus={false}
-              inputRef={fieldRef}
-              value={search}
-              onChangeText={(next) => {
-                setSearch(next);
-                setTried(false);
-              }}
-              onSubmit={adds ? () => addHost() : undefined}
-              placeholder={label ?? gt`Search`}
-              accessibilityLabel={label ?? gt`Search ${{ list: section.title }}`}
-              clearAccessibilityLabel={gt`Clear search`}
-            />
-          </View>
-          {adds ? (
-            <Button
-              label={gt({ context: "verb, adds a host to the allowlist" })`Add`}
-              disabled={validation.entry === null}
-              onPress={() => addHost()}
-            />
-          ) : null}
+        <View className="flex-row">
+          <SearchField
+            autoFocus={false}
+            inputRef={fieldRef}
+            value={search}
+            onChangeText={(next) => {
+              setSearch(next);
+              setTried(false);
+            }}
+            onSubmit={adds ? addHost : undefined}
+            placeholder={label ?? gt`Search`}
+            accessibilityLabel={label ?? gt`Search ${{ list: section.title }}`}
+            clearAccessibilityLabel={gt`Clear search`}
+          />
         </View>
         {adds && hostError !== null ? (
           <Text
@@ -466,17 +443,18 @@ export function VmAccessList({
             {hostError}
           </Text>
         ) : null}
-        {adds && offer !== undefined && (offer.known || hostError !== null) ? (
-          <View className="gap-2">
-            {offer.known ? (
-              <Text textRole="footnote" className="px-1 text-foreground-muted">
-                <T>Threads usually only download from this host.</T>
-              </Text>
-            ) : null}
+        {adds && adding.addable ? (
+          <View className="flex-row flex-wrap items-center justify-between gap-2 px-1">
+            <ReachMenu
+              entry={adding.host}
+              download={adding.download}
+              disabled={false}
+              onPick={(next) => setPicked({ entry: adding.host, next })}
+            />
             <Button
-              label={gt`Add as download only`}
-              tone="secondary"
-              onPress={() => addHost(offer.download)}
+              label={gt({ context: "verb, adds a host to the allowlist" })`Add`}
+              disabled={adding.entry === null}
+              onPress={addHost}
             />
           </View>
         ) : null}
@@ -535,7 +513,7 @@ export function VmAccessList({
     <LegendList
       renderScrollComponent={NativeScrollView}
       data={items}
-      extraData={[open, search, tried, canManage]}
+      extraData={[open, search, picked, tried, canManage]}
       keyExtractor={(item) => item.key}
       getItemType={(item) => item.kind}
       estimatedItemSize={64}

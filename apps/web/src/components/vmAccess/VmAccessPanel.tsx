@@ -1,9 +1,9 @@
 import {
-  vmDownloadOffer,
-  validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   vmCredentialKind,
   vmGivenCredentialDetail,
+  vmHostToAdd,
+  type VmPickedReach,
   vmReadingRows,
   vmRowReachChange,
   vmRowSwitchChange,
@@ -12,7 +12,6 @@ import { vmTaskRaiseRows } from "@t3tools/client-runtime/vm-task-limit-request";
 import type {
   VmAccessChange,
   VmAccessView,
-  VmDownloadAccess,
   VmForgeAccess,
   VmRaisableTaskLimit,
 } from "@t3tools/contracts";
@@ -29,7 +28,7 @@ import {
   Undo2Icon,
   XIcon,
 } from "lucide-react";
-import { type ReactNode, type Ref, useState } from "react";
+import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { useDestinationThreadShells, useProjects } from "../../state/entities";
@@ -423,84 +422,69 @@ function NetworkSection({
   const gt = useGT();
   const m = useMessages();
   const [draft, setDraft] = useState(findHost);
+  const [picked, setPicked] = useState<VmPickedReach | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [tried, setTried] = useState(false);
   const rows = view.network;
   const shown = rows.filter((row) => matches(draft, row.entry));
-  const reachable = rows.filter((row) => row.on);
-  const validate = (download?: VmDownloadAccess) =>
-    validateVmAllowlistEntry(draft, reachable, m, download);
-  const validation = validate();
-  const offer = vmDownloadOffer(draft, validation.entry, validate);
+  const adding = vmHostToAdd(draft, picked, rows, m);
   // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
-  const error = tried || shown.length === 0 ? validation.error : null;
-  const add = (download?: VmDownloadAccess) => {
-    const { entry } = validate(download);
-    if (entry === null) {
+  const error = tried || shown.length === 0 ? adding.error : null;
+  const add = () => {
+    if (adding.entry === null) {
       setTried(true);
       return;
     }
-    const known = rows.find((row) => row.entry === entry);
-    void change(
-      known === undefined
-        ? vmHostChange(entry, download ?? "all")
-        : download === undefined
-          ? vmRowSwitchChange(known, true)
-          : vmRowReachChange(known, download),
-    );
+    void change(vmHostChange(adding.entry, adding.download ?? "all"));
     setDraft("");
+    setPicked(null);
     setTried(false);
+    // The Add button goes away. On a touch screen, focus would open the keyboard again.
+    if (!window.matchMedia("(pointer: coarse)").matches) inputRef.current?.focus();
   };
   return (
     <AccessSection icon={GlobeIcon} title={gt`Network`} rows={rows} {...state}>
       {/* A filter needs its field, or a short list hides rows with no way back. */}
       {canChange || rows.length >= SEARCH_FROM || draft !== "" || findHost !== "" ? (
-        <div className="flex items-center gap-1.5">
-          <Input
-            size="sm"
-            value={draft}
-            autoCapitalize="none"
-            spellCheck={false}
-            placeholder={canChange ? gt`Find or add a host` : gt`Search`}
-            aria-label={canChange ? gt`Find or add a host` : gt`Search hosts`}
-            aria-invalid={canChange && error !== null}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setTried(false);
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.key !== "Enter" || !canChange) return;
-              event.preventDefault();
-              add();
-            }}
-          />
-          {canChange ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={validation.entry === null}
-              onClick={() => add()}
-            >
-              <T context="verb, adds a host to the allowlist">Add</T>
-            </Button>
-          ) : null}
-        </div>
+        <Input
+          ref={inputRef}
+          size="sm"
+          value={draft}
+          autoCapitalize="none"
+          spellCheck={false}
+          placeholder={canChange ? gt`Find or add a host` : gt`Search`}
+          aria-label={canChange ? gt`Find or add a host` : gt`Search hosts`}
+          aria-invalid={canChange && error !== null}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setTried(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.key !== "Enter" || !canChange) return;
+            event.preventDefault();
+            add();
+          }}
+        />
       ) : null}
       {canChange && error !== null ? (
         <p role="alert" className="pt-1 text-destructive-foreground text-xs leading-4">
           {error}
         </p>
       ) : null}
-      {canChange && offer !== undefined && (offer.known || error !== null) ? (
-        <p className="pt-1 text-muted-foreground text-xs leading-4">
-          {offer.known ? (
-            <>
-              <T>Threads usually only download from this host.</T>{" "}
-            </>
-          ) : null}
-          <InlineButton onClick={() => add(offer.download)}>
-            <T>Add as download only</T>
-          </InlineButton>
-        </p>
+      {canChange && adding.addable ? (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+          <VmReachMenu
+            field
+            entry={adding.host}
+            download={adding.download}
+            onPick={(next) => setPicked({ entry: adding.host, next })}
+          />
+          <div className="ms-auto">
+            <Button size="sm" variant="outline" disabled={adding.entry === null} onClick={add}>
+              <T context="verb, adds a host to the allowlist">Add</T>
+            </Button>
+          </div>
+        </div>
       ) : null}
       {rows.length === 0 ? (
         <Empty>
