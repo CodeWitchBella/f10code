@@ -18,6 +18,7 @@ import {
 import type {
   EnvironmentId,
   PreviewStreamHostSetup,
+  PreviewStreamInstalling,
   PreviewViewportSetting,
 } from "@t3tools/contracts";
 import { browserSetupCommand } from "@t3tools/shared/hostCommands";
@@ -81,6 +82,7 @@ const MULTI_CLICK_SLOP_PX = 4;
 const WHEEL_LINE_PX = 16;
 // The server answers a new viewer with a still within seconds, so silence means Chromium is not painting.
 const NO_FRAME_TIMEOUT_MS = 10_000;
+const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 
 const subscribeDocumentVisibility = (onStoreChange: () => void) => {
   if (typeof document === "undefined") return () => {};
@@ -279,6 +281,7 @@ export function ServerBrowserSurface(props: {
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
   const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [unavailable, setUnavailable] = useState<string | null>(null);
+  const [installing, setInstalling] = useState<PreviewStreamInstalling | null>(null);
   const pendingMoveRef = useRef<MouseInput | null>(null);
   const pendingWheelRef = useRef<WheelInput | null>(null);
   const inputFrameRef = useRef<number | null>(null);
@@ -581,6 +584,7 @@ export function ServerBrowserSurface(props: {
         onControl: (next) => {
           const previous = controlRef.current;
           controlRef.current = next;
+          setInstalling(null);
           setControl(next);
           controlChanged(next);
           const instanceId = next.dialog?.dialogId ?? next.dialog?.authChallengeId;
@@ -626,7 +630,11 @@ export function ServerBrowserSurface(props: {
           clearInput();
         },
         onHostSetup: setHostSetup,
-        onUnavailable: setUnavailable,
+        onUnavailable: (reason) => {
+          setInstalling(null);
+          setUnavailable(reason);
+        },
+        onInstalling: setInstalling,
         onUnauthorized: () => {
           const refusals = ++unauthorizedRef.current;
           if (refusals >= MAX_UNAUTHORIZED_REFUSALS) {
@@ -1225,6 +1233,15 @@ export function ServerBrowserSurface(props: {
           <Button variant="outline" size="sm" onClick={() => setHostSetup(null)}>
             <T>Try again</T>
           </Button>
+        </div>
+      ) : null}
+      {visible && installing !== null ? (
+        <div className="visible absolute inset-0 z-20 flex items-center justify-center bg-background p-4 text-center">
+          <p role="status" className="max-w-sm text-sm text-muted-foreground tabular-nums">
+            {installing.unpacking
+              ? gt`Unpacking the browser that shows this page. The page opens by itself.`
+              : gt`Downloading the browser that shows this page: ${{ downloaded: megabytes(installing.downloadedBytes) }} of ${{ total: megabytes(installing.totalBytes) }} MB. The page opens by itself.`}
+          </p>
         </div>
       ) : null}
       {visible && unavailable !== null ? (

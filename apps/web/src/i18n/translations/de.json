@@ -6239,6 +6239,14 @@
   "8b792eeab644546b": "Antwort auf Dialog",
   "c79c264491fe6fdf": "Benutzername",
   "87b0b4cbe64e9021": "Passwort",
+  "7e939fd51dbc46e7": "Der Browser für diese Seite wird entpackt. Die Seite öffnet sich von selbst.",
+  "f20e62d3ef826f67": [
+    "Der Browser für diese Seite wird heruntergeladen: ",
+    ["downloaded"],
+    " von ",
+    ["total"],
+    " MB. Die Seite öffnet sich von selbst."
+  ],
   "3d000b56e95f3150": "Steuerung abgeben",
   "0633c3bcdcb95b2f": "Steuerung übernehmen",
   "38fe552b08cac073": "Der Browser hat diese Seite geladen, zeichnet sie aber nicht. Lade sie neu.",

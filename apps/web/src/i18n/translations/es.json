@@ -6200,6 +6200,14 @@
   "8b792eeab644546b": "Respuesta al cuadro de diálogo",
   "c79c264491fe6fdf": "Nombre de usuario",
   "87b0b4cbe64e9021": "Contraseña",
+  "7e939fd51dbc46e7": "Descomprimiendo el navegador que muestra esta página. La página se abrirá sola.",
+  "f20e62d3ef826f67": [
+    "Descargando el navegador que muestra esta página: ",
+    ["downloaded"],
+    " de ",
+    ["total"],
+    " MB. La página se abrirá sola."
+  ],
   "3d000b56e95f3150": "Ceder el control",
   "0633c3bcdcb95b2f": "Tomar el control",
   "38fe552b08cac073": "El navegador cargó esta página, pero no la está dibujando. Prueba a recargarla.",

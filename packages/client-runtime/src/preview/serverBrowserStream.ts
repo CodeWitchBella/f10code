@@ -8,6 +8,7 @@ import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   type PreviewStreamHostSetup,
+  type PreviewStreamInstalling,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
 import { browserSetupCommand } from "@t3tools/shared/hostCommands";
@@ -252,6 +253,11 @@ export interface PreviewStreamEvents {
   readonly onHostSetup?: (setup: PreviewStreamHostSetup) => void;
   /** The server's browser cannot start; `reason` says why. */
   readonly onUnavailable?: (reason: string) => void;
+  /**
+   * The server's browser is still being installed, and the client keeps asking until it isn't.
+   * Without it, `onUnavailable` says so once.
+   */
+  readonly onInstalling?: (progress: PreviewStreamInstalling) => void;
 }
 
 export interface PreviewStreamClient {
@@ -264,6 +270,18 @@ export interface PreviewStreamClient {
   readonly setFrameCap: (maxWidth: number, maxHeight: number) => boolean;
   readonly stop: () => void;
 }
+
+/** The server also waits a moment itself before it answers with the progress. */
+const INSTALLING_RETRY_MS = 500;
+const isInstalling = (value: unknown): value is PreviewStreamInstalling =>
+  typeof value === "object" &&
+  value !== null &&
+  "downloadedBytes" in value &&
+  typeof value.downloadedBytes === "number" &&
+  "totalBytes" in value &&
+  typeof value.totalBytes === "number" &&
+  "unpacking" in value &&
+  typeof value.unpacking === "boolean";
 
 const ACK_MESSAGE = JSON.stringify({ type: "ack" });
 const PAUSE_MESSAGE = JSON.stringify({ type: "pause" });
@@ -321,6 +339,7 @@ export function createPreviewStreamClient(
     let opened = false;
     let hostSetup: PreviewStreamHostSetup | null = null;
     let unavailable: string | null = null;
+    let installing: PreviewStreamInstalling | null = null;
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       opened = true;
@@ -368,6 +387,7 @@ export function createPreviewStreamClient(
         tabId,
         options,
         selectedIndex,
+        installing: progress,
         message: reason,
       } = message as Record<string, unknown>;
       if (type === "frameCapSupported") {
@@ -376,6 +396,7 @@ export function createPreviewStreamClient(
         hostSetup = decodeHostSetup(event.data);
       } else if (type === "unavailable" && typeof reason === "string") {
         unavailable = reason;
+        if (isInstalling(progress)) installing = progress;
       } else if (
         type === "fileChooser" &&
         typeof id === "string" &&
@@ -481,6 +502,11 @@ export function createPreviewStreamClient(
         return;
       }
       if (event.code === PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE) {
+        if (installing !== null && events.onInstalling) {
+          events.onInstalling(installing);
+          retryTimer = setTimeout(connect, INSTALLING_RETRY_MS);
+          return;
+        }
         stopped = true;
         events.onUnavailable?.(unavailable ?? event.reason);
         return;

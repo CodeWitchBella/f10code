@@ -191,6 +191,8 @@ export const makeVmPreviewBrowsers = Effect.fn("VmPreviewBrowsers.make")(functio
     baseDir: privateDirectory,
     // The only name of a folder outside the app that zypak shows Chrome's sandboxed processes.
     folderName: "WidevineCdm",
+    // Only a person looking at a tab asks for it, who should see that it downloads.
+    wait: "2 seconds",
   });
   const folders = path.join(privateDirectory, "vm-browsers");
   // What an app that crashed left. Its browsers ended with it.

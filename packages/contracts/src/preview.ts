@@ -174,6 +174,13 @@ export const PreviewStreamHostSetup = Schema.Struct({
 });
 export type PreviewStreamHostSetup = typeof PreviewStreamHostSetup.Type;
 export const PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE = 4503;
+/** On an `unavailable` message while the browser installs, so the viewer can wait instead of asking. */
+export const PreviewStreamInstalling = Schema.Struct({
+  downloadedBytes: Schema.Number,
+  totalBytes: Schema.Number,
+  unpacking: Schema.Boolean,
+});
+export type PreviewStreamInstalling = typeof PreviewStreamInstalling.Type;
 /** The server's browser cannot start (not installed, still installing, unsupported). Preceded by an `unavailable` message with its reason. */
 export const PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE = 4500;
 

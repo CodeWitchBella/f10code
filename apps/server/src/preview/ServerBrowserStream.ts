@@ -5,6 +5,7 @@ import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   PreviewStreamHostSetup,
+  type PreviewStreamInstalling,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -137,7 +138,11 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
               const setup = hostSetup(error.cause);
               if (setup !== undefined) return Effect.succeed({ _tag: "hostSetup" as const, setup });
               return isBrowserUnavailable(error.cause)
-                ? Effect.succeed({ _tag: "unavailable" as const, message: error.cause.message })
+                ? Effect.succeed({
+                    _tag: "unavailable" as const,
+                    message: error.cause.message,
+                    installing: installing(error.cause),
+                  })
                 : Effect.fail(error);
             },
           }),
@@ -169,7 +174,13 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         return HttpServerResponse.empty();
       }
       if (attached._tag === "unavailable") {
-        yield* writer.write(encodeJson({ type: "unavailable", message: attached.message }));
+        yield* writer.write(
+          encodeJson({
+            type: "unavailable",
+            message: attached.message,
+            ...(attached.installing === undefined ? {} : { installing: attached.installing }),
+          }),
+        );
         yield* writer.write(
           new Socket.CloseEvent(
             PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
@@ -337,6 +348,15 @@ const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
       : undefined;
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);
+const installing = (cause: unknown): PreviewStreamInstalling | undefined =>
+  isInstallingError(cause)
+    ? {
+        downloadedBytes: cause.downloadedBytes,
+        totalBytes: cause.totalBytes,
+        unpacking: cause.unpacking,
+      }
+    : undefined;
+const isInstallingError = Schema.is(PreviewBrowser.PreviewBrowserInstallingError);
 const isBrowserUnavailable = Schema.is(
   Schema.Union([
     PreviewBrowser.PreviewBrowserInstallError,
