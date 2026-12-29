@@ -91,3 +91,14 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **Where:** `renderHtmlRender` in `apps/web/src/components/guest/GuestPage.tsx`, and `playable` in
   `apps/web/src/components/chat/TimelineUserMessageRow.tsx`. The server still serves videos
   and audio to guests.
+
+## Open in, in the Flatpak
+
+- **What:** opening files and folders of this computer in an editor or the file manager, when the server is the
+  Flatpak's own.
+- **Why:** from the sandbox only the desktop portal can open them. The portal is on the session bus, which the
+  gateway's fence keeps the server off. Kernels before 7.1, such as Ubuntu 26.04's, can't enforce that, so
+  the buttons may show there; nobody has checked.
+- **To bring it back:** the desktop app's main process asks the portal for the server, and checks each path
+  first, since the server isn't trusted with the user's session.
+- **Where:** `isPortalReachable` in `apps/server/src/process/portalLauncher.ts`.

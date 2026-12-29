@@ -5,11 +5,12 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 ## Next, in order
 
-The cut is **ready to announce, part 2**. Agreed on 2026-12-29.
+The cut is **ready to announce, part 2**. Agreed on 2026-12-29. What is left:
 
-1. **Checks on real installs:** the packaged desktop app and Flatpak, also on Ubuntu, with a real Claude
-   turn, a VM preview and guest links.
-2. **Android links on the marketing site** point to F10's app once its first Stable APK is out.
+1. **Isabella's check on their laptop**, of the nightly with this cut.
+2. **Stable** with this cut.
+3. **Android links** on the site, in Settings and in the docs, once the first Stable APK is out, due
+   2026-12-31.
 
 ## Later
 
@@ -21,9 +22,7 @@ The cut is **ready to announce, part 2**. Agreed on 2026-12-29.
   `apps/server/src/machineLinking.ts`). Before turning it on, settle VM launches on a linked
   machine: MCP refuses them (`McpToolAccess.routed`), because a peer that predates VM threads would
   start a host worktree, and allowing them needs a peer capability check.
-- **Untested surfaces.** In the Flatpak, which is also the only packaged desktop app, what the sandbox
-  work's manual checks (its ticket 23) still have to prove: Ubuntu with a real Claude turn, the actual
-  **Open in** opens, and the X11 refusal.
+- **Untested surfaces.** In the Flatpak on Ubuntu, a real Claude turn.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
