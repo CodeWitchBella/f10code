@@ -1098,6 +1098,23 @@ them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claud
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an
 isolation gap), and 2 when it couldn't run.
 
+A check can also be skipped, or shown as missing when nothing reported it: on a host whose VMs only
+run contained, everything about isolation and a second VM is. Such a run still exits 0, so read the last line,
+or pass `--strict`, which fails for either. The checks are listed in
+[`checks.ts`](../../scripts/vm-prove/checks.ts); a new one goes there too.
+
+Each nightly must pass it first ([runbook](../operations/06_f10-release.md#when-vmprove-blocks-a-nightly)),
+on x64 only and without a real Claude:
+
+- `--server <t3>` proves a packaged server instead of the source: the `.deb`'s, or an unpacked
+  archive's. It has no TCP port, so the harness is a client on its host socket, and it downloads its own image. Use
+  the checkout of the commit it was built from.
+- `--scripted-claude <port>` answers for Anthropic from
+  [`scripted-claude.ts`](../../scripts/vm-prove/scripted-claude.ts), which knows the harness's prompts: change
+  one and you must change the other. Released servers only talk to `api.anthropic.com`, and
+  nothing in the product may learn another address or trust its certificate, so the host must
+  send that name to 127.0.0.1 and let the user listen on 443. That is easy on a throwaway runner and wrong on your own computer.
+
 For a free turn in a VM, dev servers have the `vmReplay` provider instance
 ([replay.ts](../../apps/server/scripts/vm-replay/replay.ts)): the guest is unchanged, and the proxy's
 provider route answers from recordings. Three rules keep it from weakening the route:
