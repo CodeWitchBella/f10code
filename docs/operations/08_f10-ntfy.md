@@ -9,8 +9,9 @@ It is open on purpose: every frame is HPKE-sealed and signed and every mailbox i
 ntfy 2.38.4 (the version F10's gateway tests run against), behind a TLS proxy:
 
 ```yaml
+auth-file: /var/lib/ntfy/user.db
 auth-default-access: deny-all
-cache-duration: 0
+cache-duration: "0"
 attachment-cache-dir: ""
 enable-login: false
 enable-signup: false
