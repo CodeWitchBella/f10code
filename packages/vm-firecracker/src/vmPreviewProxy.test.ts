@@ -2,7 +2,7 @@ import * as NodeNet from "node:net";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { VmId } from "@t3tools/contracts";
+import { VmId, type VmReachableHosts } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -80,10 +80,15 @@ describe("the proxy of a VM's previews", () => {
         (server) => Effect.sync(() => server.close()),
       );
       const dialed: Array<string> = [];
-      const allowlist = yield* Ref.make(["allowed.example", "lan.example", "*.t3.internal"]);
+      const hosts = yield* Ref.make<VmReachableHosts>({
+        allowlist: ["allowed.example", "lan.example", "*.t3.internal", "*.held.example"],
+        downloadHosts: [{ host: "npm.held.example" }],
+      });
+      const refused: Array<string> = [];
       const proxy = yield* servePreview({
         vmId,
-        allowlist: Ref.get(allowlist),
+        hosts: Ref.get(hosts),
+        onDownloadOnly: (hostname) => Effect.sync(() => void refused.push(hostname)),
         lookup: (hostname) =>
           Effect.succeed([
             { address: hostname === "lan.example" ? "192.168.1.1" : "93.184.216.34", family: 4 },
@@ -110,6 +115,8 @@ describe("the proxy of a VM's previews", () => {
         ["allowed.example", 80, BLOCKED],
         ["other.example", 443, BLOCKED],
         ["lan.example", 443, BLOCKED],
+        ["npm.held.example", 443, BLOCKED],
+        ["www.held.example", 443, BLOCKED],
         ["api.t3.internal", 443, BLOCKED],
         ["93.184.216.34", 443, BLOCKED],
         ["192.168.1.1", 443, BLOCKED],
@@ -128,11 +135,15 @@ describe("the proxy of a VM's previews", () => {
         "TCP6:[::1]:9",
       ]);
       assert.deepEqual(dialed, []);
+      assert.deepEqual(refused, ["npm.held.example", "www.held.example"]);
 
-      // An open connection ends with the host's place on the list.
+      // An open connection ends once the host is download only.
       const open = yield* connect(proxy.port, "allowed.example", 443);
       assert.equal(yield* open.reply, SUCCEEDED);
-      yield* Ref.set(allowlist, []);
+      yield* Ref.update(hosts, (current) => ({
+        ...current,
+        downloadHosts: [{ host: "allowed.example" }],
+      }));
       yield* proxy.recheck;
       yield* open.closed;
       assert.equal(yield* (yield* connect(proxy.port, "allowed.example", 443)).reply, BLOCKED);
@@ -144,7 +155,10 @@ describe("the proxy of a VM's previews", () => {
     Effect.gen(function* () {
       yield* startGuest;
       const runtime = yield* VmRuntime;
-      const proxy = yield* servePreview({ vmId, allowlist: Effect.succeed([]) });
+      const proxy = yield* servePreview({
+        vmId,
+        hosts: Effect.succeed({ allowlist: [], downloadHosts: [] }),
+      });
       const open = yield* connect(proxy.port, "localhost", 5173);
       assert.equal(yield* open.reply, SUCCEEDED);
       yield* proxy.setAwake(false);

@@ -503,11 +503,12 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   project live for the rest. Never drop a choice because it equals the settings: they can widen
   later, and it, or a copy of it, would widen with them. An off host also beats a wildcard that
   covers it, an off credential a wildcard's, and a credential reaches no host that isn't allowed.
+  Download only sits between off and on: any such entry that matches a host beats every one for all requests.
   A client may lose a draft's choices only where the user sees it before sending, so load balancing
   never moves a draft that has some.
 - **Losing access closes what is open.** On every change of settings or a thread's own access the
-  proxy checks its open connections again and closes those to hosts now off, and those that sent a
-  credential the host no longer gets. A connection made while that runs checks itself. Pages drawn on
+  proxy checks its open connections again and closes those to hosts now off, those that sent a
+  credential the host no longer gets, and those that may be uploading to a host now download only. A connection made while that runs checks itself. Pages drawn on
   the host are left out: their connections end with the drawing.
 - **Access belongs to the VM.** All [its threads](#threads-of-one-vm) have the same, and a change
   through any of them is for all. Ask for access by thread and let `VmAccess` find the VM's record.
@@ -545,9 +546,11 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   (`isLocalAddress`), and dialed only at the checked addresses so a rebinding answer can't slip
   in. `checkConnect` does this for guests and for
   [pages drawn on the host](#t3-mcp-in-vm-threads). A tunnel is plain TCP unless its host has a
-  credential.
-- **TLS is intercepted only to add a credential** (`vmNetworkCredentials`, stored like the
-  allowlist, its values in the secret store like MCP variables). The proxy ends the guest's TLS
+  credential or is download only.
+- **TLS is intercepted only to add a credential or to hold a host to downloads**
+  (`vmNetworkCredentials`, stored like the allowlist, its values in the secret store like MCP
+  variables, and `vmNetworkDownloadHosts`). F10 Code reads all traffic with such a host, so the
+  places that let a user choose either have to say so. The proxy ends the guest's TLS
   with a leaf from its CA and re-sends each request over a new, verified connection to the
   addresses the `CONNECT` checked. The credential belongs to the `CONNECT`'s host, so a request
   whose `Host` names another (a shared CDN or virtual host) is refused, and the policy is read per
@@ -556,6 +559,19 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   `ca.t3.internal` at boot only (`t3-ca-setup`), into a system bundle that links into `/run`, and
   clients that ship their own roots get it through `VM_GUEST_PROXY_ENV`. A VM saved before the CA
   was made therefore cold-boots instead of restoring.
+- **Download only means `GET` and `HEAD` without a body**, decided before the host is dialed. The
+  kind of registry can add requests that its tools need: npm's audits, so far. They are matched by
+  method and the exact end of the path, because a private registry has a path before it, and never
+  with an escape or a dot segment, which the host could read as another path. The audit's body isn't
+  checked, so a guest can send anything there that the registry will take. This limits uploads, not
+  leaks: the address of a `GET` can carry data, and some hosts act on one. Nor does it limit another
+  host on the same CDN that is allowed all requests, whose tunnel the proxy can't look into. Git over
+  HTTPS fetches with `POST`, so it is refused at its first `GET`, whose text Git shows. The git route,
+  the forge tools and the user's MCP servers are other grants, which this doesn't narrow.
+- **Whoever doesn't know download only must block the host.** So it is a list of its own beside the
+  allowlist, and a thread's own choice also turns the host off in `network`, which is all an older
+  server reads (`vmHostChange`, `applyVmAccessChange`). A project with one of the two lists of its own has
+  both, or the environment's other list would add hosts to it.
 - **Git on the host runs nothing from a project's files.** A push from a VM can put any file on a
   branch the user then checks out, so hooks run only in VMs. [`HostGitSpawner`](../../apps/server/src/process/HostGitSpawner.ts)
   wraps the server's one spawner and gives every child process config that turns hooks off, so Git
@@ -754,6 +770,7 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
 - **Threads share a setup image only while their access is the same.** The key also holds the hosts
   and credentials the build may use, values included: an image made with more could carry what a
   narrower thread may not have, and one made with less would leave a wider thread's setup half done.
+  Download-only hosts are in it only when there are any, so that older images are still found.
   The access is read again before a disk links one, and if it changed during the wait the thread
   starts over; an image built under more than one access stays with the thread that built it. One
   made with a thread's own changes goes with the last disk that links it. File names and logs show
@@ -935,7 +952,8 @@ the guest agent starts.
   image address can carry what the agent read, and the reader's app is outside the guest's network. So
   every surface that turns a thread's text or tool results into a request asks `vmAllowsLoad`
   ([`pageNetwork.ts`](../../packages/shared/src/pageNetwork.ts)) first, with the address as the loader
-  will get it. The live allowlist comes with `VmState`, and one that isn't known allows nothing. A new
+  will get it. The live allowlist comes with `VmState`, and one that isn't known allows nothing. It
+  has download-only hosts too, since such a load is a `GET`, so nothing that runs a script may use it. A new
   view of a thread's content has to say whose it is (`ContentThreadContext` and `HostFilesContext` on
   web, `ThreadContentProvider` in `apps/mobile`, `imagePolicy` in `apps/mobile-nitro`): on web and in
   `apps/mobile`, text of no thread counts as the host's and loads anything, as in the pull request
@@ -947,6 +965,13 @@ the guest agent starts.
   which copying inline code, or a code block that isn't plainly fenced, takes along. An SVG can name any other host, so
   a VM thread's SVG is stripped of what it would load (`selfContainedSvg`) or shown as an `<img>`.
   Firefox looks up the hosts of links on plain HTTP pages, so the web app turns DNS prefetching off.
+- **A page of a VM's loads nothing from a download-only host**, nor by a wildcard that covers one.
+  Nothing on a client can hold a page's script to downloads, and a page's headers can't leave a name
+  out of a wildcard. So previews, visuals and MCP apps all get `vmPageHosts`, which is less than the VM
+  has. Which hosts a page was refused for this comes only from the proxies the page went through and
+  from what an app's server declared (`previewBlocked`, `blockedHosts`), never from the page, which
+  could name any host for the user to open. A visual's are stored at the end of its file, which the
+  server always writes, so nothing in the page can stand in for it.
 - **The host draws a VM thread's HTML page, and only draws it.** `html_preview` and `html_render`
   ([`HtmlRender.ts`](../../apps/server/src/htmlRender/HtmlRender.ts)) run the host's headless Chrome,
   since the reader's own browser shows the same page anyway. A path the guest names, for the page or

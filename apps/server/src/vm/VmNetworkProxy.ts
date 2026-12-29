@@ -11,9 +11,11 @@ import {
   threadVmId,
   type VmId,
   type VmNetworkCredential,
+  type VmPageBlockedHost,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { vmPageBlockedHosts } from "@t3tools/shared/pageNetwork";
 import type { VmAccess as ResolvedVmAccess } from "@t3tools/shared/vmAccess";
 import { servePreview, type VmPreviewProxy } from "@t3tools/vm-firecracker/preview-proxy";
 import * as VmProxy from "@t3tools/vm-firecracker/proxy";
@@ -28,11 +30,13 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -57,6 +61,7 @@ const MAX_NOTICES_PER_RUN = 50;
 
 const DENY_ALL: VmProxy.VmNetworkPolicy = {
   allowlist: [],
+  downloadHosts: [],
   credentials: [],
   providerCredential: () => Effect.undefined,
   git: undefined,
@@ -73,8 +78,8 @@ export class VmNetworkProxy extends Context.Service<
     readonly recheck: VmProxy.VmProxy["recheck"];
     readonly refreshBranches: VmProxy.VmProxy["refreshBranches"];
     /**
-     * A proxy to the thread's allowlist, as it is for each connection, for one page the host draws
-     * for it; None when the thread may reach nothing.
+     * A proxy to what the thread's pages may reach, as it is for each connection, for one page the
+     * host draws for it; None when the thread may reach nothing.
      */
     readonly servePage: (
       threadId: ThreadId,
@@ -83,6 +88,8 @@ export class VmNetworkProxy extends Context.Service<
     readonly servePreview: (
       vmId: VmId,
     ) => Effect.Effect<VmPreviewProxy, VmProxy.VmPageProxyError, Scope.Scope>;
+    /** What that browser's pages are refused now because of download-only hosts. */
+    readonly previewBlocked: (vmId: VmId) => Stream.Stream<ReadonlyArray<VmPageBlockedHost>>;
     readonly bindPolicy: (bound: {
       readonly policyFor: PolicyFor;
       readonly replayFor: ReplayFor;
@@ -116,33 +123,67 @@ export const layer = Layer.effect(
         Deferred.await(mcpRoute).pipe(Effect.flatMap((serveMcp) => serveMcp(input))),
       ca,
     });
-    const previews = new Set<VmPreviewProxy>();
+    /** Each open preview, with the hosts its pages were refused for being download only. */
+    const previews = new Map<
+      VmPreviewProxy,
+      { readonly vmId: VmId; readonly asked: Set<string> }
+    >();
+    // Each value says only that something about them, or about access, may have changed.
+    const previewChanges = yield* SubscriptionRef.make(0);
+    const previewsChanged = SubscriptionRef.update(previewChanges, (count) => count + 1);
+    const vmPolicy = (vmId: VmId) =>
+      Deferred.await(bound).pipe(
+        Effect.flatMap(({ threadFor }) => threadFor(vmId, undefined)),
+        Effect.flatMap((threadId) =>
+          threadId === undefined ? Effect.succeed(DENY_ALL) : policy(threadId),
+        ),
+      );
     return {
       ...proxy,
       caMadeAt: ca.madeAt,
       recheck: Effect.suspend(() =>
-        Effect.forEach([proxy, ...previews], ({ recheck }) => recheck, { discard: true }),
-      ),
+        Effect.forEach([proxy, ...previews.keys()], ({ recheck }) => recheck, { discard: true }),
+      ).pipe(Effect.andThen(previewsChanged)),
       servePreview: Effect.fn("VmNetworkProxy.servePreview")(function* (vmId: VmId) {
-        const allowlist = Deferred.await(bound).pipe(
-          Effect.flatMap(({ threadFor }) => threadFor(vmId, undefined)),
-          Effect.flatMap((threadId) =>
-            threadId === undefined ? Effect.succeed(DENY_ALL) : policy(threadId),
-          ),
-          Effect.map((current) => current.allowlist),
-        );
-        const preview = yield* servePreview({ vmId, allowlist });
+        const asked = new Set<string>();
+        const preview = yield* servePreview({
+          vmId,
+          hosts: vmPolicy(vmId),
+          onDownloadOnly: Effect.fnUntraced(function* (hostname) {
+            // Per connection a page opens, so no span and no news of a host already known.
+            if (asked.has(hostname) || asked.size >= VmProxy.MAX_ASKED_PAGE_HOSTS) return;
+            asked.add(hostname);
+            yield* previewsChanged;
+          }),
+        });
         yield* Effect.acquireRelease(
-          Effect.sync(() => previews.add(preview)),
-          () => Effect.sync(() => previews.delete(preview)),
+          Effect.sync(() => previews.set(preview, { vmId, asked })),
+          () =>
+            Effect.suspend(() => {
+              previews.delete(preview);
+              return previewsChanged;
+            }),
         );
         return preview;
       }),
+      previewBlocked: (vmId) =>
+        SubscriptionRef.changes(previewChanges).pipe(
+          Stream.mapEffect(() => {
+            const asked = [...previews.values()].flatMap((preview) =>
+              preview.vmId === vmId ? [...preview.asked] : [],
+            );
+            return asked.length === 0
+              ? Effect.succeed([])
+              : Effect.map(vmPolicy(vmId), (hosts) => vmPageBlockedHosts(hosts, asked));
+          }),
+          Stream.changesWith((a, b) => Equal.equals(a, b)),
+        ),
       servePage: Effect.fn("VmNetworkProxy.servePage")(function* (threadId: ThreadId) {
-        const allowlist = policy(threadId).pipe(Effect.map((current) => current.allowlist));
-        return (yield* allowlist).length === 0
+        const hosts = policy(threadId);
+        const { allowlist, downloadHosts } = yield* hosts;
+        return allowlist.length + downloadHosts.length === 0
           ? Option.none()
-          : Option.some(yield* VmProxy.servePage({ allowlist }));
+          : Option.some(yield* VmProxy.servePage({ hosts }));
       }),
       bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (policies) {
         yield* Deferred.succeed(bound, policies);
@@ -262,6 +303,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
       const project = yield* projects.get(thread.projectId);
       return {
         allowlist: access.allowlist,
+        downloadHosts: access.downloadHosts,
         credentials: hostCredentials(access.credentials),
         providerCredential: ({ refresh }) =>
           registry
@@ -315,8 +357,15 @@ export const makeReplayFor = Effect.fn("VmNetworkProxy.makeReplayFor")(function*
   return replayFor;
 });
 
+const blockedMessage = ({ hostname, method, reason, git }: VmProxy.VmBlockedRequest) =>
+  reason === undefined
+    ? `The VM network policy blocked a request to ${hostname}.`
+    : git
+      ? `${hostname} is download only in this VM thread, so Git was refused.`
+      : `${hostname} is download only in this VM thread, so a ${method} request was refused.`;
+
 /**
- * One upserted `system_notice` per (run, hostname). A denial outside a run (a person at the VM
+ * One upserted `system_notice` per (run, hostname, reason). A denial outside a run (a person at the VM
  * terminal) writes nothing: the 403 they see names the host, and there is no turn to attach to.
  */
 export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequests")(function* (
@@ -325,10 +374,12 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
-  const noticed = new Map<ThreadId, { readonly runId: RunId; readonly hostnames: Set<string> }>();
+  const noticed = new Map<ThreadId, { readonly runId: RunId; readonly signals: Set<string> }>();
 
   const report = Effect.fn("VmNetworkProxy.reportBlockedRequest")(
-    function* ({ threadId, hostname }: VmProxy.VmBlockedRequest) {
+    function* (request: VmProxy.VmBlockedRequest) {
+      const { threadId, hostname, method, reason, git } = request;
+      const signal = reason === undefined ? hostname : `${reason}:${hostname}`;
       // Read again at commit time.
       const activeRun = Effect.suspend(() => projections.getThreadShell(threadId)).pipe(
         Effect.map((shell) => shell?.activeRunId ?? null),
@@ -340,10 +391,10 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
       }
       let seen = noticed.get(threadId);
       if (seen?.runId !== runId) {
-        seen = { runId, hostnames: new Set() };
+        seen = { runId, signals: new Set() };
         noticed.set(threadId, seen);
       }
-      if (seen.hostnames.has(hostname) || seen.hostnames.size >= MAX_NOTICES_PER_RUN) return;
+      if (seen.signals.has(signal) || seen.signals.size >= MAX_NOTICES_PER_RUN) return;
       const now = yield* DateTime.now;
       yield* eventSink.write({
         // A run that finished meanwhile must not gain a notice after its end.
@@ -359,7 +410,7 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
             runId,
             occurredAt: now,
             payload: {
-              id: ids.derive.runSignalTurnItem({ runId, signal: `network-blocked:${hostname}` }),
+              id: ids.derive.runSignalTurnItem({ runId, signal: `network-blocked:${signal}` }),
               threadId,
               runId,
               nodeId: null,
@@ -376,13 +427,18 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
               updatedAt: now,
               type: "system_notice",
               level: "warning",
-              message: `The VM network policy blocked a request to ${hostname}.`,
-              networkBlocked: { hostname },
+              message: blockedMessage(request),
+              networkBlocked: {
+                hostname,
+                method,
+                ...(reason === undefined ? {} : { reason }),
+                ...(git === undefined ? {} : { git }),
+              },
             },
           },
         ],
       });
-      seen.hostnames.add(hostname);
+      seen.signals.add(signal);
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not record a blocked VM network request", { cause }),

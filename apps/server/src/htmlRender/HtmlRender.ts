@@ -9,7 +9,6 @@ import {
   type ConsoleMessage,
   HtmlRenderBrowserError,
   type MeasureInput,
-  type PageProxy,
 } from "@t3tools/shared/htmlPageDrawing";
 import { isNetworkPath } from "@t3tools/shared/path";
 import {
@@ -28,6 +27,7 @@ import {
   T3_CODE_LIGHT_THEME_COLORS,
   type ThemeAppearance,
 } from "@t3tools/shared/themePalettes";
+import type { VmPageProxy } from "@t3tools/vm-firecracker/proxy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -41,6 +41,7 @@ import * as Stream from "effect/Stream";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { openMediaFile } from "../assets/MediaFile.ts";
+import { askedHostsEnd } from "../assets/vmPageNetwork.ts";
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import { createHtmlRenderAttachmentId, storedHtmlRenderIds } from "../attachmentStore.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
@@ -709,7 +710,7 @@ const make = Effect.gen(function* () {
     vmThreadId: ThreadId | undefined,
     run: (browser: {
       readonly noSandbox: boolean;
-      readonly proxy: PageProxy | undefined;
+      readonly proxy: VmPageProxy | undefined;
       readonly limit?: HeadlessChrome.BrowserLimit | undefined;
     }) => Effect.Effect<A, HtmlRenderBrowserError>,
   ) =>
@@ -761,18 +762,23 @@ const make = Effect.gen(function* () {
           Parameters<DesktopBrowserChannel.DesktopBrowserChannel["Service"]["drawPage"]>[0],
           "threadId" | "network"
         >,
+        proxy: VmPageProxy | undefined,
       ) => Effect.Effect<A, DesktopBrowserChannel.DesktopPageError>,
     ) {
       if (Option.isNone(desktopChannel)) {
         return yield* new HtmlRenderBrowserError({ reason: "no desktop app is attached" });
       }
       const proxy = vmThreadId === undefined ? undefined : yield* pageProxy(vmThreadId);
-      return yield* run(desktopChannel.value, {
-        threadId: vmThreadId ?? "host",
-        ...(proxy === undefined
-          ? {}
-          : { network: { port: proxy.port, allowlist: proxy.allowlist } }),
-      }).pipe(Effect.mapError(({ reason }) => new HtmlRenderBrowserError({ reason })));
+      return yield* run(
+        desktopChannel.value,
+        {
+          threadId: vmThreadId ?? "host",
+          ...(proxy === undefined
+            ? {}
+            : { network: { port: proxy.port, allowlist: proxy.allowlist } }),
+        },
+        proxy,
+      ).pipe(Effect.mapError(({ reason }) => new HtmlRenderBrowserError({ reason })));
     },
     Effect.scoped,
     (draw, vmThreadId) => withBrowser(vmThreadId)(draw),
@@ -781,16 +787,18 @@ const make = Effect.gen(function* () {
   const measureHeadless = Effect.fnUntraced(function* (
     page: MeasureInput,
     vmThreadId: ThreadId | undefined,
+    onProxy: (proxy: VmPageProxy | undefined) => void,
   ) {
     const executable = yield* previewBrowser.installed;
     if (Option.isNone(executable)) return undefined;
-    return yield* launching(executable.value, vmThreadId, (browser) =>
-      HeadlessChrome.measureHtmlHeights({
+    return yield* launching(executable.value, vmThreadId, (browser) => {
+      onProxy(browser.proxy);
+      return HeadlessChrome.measureHtmlHeights({
         ...browser,
         ...page,
         executable: executable.value,
-      }).pipe(Effect.provideContext(services)),
-    );
+      }).pipe(Effect.provideContext(services));
+    });
   });
 
   const captureHeadless = Effect.fnUntraced(function* (
@@ -806,15 +814,22 @@ const make = Effect.gen(function* () {
   });
 
   const measure = Effect.fn("HtmlRender.measure")(
-    function* (html: string, vmThreadId: ThreadId | undefined) {
+    function* (
+      html: string,
+      vmThreadId: ThreadId | undefined,
+      onProxy: (proxy: VmPageProxy | undefined) => void,
+    ) {
       const page = {
         html,
         widths: HTML_RENDER_MEASURE_WIDTHS,
         urlFragment: MEASURE_FRAGMENT,
       };
       const measuring = inFlatpak
-        ? onDesktop(vmThreadId, (desktop, thread) => desktop.measurePage({ ...page, ...thread }))
-        : measureHeadless(page, vmThreadId);
+        ? onDesktop(vmThreadId, (desktop, thread, proxy) => {
+            onProxy(proxy);
+            return desktop.measurePage({ ...page, ...thread });
+          })
+        : measureHeadless(page, vmThreadId, onProxy);
       const heights = yield* measuring.pipe(
         Effect.timeoutOrElse({
           duration: MEASURE_TIMEOUT,
@@ -1031,10 +1046,22 @@ const make = Effect.gen(function* () {
       title: input.title.trim().slice(0, HTML_RENDER_MAX_TITLE_LENGTH) || "HTML",
       height: clampHtmlRenderHeight(input.height),
     };
+    let proxy: VmPageProxy | undefined;
+    // Also after a failed measurement: without it, the page could end in one of its own.
+    const storeAskedHosts = Effect.suspend(() =>
+      vmThreadId === undefined
+        ? Effect.void
+        : fileSystem.writeFileString(filePath, askedHostsEnd(proxy?.asked ?? []), { flag: "a" }),
+    ).pipe(Effect.mapError((cause) => new HtmlRenderStoreError({ cause })));
     return yield* fileSystem.writeFileString(filePath, html).pipe(
       Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
       Effect.uninterruptible,
-      Effect.andThen(measure(html, vmThreadId)),
+      Effect.andThen(
+        measure(html, vmThreadId, (opened) => {
+          proxy = opened;
+        }),
+      ),
+      Effect.tap(() => storeAskedHosts),
       Effect.andThen((heights) => {
         const reference: HtmlRenderReference = {
           ...baseReference,

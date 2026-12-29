@@ -778,7 +778,10 @@ describe("HtmlRender", () => {
       const dialed: Array<string> = [];
       const servePage = () =>
         VmProxy.servePage({
-          allowlist: Effect.succeed(["allowed.example"]),
+          hosts: Effect.succeed({
+            allowlist: ["allowed.example"],
+            downloadHosts: [{ host: "download.example" }],
+          }),
           lookup: () => Effect.succeed([{ address: "93.184.215.14", family: 4 }]),
           dial: ({ hostname }) => {
             dialed.push(hostname);
@@ -796,6 +799,7 @@ describe("HtmlRender", () => {
       const urls = [
         "https://allowed.example/a.js",
         "https://blocked.example/b.js",
+        "https://download.example/c.js",
         "http://mcp.t3.internal/mcp",
         `http://127.0.0.1:${port}/`,
         `http://localhost:${port}/`,
@@ -820,11 +824,30 @@ describe("HtmlRender", () => {
       expect(connections).toBe(0);
       expect(new Set(dialed)).toEqual(new Set(["allowed.example"]));
       expect(text).toContain("network allowlist, so these were blocked: ");
+      expect(text).toContain("download.example (download only)");
       for (const host of ["blocked.example", "mcp.t3.internal", "127.0.0.1", "localhost", "::1"]) {
         expect(text.split("were blocked: ")[1]).toContain(host);
       }
       expect(text).not.toContain("html_preview has no network");
       expect(yield* render("<p>hi</p>")).toBe("");
+
+      // What it asked for is kept with it, to tell its readers what a change now refuses it.
+      const stored = yield* Effect.gen(function* () {
+        const { attachmentId } = yield* (yield* HtmlRender.HtmlRender).publish({
+          html: urls.map((url) => `<img src="${url}">`).join(""),
+          threadId: vmThreadId,
+          localImages: true,
+          vm: true,
+          title: "X",
+          height: 200,
+        });
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        return yield* (yield* FileSystem.FileSystem).readFileString(
+          `${attachmentsDir}/${attachmentId}.html`,
+        );
+      }).pipe(Effect.provide(layerHtmlRender(executable).pipe(Layer.provide(layerNetwork))));
+      const [, asked = ""] = /<!--f10-asked-hosts:([^>]*)-->$/u.exec(stored) ?? [];
+      expect(asked.split(",").toSorted()).toEqual(["allowed.example", "download.example"]);
     }),
   );
 

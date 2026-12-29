@@ -77,6 +77,7 @@ import {
   realPathWithoutNativeResolver,
   type OpenMediaFile,
 } from "./MediaFile.ts";
+import { vmAssetBlockedHosts } from "./vmPageNetwork.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -1085,8 +1086,12 @@ export const createAssetUrl = Effect.fn("AssetAccess.createAssetUrl")(function* 
   const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const path = yield* Path.Path;
+  if (input.resource._tag === "attachment") {
+    const issued = yield* issueAssetUrl({ resource: input.resource });
+    const blockedHosts = yield* vmAssetBlockedHosts(input.resource);
+    return { ...issued, ...(blockedHosts.length === 0 ? {} : { blockedHosts }) };
+  }
   if (
-    input.resource._tag === "attachment" ||
     input.resource._tag === "native-app-icon" ||
     input.resource._tag === "environment-theme-background" ||
     input.resource._tag === "tool-output-image" ||

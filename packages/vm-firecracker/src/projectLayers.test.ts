@@ -173,6 +173,7 @@ describe("project layers", () => {
           policy: () =>
             Effect.succeed({
               allowlist: [],
+              downloadHosts: [],
               credentials: [],
               providerCredential: () => Effect.undefined,
               git: {

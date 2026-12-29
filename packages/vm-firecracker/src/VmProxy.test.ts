@@ -5,7 +5,7 @@ import * as NodeNet from "node:net";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeChildProcess from "node:child_process";
-import { ThreadId, VmId } from "@t3tools/contracts";
+import { ThreadId, VmId, type VmReachableHosts } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -51,6 +51,7 @@ const API_KEY = { type: "apiKey", apiKey: "sk-ant-api03-host-secret" } as const;
 
 const denyAll: VmProxy.VmNetworkPolicy = {
   allowlist: [],
+  downloadHosts: [],
   credentials: [],
   providerCredential: () => Effect.undefined,
   git: undefined,
@@ -477,6 +478,232 @@ describe("VmProxy", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  const fetchCa = (socketPath: string) =>
+    guestRequest(
+      socketPath,
+      "GET /ca.pem HTTP/1.1\r\nHost: ca.t3.internal\r\nConnection: close\r\n\r\n",
+    ).pipe(Effect.map(body));
+
+  it.live("sends a download-only host downloads and npm's audits, and not a byte of more", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(({ url }) => ({ status: 200, chunks: [`saw ${url}`] }));
+      const policy = yield* Ref.make<VmProxy.VmNetworkPolicy>({
+        ...denyAll,
+        // The strictest entry wins.
+        allowlist: ["allowed.example"],
+        downloadHosts: [{ host: "*.example", registry: "npm" }],
+        credentials: [{ host: "allowed.example", header: { name: "x-token", value: "secret" } }],
+      });
+      let connections = 0;
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () => Ref.get(policy),
+        lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
+        dial: () => {
+          connections += 1;
+          return NodeNet.connect(upstream.port, "127.0.0.1");
+        },
+        upstreamCa: TEST_CERT,
+      });
+      const ca = yield* fetchCa(socketPath);
+      const send = (start: string, rest = "\r\n", authority = "allowed.example:443") =>
+        guestTunnel(socketPath, authority, "allowed.example", {
+          ca,
+          request: `${start}\r\nHost: allowed.example\r\nConnection: close\r\n${rest}`,
+        }).pipe(Effect.map(({ tunneled }) => tunneled ?? ""));
+      const audit = "Content-Length: 2\r\n\r\n{}";
+      const bulk = "/-/npm/v1/security/advisories/bulk";
+
+      for (const [start, rest, authority] of [
+        ["GET /pkg", undefined, "ALLOWED.Example.:443"],
+        ["GET /pkg", "Content-Length: 0\r\nUpgrade: websocket\r\n\r\n"],
+        ["GET /pkg HTTP/1.0"],
+        ["HEAD /pkg"],
+        [`POST ${bulk}`, audit],
+        [`POST /api/npm/repo${bulk}`, `Expect: 100-continue\r\n${audit}`],
+        [
+          "POST /-/npm/v1/security/audits/quick",
+          "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+        ],
+      ] as const) {
+        const line = start.includes("HTTP/") ? start : `${start} HTTP/1.1`;
+        const overrides = "X-HTTP-Method-Override: PUT\r\nX_Method: PUT\r\n";
+        const answer = yield* send(line, `${overrides}${rest ?? "\r\n"}`, authority);
+        assert.include(answer, "200 OK", start);
+        const sent = yield* Queue.take(upstream.requests);
+        assert.equal(`${sent.method} ${sent.url}`, start.replace(" HTTP/1.0", ""));
+        assert.equal(sent.body, sent.method === "POST" ? "{}" : "");
+        assert.equal(sent.headers["x-token"], "secret");
+        assert.notInclude(Object.keys(sent.headers).join(), "method");
+        assert.isUndefined(sent.headers.upgrade);
+      }
+
+      connections = 0;
+      const chunked = "Transfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\nX-Trailer: out\r\n\r\n";
+      for (const [start, rest] of [
+        ["POST /pkg HTTP/1.1", audit],
+        ["POST /pkg HTTP/1.0", audit],
+        ["PUT /pkg HTTP/1.1", audit],
+        ["PUT /pkg HTTP/1.1", `Expect: 100-continue\r\n${audit}`],
+        ["PATCH /pkg HTTP/1.1", chunked],
+        ["DELETE /pkg HTTP/1.1"],
+        ["OPTIONS /pkg HTTP/1.1"],
+        ["TRACE /pkg HTTP/1.1"],
+        ["PROPFIND /pkg HTTP/1.1"],
+        ["GET /pkg HTTP/1.1", audit],
+        ["GET /pkg HTTP/1.1", chunked],
+        ["HEAD /pkg HTTP/1.1", audit],
+        [`PUT ${bulk} HTTP/1.1`, audit],
+        [`POST ${bulk}/x HTTP/1.1`, audit],
+        [`POST ${bulk}?x HTTP/1.1`, audit],
+        [`POST /a%2f..${bulk} HTTP/1.1`, audit],
+        [`POST /a/..${bulk} HTTP/1.1`, audit],
+        [`POST /${bulk} HTTP/1.1`, audit],
+      ] as const) {
+        const answer = yield* send(start, rest);
+        assert.equal(
+          statusLine(answer.replace("HTTP/1.1 100 Continue\r\n\r\n", "")),
+          "HTTP/1.1 403 Download-only host in T3 Code",
+          start,
+        );
+        if (!start.startsWith("HEAD")) {
+          assert.include(answer, "allowed.example is download only in this VM thread");
+        }
+        const [method = ""] = start.split(" ");
+        assert.deepEqual(yield* Queue.take(blocked), {
+          threadId,
+          hostname: "allowed.example",
+          method,
+          reason: "download-only",
+        });
+      }
+
+      // Git fetches with a `POST`, and says why only here.
+      const git = yield* send("GET /org/repo.git/info/refs?service=git-upload-pack HTTP/1.1");
+      assert.include(git, "Git needs more than downloads");
+      assert.isTrue((yield* Queue.take(blocked)).git);
+
+      // Another name for the host inside its tunnel, and other forms of its address.
+      for (const request of [
+        "PUT https://allowed.example/pkg HTTP/1.1\r\nHost: allowed.example\r\n",
+        "GET https://other.example/pkg HTTP/1.1\r\nHost: allowed.example\r\n",
+        "PUT /pkg HTTP/1.1\r\nHost: other.example\r\n",
+      ]) {
+        const { tunneled } = yield* guestTunnel(
+          socketPath,
+          "allowed.example:443",
+          "allowed.example",
+          { ca, request: `${request}Connection: close\r\n\r\n` },
+        );
+        assert.match(tunneled ?? "", /^HTTP\/1\.1 403 /, request);
+        yield* Queue.take(blocked);
+      }
+      const plain = yield* guestRequest(
+        socketPath,
+        "GET http://allowed.example/ HTTP/1.1\r\nHost: allowed.example\r\nConnection: close\r\n\r\n",
+      );
+      assert.equal(statusLine(plain), "HTTP/1.1 403 Forbidden");
+      yield* Queue.take(blocked);
+      assert.equal(connections, 0);
+
+      // A refused request behind a download on the same connection.
+      const { tunneled } = yield* guestTunnel(
+        socketPath,
+        "allowed.example:443",
+        "allowed.example",
+        {
+          ca,
+          request: [
+            "GET /first HTTP/1.1\r\nHost: allowed.example\r\n\r\n",
+            "PUT /second HTTP/1.1\r\nHost: allowed.example\r\nContent-Length: 2\r\n\r\n{}",
+            "GET /third HTTP/1.1\r\nHost: allowed.example\r\nConnection: close\r\n\r\n",
+          ].join(""),
+        },
+      );
+      assert.include(tunneled, "saw /first");
+      assert.include(tunneled, "saw /third");
+      assert.deepEqual(
+        [(yield* Queue.take(upstream.requests)).url, (yield* Queue.take(upstream.requests)).url],
+        ["/first", "/third"],
+      );
+      assert.equal((yield* Queue.take(blocked)).method, "PUT");
+
+      // Turned off by the user, tools still ask by themselves, so it is no news.
+      yield* Ref.update(policy, (current) => ({
+        ...current,
+        downloadHosts: [{ host: "*.example", registry: "npm", audit: false as const }],
+      }));
+      const off = yield* send(`POST ${bulk} HTTP/1.1`, audit);
+      assert.include(off, "the user turned audit requests off");
+      // No other kind of registry has audits, and that is news.
+      yield* Ref.update(policy, (current) => ({
+        ...current,
+        downloadHosts: [{ host: "*.example" }],
+      }));
+      assert.include(yield* send(`POST ${bulk} HTTP/1.1`, audit), "is download only");
+      assert.equal((yield* Queue.take(blocked)).method, "POST");
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("ends what may be uploading to a host once it is download only", () =>
+    Effect.gen(function* () {
+      const held = yield* Deferred.make<void>();
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["part", held] }));
+      const credentials = [
+        { host: "allowed.example", header: { name: "x-token", value: "secret" } },
+      ];
+      const policy = yield* Ref.make<VmProxy.VmNetworkPolicy>({
+        ...denyAll,
+        allowlist: ["allowed.example", "plain.example"],
+        downloadHosts: [{ host: "down.example" }],
+        credentials,
+      });
+      const dialed = yield* Queue.unbounded<string>();
+      const { proxy, socketPath } = yield* startProxy({
+        policy: () => Ref.get(policy),
+        lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
+        dial: ({ hostname }) => {
+          Queue.offerUnsafe(dialed, hostname);
+          return NodeNet.connect(upstream.port, "127.0.0.1");
+        },
+        upstreamCa: TEST_CERT,
+      });
+      const ca = yield* fetchCa(socketPath);
+      const open = (hostname: string, request: string) =>
+        guestTunnel(socketPath, `${hostname}:443`, "allowed.example", {
+          ...(hostname === "plain.example" ? {} : { ca }),
+          request,
+        }).pipe(Effect.exit, Effect.forkScoped({ startImmediately: true }));
+      const upload = "PUT /pkg HTTP/1.1\r\nHost: allowed.example\r\nContent-Length: 9\r\n\r\npart";
+      const uploads = [
+        yield* open("plain.example", upload),
+        yield* open("allowed.example", upload),
+      ];
+      yield* Effect.forEach(uploads, () => Queue.take(dialed));
+
+      yield* Ref.update(policy, (current) => ({
+        ...current,
+        allowlist: [],
+        downloadHosts: ["down.example", "allowed.example", "plain.example"].map((host) => ({
+          host,
+        })),
+      }));
+      // A download started since then goes on.
+      const download = yield* open(
+        "allowed.example",
+        "GET /pkg HTTP/1.1\r\nHost: allowed.example\r\nConnection: close\r\n\r\n",
+      );
+      assert.equal((yield* Queue.take(upstream.requests)).url, "/pkg");
+      yield* proxy.recheck;
+      yield* Effect.forEach(uploads, Fiber.join);
+      assert.isUndefined(download.pollUnsafe());
+      yield* Deferred.succeed(held, undefined);
+      assert.include((yield* Fiber.join(download).pipe(Effect.flatten)).tunneled, "part");
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("closes open connections to hosts and credentials the thread has lost", () =>
     Effect.gen(function* () {
       const held = yield* Deferred.make<void>();
@@ -650,9 +877,12 @@ describe("VmProxy", () => {
     Effect.gen(function* () {
       const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["tunneled ok"] }));
       const dialed: Array<string> = [];
-      const allowlist = yield* Ref.make(["allowed.example", "api.t3.internal", "lan.example"]);
+      const hosts = yield* Ref.make<VmReachableHosts>({
+        allowlist: ["allowed.example", "api.t3.internal", "lan.example", "*.held.example"],
+        downloadHosts: [{ host: "npm.held.example" }],
+      });
       const proxy = yield* VmProxy.servePage({
-        allowlist: Ref.get(allowlist),
+        hosts: Ref.get(hosts),
         lookup: (hostname) =>
           Effect.succeed([
             { address: hostname === "lan.example" ? "192.168.1.1" : PUBLIC_ADDRESS, family: 4 },
@@ -674,6 +904,8 @@ describe("VmProxy", () => {
         "localhost:443",
         "allowed.example:80",
         "api.t3.internal:443",
+        "npm.held.example:443",
+        "www.held.example:443",
       ]) {
         const { connect: answer } = yield* connect(authority);
         assert.equal(statusLine(answer), "HTTP/1.1 403 Forbidden", authority);
@@ -687,10 +919,15 @@ describe("VmProxy", () => {
       }
       assert.includeMembers(
         [...proxy.blocked],
-        ["other.example", "localhost", "http://ca.t3.internal"],
+        ["other.example", "localhost", "http://ca.t3.internal", "www.held.example (download only)"],
+      );
+      // Those the thread may reach, for a reader to be told which of them a page can't.
+      assert.deepEqual(
+        [...proxy.asked],
+        ["allowed.example", "npm.held.example", "www.held.example"],
       );
       // Removing a host applies to the page's next connection.
-      yield* Ref.set(allowlist, []);
+      yield* Ref.set(hosts, { allowlist: [], downloadHosts: [] });
       const removed = yield* connect("allowed.example:443");
       assert.equal(statusLine(removed.connect), "HTTP/1.1 403 Forbidden");
       assert.deepEqual(dialed, ["allowed.example"]);
@@ -839,6 +1076,7 @@ describe("VmProxy", () => {
           Effect.succeed({
             ...denyAll,
             allowlist: ["allowed.example"],
+            downloadHosts: [{ host: "down.example" }],
             providerCredential: () => Effect.succeed(API_KEY),
             git: {
               workspaceRoot: "/projects/app",
@@ -867,6 +1105,11 @@ describe("VmProxy", () => {
       assert.equal(statusLine(ca), "HTTP/1.1 200 OK");
       const tunnel = yield* guestTunnel(socketPath, "allowed.example:443", "allowed.example");
       assert.equal(statusLine(tunnel.connect), "HTTP/1.1 200 Connection Established");
+      const upload = yield* guestTunnel(socketPath, "down.example:443", "down.example", {
+        ca: body(ca),
+        request: "PUT / HTTP/1.1\r\nHost: down.example\r\nConnection: close\r\n\r\n",
+      });
+      assert.include(upload.tunneled, "403 Download-only host");
       // Only the tunnel's request reached upstream; the provider route forwarded nothing.
       assert.equal((yield* Queue.take(upstream.requests)).url, "/through");
       assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));

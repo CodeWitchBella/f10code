@@ -55,11 +55,15 @@ const project = ProjectId.make("project-vm");
 const otherProject = ProjectId.make("project-other");
 const instance = ProviderInstanceId.make("claude_work");
 
-const blocked = (threadId: string, hostname: string): VmBlockedRequest => ({
-  threadId: ThreadId.make(threadId),
-  hostname,
-  method: "CONNECT",
-});
+const blocked = (threadId: string, hostname: string): VmBlockedRequest => {
+  const [name = "", method = "CONNECT"] = hostname.split(" ");
+  return {
+    threadId: ThreadId.make(threadId),
+    hostname: name,
+    method,
+    ...(method === "CONNECT" ? {} : { reason: "download-only" as const }),
+  };
+};
 
 describe("VmNetworkProxy", () => {
   it.effect(
@@ -296,6 +300,7 @@ describe("VmNetworkProxy", () => {
         policyFor: () =>
           Effect.succeed({
             allowlist: [],
+            downloadHosts: [],
             credentials: [],
             providerCredential: () => Effect.undefined,
             git: undefined,
@@ -435,6 +440,10 @@ describe("VmNetworkProxy", () => {
         ["thread-a", "example.com", "run-a"],
         ["thread-a", "registry.npmjs.org", "run-a"],
         ["thread-a", "example.com", "run-a"],
+        // Download only, and blocked later in the same run: two things to tell.
+        ["thread-a", "npm.example PUT", "run-a"],
+        ["thread-a", "npm.example POST", "run-a"],
+        ["thread-a", "npm.example", "run-a"],
         ["thread-b", "example.com", null],
         ["thread-c", "example.com", "run-c1"],
         ["thread-c", "example.com", "run-c1"],
@@ -486,16 +495,24 @@ describe("VmNetworkProxy", () => {
           : undefined;
       });
       assert.deepEqual(
-        notices.map((notice) => [notice?.thread, notice?.run, notice?.hostname]),
+        notices.map((notice) => [
+          notice?.thread,
+          notice?.run,
+          notice?.hostname,
+          notice?.method,
+          notice?.reason,
+        ]),
         [
-          ["thread-a", "run-a", "example.com"],
-          ["thread-a", "run-a", "registry.npmjs.org"],
-          ["thread-c", "run-c1", "example.com"],
-          ["thread-c", "run-c2", "example.com"],
+          ["thread-a", "run-a", "example.com", "CONNECT", undefined],
+          ["thread-a", "run-a", "registry.npmjs.org", "CONNECT", undefined],
+          ["thread-a", "run-a", "npm.example", "PUT", "download-only"],
+          ["thread-a", "run-a", "npm.example", "CONNECT", undefined],
+          ["thread-c", "run-c1", "example.com", "CONNECT", undefined],
+          ["thread-c", "run-c2", "example.com", "CONNECT", undefined],
         ],
       );
-      // One stable item per (run, hostname), so a repeat after a restart updates it in place.
-      assert.equal(new Set(notices.map((notice) => notice?.item)).size, 4);
+      // One stable item per (run, hostname, reason), so a repeat after a restart updates it in place.
+      assert.equal(new Set(notices.map((notice) => notice?.item)).size, 6);
     }),
   );
 });

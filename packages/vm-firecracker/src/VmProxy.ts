@@ -1,8 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Node parses the guest's HTTP/1.1 (Effect's HTTP server has no CONNECT) and carries its tunnels.
 /**
  * The only way out of a guest. A request is answered by a route (`*.t3.internal`), a tunnel to an
- * allowlisted host for `CONNECT host:443`, or, for a host with a credential, by ending the guest's
- * TLS with the proxy's CA and re-sending it with the credential. The rest get a 403 and an event.
+ * allowlisted host for `CONNECT host:443`, or, for a host with a credential or one that is download
+ * only, by ending the guest's TLS with the proxy's CA and re-sending what may pass, with the
+ * credential. The rest get a 403 and an event.
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeDnsPromises from "node:dns/promises";
@@ -14,16 +15,20 @@ import * as NodeTls from "node:tls";
 
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
-  isVmHostAllowlisted,
+  allowsNpmAudit,
   isVmInternalHostName,
   normalizeVmHostName,
   type ThreadId,
   type VmId,
   VM_HOST_NAME_MAX_LENGTH,
+  type VmDownloadAccess,
   vmHostMatches,
+  vmHostReach,
+  type VmReachableHosts,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isLocalAddress } from "@t3tools/shared/localAddress";
+import { vmPageBlockedHosts, vmPageHosts } from "@t3tools/shared/pageNetwork";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
@@ -52,10 +57,8 @@ export type VmProviderCredential =
   | { readonly type: "oauth"; readonly accessToken: string }
   | { readonly type: "apiKey"; readonly apiKey: string };
 
-/** What a thread's guest may reach, read again for every request. */
-export interface VmNetworkPolicy {
-  /** Hosts a `CONNECT host:443` may reach: exact names, or `*.example.com` for its subdomains. */
-  readonly allowlist: ReadonlyArray<string>;
+/** What a thread's guest may reach with `CONNECT host:443` and more, read again for every request. */
+export interface VmNetworkPolicy extends VmReachableHosts {
   /**
    * Headers added to requests for allowlisted hosts, which are intercepted to add them. An exact
    * name wins over a wildcard, and a longer wildcard over a shorter one.
@@ -146,6 +149,10 @@ export interface VmBlockedRequest {
   readonly threadId: ThreadId;
   readonly hostname: string;
   readonly method: string;
+  /** The host is one the thread may reach, but only for downloads. */
+  readonly reason?: "download-only" | undefined;
+  /** With `download-only`: Git asked. */
+  readonly git?: true | undefined;
 }
 
 export interface VmResolvedAddress {
@@ -205,8 +212,9 @@ export interface VmProxy {
   /** What the git route serves the VM's first thread now; `undefined` without a repository or a branch. */
   readonly repository: (vmId: VmId) => Effect.Effect<VmThreadRepository | undefined>;
   /**
-   * Closes the open connections to hosts their thread may no longer reach, and those that sent a
-   * credential the host no longer gets. Run it after a change to any policy.
+   * Closes the open connections to hosts their thread may no longer reach, those that sent a
+   * credential the host no longer gets, and those that may be uploading to a host that is now
+   * download only. Run it after a change to any policy.
    */
   readonly recheck: Effect.Effect<void>;
   /** Fetches the branches of a project's remote, unless that just happened; waits a while at most. */
@@ -293,7 +301,7 @@ const sharedCredentials = (credentials: ReadonlyArray<VmHostCredential>) =>
  * All a project's setup can reach under `policy`, credentials' values included, and the hosts it
  * goes without one at, since a wildcard's would be sent there otherwise.
  */
-const setupAccessOf = ({ allowlist, credentials }: VmNetworkPolicy) =>
+const setupAccessOf = ({ allowlist, downloadHosts, credentials }: VmNetworkPolicy) =>
   JSON.stringify([
     [...new Set(allowlist)].sort(),
     sharedCredentials(credentials)
@@ -302,6 +310,14 @@ const setupAccessOf = ({ allowlist, credentials }: VmNetworkPolicy) =>
         ...(header === undefined ? [] : [header.name, header.value]),
       ])
       .sort(([left], [right]) => (left! < right! ? -1 : 1)),
+    // Left out without any, so that images made before there were such hosts are still found.
+    ...(downloadHosts.length === 0
+      ? []
+      : [
+          downloadHosts
+            .map((download) => [download.host, download.registry ?? "", allowsNpmAudit(download)])
+            .sort(([left], [right]) => (left! < right! ? -1 : 1)),
+        ]),
   ]);
 
 const sameHeader = (left: VmHostCredential["header"], right: VmHostCredential["header"]) =>
@@ -340,7 +356,7 @@ export const systemDial = (input: {
  * the returned addresses may be dialed, so a rebinding answer can't slip in.
  */
 export const checkConnect = Effect.fn("VmProxy.checkConnect")(function* <
-  Policy extends Pick<VmNetworkPolicy, "allowlist">,
+  Policy extends VmReachableHosts,
 >(input: {
   readonly authority: string;
   readonly policy: Effect.Effect<Policy>;
@@ -354,17 +370,39 @@ export const checkConnect = Effect.fn("VmProxy.checkConnect")(function* <
     NodeNet.isIP(hostname) !== 0 ||
     isVmInternalHostName(hostname)
   ) {
-    return { result: "forbidden", hostname } as const;
+    return { result: "forbidden", hostname, policy: undefined } as const;
   }
   const policy = yield* input.policy;
-  if (!isVmHostAllowlisted(policy.allowlist, hostname))
-    return { result: "forbidden", hostname } as const;
+  const reach = vmHostReach(policy, hostname);
+  if (reach === "blocked") return { result: "forbidden", hostname, policy } as const;
   const addresses = yield* input.lookup(hostname);
   if (addresses.length === 0) return { result: "unresolved", hostname } as const;
   if (addresses.some(({ address, family }) => isLocalAddress(address, family))) {
-    return { result: "forbidden", hostname } as const;
+    return { result: "forbidden", hostname, policy: undefined } as const;
   }
-  return { result: "allowed", hostname, addresses, policy } as const;
+  return { result: "allowed", hostname, addresses, policy, reach } as const;
+});
+
+/** `checkConnect` for a page of a VM's, which may reach less than the VM. */
+export const checkPageConnect = Effect.fn("VmProxy.checkPageConnect")(function* (input: {
+  readonly authority: string;
+  readonly hosts: Effect.Effect<VmReachableHosts>;
+  readonly lookup: NonNullable<VmProxyOptions["lookup"]>;
+}) {
+  const checked = yield* checkConnect({
+    authority: input.authority,
+    lookup: input.lookup,
+    policy: Effect.map(input.hosts, (hosts) => ({
+      allowlist: vmPageHosts(hosts),
+      downloadHosts: [],
+      reachable: hosts,
+    })),
+  });
+  if (checked.result !== "forbidden") return checked;
+  const downloadOnly =
+    checked.policy !== undefined &&
+    vmPageBlockedHosts(checked.policy.reachable, [checked.hostname]).length > 0;
+  return { result: "forbidden", hostname: checked.hostname, downloadOnly } as const;
 });
 
 /** Joins a client's `CONNECT` to `upstream`, a dial to the addresses `checkConnect` returned. */
@@ -516,6 +554,60 @@ const readBody = (request: NodeHttp.IncomingMessage, limit: number) =>
 // How much of a request's body is compared with the answer's headers.
 const MAX_COMPARED_BODY_BYTES = 64 * 1024;
 
+const DOWNLOAD_ONLY_STATUS = "Download-only host in T3 Code";
+// Requests to a private registry have a path before it. No escape, parameter, dot segment or empty
+// segment, since a server could read those as the address of something else.
+const NPM_AUDIT_PATH =
+  /^(?:\/(?!\.{1,2}\/)[\w.~@+-]+)*\/-\/npm\/v1\/security\/(?:advisories\/bulk|audits(?:\/quick)?)$/u;
+// Some of the tools send a project's whole lock file.
+const MAX_AUDIT_REQUEST_BYTES = 8 * 1024 * 1024;
+const isNpmAudit = (method: string, path: string) => method === "POST" && NPM_AUDIT_PATH.test(path);
+const GIT_REFS = /\/info\/refs\?(?:[^#]*&)?service=git-/u;
+// Frameworks take the method from these; some read `_` as `-`.
+const METHOD_OVERRIDE = /^x[-_](?:http[-_])?method(?:[-_]override)?$/u;
+
+interface DownloadRefusal {
+  readonly refused: string;
+  readonly git?: true;
+  /** The user turned off what was asked, which tools do by themselves. */
+  readonly expected?: true;
+}
+
+/** Why a request to a download-only host is refused, or undefined for a download. */
+const downloadRefusal = (
+  access: VmDownloadAccess,
+  hostname: string,
+  request: Pick<NodeHttp.IncomingMessage, "headers"> & {
+    readonly method: string;
+    readonly path: string;
+  },
+): DownloadRefusal | undefined => {
+  const { method, path, headers } = request;
+  const downloadOnly = `${hostname} is download only in this VM thread`;
+  if (method === "GET" || method === "HEAD") {
+    if (
+      headers["transfer-encoding"] !== undefined ||
+      Number(headers["content-length"] ?? 0) !== 0
+    ) {
+      return { refused: `${downloadOnly}, so a ${method} request with a body is refused` };
+    }
+    // Git shows this answer's text, but only the status of the `POST` that would follow.
+    return GIT_REFS.test(path)
+      ? {
+          refused: `${downloadOnly}, and Git needs more than downloads to fetch or push there`,
+          git: true,
+        }
+      : undefined;
+  }
+  if (isNpmAudit(method, path)) {
+    if (allowsNpmAudit(access)) return undefined;
+    if (access.audit === false) {
+      return { refused: `the user turned audit requests off for ${hostname}`, expected: true };
+    }
+  }
+  return { refused: `${downloadOnly}, so ${method} requests are refused` };
+};
+
 const TRACE_WITH_CREDENTIAL =
   "T3 Code sends no TRACE request to a host it adds a credential for: the answer would show it.\n";
 
@@ -570,6 +662,8 @@ interface OpenConnection {
   readonly hostname: string;
   /** Every credential its requests went out with: an earlier one may still be answered. */
   readonly sent: Array<VmHostCredential["header"]>;
+  /** It took any request, so one that uploads may be under way. */
+  anyRequest: boolean;
   readonly close: () => void;
 }
 
@@ -660,8 +754,7 @@ export const make = Effect.fnUntraced(function* (
         })
       : options.policy(threadId);
 
-  const report = (threadId: ThreadId, hostname: string, method: string) =>
-    PubSub.publish(blockedEvents, { threadId, hostname, method });
+  const report = (request: VmBlockedRequest) => PubSub.publish(blockedEvents, request);
 
   const deny = Effect.fn("VmProxy.deny")(function* (input: {
     readonly threadId: ThreadId;
@@ -669,8 +762,19 @@ export const make = Effect.fnUntraced(function* (
     readonly method: string;
     readonly response: NodeHttp.ServerResponse;
     readonly refused?: string | undefined;
+    /** Why, at a host the thread may download from. */
+    readonly download?: Omit<DownloadRefusal, "refused">;
   }) {
-    yield* report(input.threadId, input.hostname, input.method);
+    const { threadId, hostname, method, download } = input;
+    if (download === undefined) yield* report({ threadId, hostname, method });
+    else {
+      // npm and others show the status text and not the body.
+      input.response.statusMessage = DOWNLOAD_ONLY_STATUS;
+      if (!download.expected) {
+        const git = download.git === undefined ? {} : { git: download.git };
+        yield* report({ threadId, hostname, method, reason: "download-only", ...git });
+      }
+    }
     const text = forbiddenBody(input.refused ?? unreachable(input.hostname));
     input.response.writeHead(403, {
       "content-type": "text/plain; charset=utf-8",
@@ -906,9 +1010,10 @@ export const make = Effect.fnUntraced(function* (
     for (const connection of openConnections.get(threadId) ?? []) {
       const { hostname, sent } = connection;
       const credential = credentialFor(policy?.credentials ?? [], hostname)?.header;
+      const reach = policy === undefined ? "blocked" : vmHostReach(policy, hostname);
       if (
-        policy === undefined ||
-        !isVmHostAllowlisted(policy.allowlist, hostname) ||
+        reach === "blocked" ||
+        (reach !== "all" && connection.anyRequest) ||
         sent.some((header) => !sameHeader(header, credential))
       ) {
         connection.close();
@@ -940,21 +1045,51 @@ export const make = Effect.fnUntraced(function* (
       // virtual host) must not carry it there.
       const host = request.headers.host ?? "";
       const named = URL.canParse(`https://${host}`) ? new URL(`https://${host}`) : undefined;
-      let readAt = rechecks;
-      let policy = yield* policyFor(threadId, setupOf);
-      while (readAt !== rechecks) {
-        readAt = rechecks;
-        policy = yield* policyFor(threadId, setupOf);
+      const currentPolicy = Effect.gen(function* () {
+        let readAt = rechecks;
+        let current = yield* policyFor(threadId, setupOf);
+        while (readAt !== rechecks) {
+          readAt = rechecks;
+          current = yield* policyFor(threadId, setupOf);
+        }
+        return { ...current, reach: vmHostReach(current, hostname) };
+      });
+      let policy = yield* currentPolicy;
+      let body: Buffer | undefined;
+      if (
+        typeof policy.reach === "object" &&
+        allowsNpmAudit(policy.reach) &&
+        isNpmAudit(method, path)
+      ) {
+        body = yield* readBody(request, MAX_AUDIT_REQUEST_BYTES);
+        if (body === undefined) {
+          return yield* answerText(response, 413, "The audit request is too large.\n");
+        }
+        // The guest decides how long its body takes.
+        policy = yield* currentPolicy;
       }
+      const { reach } = policy;
       if (
         !path.startsWith("/") ||
         named === undefined ||
         normalizeHostname(named.hostname) !== hostname ||
         (named.port !== "" && named.port !== String(TUNNEL_PORT)) ||
-        !isVmHostAllowlisted(policy.allowlist, hostname)
+        reach === "blocked"
       ) {
         return yield* deny({ threadId, hostname, method, response });
       }
+      const downloadOnly = reach !== "all";
+      if (downloadOnly) {
+        const refusal = downloadRefusal(reach, hostname, {
+          method,
+          path,
+          headers: request.headers,
+        });
+        if (refusal !== undefined) {
+          const { refused, ...download } = refusal;
+          return yield* deny({ threadId, hostname, method, response, refused, download });
+        }
+      } else tunnel.anyRequest = true;
       const credential = credentialFor(policy.credentials, hostname)?.header;
       // TRACE asks a host to send the request back, credential included.
       if (credential !== undefined && method === "TRACE") {
@@ -965,9 +1100,17 @@ export const make = Effect.fnUntraced(function* (
         ...(credential === undefined
           ? []
           : [credential.name.toLowerCase(), "expect", "max-forwards"]),
+        ...(downloadOnly
+          ? [
+              "content-length",
+              "expect",
+              ...Object.keys(request.headers).filter((name) => METHOD_OVERRIDE.test(name)),
+            ]
+          : []),
       ]);
+      if (body !== undefined) headers["content-length"] = body.length;
       // Otherwise Node sends the body of a GET without its length, and the host reads a new request.
-      const chunked = request.headers["transfer-encoding"] !== undefined;
+      const chunked = body === undefined && request.headers["transfer-encoding"] !== undefined;
       if (chunked) headers["transfer-encoding"] = "chunked";
       // A host that answers before it read a body can take the rest for the start of the next
       // request, and that one's credential, added by then, for something to store. So none follows.
@@ -992,6 +1135,11 @@ export const make = Effect.fnUntraced(function* (
             resume(Effect.fail(new VmProxyUpstreamError({ upstream: "tunnel", cause }))),
           );
           request.on("error", () => upstream.destroy());
+          if (body !== undefined) {
+            bodyStart.push(body.subarray(0, MAX_COMPARED_BODY_BYTES));
+            upstream.end(body);
+            return Effect.sync(() => upstream.destroy());
+          }
           let left = credential === undefined ? 0 : MAX_COMPARED_BODY_BYTES;
           request.on("data", (chunk: Buffer) => {
             if (left > 0) bodyStart.push(chunk.subarray(0, left));
@@ -1059,6 +1207,7 @@ export const make = Effect.fnUntraced(function* (
       hostname,
       agent,
       sent: [],
+      anyRequest: false,
       close: () => tls.destroy(),
     };
     tunnels.set(tls, tunnel);
@@ -1121,20 +1270,24 @@ export const make = Effect.fnUntraced(function* (
     });
     const { hostname } = checked;
     if (checked.result === "forbidden") {
-      yield* report(threadId, hostname, "CONNECT");
+      yield* report({ threadId, hostname, method: "CONNECT" });
       return void socket.end(rawResponse("403 Forbidden", forbiddenBody(unreachable(hostname))));
     }
     if (checked.result === "unresolved") {
       return void socket.end(rawResponse("502 Bad Gateway", unresolvedBody(hostname)));
     }
     if (socket.destroyed) return;
-    const { addresses, policy } = checked;
-    if (credentialFor(policy.credentials, hostname)?.header !== undefined) {
+    const { addresses, policy, reach } = checked;
+    if (reach !== "all" || credentialFor(policy.credentials, hostname)?.header !== undefined) {
       yield* intercept({ threadId, setupOf, hostname, addresses, socket, head });
     } else {
       const upstream = dial({ hostname, port: TUNNEL_PORT, addresses });
       joinTunnel({ hostname, upstream, socket, head });
-      trackConnection(threadId, { hostname, sent: [], close: () => socket.destroy() }, socket);
+      trackConnection(
+        threadId,
+        { hostname, sent: [], anyRequest: true, close: () => socket.destroy() },
+        socket,
+      );
     }
     // A recheck meanwhile didn't see this connection.
     if (readAt !== rechecks) yield* recheckThread(threadId);
@@ -1251,29 +1404,40 @@ export const make = Effect.fnUntraced(function* (
 /** A proxy on 127.0.0.1 for one page that the host's browser draws for a thread. */
 export interface VmPageProxy {
   readonly port: number;
-  /** The first hosts it refused, for the page's author: `http://<host>` where HTTP was the reason. */
+  /**
+   * The first hosts it refused, for the page's author: `http://<host>` where HTTP was the reason,
+   * and `<host> (download only)`.
+   */
   readonly blocked: ReadonlySet<string>;
-  /** The allowlist when it started. What a connection reaches follows the current one. */
+  /** The first hosts the page asked for of those its thread may reach, also ones refused to pages. */
+  readonly asked: ReadonlySet<string>;
+  /**
+   * What the thread could reach when it started, download-only hosts included, for limits around
+   * this one: only a request that gets here is known. What a connection reaches is decided here.
+   */
   readonly allowlist: ReadonlyArray<string>;
 }
 
 const MAX_BLOCKED_PAGE_HOSTS = 10;
+/** The hosts kept of what a VM's pages asked for. */
+export const MAX_ASKED_PAGE_HOSTS = 20;
 
 /**
  * Serves a page drawn on the host the network of its thread's guest, minus what only the guest
- * may have: a `CONNECT` passes the same checks, but there are no `*.t3.internal` routes and no
- * credential is ever read or added. Closes, with its tunnels, with the scope.
+ * may have: a `CONNECT` passes the same checks, but there are no `*.t3.internal` routes, no
+ * credential is ever read or added, and download-only hosts are refused. Closes, with its tunnels,
+ * with the scope.
  */
 export const servePage = Effect.fn("VmProxy.servePage")(function* (
   options: {
-    /** Read for every `CONNECT`. */
-    readonly allowlist: Effect.Effect<ReadonlyArray<string>>;
+    /** What the thread may reach, read for every `CONNECT`. */
+    readonly hosts: Effect.Effect<VmReachableHosts>;
   } & Pick<VmProxyOptions, "lookup" | "dial">,
 ): Effect.fn.Return<VmPageProxy, VmPageProxyError, Scope.Scope> {
   const lookup = options.lookup ?? systemLookup;
   const dial = options.dial ?? systemDial;
-  const policy = Effect.map(options.allowlist, (allowlist) => ({ allowlist }));
   const blocked = new Set<string>();
+  const asked = new Set<string>();
   const block = (hostname: string, shown = hostname) => {
     if (blocked.size < MAX_BLOCKED_PAGE_HOSTS) blocked.add(shown);
     return forbiddenBody(unreachable(hostname));
@@ -1289,20 +1453,28 @@ export const servePage = Effect.fn("VmProxy.servePage")(function* (
   server.on("connect", (request: NodeHttp.IncomingMessage, socket: NodeStream.Duplex, head) => {
     socket.on("error", () => socket.destroy());
     run(
-      Effect.map(
-        checkConnect({ authority: request.url ?? "", policy, lookup }),
-        ({ hostname, ...checked }) => {
-          if (checked.result === "forbidden") {
-            return void socket.end(rawResponse("403 Forbidden", block(hostname)));
-          }
-          if (checked.result === "unresolved") {
-            return void socket.end(rawResponse("502 Bad Gateway", unresolvedBody(hostname)));
-          }
-          if (socket.destroyed) return;
-          const upstream = dial({ hostname, port: TUNNEL_PORT, addresses: checked.addresses });
-          joinTunnel({ hostname, upstream, socket, head });
-        },
-      ),
+      Effect.gen(function* () {
+        const checked = yield* checkPageConnect({
+          authority: request.url ?? "",
+          hosts: options.hosts,
+          lookup,
+        });
+        const { hostname } = checked;
+        const downloadOnly = checked.result === "forbidden" && checked.downloadOnly;
+        if ((checked.result === "allowed" || downloadOnly) && asked.size < MAX_ASKED_PAGE_HOSTS) {
+          asked.add(hostname);
+        }
+        if (checked.result === "forbidden") {
+          const text = block(hostname, downloadOnly ? `${hostname} (download only)` : hostname);
+          return void socket.end(rawResponse("403 Forbidden", text));
+        }
+        if (checked.result === "unresolved") {
+          return void socket.end(rawResponse("502 Bad Gateway", unresolvedBody(hostname)));
+        }
+        if (socket.destroyed) return;
+        const upstream = dial({ hostname, port: TUNNEL_PORT, addresses: checked.addresses });
+        joinTunnel({ hostname, upstream, socket, head });
+      }),
     );
   });
   const connections = new Set<NodeStream.Duplex>();
@@ -1324,5 +1496,11 @@ export const servePage = Effect.fn("VmProxy.servePage")(function* (
   if (address === null || typeof address === "string") {
     return yield* new VmPageProxyError({ cause: new Error("The proxy has no port.") });
   }
-  return { port: address.port, blocked, allowlist: yield* options.allowlist };
+  const { allowlist, downloadHosts } = yield* options.hosts;
+  return {
+    port: address.port,
+    blocked,
+    asked,
+    allowlist: [...allowlist, ...downloadHosts.map(({ host }) => host)],
+  };
 });

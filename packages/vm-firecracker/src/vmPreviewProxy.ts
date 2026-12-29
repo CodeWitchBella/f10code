@@ -8,7 +8,8 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 
-import { isVmHostAllowlisted, type VmId } from "@t3tools/contracts";
+import { isVmHostAllowlisted, type VmId, type VmReachableHosts } from "@t3tools/contracts";
+import { vmPageHosts } from "@t3tools/shared/pageNetwork";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as Option from "effect/Option";
@@ -17,7 +18,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import {
-  checkConnect,
+  checkPageConnect,
   systemDial,
   systemLookup,
   TUNNEL_PORT,
@@ -188,14 +189,16 @@ export interface VmPreviewProxy {
 export const servePreview = Effect.fn("VmPreviewProxy.serve")(function* (
   options: {
     readonly vmId: VmId;
-    /** Read for every connection. */
-    readonly allowlist: Effect.Effect<ReadonlyArray<string>>;
+    /** What the VM may reach, read for every connection. Its pages get less: `vmPageHosts`. */
+    readonly hosts: Effect.Effect<VmReachableHosts>;
+    /** A page was refused this host because it, or one it shares an entry with, is download only. */
+    readonly onDownloadOnly?: (hostname: string) => Effect.Effect<void>;
   } & Pick<VmProxyOptions, "lookup" | "dial">,
 ): Effect.fn.Return<VmPreviewProxy, VmPageProxyError, Scope.Scope> {
   const runtime = yield* VmRuntime;
   const lookup = options.lookup ?? systemLookup;
   const dial = options.dial ?? systemDial;
-  const policy = Effect.map(options.allowlist, (allowlist) => ({ allowlist }));
+  const pageHosts = Effect.map(options.hosts, vmPageHosts);
   /** The host each connection leads to, undefined for the VM and until it is known. */
   const connections = new Map<NodeNet.Socket, string | undefined>();
   const loopbacks = new Map<number, (typeof GUEST_LOOPBACKS)[number]>();
@@ -228,17 +231,20 @@ export const servePreview = Effect.fn("VmPreviewProxy.serve")(function* (
     socket: NodeNet.Socket,
     target: SocksTarget,
   ) {
-    const checked = yield* checkConnect({
+    const checked = yield* checkPageConnect({
       authority: `${target.hostname}:${target.port}`,
-      policy,
+      hosts: options.hosts,
       lookup,
     });
-    if (checked.result === "forbidden") return socket.end(socksReply(BLOCKED));
+    if (checked.result === "forbidden") {
+      if (checked.downloadOnly) yield* options.onDownloadOnly?.(checked.hostname) ?? Effect.void;
+      return socket.end(socksReply(BLOCKED));
+    }
     if (checked.result === "unresolved") return socket.end(socksReply(NOT_LISTENING));
     if (socket.destroyed) return;
     connections.set(socket, checked.hostname);
     // Again, now that a recheck finds it: the list may have changed during the lookup.
-    if (!isVmHostAllowlisted(yield* options.allowlist, checked.hostname)) {
+    if (!isVmHostAllowlisted(yield* pageHosts, checked.hostname)) {
       return socket.end(socksReply(BLOCKED));
     }
     const upstream = dial({
@@ -304,7 +310,7 @@ export const servePreview = Effect.fn("VmPreviewProxy.serve")(function* (
 
   return {
     port: address.port,
-    recheck: Effect.map(options.allowlist, (allowlist) => {
+    recheck: Effect.map(pageHosts, (allowlist) => {
       for (const [socket, hostname] of connections) {
         if (hostname !== undefined && !isVmHostAllowlisted(allowlist, hostname)) socket.destroy();
       }

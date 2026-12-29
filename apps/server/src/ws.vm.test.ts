@@ -23,6 +23,7 @@ import { RpcMessage, RpcServer } from "effect/rpc";
 import { makeMcpTestBaseLayer } from "../testkit/McpToolkitSupport.ts";
 import { makeThread, threadCreatedEvent } from "../testkit/PersistenceFixtures.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
+import * as ServerConfigService from "./config.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import { EventSinkV2 } from "./orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
@@ -30,6 +31,7 @@ import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { ServerSettingsService } from "./serverSettings.ts";
 import * as VmAccess from "./vm/VmAccess.ts";
+import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
 import * as VmTaskAccess from "./vm/VmTaskAccess.ts";
 import * as VmTaskRaises from "./vm/VmTaskRaises.ts";
 import {
@@ -92,6 +94,20 @@ it.effect("a search that finds no editors still tells the client it is over", ()
       { version: 1, type: "discoveryUpdated", payload: { availableEditors: [] } },
     ]);
   }),
+);
+
+const PREVIEW_BLOCKED = [{ hostname: "npm.example.com", downloadOnly: ["npm.example.com"] }];
+
+const layerNetworkProxy = Layer.effect(
+  VmNetworkProxy.VmNetworkProxy,
+  Effect.map(VmNetworkProxy.VmNetworkProxy, (proxy) => ({
+    ...proxy,
+    previewBlocked: () => Stream.succeed(PREVIEW_BLOCKED),
+  })),
+).pipe(
+  Layer.provide(VmNetworkProxy.layer),
+  Layer.provide(ServerConfigService.layerTest(process.cwd(), { prefix: "t3-ws-vm-proxy-" })),
+  Layer.provide(NodeServices.layer),
 );
 
 it.effect("streams a thread's VM state, who shares it included, and deletes its VM", () =>
@@ -182,12 +198,17 @@ it.effect("streams a thread's VM state, who shares it included, and deletes its 
       Effect.repeat({ until: (state) => state.allowlist?.length === 1 }),
     );
     assert.deepEqual(allowed.allowlist, ["api.example.com"]);
-    yield* allow([]);
+    yield* settings.updateSettings({ vmNetworkDownloadHosts: [{ host: "npm.example.com" }] });
+    const both = yield* nextState;
+    assert.deepEqual(both.allowlist, ["api.example.com", "npm.example.com"]);
+    assert.deepEqual(both.previewBlocked, PREVIEW_BLOCKED);
+    yield* settings.updateSettings({ vmNetworkAllowlist: [], vmNetworkDownloadHosts: [] });
     assert.deepEqual((yield* nextState).allowlist, []);
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
         VmAccess.layer.pipe(Layer.provideMerge(makeMcpTestBaseLayer({ prefix: "t3-ws-vm-" }))),
+        layerNetworkProxy,
         VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
         Layer.succeed(SourceControlDiscovery.SourceControlDiscovery, {
           discover: Effect.die("no VM opens in an editor here"),

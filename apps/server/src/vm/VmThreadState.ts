@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { VmAccess } from "./VmAccess.ts";
+import { VmNetworkProxy } from "./VmNetworkProxy.ts";
 import { VmGivenCredentials } from "./VmGivenCredentials.ts";
 import { vmIdOf, vmMembers } from "./VmMembers.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
@@ -66,9 +67,16 @@ export const vmThreadState = (threadId: ThreadId) =>
       const allowlist = Stream.succeed(undefined).pipe(
         Stream.merge(access.changes),
         Stream.mapEffect(() => access.forThread(threadId)),
-        Stream.map((current) => current?.access.allowlist),
+        Stream.map(
+          (current) =>
+            current && [
+              ...current.access.allowlist,
+              ...current.access.downloadHosts.map(({ host }) => host),
+            ],
+        ),
         Stream.changesWith((a, b) => Equal.equals(a, b)),
       );
+      const previewBlocked = (yield* VmNetworkProxy).previewBlocked(vmId);
       const workspace = yield* VmThreadWorkspace;
       return runtime.state(vmId).pipe(
         Stream.zipLatestWith(shared, (state, sharing): VmState =>
@@ -79,6 +87,9 @@ export const vmThreadState = (threadId: ThreadId) =>
         ),
         Stream.zipLatestWith(allowlist, (state, hosts): VmState =>
           hosts === undefined ? state : { ...state, allowlist: hosts },
+        ),
+        Stream.zipLatestWith(previewBlocked, (state, blocked): VmState =>
+          blocked.length === 0 ? state : { ...state, previewBlocked: blocked },
         ),
         Stream.zipLatestWith(workspace.checkingOut(vmId), (state, checkingOut) =>
           checkingOut ? { ...state, checkingOut: true as const } : state,

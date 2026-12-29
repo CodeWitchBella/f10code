@@ -73,6 +73,7 @@ import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSour
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HttpClient from "effect/http/HttpClient";
 import * as VmAccess from "../vm/VmAccess.ts";
+import { askedHostsEnd, vmAssetBlockedHosts } from "./vmPageNetwork.ts";
 import * as VmWorkspaceFiles from "../vm/VmWorkspaceFiles.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
@@ -2389,6 +2390,13 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
             });
             return `http://localhost${issued.relativeUrl}`;
           }).pipe(Effect.provide(shared));
+        const blockedHosts = (attachmentId: string, renderIntent?: "mcp-app") =>
+          vmAssetBlockedHosts({
+            _tag: "attachment",
+            attachmentId,
+            disposition: "inline",
+            ...(renderIntent === undefined ? {} : { renderIntent }),
+          }).pipe(Effect.provide(shared));
         const load = (url: string, store: Partial<ProjectionStore.ProjectionStoreV2Shape> = {}) =>
           Effect.gen(function* () {
             const { handler, dispose } = HttpRouter.toWebHandler(
@@ -2454,7 +2462,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           "http://api.example.com",
           "https://api.example.com:8443",
         ];
-        const app = (threadId: ThreadId) =>
+        const appOf = (threadId: ThreadId) =>
           page(
             createAttachmentId(threadId, "html")!,
             injectMcpAppCsp("<!doctype html>app", {
@@ -2464,15 +2472,15 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
             }),
             { renderIntent: "mcp-app" },
           ).pipe(Effect.flatMap((url) => load(framed(url))));
-        const vmApp = yield* app(vmThread);
+        const vmApp = yield* appOf(vmThread);
         expect(vmApp.allowlist).toBe('("https://api.example.com/*" "https://*.sub.example.org/*")');
         expect(vmApp.policy).toContain(
           "connect-src https://api.example.com https://*.sub.example.org wss://api.example.com;",
         );
         expect(vmApp.policy).toContain("frame-src blob:;");
         expect(vmApp.policy).not.toMatch(/evil|http:|8443/);
-        expect((yield* app(screenshotItem.threadId)).policy).toContain("https://evil.example");
-        expect((yield* app(ThreadId.make("no-such-thread"))).allowlist).toBe("()");
+        expect((yield* appOf(screenshotItem.threadId)).policy).toContain("https://evil.example");
+        expect((yield* appOf(ThreadId.make("no-such-thread"))).allowlist).toBe("()");
 
         yield* allow(["api.example.net"]);
         expect((yield* load(framed(render))).allowlist).toBe(
@@ -2496,6 +2504,33 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         });
         yield* allow([]);
         expect(yield* load(framed(render))).toMatchObject(offline);
+
+        // Only the server's own record at the end counts, and only against the access of now.
+        const asked = createHtmlRenderAttachmentId(vmThread)!;
+        const app = createAttachmentId(vmThread, "html")!;
+        yield* page(
+          asked,
+          `<p>ok</p>${askedHostsEnd(["forged.example.com"])}${askedHostsEnd(["www.example.com", "gone.example.net"])}`,
+        );
+        yield* page(
+          app,
+          injectMcpAppCsp("<!doctype html>app", { connectDomains: ["https://npm.example.com"] }),
+        );
+        expect(yield* blockedHosts(asked)).toEqual([]);
+        const downloadOnly = ["npm.example.com"];
+        yield* settings.updateSettings({
+          projectSettingsOverrides: {
+            [projectId]: {
+              vmNetworkAllowlist: ["*.example.com"],
+              vmNetworkDownloadHosts: downloadOnly.map((host) => ({ host })),
+            },
+          },
+        });
+        expect(yield* load(framed(render))).toMatchObject(offline);
+        expect(yield* blockedHosts(asked)).toEqual([{ hostname: "www.example.com", downloadOnly }]);
+        expect(yield* blockedHosts(app, "mcp-app")).toEqual([
+          { hostname: "npm.example.com", downloadOnly },
+        ]);
       }),
     ),
   );

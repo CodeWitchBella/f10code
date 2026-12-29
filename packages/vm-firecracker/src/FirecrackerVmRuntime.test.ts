@@ -1290,6 +1290,7 @@ describe("FirecrackerVmRuntime", () => {
           policy: (forThread) =>
             Effect.succeed({
               allowlist: [],
+              downloadHosts: [],
               credentials: [],
               providerCredential: () =>
                 Effect.succeed(
@@ -1701,6 +1702,7 @@ describe("FirecrackerVmRuntime project setup", () => {
           policy: (threadId) =>
             Effect.succeed({
               allowlist: [],
+              downloadHosts: [],
               credentials: [],
               providerCredential: () => Effect.undefined,
               git: {
