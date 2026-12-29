@@ -144,7 +144,7 @@ const wasAnswered = (error: unknown) =>
   mayHaveBeenHeard(error) &&
   !(isRtcDialError(error) && ["no_answer", "unverified_answers"].includes(error.reason));
 
-export function dialTrouble(error: unknown): GuestTrouble {
+function dialTrouble(error: unknown): GuestTrouble {
   if (!isRtcDialError(error)) return "failed";
   switch (error.reason) {
     case "no_answer":
