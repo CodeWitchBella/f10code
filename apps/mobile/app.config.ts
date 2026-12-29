@@ -318,7 +318,8 @@ const config: ExpoConfig = {
       foregroundImage: variant.assets.androidAdaptiveForeground,
       monochromeImage: variant.assets.androidMonochromeIcon,
     },
-    // Both hosts' assetlinks.json names only the released app. isPairingWebLink matches the same.
+    // Both hosts' assetlinks.json names only the released app. Android matches looser than this looks
+    // (`/%70air`, any port), so isPairingWebLink decides which links the app takes.
     ...(APP_VARIANT === "production"
       ? {
           intentFilters: [

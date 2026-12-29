@@ -11139,6 +11139,7 @@
   "2b9745f9017f252d": "Mantenha pressionado para copiar o ID do trace",
   "ce40c21be0818962": "Copia o ID do trace",
   "c084c4ddc415080e": ["Copiar ID do trace ", ["traceId"]],
+  "bbece9d3fffeb672": "Outro link de pareamento foi aberto, mas não foi usado. Para usá-lo, limpe este e abra o outro novamente.",
   "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
   "063bcb497a48e505": [
     "Crie um código de pareamento em ",
@@ -14630,7 +14631,10 @@
   "dd52aea15db9ef48": "Dispositivos",
   "db4804c2122ac711": "Parear novamente",
   "72e37e31c3554ecb": "Parear novamente requer um link de pareamento criptografado de ponta a ponta.",
+  "f52e079d86cbf8d1": ["Parear com ", ["environment"], "?"],
   "eaf615b6e98bb847": ["Substituir o pareamento criptografado de ", ["environment"], "?"],
+  "02f5f3b8e3185c70": "Este link de pareamento foi aberto de fora do aplicativo. Continue somente se ele for do seu próprio computador ou de alguém em quem você confia: o aplicativo não consegue verificar quem o criou.",
+  "13b803f94c2b835f": "Parear",
   "c76fa1f1ef6f427a": "Substituir",
   "7d541387f81ff79b": [
     ["environment"],

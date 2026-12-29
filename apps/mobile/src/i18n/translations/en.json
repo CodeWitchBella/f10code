@@ -10970,6 +10970,7 @@
   "2b9745f9017f252d": "Long press to copy the trace ID",
   "ce40c21be0818962": "Copies the trace ID",
   "c084c4ddc415080e": ["Copy trace ID ", ["traceId"]],
+  "bbece9d3fffeb672": "Another pairing link was opened but not used. To use it, clear this one, then open it again.",
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "063bcb497a48e505": [
     "Create a pairing code on ",
@@ -14420,7 +14421,10 @@
   "dd52aea15db9ef48": "Devices",
   "db4804c2122ac711": "Pair again",
   "72e37e31c3554ecb": "Pair again needs an end-to-end encrypted pairing link.",
+  "f52e079d86cbf8d1": ["Pair with ", ["environment"], "?"],
   "eaf615b6e98bb847": ["Replace the encrypted pairing for ", ["environment"], "?"],
+  "02f5f3b8e3185c70": "This pairing link was opened from outside the app. Continue only if it's from your own computer or from someone you trust: the app can't check who made it.",
+  "13b803f94c2b835f": "Pair",
   "c76fa1f1ef6f427a": "Replace",
   "7d541387f81ff79b": [
     ["environment"],

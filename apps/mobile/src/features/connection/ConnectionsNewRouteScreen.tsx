@@ -183,19 +183,29 @@ function PairingForm({
     ownAttempt,
   );
   const connecting = isSubmitting || autoConnect.connecting;
-  const [takenLinkId, setTakenLinkId] = useState<string | null>(null);
-  // Any page or app can open one, so it only fills the form, as a paste would, and waits its turn.
-  if (openedLink !== null && openedLink.id !== takenLinkId && !connecting) {
-    setTakenLinkId(openedLink.id);
-    setEncryptedLink({ link: openedLink.link, from: "opened" });
-    setHostInput("");
-    setCodeInput("");
-    setSubmitError(null);
-    setDismissedRefusal(refusedLink);
-    setOwnAttempt(true);
+  const [seenLinkId, setSeenLinkId] = useState<string | null>(null);
+  const [openedLinkUnused, setOpenedLinkUnused] = useState(false);
+  // Any page or app can open one, so it never takes the place of a link the user scanned or pasted,
+  // or of the one that is pairing: a retry would pair with another machine.
+  if (openedLink !== null && openedLink.id !== seenLinkId) {
+    setSeenLinkId(openedLink.id);
+    if (connecting || (encryptedLink !== null && encryptedLink.from !== "opened")) {
+      setOpenedLinkUnused(true);
+    } else {
+      setEncryptedLink({ link: openedLink.link, from: "opened" });
+      setHostInput("");
+      setCodeInput("");
+      setSubmitError(null);
+      setOpenedLinkUnused(false);
+      setDismissedRefusal(refusedLink);
+      setOwnAttempt(true);
+    }
   }
   const pairingConnectionError =
     submitError ??
+    (openedLinkUnused
+      ? gt`Another pairing link was opened but not used. To use it, clear this one, then open it again.`
+      : null) ??
     (refusedLink !== null && refusedLink !== dismissedRefusal
       ? m(ENCRYPTED_PAIRING_LINK_SCAN_ONLY)
       : null) ??
@@ -240,6 +250,7 @@ function PairingForm({
 
   const clearError = () => {
     setSubmitError(null);
+    setOpenedLinkUnused(false);
     setDismissedRefusal(refusedLink);
     setOwnAttempt(true);
   };
@@ -361,9 +372,7 @@ function PairingForm({
   };
 
   const start = () => {
-    setOwnAttempt(true);
-    setSubmitError(null);
-    setDismissedRefusal(refusedLink);
+    clearError();
     setIsSubmitting(true);
   };
 
@@ -400,16 +409,30 @@ function PairingForm({
   const handleSubmit = async () => {
     if (encryptedLink !== null) {
       if (encrypted?._tag !== "Valid") return;
-      const replacing = encryptedPairingLabel(catalog.entries.get(encrypted.fragment.env));
+      const saved = catalog.entries.get(encrypted.fragment.env);
+      const replacing = encryptedPairingLabel(saved);
       const pasted = encryptedLink.from === "paste";
-      // Pair again is the confirmation: the user asked to replace the pairing it removed. But a
-      // link that opened the app may not be the one they were about to use.
-      if (replacing !== null && (pairAgain === null || encryptedLink.from === "opened")) {
+      const opened = encryptedLink.from === "opened";
+      // Pair again is the confirmation: the user asked to replace the pairing it removed. But
+      // anyone can open a link here that claims to be for a saved environment, so those always ask.
+      if (opened || (replacing !== null && pairAgain === null)) {
+        const environment = saved?.target.label ?? shortEnvironmentId(encrypted.fragment.env);
         Dialog.confirm({
-          title: gt`Replace the encrypted pairing for ${{ environment: replacing }}?`,
-          confirmText: gt({ context: "confirm button, replaces a pairing" })`Replace`,
-          destructive: true,
-          onConfirm: () => void pairEncrypted(encryptedLink.link, pasted, true),
+          title:
+            replacing === null
+              ? gt`Pair with ${{ environment }}?`
+              : gt`Replace the encrypted pairing for ${{ environment: replacing }}?`,
+          ...(opened
+            ? {
+                message: gt`This pairing link was opened from outside the app. Continue only if it's from your own computer or from someone you trust: the app can't check who made it.`,
+              }
+            : {}),
+          confirmText:
+            replacing === null
+              ? gt({ context: "confirm button, connects this device to a computer" })`Pair`
+              : gt({ context: "confirm button, replaces a pairing" })`Replace`,
+          destructive: replacing !== null,
+          onConfirm: () => void pairEncrypted(encryptedLink.link, pasted, replacing !== null),
         });
         return;
       }

@@ -26,8 +26,8 @@ const HOSTED_WEB_APP_ORIGINS: ReadonlyArray<string> = [
 /**
  * Whether `url` is the pairing page of a web app we host, the only web links this app opens.
  * Android verifies with those hosts that they are this app's, so no other app can take them as it
- * could a scheme. The intent filters in app.config.ts match the same, but an app can also start
- * this one with any URL.
+ * could a scheme. Stricter than the intent filter in app.config.ts, which ignores a port or user
+ * info and decodes the path, and which an app that starts this one by name skips.
  */
 export function isPairingWebLink(url: string): boolean {
   try {

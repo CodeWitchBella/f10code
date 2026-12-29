@@ -9,8 +9,11 @@ const { Children, harness } = vi.hoisted(() => ({
     // The app-wide error slot other features (composer sends, branch refreshes) write to.
     pendingConnectionError: null as string | null,
     connectPress: vi.fn(),
-    pairEncrypted: vi.fn(async () => ({ ok: false, error: null })),
-    confirm: vi.fn(),
+    pairEncrypted: vi.fn(async (): Promise<{ ok: boolean; error: string | null }> => ({
+      ok: false,
+      error: null,
+    })),
+    confirm: vi.fn<(request: { title: string; message?: string; onConfirm: () => void }) => void>(),
     catalogAtom: {},
     openedLinkAtom: {},
     openedLink: null as { id: string; link: string } | null,
@@ -258,58 +261,103 @@ it("pairs from the whole encrypted link and asks before replacing a pairing, exc
   }
 });
 
-it("only fills the form from a link that opened the app, and asks before it replaces a pairing", async () => {
+it("always asks before it pairs from a link that opened the app, and never swaps the user's own link for one", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("__DEV__", false);
   const environmentId = "6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f";
   const second = ENCRYPTED_LINK.replace("23456789ABCD", "3456789ABCDE");
-  harness.catalogEntries.clear();
-  harness.pairEncrypted.mockClear();
-  harness.confirm.mockClear();
-  harness.writeClipboard.mockClear();
+  const saved = (_tag: string) => ({ target: { _tag, environmentId, label: "Desk" } });
   const container = document.createElement("div");
-  const root = createRoot(container);
-  const open = (id: string, link: string, params: object = {}) => {
-    harness.openedLink = { id, link };
+  let root = createRoot(container);
+  let openedLinks = 0;
+  const open = (link: string | null, params: object = {}) => {
+    if (link !== null) harness.openedLink = { id: String(++openedLinks), link };
     act(() =>
-      root.render(<ConnectionsNewRouteScreen route={{ params: { ...params, opened: id } }} />),
+      root.render(
+        <ConnectionsNewRouteScreen
+          route={{
+            params: { ...params, ...(link === null ? {} : { opened: harness.openedLink!.id }) },
+          }}
+        />,
+      ),
     );
   };
   const submit = () =>
     act(async () => {
       container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!.click();
     });
+  const reset = () => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    harness.catalogEntries.clear();
+    harness.pairEncrypted.mockClear();
+    harness.confirm.mockClear();
+  };
 
   try {
-    open("1", ENCRYPTED_LINK);
-    expect(container.textContent).toContain("Encrypted pairing link");
-    expect(harness.pairEncrypted).not.toHaveBeenCalled();
+    // Whatever the form was opened for, and whatever is saved under the id the link claims.
+    for (const [route, params, title, replaceRtcPairing] of [
+      [null, {}, "Pair with 6f1d2c3b…?", false],
+      ["BearerConnectionTarget", {}, "Pair with Desk?", false],
+      ["BearerConnectionTarget", { routeFor: environmentId }, "Pair with Desk?", false],
+      [
+        "BearerConnectionTarget",
+        { routeFor: environmentId, pairAgain: "direct" },
+        "Pair with Desk?",
+        false,
+      ],
+      [
+        "RtcConnectionTarget",
+        { routeFor: environmentId, pairAgain: "revoked" },
+        "Replace the encrypted pairing for Desk?",
+        true,
+      ],
+    ] as const) {
+      reset();
+      if (route !== null) harness.catalogEntries.set(environmentId, saved(route));
+      open(ENCRYPTED_LINK, params);
+      await submit();
+      expect(harness.pairEncrypted).not.toHaveBeenCalled();
+      expect(harness.confirm).toHaveBeenCalledOnce();
+      const dialog = harness.confirm.mock.lastCall![0];
+      expect(dialog.title).toBe(title);
+      expect(dialog.message).toContain("opened from outside the app");
+      harness.catalogEntries.clear();
+      await act(async () => dialog.onConfirm());
+      expect(harness.pairEncrypted).toHaveBeenCalledExactlyOnceWith({
+        pairingLink: ENCRYPTED_LINK,
+        label: "Pixel 8",
+        ...("routeFor" in params ? { expectedEnvironmentId: environmentId } : {}),
+        ...(replaceRtcPairing ? { replaceRtcPairing } : {}),
+      });
+    }
 
-    // A second link waits for a pairing that is running, then fills the form without starting.
-    const running = Promise.withResolvers<{ ok: boolean; error: null }>();
+    // A link that arrives while the user's own one pairs changes neither it nor its failure.
+    reset();
+    open(null);
+    const input = container.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        ENCRYPTED_LINK,
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const running = Promise.withResolvers<{ ok: boolean; error: string }>();
     harness.pairEncrypted.mockReturnValueOnce(running.promise);
     await submit();
-    open("2", second);
+    open(second);
+    await act(async () => running.resolve({ ok: false, error: "No answer" }));
+    expect(container.textContent).toContain("No answer");
     await submit();
-    expect(harness.pairEncrypted).toHaveBeenCalledOnce();
-    await act(async () => running.resolve({ ok: false, error: null }));
-    expect(harness.pairEncrypted).toHaveBeenCalledOnce();
-    await submit();
+    expect(harness.confirm).not.toHaveBeenCalled();
+    expect(harness.pairEncrypted).toHaveBeenCalledTimes(2);
     expect(harness.pairEncrypted).toHaveBeenLastCalledWith({
-      pairingLink: second,
+      pairingLink: ENCRYPTED_LINK,
       label: "Pixel 8",
     });
-    expect(harness.writeClipboard).not.toHaveBeenCalled();
-
-    // Even over Pair again, which replaces the pairing with a scanned or pasted link right away.
-    harness.catalogEntries.set(environmentId, {
-      target: { _tag: "RtcConnectionTarget", environmentId, label: "Desk" },
-    });
-    harness.pairEncrypted.mockClear();
-    open("3", ENCRYPTED_LINK, { routeFor: environmentId, pairAgain: "revoked" });
-    await submit();
-    expect(harness.confirm).toHaveBeenCalledOnce();
-    expect(harness.pairEncrypted).not.toHaveBeenCalled();
+    open(second);
+    expect(container.textContent).toContain("Another pairing link was opened but not used");
   } finally {
     act(() => root.unmount());
     harness.catalogEntries.clear();

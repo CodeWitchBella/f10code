@@ -11172,6 +11172,7 @@
   "2b9745f9017f252d": "Appuyez longuement pour copier l’ID de trace",
   "ce40c21be0818962": "Copie l’ID de trace",
   "c084c4ddc415080e": ["Copier l’ID de trace ", ["traceId"]],
+  "bbece9d3fffeb672": "Un autre lien d’appairage a été ouvert, mais n’a pas été utilisé. Pour l’utiliser, effacez celui-ci, puis rouvrez l’autre.",
   "5cfe84c84ebab779": ["Se connecter à ", ["environment"]],
   "063bcb497a48e505": [
     "Créez un code d’appairage sur ",
@@ -14662,7 +14663,10 @@
   "dd52aea15db9ef48": "Appareils",
   "db4804c2122ac711": "Appairer à nouveau",
   "72e37e31c3554ecb": "Pour appairer à nouveau, il faut un lien d’appairage chiffré de bout en bout.",
+  "f52e079d86cbf8d1": ["Appairer avec ", ["environment"], " ?"],
   "eaf615b6e98bb847": ["Remplacer l'appairage chiffré de ", ["environment"], " ?"],
+  "02f5f3b8e3185c70": "Ce lien d’appairage a été ouvert depuis l’extérieur de l’application. Continuez seulement s’il vient de votre propre ordinateur ou d’une personne de confiance : l’application ne peut pas vérifier qui l’a créé.",
+  "13b803f94c2b835f": "Appairer",
   "c76fa1f1ef6f427a": "Remplacer",
   "7d541387f81ff79b": [
     ["environment"],
