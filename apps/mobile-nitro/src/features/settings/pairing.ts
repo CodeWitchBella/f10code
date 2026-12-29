@@ -1,11 +1,13 @@
+import { GUEST_LINK_REFUSAL } from "@t3tools/client-runtime/connection";
 import { isRtcPairingLink, readHostedPairingRequest } from "@t3tools/shared/remote";
+import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
 
 // apps/mobile's features/connection/pairing.ts.
 
-export const ENCRYPTED_PAIRING_LINK_REFUSED = msg(
+const ENCRYPTED_PAIRING_LINK_REFUSED = msg(
   "This is an end-to-end encrypted pairing link. This app cannot pair with encrypted links yet.",
 );
 
@@ -43,28 +45,37 @@ export function buildPairingUrl(host: string, code: string): string {
 export type PairingFields = {
   readonly host: string;
   readonly code: string;
-  /** An end-to-end encrypted link: never split into host and code, which would drop its keys. */
-  readonly encrypted: boolean;
+  /**
+   * Why this app can't pair with an end-to-end encrypted link, or with a guest link. Such a link is
+   * never split into host and code, which would drop its keys.
+   */
+  readonly refusal: string | null;
 };
 
 export function parsePairingUrl(url: string): PairingFields {
   const trimmed = url.trim();
-  if (!trimmed) return { host: "", code: "", encrypted: false };
-  if (isRtcPairingLink(trimmed)) return { host: "", code: "", encrypted: true };
+  if (!trimmed) return { host: "", code: "", refusal: null };
+  if (isRtcPairingLink(trimmed)) {
+    const guest = parseRtcPairingLink(trimmed)._tag === "Guest";
+    return {
+      host: "",
+      code: "",
+      refusal: guest ? GUEST_LINK_REFUSAL : ENCRYPTED_PAIRING_LINK_REFUSED,
+    };
+  }
   try {
     const parsed = new URL(trimmed);
     const hosted = readHostedPairingRequest(parsed);
-    if (hosted)
-      return { host: hosted.host.replace(/\/$/, ""), code: hosted.token, encrypted: false };
+    if (hosted) return { host: hosted.host.replace(/\/$/, ""), code: hosted.token, refusal: null };
     const hashToken = new URLSearchParams(parsed.hash.slice(1)).get("token");
     const queryToken = parsed.searchParams.get("token");
     const code = hashToken || queryToken || "";
     parsed.hash = "";
     parsed.search = "";
     parsed.pathname = "/";
-    return { host: parsed.toString().replace(/\/$/, ""), code, encrypted: false };
+    return { host: parsed.toString().replace(/\/$/, ""), code, refusal: null };
   } catch {
-    return { host: trimmed, code: "", encrypted: false };
+    return { host: trimmed, code: "", refusal: null };
   }
 }
 

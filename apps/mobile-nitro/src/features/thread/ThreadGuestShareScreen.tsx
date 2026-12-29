@@ -1,40 +1,49 @@
 import { useAtomValue } from "@effect/atom-react";
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
-import { threadErrorText } from "@t3tools/client-runtime/state/threads";
+import {
+  canShareWithGuest,
+  CREATED_GUEST_LINK_ENDED,
+  createdGuestLinkState,
+  type GuestShareCreateFailure,
+  guestShareCreateFailure,
+  guestSharingPaused,
+} from "@t3tools/client-runtime/state/guest-share";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ScopedThreadRef, ThreadGuestShare } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+import type { EnvironmentId, GuestShareId, ScopedThreadRef } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
-import { environmentServerConfigsAtom } from "../../state/threadList.ts";
-import { environmentThreadDetails } from "../../state/threads.ts";
+import { environmentServerConfigsAtom, useDeadlinePassed } from "../../state/threadList.ts";
+import { environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { copyText, shareUrl, showAlert } from "../../ui/uikit.ts";
+import { copyText, shareUrl } from "../../ui/uikit.ts";
+import { useGuestShareView } from "./guestShareActions.ts";
 
-const PENDING_MESSAGES_NOTICE = msg(
-  "Send or dismiss pending guest messages in the thread before creating a new link.",
-);
 const COPY_FEEDBACK_MS = 1200;
 
 type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
-  | { readonly status: "created"; readonly url: string; readonly share: ThreadGuestShare }
-  | { readonly status: "failed"; readonly message: string };
+  | {
+      readonly status: "created";
+      readonly url: string;
+      readonly shareId: GuestShareId;
+      /** The thread's list entry has shown this link. */
+      readonly seen: boolean;
+    }
+  | ({ readonly status: "failed" } & GuestShareCreateFailure);
 
 /** apps/mobile's useCanShareWithGuest: may create links here, with the Guest links beta on. */
 export function useCanShareWithGuest(environmentId: EnvironmentId): boolean {
@@ -44,55 +53,39 @@ export function useCanShareWithGuest(environmentId: EnvironmentId): boolean {
   );
 }
 
-/** Flips once `deadlineMs` passes, like apps/mobile's useDeadlinePassed. */
-function useDeadlinePassed(deadlineMs: number | null): boolean {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (deadlineMs === null || deadlineMs <= Date.now()) return;
-    const timer = setTimeout(
-      () => setNow(Date.now()),
-      Math.min(deadlineMs - Date.now() + 50, 2 ** 31 - 1),
-    );
-    return () => clearTimeout(timer);
-  }, [deadlineMs]);
-  return deadlineMs !== null && deadlineMs <= now;
-}
+/** Guest links are off in Labs: guests stay, but see nothing meanwhile. */
+export const useGuestSharingPaused = (environmentId: EnvironmentId): boolean =>
+  useAtomValue(environmentServerConfigsAtom, (configs) =>
+    guestSharingPaused(configs.get(environmentId)),
+  );
 
-/** apps/mobile's ThreadGuestShareSheet: a one-time guest link for the thread. */
+/** apps/mobile's ThreadGuestShareSheet: a guest link for the thread, shown once. */
 export function ThreadGuestShareScreen() {
   const theme = useTheme();
   const m = useMessages();
   const params = useRoute().params as DetailRoutes["ThreadGuestShare"];
   const { environmentId, threadId } = params;
   const [threadRef] = useState<ScopedThreadRef>(() => ({ environmentId, threadId }));
-  // Read the share as the detail has it; from the thread list the detail loads only now.
-  const thread = useAtomValue(environmentThreadDetails.threadAtom(threadRef));
-  const threadDeleted = useAtomValue(
-    environmentThreadDetails.statusAtom(threadRef),
-    (status) => status === "deleted",
-  );
-  const threadLoadError = useAtomValue(environmentThreadDetails.errorAtom(threadRef));
-  const guestShare = thread?.projection.thread.guestShare ?? null;
-  const shareExpired = useDeadlinePassed(
-    guestShare === null ? null : Date.parse(guestShare.expiresAt),
-  );
-  const activeShare = shareExpired ? null : guestShare;
-  const hasPendingMessages =
-    guestShare?.messages.some((message) => message.status === "pending") ?? false;
+  // The list has every thread, also one that was never opened, so an active share always shows.
+  const thread = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
+  const current = useGuestShareView(environmentId, thread?.guestShare);
+  const messagesWait = (thread?.pendingGuestMessageCount ?? 0) > 0;
   const canCreate = useAtomValue(serverEnvironment.createGuestShare.permissionAtom(environmentId));
-  const [state, setState] = useState<CreateState>({ status: "idle" });
+  const [created, setState] = useState<CreateState>({ status: "idle" });
+  const link = created.status === "created" ? createdGuestLinkState(created, current) : null;
+  if (created.status === "created" && link === "open" && !created.seen) {
+    setState({ ...created, seen: true });
+  }
+  const state: CreateState =
+    link === "ended" ? { status: "failed", message: CREATED_GUEST_LINK_ENDED } : created;
   const [copiedAt, setCopiedAt] = useState<number | null>(null);
   const copyEnded = useDeadlinePassed(copiedAt === null ? null : copiedAt + COPY_FEEDBACK_MS);
   const copied = copiedAt !== null && !copyEnded;
   const creating = state.status === "creating";
-  const threadLoaded = thread !== null;
 
   const create = async () => {
-    if (hasPendingMessages) {
-      void showAlert(m(msg("Guest messages are waiting")), m(PENDING_MESSAGES_NOTICE));
-      return;
-    }
     setState({ status: "creating" });
+    setCopiedAt(null);
     const result = await runAtomCommand(
       appAtomRegistry,
       serverEnvironment.createGuestShare,
@@ -100,39 +93,53 @@ export function ThreadGuestShareScreen() {
       { reportFailure: false },
     );
     if (result._tag === "Success") {
-      setState({ status: "created", url: result.value.url, share: result.value.share });
+      const { url, share } = result.value;
+      setState({ status: "created", url, shareId: share.id, seen: false });
       return;
     }
     if (isAtomCommandInterrupted(result)) {
       setState({ status: "idle" });
       return;
     }
-    const error = squashAtomCommandFailure(result);
-    setState({
-      status: "failed",
-      message: error instanceof Error ? error.message : mNow(msg("Could not create a guest link.")),
-    });
+    setState({ status: "failed", ...guestShareCreateFailure(squashAtomCommandFailure(result)) });
   };
 
-  const createdExpired = useDeadlinePassed(
-    state.status === "created" ? Date.parse(state.share.expiresAt) : null,
+  const terms = (
+    <View key="terms" layout={{ gap: 4 }}>
+      <Text fontSize={14} color={theme.muted} numberOfLines={0}>
+        {m(msg("It works for 24 hours, in several browsers. Then access ends."))}
+      </Text>
+      <Text fontSize={14} color={theme.muted} numberOfLines={0}>
+        {m(msg("Anyone who has the link can join until you revoke it."))}
+      </Text>
+    </View>
   );
-  // A link stays shown until the thread moves on past it, or a guest redeems it.
-  const createdLink =
-    state.status === "created" &&
-    !createdExpired &&
-    !threadDeleted &&
-    (thread === null ||
-      DateTime.toEpochMillis(thread.projection.thread.updatedAt) <
-        Date.parse(state.share.createdAt) ||
-      (activeShare?.id === state.share.id && activeShare.guestName === null))
-      ? state
-      : null;
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <ScrollPage gap={20} paddingTop={16} paddingBottom={24} paddingHorizontal={20}>
-        {createdLink !== null ? (
+        <View key="about" layout={{ flexDirection: "row", gap: 12 }}>
+          <View
+            layout={{
+              width: 40,
+              height: 40,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 1,
+            }}
+            style={{ background: theme.card, borderColor: theme.border, cornerRadius: 20 }}
+          >
+            <Icon name="person.badge.plus" size={18} color={theme.foreground} />
+          </View>
+          <Text fontSize={14} color={theme.secondary} numberOfLines={0} layout={{ flex: 1 }}>
+            {m(
+              msg(
+                "The guest watches this thread live, including command output and the agent's reasoning. Each message they send waits until you send or dismiss it.",
+              ),
+            )}
+          </Text>
+        </View>
+        {state.status === "created" ? (
           <>
             <View key="link" layout={{ gap: 8 }}>
               <View
@@ -144,11 +151,11 @@ export function ThreadGuestShareScreen() {
                 }}
               >
                 <Text fontSize={14} color={theme.foreground} numberOfLines={3}>
-                  {createdLink.url}
+                  {state.url}
                 </Text>
               </View>
-              <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4 }}>
-                {m(msg("Send it to one person. It works once and expires in 24 hours."))}
+              <Text fontSize={14} color={theme.foreground} layout={{ paddingLeft: 4 }}>
+                {m(msg("Copy it now: this link is shown only once."))}
               </Text>
             </View>
             <View key="actions" layout={{ flexDirection: "row", gap: 12 }}>
@@ -158,7 +165,7 @@ export function ThreadGuestShareScreen() {
                   icon={copied ? "checkmark" : "doc.on.doc"}
                   fullWidth
                   onPress={() => {
-                    copyText(createdLink.url);
+                    copyText(state.url);
                     setCopiedAt(Date.now());
                   }}
                 />
@@ -169,79 +176,41 @@ export function ThreadGuestShareScreen() {
                   icon="square.and.arrow.up"
                   tone="primary"
                   fullWidth
-                  onPress={() => shareUrl(createdLink.url)}
+                  onPress={() => shareUrl(state.url)}
                 />
               </View>
             </View>
+            {terms}
           </>
         ) : (
           <>
-            <View key="about" layout={{ flexDirection: "row", gap: 12 }}>
-              <View
-                layout={{
-                  width: 40,
-                  height: 40,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderWidth: 1,
-                }}
-                style={{ background: theme.card, borderColor: theme.border, cornerRadius: 20 }}
-              >
-                <Icon name="person.badge.plus" size={18} color={theme.foreground} />
-              </View>
-              <Text fontSize={14} color={theme.secondary} numberOfLines={0} layout={{ flex: 1 }}>
-                {m(
-                  msg(
-                    "The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.",
-                  ),
-                )}
+            {terms}
+            {messagesWait || (current !== null && current.status !== "ended") ? (
+              <Text key="warning" fontSize={14} color={theme.request} numberOfLines={0}>
+                {messagesWait
+                  ? m(
+                      msg(
+                        "Send or dismiss the guest messages that wait in the thread before you create a new link.",
+                      ),
+                    )
+                  : current?.guestName == null
+                    ? m(msg("A new link ends the current one, for everyone who joined with it."))
+                    : m(
+                        msg`A new link ends the current one, and ${{ guestName: current.guestName }} loses access in every browser.`,
+                      )}
               </Text>
-            </View>
-            <View key="status" layout={{ gap: 6 }}>
-              <Text
-                fontSize={14}
-                color={threadLoaded ? theme.foreground : theme.muted}
-                numberOfLines={0}
-              >
-                {!threadLoaded
-                  ? threadDeleted
-                    ? m(msg("This thread was deleted."))
-                    : threadLoadError !== null
-                      ? threadErrorText(threadLoadError, m)
-                      : m(msg("Checking for an active link…"))
-                  : activeShare !== null
-                    ? activeShare.guestName !== null
-                      ? m(
-                          msg`${{ name: activeShare.guestName }} is a guest. A new link ends their access.`,
-                        )
-                      : m(msg("A guest link is active. A new link ends the current one."))
-                    : m(msg("The link works once and expires in 24 hours."))}
+            ) : null}
+            {state.status === "failed" ? (
+              <Text key="failure" fontSize={14} color={theme.danger} numberOfLines={0}>
+                {m(state.message)}
               </Text>
-              {hasPendingMessages ? (
-                <Text fontSize={14} color={theme.muted} numberOfLines={0}>
-                  {m(PENDING_MESSAGES_NOTICE)}
-                </Text>
-              ) : null}
-              {state.status === "failed" ? (
-                <Text fontSize={14} color={theme.danger} numberOfLines={0}>
-                  {state.message}
-                </Text>
-              ) : null}
-            </View>
+            ) : null}
             <Button
               key="create"
-              label={
-                creating
-                  ? m(msg("Creating link…"))
-                  : state.status === "failed"
-                    ? m(msg("Try again"))
-                    : activeShare !== null
-                      ? m(msg("Create new link"))
-                      : m(msg("Create link"))
-              }
+              label={creating ? m(msg("Creating...")) : m(msg("Create link"))}
               tone="primary"
               fullWidth
-              disabled={creating || !canCreate || !threadLoaded || hasPendingMessages}
+              disabled={creating || !canCreate || messagesWait}
               onPress={() => void create()}
             />
           </>

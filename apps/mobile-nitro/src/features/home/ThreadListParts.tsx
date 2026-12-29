@@ -1,4 +1,6 @@
 import type { HomeProjectScope } from "@t3tools/client-runtime/state/home-project-scopes";
+import { guestSharesInside } from "@t3tools/client-runtime/state/guest-share";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import {
   THREAD_LIST_SETTLED_PAGE_COUNT,
@@ -7,6 +9,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-list";
 import { flattenThemeColor, themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg, plural, part } from "gt-i18n";
+import { useSyncExternalStore } from "react";
 import { useNavigation, type StackNavigationProp } from "nitro-ui-navigation";
 import type { DetailRoutes } from "../../routes.ts";
 import { Platform } from "nitro-ui-core";
@@ -21,6 +24,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme, type Theme } from "../../ui/theme.ts";
+import { GuestShareIcons, guestShareColor } from "../thread/GuestShareSign.tsx";
 import { ThreadGroupIcon, ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { ungroupThreadGroup } from "./threadGroupActions.ts";
 
@@ -42,9 +46,14 @@ export function ShelfHeader(props: {
   readonly onToggle: () => void;
   /** On the split view's drawer surface, where apps/mobile uses the drawer's own roles. */
   readonly sidebarPane?: boolean;
+  /** The threads inside that a guest may be in, as the rows can be out of sight. */
+  readonly sharedThreads: ReadonlyArray<EnvironmentThreadShell>;
 }) {
   const theme = useTheme();
   const m = useMessages();
+  const inside = guestSharesInside(props.sharedThreads);
+  const guests = useSyncExternalStore(inside.subscribe, inside.getSnapshot, inside.getSnapshot);
+  const guestView = guests === null ? null : { status: guests, linkOpen: guests === "open" };
   const color = props.sidebarPane === true ? theme.drawerForegroundMuted : theme.muted;
   return (
     <Pressable
@@ -68,6 +77,21 @@ export function ShelfHeader(props: {
       >
         {m(SHELF_LABELS[props.kind])}
       </Text>
+      {guestView === null ? null : (
+        <View>
+          <GuestShareIcons view={guestView} size={12} color={guestShareColor(guestView, theme)} />
+          <MenuOverlay
+            items={[]}
+            onSelect={() => {}}
+            onPress={props.onToggle}
+            accessibilityTitle={
+              guests === "joined"
+                ? m(msg("A guest is in a thread here"))
+                : m(msg("A thread here has an open guest link"))
+            }
+          />
+        </View>
+      )}
       <Text fontSize={13} color={color}>
         {String(props.count)}
       </Text>

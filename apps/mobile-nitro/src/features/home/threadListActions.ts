@@ -42,6 +42,7 @@ import {
   threadEnvironment,
 } from "../../state/threads.ts";
 import { alert, chooseOption, confirm, impactHaptic, pickDate, prompt } from "../../ui/uikit.ts";
+import { readGuestAccessLoss } from "../thread/guestShareActions.ts";
 import { showThreadUndoNotice } from "./threadUndoNotice.ts";
 
 // apps/mobile's useThreadListActions, as plain functions: Nitro's list rows call them from
@@ -344,8 +345,43 @@ function offerBulkUndo(
   });
 }
 
-export function archiveThread(thread: Thread) {
-  return executeAction("archive", liveThread(thread));
+export function archiveThread(input: Thread): Promise<boolean> {
+  const thread = liveThread(input);
+  // What can't be archived says why instead of asking first.
+  const loss =
+    hasPermission(thread) && threadRuntimeCanArchive(thread.runtime)
+      ? readGuestAccessLoss("archive", [thread])
+      : [];
+  // A swiped row only plays its exit when the action starts at once.
+  if (loss.length === 0) return executeAction("archive", thread);
+  return confirmArchive([thread], loss).then(
+    (agreed) => agreed && executeAction("archive", liveThread(thread)),
+  );
+}
+
+/** Archiving asks only where a guest or their waiting messages would be lost. */
+function confirmArchive(
+  threads: ReadonlyArray<Thread>,
+  loss: ReadonlyArray<string>,
+): Promise<boolean> {
+  const count = threads.length;
+  return confirm({
+    title:
+      count === 1
+        ? m(msg`Archive thread "${{ title: threads[0]!.title }}"?`)
+        : m(
+            msg`${plural(
+              { count },
+              {
+                one: part`Archive ${{ count }} thread?`,
+                other: part`Archive ${{ count }} threads?`,
+              },
+            )}`,
+          ),
+    message: loss.join("\n\n"),
+    confirmText: m(msg({ context: "verb, thread action" })`Archive`),
+    destructive: true,
+  });
 }
 
 const readVmNotes = (threads: ReadonlyArray<Thread>) =>
@@ -360,6 +396,7 @@ const deletionText = (
       msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
     ),
     ...vmNotes.map((note) => m(note)),
+    ...readGuestAccessLoss("delete", [thread]),
   ].join("\n\n");
 
 /** Undefined while an earlier tap still asks. */
@@ -1519,6 +1556,8 @@ export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promi
     }
     eligible.push(thread);
   }
+  const loss = readGuestAccessLoss("archive", eligible);
+  if (loss.length > 0 && !(await confirmArchive(eligible, loss))) return 0;
   if (eligible.length > 0) impactHaptic();
   let succeededCount = 0;
   await Promise.all(
@@ -1603,6 +1642,7 @@ export async function confirmDeleteThreads(
                 )}`,
               ),
               ...vmNotes.map((note) => m(note)),
+              ...readGuestAccessLoss("delete", targets),
             ].join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,

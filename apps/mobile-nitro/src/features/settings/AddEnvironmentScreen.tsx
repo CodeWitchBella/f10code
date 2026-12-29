@@ -21,7 +21,6 @@ import { useTheme } from "../../ui/theme.ts";
 import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
 import {
   buildPairingUrl,
-  ENCRYPTED_PAIRING_LINK_REFUSED,
   extractPairingUrlFromQrPayload,
   parsePairingUrl,
   type PairingFields,
@@ -59,7 +58,7 @@ export function AddEnvironmentScreen() {
   const [fieldsKey, setFieldsKey] = useState(0);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(() =>
-    initialPairing.encrypted ? m(ENCRYPTED_PAIRING_LINK_REFUSED) : null,
+    initialPairing.refusal === null ? null : m(initialPairing.refusal),
   );
   const [cameraGranted, setCameraGranted] = useState(() => cameraPermission() === "granted");
   // Park the camera after a good scan.
@@ -70,7 +69,7 @@ export function AddEnvironmentScreen() {
     setHost(next.host);
     setCode(next.code);
     setFieldsKey((key) => key + 1);
-    setError(next.encrypted ? m(ENCRYPTED_PAIRING_LINK_REFUSED) : null);
+    setError(next.refusal === null ? null : m(next.refusal));
   };
   // A second link over the open form replaces its params; refill from it.
   if (linkedPairingUrl !== prefilledFrom) {
@@ -84,7 +83,7 @@ export function AddEnvironmentScreen() {
     // Split a pasted link only: refilling remounts the fields, which would end typing mid-link.
     const pasted = value.length - host.length > 1;
     const pairing = parsePairingUrl(value);
-    if (pasted && (pairing.code || pairing.encrypted)) fill(pairing);
+    if (pasted && (pairing.code || pairing.refusal !== null)) fill(pairing);
     else {
       setHost(value);
       setError(null);
