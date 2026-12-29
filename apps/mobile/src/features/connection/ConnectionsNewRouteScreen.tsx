@@ -414,6 +414,8 @@ function PairingForm({
   };
 
   const handleSubmit = async () => {
+    // A second dialog would cancel the first, and with it the hold on links opened meanwhile.
+    if (confirming) return;
     if (encryptedLink !== null) {
       if (encrypted?._tag !== "Valid") return;
       const saved = catalog.entries.get(encrypted.fragment.env);

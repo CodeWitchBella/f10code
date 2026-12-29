@@ -80,7 +80,12 @@ function WorkspaceStackView(props: ViewProps) {
   };
   const routes = laidOut ? [baseRoute, ...projection.overlays] : [baseRoute];
   return (
-    <View style={{ flex: 1 }} onLayout={() => setLaidOut(true)}>
+    <View
+      style={{ flex: 1 }}
+      onLayout={({ nativeEvent }) => {
+        if (nativeEvent.layout.height > 0) setLaidOut(true);
+      }}
+    >
       <NativeStackView
         {...props}
         presentationEnvelope

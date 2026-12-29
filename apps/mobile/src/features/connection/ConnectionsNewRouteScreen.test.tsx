@@ -367,6 +367,8 @@ it("always asks before it pairs from a link that opened the app, and never swaps
     reset();
     open(ENCRYPTED_LINK);
     await submit();
+    await submit();
+    expect(harness.confirm).toHaveBeenCalledOnce();
     open(second);
     expect(container.textContent).toContain("Another pairing link was opened but not used");
     act(() => harness.confirm.mock.lastCall![0].onCancel());
