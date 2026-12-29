@@ -2,6 +2,7 @@ import { VM_FORGE_ACCESS_LABELS, VM_FORGE_ACCESS_OPTIONS } from "@t3tools/client
 import type { VmForgeAccess } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 
+import { composerFloatingLayerProps } from "../chat/composerEventScope";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 export function VmForgeAccessSelect({
@@ -24,7 +25,8 @@ export function VmForgeAccessSelect({
       <SelectTrigger size="sm" className="w-auto" aria-label={gt`Forge access`}>
         <SelectValue>{m(VM_FORGE_ACCESS_LABELS[value])}</SelectValue>
       </SelectTrigger>
-      <SelectPopup align="end" alignItemWithTrigger={false}>
+      {/* Or a phone's composer collapses under it, and the access menu closes with it. */}
+      <SelectPopup align="end" alignItemWithTrigger={false} {...composerFloatingLayerProps}>
         {VM_FORGE_ACCESS_OPTIONS.map((option) => (
           <SelectItem key={option} hideIndicator value={option}>
             {m(VM_FORGE_ACCESS_LABELS[option])}
