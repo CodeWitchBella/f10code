@@ -482,7 +482,7 @@ R2 serves files as they are, so rules in the Cloudflare dashboard do the rest. P
   and (http.request.uri.path.extension eq "" or http.request.uri.path wildcard "/*/*")
   ```
 
-  `/.well-known/assetlinks.json` names the Android app that may open links to these hosts. `f10-site.yml` uploads it from `vm-fork/app-links`, outside the web app's builds. The app doesn't claim such links yet.
+  `/.well-known/assetlinks.json` names the Android app that may open links to these hosts. `f10-site.yml` uploads it from `vm-fork/app-links`, outside the web app's builds. The released app claims `/pair` there and nothing else ([`app.config.ts`](../../apps/mobile/app.config.ts)); every other page, guest links included, stays in the browser. Android checks the file when it installs or updates the app, and while a host doesn't serve it, links open in the browser.
 
 - Response headers against framing, which a page can't set for itself: `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on app.f10code.app and nightly.f10code.app, `frame-ancestors 'self'` and `SAMEORIGIN` on f10code.app, whose landing page frames its own `img/app.html`.
 - Response headers, all three hosts: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Strict-Transport-Security: max-age=31536000`.

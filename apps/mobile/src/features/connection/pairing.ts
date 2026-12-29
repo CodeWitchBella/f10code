@@ -1,10 +1,11 @@
+import { hostedWebAppUrl } from "@t3tools/shared/distribution";
 import { isRtcPairingLink, readHostedPairingRequest } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
 import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
 
-/** Another app can claim a link scheme, so encrypted pairing never arrives through a link. */
+/** Another app can claim a link scheme, so encrypted pairing never arrives through `f10code://`. */
 export const ENCRYPTED_PAIRING_LINK_SCAN_ONLY = msg(
   "Scan the QR code or paste the link in the app.",
 );
@@ -16,6 +17,31 @@ export const INVALID_ENCRYPTED_PAIRING_LINK = msg(
 export const NEEDS_ENCRYPTED_PAIRING_LINK = msg(
   "F10 only connects end-to-end encrypted. On the other machine, open Settings → Sharing & access, create an end-to-end encrypted pairing link, then scan or paste it here.",
 );
+
+const HOSTED_WEB_APP_ORIGINS: ReadonlyArray<string> = [
+  hostedWebAppUrl("latest"),
+  hostedWebAppUrl("nightly"),
+];
+
+/**
+ * Whether `url` is the pairing page of a web app we host, the only web links this app opens.
+ * Android verifies with those hosts that they are this app's, so no other app can take them as it
+ * could a scheme. The intent filters in app.config.ts match the same, but an app can also start
+ * this one with any URL.
+ */
+export function isPairingWebLink(url: string): boolean {
+  try {
+    const { origin, username, password, pathname } = new URL(url);
+    return (
+      HOSTED_WEB_APP_ORIGINS.includes(origin) &&
+      username === "" &&
+      password === "" &&
+      pathname === "/pair"
+    );
+  } catch {
+    return false;
+  }
+}
 
 function isIpLiteral(host: string): boolean {
   try {

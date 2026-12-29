@@ -58,6 +58,7 @@ import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { consumeInitialAppURL, restoreDraftLinkState, shouldHandleAppLink } from "./lib/appLinking";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
+import { takePairingWebLink } from "./features/connection/openedPairingLink";
 import {
   pairingFormLinkAction,
   startDevAutoConnect,
@@ -141,13 +142,21 @@ const appLinking = {
   prefixes: [Linking.createURL("/"), "f10code://", "f10code-dev://", "f10code-preview://"],
   config: { initialRouteName: "Home" },
   filter: (url: string) => shouldHandleAppLink(url),
-  getInitialURL: async () =>
-    (await consumeInitialAppURL({
+  getInitialURL: async () => {
+    const url = await consumeInitialAppURL({
       getInitialURL: () => Linking.getInitialURL(),
       clearInitialURL: () => Linking.clearInitialURL(),
       consumeNativeLaunchIntent: () => consumeAndroidLaunchIntent("url"),
       isAndroid: Platform.OS === "android",
-    })) ?? (await launchWorkspaceURL()),
+    });
+    return url === null ? await launchWorkspaceURL() : takePairingWebLink(url);
+  },
+  subscribe: (listener: (url: string) => void) => {
+    const subscription = Linking.addEventListener("url", ({ url }) =>
+      listener(takePairingWebLink(url)),
+    );
+    return () => subscription.remove();
+  },
   getActionFromState: (
     state: Parameters<typeof getActionFromState>[0],
     options: Parameters<typeof getActionFromState>[1],

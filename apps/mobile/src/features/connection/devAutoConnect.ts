@@ -148,6 +148,7 @@ export function pairingFormLinkAction(
   const params = (linked.params ?? {}) as {
     readonly pairingUrl?: unknown;
     readonly autoConnect?: unknown;
+    readonly opened?: unknown;
   };
   const refused =
     typeof params.pairingUrl === "string" && isRtcPairingLink(params.pairingUrl.trim());
@@ -157,6 +158,7 @@ export function pairingFormLinkAction(
     ...CommonActions.setParams({
       pairingUrl: params.pairingUrl,
       autoConnect: params.autoConnect,
+      opened: params.opened,
       refusedAt: refused ? Date.now() : undefined,
     }),
     source: open.key,

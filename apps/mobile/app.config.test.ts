@@ -40,7 +40,22 @@ it.each([
     expect(config.extra?.eas?.projectId).toBeUndefined();
     expect(config.ios?.appleTeamId).toBeUndefined();
     expect(config.ios?.associatedDomains).toBeUndefined();
-    expect(config.android?.intentFilters).toBeUndefined();
+    // Only the released app is named in the hosts' assetlinks.json; other pages stay in the browser.
+    expect(config.android?.intentFilters).toEqual(
+      identifier === "app.f10code.mobile"
+        ? [
+            {
+              action: "VIEW",
+              autoVerify: true,
+              category: ["BROWSABLE", "DEFAULT"],
+              data: [
+                { scheme: "https", host: "app.f10code.app", path: "/pair" },
+                { scheme: "https", host: "nightly.f10code.app", path: "/pair" },
+              ],
+            },
+          ]
+        : undefined,
+    );
     expect(JSON.stringify(config)).not.toContain("T3 Code");
   },
 );

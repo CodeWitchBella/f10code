@@ -3,6 +3,7 @@ import * as NodePath from "node:path";
 
 import type { ExpoConfig } from "expo/config";
 
+import { hostedWebAppUrl } from "../../packages/shared/src/distribution.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { updateRequestHeaders } from "./src/features/updates/update-headers.ts";
 
@@ -317,6 +318,23 @@ const config: ExpoConfig = {
       foregroundImage: variant.assets.androidAdaptiveForeground,
       monochromeImage: variant.assets.androidMonochromeIcon,
     },
+    // Both hosts' assetlinks.json names only the released app. isPairingWebLink matches the same.
+    ...(APP_VARIANT === "production"
+      ? {
+          intentFilters: [
+            {
+              action: "VIEW",
+              autoVerify: true,
+              category: ["BROWSABLE", "DEFAULT"],
+              data: (["latest", "nightly"] as const).map((track) => ({
+                scheme: "https",
+                host: new URL(hostedWebAppUrl(track)).host,
+                path: "/pair",
+              })),
+            },
+          ],
+        }
+      : {}),
     // JS back dispatch needs RN's Android 16 shim and withAndroidPredictiveBackCompat on Android 13-15.
     predictiveBackGestureEnabled: true,
     // expo-sensors declares this for its pedometer, which the app does not use.

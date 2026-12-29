@@ -1,6 +1,8 @@
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { describe, expect, it } from "vite-plus/test";
 
+import { appAtomRegistry } from "../../state/atom-registry";
+import { openedPairingLinkAtom, takePairingWebLink } from "./openedPairingLink";
 import { buildPairingUrl, parsePairingUrl } from "./pairing";
 
 describe("buildPairingUrl", () => {
@@ -59,5 +61,39 @@ describe("parsePairingUrl", () => {
       resolveRemotePairingTarget({ pairingUrl: buildPairingUrl(link, "23456789ABCD") }),
     ).toThrow("Pairing URL is invalid.");
     expect(parsePairingUrl("mb").encrypted).toBe(false);
+  });
+});
+
+describe("takePairingWebLink", () => {
+  const fragment = "#token=23456789ABCD&env=e&nt=https://ntfy.example.com&mb=m";
+
+  it("hands the form the whole link, and navigation nothing of it", () => {
+    const routes = ["app", "nightly"].map((host) => {
+      const link = `https://${host}.f10code.app/pair?autoConnect=1&routeFor=e&pairAgain=revoked${fragment}`;
+      const route = takePairingWebLink(link);
+      const opened = appAtomRegistry.get(openedPairingLinkAtom)!;
+      expect(opened.link).toBe(link);
+      expect(route).toBe(`f10code://connections/new?opened=${opened.id}`);
+      return route;
+    });
+    // So that a second link lands on a form the first one already filled.
+    expect(routes[0]).not.toBe(routes[1]);
+  });
+
+  it.each([
+    "https://app.f10code.app/guest",
+    "https://app.f10code.app/pair/x",
+    "https://app.f10code.app/pairing",
+    "https://app.f10code.app.evil.example/pair",
+    "https://app.f10code.app@evil.example/pair",
+    "https://evil.example/https://app.f10code.app/pair",
+    "https://x@app.f10code.app/pair",
+    "https://app.f10code.app:8443/pair",
+    "http://app.f10code.app/pair",
+    "f10code://app.f10code.app/pair",
+  ])("leaves %s alone", (url) => {
+    const before = appAtomRegistry.get(openedPairingLinkAtom);
+    expect(takePairingWebLink(url + fragment)).toBe(url + fragment);
+    expect(appAtomRegistry.get(openedPairingLinkAtom)).toBe(before);
   });
 });

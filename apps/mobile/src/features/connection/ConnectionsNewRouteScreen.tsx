@@ -57,6 +57,7 @@ import {
   pairingLinksAllowed,
 } from "./devAutoConnect";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
+import { openedPairingLinkAtom } from "./openedPairingLink";
 import type { PairAgainCause } from "./ConnectionDiagnosisDetails";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
@@ -70,6 +71,8 @@ type ConnectionsNewRouteParams = {
   readonly pairAgain?: string;
   /** A linked machine this app chose to pair with; its details come from app state, never the link. */
   readonly linked?: string;
+  /** The `openedPairingLinkAtom` link that opened this form. */
+  readonly opened?: string;
   /** When a link refused here last landed on the open form. */
   readonly refusedAt?: number | string;
 };
@@ -93,7 +96,7 @@ export function ConnectionsNewRouteScreen({
 }: StaticScreenProps<ConnectionsNewRouteParams | undefined>) {
   const params = route.params ?? {};
   const linkedPairingUrl = params.pairingUrl?.trim() ?? "";
-  // Never from a link, in any build: another app can claim the scheme and read the link's code.
+  // Never from this param, in any build: another app can claim the scheme and read the link's code.
   const refusedLink = isRtcPairingLink(linkedPairingUrl) ? linkedPairingUrl : null;
   // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
   const allowedPairingUrl = pairingLinksAllowed() ? linkedPairingUrl : "";
@@ -107,11 +110,13 @@ export function ConnectionsNewRouteScreen({
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
   const routeFor = params.routeFor ?? linked?.environmentId;
+  const opened = useAtomValue(openedPairingLinkAtom);
   return (
     <PairingForm
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
       routePairingUrl={routePairingUrl}
       refusedLink={refusedLink === null ? null : `${params.refusedAt ?? ""}:${refusedLink}`}
+      openedLink={opened !== null && opened.id === params.opened ? opened : null}
       routeFor={routeFor}
       pairAgain={routeFor === undefined ? null : readPairAgainCause(params.pairAgain)}
       linked={linked}
@@ -123,6 +128,7 @@ type PairingFormProps = {
   readonly routePairingUrl: string;
   /** Each arrival of an encrypted pairing link through a deep link, which the form never uses. */
   readonly refusedLink: string | null;
+  readonly openedLink: { readonly id: string; readonly link: string } | null;
   readonly routeFor: EnvironmentId | undefined;
   readonly pairAgain: PairAgainCause | null;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
@@ -131,6 +137,7 @@ type PairingFormProps = {
 function PairingForm({
   routePairingUrl,
   refusedLink,
+  openedLink,
   routeFor,
   pairAgain,
   linked,
@@ -155,7 +162,7 @@ function PairingForm({
   /** The whole end-to-end encrypted link, never split: its keys and mailbox live in it. */
   const [encryptedLink, setEncryptedLink] = useState<{
     readonly link: string;
-    readonly pasted: boolean;
+    readonly from: "scan" | "paste" | "opened";
   } | null>(null);
   const encrypted = encryptedLink === null ? null : parseRtcPairingLink(encryptedLink.link);
   const [deviceName, setDeviceName] = useState(() => Device.modelName?.trim() ?? "");
@@ -176,6 +183,17 @@ function PairingForm({
     ownAttempt,
   );
   const connecting = isSubmitting || autoConnect.connecting;
+  const [takenLinkId, setTakenLinkId] = useState<string | null>(null);
+  // Any page or app can open one, so it only fills the form, as a paste would, and waits its turn.
+  if (openedLink !== null && openedLink.id !== takenLinkId && !connecting) {
+    setTakenLinkId(openedLink.id);
+    setEncryptedLink({ link: openedLink.link, from: "opened" });
+    setHostInput("");
+    setCodeInput("");
+    setSubmitError(null);
+    setDismissedRefusal(refusedLink);
+    setOwnAttempt(true);
+  }
   const pairingConnectionError =
     submitError ??
     (refusedLink !== null && refusedLink !== dismissedRefusal
@@ -204,7 +222,7 @@ function PairingForm({
   const cameraActive = cameraPermission?.granted === true && screenFocused && !scannerPaused;
   // Whether something else was copied after the held link was pasted.
   const clipboardChangedRef = useRef(false);
-  const holdsPastedLink = encryptedLink?.pasted === true;
+  const holdsPastedLink = encryptedLink?.from === "paste";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches the system clipboard while it may still hold the pasted link
   useEffect(() => {
     if (!holdsPastedLink) return;
@@ -234,8 +252,8 @@ function PairingForm({
     setOwnAttempt(true);
   };
 
-  const holdEncryptedLink = (link: string, pasted: boolean) => {
-    setEncryptedLink({ link: link.trim(), pasted });
+  const holdEncryptedLink = (link: string, from: "scan" | "paste") => {
+    setEncryptedLink({ link: link.trim(), from });
     clipboardChangedRef.current = false;
     setHostInput("");
     setCodeInput("");
@@ -249,7 +267,7 @@ function PairingForm({
 
   const handleHostChange = (value: string) => {
     if (isRtcPairingLink(value)) {
-      holdEncryptedLink(value, true);
+      holdEncryptedLink(value, "paste");
       return;
     }
     const pairing = linkOnly ? null : parsePairingUrl(value);
@@ -296,7 +314,7 @@ function PairingForm({
       setScannerPaused(true);
       setScannerLocked(false);
       if (isRtcPairingLink(pairingUrl)) {
-        holdEncryptedLink(pairingUrl, false);
+        holdEncryptedLink(pairingUrl, "scan");
         return;
       }
       if (linkOnly) {
@@ -383,17 +401,19 @@ function PairingForm({
     if (encryptedLink !== null) {
       if (encrypted?._tag !== "Valid") return;
       const replacing = encryptedPairingLabel(catalog.entries.get(encrypted.fragment.env));
-      // Pair again is the confirmation: the user asked to replace the pairing it removed.
-      if (replacing !== null && pairAgain === null) {
+      const pasted = encryptedLink.from === "paste";
+      // Pair again is the confirmation: the user asked to replace the pairing it removed. But a
+      // link that opened the app may not be the one they were about to use.
+      if (replacing !== null && (pairAgain === null || encryptedLink.from === "opened")) {
         Dialog.confirm({
           title: gt`Replace the encrypted pairing for ${{ environment: replacing }}?`,
           confirmText: gt({ context: "confirm button, replaces a pairing" })`Replace`,
           destructive: true,
-          onConfirm: () => void pairEncrypted(encryptedLink.link, encryptedLink.pasted, true),
+          onConfirm: () => void pairEncrypted(encryptedLink.link, pasted, true),
         });
         return;
       }
-      await pairEncrypted(encryptedLink.link, encryptedLink.pasted, replacing !== null);
+      await pairEncrypted(encryptedLink.link, pasted, replacing !== null);
       return;
     }
     if (linkOnly) {
