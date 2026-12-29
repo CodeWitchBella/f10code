@@ -295,6 +295,22 @@ export const listen: Effect.Effect<
             yield* retryLater();
             return false;
           }
+          // An abandoned track switch leaves its build behind. Its database check was for that switch
+          // only, and it can be older than this one.
+          const offered = state.downloadedVersion ?? state.availableVersion;
+          if (
+            request.channel === undefined &&
+            (next.action === "install" || next.action === "download") &&
+            offered !== null &&
+            (state.channel !== installedTrack(state) ||
+              compareSemverVersions(offered, state.currentVersion) < 0)
+          ) {
+            next = {
+              action: "done",
+              outcome: "failed",
+              reason: `The desktop app holds ${offered} from an unfinished track switch. Finish the switch, or change the update track back, in the desktop app on that machine.`,
+            };
+          }
           // A plain update takes the newest build this app's own feed has: the client named its own
           // version, which that feed may not have. Only a track switch insists on its release.
           if (next.action === "install" && behindTarget(state.downloadedVersion)) {

@@ -384,6 +384,12 @@ describe("DesktopRemoteUpdates", () => {
           ]),
           [["ready-to-install", newer]],
         );
+
+        // The client went away. A plain update must not install the switch's build.
+        yield* TestClock.adjust(Duration.minutes(6));
+        yield* Queue.offer(requests, { ...request("req-plain"), targetVersion: "1.2.4" });
+        yield* settle;
+        assert.equal(terminalReports(reports)[1]?.outcome, "failed");
       }),
     );
   });
