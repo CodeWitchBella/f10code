@@ -745,6 +745,7 @@ type MessagesTimelineRowContent =
       kind: "html-render";
       id: string;
       createdAt: string;
+      sourceThreadId: ThreadId;
       htmlRender: HtmlRenderReference;
     }
   | {
@@ -2698,6 +2699,7 @@ export function deriveMessagesTimelineRows(
         id: timelineEntry.id,
         historyEndOrdinal: timelineEntry.historyOrdinal,
         createdAt: timelineEntry.createdAt,
+        sourceThreadId: timelineEntry.sourceThreadId,
         htmlRender: timelineEntry.htmlRender,
       });
       continue;

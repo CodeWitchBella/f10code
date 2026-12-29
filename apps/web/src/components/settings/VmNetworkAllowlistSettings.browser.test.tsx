@@ -142,7 +142,7 @@ it("fills in the host from a blocked-request link and adds it only when the user
   await expect.element(input).toHaveValue("pypi.org");
   expect(state.updateSettings).not.toHaveBeenCalled();
 
-  await screen.getByRole("button", { name: "Add" }).click();
+  await screen.getByRole("button", { name: "Add", exact: true }).click();
 
   await vi.waitFor(() =>
     expect(state.updateSettings).toHaveBeenCalledWith(
@@ -150,7 +150,9 @@ it("fills in the host from a blocked-request link and adds it only when the user
         environmentId,
         input: {
           patch: {
-            projectSettingsOverrides: { [projectId]: { vmNetworkAllowlist: ["pypi.org"] } },
+            projectSettingsOverrides: {
+              [projectId]: { vmNetworkAllowlist: ["pypi.org"], vmNetworkDownloadHosts: [] },
+            },
           },
         },
       }),
@@ -160,6 +162,30 @@ it("fills in the host from a blocked-request link and adds it only when the user
   // A reload must not offer the used-up host again.
   await vi.waitFor(() =>
     expect(screen.router?.state.location.search).not.toHaveProperty("vmAllowHost"),
+  );
+});
+
+it("adds a known npm registry as download only in one click", async () => {
+  await using screen = await renderEditor("/settings/projects?vmAllowHost=registry.npmjs.org", {
+    manageable: true,
+  });
+  await screen.getByRole("button", { name: "Add as download only" }).click();
+  // A project that sets either list has both, so the environment's hosts don't mix in.
+  await vi.waitFor(() =>
+    expect(state.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: {
+          patch: {
+            projectSettingsOverrides: {
+              [projectId]: {
+                vmNetworkAllowlist: [],
+                vmNetworkDownloadHosts: [{ host: "registry.npmjs.org", registry: "npm" }],
+              },
+            },
+          },
+        },
+      }),
+    ),
   );
 });
 

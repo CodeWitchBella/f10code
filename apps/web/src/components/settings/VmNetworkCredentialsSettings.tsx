@@ -42,6 +42,8 @@ export function VmNetworkCredentialsRow() {
   const ofProject = scope.kind === "project" || scope.kind === "checkout";
   const credentials = useScopedSettings((settings) => settings.vmNetworkCredentials);
   const allowlist = useScopedSettings((settings) => settings.vmNetworkAllowlist);
+  const downloadHosts = useScopedSettings((settings) => settings.vmNetworkDownloadHosts);
+  const allowed = [...allowlist, ...downloadHosts.map((entry) => entry.host)];
   const mixed = useScopedSettingsMixed(["vmNetworkCredentials"]);
   const updateSettings = useUpdateScopedSettings();
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
@@ -182,7 +184,7 @@ export function VmNetworkCredentialsRow() {
                 <SettingsChips.Item key={entryHost}>
                   <span className="min-w-0 truncate font-mono">{entryHost}</span>
                   <span className="shrink-0 text-muted-foreground">{detail}</span>
-                  {vmCredentialHostAllowed(entryHost, allowlist) ? null : (
+                  {vmCredentialHostAllowed(entryHost, allowed) ? null : (
                     <span className="shrink-0 text-warning-foreground">
                       <T>Not on the allowlist</T>
                     </span>

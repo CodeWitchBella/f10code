@@ -1,4 +1,4 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, VmPageBlockedHost } from "@t3tools/contracts";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
@@ -19,6 +19,8 @@ import { usePageHeldBack } from "../files/pageSealing";
 import { UnsealedPageCard } from "../files/UnsealedPageCard";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { PageBlockedNotice } from "../vmAccess/PageBlockedNotice";
+import { useIsVmThread } from "~/state/vmThread";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -38,10 +40,15 @@ function rememberContentHeight(attachmentId: string, height: number) {
   }
 }
 
+// So a remounted frame has its notice at once, and the rows below it don't move.
+const blockedHostsOf = new Map<string, ReadonlyArray<VmPageBlockedHost>>();
+
 interface HtmlRenderFrameProps {
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
+  /** The thread that made the page, another than the one it is shown in after a fork. */
+  readonly sourceRef: ScopedThreadRef;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }
 
@@ -81,12 +88,30 @@ function HtmlRenderFrameContent(
     disposition: "inline" as const,
   };
   // The frame keeps the first URL it loads, so later mints do not reload the page.
-  const [loaded, setLoaded] = useState<{ src: string; expiresAt: number } | null>(null);
-  const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource, {
-    renderFrame: true,
-  });
-  if (loaded === null && assetUrl._tag === "Success") {
-    setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
+  const [loaded, setLoaded] = useState<{
+    src: string;
+    expiresAt: number;
+    /** The URL can stay the same when the page has to load again. */
+    generation: number;
+  } | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const fresh = useIsVmThread(props.sourceRef);
+  const assetUrl = useLongLivedAssetUrl(
+    loaded === null || reloading ? props.environmentId : null,
+    resource,
+    { renderFrame: true, fresh },
+  );
+  const [blockedHosts, setBlockedHosts] = useState(() => blockedHostsOf.get(attachmentId));
+  if ((loaded === null || reloading) && assetUrl._tag === "Success") {
+    setLoaded({
+      src: assetUrl.url,
+      expiresAt: assetUrl.expiresAt,
+      generation: (loaded?.generation ?? 0) + 1,
+    });
+    setReloading(false);
+    setBlockedHosts(assetUrl.blockedHosts);
+    if (assetUrl.blockedHosts === undefined) blockedHostsOf.delete(attachmentId);
+    else blockedHostsOf.set(attachmentId, assetUrl.blockedHosts);
   }
   const src = loaded?.src ?? null;
   const failed = loaded === null && assetUrl._tag === "Failure";
@@ -114,79 +139,95 @@ function HtmlRenderFrameContent(
     );
   }
 
+  const notice = (className: string) =>
+    blockedHosts === undefined ? null : (
+      <PageBlockedNotice
+        threadRef={props.sourceRef}
+        blockedHosts={blockedHosts}
+        onAllowed={() => setReloading(true)}
+        className={className}
+      />
+    );
+
   return (
-    <div ref={observeBox} className="group/html-render relative" style={{ height }}>
-      {src !== null ? (
-        <>
-          <HtmlRenderDocument
-            pageId={props.pageId}
-            src={src}
-            title={title}
-            threadRef={props.threadRef}
-            className="block size-full"
-            containScroll
-            onContentHeight={(height) => {
-              rememberContentHeight(attachmentId, height);
-              setContentHeight(height);
-            }}
-            onFullscreenChange={onFullscreenChange}
-          />
-          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  aria-label={gt`Open full screen`}
-                  size="icon-xs"
-                  variant="glass"
-                  onClick={async () => {
-                    const url =
-                      loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
-                        ? src
-                        : await refresh().catch(() => null);
-                    if (url !== null) {
-                      const fullscreenUrl = new URL(url, window.location.href);
-                      fullscreenUrl.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
-                      setExpandedSrc(fullscreenUrl.href);
-                    } else
-                      toastManager.add({
-                        type: "error",
-                        title: gt`Page unavailable`,
-                        description: gt`Reconnect to the environment and try again.`,
-                      });
-                  }}
-                />
-              }
-              label={
-                <>
-                  <T>Open full screen</T>
-                </>
-              }
-              side="left"
-            >
-              <Maximize2Icon className="size-3.5" />
-            </SharedTooltipTrigger>
-          </div>
-          {expandedSrc !== null ? (
-            <HtmlRenderDialog
+    <>
+      <div ref={observeBox} className="group/html-render relative" style={{ height }}>
+        {src !== null ? (
+          <>
+            <HtmlRenderDocument
+              key={loaded?.generation}
               pageId={props.pageId}
-              src={expandedSrc}
-              htmlRender={props.htmlRender}
+              src={src}
+              title={title}
               threadRef={props.threadRef}
-              onClose={() => setExpandedSrc(null)}
+              className="block size-full"
+              containScroll
+              onContentHeight={(height) => {
+                rememberContentHeight(attachmentId, height);
+                setContentHeight(height);
+              }}
+              onFullscreenChange={onFullscreenChange}
             />
-          ) : null}
-        </>
-      ) : failed && assetUrl.reason === "http-unavailable" ? (
-        <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-          {m(HTTP_UNAVAILABLE_MESSAGE)}
-        </p>
-      ) : failed ? (
-        <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-          <T>
-            Unable to load <Var>{title}</Var>
-          </T>
-        </p>
-      ) : null}
-    </div>
+            <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    aria-label={gt`Open full screen`}
+                    size="icon-xs"
+                    variant="glass"
+                    onClick={async () => {
+                      const url =
+                        loaded !== null && loaded.expiresAt - Date.now() > MIN_URL_LIFE_MS
+                          ? src
+                          : await refresh().catch(() => null);
+                      if (url !== null) {
+                        const fullscreenUrl = new URL(url, window.location.href);
+                        fullscreenUrl.searchParams.set(HTML_RENDER_FULLSCREEN_PARAM, "");
+                        setExpandedSrc(fullscreenUrl.href);
+                      } else
+                        toastManager.add({
+                          type: "error",
+                          title: gt`Page unavailable`,
+                          description: gt`Reconnect to the environment and try again.`,
+                        });
+                    }}
+                  />
+                }
+                label={
+                  <>
+                    <T>Open full screen</T>
+                  </>
+                }
+                side="left"
+              >
+                <Maximize2Icon className="size-3.5" />
+              </SharedTooltipTrigger>
+            </div>
+            {expandedSrc !== null ? (
+              <HtmlRenderDialog
+                pageId={props.pageId}
+                src={expandedSrc}
+                htmlRender={props.htmlRender}
+                threadRef={props.threadRef}
+                generation={loaded?.generation}
+                notice={notice("mt-2 rounded-lg bg-background px-3 py-2")}
+                onClose={() => setExpandedSrc(null)}
+              />
+            ) : null}
+          </>
+        ) : failed && assetUrl.reason === "http-unavailable" ? (
+          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+            {m(HTTP_UNAVAILABLE_MESSAGE)}
+          </p>
+        ) : failed ? (
+          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+            <T>
+              Unable to load <Var>{title}</Var>
+            </T>
+          </p>
+        ) : null}
+      </div>
+      {notice("pt-1.5")}
+    </>
   );
 }

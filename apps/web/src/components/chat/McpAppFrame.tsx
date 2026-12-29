@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId, VmPageBlockedHost } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   makeMcpAppHost,
@@ -46,6 +46,7 @@ import { useTurnItemDetail } from "~/state/queries";
 import { mcpAppEnvironment } from "~/state/mcpApps";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { observeResize } from "~/lib/observeResize";
+import { PageBlockedNotice } from "../vmAccess/PageBlockedNotice";
 import { attachMcpAppDocumentLink } from "./mcpAppDocumentLink";
 import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -143,14 +144,27 @@ export function McpAppFrame(props: {
     mcpAppDocumentId: documentId,
   };
   // The frame keeps its first URL: a re-minted one would reload the app.
-  const [appDocument, setAppDocument] = useState<{ src: string; proof: string } | null>(null);
+  const [appDocument, setAppDocument] = useState<{
+    src: string;
+    proof: string;
+    blockedHosts: ReadonlyArray<VmPageBlockedHost> | undefined;
+  } | null>(null);
   const asset = useLongLivedAssetUrl(appDocument === null ? props.environmentId : null, resource);
   if (appDocument === null && asset._tag === "Success" && asset.mcpAppDocumentProof !== undefined) {
     // The app paints before `ui/initialize`, so it reads the initial scheme from its URL.
     const url = new URL(asset.url);
     url.searchParams.set(MCP_APP_COLOR_SCHEME_PARAM, theme.appearance);
-    setAppDocument({ src: url.toString(), proof: asset.mcpAppDocumentProof });
+    setAppDocument({
+      src: url.toString(),
+      proof: asset.mcpAppDocumentProof,
+      blockedHosts: asset.blockedHosts,
+    });
   }
+
+  const reopenDocument = () => {
+    setAppDocument(null);
+    setDocumentId(randomUUID());
+  };
 
   const detail = useTurnItemDetail({
     environmentId: props.environmentId,
@@ -478,8 +492,7 @@ export function McpAppFrame(props: {
           size="xs"
           variant="ghost"
           onClick={() => {
-            setAppDocument(null);
-            setDocumentId(randomUUID());
+            reopenDocument();
             setClosed(false);
           }}
         >
@@ -505,79 +518,92 @@ export function McpAppFrame(props: {
   }
 
   const fullscreen = displayMode === "fullscreen";
+  const notice = (className: string) =>
+    appDocument?.blockedHosts === undefined ? null : (
+      <PageBlockedNotice
+        threadRef={scopeThreadRef(props.environmentId, props.threadId)}
+        blockedHosts={appDocument.blockedHosts}
+        onAllowed={reopenDocument}
+        className={className}
+      />
+    );
   return (
-    // Preserve inline row height during fullscreen to prevent timeline jumps.
-    <div
-      // Content-box keeps the iframe at the height the app reported.
-      className={
-        app.prefersBorder === true
-          ? "box-content overflow-hidden rounded-lg border border-border"
-          : undefined
-      }
-      style={{ height }}
-    >
+    <>
+      {/* Preserve inline row height during fullscreen to prevent timeline jumps. */}
       <div
-        ref={attachBox}
-        // Preserve the frame's parent to avoid reloads; the top layer escapes timeline containment.
-        {...(fullscreenSupported
-          ? { popover: "auto" as const, onToggle: onBoxToggle, onBlur: onBoxBlur }
-          : {})}
-        data-mcp-app-fullscreen={fullscreen ? "" : undefined}
-        className={cn(
-          "relative size-full overflow-hidden",
-          fullscreen
-            ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-background p-0"
-            : "block! static! m-0 border-0 bg-transparent p-0 text-inherit",
-        )}
-        // Keep the header clear of the native window controls.
-        style={fullscreen ? { paddingTop: nativeTitlebarHeight } : undefined}
+        // Content-box keeps the iframe at the height the app reported.
+        className={
+          app.prefersBorder === true
+            ? "box-content overflow-hidden rounded-lg border border-border"
+            : undefined
+        }
+        style={{ height }}
       >
-        {fullscreen ? (
-          <div
-            ref={attachFullscreenChrome}
-            className="flex h-10 shrink-0 items-center justify-between border-border border-b px-3 text-sm"
-          >
-            <span className="truncate">{app.server}</span>
-            <Button
-              aria-label={gt`Exit full screen`}
-              size="icon-sm"
-              variant="ghost"
-              onClick={() => setDisplayMode("inline")}
+        <div
+          ref={attachBox}
+          // Preserve the frame's parent to avoid reloads; the top layer escapes timeline containment.
+          {...(fullscreenSupported
+            ? { popover: "auto" as const, onToggle: onBoxToggle, onBlur: onBoxBlur }
+            : {})}
+          data-mcp-app-fullscreen={fullscreen ? "" : undefined}
+          className={cn(
+            "relative size-full overflow-hidden",
+            fullscreen
+              ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-background p-0"
+              : "block! static! m-0 border-0 bg-transparent p-0 text-inherit",
+          )}
+          // Keep the header clear of the native window controls.
+          style={fullscreen ? { paddingTop: nativeTitlebarHeight } : undefined}
+        >
+          {fullscreen ? (
+            <div
+              ref={attachFullscreenChrome}
+              className="flex h-10 shrink-0 items-center justify-between border-border border-b px-3 text-sm"
             >
-              <Minimize2Icon className="size-4" />
-            </Button>
-          </div>
-        ) : null}
-        {navigatedAway ? (
-          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-            <T>
-              The <Var>{app.server}</Var> app left its page and was stopped
-            </T>
-          </p>
-        ) : appDocument !== null ? (
-          <iframe
-            ref={attachFrame}
-            src={appDocument.src}
-            referrerPolicy="no-referrer"
-            title={gt`${{ server: app.server }} app`}
-            // Omitting allow-same-origin isolates the app from the session.
-            sandbox="allow-scripts allow-forms"
-            allow={mcpAppAllowAttribute(app.permissions)}
-            className={cn("block w-full border-0", fullscreen ? "min-h-0 flex-1" : "h-full")}
-            style={{ colorScheme: theme.appearance }}
-          />
-        ) : asset._tag === "Failure" && asset.reason === "http-unavailable" ? (
-          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-            {messages(HTTP_UNAVAILABLE_MESSAGE)}
-          </p>
-        ) : asset._tag === "Failure" ? (
-          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-            <T>
-              Unable to load the <Var>{app.server}</Var> app
-            </T>
-          </p>
-        ) : null}
+              <span className="truncate">{app.server}</span>
+              <Button
+                aria-label={gt`Exit full screen`}
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setDisplayMode("inline")}
+              >
+                <Minimize2Icon className="size-4" />
+              </Button>
+            </div>
+          ) : null}
+          {navigatedAway ? (
+            <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+              <T>
+                The <Var>{app.server}</Var> app left its page and was stopped
+              </T>
+            </p>
+          ) : appDocument !== null ? (
+            <iframe
+              ref={attachFrame}
+              src={appDocument.src}
+              referrerPolicy="no-referrer"
+              title={gt`${{ server: app.server }} app`}
+              // Omitting allow-same-origin isolates the app from the session.
+              sandbox="allow-scripts allow-forms"
+              allow={mcpAppAllowAttribute(app.permissions)}
+              className={cn("block w-full border-0", fullscreen ? "min-h-0 flex-1" : "h-full")}
+              style={{ colorScheme: theme.appearance }}
+            />
+          ) : asset._tag === "Failure" && asset.reason === "http-unavailable" ? (
+            <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+              {messages(HTTP_UNAVAILABLE_MESSAGE)}
+            </p>
+          ) : asset._tag === "Failure" ? (
+            <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+              <T>
+                Unable to load the <Var>{app.server}</Var> app
+              </T>
+            </p>
+          ) : null}
+          {fullscreen ? notice("shrink-0 border-border border-t px-3 py-2") : null}
+        </div>
       </div>
-    </div>
+      {fullscreen ? null : notice("pt-1.5")}
+    </>
   );
 }

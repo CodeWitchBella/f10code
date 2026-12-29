@@ -1,11 +1,15 @@
-import { AuthProvidersManageScope, VM_HOST_NAME_MAX_LENGTH } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  VM_HOST_NAME_MAX_LENGTH,
+  type VmDownloadAccess,
+} from "@t3tools/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useEnvironmentsWithScope } from "../../state/session";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsChips } from "./SettingsChips";
@@ -16,8 +20,17 @@ import {
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
-import { validateVmAllowlistEntry } from "@t3tools/client-runtime/vm-access";
+import {
+  setVmHost,
+  suggestedVmDownload,
+  validateVmAllowlistEntry,
+  vmHostRows,
+} from "@t3tools/client-runtime/vm-access";
+import { VmReachMenu } from "../vmAccess/VmReachMenu";
 import { vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
+
+/** One choice across both lists: a project that sets either has both. */
+const HOST_KEYS = ["vmNetworkAllowlist", "vmNetworkDownloadHosts"] as const;
 
 /**
  * The hosts VM threads may reach, for a project or as an environment's default. Stored with the
@@ -31,8 +44,11 @@ export function VmNetworkAllowlistRow() {
   const navigate = useNavigate();
   const { scope, connectedEnvironments } = useSettingsScope();
   const ofProject = scope.kind === "project" || scope.kind === "checkout";
-  const entries = useScopedSettings((settings) => settings.vmNetworkAllowlist);
-  const mixed = useScopedSettingsMixed(["vmNetworkAllowlist"]);
+  const vmNetworkAllowlist = useScopedSettings((settings) => settings.vmNetworkAllowlist);
+  const vmNetworkDownloadHosts = useScopedSettings((settings) => settings.vmNetworkDownloadHosts);
+  const lists = { vmNetworkAllowlist, vmNetworkDownloadHosts };
+  const rows = vmHostRows(lists);
+  const mixed = useScopedSettingsMixed(HOST_KEYS);
   const updateSettings = useUpdateScopedSettings();
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
   const prefill = useSearch({ strict: false, select: (search) => search.vmAllowHost });
@@ -49,11 +65,20 @@ export function VmNetworkAllowlistRow() {
         ? gt`This project's checkouts have different allowlists. Pick one checkout to change its allowlist.`
         : gt`These environments have different allowlists. Pick one environment to change its allowlist.`
       : null);
-  const validation = validateVmAllowlistEntry(draft, entries, m);
-  const save = (next: ReadonlyArray<string>) => updateSettings({ vmNetworkAllowlist: [...next] });
-  const add = () => {
-    if (validation.entry === null || readOnlyReason !== null) return;
-    save([...entries, validation.entry]);
+  const validate = (download?: VmDownloadAccess) =>
+    validateVmAllowlistEntry(draft, vmNetworkAllowlist, m, {
+      downloadHosts: vmNetworkDownloadHosts,
+      download,
+    });
+  const validation = validate();
+  const suggestion = suggestedVmDownload(validation.entry);
+  const suggested = suggestion === undefined ? null : validate(suggestion).entry;
+  const save = (entry: string, reach: "all" | "off" | VmDownloadAccess) =>
+    updateSettings(setVmHost(lists, entry, reach));
+  const add = (download?: VmDownloadAccess) => {
+    const { entry } = validate(download);
+    if (entry === null || readOnlyReason !== null) return;
+    save(entry, download ?? "all");
     setDraft("");
     if (prefill === undefined) return;
     // The link's host is used up; a reload should not offer it again.
@@ -75,7 +100,7 @@ export function VmNetworkAllowlistRow() {
           : gt`Hosts VM threads may reach over HTTPS on port 443, unless their project has its own allowlist. Everything else is blocked. *.example.com allows every name below example.com. Changes apply to running VMs at once.`
       }
       serverScoped
-      settingKeys={["vmNetworkAllowlist"]}
+      settingKeys={HOST_KEYS}
       writeScope={AuthProvidersManageScope}
       status={readOnlyReason}
     >
@@ -102,6 +127,17 @@ export function VmNetworkAllowlistRow() {
             />
             {validation.error ? (
               <p className="text-xs text-destructive">{validation.error}</p>
+            ) : suggestion !== undefined && suggested !== null && readOnlyReason === null ? (
+              <p className="text-xs text-muted-foreground">
+                <T>Threads usually only download from this host.</T>{" "}
+                <InlineButton onClick={() => add(suggestion)}>
+                  <T>Add as download only</T>
+                </InlineButton>
+              </p>
+            ) : validation.heldBy !== undefined ? (
+              <p className="text-xs text-muted-foreground">
+                {gt`Held to downloads by ${{ host: validation.heldBy }}`}
+              </p>
             ) : null}
           </div>
           <Button
@@ -109,25 +145,38 @@ export function VmNetworkAllowlistRow() {
             size="sm"
             variant="outline"
             disabled={validation.entry === null || readOnlyReason !== null}
-            onClick={add}
+            onClick={() => add()}
           >
             <PlusIcon />
             <T context="verb, adds a host to the allowlist">Add</T>
           </Button>
         </div>
-        {entries.length > 0 ? (
+        {rows.length > 0 ? (
           <SettingsChips.List aria-label={gt`Allowed hosts`}>
-            {entries.map((entry) => (
-              <SettingsChips.Item key={entry} className="font-mono">
-                <span className="min-w-0 truncate">{entry}</span>
+            {rows.map(({ entry, download, downloadOnlyBy }) => (
+              <SettingsChips.Item key={entry}>
+                <span className="min-w-0 truncate font-mono">{entry}</span>
+                <span className="ms-auto shrink-0">
+                  {downloadOnlyBy === undefined ? (
+                    <VmReachMenu
+                      entry={entry}
+                      download={download}
+                      disabled={readOnlyReason !== null}
+                      onPick={(next) => save(entry, next)}
+                    />
+                  ) : (
+                    <span className="px-1.5 text-muted-foreground">
+                      {gt`Held to downloads by ${{ host: downloadOnlyBy }}`}
+                    </span>
+                  )}
+                </span>
                 <Button
                   type="button"
                   size="icon-xs"
                   variant="ghost-muted"
-                  className="ms-auto"
                   disabled={readOnlyReason !== null}
                   aria-label={gt`Remove ${{ host: entry }} from the allowlist`}
-                  onClick={() => save(entries.filter((candidate) => candidate !== entry))}
+                  onClick={() => save(entry, "off")}
                 >
                   <XIcon />
                 </Button>

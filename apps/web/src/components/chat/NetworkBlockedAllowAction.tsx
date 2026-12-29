@@ -3,8 +3,14 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { allowlistCandidateHost, vmAccessChanged } from "@t3tools/client-runtime/vm-access";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import {
+  allowlistCandidateHost,
+  vmAccessChanged,
+  vmAllowAllChange,
+  vmDownloadEntries,
+  vmViewReach,
+} from "@t3tools/client-runtime/vm-access";
+import { type OrchestrationV2NetworkBlocked, type ScopedThreadRef } from "@t3tools/contracts";
 import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -16,26 +22,95 @@ import { readProject, readThreadShell, useQuietThreadProjection } from "../../st
 import { serverEnvironment } from "../../state/server";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { useVmAccess } from "../vmAccess/useVmAccess";
 import { VmAccessPanel } from "../vmAccess/VmAccessPanel";
 
 const stopRowToggle = (event: KeyboardEvent<HTMLElement> | MouseEvent<HTMLElement>) =>
   event.stopPropagation();
 
+/** Allows the host that a turn's notice says was refused. */
+export function NetworkBlockedAllowAction({
+  threadRef,
+  blocked,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly blocked: OrchestrationV2NetworkBlocked;
+}) {
+  const host = allowlistCandidateHost(blocked.hostname);
+  if (host === null) return null;
+  return blocked.reason === "download-only" ? (
+    <AllowAllRequestsAction threadRef={threadRef} host={host} />
+  ) : (
+    <AllowHostAction threadRef={threadRef} host={host} />
+  );
+}
+
+/** Lets this thread do more than download from the host. */
+function AllowAllRequestsAction({
+  threadRef,
+  host,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly host: string;
+}) {
+  const gt = useGT();
+  const { savedView, canManage, change, saving, saveError } = useVmAccess({
+    kind: "thread",
+    ...threadRef,
+  });
+  if (savedView === null) return null;
+  const reach = vmViewReach(savedView, host);
+  if (reach === "all") {
+    return (
+      <span className="shrink-0 text-muted-foreground">
+        <T>All requests allowed</T>
+      </span>
+    );
+  }
+  if (!canManage) return null;
+  const entries = vmDownloadEntries(savedView, host);
+  if (entries.length === 0) return <AllowHostAction threadRef={threadRef} host={host} inThread />;
+  const names = entries.join(", ");
+  return (
+    <>
+      <InlineButton
+        disabled={saving}
+        aria-label={gt`Allow all requests to ${{ host: names }} in this thread`}
+        title={gt`Everything in this thread's VM can then send data to ${{ host: names }}.`}
+        onClick={(event) => {
+          event.stopPropagation();
+          void change(vmAllowAllChange(entries));
+        }}
+        onKeyDown={stopRowToggle}
+      >
+        <T>Allow all requests</T>
+      </InlineButton>
+      {saveError === null ? null : (
+        <span role="alert" className="text-destructive-foreground">
+          {saveError}
+        </span>
+      )}
+    </>
+  );
+}
+
 /**
  * Opens the project's VM network allowlist with the blocked host filled in, or the thread's own
  * access where the thread is what turned the host off, or its VM is another thread's.
  */
-export function NetworkBlockedAllowAction({
+function AllowHostAction({
   threadRef,
-  hostname,
+  host,
+  inThread = false,
 }: {
   readonly threadRef: ScopedThreadRef;
-  readonly hostname: string;
+  readonly host: string;
+  /** For a host the settings have already. */
+  readonly inThread?: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const grouping = useClientSettings(selectProjectGroupingSettings);
-  const host = allowlistCandidateHost(hostname);
   const thread = useQuietThreadProjection(threadRef)?.projection.thread;
   const settings = useAtomValue(
     serverEnvironment.configValueAtom(threadRef.environmentId),
@@ -43,13 +118,12 @@ export function NetworkBlockedAllowAction({
   const panelRef = useRef<HTMLDivElement>(null);
   // Kept while open: allowing the host there must not close it.
   const [openAt, setOpenAt] = useState<string | null>(null);
-  if (host === null) return null;
   const turnedOff =
     openAt ??
     (thread === undefined || !settings
       ? null
       : // Only the server knows which thread's choices apply in a VM of another thread.
-        thread.vmId !== undefined
+        inThread || thread.vmId !== undefined
         ? host
         : vmHostTurnedOff(settings, thread.projectId, thread, host));
   if (thread !== undefined && turnedOff !== null) {

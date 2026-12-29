@@ -126,6 +126,7 @@ export type TimelineEntry = (
       readonly kind: "html-render";
       readonly createdAt: string;
       readonly runId: RunId | null;
+      readonly sourceThreadId: ThreadId;
       readonly htmlRender: HtmlRenderReference;
     }
   | {
@@ -779,6 +780,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         historyOrdinal: item.ordinal,
         runId: item.runId,
+        sourceThreadId: row.sourceThreadId,
         htmlRender,
         ...attemptMetadata,
       });

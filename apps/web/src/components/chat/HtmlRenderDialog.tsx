@@ -6,7 +6,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { useGT } from "gt-react";
 import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { textDirection } from "~/textDirection";
@@ -20,6 +20,10 @@ export function HtmlRenderDialog(props: {
   readonly src: string;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;
+  /** Changes when the page has to load again. */
+  readonly generation?: number | undefined;
+  /** What the page was refused. */
+  readonly notice?: ReactNode;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -65,6 +69,7 @@ export function HtmlRenderDialog(props: {
             <div ref={measureBox}>
               <div style={{ zoom, height }}>
                 <HtmlRenderDocument
+                  key={props.generation}
                   pageId={props.pageId}
                   hostRef={previewRef}
                   src={props.src}
@@ -77,6 +82,7 @@ export function HtmlRenderDialog(props: {
               </div>
             </div>
           </div>
+          {props.notice}
           <div className="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-white/80">
             <span className="truncate" dir={textDirection(title)}>
               {title}

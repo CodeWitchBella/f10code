@@ -81,6 +81,7 @@ import { subscribePreviewAction } from "./previewActionBus";
 import { closePreviewSession } from "./closePreviewSession";
 import { openPreviewSession } from "./openPreviewSession";
 import { showPreviewPopup } from "./showPreviewPopup";
+import { PreviewBlockedNotice } from "./PreviewBlockedNotice";
 import { PreviewChromeRow } from "./PreviewChromeRow";
 import { PreviewEmptyState } from "./PreviewEmptyState";
 import { PreviewMoreMenu, type PreviewMoreMenuActions } from "./PreviewMoreMenu";
@@ -1203,6 +1204,9 @@ export function PreviewView({
           </div>
         ) : null}
       </div>
+      {vmTab && !showEmptyState ? (
+        <PreviewBlockedNotice threadRef={threadRef} onAllowed={handleRefresh} />
+      ) : null}
     </div>
   );
 }

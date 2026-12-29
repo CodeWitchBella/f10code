@@ -635,7 +635,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     ) : payload?.type === "system_notice" && payload.networkBlocked !== undefined ? (
       <NetworkBlockedAllowAction
         threadRef={scopeThreadRef(ctx.activeThreadEnvironmentId, payload.threadId)}
-        hostname={payload.networkBlocked.hostname}
+        blocked={payload.networkBlocked}
       />
     ) : null;
   const skill =

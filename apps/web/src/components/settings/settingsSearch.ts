@@ -421,6 +421,7 @@ const SETTINGS_SEARCH_ITEMS = [
     vmIsolationOnly: true,
     searchTerms: [
       msg("virtual machine access every project environment host domain allow internet https"),
+      msg("download only upload npm registry audit"),
     ],
   },
   {
@@ -498,6 +499,7 @@ const SETTINGS_SEARCH_ITEMS = [
     vmIsolationOnly: true,
     searchTerms: [
       msg("virtual machine host hostname domain allow block network internet https wildcard"),
+      msg("download only upload npm registry audit"),
     ],
   },
   {

@@ -1,17 +1,22 @@
 import {
+  suggestedVmDownload,
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   vmCredentialKind,
   vmGivenCredentialDetail,
   vmReadingRows,
+  vmRowReachChange,
+  vmRowSwitchChange,
 } from "@t3tools/client-runtime/vm-access";
 import { vmTaskRaiseRows } from "@t3tools/client-runtime/vm-task-limit-request";
 import type {
   VmAccessChange,
   VmAccessView,
+  VmDownloadAccess,
   VmForgeAccess,
   VmRaisableTaskLimit,
 } from "@t3tools/contracts";
+import { vmHostChange } from "@t3tools/shared/vmAccess";
 import { T, useGT, useMessages } from "gt-react";
 import {
   ChevronRightIcon,
@@ -36,6 +41,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collaps
 import { Input } from "../ui/input";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { Switch } from "../ui/switch";
+import { VmReachMenu } from "./VmReachMenu";
 import { useVmAccess, type VmAccessTarget } from "./useVmAccess";
 
 /** A list this long gets a search field; a shorter one is read at a glance. */
@@ -224,7 +230,7 @@ function PanelNote({
 interface AccessProps {
   readonly view: VmAccessView;
   readonly canChange: boolean;
-  readonly change: (next: VmAccessChange) => Promise<void>;
+  readonly change: (next: VmAccessChange) => Promise<unknown>;
 }
 
 interface SectionState {
@@ -334,6 +340,7 @@ function AccessRow({
   disabled,
   onToggle,
   own,
+  control,
 }: {
   readonly name: string;
   readonly mono?: boolean;
@@ -344,6 +351,8 @@ function AccessRow({
   readonly onToggle?: ((on: boolean) => void) | undefined;
   /** Set for this thread's own choice: how it goes back to the project's setting. */
   readonly own: { readonly removes: boolean; readonly reset: () => void } | null;
+  /** A choice below the name, for a row that is on. */
+  readonly control?: ReactNode;
 }) {
   const gt = useGT();
   return (
@@ -352,6 +361,7 @@ function AccessRow({
         <div className={cn("flex text-xs", mono && "font-mono", !on && "text-muted-foreground")}>
           <MiddleTruncate value={name} />
         </div>
+        {control ? <div className="-ms-1 flex">{control}</div> : null}
         {detail ? <div className="text-2xs text-muted-foreground leading-3.5">{detail}</div> : null}
       </div>
       {own === null ? null : (
@@ -416,22 +426,40 @@ function NetworkSection({
   const [tried, setTried] = useState(false);
   const rows = view.network;
   const shown = rows.filter((row) => matches(draft, row.entry));
-  const validation = validateVmAllowlistEntry(
-    draft,
-    rows.filter((row) => row.on).map((row) => row.entry),
-    m,
-  );
+  // Off drops a row's own choice, which must not come back for all requests.
+  const [turnedOff, setTurnedOff] = useState<Readonly<Record<string, VmDownloadAccess>>>({});
+  const on = rows.filter((row) => row.on);
+  const validate = (download?: VmDownloadAccess) =>
+    validateVmAllowlistEntry(
+      draft,
+      on.filter((row) => row.download === undefined).map((row) => row.entry),
+      m,
+      {
+        downloadHosts: on.flatMap(({ entry, download }) =>
+          download === undefined ? [] : [{ host: entry, ...download }],
+        ),
+        download,
+      },
+    );
+  const validation = validate();
+  const suggestion = suggestedVmDownload(validation.entry);
+  const suggested = suggestion === undefined ? null : validate(suggestion).entry;
   // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
   const error = tried || shown.length === 0 ? validation.error : null;
-  const add = () => {
-    if (validation.entry === null) {
+  const add = (download?: VmDownloadAccess) => {
+    const { entry } = validate(download);
+    if (entry === null) {
       setTried(true);
       return;
     }
-    const known = rows.find((row) => row.entry === validation.entry);
-    void change({
-      network: { [validation.entry]: known === undefined ? true : choice(true, known) },
-    });
+    const known = rows.find((row) => row.entry === entry);
+    void change(
+      known === undefined
+        ? vmHostChange(entry, download ?? "all")
+        : download === undefined
+          ? vmRowSwitchChange(known, true, turnedOff[entry])
+          : vmRowReachChange(known, download),
+    );
     setDraft("");
     setTried(false);
   };
@@ -459,7 +487,12 @@ function NetworkSection({
             }}
           />
           {canChange ? (
-            <Button size="sm" variant="outline" disabled={validation.entry === null} onClick={add}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={validation.entry === null}
+              onClick={() => add()}
+            >
               <T context="verb, adds a host to the allowlist">Add</T>
             </Button>
           ) : null}
@@ -468,6 +501,18 @@ function NetworkSection({
       {canChange && error !== null ? (
         <p role="alert" className="pt-1 text-destructive-foreground text-xs leading-4">
           {error}
+        </p>
+      ) : null}
+      {!canChange || error !== null ? null : suggestion !== undefined && suggested !== null ? (
+        <p className="pt-1 text-muted-foreground text-xs leading-4">
+          <T>Threads usually only download from this host.</T>{" "}
+          <InlineButton onClick={() => add(suggestion)}>
+            <T>Add as download only</T>
+          </InlineButton>
+        </p>
+      ) : validation.heldBy !== undefined ? (
+        <p className="pt-1 text-muted-foreground text-xs leading-4">
+          {gt`Held to downloads by ${{ host: validation.heldBy }}`}
         </p>
       ) : null}
       {rows.length === 0 ? (
@@ -491,17 +536,37 @@ function NetworkSection({
                 detail={
                   row.blockedBy !== undefined ? (
                     gt`Off while ${{ host: row.blockedBy }} is off`
+                  ) : row.downloadOnlyBy !== undefined ? (
+                    gt`Held to downloads by ${{ host: row.downloadOnlyBy }}`
+                  ) : own && row.on && row.inherited ? (
+                    task ? (
+                      <T>Changed for this task</T>
+                    ) : (
+                      <T>Changed for this thread</T>
+                    )
                   ) : own ? (
                     <OwnChoice task={task} on={row.on} />
                   ) : null
                 }
+                control={
+                  row.on && row.downloadOnlyBy === undefined ? (
+                    <VmReachMenu
+                      entry={row.entry}
+                      download={row.download}
+                      disabled={!canChange}
+                      onPick={(next) => void change(vmRowReachChange(row, next))}
+                    />
+                  ) : null
+                }
                 onToggle={
                   row.blockedBy === undefined
-                    ? (on) =>
-                        void change({
-                          // An added host stays listed while it's off; its Remove button drops it.
-                          network: { [row.entry]: row.inherited ? choice(on, row) : on },
-                        })
+                    ? (next) => {
+                        const { download } = row;
+                        if (!next && download !== undefined && own) {
+                          setTurnedOff((all) => ({ ...all, [row.entry]: download }));
+                        }
+                        void change(vmRowSwitchChange(row, next, turnedOff[row.entry]));
+                      }
                     : undefined
                 }
                 own={
@@ -531,7 +596,7 @@ function CredentialsSection({
 }: AccessProps &
   SectionState & {
     readonly task: boolean;
-    readonly removeGiven: (host: string) => Promise<void>;
+    readonly removeGiven: (host: string) => Promise<unknown>;
   }) {
   const gt = useGT();
   const m = useMessages();
@@ -685,7 +750,7 @@ function TaskRaiseSection({
 }: {
   readonly view: VmAccessView;
   readonly canChange: boolean;
-  readonly end: (limit: VmRaisableTaskLimit) => Promise<void>;
+  readonly end: (limit: VmRaisableTaskLimit) => Promise<unknown>;
 }) {
   const m = useMessages();
   return vmTaskRaiseRows(view, m).map((row) => (

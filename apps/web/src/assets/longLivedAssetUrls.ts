@@ -75,11 +75,19 @@ const longLivedAssetUrl = makeLongLivedAssetUrlFamily(assetEnvironment.createUrl
   minLifeMs: 5 * 60_000,
 });
 
+const freshAssetUrl = makeLongLivedAssetUrlFamily(assetEnvironment.createFreshUrl, {
+  minLifeMs: 5 * 60_000,
+});
+
 /** Pass a null environment once the URL is adopted, so later mints do not re-render. */
 export function useLongLivedAssetUrl(
   environmentId: EnvironmentId | null,
   resource: AssetResource,
-  options?: { readonly renderFrame?: boolean },
+  options?: {
+    readonly renderFrame?: boolean;
+    /** For a VM thread's page, whose answer names the hosts it is refused now. */
+    readonly fresh?: boolean;
+  },
 ): AssetUrlState {
   const preparedConnection = usePreparedConnection(environmentId);
   const fileAccess = useFilesystemReadAccess(environmentId, useMessages());
@@ -93,7 +101,10 @@ export function useLongLivedAssetUrl(
   const result = useAtomValue(
     blocked !== null || environmentId === null
       ? EMPTY_ASSET_URL_ATOM
-      : longLivedAssetUrl({ environmentId, input: { resource } }),
+      : (options?.fresh === true ? freshAssetUrl : longLivedAssetUrl)({
+          environmentId,
+          input: { resource },
+        }),
   );
   if (blocked !== null) return blocked;
   return assetUrlStateFromResult(

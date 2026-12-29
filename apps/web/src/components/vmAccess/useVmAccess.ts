@@ -40,11 +40,17 @@ export type VmAccessTarget = {
     }
 );
 
+/** An existing thread, for what only its id and not its place in the interface matters to. */
+export type VmThreadTarget = Pick<
+  Extract<VmAccessTarget, { readonly kind: "thread" }>,
+  "kind" | "environmentId" | "threadId"
+>;
+
 /** The access a target has now and how to change it. `view` is null until the server said it. */
-export function useVmAccess(target: VmAccessTarget) {
+export function useVmAccess(target: VmAccessTarget | VmThreadTarget) {
   const gt = useGT();
   const m = useMessages();
-  const { environmentId, projectId } = target;
+  const { environmentId } = target;
   const environment = useEnvironment(environmentId);
   const connected = environment?.connection.phase === "connected";
   const canManage = useAtomValue(
@@ -54,7 +60,7 @@ export function useVmAccess(target: VmAccessTarget) {
   const input =
     target.kind === "thread"
       ? { threadId: target.threadId }
-      : { projectId, ...(chosen === undefined ? {} : { change: chosen }) };
+      : { projectId: target.projectId, ...(chosen === undefined ? {} : { change: chosen }) };
   const query = useEnvironmentQuery(
     connected ? orchestrationEnvironment.vmAccess({ environmentId, input }) : null,
   );
@@ -94,7 +100,7 @@ export function useVmAccess(target: VmAccessTarget) {
     setSaveFailure(null);
     if (target.kind !== "thread") {
       target.onChange(mergeVmAccessChange(target.change, next));
-      return;
+      return true;
     }
     setSaving((all) => [...all, next]);
     const result = await updateAccess({
@@ -117,10 +123,13 @@ export function useVmAccess(target: VmAccessTarget) {
       });
     }
     setSaving((all) => all.filter((entry) => entry !== next));
+    return result._tag === "Success";
   };
 
   return {
     view: connected && query.error === null ? current : null,
+    /** Without what is still being saved. */
+    savedView: connected && query.error === null ? latest : null,
     connected,
     environmentLabel: environment?.label ?? null,
     canManage,
@@ -133,6 +142,7 @@ export function useVmAccess(target: VmAccessTarget) {
       saveFailure?.unconfirmedAt !== undefined && query.dataUpdatedAt > saveFailure.unconfirmedAt
         ? null
         : (saveFailure?.message ?? null),
+    /** Whether the server confirmed it. */
     change: (next: VmAccessChange) => change(next),
     /** Takes away a credential given to this VM. Its row stays until the server confirms. */
     removeGiven: (host: string) => change({}, { removeGiven: [host] }),
