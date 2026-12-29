@@ -31,7 +31,7 @@ audits the lockfile against RustSec; for `@hpke/core`, check its repository's ad
 - **`nix/f10-rtc-native`:** exact `=` pins in four Cargo.toml files (str0m, aws-lc-rs, rustls, ureq, landlock, mimalloc, ...).
   str0m, aws-lc-rs and libc appear in several: move them together. A new crate needs the user's yes (DECISIONS-phase6
   round 5, in the spec repo). str0m, dimpl (through it), aws-lc-rs and rustls are the trust base: bump each alone, read its diff for DTLS,
-  fingerprint and ICE changes, and run the whole harness subset of SKILL.md step 7 after it. mimalloc: only with the gateway's benchmark.
+  fingerprint and ICE changes, and run every attack suite of SKILL.md step 7 after it. mimalloc: only with the gateway's benchmark.
   Its crate comes from Microsoft's repository since 3.7: check what `secure` turns on in that release's `include/mimalloc/config.h`.
 - **`nix/f10-vm-launch`**, **`native/vm-agent`**: `cargo update`, then their tests.
 - Compatible updates of the rest: `cargo update` in each workspace.
@@ -59,7 +59,7 @@ audits the lockfile against RustSec; for `@hpke/core`, check its repository's ad
 
 ## Containers people run
 
-- ntfy: `rtc-up.sh`, `gateway/tests/run.rs` (two places), the harness's `common/ntfy-up.sh`; keep them equal.
+- ntfy: `rtc-up.sh`, `gateway/tests/run.rs` (two places), `tests/rtc-attacks/env.sh`; keep them equal.
   coturn: the digest in `docs/operations/07_f10-stun.md` and `docs/user/remote-access-encrypted.md`, equal. Bumping the
   servers the F10 team runs is not part of a rebase; tell the user a newer one exists.
 

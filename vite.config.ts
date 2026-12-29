@@ -303,6 +303,8 @@ export const lintIgnorePatterns = [
   "**/*.graphql.ts",
   "packages/source-control-github/schema/**",
   "apps/server/schema/**",
+  // Attack suites: they drive the product through untyped, deliberately wrong input.
+  "tests/rtc-attacks/**",
   "apps/mobile/android/**",
   "apps/mobile/ios/**",
   "apps/mobile/uniwind-types.d.ts",

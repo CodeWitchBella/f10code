@@ -177,19 +177,19 @@ gh workflow run f10-release.yml -R CodeWitchBella/f10code --ref "$branch" -f pub
 
 Without a yes, say in the summary that the packaged builds are untested. Delete the branch when the run is done.
 
-**Remote access.** The attack harness is in `~/Documents/f10-spec/f10-e2e/harness`; its README has the setup. Run, against this worktree:
+**Remote access.** The attack suites are in [`tests/rtc-attacks`](../../../tests/rtc-attacks/README.md); the README has the setup. Run its `run.sh`:
 
-1. `common/smoke.sh`, `common/refusal.sh`, `p3/run.sh`, `p12/run.sh` on a dev gateway.
-2. `p6/run.sh` and `TARGET=nightly p3/run.sh` with `NIGHTLY` pointing at the dry run's server archive. Without a dry run, use a published nightly's archive with its `f10-gateway` replaced by a release build of this tree's (`p6/README.md`); that tests the fence but not this tree's server.
-3. `browser/run.sh cr ff` with a hosted web build.
-4. `CONTROL=1` on p3 and p6: every row that has a control must say FAIL. p3 has 7, p6 has 22; the others still say PASS.
-5. `p4/run.sh` too if STUN or SDP code or str0m changed. `mutation/run.py check`, and the mutation run itself only if the gateway's or a client's protections changed.
+1. `smoke`, `refusal`, `http`, `signaling` on a dev gateway.
+2. `fence` and `TARGET=packaged ... http` with `SERVER_ARCHIVE` pointing at the dry run's server archive. Without a dry run, use a published nightly's archive with its `f10-gateway` replaced by a release build of this tree's; that tests the fence but not this tree's server.
+3. `browser` with a hosted web build.
+4. `CONTROL=1` on `http` and `fence`: every row that has a control must say FAIL. `http` has 7, `fence` has 22; the others of `http` still say PASS.
+5. `stun` too if STUN or SDP code or str0m changed. `mutation check`, and the mutation run itself only if the gateway's or a client's protections changed.
 
 Then one pass as a user: the web app over RTC (`test-t3-app`), and Android if mobile changed.
 
-**Block the hosted names.** The gateway's defaults are the team's real `ntfy.f10code.app` and `stun.f10code.app`. Run anything that could turn remote access on, the harness and your own servers alike, through `common/block-names.sh` with a scratch `HOME`. It exits 97 without running the command if the names aren't blocked. If you can't block them, skip that run and say so.
+**Block the hosted names.** The gateway's defaults are the team's real `ntfy.f10code.app` and `stun.f10code.app`. The suites' `run.sh` blocks them. Run your own servers that could turn remote access on through `tests/rtc-attacks/common/block-names.sh` with a scratch `HOME`. It exits 97 without running the command if the names aren't blocked. If you can't block them, skip that run and say so.
 
-An upstream rename can break the harness, since it imports this worktree's modules by path: fix the harness in the spec repo and leave the product alone.
+An upstream rename can break the suites, since they import this tree's modules by path: fix the suites and leave the product alone.
 
 Done when `vm:prove` exits 0 and every harness row passes on the tip you will push, after every fix.
 

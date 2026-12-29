@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The harness's podman, talking to private-podman/service.sh. -p 127.0.0.1:N:80 becomes host networking with ntfy on
+# 127.0.0.1:N: pasta's SELinux policy refuses a network namespace under the cache folder.
+D=${PODMAN_DIR:?start the suites with run.sh}; a=()
+while [ $# -gt 0 ]; do
+  if [ "$1" = -p ] && [[ "$2" =~ ^127\.0\.0\.1:([0-9]+):80$ ]]; then a+=(--network=host -e "NTFY_LISTEN_HTTP=127.0.0.1:${BASH_REMATCH[1]}"); shift 2; else a+=("$1"); shift; fi
+done
+XDG_RUNTIME_DIR=$D/xdg exec "$F10_REAL_PODMAN" --remote --url "unix://$D/xdg/svc.sock" "${a[@]}"
