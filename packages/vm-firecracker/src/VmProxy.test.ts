@@ -526,8 +526,20 @@ describe("VmProxy", () => {
         ],
       ] as const) {
         const line = start.includes("HTTP/") ? start : `${start} HTTP/1.1`;
-        const overrides = "X-HTTP-Method-Override: PUT\r\nX_Method: PUT\r\n";
-        const answer = yield* send(line, `${overrides}${rest ?? "\r\n"}`, authority);
+        const extra = [
+          "X-HTTP-Method-Override: PUT",
+          "X_Method: PUT",
+          "Cookie: a=b",
+          "npm-command: audit",
+          "User-Agent: npm/11",
+          "Accept: */*",
+          "Accept-Encoding: gzip",
+          "Authorization: Bearer guest",
+          "Content-Type: application/json",
+          "Content-Encoding: gzip",
+          "",
+        ].join("\r\n");
+        const answer = yield* send(line, `${extra}${rest ?? "\r\n"}`, authority);
         assert.include(answer, "200 OK", start);
         const sent = yield* Queue.take(upstream.requests);
         assert.equal(`${sent.method} ${sent.url}`, start.replace(" HTTP/1.0", ""));
@@ -535,6 +547,21 @@ describe("VmProxy", () => {
         assert.equal(sent.headers["x-token"], "secret");
         assert.notInclude(Object.keys(sent.headers).join(), "method");
         assert.isUndefined(sent.headers.upgrade);
+        // An audit goes on with what the tools need and nothing else.
+        if (sent.method === "POST") {
+          assert.deepEqual(Object.keys(sent.headers).toSorted(), [
+            "accept",
+            "accept-encoding",
+            "authorization",
+            "connection",
+            "content-encoding",
+            "content-length",
+            "content-type",
+            "host",
+            "user-agent",
+            "x-token",
+          ]);
+        } else assert.equal(sent.headers.cookie, "a=b");
       }
 
       connections = 0;

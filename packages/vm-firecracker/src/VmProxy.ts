@@ -561,6 +561,15 @@ const NPM_AUDIT_PATH =
   /^(?:\/(?!\.{1,2}\/)[\w.~@+-]+)*\/-\/npm\/v1\/security\/(?:advisories\/bulk|audits(?:\/quick)?)$/u;
 // Some of the tools send a project's whole lock file.
 const MAX_AUDIT_REQUEST_BYTES = 8 * 1024 * 1024;
+// All that npm, pnpm and yarn need: what else they send names the command or their own session.
+const NPM_AUDIT_HEADERS = new Set([
+  "accept",
+  "accept-encoding",
+  "authorization",
+  "content-encoding",
+  "content-type",
+  "user-agent",
+]);
 const isNpmAudit = (method: string, path: string) => method === "POST" && NPM_AUDIT_PATH.test(path);
 const GIT_REFS = /\/info\/refs\?(?:[^#]*&)?service=git-/u;
 // Frameworks take the method from these; some read `_` as `-`.
@@ -1104,7 +1113,9 @@ export const make = Effect.fnUntraced(function* (
           ? [
               "content-length",
               "expect",
-              ...Object.keys(request.headers).filter((name) => METHOD_OVERRIDE.test(name)),
+              ...Object.keys(request.headers).filter((name) =>
+                body === undefined ? METHOD_OVERRIDE.test(name) : !NPM_AUDIT_HEADERS.has(name),
+              ),
             ]
           : []),
       ]);
