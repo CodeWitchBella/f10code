@@ -34,7 +34,9 @@ import { environmentSession, useEnvironmentScope, readEnvironmentScope } from ".
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
+import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
+import { leaveSettingsPage } from "./settings-navigation";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -235,7 +237,13 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 expanded={connectionExpanded}
                 onToggle={() => setConnectionExpanded((value) => !value)}
                 onReconnect={connections.onReconnectEnvironment}
-                onRemove={connections.onRemoveEnvironmentPress}
+                onRemove={() =>
+                  connections.onRemoveEnvironmentPress(environmentId, () => {
+                    // Removing waits on the network, and the user may have moved on.
+                    if (navigation.isFocused())
+                      leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
+                  })
+                }
                 onPairAgain={(_environmentId, cause) =>
                   navigation.navigate("SettingsEnvironmentNew", {
                     routeFor: environmentId,
