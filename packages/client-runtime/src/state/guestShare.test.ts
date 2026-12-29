@@ -1,4 +1,5 @@
 import { EnvironmentId, GuestShareId, ThreadId } from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { recordServerClock } from "../clock.ts";
@@ -6,8 +7,11 @@ import {
   canShareWithGuest,
   guestAccessLoss,
   guestShareActionApplies,
+  guestShareActionId,
   guestShareEnded,
+  guestShareExpiresIn,
   guestShareView,
+  parseGuestShareActionId,
   readGuestShareView,
 } from "./guestShare.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -94,6 +98,14 @@ describe("a shared thread", () => {
     learnClock();
     expect(changed).toHaveBeenCalled();
     expect(ended.getSnapshot()).toBe(false);
+    expect(
+      guestShareExpiresIn(
+        environmentId,
+        Date.parse(expiresAt),
+        Date.parse(expiresAt) + HOUR,
+        mSource,
+      ),
+    ).toBe("Expires in 1h 0m");
     expect(readGuestShareView(environmentId, guest)?.actions).toEqual([
       "revoke-guest-link",
       "remove-guest",
@@ -108,6 +120,11 @@ describe("a shared thread", () => {
     const { environmentId, learnClock } = setup("menu", 0);
     learnClock();
     const shown = GuestShareId.make("shown");
+    expect(parseGuestShareActionId(guestShareActionId("remove-guest", shown))).toEqual({
+      action: "remove-guest",
+      shownShareId: shown,
+    });
+    expect(parseGuestShareActionId("delete")).toBeNull();
     const read = (id: string, linkOpen: boolean) =>
       readGuestShareView(environmentId, share(id, linkOpen, "Sam"));
     expect(guestShareActionApplies("revoke-guest-link", shown, read("shown", true))).toBe(true);

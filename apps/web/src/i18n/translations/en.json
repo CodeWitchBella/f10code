@@ -9476,6 +9476,8 @@
   "7de9767a437de591": "Revoke guest link",
   "132d60f93227c89e": "Remove guest…",
   "c22f0d564a431b94": "Clear ended guest link…",
+  "5b545af77ae0a67a": "Remove guest",
+  "b3d5981b643da916": "Clear guest link",
   "2e7676f15909005e": "Guest messages that still wait for you are deleted, with their files.",
   "84dfc3a6018cc116": "Remove the guest from this thread?",
   "b9bd020872af72df": ["Remove ", ["guestName"], " from this thread?"],

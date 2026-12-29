@@ -399,6 +399,7 @@ export function useThreadList(input: {
       snoozedShelfExpanded: input.snoozedShelfExpanded,
       snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
       settledCount: layout.settledCount,
+      settledThreads: layout.listedSettledThreads,
       settledShelfExpanded: input.settledShelfExpanded,
       settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
       snoozeLabelNow: threadListMinute(input.now),

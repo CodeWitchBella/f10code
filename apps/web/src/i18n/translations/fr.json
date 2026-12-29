@@ -9658,6 +9658,8 @@
   "7de9767a437de591": "Révoquer le lien invité",
   "132d60f93227c89e": "Retirer l’invité…",
   "c22f0d564a431b94": "Effacer le lien invité terminé…",
+  "5b545af77ae0a67a": "Retirer l’invité",
+  "b3d5981b643da916": "Effacer le lien invité",
   "2e7676f15909005e": "Les messages d’invité qui vous attendent encore sont supprimés, avec leurs fichiers.",
   "84dfc3a6018cc116": "Retirer l’invité de ce fil ?",
   "b9bd020872af72df": ["Retirer ", ["guestName"], " de ce fil ?"],

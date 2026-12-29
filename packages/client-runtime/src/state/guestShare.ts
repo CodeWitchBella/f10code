@@ -1,15 +1,16 @@
 import {
   type EnvironmentId,
   GuestShareCreateError,
-  type GuestShareId,
+  GuestShareId,
   RtcAuthRequestError,
   type ServerConfig,
   type ThreadGuestShareSummary,
 } from "@t3tools/contracts";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
-import { type Msg, msg, part, plural } from "gt-i18n";
+import { type M, type Msg, msg, part, plural } from "gt-i18n";
 
-import { type ClockStore, serverDeadlineStore } from "../clock.ts";
+import { type ClockStore, serverDeadlineStore, toServerClock } from "../clock.ts";
 import { errorDisplayMessage } from "../errors/index.ts";
 import { RtcAuthUnavailable } from "../rtc/authClient.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -122,6 +123,42 @@ export const GUEST_SHARE_ACTION_LABELS: Record<GuestShareAction, string> = {
   "remove-guest": msg("Remove guest…"),
   "clear-guest": msg("Clear ended guest link…"),
 };
+
+/** The button that agrees to `guestShareQuestion`, where a dialog names it. */
+export const GUEST_SHARE_CONFIRM_LABELS: Record<GuestShareAction, string> = {
+  "revoke-guest-link": msg("Revoke guest link"),
+  "remove-guest": msg("Remove guest"),
+  "clear-guest": msg("Clear guest link"),
+};
+
+/** An action as a menu item's id. It carries the share that the menu showed. */
+export const guestShareActionId = (action: GuestShareAction, shownShareId: GuestShareId) =>
+  `${action}:${shownShareId}`;
+
+/** What a chosen menu item's id asks for; null when it is another kind of item. */
+export function parseGuestShareActionId(
+  id: string,
+): { readonly action: GuestShareAction; readonly shownShareId: GuestShareId } | null {
+  for (const action of ["revoke-guest-link", "remove-guest", "clear-guest"] as const) {
+    if (id.startsWith(`${action}:`)) {
+      return { action, shownShareId: GuestShareId.make(id.slice(action.length + 1)) };
+    }
+  }
+  return null;
+}
+
+/** How long a share still has, by its environment's clock. `clientNowMs` is this device's. */
+export function guestShareExpiresIn(
+  environmentId: EnvironmentId,
+  expiresAtMs: number,
+  clientNowMs: number,
+  resolve: M,
+): string {
+  const leftMs = expiresAtMs - toServerClock(environmentId, clientNowMs);
+  return leftMs <= 0
+    ? resolve(msg("Expired"))
+    : resolve(msg`Expires in ${{ duration: formatDuration(leftMs, resolve) }}`);
+}
 
 const MESSAGES_GO = msg("Guest messages that still wait for you are deleted, with their files.");
 

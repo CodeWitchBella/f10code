@@ -9614,6 +9614,8 @@
   "7de9767a437de591": "Revocar enlace de invitado",
   "132d60f93227c89e": "Quitar invitado…",
   "c22f0d564a431b94": "Borrar enlace de invitado terminado…",
+  "5b545af77ae0a67a": "Quitar invitado",
+  "b3d5981b643da916": "Borrar enlace de invitado",
   "2e7676f15909005e": "Los mensajes de invitado que aún te esperan se eliminan, junto con sus archivos.",
   "84dfc3a6018cc116": "¿Quitar al invitado de este hilo?",
   "b9bd020872af72df": ["¿Quitar a ", ["guestName"], " de este hilo?"],

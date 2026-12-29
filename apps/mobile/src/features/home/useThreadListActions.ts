@@ -41,6 +41,7 @@ import {
   createThreadMovePlanner,
   threadDropLifecycle,
 } from "../threads/threadOrder";
+import { confirmDestructive, readGuestAccessLoss } from "../threads/guestShareActions";
 import { getThreadListOrderedSection } from "../threads/threadList";
 import { threadCanArchive } from "./threadArchive";
 import { resolveThreadTitleRename } from "../threads/thread-title-rename";
@@ -262,6 +263,7 @@ const deletionMessage = (m: M, thread: EnvironmentThreadShell, vmNotes: VmNotes)
       msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
     ),
     ...vmNotes.map((note) => m(note)),
+    ...readGuestAccessLoss("delete", [thread], m),
   ].join("\n\n");
 
 // Hookless use* functions skip compilation, leaving their returned handlers unstable.
@@ -283,6 +285,31 @@ async function confirmThreadDeletion(
     onConfirm: () => {
       void executeAction("delete", thread);
     },
+  });
+}
+
+/** Archiving asks only where a guest or their waiting messages would be lost. */
+function confirmArchive(
+  m: M,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  loss: ReadonlyArray<string>,
+) {
+  const count = threads.length;
+  return confirmDestructive({
+    title:
+      count === 1
+        ? m(msg`Archive thread "${{ title: threads[0]!.title }}"?`)
+        : m(
+            msg`${plural(
+              { count },
+              {
+                one: part`Archive ${{ count }} thread?`,
+                other: part`Archive ${{ count }} threads?`,
+              },
+            )}`,
+          ),
+    message: loss.join("\n\n"),
+    confirmText: m(msg({ context: "verb, thread action" })`Archive`),
   });
 }
 
@@ -350,7 +377,18 @@ export function useThreadListActions(): {
   const titleRegenerationInFlightThreadKeys = useRef(new Set<string>());
   const bulkDeleteInFlight = useRef(false);
 
-  const archiveThread = (thread: EnvironmentThreadShell) => executeAction("archive", thread);
+  const archiveThread = (thread: EnvironmentThreadShell): Promise<boolean> => {
+    // What can't be archived says why instead of asking first.
+    const loss =
+      hasThreadOperationPermission(thread) && threadCanArchive(thread.runtime)
+        ? readGuestAccessLoss("archive", [thread], m)
+        : [];
+    // A swiped row only plays its exit when the action starts at once.
+    if (loss.length === 0) return executeAction("archive", thread);
+    return confirmArchive(m, [thread], loss).then(
+      (agreed) => agreed && executeAction("archive", liveThread(thread)),
+    );
+  };
   const runUndoPlan = async (
     thread: EnvironmentThreadShell,
     action: "Settled" | "Snoozed" | "Unpinned",
@@ -1589,6 +1627,8 @@ export function useThreadListActions(): {
       }
       eligible.push(thread);
     }
+    const loss = readGuestAccessLoss("archive", eligible, m);
+    if (loss.length > 0 && !(await confirmArchive(m, eligible, loss))) return 0;
     if (eligible.length > 0) selectionHaptic();
     let succeededCount = 0;
     const refreshedEnvironments = new Set<EnvironmentThreadShell["environmentId"]>();
@@ -1690,6 +1730,7 @@ export function useThreadListActions(): {
                 )}`,
               ),
               ...vmNotes.map((note) => m(note)),
+              ...readGuestAccessLoss("delete", targets, m),
             ].join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,

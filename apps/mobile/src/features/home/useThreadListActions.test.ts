@@ -3,6 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
+  GuestShareId,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -32,7 +33,7 @@ const state = vi.hoisted(() => ({
     environmentId: string;
     input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
   }[],
-  dialogs: [] as { onConfirm: () => void; onCancel?: () => void }[],
+  dialogs: [] as { message?: string; onConfirm: () => void; onCancel?: () => void }[],
   alerts: [] as {
     title: string;
     buttons?: { text: string; onPress?: () => void }[];
@@ -66,7 +67,7 @@ vi.mock("expo-haptics", () => ({
 vi.mock("../../components/ui/Dialog", () => ({
   alert: (title: string, _message: string, buttons?: { text: string; onPress?: () => void }[]) =>
     state.alerts.push({ title, buttons }),
-  confirm: (dialog: { onConfirm: () => void; onCancel?: () => void }) => state.dialogs.push(dialog),
+  confirm: (dialog: (typeof state.dialogs)[number]) => state.dialogs.push(dialog),
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
@@ -491,6 +492,46 @@ describe("thread archive guard", () => {
     state.shells = [thread];
     expect(await useThreadListActions().archiveThread(makeThread())).toBe(false);
     expect(state.requests).toEqual([]);
+  });
+});
+
+describe("threads shared with a guest", () => {
+  it("asks before archiving or deleting them, and only then", async () => {
+    const shared = makeThread({
+      guestShare: {
+        id: GuestShareId.make("share"),
+        linkOpen: true,
+        guestName: "Sam",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      },
+    });
+    const plain = makeThread({ id: ThreadId.make("plain") });
+    state.shells = [shared, plain];
+    const actions = useThreadListActions();
+
+    expect(await actions.archiveThread(plain)).toBe(true);
+    expect(state.dialogs).toEqual([]);
+    state.requests = [];
+
+    const single = actions.archiveThread(shared);
+    const bulk = actions.archiveThreads([shared, plain]);
+    expect(state.dialogs.map(({ message }) => message)).toEqual([
+      expect.stringContaining("Sam loses access"),
+      expect.stringContaining("1 of these threads is shared with a guest"),
+    ]);
+    state.dialogs[0]!.onCancel!();
+    state.dialogs[1]!.onCancel!();
+    expect(await single).toBe(false);
+    expect(await bulk).toBe(0);
+    expect(state.requests).toEqual([]);
+
+    const agreed = actions.archiveThread(shared);
+    state.dialogs[2]!.onConfirm();
+    expect(await agreed).toBe(true);
+    expect(state.requests).toEqual([expect.objectContaining({ action: "archive" })]);
+
+    await actions.confirmDeleteThread(shared);
+    expect(state.dialogs[3]!.message).toContain("Sam");
   });
 });
 

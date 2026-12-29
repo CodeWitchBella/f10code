@@ -23,6 +23,7 @@ import {
   threadSearchMatchKey,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
+import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
 import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   buildProjectFolderSections,
@@ -407,6 +408,8 @@ export interface ThreadListSettledShelfListItem {
   readonly type: "list-settled-shelf";
   readonly key: "list-settled-shelf";
   readonly count: number;
+  /** The threads inside that a guest may be in, for the header's sign. */
+  readonly sharedThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly expanded: boolean;
   readonly disabled: boolean;
 }
@@ -496,6 +499,7 @@ export function threadListRowsAreEqual(
       return (
         previous.type === "list-settled-shelf" &&
         previous.count === item.count &&
+        arrayElementsEqual(previous.sharedThreads, item.sharedThreads) &&
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
       );
@@ -536,6 +540,7 @@ export function buildThreadListRowItems(input: {
   readonly snoozedShelfExpanded?: boolean;
   readonly snoozedShelfHeaderIndex?: number | null;
   readonly settledCount?: number;
+  readonly settledThreads?: ReadonlyArray<EnvironmentThreadShell>;
   readonly settledShelfExpanded?: boolean;
   readonly settledShelfHeaderIndex?: number | null;
   readonly snoozeLabelNow?: string;
@@ -664,6 +669,7 @@ export function buildThreadListRowItems(input: {
       type: "list-settled-shelf",
       key: "list-settled-shelf",
       count: settledCount,
+      sharedThreads: (input.settledThreads ?? []).filter((thread) => thread.guestShare != null),
       expanded: input.settledShelfExpanded !== false,
       disabled: shelfDisabled,
     });

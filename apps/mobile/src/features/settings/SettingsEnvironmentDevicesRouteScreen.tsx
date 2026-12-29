@@ -30,6 +30,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
+import { EnvironmentGuestsSection } from "./EnvironmentGuestsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 
@@ -129,6 +130,8 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   async function run(
     key: string,
     action: () => Promise<AsyncResult.AsyncResult<unknown, unknown>>,
+    /** Says a failure in a dialog, for a row that can be far from the line at the top. */
+    failureTitle?: string,
   ) {
     if (pendingRef.current) return;
     pendingRef.current = true;
@@ -138,9 +141,14 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
     const result = await action().catch(() => null);
     pendingRef.current = false;
     setPending(null);
-    if (result === null) setError(failureText(null, gt));
-    else if (AsyncResult.isFailure(result))
-      setError(failureText(squashAtomCommandFailure(result), gt));
+    if (result !== null && !AsyncResult.isFailure(result)) return;
+    const failure = result === null ? null : squashAtomCommandFailure(result);
+    if (failureTitle === undefined) {
+      setError(failureText(failure, gt));
+      return;
+    }
+    const unsaved = isRtcAuthRequestError(failure) && failure.code === "state_unsaved";
+    Dialog.alert(unsaved ? gt`In effect, but not saved` : failureTitle, failureText(failure, gt));
   }
 
   function requestPairingLink() {
@@ -250,6 +258,7 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const snapshot = access.data?.type === "snapshot" ? access.data.payload : null;
   const sessions = snapshot?.clientSessions ?? [];
   const links = snapshot?.pairingLinks ?? [];
+  const guests = snapshot?.guests ?? [];
   const busy = pending !== null;
   if (created !== null) {
     if (created.before === undefined) setCreated({ ...created, before: access.data });
@@ -372,7 +381,7 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
                   onPress={() => openDevice(session)}
                 />
               ))}
-              {canWrite && sessions.some((session) => !session.current) ? (
+              {canWrite && (guests.length > 0 || sessions.some((session) => !session.current)) ? (
                 <SettingsActionRow
                   icon="xmark.circle"
                   tone="danger"
@@ -383,6 +392,15 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
                 />
               ) : null}
             </SettingsSection>
+            {snapshot === null ? null : (
+              <EnvironmentGuestsSection
+                environmentId={environmentId}
+                guests={guests}
+                canWrite={canWrite}
+                pending={pending}
+                run={run}
+              />
+            )}
           </>
         )}
       </ScreenScrollView>

@@ -104,6 +104,7 @@ import { ThreadScreenBinding, ThreadScreenFallback, ThreadScreenHost } from "./T
 import { draftRouteIdentity } from "./thread-route-state";
 import { NewTaskDraftRouteScreen, type NewTaskDraftRouteParams } from "./NewTaskDraftRouteScreen";
 import { GitOverviewSheet } from "./git/GitOverviewSheet";
+import { useCanShareWithGuest } from "./useCanShareWithGuest";
 import { ThreadAgentsSheet, useThreadHasSubagents } from "./ThreadAgentsSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -1495,6 +1496,7 @@ function ThreadRouteContent(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
   const vmBrowser = useVmBrowserSupported(selectedThreadDetailRef);
+  const canShareWithGuest = useCanShareWithGuest(selectedThreadDetailRef?.environmentId ?? null);
   const activityItems: AppBarMenuItem[] = [];
   if (hasSubagents && !props.inspectorPresentation) {
     activityItems.push({
@@ -1533,6 +1535,14 @@ function ThreadRouteContent(
       icon: "terminal",
       selected: activity?.kind === "background",
       onPress: () => toggleActivity("background"),
+    });
+  }
+  if (canShareWithGuest && selectedThreadDetailRef !== null && !props.inspectorPresentation) {
+    activityItems.push({
+      id: "thread-share-guest",
+      title: gt`Share with guest`,
+      icon: "person.badge.plus",
+      onPress: () => navigation.navigate("ThreadGuestShare", selectedThreadDetailRef),
     });
   }
   const activityMenu: AppBarMenu | null = activityItems.length

@@ -867,7 +867,8 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadGuestShare: createNativeStackScreen({
       screen: ThreadGuestShareSheet,
-      options: sheetRoute({ detent: 0.5 }),
+      // An Android formSheet can be swiped away past the guard of a link that is shown only once.
+      options: sheetRoute({ detent: 0.5, android: "card" }),
     }),
     ThreadWorkspaceFolder: createNativeStackScreen({
       screen: ThreadWorkspaceFolderRoute,

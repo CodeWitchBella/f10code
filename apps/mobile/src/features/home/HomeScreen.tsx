@@ -762,6 +762,7 @@ export function HomeScreen(props: HomeScreenProps) {
       return (
         <ThreadListSettledShelfHeader
           count={item.count}
+          sharedThreads={item.sharedThreads}
           disabled={item.disabled}
           expanded={item.expanded}
           onToggle={toggleSettledShelf}

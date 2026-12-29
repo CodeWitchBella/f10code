@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
+import { canShareWithGuest, guestSharingPaused } from "@t3tools/client-runtime/state/guest-share";
 import type { EnvironmentId } from "@t3tools/contracts";
 
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
@@ -14,3 +14,9 @@ export function useCanShareWithGuest(environmentId: EnvironmentId | null): boole
     canShareWithGuest(permitted, environmentId === null ? undefined : configs.get(environmentId)),
   );
 }
+
+/** Guest links are off in Labs: guests stay, but see nothing meanwhile. */
+export const useGuestSharingPaused = (environmentId: EnvironmentId): boolean =>
+  useAtomValue(environmentServerConfigsAtom, (configs) =>
+    guestSharingPaused(configs.get(environmentId)),
+  );
