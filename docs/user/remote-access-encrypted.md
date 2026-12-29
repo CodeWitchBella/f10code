@@ -13,9 +13,13 @@ Use it when you want remote access without trusting the network or a relay in be
 
 ## ntfy server
 
-**ntfy server** in Settings starts as `https://ntfy.f10code.app/`, an open ntfy server the F10 team runs. It needs no account or token. It relays only sealed, signed messages, so it can't read your signaling or pair a device, but it sees the public IP addresses of the computer, its devices and its [guests](./guest-links.md), the topic names they use, and when they connect. If you'd rather not rely on it, host your own (below) and enter its URL; **Use default** puts F10's back.
+**ntfy server** in Settings starts as `https://ntfy.f10code.app/`, an open ntfy server the F10 team runs. It needs no account or token. It relays only sealed, signed messages, so it can't read your signaling or pair a device, but it sees the public IP addresses of the computer, its devices and its [guests](./guest-links.md), the topic names they use, and when they connect.
 
-F10's server limits requests per IP address. Devices behind the same public address (an office, or a mobile carrier's shared address) share that budget, so many devices dialing at once from one network can hit ntfy's rate limit for a minute. Your own server with a token for the computer avoids that.
+When a device connects or pairs, ntfy keeps its encrypted request, together with the IP address it came from, for a minute or two, so that a computer that is just starting still finds it. F10's server keeps it in memory only. The computer's answers are passed on and not kept.
+
+If you'd rather not rely on it, host your own (below) and enter its URL; **Use default** puts F10's back.
+
+F10's server limits requests per IP address. Devices behind the same public address (an office, or a mobile carrier's shared address) share that budget, so many devices connecting at once from one network can hit ntfy's rate limit. Your own server with a token for the computer avoids that.
 
 ## Host your own ntfy server
 
@@ -24,7 +28,7 @@ You need ntfy 2.38 or later, reachable over HTTPS (plain HTTP is accepted only o
 ```yaml
 auth-file: /var/lib/ntfy/user.db # users and access rules; keep it on persistent storage
 auth-default-access: deny-all
-cache-duration: "0"
+cache-duration: "1m" # keep requests for a computer that is just starting; without cache-file, in memory only
 attachment-cache-dir: "" # no attachments
 enable-login: false
 enable-signup: false
@@ -32,16 +36,16 @@ message-size-limit: 4K
 behind-proxy: true # set proxy-forwarded-header to what your proxy sends
 visitor-request-limit-burst: 30
 visitor-request-limit-replenish: 10s
-visitor-message-daily-limit: 500
 visitor-subscription-limit: 30
 visitor-topic-creation-limit-burst: 500
 ```
 
-These are starting points. What the limits mean in practice:
+These are starting points. What they mean in practice:
 
+- **`cache-duration`**: with `"0"` nothing is kept and everything still works, but a computer that is just starting misses the request and is reached only at the device's next try. ntfy's own default is 12 hours, and it would keep the requests, and the IP addresses they came from, that long.
 - **`visitor-subscription-limit`** counts open connections per IP address, not topics. Your computer keeps one connection for all its mailboxes, and each device opens one briefly while it connects.
-- **`visitor-topic-creation-limit-burst`** caps how many new topics one IP address can create; it refills at one per minute. Every connection attempt creates a new reply topic. ntfy's default of 100 is easy to use up when a device reconnects often, and then connections, and pairing, fail for every device on that IP address until it refills. Several devices behind one address, or one stuck retrying, hit this first: raise the burst as above, or set `visitor-topic-creation-limit-replenish` (default `1m`) shorter.
-- **The request limits are per IP address** for devices. Your computer's user gets its own tier (below), so its requests count against that user, not its address, with higher limits: devices on the same network, or someone posting junk to a pairing mailbox, can't use up the budget it answers from. **Test** in Settings sends several requests, so running it a few times in a row can still hit a limit: the app then says ntfy's rate limit was hit; wait a minute and try again.
+- **`visitor-topic-creation-limit-burst`** caps how many new topics one IP address can create; it refills at one per minute. An app uses one reply topic per computer until it restarts or its page is reloaded, and a new one for each pairing try. Once the limit is used up, connections and pairing fail for every device on that IP address until it refills, so many devices behind one address need more than ntfy's default of 100.
+- **The request limits are per IP address** for devices. Your computer's user gets its own tier (below), so its requests count against that user, not its address, with higher limits: devices on the same network, or someone posting junk to a pairing mailbox, can't use up the budget it answers from. **Test** in Settings sends several requests, so running it a few times in a row can still hit a limit: the app then says ntfy's rate limit was hit; try again later.
 - **At most 150 mailboxes.** Your computer listens to every mailbox in one subscription: one per paired device, device revoked in the last 30 days, open pairing link, and open [guest link](./guest-links.md). ntfy refuses a subscription of more than 150, and then none of them work. The subscription's URL names them all, 40 to 64 characters each, so nginx's default 8 KB header buffer can run out from about 120; raise `large_client_header_buffers` if you have that many.
 
 Then let anyone post to mailboxes and read their own reply topics, and give each computer its own user, on the environment tier, and token:
@@ -66,7 +70,7 @@ On the computer you want to reach, open **Settings → Sharing & access** and fi
 1. Turn on **Allow encrypted connections**.
 2. Keep the default **ntfy server**, or enter your own server's URL and the **ntfy token** from `ntfy token add`. Keep the suggested **Topic prefix** unless you already set up your ntfy with another one.
 3. Keep the default **Web app URL**, or enter the address of a web app you host yourself. It must be HTTPS (or `localhost`). Pairing links open there ([Web app](#web-app)).
-4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or, with a token, an anonymous user that can read mailboxes. Without a token the computer reads and writes as anyone, so **Test** skips the checks that others are kept out. It works even before you turn encrypted connections on.
+4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or, with a token, an anonymous user that can read mailboxes. Without a token the computer reads and writes as anyone, so **Test** skips the checks that others are kept out. It also says whether the server keeps requests for a computer that is just starting; one that doesn't still works. **Test** works even before you turn encrypted connections on.
 
 Changing these settings needs access-management permission on that computer. Turning off **Allow encrypted connections** closes every encrypted connection to it right away.
 
@@ -177,7 +181,7 @@ The topic prefix can't change while any encrypted device is paired or a [guest l
 - **"This device was removed from …"**: the device was revoked on that computer. Pair it again with a new link, or remove the computer from this device.
 - **"Received … answers that failed verification"**: something else answered in the device's name, or the device's clock is far off. Check the time on both machines.
 - **"Could not open the encrypted connection … both networks may block direct connections"**: ntfy worked, but the two can't reach each other directly, or the connection could not be verified against the computer's signed answer. Check that a STUN server is set, or that they share a LAN, a tailnet, or a reachable public address. One side behind carrier-grade or symmetric NAT (a phone hotspot, for example) needs a relay, which is not supported yet. If they share a network and it keeps failing, something on the network may be intercepting the connection.
-- **"The signaling server … could not be reached, or is rate-limiting this device"**: check the ntfy URL from the device, including its TLS certificate. A browser can't always tell a rate limit from an unreachable server, so if other devices on the same network connect often, wait a minute and retry.
+- **"The signaling server … could not be reached, or is rate-limiting this device"**: check the ntfy URL from the device, including its TLS certificate. A browser can't always tell a rate limit from an unreachable server, so if other devices on the same network connect often, try again later.
 - **"ntfy rate limit hit"**: this device used up its ntfy requests, or shares an address with devices that did. The app waits at least a minute before dialing again; Retry dials at once. Any reason shown after "Before that:" is why the earlier connections failed.
 - **Direct** or **Via NAT traversal** next to the encrypted route in **Settings → Environments → Routes**: how the connection in use found its path. Via NAT traversal means it used the addresses the STUN server reported.
 - **"Encrypted transport could not start"** in the status line: the computer could not download or run the helper. Check that it can reach dl.f10code.app; it keeps retrying while encrypted connections are on.

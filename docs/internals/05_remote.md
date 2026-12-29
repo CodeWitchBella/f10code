@@ -146,9 +146,19 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
 - **Build the peer before spending the code.** A pair offer reserves a peer slot and builds the peer
   before the pairing code is spent, so a refusal or a peer failure leaves the link usable. A failure
   after the spend (sealing, or publishing the answer, e.g. an ntfy 429) revokes the new session, and
-  the link has to be issued again. The slot is reserved before the offer's nonce is recorded, so a
-  resend of an offer dropped as busy is answered once there is room.
-- **Replay state is in memory and fails closed.** A restart reopens the 60 s window; a full window
+  the link has to be issued again.
+- **ntfy keeps offers for a minute.** Answers are sent with `cache=no`. A device sends one offer per try,
+  and a gateway that starts reading during the try still finds it. The gateway asks only for offers
+  younger than the device's 15 s reply window: an older one would spend a pairing link or a guest's
+  budget on a device that gave up. For the same reason it reads the mailboxes only while Node is
+  ready, since an offer it read earlier would be dropped and never come again. A server that keeps
+  nothing works, but a starting gateway is reached at the next try.
+- **Reconnects reuse one reply topic per mailbox and app process.** ntfy holds every new topic for
+  hours and limits them per address and overall. So an answer to an offer the device gave up on can
+  arrive during the next dial. The client remembers its latest nonces and skips such an answer; one
+  with a nonce it never sent still counts as failed verification.
+- **Replay state is in memory and fails closed.** A restart reopens the 60 s window, so an offer
+  ntfy still holds may be answered twice, which the client ignores; a full window
   refuses offers rather than evicting. A nonce is recorded only after its signature verifies, each
   `kid` holds at most a fixed share of the window, and a revoked device past its reply cap is dropped
   before its nonce is recorded, so no single sender can fill it.
