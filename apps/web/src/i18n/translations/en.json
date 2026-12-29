@@ -6087,13 +6087,8 @@
   "c79c264491fe6fdf": "Username",
   "87b0b4cbe64e9021": "Password",
   "7e939fd51dbc46e7": "Unpacking the browser that shows this page. The page opens by itself.",
-  "f20e62d3ef826f67": [
-    "Downloading the browser that shows this page: ",
-    ["downloaded"],
-    " of ",
-    ["total"],
-    " MB. The page opens by itself."
-  ],
+  "6977673b49e1007c": "Downloading the browser that shows this page. The page opens by itself.",
+  "efa45ef2d8031871": [["downloaded"], " of ", ["total"], " MB"],
   "3d000b56e95f3150": "Release control",
   "0633c3bcdcb95b2f": "Take control",
   "38fe552b08cac073": "The browser loaded this page but is not drawing it. Try reloading.",

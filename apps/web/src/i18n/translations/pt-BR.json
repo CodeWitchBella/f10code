@@ -6197,13 +6197,8 @@
   "c79c264491fe6fdf": "Nome de usuário",
   "87b0b4cbe64e9021": "Senha",
   "7e939fd51dbc46e7": "Descompactando o navegador que mostra esta página. A página abrirá sozinha.",
-  "f20e62d3ef826f67": [
-    "Baixando o navegador que mostra esta página: ",
-    ["downloaded"],
-    " de ",
-    ["total"],
-    " MB. A página abrirá sozinha."
-  ],
+  "6977673b49e1007c": "Baixando o navegador que mostra esta página. A página abrirá sozinha.",
+  "efa45ef2d8031871": [["downloaded"], " de ", ["total"], " MB"],
   "3d000b56e95f3150": "Liberar o controle",
   "0633c3bcdcb95b2f": "Assumir o controle",
   "38fe552b08cac073": "O navegador carregou esta página, mas não a está desenhando. Tente recarregar.",

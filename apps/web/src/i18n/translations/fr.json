@@ -6216,13 +6216,8 @@
   "c79c264491fe6fdf": "Nom d’utilisateur",
   "87b0b4cbe64e9021": "Mot de passe",
   "7e939fd51dbc46e7": "Décompression du navigateur qui affiche cette page. La page s'ouvrira toute seule.",
-  "f20e62d3ef826f67": [
-    "Téléchargement du navigateur qui affiche cette page : ",
-    ["downloaded"],
-    " sur ",
-    ["total"],
-    " Mo. La page s'ouvrira toute seule."
-  ],
+  "6977673b49e1007c": "Téléchargement du navigateur qui affiche cette page. La page s'ouvrira toute seule.",
+  "efa45ef2d8031871": [["downloaded"], " sur ", ["total"], " Mo"],
   "3d000b56e95f3150": "Rendre le contrôle",
   "0633c3bcdcb95b2f": "Prendre le contrôle",
   "38fe552b08cac073": "Le navigateur a chargé cette page mais ne l'affiche pas. Essayez de la recharger.",

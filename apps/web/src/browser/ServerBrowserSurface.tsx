@@ -629,7 +629,10 @@ export function ServerBrowserSurface(props: {
           controlChanged(null);
           clearInput();
         },
-        onHostSetup: setHostSetup,
+        onHostSetup: (setup) => {
+          setInstalling(null);
+          setHostSetup(setup);
+        },
         onUnavailable: (reason) => {
           setInstalling(null);
           setUnavailable(reason);
@@ -1236,12 +1239,18 @@ export function ServerBrowserSurface(props: {
         </div>
       ) : null}
       {visible && installing !== null ? (
-        <div className="visible absolute inset-0 z-20 flex items-center justify-center bg-background p-4 text-center">
-          <p role="status" className="max-w-sm text-sm text-muted-foreground tabular-nums">
+        <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-1 bg-background p-4 text-center text-sm text-muted-foreground">
+          <p role="status" className="max-w-sm">
             {installing.unpacking
               ? gt`Unpacking the browser that shows this page. The page opens by itself.`
-              : gt`Downloading the browser that shows this page: ${{ downloaded: megabytes(installing.downloadedBytes) }} of ${{ total: megabytes(installing.totalBytes) }} MB. The page opens by itself.`}
+              : gt`Downloading the browser that shows this page. The page opens by itself.`}
           </p>
+          {/* Outside the status, so a screen reader doesn't read out every step. */}
+          {installing.unpacking ? null : (
+            <p className="tabular-nums">
+              {gt`${{ downloaded: megabytes(installing.downloadedBytes) }} of ${{ total: megabytes(installing.totalBytes) }} MB`}
+            </p>
+          )}
         </div>
       ) : null}
       {visible && unavailable !== null ? (

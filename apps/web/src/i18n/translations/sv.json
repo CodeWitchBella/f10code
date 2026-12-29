@@ -6150,13 +6150,8 @@
   "c79c264491fe6fdf": "Användarnamn",
   "87b0b4cbe64e9021": "Lösenord",
   "7e939fd51dbc46e7": "Packar upp webbläsaren som visar sidan. Sidan öppnas av sig själv.",
-  "f20e62d3ef826f67": [
-    "Laddar ner webbläsaren som visar sidan: ",
-    ["downloaded"],
-    " av ",
-    ["total"],
-    " MB. Sidan öppnas av sig själv."
-  ],
+  "6977673b49e1007c": "Laddar ner webbläsaren som visar sidan. Sidan öppnas av sig själv.",
+  "efa45ef2d8031871": [["downloaded"], " av ", ["total"], " MB"],
   "3d000b56e95f3150": "Släpp kontrollen",
   "0633c3bcdcb95b2f": "Ta kontrollen",
   "38fe552b08cac073": "Webbläsaren har läst in sidan men ritar inte upp den. Försök läsa in den igen.",

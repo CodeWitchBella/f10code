@@ -6923,13 +6923,8 @@
   "c79c264491fe6fdf": "Nazwa użytkownika",
   "87b0b4cbe64e9021": "Hasło",
   "7e939fd51dbc46e7": "Rozpakowywanie przeglądarki, która wyświetla tę stronę. Strona otworzy się sama.",
-  "f20e62d3ef826f67": [
-    "Pobieranie przeglądarki, która wyświetla tę stronę: ",
-    ["downloaded"],
-    " z ",
-    ["total"],
-    " MB. Strona otworzy się sama."
-  ],
+  "6977673b49e1007c": "Pobieranie przeglądarki, która wyświetla tę stronę. Strona otworzy się sama.",
+  "efa45ef2d8031871": [["downloaded"], " z ", ["total"], " MB"],
   "3d000b56e95f3150": "Zwolnij kontrolę",
   "0633c3bcdcb95b2f": "Przejmij kontrolę",
   "38fe552b08cac073": "Przeglądarka wczytała tę stronę, ale jej nie rysuje. Spróbuj odświeżyć.",
