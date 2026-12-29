@@ -291,6 +291,9 @@ export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
 
+/** An unreachable feed must not hold up the update for longer. */
+const APP_CHECK_WAIT_MS = 5_000;
+
 function SidebarUpdateControl() {
   const state = useDesktopUpdateState();
   const gt = useGT();
@@ -300,6 +303,7 @@ function SidebarUpdateControl() {
   const [isActionPending, setIsActionPending] = useState(false);
   const [providerCheck, setProviderCheck] = useState<"button" | "dialog" | null>(null);
   const isCheckingProviders = providerCheck === "button";
+  const [isAppCheckPending, setIsAppCheckPending] = useState(false);
   const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
   const [checkAnimationKey, setCheckAnimationKey] = useState(0);
   const [releaseNotesPopoverHandle] = useState(() => PopoverCreateHandle());
@@ -401,6 +405,13 @@ function SidebarUpdateControl() {
         bridge && action !== "install" && canCheckForUpdate(state)
           ? bridge.checkForUpdate()
           : undefined;
+      if (appCheck) {
+        setIsAppCheckPending(true);
+        const timeout = new Promise((resolve) => setTimeout(resolve, APP_CHECK_WAIT_MS));
+        void Promise.allSettled([Promise.race([appCheck, timeout])]).then(() =>
+          setIsAppCheckPending(false),
+        );
+      }
       void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
         setProviderCheck(null),
       );
@@ -515,6 +526,7 @@ function SidebarUpdateControl() {
       }
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
+      versionPending={isAppCheckPending}
       onConfirm={() => void runEverything()}
     />
   );
