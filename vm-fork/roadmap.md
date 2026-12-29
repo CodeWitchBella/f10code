@@ -5,9 +5,19 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 ## Next, in order
 
-The cut is **everyday VM use**: gaps you hit when working in a VM thread. Agreed on 2026-12-26.
+The cut is **ready to announce, part 2**. Agreed on 2026-12-29.
 
-No items are left in it.
+1. **`vm:prove` before each nightly.** If a check fails, nothing is published. x64 only: GitHub's ARM runners
+   have no KVM.
+2. **Download-only hosts on the network allowlist.** Threads and setup need package registries, but
+   some take publishes on the same host (`registry.npmjs.org`), so allowing one lets anything in the VM
+   publish the project's source. For a host marked download only, the proxy allows just `GET` and
+   `HEAD`. That means intercepting its TLS, which the proxy does today only to add a credential. A
+   `GET` can still carry data out in its URL.
+3. **Small fixes:** the gateway's rough edges, and the leftovers of the last two cuts, all listed below.
+4. **Checks on real installs:** the packaged desktop app and Flatpak, also on Ubuntu, with a real Claude
+   turn, a VM preview and guest links.
+5. **Android links on the marketing site** point to F10's app once its first Stable APK is out.
 
 ## Later
 
@@ -15,12 +25,6 @@ No items are left in it.
   agent open, read and click in one.
 - **More providers.** ACP providers and Codex, which needs one app-server per VM. Codex may be the easier
   first: one login for the proxy to add, where each ACP agent has its own.
-- **Download-only hosts on the network allowlist.** Threads and setup need package registries, but
-  some take publishes on the same host (`registry.npmjs.org`), so allowing one lets anything in the VM
-  publish the project's source. For a host marked download only, the proxy allows just `GET` and
-  `HEAD`. That means intercepting its TLS, which the proxy does today only to add a credential. A
-  `GET` can still carry data out in its URL.
-
 - **Machine linking is off** until it works over WebRTC (`MachineLinking` in
   `apps/server/src/machineLinking.ts`). Before turning it on, settle VM launches on a linked
   machine: MCP refuses them (`McpToolAccess.routed`), because a peer that predates VM threads would
@@ -30,7 +34,6 @@ No items are left in it.
   opens, and the X11 refusal.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
-- **CI.** `vm:prove` in CI on KVM-capable runners.
 - **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
   hidden there, since its tools aren't in the sandbox; investigate a way to reach them.
 - **Open in external terminal**, on every build. No portal or URL scheme opens one, so in the
