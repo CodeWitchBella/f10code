@@ -83,6 +83,8 @@ export const ServerInstallation = Schema.Union([
   }),
   // The `f10code-server` package, which apt updates.
   Schema.Struct({ kind: Schema.Literal("deb") }),
+  // The desktop app's Flatpak, whose repository can lag behind the servers' feeds.
+  Schema.Struct({ kind: Schema.Literal("flatpak") }),
 ]);
 export type ServerInstallation = typeof ServerInstallation.Type;
 

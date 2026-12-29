@@ -100,13 +100,14 @@ export function useUpdateEverything(
       ? npmReleaseAtom(appTrack)
       : noRegistryLookupAtom,
   );
+  const appTarget = localUpdateVersion ?? APP_VERSION;
   const targetVersion = resolveFleetTargetVersion(
-    localUpdateVersion ?? APP_VERSION,
+    appTarget,
     AsyncResult.isSuccess(registry) ? (registry.value?.version ?? null) : null,
   );
   const { targets: servers, skipped } = channelSwitch
     ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
-    : collectServerUpdateTargets(machines, targetVersion, resolve, appTrack);
+    : collectServerUpdateTargets(machines, targetVersion, resolve, appTrack, appTarget);
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
   const moving = servers.filter((server) => server.trackOnly !== true);
   const restarts = collectRestartingMachines(machines, moving, localUpdateVersion !== null);

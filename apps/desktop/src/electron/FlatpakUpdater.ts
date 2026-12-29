@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { DesktopManualUpdate } from "@t3tools/contracts";
-import { type ReleaseTrack, updateFeedFileName } from "@t3tools/shared/cliRelease";
+import { flatpakUpdateFeedFileName, type ReleaseTrack } from "@t3tools/shared/cliRelease";
 import {
   FLATPAK_ALLOW_UPDATES_COMMAND,
   FLATPAK_UPDATE_COMMAND,
@@ -139,7 +139,7 @@ export const make = (installedChannel: ReleaseTrack): ElectronUpdater["Service"]
       events.emit("update-not-available");
       return;
     }
-    const url = `${feedUrl.replace(/\/+$/, "")}/flatpak-${updateFeedFileName(installedChannel, "linux", HostProcess.Architecture.defaultValue())}`;
+    const url = `${feedUrl.replace(/\/+$/, "")}/${flatpakUpdateFeedFileName(installedChannel, HostProcess.Architecture.defaultValue())}`;
     const response = await Electron.net.fetch(url, { cache: "no-store" });
     // No Flatpak of this track and architecture has been published yet.
     if (response.status === 404) {

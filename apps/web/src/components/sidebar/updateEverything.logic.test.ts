@@ -138,6 +138,36 @@ describe("collectServerUpdateTargets", () => {
       ["wsl-backend", "update T3 Code on that machine"],
     ]);
   });
+
+  it("moves a Flatpak only to the release this app found, not to the registry's newer one", () => {
+    const flatpak = (id: string, version: string): UpdateEverythingMachine => {
+      const base = machine(id, version, "desktop-managed");
+      const { environment } = base.serverConfig!;
+      const capabilities = {
+        ...environment.capabilities,
+        serverInstallation: { kind: "flatpak" as const },
+      };
+      return {
+        ...base,
+        serverConfig: { ...base.serverConfig!, environment: { ...environment, capabilities } },
+      };
+    };
+    const { targets } = collectServerUpdateTargets(
+      [
+        machine("service", "0.0.48", "boot-service"),
+        flatpak("behind", "0.0.48"),
+        flatpak("current", "0.0.49"),
+      ],
+      "0.0.50",
+      undefined,
+      "latest",
+      "0.0.49",
+    );
+    expect(targets.map((target) => [target.serverLabel, target.targetVersion])).toEqual([
+      ["service", "0.0.50"],
+      ["behind", "0.0.49"],
+    ]);
+  });
 });
 
 describe("collectChannelSwitchTargets", () => {

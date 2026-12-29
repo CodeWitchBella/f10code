@@ -44,15 +44,18 @@ export function canUpdateEnvironmentProvider(provider: ServerProvider) {
 /** What a server reports of its install. */
 export type InstalledServer = Pick<
   ExecutionEnvironmentDescriptor,
-  "serverVersion" | "releaseTrack"
->;
+  "serverVersion" | "releaseTrack" | "platform"
+> & { readonly capabilities: Pick<ExecutionEnvironmentCapabilities, "serverInstallation"> };
 
 export async function findEnvironmentUpdate(
-  { serverVersion, releaseTrack }: InstalledServer,
+  { serverVersion, releaseTrack, platform, capabilities }: InstalledServer,
   signal: AbortSignal,
 ) {
   const track = releaseTrackOf(serverVersion, releaseTrack);
-  const response = await fetch(serverUpdateFeedUrl(track), { signal });
+  const flatpakArch =
+    capabilities.serverInstallation?.kind === "flatpak" ? platform.arch : undefined;
+  const response = await fetch(serverUpdateFeedUrl(track, flatpakArch), { signal });
+  if (response.status === 404 && flatpakArch !== undefined) return null;
   if (!response.ok && response.status !== 404) {
     throw new Error(
       (await getMessages())(

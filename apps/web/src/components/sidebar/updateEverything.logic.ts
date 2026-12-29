@@ -120,13 +120,15 @@ export function resolveFleetTargetVersion(
 }
 
 /** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
- * Desktop-managed servers use their own feed. Each server's updater checks that it can install the
+ * Desktop-managed servers use their own feed. A Flatpak's can lag behind the registry, so it moves to
+ * `flatpakVersion`, the one this app found. Each server's updater checks that it can install the
  * release before it restarts, so no registry precheck runs here. */
 export function collectServerUpdateTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
   targetVersion: string,
   resolve: MessageResolver = mSource,
   targetTrack: ReleaseTrack = releaseTrackOf(targetVersion, undefined),
+  flatpakVersion: string = targetVersion,
 ): {
   readonly targets: ServerUpdateTarget[];
   readonly skipped: SkippedMachine[];
@@ -136,9 +138,13 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
+    const machineVersion =
+      config?.environment.capabilities.serverInstallation?.kind === "flatpak"
+        ? flatpakVersion
+        : targetVersion;
     if (
       config !== null &&
-      resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
+      resolveVersionMismatch(config.environment.serverVersion, machineVersion) === null
     ) {
       continue;
     }
@@ -184,7 +190,7 @@ export function collectServerUpdateTargets(
       selfUpdate,
       installation: config.environment.capabilities.serverInstallation,
       desktopAppUpdate,
-      targetVersion,
+      targetVersion: machineVersion,
     };
     targets.push(target);
   }

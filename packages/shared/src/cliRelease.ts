@@ -128,6 +128,10 @@ export function updateFeedFileName(
   return `${channel}.yml`;
 }
 
+/** The feed of the desktop app's Flatpak, which names a release once the Flatpak repository has it. */
+export const flatpakUpdateFeedFileName = (channel: ReleaseTrack, arch: string): string =>
+  `flatpak-${updateFeedFileName(channel, "linux", arch)}`;
+
 /** Whether a track switch may install `found` after its database check cleared `checked`: any build
  * the switch's track can offer at least as new, since later releases only add migrations. */
 export function acceptsTrackSwitchRelease(
@@ -150,10 +154,16 @@ export const updateFeedVersion = (feed: string): string | undefined =>
 
 /**
  * The feed naming `track`'s newest release, for a client that doesn't know the server's platform:
- * F10 Code's servers are Linux only, and both architectures publish together.
+ * F10 Code's servers are Linux only, and both architectures publish together. The Flatpak's don't,
+ * so a server in it needs its `flatpakArch`; its feed is missing until the first one is published.
  */
-export const serverUpdateFeedUrl = (track: ReleaseTrack): string =>
-  releaseAssetUrl(RELEASE_FEED_URL, updateFeedFileName(track, "linux", "x64"));
+export const serverUpdateFeedUrl = (track: ReleaseTrack, flatpakArch?: string): string =>
+  releaseAssetUrl(
+    RELEASE_FEED_URL,
+    flatpakArch === undefined
+      ? updateFeedFileName(track, "linux", "x64")
+      : flatpakUpdateFeedFileName(track, flatpakArch),
+  );
 
 /** The release `feed` names when it is newer than `currentVersion`; null when it isn't; undefined when it names none. */
 export function newerFeedRelease(currentVersion: string, feed: string): string | null | undefined {

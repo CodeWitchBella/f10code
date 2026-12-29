@@ -67,8 +67,9 @@ describe("environment release checks", () => {
         async (url: string) => new Response(feeds[url] ?? null, { status: feeds[url] ? 200 : 404 }),
       ),
     );
-    const nightly = { releaseTrack: "nightly" as const };
-    const stable = { releaseTrack: "latest" as const };
+    const linux = { platform: { os: "linux", arch: "x64" }, capabilities: {} } as const;
+    const nightly = { ...linux, releaseTrack: "nightly" as const };
+    const stable = { ...linux, releaseTrack: "latest" as const };
     expect(
       await findEnvironmentUpdate({ serverVersion: "0.1.16-f10.930", ...nightly }, signal),
     ).toBe("0.1.16-f10.940");
@@ -80,11 +81,25 @@ describe("environment release checks", () => {
     );
     // Servers from before both tracks shared one build report no track; their version names it.
     expect(
-      await findEnvironmentUpdate({ serverVersion: "0.1.15-nightly.20261222.930" }, signal),
+      await findEnvironmentUpdate(
+        { ...linux, serverVersion: "0.1.15-nightly.20261222.930" },
+        signal,
+      ),
     ).toBe("0.1.16-f10.940");
     delete feeds["https://dl.f10code.app/releases/latest-linux.yml"];
-    await expect(findEnvironmentUpdate({ serverVersion: "0.1.16-f10.1" }, signal)).rejects.toThrow(
-      "No stable release",
-    );
+    await expect(
+      findEnvironmentUpdate({ ...linux, serverVersion: "0.1.16-f10.1" }, signal),
+    ).rejects.toThrow("No stable release");
+    // The Flatpak repository can lag behind, for one architecture too.
+    feeds["https://dl.f10code.app/releases/flatpak-nightly-linux.yml"] =
+      "version: 0.1.16-f10.935\n";
+    const inFlatpak = (arch: "x64" | "arm64") => ({
+      serverVersion: "0.1.16-f10.930",
+      releaseTrack: "nightly" as const,
+      platform: { os: "linux" as const, arch },
+      capabilities: { serverInstallation: { kind: "flatpak" as const } },
+    });
+    expect(await findEnvironmentUpdate(inFlatpak("x64"), signal)).toBe("0.1.16-f10.935");
+    expect(await findEnvironmentUpdate(inFlatpak("arm64"), signal)).toBeNull();
   });
 });

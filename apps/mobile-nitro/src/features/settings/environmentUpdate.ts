@@ -1,4 +1,7 @@
-import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import type {
+  ExecutionEnvironmentCapabilities,
+  ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts";
 import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import { newerFeedRelease, releaseTrackOf, serverUpdateFeedUrl } from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
@@ -19,14 +22,22 @@ export class ReleaseNotFoundError extends Schema.TaggedError<ReleaseNotFoundErro
 }
 
 /** What a server reports of its install. */
-type InstalledServer = Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "releaseTrack">;
+type InstalledServer = Pick<
+  ExecutionEnvironmentDescriptor,
+  "serverVersion" | "releaseTrack" | "platform"
+> & { readonly capabilities: Pick<ExecutionEnvironmentCapabilities, "serverInstallation"> };
 
-const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(function* ({
-  serverVersion,
-  releaseTrack,
-}: InstalledServer) {
+const flatpakArchOf = ({ capabilities, platform }: InstalledServer) =>
+  capabilities.serverInstallation?.kind === "flatpak" ? platform.arch : undefined;
+
+const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(function* (
+  server: InstalledServer,
+) {
+  const { serverVersion, releaseTrack } = server;
   const track = releaseTrackOf(serverVersion, releaseTrack);
-  const response = yield* HttpClient.get(serverUpdateFeedUrl(track));
+  const flatpakArch = flatpakArchOf(server);
+  const response = yield* HttpClient.get(serverUpdateFeedUrl(track, flatpakArch));
+  if (response.status === 404 && flatpakArch !== undefined) return null;
   const version =
     response.status === 404
       ? undefined
@@ -44,7 +55,8 @@ export const checkEnvironmentUpdate = createRuntimeCommand(connectionAtomRuntime
   label: "nitro:settings:check-environment-update",
   concurrency: {
     mode: "singleFlight",
-    key: (server: InstalledServer) => `${server.serverVersion} ${server.releaseTrack}`,
+    key: (server: InstalledServer) =>
+      `${server.serverVersion} ${server.releaseTrack} ${flatpakArchOf(server)}`,
   },
   execute: (server: InstalledServer) =>
     findEnvironmentUpdate(server).pipe(Effect.timeout("20 seconds")),
