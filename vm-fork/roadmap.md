@@ -72,7 +72,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   app's connection code.
 - **Smaller host reads.** The skill scan's cwd and the turn-start reservation lock key use the host
   project root for VM threads; they read and lock only.
-- **`HandoffGit.test.ts` fails where the user's Git config has `submodule.recurse=true`.**
 - **Agent HTML can't `fetch()` its own files**, over direct HTTP or an encrypted connection (tags
   such as script, link and img work). Allow it once a safe CORS path exists, e.g. the server sending
   `Access-Control-Allow-Origin: null` on HTML-grant assets, for direct HTTP and `f10render` alike.
