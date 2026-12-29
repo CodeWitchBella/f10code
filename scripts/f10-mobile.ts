@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Builds what a release publishes for the Android app, under its bucket keys: the APK, and the
-// over-the-air update for installed apps with the same runtime version. It needs no keys and signs
-// nothing: scripts/f10-mobile-release.sh signs both and uploads them. An update names no track, since
-// Stable later gets the same signed one that Nightly has.
+// over-the-air update for installed apps with the same runtime version. With the APK comes the same
+// app as a bundle for Google Play. It needs no keys and signs nothing: scripts/f10-mobile-release.sh
+// signs all three and uploads the first two. An update names no track, since Stable later gets the
+// same signed one that Nightly has.
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect has no X.509 and no MD5.
 import * as NodeCrypto from "node:crypto";
 
@@ -202,6 +203,7 @@ const buildApk = Effect.fn("f10Mobile.buildApk")(function* (input: {
   };
   const env = { ...(yield* expoEnvironment(release)), ANDROID_HOME: sdk };
 
+  const forPhones = input.abi === "arm64-v8a";
   const node = yield* HostProcess.ExecutablePath;
   yield* run(node, ["scripts/mobile-rtc-native.ts", input.abi], { cwd: repo });
   yield* run(
@@ -212,7 +214,12 @@ const buildApk = Effect.fn("f10Mobile.buildApk")(function* (input: {
   const android = path.join(app, "android");
   yield* run(
     path.join(android, "gradlew"),
-    ["app:assembleRelease", `-PreactNativeArchitectures=${input.abi}`, "--no-daemon"],
+    [
+      "app:assembleRelease",
+      ...(forPhones ? ["app:bundleRelease"] : []),
+      `-PreactNativeArchitectures=${input.abi}`,
+      "--no-daemon",
+    ],
     { cwd: android, env },
   );
   const built = path.join(android, "app/build/outputs/apk/release/app-release-unsigned.apk");
@@ -230,14 +237,20 @@ const buildApk = Effect.fn("f10Mobile.buildApk")(function* (input: {
     return yield* fail(`The APK is not a release build of ${expected}.`);
   }
 
-  const name = `F10-Code-${input.version}-${input.abi === "arm64-v8a" ? "arm64" : input.abi}.apk`;
-  const key = `android/apk/v${input.version}/${name}`;
-  const target = path.join(input.out, key);
-  yield* fs.makeDirectory(path.dirname(target), { recursive: true });
-  yield* fs.copyFile(built, target);
-  yield* Console.log(
-    `Wrote ${target}. It is unsigned, so no phone installs it: f10-mobile-release.sh signs it.`,
-  );
+  const name = `F10-Code-${input.version}-${forPhones ? "arm64" : input.abi}`;
+  const write = Effect.fn("f10Mobile.writeApp")(function* (from: string, key: string) {
+    const target = path.join(input.out, key);
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+    yield* fs.copyFile(from, target);
+    yield* Console.log(`Wrote ${target}, unsigned: f10-mobile-release.sh signs it.`);
+  });
+  yield* write(built, `android/apk/v${input.version}/${name}.apk`);
+  if (forPhones) {
+    yield* write(
+      path.join(android, "app/build/outputs/bundle/release/app-release.aab"),
+      `play/${name}.aab`,
+    );
+  }
 });
 
 const buildUpdate = Effect.fn("f10Mobile.buildUpdate")(function* (input: {
@@ -334,7 +347,7 @@ const command = Command.make("f10-mobile").pipe(
       buildApk,
     ).pipe(
       Command.withDescription(
-        "Write the unsigned android/apk/v<version>/F10-Code-<version>-<arch>.apk.",
+        "Write the unsigned android/apk/v<version>/F10-Code-<version>-<arch>.apk, and for arm64-v8a the same app for Google Play, play/F10-Code-<version>-arm64.aab.",
       ),
     ),
     Command.make("build-update", { version, out, otaUrl }, buildUpdate).pipe(

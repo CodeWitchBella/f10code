@@ -1212,7 +1212,9 @@ jobs:
           F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
         run: scripts/f10-apt.sh publish apt "$VERSION" nightly
 
-  # The Android app: an OTA update with every release, and an APK when the native side changed.
+  # The Android app: an OTA update with every release, and an APK when the native side changed, with
+  # the same app as a bundle, which someone uploads to Google Play by hand. The APK doesn't go out
+  # without its bundle: no later release would build that one.
   # Nothing waits for these jobs, so a failure never holds back the rest of the release. This one runs
   # the dependencies' install scripts and Gradle, so it has no secrets, and what it builds is unsigned.
   mobile_build:
@@ -1263,7 +1265,7 @@ jobs:
 
       # Before the update, whose build time is then the newer one: a phone never takes an update
       # older than the one inside its APK.
-      - name: Build APK
+      - name: Build APK and bundle
         if: steps.plan.outputs.apk == 'true'
         run: |
           set -euo pipefail
@@ -1350,6 +1352,7 @@ jobs:
           path: build
 
       - name: Sign
+        id: sign
         if: steps.keys.outputs.signed == 'true'
         env:
           KEYSTORE: ${{ secrets.F10_MOBILE_KEYSTORE_BASE64 }}
@@ -1363,6 +1366,11 @@ jobs:
           (umask 077; base64 -d <<<"$KEYSTORE" > "$keys/apk.keystore"; printf '%s\n' "$OTA_KEY" > "$keys/ota.pem")
           export F10_MOBILE_KEYSTORE_FILE="$keys/apk.keystore" F10_MOBILE_OTA_PRIVATE_KEY_FILE="$keys/ota.pem"
           env -u KEYSTORE -u OTA_KEY scripts/f10-mobile-release.sh sign build "$VERSION" "$RUNTIME" signed
+          # Apart from what mobile_publish gets.
+          if [[ -d signed/play ]]; then
+            mv signed/play play
+            echo "bundle=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload signed app
         if: steps.keys.outputs.signed == 'true'
@@ -1372,6 +1380,24 @@ jobs:
           path: signed
           if-no-files-found: error
           retention-days: 1
+
+      - name: Upload bundle for Google Play
+        if: steps.sign.outputs.bundle == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-bundle-${{ needs.preflight.outputs.version }}
+          path: play
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+      - name: Tell about the bundle
+        if: steps.sign.outputs.bundle == 'true'
+        run: |
+          set -euo pipefail
+          text="There is a new Android bundle for Google Play, play-bundle-$VERSION: docs/operations/06_f10-release.md#google-play"
+          echo "::notice::$text"
+          echo "$text" >> "$GITHUB_STEP_SUMMARY"
 
   # After the nightly, so the app is never newer than what computers can update to. The same update
   # waits beside the staged release for f10-promote.yml to publish it to Stable. This job can't move

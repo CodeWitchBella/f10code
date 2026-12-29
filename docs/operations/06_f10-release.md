@@ -489,7 +489,7 @@ R2 serves files as they are, so rules in the Cloudflare dashboard do the rest. P
 
 ## Android app
 
-There is one app, "F10 Code" (`app.f10code.mobile`), for arm64 phones. Every release publishes its JavaScript as a signed OTA update ([expo-updates](https://docs.expo.dev/technical-specs/expo-updates-1/)), and an APK only when the native side changed. Nightly and Stable are the same app: the track is which update it takes, which it asks for with the `expo-channel-name` header. [`f10-mobile.ts`](../../scripts/f10-mobile.ts) builds it, and [`f10-mobile-release.sh`](../../scripts/f10-mobile-release.sh) signs and publishes it. There is no Play Store release and no iOS app yet.
+There is one app, "F10 Code" (`app.f10code.mobile`), for arm64 phones. Every release publishes its JavaScript as a signed OTA update ([expo-updates](https://docs.expo.dev/technical-specs/expo-updates-1/)), and an APK only when the native side changed. Nightly and Stable are the same app: the track is which update it takes, which it asks for with the `expo-channel-name` header. [`f10-mobile.ts`](../../scripts/f10-mobile.ts) builds it, and [`f10-mobile-release.sh`](../../scripts/f10-mobile-release.sh) signs and publishes it. The same app goes on [Google Play](#google-play) by hand. There is no iOS app yet.
 
 An update runs only in an APK with the same runtime version, a hash of everything native. A phone whose APK has another one gets no more updates until it installs the new APK. The app offers that APK itself, except when Google Play installed it: Play forbids that, so there a new native build arrives only through Play.
 
@@ -526,6 +526,7 @@ Phones refuse every update whose response has no `expo-protocol-version` header,
 ### Pipeline
 
 - `mobile_build` runs dependencies' code and Gradle, so it has no secrets, and what it builds is unsigned. `mobile_sign` has the keys, installs nothing and runs only code of a commit on `main`. It checks that the APK is a release build of our app with the update's runtime version. It can't tell whether a dependency tampered with the build.
+- With each APK, the same Gradle run builds the app as a bundle (`.aab`) for Google Play, and `mobile_sign` checks and signs that too. A bundle that fails holds back the app, because the next build would find its APK published and make neither. The bundle never reaches a bucket.
 - `mobile_sign` signs two manifests, one per track, which differ only in the update's ID and, by a millisecond, its creation time. expo-updates stores an update with the headers it was first fetched with and doesn't change them when the same ID comes back on the other track, so a phone that switched tracks would never start it. It also refuses a second update with the same creation time.
 - `mobile_publish` runs after the nightly. It uploads every file before the one that names it: assets, APK, Nightly's manifest, then the `latest.json` files. So a run that stopped halfway can be repeated. It then stages Stable's signed manifest, its version and its APK's `latest.json` as `staging/v<version>/mobile/`, and last checks that each track gets its own manifest, with that header. That check failing alone means a Cloudflare rule: everything is published and staged.
 - Promotion copies those files to `mobile/pending/v<version>/`, and `f10-promote.yml`'s Android step publishes them to Stable, without needing the signing key. If that fails, the next promotion run tries again. Holds and promotion by name include the app. A build staged without one is promoted without it.
@@ -542,6 +543,16 @@ A new APK is offered to Nightly's phones with the nightly that built it, and to 
 3. Make the [keys](#android-keys), then commit both certificates to `apps/mobile/certs/`.
 4. Run `f10-release.yml` by hand. It builds the first APK and offers it to Nightly.
 5. Stable has neither an APK nor an update until a build with the app is promoted. Wait a week, or run `f10-promote.yml` with that `version` once the whole release run is done. That promotes the server, Flatpak, .debs and web app of that version too.
+
+### Google Play
+
+Play Console takes the signed bundle by hand; CI has no access to it. A run that built an APK says so in its summary and keeps the bundle for 90 days as the artifact `play-bundle-<version>`, which any GitHub user can download.
+
+1. Choose the version. For production, only the one in [Stable's `latest.json`](https://dl.f10code.app/android/stable/latest.json); a newer one only for a testing track. A run whose nightly was never published has a bundle too, so check that the version is out.
+2. `gh run download -R CodeWitchBella/f10code -n play-bundle-<version>`
+3. In Play Console, create a release on the internal testing track, upload the `.aab`, and install it from there on a phone. Then promote that release to the next track instead of uploading it again.
+
+Version codes only go up: Play takes each one once, and phones never go back to a lower one. So don't put a version on a track after a newer one. JavaScript changes reach Play's installs as OTA updates, so Play needs a new release only when there is a new bundle.
 
 ### Android keys
 

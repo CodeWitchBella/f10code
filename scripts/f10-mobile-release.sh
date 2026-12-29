@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Signs and publishes the Android app that scripts/f10-mobile.ts builds: an OTA update with every
-# release, and an APK when the native side changed. CI runs this from f10-release.yml,
+# release, and an APK when the native side changed. Of that APK's bundle for Google Play it only
+# signs: someone uploads that by hand. CI runs this from f10-release.yml,
 # f10-promote.yml and f10-mobile-rollback.yml.
 # Runbook: docs/operations/06_f10-release.md#android-app.
 set -euo pipefail
@@ -11,7 +12,8 @@ Usage: scripts/f10-mobile-release.sh <command>
 
   plan <version> <runtime>          Print apk=true when no APK with that runtime version is the newest
   sign <build> <version> <runtime> <out>
-                                    Sign a build's update for each track, and its APK if it has one
+                                    Sign a build's update for each track, and its APK if it has one,
+                                    with the APK's bundle for Google Play in <out>/play
   publish <signed> <version>        Publish it to Nightly, and put what to stage in <signed>/staged
   stage <dir> <version>             Stage <signed>/staged for f10-release.sh promote
   publish-pending                   Publish the newest promoted build to Stable
@@ -20,7 +22,7 @@ Usage: scripts/f10-mobile-release.sh <command>
   publish-rollback <dir> <runtime> <nightly|stable>
 
 sign needs F10_MOBILE_OTA_PRIVATE_KEY_FILE, and for an APK F10_MOBILE_KEYSTORE_FILE,
-F10_MOBILE_KEYSTORE_PASSWORD and ANDROID_HOME. The certificates of both keys are in
+F10_MOBILE_KEYSTORE_PASSWORD, ANDROID_HOME and a JDK. The certificates of both keys are in
 apps/mobile/certs.
 
 F10_FEED is the release bucket's root (default r2:f10code-dl) and F10_OTA_FEED the update bucket's
@@ -227,29 +229,34 @@ check_update() {
   done < <(jq -r '[.launchAsset, .assets[]?][] | [.url, .hash] | @tsv' "$body")
 }
 
-apk_runtime() {
+app_runtime() {
   local aapt2="$1" apk="$2" id value
   id="$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk" |
-    sed -n '/EXPO_RUNTIME_VERSION"/{n;s/.*=@\(0x[0-9a-f]*\).*/\1/p;}')"
+    sed -n '/EXPO_RUNTIME_VERSION"/{n;s/.*=@\([^ ]*\).*/\1/p;}')"
   [[ -n "$id" ]] || die "$apk has no runtime version"
-  value="$("$aapt2" dump resources "$apk" | sed -n "/resource $id /{n;s/.*\"\(.*\)\".*/\1/p;}")"
+  # An APK's manifest names the resource by number, a bundle's by name.
+  value="$("$aapt2" dump resources "$apk" | sed -nE "\\#resource ($id .*|0x[0-9a-f]+ $id)\$#{n;s/.*\"(.*)\".*/\1/p;}")"
   # The fingerprint policy keeps it in a file, which the build writes.
   if [[ "$value" == file:fingerprint ]]; then unzip -p "$apk" assets/fingerprint; else printf '%s' "$value"; fi
 }
 
-sign_apk() {
-  local unsigned="$1" version="$2" runtime="$3" out="$4" tools badging code apk="$4/F10-Code-$2-arm64.apk"
-  : "${F10_MOBILE_KEYSTORE_FILE:?}" "${F10_MOBILE_KEYSTORE_PASSWORD:?}" "${ANDROID_HOME:?}"
-  tools="$(printf '%s\n' "$ANDROID_HOME"/build-tools/*.*.* | grep -E '/[0-9.]+$' | sort -V | tail -1)"
-  badging="$("$tools/aapt2" dump badging "$unsigned")"
-  # What is signed can be installed over the app, so only a release build of this version is.
+# What is signed can be installed over the app, so only a release build of this version is. Prints the
+# version code.
+check_app() {
+  local aapt2="$1" unsigned="$2" version="$3" runtime="$4" badging
+  badging="$("$aapt2" dump badging "$unsigned")" || die "$unsigned is not an app"
   grep -qF "package: name='$package' " <<<"$badging" || die "$unsigned is not $package"
   grep -qF " versionName='$version' " <<<"$badging" || die "$unsigned is not $version"
   ! grep -q '^application-debuggable' <<<"$badging" || die "$unsigned is a debug build"
   grep -qx "native-code: 'arm64-v8a'" <<<"$badging" || die "$unsigned is not for arm64-v8a alone"
-  [[ "$(apk_runtime "$tools/aapt2" "$unsigned")" == "$runtime" ]] ||
+  [[ "$(app_runtime "$aapt2" "$unsigned")" == "$runtime" ]] ||
     die "$unsigned was built for another runtime version, so it would never see an update for $runtime"
-  code="$(sed -nE "s/^package:.* versionCode='([0-9]+)'.*/\1/p" <<<"$badging")"
+  sed -nE "s/^package:.* versionCode='([0-9]+)'.*/\1/p" <<<"$badging"
+}
+
+sign_apk() {
+  local tools="$1" unsigned="$2" version="$3" runtime="$4" out="$5" code apk="$5/F10-Code-$3-arm64.apk"
+  code="$(check_app "$tools/aapt2" "$unsigned" "$version" "$runtime")"
   # It replaces the debug signature a build without a key has.
   "$tools/apksigner" sign --ks "$F10_MOBILE_KEYSTORE_FILE" --ks-key-alias f10code \
     --ks-pass env:F10_MOBILE_KEYSTORE_PASSWORD --v4-signing-enabled false --out "$apk" "$unsigned"
@@ -264,6 +271,35 @@ sign_apk() {
     >"$out/latest.json"
 }
 
+sign_bundle() {
+  local tools="$1" unsigned="$2" version="$3" runtime="$4" out="$5" other code
+  local base="$work/base" app="$work/${2##*/}" aab="$5/play/${2##*/}" jdk="${JAVA_HOME:+$JAVA_HOME/bin/}"
+  [[ -f "$unsigned" ]] || die "$unsigned is missing"
+  # Another module would escape the checks below, and jarsigner keeps signatures that are there.
+  other="$(unzip -Z1 "$unsigned" | grep -vE '^(base/|BUNDLE-METADATA/|BundleConfig\.pb$)' | head -1)" || true
+  [[ -z "$other" ]] || die "$unsigned contains $other, which our bundles don't have"
+  # aapt2 doesn't read bundles, but it does read APKs whose manifest and resources are protobufs, and
+  # the base module is one with the manifest elsewhere.
+  unzip -q "$unsigned" 'base/*' -d "$work"
+  mv "$base/manifest/AndroidManifest.xml" "$base/"
+  (cd "$base" && zip -q -0 -r "$app" AndroidManifest.xml resources.pb lib assets)
+  code="$(check_app "$tools/aapt2" "$app" "$version" "$runtime")"
+  [[ "$code" == "$(jq .versionCode "$out/latest.json")" ]] || die "$unsigned has another version code than the APK"
+  rm -r "$base" "$app"
+  mkdir -p "$out/play"
+  # apksigner doesn't sign bundles.
+  "${jdk}jarsigner" -keystore "$F10_MOBILE_KEYSTORE_FILE" -storetype PKCS12 \
+    -storepass:env F10_MOBILE_KEYSTORE_PASSWORD -digestalg SHA-256 -sigalg SHA256withRSA \
+    -signedjar "$aab" "$unsigned" f10code >"$work/jarsigner" || die "jarsigner: $(cat "$work/jarsigner")"
+  # Without -strict, unsigned files and other signers are only warnings. With it, a self-signed
+  # certificate fails unless a keystore names it, so this one holds ours and nothing else.
+  "${jdk}keytool" -importcert -noprompt -alias f10code -file "$certs/f10-apk.pem" \
+    -keystore "$work/trusted" -storetype PKCS12 -storepass public 2>/dev/null
+  "${jdk}jarsigner" -J-Duser.language=en -verify -strict -keystore "$work/trusted" -storetype PKCS12 \
+    -storepass public "$aab" f10code >"$work/jarsigner" && grep -qx 'jar verified\.' "$work/jarsigner" ||
+    die "the bundle is not signed with the key of apps/mobile/certs/f10-apk.pem: $(cat "$work/jarsigner")"
+}
+
 # Stable's manifest is Nightly's under another ID. A phone keeps the headers it first got an update
 # with, and doesn't change them when it meets the same ID on the other track: it would then never
 # start that update there. Derived, so that signing the same build again gives the same ID.
@@ -275,7 +311,7 @@ stable_id() {
 }
 
 cmd_sign() {
-  local build="$1" version="$2" runtime="$3" out="$4" body apk at
+  local build="$1" version="$2" runtime="$3" out="$4" body apk at tools
   check_version "$version"
   check_runtime "$runtime"
   body="$build/android/updates/$runtime/manifest.json"
@@ -291,7 +327,11 @@ cmd_sign() {
     --arg at "$(date -u -d "@${at%???}.${at: -3}" +%FT%T.%3NZ)" '.id = $id | .createdAt = $at' "$body" >"$work/stable.json"
   write_manifest manifest "$work/stable.json" "$out/stable-manifest"
   jq -n --arg version "$version" --arg runtime "$runtime" '{version: $version, runtimeVersion: $runtime}' >"$out/release.json"
-  [[ ! -f "$apk" ]] || sign_apk "$apk" "$version" "$runtime" "$out"
+  [[ -f "$apk" ]] || return 0
+  : "${F10_MOBILE_KEYSTORE_FILE:?}" "${F10_MOBILE_KEYSTORE_PASSWORD:?}" "${ANDROID_HOME:?}"
+  tools="$(printf '%s\n' "$ANDROID_HOME"/build-tools/*.*.* | grep -E '/[0-9.]+$' | sort -V | tail -1)"
+  sign_apk "$tools" "$apk" "$version" "$runtime" "$out"
+  sign_bundle "$tools" "$build/play/F10-Code-$version-arm64.aab" "$version" "$runtime" "$out"
 }
 
 cmd_publish() {
