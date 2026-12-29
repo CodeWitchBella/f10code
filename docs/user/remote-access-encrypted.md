@@ -13,7 +13,7 @@ Use it when you want remote access without trusting the network or a relay in be
 
 ## ntfy server
 
-**ntfy server** in Settings starts as `https://ntfy.f10code.app/`, an open ntfy server the F10 team runs. It needs no account or token. It relays only sealed, signed messages, so it can't read your signaling or pair a device, but it sees the public IP addresses of the computer and its devices, the topic names they use, and when they connect. If you'd rather not rely on it, host your own (below) and enter its URL; **Use default** puts F10's back.
+**ntfy server** in Settings starts as `https://ntfy.f10code.app/`, an open ntfy server the F10 team runs. It needs no account or token. It relays only sealed, signed messages, so it can't read your signaling or pair a device, but it sees the public IP addresses of the computer, its devices and its [guests](./guest-links.md), the topic names they use, and when they connect. If you'd rather not rely on it, host your own (below) and enter its URL; **Use default** puts F10's back.
 
 F10's server limits requests per IP address. Devices behind the same public address (an office, or a mobile carrier's shared address) share that budget, so many devices dialing at once from one network can hit ntfy's rate limit for a minute. Your own server with a token for the computer avoids that.
 
@@ -85,7 +85,7 @@ Ours works only with the default ntfy server. With your own ntfy server, host th
 
 Two devices behind their own routers can't reach each other until each learns the public address its router gives it. A STUN server tells them: both the computer and the device ask it each time they set up a connection (twice when the device first learns which STUN server the computer uses), then try each other's public addresses directly. Your traffic never goes through it.
 
-**STUN server** in the same settings section holds its address as `stun:host` or `stun:host:port`. The default, `stun:stun.f10code.app:443`, is run by the F10 team and keeps no logs. Whichever server you use sees the public IP addresses of the computer and its devices and when they connect, nothing inside the connection, which stays end-to-end encrypted. Empty the field for no STUN at all: devices then connect only over a LAN, Tailscale or a public address. **Use default** puts the default back. Paired devices pick up a change the next time they connect.
+**STUN server** in the same settings section holds its address as `stun:host` or `stun:host:port`. The default, `stun:stun.f10code.app:443`, is run by the F10 team and keeps no logs. Whichever server you use sees the public IP addresses of the computer, its devices and its guests, and when they connect, nothing inside the connection, which stays end-to-end encrypted. Empty the field for no STUN at all: devices then connect only over a LAN, Tailscale or a public address. **Use default** puts the default back. Paired devices pick up a change the next time they connect.
 
 To run your own, any STUN server works. With coturn 4.18 or later, pinned by digest because its images are not signed:
 

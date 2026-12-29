@@ -6,6 +6,7 @@ Share one thread with someone in their browser, without an account. They follow 
 
 - Turn on **Settings → Labs → Guest links** on the computer the thread runs on. Turning it off pauses every guest.
 - Set up [end-to-end encrypted access](./remote-access-encrypted.md) on that computer. Guests connect to it directly, so it must stay on.
+- Reach the computer over that encrypted access yourself, or use the desktop app on it. From a device that is connected to it directly, making a link fails and says so.
 
 ## Share a thread
 
@@ -15,16 +16,18 @@ Share one thread with someone in their browser, without an account. They follow 
 
 One link works for 24 hours, in up to 8 browsers, for example on the guest's laptop and phone. A thread has one guest at a time, and a new link ends the current one. A computer can have 16 guest links at once.
 
-A guest's message appears at the end of the thread, and the sidebar shows **Request**. **Send** runs it like a message of yours, with the thread's permission mode, so read the text and files first.
+A guest's message appears at the end of the thread, and the sidebar shows **Request**. **Send** runs it like a message of yours, with the thread's permission mode, so read the text and files first. Up to 3 messages can wait at a time; the guest can send more once you answer.
 
 ## End access
 
-The sidebar marks shared threads: a chain while the link is open, a person while a guest is in. The thread's menu, the header and the command palette have:
+The sidebar marks shared threads: a chain while the link is open, a person while a guest is in. The **Settled** header has the same mark when a thread inside is shared. The thread's menu, the header and the command palette have:
 
 - **Revoke guest link**: nobody else can join. A guest who is already in stays.
 - **Remove guest**: ends access at once in every browser they joined from, and closes the link. Messages that still wait are deleted.
 
-**Settings → Sharing & access → Guests** lists the guests and open links of all threads. Archiving a thread also ends its link.
+**Settings → Sharing & access → Guests** lists the guests and open links of all threads.
+
+Archiving or deleting a thread removes its guest, ends the link and deletes messages that still wait. F10 Code always asks first. Unarchiving the thread, or **Undo**, doesn't bring the guest back.
 
 After 24 hours the guest is out, but messages you haven't answered stay. Send or dismiss them, or clear the ended link to delete them.
 
