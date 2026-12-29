@@ -102,7 +102,7 @@ function portalError(name: unknown, message: unknown): Error {
 
 /**
  * Runs the update through the Flatpak portal, which updates only this app on its installed branch.
- * The feed still says which version that is, so the app shows and records it like an AppImage's.
+ * The Flatpak has feeds of its own, which name a version only once the repository has it.
  */
 export const make = (installedChannel: ReleaseTrack): ElectronUpdater["Service"] => {
   const events = new NodeEvents.EventEmitter();
@@ -139,8 +139,14 @@ export const make = (installedChannel: ReleaseTrack): ElectronUpdater["Service"]
       events.emit("update-not-available");
       return;
     }
-    const url = `${feedUrl.replace(/\/+$/, "")}/${updateFeedFileName(installedChannel, "linux", HostProcess.Architecture.defaultValue())}`;
+    const url = `${feedUrl.replace(/\/+$/, "")}/flatpak-${updateFeedFileName(installedChannel, "linux", HostProcess.Architecture.defaultValue())}`;
     const response = await Electron.net.fetch(url, { cache: "no-store" });
+    // No Flatpak of this track and architecture has been published yet.
+    if (response.status === 404) {
+      offered = undefined;
+      events.emit("update-not-available");
+      return;
+    }
     if (!response.ok) throw new Error(`The update feed answered HTTP ${response.status}.`);
     const feed = await response.text();
     const version = feedVersion(feed);

@@ -21,9 +21,9 @@ export const OTA_URL = "https://ota.f10code.app";
 export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
 /**
  * Every release's files live in `v<version>/` here, beside each track's feeds (`latest-linux.yml`,
- * `nightly-linux-arm64.yml`), which name its newest release for the desktop app and the server
- * alike. Installed copies read this URL, so the layout can never move. `T3CODE_RELEASE_BASE_URL`
- * overrides it for the server.
+ * `nightly-linux-arm64.yml`), which name its newest release for servers, and with `flatpak-` in
+ * front for the desktop app. Installed copies read this URL, so the layout can never move.
+ * `T3CODE_RELEASE_BASE_URL` overrides it for the server.
  */
 export const RELEASE_FEED_URL = `${DOWNLOADS_URL}/releases`;
 /** Lists that change between releases, republished daily by apps/server/scripts/f10-feeds.ts. */

@@ -38,8 +38,11 @@ Usage: scripts/f10-flatpak.sh <command>
                                 staged release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
                                 Commit the builds in dir (tarred repositories, or bundles staged
-                                before them) to the repository's branch, signed. An
-                                architecture without a build keeps the one published before
+                                before them) to the repository's branch, signed, then name
+                                version in the feed the installed app reads,
+                                releases/flatpak-<nightly|latest>-linux[-arm64].yml. An
+                                architecture without a build, or whose feed names a newer
+                                version, keeps the one published before
   pending                       Print the newest promoted build waiting in flatpak/pending/;
                                 exit 3 when none waits
   publish-pending               Publish that build to the stable branch, then drop it and any
@@ -349,6 +352,29 @@ check_gateway() {
   "$root/scripts/f10-gateway-release.sh" check "$dir/f10-gateway" "$dir" "$version" "$arch"
 }
 
+# The feed the installed Flatpak looks for updates in (apps/desktop/src/electron/FlatpakUpdater.ts).
+flatpak_feed() {
+  local branch="$1" arch="$2" track=latest suffix=""
+  [[ "$branch" != nightly ]] || track=nightly
+  [[ "$arch" == x64 ]] || suffix="-$arch"
+  printf 'flatpak-%s-linux%s.yml' "$track" "$suffix"
+}
+
+# The version the feed file $1 names; nothing when there is no such file yet.
+published_version() {
+  local url="$site_url/releases/$1" answer version
+  answer="$(curl -sS --retry 3 -w '\n%{http_code}' -H "$fresh" "$url")" || die "could not reach $url"
+  case "${answer##*$'\n'}" in
+    200)
+      version="$(sed -n 's/^version: //p' <<<"$answer")"
+      [[ -n "$version" ]] || die "$url names no version"
+      printf '%s' "$version"
+      ;;
+    404) ;;
+    *) die "$url answered HTTP ${answer##*$'\n'}" ;;
+  esac
+}
+
 # Each publish commits to a copy of the published repository: the newest commit of every app
 # branch, pulled from dl.f10code.app, so the new summary still lists the other branch and an
 # architecture this publish has no build of. Of those
@@ -356,8 +382,8 @@ check_gateway() {
 # about 1 GB, and the bucket has it already. Only objects the bucket lacks go up, all before the
 # refs and summary that name them. No object is ever deleted, so older commits stay installable.
 cmd_publish() {
-  local dir="$1" version="$2" branch="$3" repo keyid build import ref target name
-  local -a builds refs
+  local dir="$1" version="$2" branch="$3" repo keyid build import ref target name yml published
+  local -a builds refs feeds=()
   check_branch "$branch"
   [[ -n "${F10_FLATPAK_GPG_PRIVATE_KEY:-}" ]] ||
     die "F10_FLATPAK_GPG_PRIVATE_KEY is not set in the f10-release environment, so the Flatpak of $version is not published. The rest of the release is unaffected. See docs/operations/06_f10-release.md#flatpak-signing-key."
@@ -410,12 +436,21 @@ cmd_publish() {
     ref="$(ostree --repo="$import" refs | grep "^app/$app_id/")" || die "$build holds no $app_id"
     [[ "$ref" == "app/$app_id/"*"/$build_branch" ]] || die "$build is $ref, not branch $build_branch"
     target="${ref%/*}/$branch"
+    yml="$(flatpak_feed "$branch" "$(release_arch "$(cut -d/ -f3 <<<"$ref")")")"
+    published="$(published_version "$yml")"
+    # An older run's job, run again.
+    if [[ "$published" != "$version" && "$(printf '%s\n%s\n' "$version" "$published" | sort -V | tail -n1)" == "$published" ]]; then
+      log "Leaving $target at $published, which is newer than $version"
+      continue
+    fi
     check_gateway "$import" "$ref" "$version"
     # A new commit on the published branch, so `flatpak remote-info --log` shows its history.
     flatpak build-commit-from --src-repo="$import" --src-ref="$ref" --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" \
       --no-update-summary "$repo" "$target"
     log "Committed $target"
+    feeds+=("$yml")
   done
+  if ((${#feeds[@]} == 0)); then return; fi
   flatpak build-update-repo --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" --title="F10 Code" \
     --homepage="$website_url" --default-branch=stable "$repo"
 
@@ -440,6 +475,11 @@ cmd_publish() {
     printf 'GPGKey=%s\n' "$(base64 -w0 "$work/key.gpg")"
   } >"$work/f10code.flatpakrepo"
   rclone copyto --header-upload "$fresh" "$work/f10code.flatpakrepo" "$feed/flatpak/f10code.flatpakrepo"
+  # Last, so no app is offered a version the repository doesn't have yet.
+  printf 'version: %s\nreleaseDate: %s\n' "$version" "$(date -u +%FT%TZ)" >"$work/feed.yml"
+  for yml in "${feeds[@]}"; do
+    rclone copyto --header-upload "$fresh" "$work/feed.yml" "$feed/releases/$yml"
+  done
   log "Published the $branch Flatpak of $version"
 }
 
