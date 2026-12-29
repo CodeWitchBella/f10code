@@ -52,6 +52,11 @@ export const ThreadGuestShare = Schema.Struct({
    * which no browser can open.
    */
   linkOpen: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * Unused, but always written: versions up to 0.1.17 require it, and after a downgrade one share
+   * without it would keep their whole thread list from loading.
+   */
+  host: Schema.optional(TrimmedNonEmptyString),
   createdAt: IsoDateTime,
   expiresAt: IsoDateTime,
   /** Set once, by the first browser that gives one. */

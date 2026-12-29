@@ -100,6 +100,8 @@ it.effect("names a guest once and sends each guest message once, with its turn",
         shareId,
         guestName,
       });
+    // Versions up to 0.1.17 require it, or their thread list stops loading after a downgrade.
+    assert.isNotEmpty((yield* projections.getThread(threadId)).guestShare?.host);
     yield* redeem("redeem-1", "Sam");
     yield* redeem("redeem-2", "Eve");
     assert.deepInclude((yield* projections.getThreadShell(threadId))?.guestShare, {

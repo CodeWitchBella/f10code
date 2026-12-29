@@ -131,6 +131,7 @@ export function decideGuestShareCommand(input: {
       return withShare({
         id: command.shareId,
         linkOpen: true,
+        host: "f10-gateway",
         createdAt: DateTime.formatIso(now),
         expiresAt: command.expiresAt,
         guestName: null,
