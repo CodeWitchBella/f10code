@@ -8,6 +8,7 @@ import { getMessages, msg } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
+import { isInstalledFromPlay } from "../../native/androidInstaller";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { checkAtLaunchAndReturn } from "./app-updates";
 import { type ApkRelease, neededApk } from "./needed-apk";
@@ -38,8 +39,12 @@ async function fetchLatestApk(track: ReleaseTrack): Promise<unknown> {
   }
 }
 
-/** Rejects when the feed can't be reached or read. */
+/**
+ * Rejects when the feed can't be reached or read. Google Play forbids its apps to update themselves
+ * from elsewhere, so there it never asks and `neededApkAtom` stays null.
+ */
 export async function checkForApk(): Promise<ApkRelease | null> {
+  if (isInstalledFromPlay()) return null;
   const track = await loadAppUpdateTrack();
   const latest = await fetchLatestApk(track);
   const release =

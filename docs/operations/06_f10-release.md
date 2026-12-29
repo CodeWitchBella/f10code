@@ -491,7 +491,7 @@ R2 serves files as they are, so rules in the Cloudflare dashboard do the rest. P
 
 There is one app, "F10 Code" (`app.f10code.mobile`), for arm64 phones. Every release publishes its JavaScript as a signed OTA update ([expo-updates](https://docs.expo.dev/technical-specs/expo-updates-1/)), and an APK only when the native side changed. Nightly and Stable are the same app: the track is which update it takes, which it asks for with the `expo-channel-name` header. [`f10-mobile.ts`](../../scripts/f10-mobile.ts) builds it, and [`f10-mobile-release.sh`](../../scripts/f10-mobile-release.sh) signs and publishes it. There is no Play Store release and no iOS app yet.
 
-An update runs only in an APK with the same runtime version, a hash of everything native. A phone whose APK has another one gets no more updates until it installs the new APK.
+An update runs only in an APK with the same runtime version, a hash of everything native. A phone whose APK has another one gets no more updates until it installs the new APK. The app offers that APK itself, except when Google Play installed it: Play forbids that, so there a new native build arrives only through Play.
 
 ### Layout
 

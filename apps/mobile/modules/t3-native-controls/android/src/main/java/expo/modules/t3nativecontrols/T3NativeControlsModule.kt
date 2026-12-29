@@ -38,11 +38,12 @@ class T3NativeControlsModule : Module() {
     }.runOnQueue(Queues.MAIN)
 
     Function("is24HourFormat") {
-      val context = appContext.reactContext ?: error("The app is not active.")
-      DateFormat.is24HourFormat(context)
+      DateFormat.is24HourFormat(appContext.reactContext ?: error("The app is not active."))
     }
 
     AsyncFunction("consumeLaunchIntent", ::consumeLaunchIntent).runOnQueue(Queues.MAIN)
+
+    Function("getInstallerPackageName", ::installerPackageName)
 
     AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
 
@@ -142,6 +143,16 @@ class T3NativeControlsModule : Module() {
         .putExtra(EXTRA_LAUNCH_INTENT_CONSUMED, true)
     }
     return consumable
+  }
+
+  private fun installerPackageName(): String? {
+    val context = appContext.reactContext ?: error("The app is not active.")
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+    } else {
+      @Suppress("DEPRECATION")
+      context.packageManager.getInstallerPackageName(context.packageName)
+    }
   }
 }
 
