@@ -198,6 +198,8 @@ export function ServerBrowserSurface(props: {
   readonly threadId: string;
   readonly tabId: string;
   readonly visible: boolean;
+  /** Its page is a VM's, which no browser outside can open. */
+  readonly vm?: boolean;
   readonly followSize?: boolean;
   readonly controlPosition?: "top" | "bottom";
   readonly onFirstFrame?: () => void;
@@ -214,6 +216,7 @@ export function ServerBrowserSurface(props: {
     threadId,
     tabId,
     visible,
+    vm = false,
     followSize = true,
     controlPosition = "top",
     onFirstFrame,
@@ -1076,10 +1079,14 @@ export function ServerBrowserSurface(props: {
         {visible && framesStalled && !pdfUrl && control?.dialog?.type !== "auth" ? (
           <div className="absolute inset-0 flex items-center justify-center bg-background p-4 text-center">
             <p role="alert" className="max-w-sm text-sm text-muted-foreground">
-              <T>
-                The server's browser loaded this page but is not drawing it. Try reloading, or open
-                the page in a browser on this computer.
-              </T>
+              {vm ? (
+                <T>The browser loaded this page but is not drawing it. Try reloading.</T>
+              ) : (
+                <T>
+                  The server's browser loaded this page but is not drawing it. Try reloading, or
+                  open the page in a browser on this computer.
+                </T>
+              )}
             </p>
           </div>
         ) : null}

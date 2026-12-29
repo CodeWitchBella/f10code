@@ -1131,6 +1131,7 @@ export function PreviewView({
                     : null
                 }
                 visible={visible}
+                vm={vmTab}
                 onFirstFrame={() => setServerStreamSettledTabId(runtimeTabId)}
                 onNoFrames={() => setServerStreamSettledTabId(runtimeTabId)}
                 onControl={(control) =>

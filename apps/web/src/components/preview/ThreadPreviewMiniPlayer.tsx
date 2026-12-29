@@ -223,6 +223,7 @@ function BrowserMiniPlayer({
               tabId={tabId}
               pdfUrl={pdfUrl}
               visible
+              vm={snapshot.vm === true}
               followSize={false}
               controlPosition="bottom"
               onViewport={(viewport) =>
