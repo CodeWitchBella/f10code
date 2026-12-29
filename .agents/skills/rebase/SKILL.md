@@ -15,6 +15,7 @@ Below, `main` is the fork's branch (local `main`, tracking `origin/main`); upstr
 **Stop and ask the user** at these points, and only continue on a yes given in this rebase:
 
 - Unmerged work or a moving `main` (step 1).
+- Upstream switched its mobile app to Nitro (step 1).
 - A CI dry run (step 7): it pushes a branch and can publish host files.
 - A new fork migration (step 5), a new Rust crate or Flatpak permission (`pins.md`).
 - Rewriting `main` and the force-push (step 8).
@@ -69,7 +70,17 @@ Every later command that names `$tools` or a ref starts with this line, because 
 . "$(git rev-parse --path-format=absolute --git-common-dir)/f10-rebase/refs"
 ```
 
-Done when `git ls-remote origin "refs/heads/$BACKUP"` shows the `main` tip, `cat "$tools/refs"` shows every ref, the user has answered for each live branch, and you know how far upstream moved (`git rev-list --count $OLD_BASE..$NEW_BASE`).
+**Has upstream switched its mobile app?** Upstream plans to replace `apps/mobile` (React Native) with `apps/mobile-nitro`; on 2026-12-29 it still shipped the former. Check the target:
+
+```sh
+git grep -niE 'nitro.*(supersede|future|trial)|shipping today' "$NEW_BASE" -- AGENTS.md apps/mobile-nitro/README.md
+git grep -nE 'applicationId =|PRODUCT_BUNDLE_IDENTIFIER =' "$NEW_BASE" -- apps/mobile-nitro
+git grep -l 'mobile-nitro' "$NEW_BASE" -- .github/workflows   # read any that releases to a store
+```
+
+It has switched when store releases build `apps/mobile-nitro`, it takes the shipping id `com.t3tools.t3code`, or `apps/mobile` is gone. Then stop and ask before you rebase: F10's Android release (APK signing, OTA, Google Play, the `f10-rtc` module) is built on `apps/mobile` and needs a migration plan. Say in step 8's summary what you found either way.
+
+Done when `git ls-remote origin "refs/heads/$BACKUP"` shows the `main` tip, `cat "$tools/refs"` shows every ref, the user has answered for each live branch, you know which mobile app upstream ships, and you know how far upstream moved (`git rev-list --count $OLD_BASE..$NEW_BASE`).
 
 ## 2. Rebase in a worktree
 
