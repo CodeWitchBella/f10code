@@ -122,8 +122,9 @@ export function RtcPairingSurface({
         ? (thrownErrorMessage(error, m) ?? error.message)
         : gt`Pairing failed.`,
     );
-    // A refusal doesn't use up the link's code; a timeout or a lost connection may have.
-    setRefused(isBlocked(error));
+    // A refusal doesn't use up the link's code. A pairing whose keys couldn't be stored did, and one
+    // that timed out or lost its connection may have.
+    setRefused(isBlocked(error) && error.failureCause !== "rtc_keys_missing");
     setStatus("error");
   };
 

@@ -386,6 +386,8 @@ const registerRtcPairingConnection = Effect.fn(
           reason: "configuration",
           ...translatableDetail(msg("This device could not store its end-to-end encryption keys.")),
           hop: "device",
+          // The environment did accept the link.
+          failureCause: "rtc_keys_missing",
         }),
     ),
   );
