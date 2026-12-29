@@ -14,7 +14,7 @@ Share one thread with someone in their browser, without an account. They follow 
 2. Create the link, copy it and send it. It is shown only once.
 3. The guest opens it, chooses **Join** and enters a name.
 
-The Android app does all of this too. There, press and hold the thread in the list, or open its menu in the thread. Guests always join from a browser: the app doesn't open guest links.
+The Android app does all of this too. There, press and hold the thread in the list and open **More**, or open the menu at the top of the thread. Guests always join from a browser: the app doesn't open guest links.
 
 One link works for 24 hours, in up to 8 browsers, for example on the guest's laptop and phone. A thread has one guest at a time, and a new link ends the current one. A computer can have 16 guest links at once.
 

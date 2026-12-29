@@ -24152,7 +24152,7 @@
   "ea6f601db146aa32": "Dieser ntfy-Server bewahrt keine Anfragen auf. Ein Computer, der gerade startet, wird daher eventuell erst beim nächsten Versuch erreicht.",
   "fe24293583c80cc0": "Gerät koppeln (Ende-zu-Ende-verschlüsselt)",
   "48f75293cfa214f0": "Erstelle einen einmaligen Link. Das Gerät, das ihn öffnet, koppelt sich über eine verschlüsselte Verbindung, die der ntfy-Server nicht lesen kann.",
-  "e6edebd35d5ead3d": "Öffne diesen Link in der F10 Code Web-App oder Desktop-App auf dem Gerät, das du koppeln willst. Er funktioniert einmal.",
+  "9f714e34ba0eba68": "Öffne diesen Link auf dem Gerät, das du koppeln willst, in der F10 Code Web-App oder Desktop-App, oder scanne ihn oder füge ihn in der Android-App ein. Er funktioniert einmal.",
   "8cf42451fb30da7e": "Experimentell",
   "a40be93fb91b3b30": "Nur lesen: Nur ein Gerät mit allen Berechtigungen kann diese Einstellungen ändern, denn sie bestimmen, wohin Kopplungslinks und das ntfy-Token gehen.",
   "5acaf61225717fe3": "Standard verwenden",

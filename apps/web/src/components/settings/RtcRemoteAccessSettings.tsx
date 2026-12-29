@@ -273,8 +273,8 @@ export function RtcPairDeviceDialog({
               </T>
             ) : (
               <T>
-                Open this link in the F10 Code web app or desktop app on the device you want to
-                pair. It works once.
+                On the device you want to pair, open this link in the F10 Code web app or desktop
+                app, or scan or paste it in the Android app. It works once.
               </T>
             )}
           </DialogDescription>

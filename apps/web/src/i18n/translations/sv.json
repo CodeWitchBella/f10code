@@ -23964,7 +23964,7 @@
   "ea6f601db146aa32": "Den här ntfy-servern sparar inte förfrågningar, så en dator som håller på att starta kanske nås först vid nästa försök.",
   "fe24293583c80cc0": "Parkoppla en enhet (end-to-end-krypterad)",
   "48f75293cfa214f0": "Skapa en engångslänk. Enheten som öppnar den parkopplas via en krypterad anslutning som ntfy-servern inte kan läsa.",
-  "e6edebd35d5ead3d": "Öppna länken i F10 Codes webbapp eller skrivbordsapp på enheten du vill parkoppla. Den fungerar en gång.",
+  "9f714e34ba0eba68": "Öppna länken i F10 Codes webbapp eller skrivbordsapp på enheten du vill parkoppla, eller skanna eller klistra in den i Android-appen. Den fungerar en gång.",
   "8cf42451fb30da7e": "Experimentell",
   "a40be93fb91b3b30": "Skrivskyddat: bara en enhet med alla behörigheter kan ändra de här inställningarna, eftersom de avgör vart parkopplingslänkar och ntfy-token går.",
   "5acaf61225717fe3": "Använd standard",

@@ -24226,7 +24226,7 @@
   "ea6f601db146aa32": "Ce serveur ntfy ne conserve pas les requêtes : un ordinateur en cours de démarrage peut n'être joint qu'à la tentative suivante.",
   "fe24293583c80cc0": "Appairer un appareil (chiffré de bout en bout)",
   "48f75293cfa214f0": "Créez un lien à usage unique. L’appareil qui l’ouvre s’appaire via une connexion chiffrée que le serveur ntfy ne peut pas lire.",
-  "e6edebd35d5ead3d": "Ouvrez ce lien dans l’application web ou de bureau F10 Code sur l’appareil à appairer. Il ne fonctionne qu’une fois.",
+  "9f714e34ba0eba68": "Sur l’appareil à appairer, ouvrez ce lien dans l’application web ou de bureau F10 Code, ou scannez-le ou collez-le dans l’application Android. Il ne fonctionne qu’une fois.",
   "8cf42451fb30da7e": "Expérimental",
   "a40be93fb91b3b30": "Lecture seule : seul un appareil qui détient toutes les autorisations peut modifier ces réglages, car ils déterminent où vont les liens d'association et le jeton ntfy.",
   "5acaf61225717fe3": "Utiliser la valeur par défaut",

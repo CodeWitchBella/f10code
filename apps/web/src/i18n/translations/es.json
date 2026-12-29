@@ -24129,7 +24129,7 @@
   "ea6f601db146aa32": "Este servidor ntfy no guarda las solicitudes, así que es posible que un equipo que está arrancando no responda hasta el siguiente intento.",
   "fe24293583c80cc0": "Emparejar un dispositivo (cifrado de extremo a extremo)",
   "48f75293cfa214f0": "Crea un enlace de un solo uso. El dispositivo que lo abra se empareja mediante una conexión cifrada que el servidor ntfy no puede leer.",
-  "e6edebd35d5ead3d": "Abre este enlace en la aplicación web o de escritorio de F10 Code en el dispositivo que quieras emparejar. Funciona una vez.",
+  "9f714e34ba0eba68": "En el dispositivo que quieras emparejar, abre este enlace en la aplicación web o de escritorio de F10 Code, o escanéalo o pégalo en la aplicación de Android. Funciona una vez.",
   "8cf42451fb30da7e": "Experimental",
   "a40be93fb91b3b30": "Solo lectura: solo un dispositivo con todos los permisos puede cambiar estos ajustes, porque deciden adónde van los enlaces de vinculación y el token de ntfy.",
   "5acaf61225717fe3": "Usar predeterminado",

@@ -25822,7 +25822,7 @@
   "ea6f601db146aa32": "Ten serwer ntfy nie przechowuje żądań, więc komputer, który dopiero się uruchamia, może być osiągalny dopiero przy następnej próbie.",
   "fe24293583c80cc0": "Sparuj urządzenie (szyfrowanie end-to-end)",
   "48f75293cfa214f0": "Utwórz jednorazowy link. Urządzenie, które go otworzy, sparuje się przez szyfrowane połączenie, którego serwer ntfy nie może odczytać.",
-  "e6edebd35d5ead3d": "Otwórz ten link w aplikacji webowej lub desktopowej F10 Code na urządzeniu, które chcesz sparować. Działa jeden raz.",
+  "9f714e34ba0eba68": "Na urządzeniu, które chcesz sparować, otwórz ten link w aplikacji webowej lub desktopowej F10 Code albo zeskanuj go lub wklej w aplikacji na Androida. Działa jeden raz.",
   "8cf42451fb30da7e": "Eksperymentalne",
   "a40be93fb91b3b30": "Tylko do odczytu: tylko urządzenie mające wszystkie uprawnienia może zmienić te ustawienia, ponieważ decydują one, dokąd trafiają linki parowania i token ntfy.",
   "5acaf61225717fe3": "Użyj domyślnego",

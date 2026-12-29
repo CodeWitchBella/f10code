@@ -23831,7 +23831,7 @@
   "ea6f601db146aa32": "This ntfy server doesn't keep requests, so a computer that is just starting may be reached only at the next try.",
   "fe24293583c80cc0": "Pair a device (end-to-end encrypted)",
   "48f75293cfa214f0": "Create a one-time link. The device that opens it pairs over an encrypted connection the ntfy server cannot read.",
-  "e6edebd35d5ead3d": "Open this link in the F10 Code web app or desktop app on the device you want to pair. It works once.",
+  "9f714e34ba0eba68": "On the device you want to pair, open this link in the F10 Code web app or desktop app, or scan or paste it in the Android app. It works once.",
   "8cf42451fb30da7e": "Experimental",
   "a40be93fb91b3b30": "Read only: only a device that holds every permission can change these settings, because they decide where pairing links and the ntfy token go.",
   "5acaf61225717fe3": "Use default",

@@ -24147,7 +24147,7 @@
   "ea6f601db146aa32": "Este servidor ntfy não guarda as solicitações, então um computador que está iniciando pode só ser alcançado na próxima tentativa.",
   "fe24293583c80cc0": "Parear um dispositivo (criptografado de ponta a ponta)",
   "48f75293cfa214f0": "Crie um link de uso único. O dispositivo que o abrir é pareado por uma conexão criptografada que o servidor ntfy não consegue ler.",
-  "e6edebd35d5ead3d": "Abra este link no aplicativo web ou para desktop do F10 Code no dispositivo que deseja parear. Ele funciona uma vez.",
+  "9f714e34ba0eba68": "No dispositivo que deseja parear, abra este link no aplicativo web ou para desktop do F10 Code, ou escaneie-o ou cole-o no aplicativo Android. Ele funciona uma vez.",
   "8cf42451fb30da7e": "Experimental",
   "a40be93fb91b3b30": "Somente leitura: só um dispositivo com todas as permissões pode alterar estas configurações, porque elas decidem para onde vão os links de pareamento e o token do ntfy.",
   "5acaf61225717fe3": "Usar padrão",
