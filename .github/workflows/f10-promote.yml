@@ -113,3 +113,35 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y apt-utils
           scripts/f10-apt.sh publish-pending
+
+  # Compares what Stable offers with Google Play, so it also runs after a promotion that failed or had
+  # nothing to do, and a run that fails is made up for by the next. Google trusts it for its
+  # repository, branch, workflow file and environment: renaming the file or the environment breaks it.
+  play:
+    name: Draft on Google Play
+    needs: feed
+    if: ${{ !cancelled() && (inputs.action || 'promote') == 'promote' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    environment: f10-play
+    permissions:
+      contents: read
+      id-token: write
+    # An account has one open edit per app, so f10-release.yml's job must not open another.
+    concurrency:
+      group: f10-play
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Make Stable's app a draft on production
+        env:
+          F10_PLAY_IDENTITY_PROVIDER: ${{ vars.F10_PLAY_IDENTITY_PROVIDER }}
+          F10_PLAY_SERVICE_ACCOUNT: ${{ vars.F10_PLAY_SERVICE_ACCOUNT }}
+        run: scripts/f10-play.sh draft

@@ -422,6 +422,7 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 - The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on `f10code-dl` only), `F10_WEBSITE_R2_ACCESS_KEY_ID` and `F10_WEBSITE_R2_SECRET_ACCESS_KEY` (one on `f10code` only, which only `f10-site.yml` uses, so the key that publishes downloads cannot change what f10code.app serves), `F10_STABLE_WEB_R2_ACCESS_KEY_ID` and `F10_STABLE_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-app` only), `F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID` and `F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY` (one on `f10code-nightly` only), `F10_OTA_R2_ACCESS_KEY_ID` and `F10_OTA_R2_SECRET_ACCESS_KEY` (one on `f10code-ota` only), `F10_NIX_CACHE_ENDPOINT` (like `F10_R2_ENDPOINT`, for the `f10-nix` bucket), `F10_NIX_CACHE_ACCESS_KEY_ID` and `F10_NIX_CACHE_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on that bucket only) and `F10_NIX_CACHE_SIGNING_KEY` ([Nix cache](#nix-cache)), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
 - The GitHub environment `f10-release-signing`, limited to the `main` branch, with the secret `F10_GATEWAY_SIGNING_KEY` ([Gateway signing keys](#gateway-signing-keys)).
 - The GitHub environment `f10-mobile-signing`, limited to the `main` branch, with the [Android app's keys](#android-keys).
+- The GitHub environment `f10-play`, limited to the `main` branch, for [Google Play](#access). It has no secrets.
 - The apt key's public part, committed as `packaging/apt/f10code-archive-keyring.asc` ([Apt signing key](#apt-signing-key)).
 
 ## Operating it
@@ -489,7 +490,7 @@ R2 serves files as they are, so rules in the Cloudflare dashboard do the rest. P
 
 ## Android app
 
-There is one app, "F10 Code" (`app.f10code.mobile`), for arm64 phones. Every release publishes its JavaScript as a signed OTA update ([expo-updates](https://docs.expo.dev/technical-specs/expo-updates-1/)), and an APK only when the native side changed. Nightly and Stable are the same app: the track is which update it takes, which it asks for with the `expo-channel-name` header. [`f10-mobile.ts`](../../scripts/f10-mobile.ts) builds it, and [`f10-mobile-release.sh`](../../scripts/f10-mobile-release.sh) signs and publishes it. The same app goes on [Google Play](#google-play) by hand. There is no iOS app yet.
+There is one app, "F10 Code" (`app.f10code.mobile`), for arm64 phones. Every release publishes its JavaScript as a signed OTA update ([expo-updates](https://docs.expo.dev/technical-specs/expo-updates-1/)), and an APK only when the native side changed. Nightly and Stable are the same app: the track is which update it takes, which it asks for with the `expo-channel-name` header. [`f10-mobile.ts`](../../scripts/f10-mobile.ts) builds it, and [`f10-mobile-release.sh`](../../scripts/f10-mobile-release.sh) signs and publishes it. The same app goes on [Google Play](#google-play). There is no iOS app yet.
 
 An update runs only in an APK with the same runtime version, a hash of everything native. A phone whose APK has another one gets no more updates until it installs the new APK. The app offers that APK itself, except when Google Play installed it: Play forbids that, so there a new native build arrives only through Play.
 
@@ -532,7 +533,7 @@ Phones refuse every update whose response has no `expo-protocol-version` header,
 - Promotion copies those files to `mobile/pending/v<version>/`, and `f10-promote.yml`'s Android step publishes them to Stable, without needing the signing key. If that fails, the next promotion run tries again. Holds and promotion by name include the app. A build staged without one is promoted without it.
 - Nothing goes back: publishing refuses a version that isn't the current nightly, and a manifest older than the published one. Only a 404 counts as "no APK yet"; any other failure stops the job.
 
-Nothing waits for these jobs, so a failure never holds back the rest of a release. Re-run the failed job, or leave it to the next nightly. They are skipped with a notice while the certificates, the signing keys or the `F10_OTA_R2_*` secrets are missing.
+Nothing waits for these jobs, so a failure never holds back the rest of a release. Re-run the failed job, or leave it to the next nightly. Only [`mobile_play`](#google-play) is not made up for by the next nightly. They are skipped with a notice while the certificates, the signing keys or the `F10_OTA_R2_*` secrets are missing.
 
 A new APK is offered to Nightly's phones with the nightly that built it, and to Stable's at promotion. To offer it to nobody before promotion, set `offer_new_apk_to_nightly=false` in `f10-mobile-release.sh`; promotion then offers it to both.
 
@@ -546,13 +547,37 @@ A new APK is offered to Nightly's phones with the nightly that built it, and to 
 
 ### Google Play
 
-Play Console takes the signed bundle by hand; CI has no access to it. A run that built an APK says so in its summary and keeps the bundle for 90 days as the artifact `play-bundle-<version>`, which any GitHub user can download.
+[`f10-play.sh`](../../scripts/f10-play.sh) puts the app on Google Play. `f10-release.yml` releases each new bundle to internal testing once its nightly is out. `f10-promote.yml` makes the build Stable offers a draft on production, unless production has it or a newer one in any state. Every promotion run compares the two, so a failed one is made up for by the next. Nothing waits for these jobs.
 
-1. Choose the version. For production, only the one in [Stable's `latest.json`](https://dl.f10code.app/android/stable/latest.json); a newer one only for a testing track. A run whose nightly was never published has a bundle too, so check that the version is out.
-2. `gh run download -R CodeWitchBella/f10code -n play-bundle-<version>`
-3. In Play Console, create a release on the internal testing track, upload the `.aab`, and install it from there on a phone. Then promote that release to the next track instead of uploading it again.
+**To release the draft**, install that version from internal testing on a phone, then review the draft on Play Console's production track and start its rollout.
 
-Version codes only go up: Play takes each one once, and phones never go back to a lower one. So don't put a version on a track after a newer one. JavaScript changes reach Play's installs as OTA updates, so Play needs a new release only when there is a new bundle.
+A job's commit [sends everything saved in Play Console for review](https://developers.google.com/android-publisher/concurrency-considerations), not only its own change. The jobs stop if production has a release that is saved but not sent, but they don't check for other saved changes: the store listing, app content, other testing tracks. **So send or discard what you save there right away**, or the next nightly may send it. Once the app is live, turn on [managed publishing](https://support.google.com/googleplay/android-developer/answer/9859654): approved changes then wait for you. It doesn't cover internal testing.
+
+The jobs also stop, and change nothing, while:
+
+- Google reviews something, since a commit would cancel that review.
+- a track has something a person made. On production that is any draft except an untouched one named `<version> from CI`, which a newer one replaces. On internal testing it is any draft, halted or partial release. Release or discard it, or resume a halted one.
+
+The production job then ends with a notice, and the next promotion run looks again. The internal testing job fails, and nothing tries again by itself: re-run it, or [upload the bundle by hand](#first-upload).
+
+Version codes only go up: Play takes each one once, and phones never go back to a lower one. JavaScript changes reach Play's installs as OTA updates, so most releases have no bundle.
+
+#### First upload
+
+The API can't add the first bundle, and takes only drafts until Google has published the app. A job that can't go on for one of these reasons ends with a notice.
+
+1. `gh run download -R CodeWitchBella/f10code -n play-bundle-<version>`, with the newest published version that has one. Runs keep the bundle for 90 days, for any GitHub user.
+2. In Play Console, create a release on internal testing with it, under the app signing key [below](#android-keys), and finish the app's setup.
+
+A bundle that a job couldn't upload goes on internal testing the same way. If internal testing has a newer one by then, add the bundle to a new draft on production instead.
+
+#### Access
+
+There is no key. Google accepts GitHub's identity token for a job in this repository, on `main`, in the environment `f10-play`, from `f10-release.yml` or `f10-promote.yml`. **Renaming any of these breaks the jobs** until the provider's condition is changed too.
+
+- Google Cloud project `f10code-play`: the Google Play Android Developer API, a workload identity provider with that condition, and a service account that it may act as.
+- Play Console, Users and permissions: the service account, for this app only, may view app information and release to testing tracks and to production. It needs the last one for drafts too, so only the script keeps it from starting a rollout.
+- GitHub environment `f10-play`, for `main` only: the variables `F10_PLAY_IDENTITY_PROVIDER` (`projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`) and `F10_PLAY_SERVICE_ACCOUNT` (its email address).
 
 ### Android keys
 

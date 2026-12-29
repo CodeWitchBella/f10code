@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Signs and publishes the Android app that scripts/f10-mobile.ts builds: an OTA update with every
 # release, and an APK when the native side changed. Of that APK's bundle for Google Play it only
-# signs: someone uploads that by hand. CI runs this from f10-release.yml,
+# signs: scripts/f10-play.sh uploads that. CI runs this from f10-release.yml,
 # f10-promote.yml and f10-mobile-rollback.yml.
 # Runbook: docs/operations/06_f10-release.md#android-app.
 set -euo pipefail

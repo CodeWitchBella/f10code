@@ -1213,8 +1213,8 @@ jobs:
         run: scripts/f10-apt.sh publish apt "$VERSION" nightly
 
   # The Android app: an OTA update with every release, and an APK when the native side changed, with
-  # the same app as a bundle, which someone uploads to Google Play by hand. The APK doesn't go out
-  # without its bundle: no later release would build that one.
+  # the same app as a bundle for Google Play. The APK doesn't go out without its bundle: no
+  # later release would build that one.
   # Nothing waits for these jobs, so a failure never holds back the rest of the release. This one runs
   # the dependencies' install scripts and Gradle, so it has no secrets, and what it builds is unsigned.
   mobile_build:
@@ -1297,6 +1297,8 @@ jobs:
     environment: f10-mobile-signing
     outputs:
       signed: ${{ steps.keys.outputs.signed }}
+      # The version code of the bundle, if this build has one.
+      bundle: ${{ steps.sign.outputs.bundle }}
     env:
       SHA: ${{ needs.preflight.outputs.sha }}
       VERSION: ${{ needs.preflight.outputs.version }}
@@ -1369,7 +1371,8 @@ jobs:
           # Apart from what mobile_publish gets.
           if [[ -d signed/play ]]; then
             mv signed/play play
-            echo "bundle=true" >> "$GITHUB_OUTPUT"
+            code="$(jq -e .versionCode signed/latest.json)"
+            echo "bundle=$code" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Upload signed app
@@ -1382,7 +1385,7 @@ jobs:
           retention-days: 1
 
       - name: Upload bundle for Google Play
-        if: steps.sign.outputs.bundle == 'true'
+        if: steps.sign.outputs.bundle != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: play-bundle-${{ needs.preflight.outputs.version }}
@@ -1391,20 +1394,15 @@ jobs:
           compression-level: 0
           retention-days: 90
 
-      - name: Tell about the bundle
-        if: steps.sign.outputs.bundle == 'true'
-        run: |
-          set -euo pipefail
-          text="There is a new Android bundle for Google Play, play-bundle-$VERSION: docs/operations/06_f10-release.md#google-play"
-          echo "::notice::$text"
-          echo "$text" >> "$GITHUB_STEP_SUMMARY"
-
   # After the nightly, so the app is never newer than what computers can update to. The same update
   # waits beside the staged release for f10-promote.yml to publish it to Stable. This job can't move
   # to a reusable workflow: promotion wants attestations of this file.
   mobile_publish:
     name: Publish Android app
     needs: [preflight, mobile_build, mobile_sign, publish]
+    outputs:
+      # Also set when a later step fails: no later run uploads this build's bundle to Google Play.
+      published: ${{ steps.nightly.outputs.published }}
     if: >-
       ${{ !cancelled() && needs.mobile_sign.result == 'success'
       && needs.mobile_sign.outputs.signed == 'true' && needs.publish.result == 'success' }}
@@ -1464,8 +1462,12 @@ jobs:
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
       - name: Publish to Nightly
+        id: nightly
         if: steps.bucket.outputs.ready == 'true'
-        run: scripts/f10-mobile-release.sh publish mobile "$VERSION"
+        run: |
+          set -euo pipefail
+          scripts/f10-mobile-release.sh publish mobile "$VERSION"
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: List what to stage
         if: steps.bucket.outputs.ready == 'true'
@@ -1489,3 +1491,58 @@ jobs:
         env:
           RUNTIME: ${{ needs.mobile_build.outputs.runtime }}
         run: scripts/f10-mobile-release.sh check-tracks "$RUNTIME"
+
+  # Google trusts this job for its repository, branch, workflow file and environment, so there is no
+  # key: renaming the file or the environment breaks it. It installs nothing and, like mobile_sign,
+  # runs only code of a commit on main.
+  mobile_play:
+    name: Release to Google Play's internal testing
+    needs: [preflight, mobile_sign, mobile_publish]
+    if: >-
+      ${{ !cancelled() && needs.mobile_publish.outputs.published == 'true'
+      && needs.mobile_sign.outputs.bundle != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    environment: f10-play
+    permissions:
+      contents: read
+      id-token: write
+    # An account has one open edit per app, so f10-promote.yml's job must not open another.
+    concurrency:
+      group: f10-play
+      cancel-in-progress: false
+      queue: max
+    env:
+      SHA: ${{ needs.preflight.outputs.sha }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      # Before anything of the checkout runs, as in mobile_sign.
+      - name: Check the commit
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse HEAD)" != "$SHA" ]] || ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
+            echo "::error::$SHA is not on main, so its app does not go on Google Play"
+            exit 1
+          fi
+
+      - name: Download bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: play-bundle-${{ needs.preflight.outputs.version }}
+          path: play
+
+      - name: Release to internal testing
+        env:
+          CODE: ${{ needs.mobile_sign.outputs.bundle }}
+          F10_PLAY_IDENTITY_PROVIDER: ${{ vars.F10_PLAY_IDENTITY_PROVIDER }}
+          F10_PLAY_SERVICE_ACCOUNT: ${{ vars.F10_PLAY_SERVICE_ACCOUNT }}
+        run: scripts/f10-play.sh internal "play/F10-Code-$VERSION-arm64.aab" "$CODE"
