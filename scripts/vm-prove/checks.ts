@@ -30,13 +30,17 @@ export const CHECKS = {
   "3 allowlist": [
     "A host another thread turned off is refused in its VM, whatever its guest writes in t3.json",
     "Turning it on again reaches the running VM",
-    "Turning a host off closes the tunnels open to it",
+    "Turning a host off, or to download only, closes the tunnels open to it",
     "HTTP and CONNECT to example.org (not allowlisted), and plain HTTP to example.com, are denied",
     "CONNECT example.com:443 (allowlisted) is tunnelled",
     "HTTPS to www.example.com (with a credential) is intercepted and verifies in curl and Node",
     "Node's built-in fetch in a VM terminal goes through the proxy",
     "The turn shows a blocked-request notice naming example.org",
+    "The turn shows a notice that a PUT to example.net, download only, was refused",
     "The turn raised no other blocked-request notice",
+    "example.net (download only) answers a GET, signed by the proxy, in curl and Node",
+    "A POST, a PUT and a GET with a body to example.net are refused with the reason",
+    "npm's audit request reaches example.net, a registry, until the user turns audits off",
   ],
   "4 credentials": [
     "No secret of the instance or host appears in guest files, env or command lines",
@@ -107,6 +111,7 @@ export const CHECKS = {
   "14 previews": [
     "A VM's page is drawn from its own servers, over HTTP and WebSocket",
     "It reaches no port of this computer, another VM, the guest's forwarders, or a host not allowed",
+    "The server says which download-only host the page was refused",
     "WebRTC gives it no address and sends nothing",
     "A host turned off is refused in a page that is open",
     "A download leaves nothing on this computer",

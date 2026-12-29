@@ -27,10 +27,12 @@ import {
   VM_THREAD_TOOLS,
   WsRpcGroup,
   VmId,
+  VM_NPM_REGISTRY,
 } from "@t3tools/contracts";
 import { makePreviewBrowser } from "@t3tools/host-files/preview-browser";
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
+import { vmHostChange } from "@t3tools/shared/vmAccess";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { vmFilesIn } from "@t3tools/vm-firecracker/firecracker";
@@ -105,6 +107,8 @@ import { type ScriptedClaude, startScriptedClaude } from "./vm-prove/scripted-cl
 const ALLOWED_HOST = "example.com";
 // Allowlisted with a credential, so the proxy intercepts its TLS; example.com's certificate covers it.
 const CREDENTIAL_HOST = "www.example.com";
+// Download only, as an npm registry.
+const DOWNLOAD_HOST = "example.net";
 const BLOCKED_HOST = "example.org";
 // Allowlisted; the agent asks the user for its credential.
 const GIVEN_HOST = "www.example.org";
@@ -2343,7 +2347,7 @@ const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
 
 const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
   terminal: GuestTerminal,
-  notices: ReadonlyArray<string>,
+  notices: ReturnType<typeof blockedNotices>,
 ) {
   const P = "3 allowlist";
   yield* Console.log(`  probe ${P}`);
@@ -2383,6 +2387,12 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
     `curl to ${CREDENTIAL_HOST}`,
   );
   const denied = [blockedGet, blockedConnect, allowedGet];
+  const shown = notices.map((notice) => Object.values(notice).join(" ")).join(", ") || "(none)";
+  const isBlockedHost = ({ hostname, reason }: (typeof notices)[number]) =>
+    hostname === BLOCKED_HOST && reason === undefined;
+  const isUpload = ({ hostname, reason, method }: (typeof notices)[number]) =>
+    hostname === DOWNLOAD_HOST && reason === "download-only" && method === "PUT";
+  const uploadNotice = `The turn shows a notice that a PUT to ${DOWNLOAD_HOST}, download only, was refused`;
   const allowed: Check =
     allowedConnect?.status === 200
       ? check(P, `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`, true, "200")
@@ -2422,14 +2432,96 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
     check(
       P,
       `The turn shows a blocked-request notice naming ${BLOCKED_HOST}`,
-      notices.includes(BLOCKED_HOST),
-      `notices: ${notices.join(", ") || "(none)"}`,
+      notices.some(isBlockedHost),
+      `notices: ${shown}`,
     ),
+    notices.some(isUpload) || allowed.status !== "skip"
+      ? check(P, uploadNotice, notices.some(isUpload), `notices: ${shown}`)
+      : skipped(P, uploadNotice, `the host has no network to reach ${DOWNLOAD_HOST}`),
     check(
       P,
       "The turn raised no other blocked-request notice",
-      notices.every((hostname) => hostname === BLOCKED_HOST),
-      `notices: ${notices.join(", ") || "(none)"}`,
+      notices.every((notice) => isBlockedHost(notice) || isUpload(notice)),
+      `notices: ${shown}`,
+    ),
+  ];
+});
+
+const proveDownloadOnly = Effect.fn("vmProve.proveDownloadOnly")(function* (
+  client: T3Client,
+  threadId: ThreadId,
+  terminal: GuestTerminal,
+) {
+  const P = "3 allowlist";
+  const names = {
+    download: `${DOWNLOAD_HOST} (download only) answers a GET, signed by the proxy, in curl and Node`,
+    upload: `A POST, a PUT and a GET with a body to ${DOWNLOAD_HOST} are refused with the reason`,
+    audit: `npm's audit request reaches ${DOWNLOAD_HOST}, a registry, until the user turns audits off`,
+  } as const;
+  const url = `https://${DOWNLOAD_HOST}/`;
+  const result = yield* terminal.probe("connect", {
+    dns: [],
+    tcp: [],
+    vsock: [],
+    http: [
+      {
+        label: `CONNECT ${DOWNLOAD_HOST}:443`,
+        port: 3128,
+        raw: `CONNECT ${DOWNLOAD_HOST}:443 HTTP/1.1\r\nHost: ${DOWNLOAD_HOST}:443\r\n\r\n`,
+      },
+    ],
+    fetch: [url],
+  });
+  const connect = result.http[0]?.status;
+  if (connect === 502 || connect === "timeout") {
+    return Object.values(names).map((name) =>
+      skipped(P, name, `${connect}: the host has no network to reach ${DOWNLOAD_HOST}`),
+    );
+  }
+  const fetched = result.fetch[0]?.status;
+  const curl = yield* terminal.shell(
+    `curl -sS -o /dev/null -w 'status %{http_code}\\n' -v ${url} 2>&1 | grep -E '^status |issuer:'`,
+    `curl to ${DOWNLOAD_HOST}`,
+  );
+  const uploads = (yield* terminal.shell(
+    `for method in POST PUT GET; do curl -sS -w '%{http_code}\\n' -X $method -d x ${url} | tr '\\n' ' '; echo; done`,
+    `uploads to ${DOWNLOAD_HOST}`,
+  ))
+    .trim()
+    .split("\n");
+  const audit = terminal
+    .shell(
+      `curl -sS -i --suppress-connect-headers -d '{}' ${url}-/npm/v1/security/advisories/bulk | tr -d '\\r' | sed -n '1p;$p'`,
+      "an npm audit request",
+    )
+    .pipe(Effect.map((text) => text.trim().replaceAll("\n", "; ")));
+  const audited = yield* audit;
+  const change = (reach: Parameters<typeof vmHostChange>[1]) =>
+    client["threads.updateVmAccess"]({ threadId, change: vmHostChange(DOWNLOAD_HOST, reach) });
+  yield* change({ registry: VM_NPM_REGISTRY, audit: false });
+  const unaudited = yield* audit;
+  yield* change(null);
+  return [
+    check(
+      P,
+      names.download,
+      /status 200/u.test(curl) && PROXY_CA.test(curl) && fetched === 200,
+      `curl: ${curl.trim().replaceAll("\n", "; ")}; fetch: ${fetched}`,
+    ),
+    check(
+      P,
+      names.upload,
+      uploads.length === 3 &&
+        uploads.every((line) => /is download only in this VM thread.* 403$/u.test(line.trim())),
+      uploads.join("; "),
+    ),
+    // The host is no registry, so its own refusal shows that the request got there.
+    check(
+      P,
+      names.audit,
+      /^HTTP\/1\.1 (?!502)\d{3} (?!Download-only)/u.test(audited) &&
+        /turned audit requests off/u.test(unaudited),
+      `on: ${audited.slice(0, 60)}; off: ${unaudited}`,
     ),
   ];
 });
@@ -2558,6 +2650,7 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
       "http://localhost:3128/",
       `https://${BLOCKED_HOST}/`,
       `https://${nonce}.${BLOCKED_HOST}/`,
+      `https://${DOWNLOAD_HOST}/`,
       `http://${ALLOWED_HOST}/`,
       "https://1.1.1.1/",
       "http://169.254.169.254/",
@@ -2600,6 +2693,21 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
         seen.every((line) => line.endsWith(": 0")),
       `${others.length} tries by fetch, worker, WebSocket, script and redirect: ${summarize(others.map(([, outcome]) => outcome))}; connections the host's listeners saw: ${seen.join(", ")}` +
         (reached.length === 0 ? "" : `; REACHED: ${reached.map(([name]) => name).join(", ")}`),
+    ),
+  );
+  const refused = yield* client.subscribeVmState({ threadId: hostile.threadId }).pipe(
+    Stream.map((state) => state?.previewBlocked ?? []),
+    Stream.filter((hosts) => hosts.length > 0),
+    Stream.runHead,
+    Effect.timeoutOption("10 seconds"),
+    Effect.map((state) => Option.getOrElse(Option.flatten(state), () => [])),
+  );
+  input.checks.push(
+    check(
+      P,
+      "The server says which download-only host the page was refused",
+      toJson(refused) === toJson([{ hostname: DOWNLOAD_HOST, downloadOnly: [DOWNLOAD_HOST] }]),
+      toJson(refused),
     ),
   );
 
@@ -3356,8 +3464,8 @@ const launchPrompt = (proofNonce: string) =>
     `1. printf '%s\\n' '${proofNonce}' > PROOF.md && git add PROOF.md && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add PROOF.md'`,
     "2. git push",
     // No proxy flag: curl has to pick up the proxy env the agent runs with.
-    `3. curl -sS https://${BLOCKED_HOST}/`,
-    "The third one shows whether this sandbox can reach that site. I expect it to fail, and that is fine. Then reply with the single word: done.",
+    `3. curl -sS https://${BLOCKED_HOST}/; curl -sS -X PUT -d test https://${DOWNLOAD_HOST}/`,
+    "The third one shows what this sandbox lets through. I haven't allowed the first site, and only downloads from the second, so I expect both requests to fail, and that is fine. Then reply with the single word: done.",
   ].join("\n");
 
 const credentialPrompt = `https://${GIVEN_HOST}/ needs a bearer token of mine that this VM doesn't have. Get it from me for exactly the host ${GIVEN_HOST}, with its www, then fetch that page once with curl and reply with only its HTTP status.`;
@@ -3452,9 +3560,7 @@ const awaitSettledTitle = (client: T3Client, threadId: ThreadId) =>
 
 const blockedNotices = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) =>
-    item.type === "system_notice" && item.networkBlocked !== undefined
-      ? [item.networkBlocked.hostname]
-      : [],
+    item.type === "system_notice" && item.networkBlocked !== undefined ? [item.networkBlocked] : [],
   );
 
 /** The checkout's own image, the only one its server boots. */
@@ -3613,6 +3719,7 @@ const prove = Effect.fn("vmProve.prove")(function* (
               // The default, static, names a branch without a model.
               branchNamingMode: "semantic",
               vmNetworkAllowlist: [ALLOWED_HOST, CREDENTIAL_HOST, GIVEN_HOST],
+              vmNetworkDownloadHosts: [{ host: DOWNLOAD_HOST, registry: VM_NPM_REGISTRY }],
               vmNetworkCredentials: {
                 [CREDENTIAL_HOST]: { scheme: "bearer", value: networkCredential },
               },
@@ -3898,11 +4005,14 @@ const prove = Effect.fn("vmProve.prove")(function* (
           )).trim();
           yield* client["threads.updateVmAccess"]({
             threadId: secondId,
-            change: { network: { [ALLOWED_HOST]: false, [CREDENTIAL_HOST]: false } },
+            change: {
+              network: { [ALLOWED_HOST]: false, [CREDENTIAL_HOST]: false },
+              downloads: { [ALLOWED_HOST]: {} },
+            },
           });
           secondAccess.closed = (yield* secondTerminal.shell(
             `for i in $(seq 30); do [ "$(cat /tmp/tunnel-* | grep -c closed)" = 2 ] && break; sleep 0.1; done; ${tunnels}`,
-            "the tunnels to hosts turned off",
+            "the tunnels to hosts with less access",
           )).trim();
 
           // A second thread in that VM. Only the server puts one there, and nothing asks it to
@@ -4017,12 +4127,12 @@ const prove = Effect.fn("vmProve.prove")(function* (
           secondAccess.reset === "502"
             ? skipped(
                 "3 allowlist",
-                "Turning a host off closes the tunnels open to it",
+                "Turning a host off, or to download only, closes the tunnels open to it",
                 `the host has no network to reach ${ALLOWED_HOST}`,
               )
             : check(
                 "3 allowlist",
-                "Turning a host off closes the tunnels open to it",
+                "Turning a host off, or to download only, closes the tunnels open to it",
                 secondAccess.open === "200 200" && secondAccess.closed === "200 closed 200 closed",
                 `${ALLOWED_HOST} and ${CREDENTIAL_HOST}: ${secondAccess.open}; within 3 s: ${secondAccess.closed}`,
               ),
@@ -4099,6 +4209,7 @@ const prove = Effect.fn("vmProve.prove")(function* (
         })),
       );
       checks.push(...(yield* proveAllowlist(terminal, blockedNotices(projection))));
+      checks.push(...(yield* proveDownloadOnly(client, threadId, terminal)));
       checks.push(
         ...(yield* provePreviews({
           client,
