@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import { gatewayUpdateWarning } from "@t3tools/client-runtime/contract-labels";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { RtcAuthUnavailable } from "@t3tools/client-runtime/rtc";
 import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
 import { hostedWebAppUrl } from "@t3tools/shared/distribution";
 import * as Schema from "effect/Schema";
@@ -243,12 +244,18 @@ const isGatewayRefusal = Schema.is(RtcAuthRequestError);
 export const isUnsavedByGateway = (error: unknown) =>
   isGatewayRefusal(error) && error.code === "state_unsaved";
 
-/** A failed gateway request in words: the gateway's refusal, else the error's own message. */
+const isGatewayUnavailable = Schema.is(RtcAuthUnavailable);
+
+/**
+ * A failed gateway request in words: the gateway's refusal, else the error's own message.
+ * `fallback` also stands in for a gateway that didn't answer, whose error is only for logs.
+ */
 export function gatewayCommandErrorMessage(
   error: unknown,
   fallback: string,
   resolve: MessageResolver,
 ) {
   if (isGatewayRefusal(error)) return gatewayErrorMessage(error, resolve);
+  if (isGatewayUnavailable(error)) return fallback;
   return error instanceof Error ? (thrownErrorMessage(error, resolve) ?? fallback) : fallback;
 }
