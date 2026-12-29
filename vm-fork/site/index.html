@@ -1045,7 +1045,7 @@
                 [*]
               </button></span
             ></label
-          >. For now, please use <a href="#install">Nightly</a> rather than Stable.
+          >
         </p>
         <div
           class="win popup"
@@ -1090,7 +1090,7 @@
                   <a class="btn primary" id="install-link" href="#install"
                     ><kbd>F10</kbd>Install on Linux</a
                   >
-                  <a class="btn connect" href="https://nightly.f10code.app/"
+                  <a class="btn connect" href="https://app.f10code.app/"
                     ><svg
                       width="22"
                       height="18"
@@ -1108,7 +1108,7 @@
                   >
                 </div>
                 <p class="coming">
-                  On Stable? <a href="https://app.f10code.app/">Connect to Stable</a>.<br />
+                  On Nightly? <a href="https://nightly.f10code.app/">Connect to Nightly</a>.<br />
                   Coming from T3 Code? <a href="/differences">See the differences</a>.
                 </p>
               </div>
@@ -1851,8 +1851,8 @@
           <h3 id="flatpak">On your Linux laptop or desktop</h3>
           <p>We recommend the Flatpak. It has everything in one app:</p>
           <fieldset class="tabs" aria-label="Release track">
-            <label><input type="radio" name="track" id="track-nightly" checked />Nightly</label>
-            <label><input type="radio" name="track" id="track-stable" />Stable</label>
+            <label><input type="radio" name="track" id="track-stable" checked />Stable</label>
+            <label><input type="radio" name="track" id="track-nightly" />Nightly</label>
           </fieldset>
           <div class="for-stable">
             <pre>
@@ -1875,7 +1875,7 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
           <p>
             If your own computer doesn't run Linux, or you want agents to keep working while it's
             off, install the server on a Linux machine and use it from your browser or
-            <a href="#android">your phone</a>. These commands install Nightly.
+            <a href="#android">your phone</a>.
           </p>
           <fieldset class="tabs" aria-label="Server distribution">
             <label><input type="radio" name="distro" id="distro-fedora" checked />Fedora</label>
@@ -1884,13 +1884,13 @@ flatpak install --user f10code app.f10code.F10Code//nightly</pre>
           <div class="for-fedora">
             <pre>
 sudo dnf install git passt squashfs-tools acl
-curl -fsSL https://dl.f10code.app/install.sh | F10CODE_CHANNEL=nightly sh
+curl -fsSL https://dl.f10code.app/install.sh | sh
 f10 service install
 f10 pair</pre>
           </div>
           <div class="for-ubuntu">
             <pre>
-sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/nightly.sources
+sudo curl -fsSLo /etc/apt/sources.list.d/f10code.sources https://dl.f10code.app/apt/stable.sources
 sudo apt update &amp;&amp; sudo apt install f10code-server
 f10 service install
 f10 pair</pre>
@@ -1898,6 +1898,12 @@ f10 pair</pre>
           <p>
             Open the link <code>f10 pair</code> prints in your browser. The desktop and Android apps
             can connect to the server too.
+          </p>
+          <p class="spaced for-fedora">
+            For Nightly, end the second line with <code>| F10CODE_CHANNEL=nightly sh</code>.
+          </p>
+          <p class="spaced for-ubuntu">
+            For Nightly, replace <code>stable.sources</code> with <code>nightly.sources</code>.
           </p>
 
           <h3>Either way</h3>

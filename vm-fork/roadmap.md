@@ -9,8 +9,7 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 1. **Say when a VM started fresh.** An app update that changes the guest agent boots a hibernated VM anew, which
    ends what ran in it, and the thread doesn't say so.
-2. **Stable or Nightly on the site**, which still recommends Nightly.
-3. **The `mcp-tool-use` evals** for what a preview tells the agent about download-only hosts. They need an API key.
+2. **The `mcp-tool-use` evals** for what a preview tells the agent about download-only hosts. They need an API key.
 
 ## Later
 
