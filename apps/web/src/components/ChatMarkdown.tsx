@@ -183,7 +183,12 @@ import {
 } from "./chat/rightPanelSurfacePreload";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
-import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
+import {
+  readThreadCheckpointSummaries,
+  readThreadShell,
+  useProjects,
+  useQuietThreadShellSelector,
+} from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { shellEnvironment } from "../state/shell";
 import { assetEnvironment } from "../state/assets";
@@ -1229,19 +1234,21 @@ function useChatMarkdownState(
       )?.workspaceRoot
     );
   };
+  // Subscribed: a subagent's shell can arrive after its text.
+  const guestVmId = useQuietThreadShellSelector(hostFiles ? null : (threadRef ?? null), (shell) =>
+    shell?.isolation === "vm" ? threadVmId(shell) : null,
+  );
   // A subagent's links open in its parent's panel, which reads the parent's VM. The same path in
   // another VM is another file, so unless both are known to share one, the links are copy-only.
   const panelReadsGuest = () => {
     if (!threadRef) return false;
     const panelRef = rightPanelHostRef(threadRef);
     if (scopedThreadKey(panelRef) === scopedThreadKey(threadRef)) return true;
-    const own = readThreadShell(threadRef);
     const panel = readThreadShell(panelRef);
     return (
       panelRef.environmentId === threadRef.environmentId &&
-      own?.isolation === "vm" &&
       panel?.isolation === "vm" &&
-      threadVmId(own) === threadVmId(panel)
+      guestVmId === threadVmId(panel)
     );
   };
   const openFileInPanel = (fileLinkMeta: MarkdownFileLinkMeta, panelPath: string) => {

@@ -1,4 +1,9 @@
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EnvironmentId,
+  type ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult } from "effect/reactivity";
@@ -140,12 +145,20 @@ const threadWorktrees = vi.hoisted(() => new Map<string, string>());
 const vmShells = vi.hoisted(() => new Map<string, object>());
 vi.mock(import("../state/entities"), async (original) => {
   const actual = await original();
+  const readVmShell = (threadId: string) => {
+    const vmShell = vmShells.get(threadId);
+    return vmShell && { id: threadId, isolation: "vm", ...vmShell };
+  };
   return {
     ...actual,
     useWebsiteIconsAllowed: () => true,
+    useQuietThreadShellSelector: ((
+      ref: ScopedThreadRef | null,
+      select: (shell: unknown) => unknown,
+    ) => select((ref && readVmShell(ref.threadId)) ?? null)) as never,
     readThreadShell: ((ref: { threadId: string }) => {
-      const vmShell = vmShells.get(ref.threadId);
-      if (vmShell !== undefined) return { id: ref.threadId, isolation: "vm", ...vmShell };
+      const vmShell = readVmShell(ref.threadId);
+      if (vmShell !== undefined) return vmShell;
       const worktreePath = threadWorktrees.get(ref.threadId);
       return worktreePath === undefined ? actual.readThreadShell(ref as never) : { worktreePath };
     }) as never,
