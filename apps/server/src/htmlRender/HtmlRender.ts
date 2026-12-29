@@ -263,6 +263,14 @@ export class HtmlRenderStoreError extends Schema.TaggedError<HtmlRenderStoreErro
   }
 }
 
+/**
+ * For the page's author. Asking the user to add such a host would change nothing: the allowlist
+ * covers it.
+ * Not in the page's own console, since the desktop app's drawing can't tell these apart.
+ */
+const downloadOnlyNote = (hosts: ReadonlySet<string>) =>
+  `Pages load nothing from download-only hosts, so these were blocked: ${[...hosts].join(", ")}. This VM thread's network allowlist already covers them, so don't ask the user to add them. Inline what they provide.`;
+
 export type HtmlRenderPrepareError =
   | HtmlRenderGuestImagesTimeoutError
   | HtmlRenderImagesNotFoundError
@@ -314,7 +322,8 @@ export class HtmlRender extends Context.Service<
           readonly height: number;
         },
     ) => Effect.Effect<
-      HtmlRenderReference,
+      /** `note`: for the page's author, when it asked for download-only hosts. */
+      HtmlRenderReference & { readonly note?: string },
       | HtmlRenderFileErrors
       | HtmlRenderPrepareError
       | HtmlRenderStoreError
@@ -804,13 +813,15 @@ const make = Effect.gen(function* () {
   const captureHeadless = Effect.fnUntraced(function* (
     page: CaptureInput,
     vmThreadId: ThreadId | undefined,
+    onProxy: (proxy: VmPageProxy | undefined) => void,
   ) {
     const executable = yield* previewBrowser.executable;
-    return yield* launching(executable, vmThreadId, (browser) =>
-      HeadlessChrome.captureHtmlScreenshot({ ...page, ...browser, executable }).pipe(
+    return yield* launching(executable, vmThreadId, (browser) => {
+      onProxy(browser.proxy);
+      return HeadlessChrome.captureHtmlScreenshot({ ...page, ...browser, executable }).pipe(
         Effect.provideContext(services),
-      ),
-    );
+      );
+    });
   });
 
   const measure = Effect.fn("HtmlRender.measure")(
@@ -1078,7 +1089,14 @@ const make = Effect.gen(function* () {
             },
             reference,
           )
-          .pipe(Effect.as(reference));
+          .pipe(
+            Effect.as({
+              ...reference,
+              ...(proxy === undefined || proxy.downloadOnly.size === 0
+                ? {}
+                : { note: downloadOnlyNote(proxy.downloadOnly) }),
+            }),
+          );
       }),
       // An interrupted publish must leave neither an attachment nor a recoverable reference.
       Effect.onError(() =>
@@ -1136,11 +1154,27 @@ const make = Effect.gen(function* () {
       urlFragment: htmlRenderThemeFragment(theme),
       appearance,
     };
+    let proxy: VmPageProxy | undefined;
+    const onProxy = (opened: VmPageProxy | undefined) => {
+      proxy = opened;
+    };
     const screenshot = yield* inFlatpak
-      ? onDesktop(vmThreadId, (desktop, thread) => desktop.drawPage({ ...page, ...thread }))
-      : captureHeadless(page, vmThreadId);
+      ? onDesktop(vmThreadId, (desktop, thread, opened) => {
+          onProxy(opened);
+          return desktop.drawPage({ ...page, ...thread });
+        })
+      : captureHeadless(page, vmThreadId, onProxy);
+    const downloadOnly = proxy?.downloadOnly ?? new Set<string>();
     return {
       ...screenshot,
+      ...(downloadOnly.size === 0
+        ? {}
+        : {
+            consoleMessages: [
+              ...screenshot.consoleMessages,
+              { level: "warning" as const, text: downloadOnlyNote(downloadOnly) },
+            ],
+          }),
       width,
       ...(inlined.missing.length === 0 ? {} : { missingImages: inlined.missing }),
     } satisfies HtmlPreview;

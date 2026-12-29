@@ -1410,11 +1410,10 @@ export const make = Effect.fnUntraced(function* (
 /** A proxy on 127.0.0.1 for one page that the host's browser draws for a thread. */
 export interface VmPageProxy {
   readonly port: number;
-  /**
-   * The first hosts it refused, for the page's author: `http://<host>` where HTTP was the reason,
-   * and `<host> (download only)`.
-   */
+  /** The first hosts it refused, for the page's author: `http://<host>` where HTTP was the reason. */
   readonly blocked: ReadonlySet<string>;
+  /** Of `asked`, those refused because they, or one that their wildcard covers, are download only. */
+  readonly downloadOnly: ReadonlySet<string>;
   /** The first hosts the page asked for of those its thread may reach, also ones refused to pages. */
   readonly asked: ReadonlySet<string>;
   /**
@@ -1444,6 +1443,7 @@ export const servePage = Effect.fn("VmProxy.servePage")(function* (
   const dial = options.dial ?? systemDial;
   const blocked = new Set<string>();
   const asked = new Set<string>();
+  const downloadOnly = new Set<string>();
   const block = (hostname: string, shown = hostname) => {
     if (blocked.size < MAX_BLOCKED_PAGE_HOSTS) blocked.add(shown);
     return forbiddenBody(unreachable(hostname));
@@ -1466,12 +1466,13 @@ export const servePage = Effect.fn("VmProxy.servePage")(function* (
           lookup,
         });
         const { hostname } = checked;
-        const downloadOnly = checked.result === "forbidden" && checked.downloadOnly;
-        if ((checked.result === "allowed" || downloadOnly) && asked.size < MAX_ASKED_PAGE_HOSTS) {
+        const held = checked.result === "forbidden" && checked.downloadOnly;
+        if ((checked.result === "allowed" || held) && asked.size < MAX_ASKED_PAGE_HOSTS) {
           asked.add(hostname);
+          if (held) downloadOnly.add(hostname);
         }
         if (checked.result === "forbidden") {
-          const text = block(hostname, downloadOnly ? `${hostname} (download only)` : hostname);
+          const text = held ? forbiddenBody(unreachable(hostname)) : block(hostname);
           return void socket.end(rawResponse("403 Forbidden", text));
         }
         if (checked.result === "unresolved") {
@@ -1507,6 +1508,7 @@ export const servePage = Effect.fn("VmProxy.servePage")(function* (
     port: address.port,
     blocked,
     asked,
+    downloadOnly,
     allowlist: [...allowlist, ...downloadHosts.map(({ host }) => host)],
   };
 });

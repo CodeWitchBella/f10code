@@ -92,13 +92,15 @@ const handlers = {
       const { thread } = yield* McpInvocationContext.requireThreadScope(scope, "html_render");
       const htmlRender = yield* HtmlRender.HtmlRender;
       const source = yield* pageSource(input);
-      const reference = yield* htmlRender
+      const { note, ...reference } = yield* htmlRender
         .publish({ ...source, threadId: thread.threadId, title: input.title, height: input.height })
         .pipe(Effect.mapError(toFailure));
       return {
         htmlRender: reference,
-        message:
+        message: [
           "Shown to the reader above your reply. Don't mention or describe the page; reply with only what it doesn't already say.",
+          ...(note === undefined ? [] : [note]),
+        ].join(" "),
       };
     }),
   ),

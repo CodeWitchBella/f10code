@@ -825,16 +825,21 @@ describe("HtmlRender", () => {
       expect(connections).toBe(0);
       expect(new Set(dialed)).toEqual(new Set(["allowed.example"]));
       expect(text).toContain("network allowlist, so these were blocked: ");
-      expect(text).toContain("download.example (download only)");
+      const refused =
+        "download-only hosts, so these were blocked: download.example. This VM thread's network allowlist already covers them, so don't ask the user to add them.";
+      expect(text).toContain(refused);
+      expect(text.split("allowlist, so these were blocked: ")[1]?.split("\n")[0]).not.toContain(
+        "download.example",
+      );
       for (const host of ["blocked.example", "mcp.t3.internal", "127.0.0.1", "localhost", "::1"]) {
-        expect(text.split("were blocked: ")[1]).toContain(host);
+        expect(text.split("allowlist, so these were blocked: ")[1]).toContain(host);
       }
       expect(text).not.toContain("html_preview has no network");
       expect(yield* render("<p>hi</p>")).toBe("");
 
       // What it asked for is kept with it, to tell its readers what a change now refuses it.
       const stored = yield* Effect.gen(function* () {
-        const { attachmentId } = yield* (yield* HtmlRender.HtmlRender).publish({
+        const { attachmentId, note } = yield* (yield* HtmlRender.HtmlRender).publish({
           html: urls.map((url) => `<img src="${url}">`).join(""),
           threadId: vmThreadId,
           localImages: true,
@@ -842,6 +847,7 @@ describe("HtmlRender", () => {
           title: "X",
           height: 200,
         });
+        expect(note).toContain(refused);
         const { attachmentsDir } = yield* ServerConfig.ServerConfig;
         return yield* (yield* FileSystem.FileSystem).readFileString(
           `${attachmentsDir}/${attachmentId}.html`,

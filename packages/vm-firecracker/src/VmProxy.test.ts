@@ -969,8 +969,9 @@ describe("VmProxy", () => {
       }
       assert.includeMembers(
         [...proxy.blocked],
-        ["other.example", "localhost", "http://ca.t3.internal", "www.held.example (download only)"],
+        ["other.example", "localhost", "http://ca.t3.internal"],
       );
+      assert.deepEqual([...proxy.downloadOnly], ["npm.held.example", "www.held.example"]);
       // Those the thread may reach, for a reader to be told which of them a page can't.
       assert.deepEqual(
         [...proxy.asked],
