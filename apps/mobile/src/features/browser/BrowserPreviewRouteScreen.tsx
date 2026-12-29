@@ -113,12 +113,21 @@ function BrowserPreviewScreen({
   const [startPage, setStartPage] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const selected = tabs.find((entry) => entry.tabId === selectedTabId);
-  const [shownTabId, setShownTabId] = useState<string | null>(null);
+  // Kept after the tab closes: its snapshot, which names the opener, is gone by then.
+  const [lastShown, setLastShown] = useState<{
+    readonly tabId: string;
+    readonly openerTabId: string | undefined;
+  } | null>(null);
   // A tab just opened may not be in the list yet, or closed before it was. Meanwhile the one that is
   // shown stays, or the next tap could land on another.
   const shown =
-    selected ?? tabs.find((entry) => entry.tabId === shownTabId) ?? latestBrowserTab(tabs);
-  if (shown && shownTabId !== shown.tabId) setShownTabId(shown.tabId);
+    selected ??
+    tabs.find((entry) => entry.tabId === lastShown?.tabId) ??
+    // A popup that closed gives way to the page that opened it.
+    tabs.find((entry) => entry.tabId === lastShown?.openerTabId) ??
+    latestBrowserTab(tabs);
+  if (shown && lastShown?.tabId !== shown.tabId)
+    setLastShown({ tabId: shown.tabId, openerTabId: shown.openerTabId });
   // A tab without an address has nothing to stream; the VM's servers are what it could open.
   const showsServers = vmBrowser && (startPage || !shown || shown.navStatus._tag === "Idle");
   const tab = showsServers ? null : shown;
@@ -130,7 +139,7 @@ function BrowserPreviewScreen({
       : null;
   const tabId = tab?.tabId ?? null;
   // Only a tab that was shown gives way, not one that is still to come.
-  if (tabId !== null && tabId !== selectedTabId && selectedTabId === shownTabId) {
+  if (tabId !== null && tabId !== selectedTabId && selectedTabId === lastShown?.tabId) {
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(tabId);
   }
