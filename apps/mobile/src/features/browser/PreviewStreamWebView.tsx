@@ -15,7 +15,11 @@ import {
   type PreviewStreamInput,
   type PreviewStreamSelectMenu,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, PreviewStreamHostSetup } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PreviewStreamHostSetup,
+  PreviewStreamInstalling,
+} from "@t3tools/contracts";
 import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import {
   useEffect,
@@ -136,6 +140,7 @@ function offerDownload(download: PreviewStreamDownload, m: M) {
 }
 
 const MAX_REFUSALS = 3;
+const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 const CLIENT_ID = uuidv4();
 
 export function PreviewStreamWebView(props: Parameters<typeof PreviewStreamWebViewOverHttp>[0]) {
@@ -301,6 +306,7 @@ function PreviewStreamDocumentView({
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const [installing, setInstalling] = useState<PreviewStreamInstalling | null>(null);
   const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const dialogRef = useRef<PreviewStreamControl["dialog"]>(null);
@@ -470,6 +476,7 @@ function PreviewStreamDocumentView({
             if (message === null) return;
             switch (message.type) {
               case "control": {
+                setInstalling(null);
                 setControl(message);
                 if (message.controller !== "you") setSelectMenu(null);
                 const previousDialog = dialogRef.current;
@@ -502,6 +509,10 @@ function PreviewStreamDocumentView({
               case "hostSetup":
                 setHostSetup(message);
                 fail(previewStreamHostSetupMessage(message, messages));
+                return;
+              case "installing":
+                clearBootstrapTimer();
+                setInstalling(message);
                 return;
               case "viewport":
                 onViewport?.(message);
@@ -697,12 +708,25 @@ function PreviewStreamDocumentView({
         >
           {status === "connecting" ? <AppActivityIndicator colorClassName="accent-icon" /> : null}
           {compact ? null : (
-            <AppText
-              accessibilityLiveRegion="polite"
-              className="text-center text-sm text-foreground-muted"
-            >
-              {status === "error" ? error : gt`Connecting to browser...`}
-            </AppText>
+            <View className="gap-1">
+              <AppText
+                accessibilityLiveRegion="polite"
+                className="text-center text-sm text-foreground-muted"
+              >
+                {status === "error"
+                  ? error
+                  : installing === null
+                    ? gt`Connecting to browser...`
+                    : installing.unpacking
+                      ? gt`Unpacking the browser that shows this page. The page opens by itself.`
+                      : gt`Downloading the browser that shows this page. The page opens by itself.`}
+              </AppText>
+              {status === "connecting" && installing?.unpacking === false ? (
+                <AppText className="text-center text-sm tabular-nums text-foreground-muted">
+                  {gt`${{ downloaded: megabytes(installing.downloadedBytes) }} of ${{ total: megabytes(installing.totalBytes) }} MB`}
+                </AppText>
+              ) : null}
+            </View>
           )}
           {status === "error" && setupCommand !== null && !compact ? (
             <Pressable

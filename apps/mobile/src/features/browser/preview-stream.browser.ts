@@ -303,6 +303,7 @@ export function start(configuration: PreviewStreamConfiguration) {
         onGone: () => post({ type: "gone" }),
         onPopup: (tabId) => post({ type: "popup", tabId }),
         onHostSetup: (setup) => post({ type: "hostSetup", ...setup }),
+        onInstalling: (progress) => post({ type: "installing", ...progress }),
         onUnavailable: (reason) => post({ type: "status", status: "error", detail: reason }),
       },
     );

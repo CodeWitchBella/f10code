@@ -1,5 +1,5 @@
 import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
-import type { PreviewStreamHostSetup } from "@t3tools/contracts";
+import type { PreviewStreamHostSetup, PreviewStreamInstalling } from "@t3tools/contracts";
 import type {
   PreviewStreamControl,
   PreviewStreamDownload,
@@ -32,6 +32,8 @@ export type PreviewStreamMessage =
   | { readonly type: "unauthorized" }
   | { readonly type: "gone" }
   | ({ readonly type: "hostSetup" } & PreviewStreamHostSetup)
+  /** The server's browser is still downloading; the viewer keeps asking. */
+  | ({ readonly type: "installing" } & PreviewStreamInstalling)
   | { readonly type: "viewport"; readonly width: number; readonly height: number }
   /** The direction a drag scrolls the page, sent every few dozen pixels of it. */
   | { readonly type: "scroll"; readonly direction: "up" | "down" }

@@ -6,7 +6,11 @@ import {
   type PreviewStreamFileChooser,
   type PreviewStreamInput,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, PreviewStreamHostSetup } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PreviewStreamHostSetup,
+  PreviewStreamInstalling,
+} from "@t3tools/contracts";
 import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import { msg } from "gt-i18n";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
@@ -67,6 +71,7 @@ type StreamProps = StreamBridge & {
 };
 
 const MAX_REFUSALS = 3;
+const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 
 // The page's file input. Picking files to upload is not ported yet, so the page hears a cancel.
 async function answerFileChooser(chooser: PreviewStreamFileChooser) {
@@ -213,6 +218,7 @@ function PreviewStreamDocumentView(
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const [installing, setInstalling] = useState<PreviewStreamInstalling | null>(null);
   const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const dialogRef = useRef<PreviewStreamControl["dialog"]>(null);
@@ -347,6 +353,7 @@ function PreviewStreamDocumentView(
     const current = handlers.current;
     switch (message.type) {
       case "control": {
+        setInstalling(null);
         setControl(message);
         const previousDialog = dialogRef.current;
         dialogRef.current = message.dialog;
@@ -371,6 +378,10 @@ function PreviewStreamDocumentView(
       case "hostSetup":
         setHostSetup(message);
         fail(previewStreamHostSetupMessage(message, m));
+        return;
+      case "installing":
+        clearBootstrapTimer();
+        setInstalling(message);
         return;
       case "viewport":
         current.onViewport?.(message);
@@ -497,7 +508,28 @@ function PreviewStreamDocumentView(
           {status === "connecting" ? <ActivityIndicator /> : null}
           {compact ? null : (
             <Text fontSize={14} color={theme.muted} textAlign="center" numberOfLines={0}>
-              {status === "error" ? (error ?? "") : m(msg("Connecting to browser..."))}
+              {status === "error"
+                ? (error ?? "")
+                : installing === null
+                  ? m(msg("Connecting to browser..."))
+                  : installing.unpacking
+                    ? m(
+                        msg(
+                          "Unpacking the browser that shows this page. The page opens by itself.",
+                        ),
+                      )
+                    : m(
+                        msg(
+                          "Downloading the browser that shows this page. The page opens by itself.",
+                        ),
+                      )}
+            </Text>
+          )}
+          {compact || status !== "connecting" || installing?.unpacking !== false ? null : (
+            <Text fontSize={14} color={theme.muted} textAlign="center">
+              {m(
+                msg`${{ downloaded: megabytes(installing.downloadedBytes) }} of ${{ total: megabytes(installing.totalBytes) }} MB`,
+              )}
             </Text>
           )}
           {status === "error" && setupCommand !== null && !compact ? (
