@@ -1,8 +1,12 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   type GuestShareAction,
+  guestAccessLoss,
+  guestShareActionApplies,
+  guestShareEnded,
   guestShareQuestion,
   guestShareView,
+  readGuestShareView,
 } from "@t3tools/client-runtime/state/guest-share";
 import {
   isAtomCommandInterrupted,
@@ -10,20 +14,28 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ScopedThreadRef, ThreadGuestShareSummary } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  GuestShareId,
+  ScopedThreadRef,
+  ThreadGuestShareSummary,
+} from "@t3tools/contracts";
 import { getMessages, msg } from "gt-react";
+import { useSyncExternalStore } from "react";
 
-import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { readThreadShell } from "../../state/entities";
+import { readThreadShell, readThreadShells } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 /** What a share is now; it turns into an ended one by itself. */
-export function useGuestShareView(share: ThreadGuestShareSummary | null | undefined) {
-  const ended = useDeadlinePassed(share == null ? null : Date.parse(share.expiresAt));
-  return guestShareView(share, ended ? Infinity : -Infinity);
+export function useGuestShareView(
+  environmentId: EnvironmentId,
+  share: ThreadGuestShareSummary | null | undefined,
+) {
+  const ended = guestShareEnded(environmentId, share);
+  return guestShareView(share, useSyncExternalStore(ended.subscribe, ended.getSnapshot));
 }
 
 /** Asks before what can't be undone. True when the user agreed or there was nothing to ask. */
@@ -42,11 +54,64 @@ export async function confirmGuestShareAction(
   return confirmed._tag === "Success" && confirmed.value;
 }
 
-/** Revoke guest link, Remove guest and Clear, from every menu that acts on a thread. */
-export async function runGuestShareAction(threadRef: ScopedThreadRef, action: GuestShareAction) {
+/** What archiving or deleting these threads takes from guests as of now; null asks nothing more. */
+export const readGuestAccessLoss = (
+  action: "archive" | "delete",
+  threadRefs: ReadonlyArray<ScopedThreadRef>,
+) =>
+  guestAccessLoss(
+    action,
+    threadRefs.flatMap((ref) => readThreadShell(ref) ?? []),
+    readThreadShells(),
+  );
+
+/** Asks before archiving where the user wants that, or where a guest would lose something. */
+export async function confirmThreadArchive(
+  threadRef: ScopedThreadRef,
+  title: string,
+  alwaysAsk: boolean,
+): Promise<boolean> {
+  const guestLoss = readGuestAccessLoss("archive", [threadRef]);
+  if (!alwaysAsk && guestLoss === null) return true;
+  const api = readLocalApi();
+  if (!api) return false;
+  const m = await getMessages();
+  const confirmed = await settlePromise(() =>
+    api.dialogs.confirm(
+      [msg`Archive thread "${{ title }}"?`, ...(guestLoss ?? [])].map((line) => m(line)).join("\n"),
+      guestLoss === null ? undefined : { variant: "destructive" },
+    ),
+  );
+  return confirmed._tag === "Success" && confirmed.value;
+}
+
+/**
+ * Revoke guest link, Remove guest and Clear, from every menu that acts on a thread. `shownShareId`
+ * is the share the menu showed.
+ */
+export async function runGuestShareAction(
+  threadRef: ScopedThreadRef,
+  shownShareId: GuestShareId,
+  action: GuestShareAction,
+) {
   const thread = readThreadShell(threadRef);
   const share = thread?.guestShare;
   if (!thread || !share) return;
+  if (
+    !guestShareActionApplies(
+      action,
+      shownShareId,
+      readGuestShareView(threadRef.environmentId, share),
+    )
+  ) {
+    const m = await getMessages();
+    toastManager.add({
+      type: "info",
+      title: m(msg("Nothing was changed")),
+      description: m(msg("The thread's guest link changed while the menu was open.")),
+    });
+    return;
+  }
   const agreed = await confirmGuestShareAction(action, {
     guestName: share.guestName,
     waitingMessages: thread.pendingGuestMessageCount ?? 0,

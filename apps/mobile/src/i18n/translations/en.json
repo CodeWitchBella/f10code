@@ -7481,16 +7481,39 @@
   ],
   "0ecc59ded5806555": "Guest access ended",
   "29a8b564a456efcd": "Guest link open",
-  "40a85639502cfbb7": "Guest joined, no name yet",
+  "75ab5b4da99865c8": "Guest link closed",
   "9e5790011490f893": [["guestName"], " is a guest, link open"],
   "7de9767a437de591": "Revoke guest link",
   "132d60f93227c89e": "Remove guest…",
   "c22f0d564a431b94": "Clear ended guest link…",
-  "d352cf492997716c": "Messages that still wait for you are deleted, with their files.",
+  "2e7676f15909005e": "Guest messages that still wait for you are deleted, with their files.",
   "84dfc3a6018cc116": "Remove the guest from this thread?",
   "b9bd020872af72df": ["Remove ", ["guestName"], " from this thread?"],
   "bfa9038eaac804da": "Access ends at once in every browser they joined from, and the link stops working. They need a new link to come back.",
   "7b33981e1a0a3f1a": "Clear the ended guest link from this thread?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " of these threads is shared with a guest. Access ends at once, and the guest link stops working."
+        ],
+        "other": [
+          ["count"],
+          " of these threads are shared with guests. Access ends at once, and the guest links stop working."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "Its guest link stops working, and anyone who joined with it loses access at once.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " loses access at once in every browser, and the guest link stops working."
+  ],
+  "01b78a5ae208f25e": "Unarchiving doesn't bring this back.",
+  "c75dcc849168a9fb": "This link no longer works: it was revoked or replaced, or its thread is gone.",
   "571a31b6c668163b": "This environment is too old for guest links. Update F10 Code on its computer, then try again.",
   "083090bf28ce2dbc": "The environment can't create a guest link right now. Try again.",
   "62b88b6003d57d47": "Too many guest links are open here, at most 16 can be. Revoke one you no longer need, then try again.",

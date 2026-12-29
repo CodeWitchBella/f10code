@@ -1,10 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  CREATED_GUEST_LINK_ENDED,
+  createdGuestLinkState,
   GUEST_SHARE_ACTION_LABELS,
   type GuestShareCreateFailure,
   guestShareCreateFailure,
@@ -13,7 +16,9 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
+  type EnvironmentId,
   type GuestMessageId,
+  type GuestShareId,
   type ScopedThreadRef,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
@@ -52,7 +57,7 @@ import { type ChatFileAttachment, isImageAttachment } from "../../types";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
 import { GuestMessageAttachments } from "./GuestMessageAttachments";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
-import { canShareWithGuestAtom } from "./guestShareAvailability";
+import { canShareWithGuestAtom, guestSharingPausedAtom } from "./guestShareAvailability";
 import { runGuestShareAction, useGuestShareView } from "./guestShareActions";
 import { guestShareDialog, openGuestShareDialog } from "./guestShareDialogState";
 import { GuestShareIcons } from "./GuestShareSign";
@@ -82,7 +87,14 @@ export function GuestShareDialogHost() {
 type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
-  | { readonly status: "created"; readonly url: string }
+  | {
+      readonly status: "created";
+      readonly url: string;
+      readonly shareId: GuestShareId;
+      /** The thread's list entry has shown this link. */
+      readonly seen: boolean;
+      readonly copied: boolean;
+    }
   | ({ readonly status: "failed" } & GuestShareCreateFailure);
 
 function GuestShareDialog({
@@ -95,7 +107,7 @@ function GuestShareDialog({
   const gt = useGT();
   // The list has every thread, also one that was never opened, so an active share always shows.
   const thread = useThreadShell(threadRef);
-  const current = useGuestShareView(thread?.guestShare);
+  const current = useGuestShareView(threadRef.environmentId, thread?.guestShare);
   const messagesWait = (thread?.pendingGuestMessageCount ?? 0) > 0;
   const canCreate = useAtomValue(
     serverEnvironment.createGuestShare.permissionAtom(threadRef.environmentId),
@@ -103,14 +115,23 @@ function GuestShareDialog({
   const createGuestShare = useAtomCommand(serverEnvironment.createGuestShare, {
     reportFailure: false,
   });
+  const [created, setState] = useState<CreateState>({ status: "idle" });
+  const link = created.status === "created" ? createdGuestLinkState(created, current) : null;
+  if (created.status === "created" && link === "open" && !created.seen) {
+    setState({ ...created, seen: true });
+  }
+  const state: CreateState =
+    link === "ended" ? { status: "failed", message: CREATED_GUEST_LINK_ENDED } : created;
+  const markCopied = () =>
+    setState((now) => (now.status === "created" ? { ...now, copied: true } : now));
   const { copyToClipboard, isCopied } = useCopyToClipboard({
+    onCopy: markCopied,
     target: {
       target: "guest link",
       unavailableMessage: msg("Clipboard API is unavailable while copying guest link."),
       failureMessage: msg("Failed to copy guest link to the clipboard."),
     },
   });
-  const [state, setState] = useState<CreateState>({ status: "idle" });
   const m = useMessages();
   const view = useOwnerWindow();
 
@@ -121,7 +142,8 @@ function GuestShareDialog({
       input: { threadId: threadRef.threadId },
     });
     if (result._tag === "Success") {
-      setState({ status: "created", url: result.value.url });
+      const { url, share } = result.value;
+      setState({ status: "created", url, shareId: share.id, seen: false, copied: false });
       return;
     }
     if (isAtomCommandInterrupted(result)) {
@@ -134,8 +156,11 @@ function GuestShareDialog({
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open && state.status !== "creating") onClose();
+      onOpenChange={(open, { reason }) => {
+        if (open || state.status === "creating") return;
+        // The link is shown only once, so Escape or a click beside the dialog can't lose it.
+        if (state.status === "created" && !state.copied && reason !== "close-press") return;
+        onClose();
       }}
     >
       <DialogPopup className="max-w-lg">
@@ -160,6 +185,7 @@ function GuestShareDialog({
                   aria-label={gt`Guest link`}
                   value={state.url}
                   onFocus={(event) => event.currentTarget.select()}
+                  onCopy={markCopied}
                 />
                 <Button size="sm" variant="outline" onClick={() => copyToClipboard(state.url)}>
                   {isCopied ? <CheckIcon /> : <CopyIcon />}
@@ -258,7 +284,8 @@ export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedT
   const gt = useGT();
   const m = useMessages();
   const share = useThreadGuestShare(threadRef);
-  const view = useGuestShareView(share);
+  const view = useGuestShareView(threadRef.environmentId, share);
+  const paused = useAtomValue(guestSharingPausedAtom(threadRef.environmentId));
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   const canShare = useAtomValue(canShareWithGuestAtom(threadRef.environmentId));
   if (share === null || view === null) return null;
@@ -282,16 +309,21 @@ export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedT
             {view.status === "ended" ? null : (
               <>
                 {" · "}
-                <ExpiresIn expiresAt={share.expiresAt} />
+                <ExpiresIn environmentId={threadRef.environmentId} expiresAt={share.expiresAt} />
               </>
             )}
+            {paused && view.status !== "ended" ? (
+              <span className="block max-w-64 text-warning-foreground">
+                <T>Paused: guests see nothing while Guest links are off in Settings &gt; Labs.</T>
+              </span>
+            ) : null}
           </MenuGroupLabel>
           {canOperate
             ? view.actions.map((action) => (
                 <MenuItem
                   key={action}
                   variant={action === "revoke-guest-link" ? "default" : "destructive"}
-                  onClick={() => void runGuestShareAction(threadRef, action)}
+                  onClick={() => void runGuestShareAction(threadRef, view.shareId, action)}
                 >
                   {m(GUEST_SHARE_ACTION_LABELS[action])}
                 </MenuItem>
@@ -308,9 +340,10 @@ export function GuestShareIndicator({ threadRef }: { readonly threadRef: ScopedT
   );
 }
 
-function ExpiresIn({ expiresAt }: { readonly expiresAt: string }) {
+function ExpiresIn(props: { readonly environmentId: EnvironmentId; readonly expiresAt: string }) {
   const m = useMessages();
-  return formatExpiresInLabel(expiresAt, useNowSecond(), m);
+  const nowMs = toServerClock(props.environmentId, useNowSecond());
+  return formatExpiresInLabel(props.expiresAt, nowMs, m);
 }
 
 /**

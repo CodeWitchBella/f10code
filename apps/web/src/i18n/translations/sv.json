@@ -3219,7 +3219,7 @@
   ],
   "0ecc59ded5806555": "Gäståtkomsten har upphört",
   "29a8b564a456efcd": "Gästlänken är öppen",
-  "40a85639502cfbb7": "En gäst har gått med, inget namn än",
+  "75ab5b4da99865c8": "Gästlänken är stängd",
   "9e5790011490f893": [["guestName"], " är gäst, länken är öppen"],
   "12ebc88b678d7a97": "Det går inte att bläddra bland ärenden för den här värden än.",
   "bee6095ec0820dd2": "Inte ansluten. Lägg till din personliga API-nyckel för att lista dess ärenden.",
@@ -7659,6 +7659,8 @@
   "d496164500ab1b6d": "Sökvägen är inte tillgänglig",
   "aed3c03f29d8a756": "Den här tråden har ingen sökväg till arbetsytan att kopiera.",
   "4bc62b1c19ddcfc8": ["Arkivera tråden ”", ["title"], "”?"],
+  "4f19a3a9d4f25a17": "Inget ändrades",
+  "95adac623a045940": "Trådens gästlänk ändrades medan menyn var öppen.",
   "0b4cbe90b5ec4cd8": "Tråden arkiverades, men navigeringen misslyckades",
   "bce781677dec6069": "Det gick inte att arkivera tråden",
   "5e26a7ec14a66804": ["Ta bort tråden ”", ["title"], "”?"],
@@ -9572,11 +9574,34 @@
   "7de9767a437de591": "Återkalla gästlänk",
   "132d60f93227c89e": "Ta bort gäst…",
   "c22f0d564a431b94": "Rensa avslutad gästlänk…",
-  "d352cf492997716c": "Meddelanden som fortfarande väntar på dig raderas, med sina filer.",
+  "2e7676f15909005e": "Gästmeddelanden som fortfarande väntar på dig raderas, med sina filer.",
   "84dfc3a6018cc116": "Ta bort gästen från den här tråden?",
   "b9bd020872af72df": ["Ta bort ", ["guestName"], " från den här tråden?"],
   "bfa9038eaac804da": "Åtkomsten upphör genast i alla webbläsare som gästen gick med från, och länken slutar fungera. Gästen behöver en ny länk för att komma tillbaka.",
   "7b33981e1a0a3f1a": "Rensa den avslutade gästlänken från den här tråden?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " av de här trådarna delas med en gäst. Åtkomsten upphör genast, och gästlänken slutar fungera."
+        ],
+        "other": [
+          ["count"],
+          " av de här trådarna delas med gäster. Åtkomsten upphör genast, och gästlänkarna slutar fungera."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "Gästlänken slutar fungera, och alla som gått med via den förlorar åtkomsten genast.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " förlorar genast åtkomsten i alla webbläsare, och gästlänken slutar fungera."
+  ],
+  "01b78a5ae208f25e": "Avarkivering återställer inte detta.",
+  "c75dcc849168a9fb": "Den här länken fungerar inte längre: den har återkallats eller ersatts, eller så finns tråden inte kvar.",
   "571a31b6c668163b": "Den här miljön är för gammal för gästlänkar. Uppdatera F10 Code på dess dator och försök igen.",
   "083090bf28ce2dbc": "Miljön kan inte skapa en gästlänk just nu. Försök igen.",
   "62b88b6003d57d47": "För många gästlänkar är öppna här, högst 16 är möjligt. Återkalla en du inte längre behöver och försök igen.",
@@ -9610,7 +9635,10 @@
   "abd89e9eefedf11b": "Klar",
   "9eaa30b8dc110b62": "Den fungerar i 24 timmar, i flera webbläsare. Sedan upphör åtkomsten.",
   "cd1cc96036b1427c": "Alla som har länken kan gå med tills du återkallar den.",
+  "5047425b8ff5650e": "Pausat: gäster ser ingenting medan gästlänkar är avstängda i Inställningar > Labs.",
   "c259087545f7319f": "Skapa en ny länk…",
+  "cdf95a3a2c36c529": "En gäst är med i en tråd här",
+  "b03b52c61f2bc204": "En tråd här har en öppen gästlänk",
   "a43197fc01c3931b": "Tråden kunde inte flyttas.",
   "f8aff030f772cdeb": "Dator att fortsätta på",
   "95aa1ee493ef0d9d": "Frågar länkade maskiner…",
@@ -23814,6 +23842,17 @@
     }
   ],
   "1e749700a79cbdcb": "Återkalla länk",
+  "64b529662ed3f110": [
+    "Pausat: gäster ser ingenting medan",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "gästlänkar"
+    },
+    " ",
+    "är avstängda i Labs."
+  ],
   "a7127e1d5da71eec": "Inga gäster eller öppna gästlänkar. Dela en tråd från dess meny.",
   "da8c611c8522efdc": "Visa den flytande förhandsvisningen när en agent öppnar en webbläsare, om inte agenten säger något annat, och när du stänger den högra panelen.",
   "0a397ab076807471": "Öppna simulatorer och emulatorer i enhetspanelen.",

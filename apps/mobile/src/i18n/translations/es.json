@@ -7611,16 +7611,39 @@
   ],
   "0ecc59ded5806555": "El acceso de invitado terminó",
   "29a8b564a456efcd": "Enlace de invitado abierto",
-  "40a85639502cfbb7": "Un invitado se unió, aún sin nombre",
+  "75ab5b4da99865c8": "Enlace de invitado cerrado",
   "9e5790011490f893": [["guestName"], " es invitado, enlace abierto"],
   "7de9767a437de591": "Revocar enlace de invitado",
   "132d60f93227c89e": "Quitar invitado…",
   "c22f0d564a431b94": "Borrar enlace de invitado terminado…",
-  "d352cf492997716c": "Los mensajes que aún te esperan se eliminan, junto con sus archivos.",
+  "2e7676f15909005e": "Los mensajes de invitado que aún te esperan se eliminan, junto con sus archivos.",
   "84dfc3a6018cc116": "¿Quitar al invitado de este hilo?",
   "b9bd020872af72df": ["¿Quitar a ", ["guestName"], " de este hilo?"],
   "bfa9038eaac804da": "El acceso termina de inmediato en todos los navegadores desde los que se unió, y el enlace deja de funcionar. Necesitará un enlace nuevo para volver.",
   "7b33981e1a0a3f1a": "¿Borrar de este hilo el enlace de invitado terminado?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " de estos hilos está compartido con un invitado. El acceso termina de inmediato y el enlace de invitado deja de funcionar."
+        ],
+        "other": [
+          ["count"],
+          " de estos hilos están compartidos con invitados. El acceso termina de inmediato y los enlaces de invitado dejan de funcionar."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "Su enlace de invitado deja de funcionar, y quien se haya unido con él pierde el acceso de inmediato.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " pierde el acceso de inmediato en todos los navegadores, y el enlace de invitado deja de funcionar."
+  ],
+  "01b78a5ae208f25e": "Desarchivar no lo recupera.",
+  "c75dcc849168a9fb": "Este enlace ya no funciona: se revocó o se reemplazó, o su hilo ya no existe.",
   "571a31b6c668163b": "Este entorno es demasiado antiguo para los enlaces de invitado. Actualiza F10 Code en su equipo y vuelve a intentarlo.",
   "083090bf28ce2dbc": "El entorno no puede crear un enlace de invitado ahora mismo. Vuelve a intentarlo.",
   "62b88b6003d57d47": "Hay demasiados enlaces de invitado abiertos aquí; puede haber 16 como máximo. Revoca uno que ya no necesites y vuelve a intentarlo.",

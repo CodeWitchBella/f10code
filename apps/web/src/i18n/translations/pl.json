@@ -3905,7 +3905,7 @@
   ],
   "0ecc59ded5806555": "Dostęp gościa zakończony",
   "29a8b564a456efcd": "Link gościa otwarty",
-  "40a85639502cfbb7": "Gość dołączył, jeszcze bez imienia",
+  "75ab5b4da99865c8": "Link gościa zamknięty",
   "9e5790011490f893": [["guestName"], " jest gościem, link otwarty"],
   "12ebc88b678d7a97": "Zgłoszeń tego hosta nie można jeszcze przeglądać.",
   "bee6095ec0820dd2": "Nie połączono. Dodaj swój osobisty klucz API, aby wyświetlić jego zgłoszenia.",
@@ -8493,6 +8493,8 @@
   "d496164500ab1b6d": "Ścieżka niedostępna",
   "aed3c03f29d8a756": "Ten wątek nie ma ścieżki obszaru roboczego do skopiowania.",
   "4bc62b1c19ddcfc8": ["Zarchiwizować wątek \\\"", ["title"], "\\\"?"],
+  "4f19a3a9d4f25a17": "Nic nie zmieniono",
+  "95adac623a045940": "Link gościa tego wątku zmienił się, gdy menu było otwarte.",
   "0b4cbe90b5ec4cd8": "Wątek zarchiwizowany, ale nawigacja nie powiodła się",
   "bce781677dec6069": "Nie udało się zarchiwizować wątku",
   "5e26a7ec14a66804": ["Usunąć wątek \\\"", ["title"], "\\\"?"],
@@ -10618,11 +10620,42 @@
   "7de9767a437de591": "Unieważnij link gościa",
   "132d60f93227c89e": "Usuń gościa…",
   "c22f0d564a431b94": "Wyczyść zakończony link gościa…",
-  "d352cf492997716c": "Wiadomości, które wciąż na Ciebie czekają, zostaną usunięte razem z plikami.",
+  "2e7676f15909005e": "Wiadomości gościa, które wciąż na Ciebie czekają, zostaną usunięte razem z plikami.",
   "84dfc3a6018cc116": "Usunąć gościa z tego wątku?",
   "b9bd020872af72df": ["Usunąć ", ["guestName"], " z tego wątku?"],
   "bfa9038eaac804da": "Dostęp kończy się od razu w każdej przeglądarce, z której gość dołączył, a link przestaje działać. Aby wrócić, gość potrzebuje nowego linku.",
   "7b33981e1a0a3f1a": "Wyczyścić zakończony link gościa z tego wątku?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["count"],
+          " z tych wątków są udostępnione gościom. Dostęp kończy się od razu, a linki gości przestają działać."
+        ],
+        "many": [
+          ["count"],
+          " z tych wątków jest udostępnionych gościom. Dostęp kończy się od razu, a linki gości przestają działać."
+        ],
+        "one": [
+          ["count"],
+          " z tych wątków jest udostępniony gościowi. Dostęp kończy się od razu, a link gościa przestaje działać."
+        ],
+        "other": [
+          ["count"],
+          " z tych wątków jest udostępnionych gościom. Dostęp kończy się od razu, a linki gości przestają działać."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "Link gościa przestaje działać, a każdy, kto z niego dołączył, od razu traci dostęp.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " od razu traci dostęp we wszystkich przeglądarkach, a link gościa przestaje działać."
+  ],
+  "01b78a5ae208f25e": "Przywrócenie z archiwum tego nie cofnie.",
+  "c75dcc849168a9fb": "Ten link już nie działa: został unieważniony lub zastąpiony albo jego wątek już nie istnieje.",
   "571a31b6c668163b": "To środowisko jest zbyt stare na linki gości. Zaktualizuj F10 Code na jego komputerze i spróbuj ponownie.",
   "083090bf28ce2dbc": "Środowisko nie może teraz utworzyć linku gościa. Spróbuj ponownie.",
   "62b88b6003d57d47": "Otwartych jest tu zbyt wiele linków gości, może ich być najwyżej 16. Unieważnij niepotrzebny i spróbuj ponownie.",
@@ -10658,7 +10691,10 @@
   "abd89e9eefedf11b": "Gotowe",
   "9eaa30b8dc110b62": "Działa przez 24 godziny, w kilku przeglądarkach. Potem dostęp się kończy.",
   "cd1cc96036b1427c": "Każdy, kto ma link, może dołączyć, dopóki go nie unieważnisz.",
+  "5047425b8ff5650e": "Wstrzymano: goście nic nie widzą, dopóki linki gości są wyłączone w Ustawienia > Laboratorium.",
   "c259087545f7319f": "Utwórz nowy link…",
+  "cdf95a3a2c36c529": "W jednym z tych wątków jest gość",
+  "b03b52c61f2bc204": "Jeden z tych wątków ma otwarty link gościa",
   "a43197fc01c3931b": "Nie udało się przenieść wątku.",
   "f8aff030f772cdeb": "Komputer, na którym kontynuować",
   "95aa1ee493ef0d9d": "Odpytywanie powiązanych komputerów…",
@@ -25660,6 +25696,17 @@
     }
   ],
   "1e749700a79cbdcb": "Unieważnij link",
+  "64b529662ed3f110": [
+    "Wstrzymano: goście nic nie widzą, dopóki",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "linki gości"
+    },
+    " ",
+    "są wyłączone w Laboratorium."
+  ],
   "a7127e1d5da71eec": "Brak gości i otwartych linków gości. Udostępnij wątek z jego menu.",
   "da8c611c8522efdc": "Pokazuj pływający podgląd, gdy agent otwiera przeglądarkę, chyba że agent wskaże inaczej, oraz gdy zamykasz prawy panel.",
   "0a397ab076807471": "Otwórz symulatory i emulatory w panelu urządzeń.",

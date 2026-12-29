@@ -3265,7 +3265,7 @@
   ],
   "0ecc59ded5806555": "Gastzugriff beendet",
   "29a8b564a456efcd": "Gastlink offen",
-  "40a85639502cfbb7": "Gast beigetreten, noch ohne Namen",
+  "75ab5b4da99865c8": "Gastlink geschlossen",
   "9e5790011490f893": [["guestName"], " ist Gast, Link offen"],
   "12ebc88b678d7a97": "Issues dieses Hosts können noch nicht angezeigt werden.",
   "bee6095ec0820dd2": "Nicht verbunden. Füge deinen persönlichen API-Schlüssel hinzu, um die Issues aufzulisten.",
@@ -7748,6 +7748,8 @@
   "d496164500ab1b6d": "Pfad nicht verfügbar",
   "aed3c03f29d8a756": "Dieser Thread hat keinen Arbeitsbereichspfad zum Kopieren.",
   "4bc62b1c19ddcfc8": ["Thread „", ["title"], "“ archivieren?"],
+  "4f19a3a9d4f25a17": "Nichts wurde geändert",
+  "95adac623a045940": "Der Gastlink des Threads hat sich geändert, während das Menü offen war.",
   "0b4cbe90b5ec4cd8": "Thread archiviert, aber die Navigation ist fehlgeschlagen",
   "bce781677dec6069": "Thread konnte nicht archiviert werden",
   "5e26a7ec14a66804": ["Thread „", ["title"], "“ löschen?"],
@@ -9672,11 +9674,34 @@
   "7de9767a437de591": "Gastlink widerrufen",
   "132d60f93227c89e": "Gast entfernen…",
   "c22f0d564a431b94": "Beendeten Gastlink löschen…",
-  "d352cf492997716c": "Nachrichten, die noch auf dich warten, werden mit ihren Dateien gelöscht.",
+  "2e7676f15909005e": "Gastnachrichten, die noch auf dich warten, werden mit ihren Dateien gelöscht.",
   "84dfc3a6018cc116": "Den Gast aus diesem Thread entfernen?",
   "b9bd020872af72df": [["guestName"], " aus diesem Thread entfernen?"],
   "bfa9038eaac804da": "Der Zugriff endet sofort in jedem Browser, in dem der Gast beigetreten ist, und der Link funktioniert nicht mehr. Um zurückzukommen, braucht er einen neuen Link.",
   "7b33981e1a0a3f1a": "Den beendeten Gastlink aus diesem Thread löschen?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " dieser Threads ist mit einem Gast geteilt. Der Zugriff endet sofort, und der Gastlink funktioniert nicht mehr."
+        ],
+        "other": [
+          ["count"],
+          " dieser Threads sind mit Gästen geteilt. Der Zugriff endet sofort, und die Gastlinks funktionieren nicht mehr."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "Der Gastlink funktioniert nicht mehr, und wer damit beigetreten ist, verliert sofort den Zugriff.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " verliert sofort in jedem Browser den Zugriff, und der Gastlink funktioniert nicht mehr."
+  ],
+  "01b78a5ae208f25e": "Aus dem Archiv holen macht das nicht rückgängig.",
+  "c75dcc849168a9fb": "Dieser Link funktioniert nicht mehr: Er wurde widerrufen oder ersetzt, oder sein Thread existiert nicht mehr.",
   "571a31b6c668163b": "Diese Umgebung ist zu alt für Gastlinks. Aktualisiere F10 Code auf ihrem Computer und versuche es dann erneut.",
   "083090bf28ce2dbc": "Die Umgebung kann gerade keinen Gastlink erstellen. Versuche es erneut.",
   "62b88b6003d57d47": "Hier sind zu viele Gastlinks offen, höchstens 16 sind möglich. Widerrufe einen, den du nicht mehr brauchst, und versuche es dann erneut.",
@@ -9710,7 +9735,10 @@
   "abd89e9eefedf11b": "Fertig",
   "9eaa30b8dc110b62": "Er funktioniert 24 Stunden lang, in mehreren Browsern. Danach endet der Zugriff.",
   "cd1cc96036b1427c": "Jeder, der den Link hat, kann beitreten, bis du ihn widerrufst.",
+  "5047425b8ff5650e": "Pausiert: Gäste sehen nichts, solange Gastlinks unter Einstellungen > Labs ausgeschaltet sind.",
   "c259087545f7319f": "Neuen Link erstellen…",
+  "cdf95a3a2c36c529": "In einem Thread hier ist ein Gast",
+  "b03b52c61f2bc204": "Ein Thread hier hat einen offenen Gastlink",
   "a43197fc01c3931b": "Der Thread konnte nicht verschoben werden.",
   "f8aff030f772cdeb": "Rechner, auf dem fortgesetzt wird",
   "95aa1ee493ef0d9d": "Verknüpfte Rechner werden abgefragt…",
@@ -23998,6 +24026,17 @@
     }
   ],
   "1e749700a79cbdcb": "Link widerrufen",
+  "64b529662ed3f110": [
+    "Pausiert: Gäste sehen nichts, solange",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Gastlinks"
+    },
+    " ",
+    "in Labs ausgeschaltet sind."
+  ],
   "a7127e1d5da71eec": "Keine Gäste oder offenen Gastlinks. Teile einen Thread über sein Menü.",
   "da8c611c8522efdc": "Die schwebende Vorschau anzeigen, wenn ein Agent einen Browser öffnet, sofern der Agent nichts anderes angibt, und wenn du das rechte Panel schließt.",
   "0a397ab076807471": "Simulatoren und Emulatoren im Gerätebereich öffnen.",

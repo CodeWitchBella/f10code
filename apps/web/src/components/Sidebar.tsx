@@ -186,9 +186,14 @@ import {
   readCanStopThreadVm,
   threadVmDeletionNotes,
 } from "./chat/threadVm";
-import { guestShareView } from "@t3tools/client-runtime/state/guest-share";
+import { readGuestShareView } from "@t3tools/client-runtime/state/guest-share";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
-import { runGuestShareAction } from "./chat/guestShareActions";
+import {
+  confirmThreadArchive,
+  readGuestAccessLoss,
+  runGuestShareAction,
+} from "./chat/guestShareActions";
+import { SidebarShelfGuestSign } from "./chat/GuestShareSign";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
@@ -1044,7 +1049,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const composerRef = useComposerHandleContext();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
-  const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
+  const confirmsThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -3230,7 +3235,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value !== "delete") return;
-      if (confirmThreadDelete) {
+      const guestLoss = readGuestAccessLoss(
+        "delete",
+        selectedThreads.map((thread) => scopeThreadRef(thread.environmentId, thread.id)),
+      );
+      if (confirmThreadDelete || guestLoss !== null) {
         const vmNotes = await threadVmDeletionNotes(selectedThreads);
         if (vmNotes === undefined) return;
         const confirmed = await settlePromise(() =>
@@ -3244,6 +3253,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 },
               )}`,
               gt`This permanently clears conversation history for these threads.`,
+              ...(guestLoss ?? []).map((line) => messages(line)),
               ...vmNotes.map((note) => messages(note)),
             ].join("\n"),
             { variant: "destructive" },
@@ -3389,6 +3399,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
+        const guestShare = readGuestShareView(thread.environmentId, thread.guestShare);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
@@ -3412,7 +3423,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
-                guestShareActions: guestShareView(thread.guestShare, Date.now())?.actions ?? [],
+                guestShareActions: guestShare?.actions ?? [],
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
@@ -3520,7 +3531,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "revoke-guest-link":
           case "remove-guest":
           case "clear-guest":
-            await runGuestShareAction(threadRef, clicked.value);
+            if (guestShare) {
+              await runGuestShareAction(threadRef, guestShare.shareId, clicked.value);
+            }
             return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");
@@ -3581,11 +3594,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
             return;
           case "archive": {
-            if (confirmThreadArchive) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(gt`Archive thread "${{ title: thread.title }}"?`),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
+            if (!(await confirmThreadArchive(threadRef, thread.title, confirmsThreadArchive))) {
+              return;
             }
             let didArchive = false;
             const result = await archiveThread(threadRef, {
@@ -3609,7 +3619,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
+            const guestLoss = readGuestAccessLoss("delete", [threadRef]);
+            if (confirmThreadDelete || guestLoss !== null) {
               const vmNotes = await threadVmDeletionNotes([thread]);
               if (vmNotes === undefined) return;
               const confirmed = await settlePromise(() =>
@@ -3617,6 +3628,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   [
                     gt`Delete thread "${{ title: thread.title }}"?`,
                     gt`This permanently clears conversation history for this thread.`,
+                    ...(guestLoss ?? []).map((line) => messages(line)),
                     ...vmNotes.map((note) => messages(note)),
                   ].join("\n"),
                   { variant: "destructive" },
@@ -4462,6 +4474,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
+                              sign={<SidebarShelfGuestSign threads={settledThreads} />}
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "settled"}
                               toggle={{

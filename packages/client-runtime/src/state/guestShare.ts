@@ -1,14 +1,18 @@
 import {
+  type EnvironmentId,
   GuestShareCreateError,
+  type GuestShareId,
   RtcAuthRequestError,
   type ServerConfig,
   type ThreadGuestShareSummary,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { type Msg, msg } from "gt-i18n";
+import { type Msg, msg, part, plural } from "gt-i18n";
 
+import { type ClockStore, serverDeadlineStore } from "../clock.ts";
 import { errorDisplayMessage } from "../errors/index.ts";
 import { RtcAuthUnavailable } from "../rtc/authClient.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
 
 type Marked = string | Msg;
 
@@ -27,6 +31,10 @@ export function canShareWithGuest(
   return permitted && config?.settings.guestSharingEnabled === true;
 }
 
+/** Guest links are off in Labs, which keeps every guest and link but shows them nothing meanwhile. */
+export const guestSharingPaused = (config: Parameters<typeof canShareWithGuest>[1]) =>
+  config?.settings.guestSharingEnabled === false;
+
 /**
  * `remove-guest` ends everything the guest has. `clear-guest` does the same to a share that ended
  * by itself, where all that is left is the messages it still holds.
@@ -34,11 +42,14 @@ export function canShareWithGuest(
 export type GuestShareAction = "revoke-guest-link" | "remove-guest" | "clear-guest";
 
 export interface GuestShareView {
+  /** The share this describes. An action on it names it, so a share that replaced it stays. */
+  readonly shareId: GuestShareId;
   /**
-   * `open`: a link nobody has used, as far as the thread knows. `joined`: a guest is in. `ended`:
-   * its time is up, and only messages that wait for the owner keep it on the thread.
+   * `open`: a link nobody has used, as far as the thread knows. `joined`: a guest is in. `closed`:
+   * a link that was revoked before anyone gave a name, until the gateway confirms that nobody is
+   * in. `ended`: its time is up, and only messages that wait for the owner keep it on the thread.
    */
-  readonly status: "open" | "joined" | "ended";
+  readonly status: "open" | "joined" | "closed" | "ended";
   /** Another browser can still join. */
   readonly linkOpen: boolean;
   /** Null until a browser gave one, also while a browser without a name is in. */
@@ -47,39 +58,63 @@ export interface GuestShareView {
   readonly actions: ReadonlyArray<GuestShareAction>;
 }
 
-export function guestShareView(
-  share: Pick<ThreadGuestShareSummary, "linkOpen" | "expiresAt" | "guestName"> | null | undefined,
-  now: number,
-): GuestShareView | null {
+type Share = ThreadGuestShareSummary | null | undefined;
+
+/** The same day the guest's own page allows a device's clock to be wrong. */
+const UNREAD_CLOCK_GRACE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a share's time is up, for `useSyncExternalStore`. The environment ends it by its own
+ * clock. This device's can be hours off, and must not hide a guest who is still in, also while
+ * the environment hasn't been reached yet and its threads come from the cache.
+ */
+export const guestShareEnded = (environmentId: EnvironmentId, share: Share): ClockStore<boolean> =>
+  serverDeadlineStore(
+    environmentId,
+    share == null ? null : Date.parse(share.expiresAt),
+    UNREAD_CLOCK_GRACE_MS,
+  );
+
+/** What a share is, given the state of `guestShareEnded`. */
+export function guestShareView(share: Share, ended: boolean): GuestShareView | null {
   if (share == null) return null;
-  const { guestName } = share;
-  if (now >= Date.parse(share.expiresAt)) {
-    return { status: "ended", linkOpen: false, guestName, actions: ["clear-guest"] };
+  const { id: shareId, guestName, linkOpen } = share;
+  if (ended) {
+    return { shareId, status: "ended", linkOpen: false, guestName, actions: ["clear-guest"] };
   }
-  // A closed link that nobody used takes the share with it, so someone is in without a name.
-  return guestName !== null || !share.linkOpen
-    ? {
-        status: "joined",
-        linkOpen: share.linkOpen,
-        guestName,
-        actions: share.linkOpen ? ["revoke-guest-link", "remove-guest"] : ["remove-guest"],
-      }
-    : { status: "open", linkOpen: true, guestName, actions: ["revoke-guest-link"] };
+  if (guestName !== null) {
+    return {
+      shareId,
+      status: "joined",
+      linkOpen,
+      guestName,
+      actions: linkOpen ? ["revoke-guest-link", "remove-guest"] : ["remove-guest"],
+    };
+  }
+  return linkOpen
+    ? { shareId, status: "open", linkOpen, guestName, actions: ["revoke-guest-link"] }
+    : { shareId, status: "closed", linkOpen, guestName, actions: ["remove-guest"] };
 }
+
+/** `guestShareView` as of now, for a menu that opens or an action that runs. */
+export const readGuestShareView = (environmentId: EnvironmentId, share: Share) =>
+  guestShareView(share, guestShareEnded(environmentId, share).getSnapshot());
+
+/**
+ * Whether an action the user chose from a menu still means what it said there. The share may have
+ * ended or been replaced while the menu was open, and then the action would hit someone else.
+ */
+export const guestShareActionApplies = (
+  action: GuestShareAction,
+  shownShareId: GuestShareId,
+  current: GuestShareView | null,
+) => current?.shareId === shownShareId && current.actions.includes(action);
 
 /** The state of a share in one short line, as a label or for a screen reader. */
 export function guestShareLabel({ status, linkOpen, guestName }: GuestShareView): Marked {
-  switch (status) {
-    case "ended":
-      return msg("Guest access ended");
-    case "open":
-      return msg("Guest link open");
-    case "joined":
-      if (guestName === null) return msg("Guest joined, no name yet");
-      return linkOpen
-        ? msg`${{ guestName }} is a guest, link open`
-        : msg`${{ guestName }} is a guest`;
-  }
+  if (status === "ended") return msg("Guest access ended");
+  if (guestName === null) return linkOpen ? msg("Guest link open") : msg("Guest link closed");
+  return linkOpen ? msg`${{ guestName }} is a guest, link open` : msg`${{ guestName }} is a guest`;
 }
 
 export const GUEST_SHARE_ACTION_LABELS: Record<GuestShareAction, string> = {
@@ -87,6 +122,8 @@ export const GUEST_SHARE_ACTION_LABELS: Record<GuestShareAction, string> = {
   "remove-guest": msg("Remove guest…"),
   "clear-guest": msg("Clear ended guest link…"),
 };
+
+const MESSAGES_GO = msg("Guest messages that still wait for you are deleted, with their files.");
 
 /**
  * What to ask before an action that can't be undone, one line each. Null for closing only the
@@ -97,10 +134,7 @@ export function guestShareQuestion(
   input: { readonly guestName: string | null; readonly waitingMessages: number },
 ): ReadonlyArray<Marked> | null {
   const { guestName, waitingMessages } = input;
-  const dropped =
-    waitingMessages > 0
-      ? [msg("Messages that still wait for you are deleted, with their files.")]
-      : [];
+  const dropped = waitingMessages > 0 ? [MESSAGES_GO] : [];
   switch (action) {
     case "revoke-guest-link":
       return null;
@@ -118,6 +152,113 @@ export function guestShareQuestion(
       return [msg("Clear the ended guest link from this thread?"), ...dropped];
   }
 }
+
+export type GuestThread = Pick<
+  EnvironmentThreadShell,
+  "id" | "environmentId" | "lineage" | "guestShare" | "pendingGuestMessageCount"
+>;
+
+/**
+ * What archiving or deleting `targets` takes from their guests, one line each. Null when there is
+ * nothing to lose. Otherwise ask first, also where the user turned that question off: unarchiving
+ * brings none of it back. `threads` is every thread the client has, as side chats go with their
+ * parent.
+ */
+export function guestAccessLoss(
+  action: "archive" | "delete",
+  targets: ReadonlyArray<GuestThread>,
+  threads: ReadonlyArray<GuestThread>,
+): ReadonlyArray<Marked> | null {
+  const key = (environmentId: EnvironmentId, threadId: string) => `${environmentId}:${threadId}`;
+  const targetKeys = new Set(targets.map((thread) => key(thread.environmentId, thread.id)));
+  const affected = [
+    ...targets,
+    ...threads.filter(
+      ({ id, environmentId, lineage }) =>
+        lineage.sideChat === true &&
+        lineage.parentThreadId !== null &&
+        targetKeys.has(key(environmentId, lineage.parentThreadId)) &&
+        !targetKeys.has(key(environmentId, id)),
+    ),
+  ];
+  const live = affected.flatMap((thread) => {
+    const view = readGuestShareView(thread.environmentId, thread.guestShare);
+    return view === null || view.status === "ended" ? [] : [view];
+  });
+  const messagesWait = affected.some((thread) => (thread.pendingGuestMessageCount ?? 0) > 0);
+  if (live.length === 0 && !messagesWait) return null;
+  const count = live.length;
+  const guestName = live[0]?.guestName ?? null;
+  return [
+    ...(count === 0
+      ? []
+      : targets.length > 1 || count > 1
+        ? [
+            msg`${plural(
+              { count },
+              {
+                one: part`${{ count }} of these threads is shared with a guest. Access ends at once, and the guest link stops working.`,
+                other: part`${{ count }} of these threads are shared with guests. Access ends at once, and the guest links stop working.`,
+              },
+            )}`,
+          ]
+        : guestName === null
+          ? [
+              msg(
+                "Its guest link stops working, and anyone who joined with it loses access at once.",
+              ),
+            ]
+          : [
+              msg`${{ guestName }} loses access at once in every browser, and the guest link stops working.`,
+            ]),
+    ...(messagesWait ? [MESSAGES_GO] : []),
+    ...(action === "archive" ? [msg("Unarchiving doesn't bring this back.")] : []),
+  ];
+}
+
+/**
+ * What a folded list says of the shares inside it, for `useSyncExternalStore`: `joined` when a
+ * guest is in one of them, `open` when only links are open, else null.
+ */
+export function guestSharesInside(
+  threads: ReadonlyArray<Pick<GuestThread, "environmentId" | "guestShare">>,
+): ClockStore<"joined" | "open" | null> {
+  const shares = threads.flatMap(({ environmentId, guestShare }) =>
+    guestShare == null
+      ? []
+      : [{ share: guestShare, ended: guestShareEnded(environmentId, guestShare) }],
+  );
+  return {
+    subscribe: (listener) => {
+      const unsubscribes = shares.map(({ ended }) => ended.subscribe(listener));
+      return () => {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+      };
+    },
+    getSnapshot: () => {
+      const states = shares.map(
+        ({ share, ended }) => guestShareView(share, ended.getSnapshot())?.status,
+      );
+      return states.includes("joined") ? "joined" : states.includes("open") ? "open" : null;
+    },
+  };
+}
+
+/**
+ * Whether a link that was just made still lets someone in. `waiting`: the thread's list entry
+ * doesn't have it yet, unless it was `seen` there before.
+ */
+export function createdGuestLinkState(
+  link: { readonly shareId: GuestShareId; readonly seen: boolean },
+  current: GuestShareView | null,
+): "waiting" | "open" | "ended" {
+  if (current?.shareId === link.shareId) return current.linkOpen ? "open" : "ended";
+  return link.seen ? "ended" : "waiting";
+}
+
+export const CREATED_GUEST_LINK_ENDED = msg(
+  "This link no longer works: it was revoked or replaced, or its thread is gone.",
+);
 
 /** Where to fix what stopped a new link: the Labs switch, or the page of remote access and guests. */
 export type GuestShareSetup = "labs" | "access";

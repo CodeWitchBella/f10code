@@ -8344,16 +8344,47 @@
   ],
   "0ecc59ded5806555": "Dostęp gościa zakończony",
   "29a8b564a456efcd": "Link gościa otwarty",
-  "40a85639502cfbb7": "Gość dołączył, jeszcze bez imienia",
+  "75ab5b4da99865c8": "Link gościa zamknięty",
   "9e5790011490f893": [["guestName"], " jest gościem, link otwarty"],
   "7de9767a437de591": "Unieważnij link gościa",
   "132d60f93227c89e": "Usuń gościa…",
   "c22f0d564a431b94": "Wyczyść zakończony link gościa…",
-  "d352cf492997716c": "Wiadomości, które wciąż na Ciebie czekają, zostaną usunięte razem z plikami.",
+  "2e7676f15909005e": "Wiadomości gościa, które wciąż na Ciebie czekają, zostaną usunięte razem z plikami.",
   "84dfc3a6018cc116": "Usunąć gościa z tego wątku?",
   "b9bd020872af72df": ["Usunąć ", ["guestName"], " z tego wątku?"],
   "bfa9038eaac804da": "Dostęp kończy się od razu w każdej przeglądarce, z której gość dołączył, a link przestaje działać. Aby wrócić, gość potrzebuje nowego linku.",
   "7b33981e1a0a3f1a": "Wyczyścić zakończony link gościa z tego wątku?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          ["count"],
+          " z tych wątków są udostępnione gościom. Dostęp kończy się od razu, a linki gości przestają działać."
+        ],
+        "many": [
+          ["count"],
+          " z tych wątków jest udostępnionych gościom. Dostęp kończy się od razu, a linki gości przestają działać."
+        ],
+        "one": [
+          ["count"],
+          " z tych wątków jest udostępniony gościowi. Dostęp kończy się od razu, a link gościa przestaje działać."
+        ],
+        "other": [
+          ["count"],
+          " z tych wątków jest udostępnionych gościom. Dostęp kończy się od razu, a linki gości przestają działać."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "Link gościa przestaje działać, a każdy, kto z niego dołączył, od razu traci dostęp.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " od razu traci dostęp we wszystkich przeglądarkach, a link gościa przestaje działać."
+  ],
+  "01b78a5ae208f25e": "Przywrócenie z archiwum tego nie cofnie.",
+  "c75dcc849168a9fb": "Ten link już nie działa: został unieważniony lub zastąpiony albo jego wątek już nie istnieje.",
   "571a31b6c668163b": "To środowisko jest zbyt stare na linki gości. Zaktualizuj F10 Code na jego komputerze i spróbuj ponownie.",
   "083090bf28ce2dbc": "Środowisko nie może teraz utworzyć linku gościa. Spróbuj ponownie.",
   "62b88b6003d57d47": "Otwartych jest tu zbyt wiele linków gości, może ich być najwyżej 16. Unieważnij niepotrzebny i spróbuj ponownie.",

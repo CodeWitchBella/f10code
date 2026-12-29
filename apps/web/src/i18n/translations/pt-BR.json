@@ -3238,7 +3238,7 @@
   ],
   "0ecc59ded5806555": "Acesso de convidado encerrado",
   "29a8b564a456efcd": "Link de convidado aberto",
-  "40a85639502cfbb7": "Um convidado entrou, ainda sem nome",
+  "75ab5b4da99865c8": "Link de convidado fechado",
   "9e5790011490f893": [["guestName"], " é convidado, link aberto"],
   "12ebc88b678d7a97": "Ainda não é possível navegar pelas issues deste host.",
   "bee6095ec0820dd2": "Não conectado. Adicione sua chave de API pessoal para listar as issues.",
@@ -7718,6 +7718,8 @@
   "d496164500ab1b6d": "Caminho indisponível",
   "aed3c03f29d8a756": "Esta thread não tem um caminho de workspace para copiar.",
   "4bc62b1c19ddcfc8": ["Arquivar a thread \"", ["title"], "\"?"],
+  "4f19a3a9d4f25a17": "Nada foi alterado",
+  "95adac623a045940": "O link de convidado da thread mudou enquanto o menu estava aberto.",
   "0b4cbe90b5ec4cd8": "Thread arquivada, mas a navegação falhou",
   "bce781677dec6069": "Falha ao arquivar a thread",
   "5e26a7ec14a66804": ["Excluir a thread \"", ["title"], "\"?"],
@@ -9653,11 +9655,34 @@
   "7de9767a437de591": "Revogar link de convidado",
   "132d60f93227c89e": "Remover convidado…",
   "c22f0d564a431b94": "Limpar link de convidado encerrado…",
-  "d352cf492997716c": "As mensagens que ainda aguardam você são excluídas, com seus arquivos.",
+  "2e7676f15909005e": "As mensagens de convidado que ainda aguardam você são excluídas, com seus arquivos.",
   "84dfc3a6018cc116": "Remover o convidado desta thread?",
   "b9bd020872af72df": ["Remover ", ["guestName"], " desta thread?"],
   "bfa9038eaac804da": "O acesso termina na hora em todos os navegadores em que o convidado entrou, e o link para de funcionar. Para voltar, ele precisa de um novo link.",
   "7b33981e1a0a3f1a": "Limpar desta thread o link de convidado encerrado?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " destas threads está compartilhada com um convidado. O acesso termina na hora, e o link de convidado para de funcionar."
+        ],
+        "other": [
+          ["count"],
+          " destas threads estão compartilhadas com convidados. O acesso termina na hora, e os links de convidado param de funcionar."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "O link de convidado para de funcionar, e quem entrou com ele perde o acesso na hora.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " perde o acesso na hora em todos os navegadores, e o link de convidado para de funcionar."
+  ],
+  "01b78a5ae208f25e": "Desarquivar não traz isso de volta.",
+  "c75dcc849168a9fb": "Este link não funciona mais: foi revogado ou substituído, ou a thread dele não existe mais.",
   "571a31b6c668163b": "Este ambiente é antigo demais para links de convidado. Atualize o F10 Code no computador dele e tente de novo.",
   "083090bf28ce2dbc": "O ambiente não consegue criar um link de convidado agora. Tente de novo.",
   "62b88b6003d57d47": "Há links de convidado demais abertos aqui; o máximo é 16. Revogue um de que você não precisa mais e tente de novo.",
@@ -9691,7 +9716,10 @@
   "abd89e9eefedf11b": "Concluído",
   "9eaa30b8dc110b62": "Funciona por 24 horas, em vários navegadores. Depois, o acesso termina.",
   "cd1cc96036b1427c": "Qualquer pessoa com o link pode entrar até você revogá-lo.",
+  "5047425b8ff5650e": "Em pausa: os convidados não veem nada enquanto os links de convidado estiverem desativados em Configurações > Labs.",
   "c259087545f7319f": "Criar um novo link…",
+  "cdf95a3a2c36c529": "Há um convidado em uma thread aqui",
+  "b03b52c61f2bc204": "Uma thread aqui tem um link de convidado aberto",
   "a43197fc01c3931b": "Não foi possível mover a conversa.",
   "f8aff030f772cdeb": "Máquina na qual continuar",
   "95aa1ee493ef0d9d": "Consultando as máquinas vinculadas…",
@@ -23997,6 +24025,17 @@
     }
   ],
   "1e749700a79cbdcb": "Revogar link",
+  "64b529662ed3f110": [
+    "Em pausa: os convidados não veem nada enquanto os",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "links de convidado"
+    },
+    " ",
+    "estiverem desativados em Labs."
+  ],
   "a7127e1d5da71eec": "Nenhum convidado nem link de convidado aberto. Compartilhe uma thread pelo menu dela.",
   "da8c611c8522efdc": "Mostra a pré-visualização flutuante quando um agente abre um navegador, a menos que o agente diga o contrário, e quando você fecha o painel direito.",
   "0a397ab076807471": "Abra simuladores e emuladores no painel Dispositivo.",

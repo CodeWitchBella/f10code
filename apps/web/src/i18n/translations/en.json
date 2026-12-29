@@ -3173,7 +3173,7 @@
   ],
   "0ecc59ded5806555": "Guest access ended",
   "29a8b564a456efcd": "Guest link open",
-  "40a85639502cfbb7": "Guest joined, no name yet",
+  "75ab5b4da99865c8": "Guest link closed",
   "9e5790011490f893": [["guestName"], " is a guest, link open"],
   "12ebc88b678d7a97": "Issues cannot be browsed for this host yet.",
   "bee6095ec0820dd2": "Not connected. Add your personal API key to list its issues.",
@@ -7595,6 +7595,8 @@
   "d496164500ab1b6d": "Path unavailable",
   "aed3c03f29d8a756": "This thread does not have a workspace path to copy.",
   "4bc62b1c19ddcfc8": ["Archive thread \"", ["title"], "\"?"],
+  "4f19a3a9d4f25a17": "Nothing was changed",
+  "95adac623a045940": "The thread's guest link changed while the menu was open.",
   "0b4cbe90b5ec4cd8": "Thread archived, but navigation failed",
   "bce781677dec6069": "Failed to archive thread",
   "5e26a7ec14a66804": ["Delete thread \"", ["title"], "\"?"],
@@ -9474,11 +9476,34 @@
   "7de9767a437de591": "Revoke guest link",
   "132d60f93227c89e": "Remove guest…",
   "c22f0d564a431b94": "Clear ended guest link…",
-  "d352cf492997716c": "Messages that still wait for you are deleted, with their files.",
+  "2e7676f15909005e": "Guest messages that still wait for you are deleted, with their files.",
   "84dfc3a6018cc116": "Remove the guest from this thread?",
   "b9bd020872af72df": ["Remove ", ["guestName"], " from this thread?"],
   "bfa9038eaac804da": "Access ends at once in every browser they joined from, and the link stops working. They need a new link to come back.",
   "7b33981e1a0a3f1a": "Clear the ended guest link from this thread?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " of these threads is shared with a guest. Access ends at once, and the guest link stops working."
+        ],
+        "other": [
+          ["count"],
+          " of these threads are shared with guests. Access ends at once, and the guest links stop working."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "Its guest link stops working, and anyone who joined with it loses access at once.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " loses access at once in every browser, and the guest link stops working."
+  ],
+  "01b78a5ae208f25e": "Unarchiving doesn't bring this back.",
+  "c75dcc849168a9fb": "This link no longer works: it was revoked or replaced, or its thread is gone.",
   "571a31b6c668163b": "This environment is too old for guest links. Update F10 Code on its computer, then try again.",
   "083090bf28ce2dbc": "The environment can't create a guest link right now. Try again.",
   "62b88b6003d57d47": "Too many guest links are open here, at most 16 can be. Revoke one you no longer need, then try again.",
@@ -9512,7 +9537,10 @@
   "abd89e9eefedf11b": "Done",
   "9eaa30b8dc110b62": "It works for 24 hours, in several browsers. Then access ends.",
   "cd1cc96036b1427c": "Anyone who has the link can join until you revoke it.",
+  "5047425b8ff5650e": "Paused: guests see nothing while Guest links are off in Settings > Labs.",
   "c259087545f7319f": "Create a new link…",
+  "cdf95a3a2c36c529": "A guest is in a thread here",
+  "b03b52c61f2bc204": "A thread here has an open guest link",
   "a43197fc01c3931b": "The thread could not be moved.",
   "f8aff030f772cdeb": "Machine to continue on",
   "95aa1ee493ef0d9d": "Asking linked machines…",
@@ -23681,6 +23709,17 @@
     }
   ],
   "1e749700a79cbdcb": "Revoke link",
+  "64b529662ed3f110": [
+    "Paused: guests see nothing while",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Guest links"
+    },
+    " ",
+    "are off in Labs."
+  ],
   "a7127e1d5da71eec": "No guests or open guest links. Share a thread from its menu.",
   "da8c611c8522efdc": "Show the floating preview when an agent opens a browser unless the agent says otherwise, and when you close the right panel.",
   "0a397ab076807471": "Open simulators and emulators in the Device panel.",

@@ -7,8 +7,12 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
-import { guestShareView } from "@t3tools/client-runtime/state/guest-share";
-import { runGuestShareAction } from "../components/chat/guestShareActions";
+import { readGuestShareView } from "@t3tools/client-runtime/state/guest-share";
+import {
+  confirmThreadArchive,
+  readGuestAccessLoss,
+  runGuestShareAction,
+} from "../components/chat/guestShareActions";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -122,7 +126,7 @@ export function useThreadActionMenu(input: {
   });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
-  const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
+  const confirmsThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
@@ -159,6 +163,7 @@ export function useThreadActionMenu(input: {
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
+    const guestShare = readGuestShareView(threadRef.environmentId, thread.guestShare);
     const items = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
@@ -181,7 +186,7 @@ export function useThreadActionMenu(input: {
         supports,
         snoozePresets,
         canShareWithGuest,
-        guestShareActions: guestShareView(thread.guestShare, now.getTime())?.actions ?? [],
+        guestShareActions: guestShare?.actions ?? [],
         canMoveWorkspace:
           thread.lineage.relationshipToParent !== "subagent" &&
           threadCanStartHandoff(thread.handoff) &&
@@ -371,7 +376,7 @@ export function useThreadActionMenu(input: {
         case "revoke-guest-link":
         case "remove-guest":
         case "clear-guest":
-          await runGuestShareAction(threadRef, action);
+          if (guestShare) await runGuestShareAction(threadRef, guestShare.shareId, action);
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);
@@ -417,12 +422,7 @@ export function useThreadActionMenu(input: {
           copyThreadIdToClipboard(thread.id, { threadId: thread.id });
           return;
         case "archive": {
-          if (confirmThreadArchive) {
-            const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg`Archive thread "${{ title: thread.title }}"?`)),
-            );
-            if (confirmed._tag === "Failure" || !confirmed.value) return;
-          }
+          if (!(await confirmThreadArchive(threadRef, thread.title, confirmsThreadArchive))) return;
           let didArchive = false;
           const result = await archiveThread(threadRef, {
             onArchived: () => {
@@ -441,7 +441,8 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "delete": {
-          if (confirmThreadDelete) {
+          const guestLoss = readGuestAccessLoss("delete", [threadRef]);
+          if (confirmThreadDelete || guestLoss !== null) {
             const vmNotes = await threadVmDeletionNotes([thread]);
             if (vmNotes === undefined) return;
             const confirmed = await settlePromise(() =>
@@ -449,6 +450,7 @@ export function useThreadActionMenu(input: {
                 [
                   m(msg`Delete thread "${{ title: thread.title }}"?`),
                   m(msg("This permanently clears conversation history for this thread.")),
+                  ...(guestLoss ?? []).map((line) => m(line)),
                   ...vmNotes.map((note) => m(note)),
                 ].join("\n"),
                 { variant: "destructive" },

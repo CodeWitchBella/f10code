@@ -7632,16 +7632,39 @@
   ],
   "0ecc59ded5806555": "Accès invité terminé",
   "29a8b564a456efcd": "Lien invité ouvert",
-  "40a85639502cfbb7": "Un invité a rejoint, encore sans nom",
+  "75ab5b4da99865c8": "Lien invité fermé",
   "9e5790011490f893": [["guestName"], " est invité, lien ouvert"],
   "7de9767a437de591": "Révoquer le lien invité",
   "132d60f93227c89e": "Retirer l’invité…",
   "c22f0d564a431b94": "Effacer le lien invité terminé…",
-  "d352cf492997716c": "Les messages qui vous attendent encore sont supprimés, avec leurs fichiers.",
+  "2e7676f15909005e": "Les messages d’invité qui vous attendent encore sont supprimés, avec leurs fichiers.",
   "84dfc3a6018cc116": "Retirer l’invité de ce fil ?",
   "b9bd020872af72df": ["Retirer ", ["guestName"], " de ce fil ?"],
   "bfa9038eaac804da": "L’accès prend fin immédiatement dans tous les navigateurs utilisés par l’invité, et le lien cesse de fonctionner. Il lui faudra un nouveau lien pour revenir.",
   "7b33981e1a0a3f1a": "Effacer le lien invité terminé de ce fil ?",
+  "03043598162b32af": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " de ces fils est partagé avec un invité. L’accès prend fin immédiatement, et le lien invité cesse de fonctionner."
+        ],
+        "other": [
+          ["count"],
+          " de ces fils sont partagés avec des invités. L’accès prend fin immédiatement, et les liens invités cessent de fonctionner."
+        ]
+      }
+    ]
+  ],
+  "23b373baf4734816": "Son lien invité cesse de fonctionner, et toute personne qui l’a utilisé perd l’accès immédiatement.",
+  "d1908b3c65ddc31a": [
+    ["guestName"],
+    " perd immédiatement l’accès dans tous les navigateurs, et le lien invité cesse de fonctionner."
+  ],
+  "01b78a5ae208f25e": "Désarchiver ne rétablit rien de tout cela.",
+  "c75dcc849168a9fb": "Ce lien ne fonctionne plus : il a été révoqué ou remplacé, ou son fil n’existe plus.",
   "571a31b6c668163b": "Cet environnement est trop ancien pour les liens invités. Mettez F10 Code à jour sur son ordinateur, puis réessayez.",
   "083090bf28ce2dbc": "L’environnement ne peut pas créer de lien invité pour le moment. Réessayez.",
   "62b88b6003d57d47": "Trop de liens invités sont ouverts ici, 16 au maximum. Révoquez-en un dont vous n’avez plus besoin, puis réessayez.",

@@ -1,3 +1,4 @@
+import { guestSharingPaused } from "@t3tools/client-runtime/state/guest-share";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
@@ -16,4 +17,10 @@ export const canShareWithGuestAtom = Atom.family((environmentId: EnvironmentId) 
       serverConfig?.settings.guestSharingEnabled === true
     );
   }).pipe(Atom.withLabel(`guest-share:available:${environmentId}`)),
+);
+
+export const guestSharingPausedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    guestSharingPaused(get(environmentPresentations.serverConfigsAtom).get(environmentId)),
+  ).pipe(Atom.withLabel(`guest-share:paused:${environmentId}`)),
 );

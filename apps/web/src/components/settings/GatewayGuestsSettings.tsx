@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { GUEST_SHARE_ACTION_LABELS } from "@t3tools/client-runtime/state/guest-share";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
@@ -23,6 +24,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatExpiresInLabel } from "~/timestampFormat";
 import { confirmGuestShareAction } from "../chat/guestShareActions";
+import { guestSharingPausedAtom } from "../chat/guestShareAvailability";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -61,8 +63,6 @@ function GuestRow({
   });
   const [busy, setBusy] = useState(false);
   const expiresAt = DateTime.formatIso(guest.expiresAt);
-  // An ended guest is gone from the gateway's next snapshot; hide it until then.
-  if (DateTime.toEpochMillis(guest.expiresAt) <= nowMs) return null;
   const joined = guest.browsers.length;
   const connected = guest.browsers.filter((browser) => browser.connected).length;
   const name = thread?.guestShare?.guestName ?? (joined > 0 ? gt`Guest` : gt`Guest link`);
@@ -133,7 +133,7 @@ function GuestRow({
               render={<span />}
               label={formatAccessTimestamp(expiresAt, timestampFormat)}
             >
-              {formatExpiresInLabel(expiresAt, nowMs, m)}
+              {formatExpiresInLabel(expiresAt, toServerClock(environmentId, nowMs), m)}
             </SharedTooltipTrigger>
           </p>
           {threadRef === null || thread === null || threadHidden ? null : (
@@ -201,6 +201,7 @@ export function GatewayGuestsSettings({
     environmentPresentations.serverConfigsAtom,
     (configs) => configs.get(environmentId)?.settings.guestSharingEnabled === true,
   );
+  const paused = useAtomValue(guestSharingPausedAtom(environmentId));
   if (guests.length === 0 && !sharingEnabled) return null;
 
   return (
@@ -209,6 +210,24 @@ export function GatewayGuestsSettings({
       title={gt`Guests`}
       description={gt`People who joined one thread with a guest link, and the links still open. Access ends 24 hours after a link was made.`}
     >
+      {paused ? (
+        <div className={ITEM_ROW_CLASSNAME}>
+          <p className="text-xs text-warning-foreground">
+            <T>
+              Paused: guests see nothing while{" "}
+              <Link
+                to="/settings/labs"
+                hash="guest-links"
+                search={{ machine: environmentId }}
+                className="underline underline-offset-2"
+              >
+                Guest links
+              </Link>{" "}
+              are off in Labs.
+            </T>
+          </p>
+        </div>
+      ) : null}
       {guests.map((guest) => (
         <GuestRow
           key={guest.shareId}

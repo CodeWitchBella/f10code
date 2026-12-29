@@ -428,7 +428,7 @@ function SidebarThreadTooltip({
             <MiddleTruncate value={formatWorktreePathForDisplay(worktreePath)} className="flex" />
           </div>
         ) : null}
-        <SidebarGuestShareLine share={thread.guestShare} />
+        <SidebarGuestShareLine environmentId={thread.environmentId} share={thread.guestShare} />
         <SidebarThreadHostPressureLine environmentId={thread.environmentId} threadId={thread.id} />
         {branchMismatch ? (
           <div className="flex min-w-0 items-start gap-2 text-warning">
@@ -1365,7 +1365,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     ) : null;
 
-  const guestShare = useGuestShareView(thread.guestShare);
+  const guestShare = useGuestShareView(thread.environmentId, thread.guestShare);
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
@@ -1559,6 +1559,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const guestShareSign = (
     <SidebarGuestShareSign
+      environmentId={thread.environmentId}
       share={thread.guestShare}
       // "Request" takes the room of the name.
       named={variant === "card" && (thread.pendingGuestMessageCount ?? 0) === 0}
