@@ -7,6 +7,7 @@ import {
   VM_ACCESS_MAX_ENTRIES,
   type VmAccessChange,
   VmAccessOverrides,
+  vmHostReach,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,6 +21,7 @@ import {
   vmAccessSettings,
   type VmAccessOwner,
   vmCredentialObstacle,
+  vmHostChange,
   vmHostTurnedOff,
   widensVmAccess,
 } from "./vmAccess.ts";
@@ -255,6 +257,128 @@ describe("VM thread access", () => {
     expect(allowAt("example.org")).toBeNull();
   });
 
+  it("lets the strictest entry decide, and the most specific say which registry it is", () => {
+    const settings = withProject({
+      vmNetworkAllowlist: ["*.example.com", "both.test", "git.npm.test"],
+      vmNetworkDownloadHosts: [
+        { host: "Api.Example.com." },
+        { host: "both.test" },
+        { host: "*.npm.test", registry: "npm" },
+        { host: "old.npm.test", registry: "npm", audit: false },
+        { host: "new.npm.test", registry: "a-later-kind" },
+      ],
+    });
+    const access = resolveVmAccess(settings, project, {});
+    const reach = (host: string) => vmHostReach(access, host);
+    expect(reach("www.example.com")).toBe("all");
+    expect(reach("api.example.com")).toMatchObject({ host: "api.example.com" });
+    expect(reach("both.test")).toMatchObject({ host: "both.test" });
+    expect(reach("git.npm.test")).toMatchObject({ registry: "npm" });
+    expect(reach("old.npm.test")).toMatchObject({ audit: false });
+    expect(reach("new.npm.test")).toMatchObject({ registry: "a-later-kind" });
+    expect(reach("npm.test")).toBe("blocked");
+    expect(access.view.network).toContainEqual({
+      entry: "git.npm.test",
+      on: true,
+      inherited: true,
+      source: "project",
+      downloadOnlyBy: "*.npm.test",
+    });
+    // Off beats both, and takes the wildcard with it.
+    const off = resolveVmAccess(settings, project, {
+      vmAccess: { network: { "api.example.com": false, "x.npm.test": false } },
+    });
+    expect(vmHostReach(off, "api.example.com")).toBe("blocked");
+    expect(vmHostReach(off, "www.example.com")).toBe("blocked");
+    expect(vmHostReach(off, "other.npm.test")).toBe("blocked");
+    expect(vmHostReach(off, "git.npm.test")).toBe("all");
+  });
+
+  it("gives a project with one list of its own nothing of the environment's other", () => {
+    const environment = {
+      vmNetworkAllowlist: ["all.test"],
+      vmNetworkDownloadHosts: [{ host: "down.test" }],
+    };
+    const entries = (overrides: ProjectSettingsOverrides) =>
+      resolveVmAccess(withProject(overrides, environment), project, {}).view.network.map(
+        ({ entry, source }) => [entry, source],
+      );
+    expect(entries({})).toEqual([
+      ["all.test", "environment"],
+      ["down.test", "environment"],
+    ]);
+    expect(entries({ vmNetworkAllowlist: ["own.test"] })).toEqual([["own.test", "project"]]);
+    expect(entries({ vmNetworkDownloadHosts: [{ host: "own.test" }] })).toEqual([
+      ["own.test", "project"],
+    ]);
+  });
+
+  it("stores a VM's own download-only host as one that an older server blocks", () => {
+    const settings = withProject({
+      vmNetworkAllowlist: ["all.test"],
+      vmNetworkDownloadHosts: [{ host: "down.test", registry: "npm" }],
+    });
+    const change = (owner: VmAccessOwner, ...changes: ReadonlyArray<VmAccessChange>) =>
+      changes.reduce<VmAccessOwner>(applyVmAccessChange, owner);
+    const reach = (owner: VmAccessOwner, host: string) =>
+      vmHostReach(resolveVmAccess(settings, project, owner), host);
+
+    const download = change({}, vmHostChange("all.test", { registry: "npm", audit: false }));
+    expect(download.vmAccess).toEqual({
+      network: { "all.test": false },
+      downloads: { "all.test": { registry: "npm", audit: false } },
+    });
+    expect(reach(download, "all.test")).toMatchObject({ registry: "npm", audit: false });
+    // An older client shows it as on, so its "on" is no choice to allow more; its "off" is one.
+    expect(change(download, { network: { "all.test": true } })).toEqual(download);
+    expect(change(download, { network: { "all.test": false } }).vmAccess).toEqual({
+      network: { "all.test": false },
+    });
+    for (const reset of [vmHostChange("all.test", null), { downloads: { "all.test": null } }]) {
+      expect(change(download, reset).vmAccess).toBeUndefined();
+    }
+
+    const all = change({}, vmHostChange("down.test", "all"));
+    expect(all.vmAccess).toEqual({
+      network: { "down.test": true },
+      downloads: { "down.test": false },
+    });
+    expect(reach(all, "down.test")).toBe("all");
+    // Back on after off, without the choice for all requests, it is what the settings say.
+    const again = change(all, vmHostChange("down.test", "off"), {
+      network: { "down.test": true },
+    });
+    expect(reach(again, "down.test")).toMatchObject({ registry: "npm" });
+    expect(reach(change({}, vmHostChange("down.test", "off")), "down.test")).toBe("blocked");
+  });
+
+  it("takes uploads from a task's VM when the VM it comes from loses them", () => {
+    const settings = withProject({ vmNetworkAllowlist: ["npm.test", "*.example.com"] });
+    const access = (...changes: ReadonlyArray<VmAccessChange>) =>
+      resolveVmAccess(settings, project, changes.reduce<VmAccessOwner>(applyVmAccessChange, {}));
+    const npm = { registry: "npm" };
+    const narrowed = access(vmHostChange("npm.test", npm));
+    expect(vmAccessLostWith(access(), narrowed, access())).toEqual(vmHostChange("npm.test", npm));
+    expect(vmAccessLostWith(narrowed, access(), narrowed)).toBeUndefined();
+    // It loses audits too, but nothing where it already had as little.
+    const plain = access(vmHostChange("npm.test", {}));
+    expect(vmAccessLostWith(narrowed, plain, narrowed)).toEqual(vmHostChange("npm.test", {}));
+    expect(vmAccessLostWith(access(), narrowed, plain)).toBeUndefined();
+    // Only one name below a wildcard both have.
+    expect(
+      vmAccessLostWith(access(), access(vmHostChange("api.example.com", {})), access()),
+    ).toEqual(vmHostChange("api.example.com", {}));
+  });
+
+  it("counts a download-only choice against the limit", () => {
+    const network = Object.fromEntries(
+      Array.from({ length: VM_ACCESS_MAX_ENTRIES }, (_, index) => [`host-${index}.test`, true]),
+    );
+    const adds = (host: string) => addsTooManyVmEntries({ network }, vmHostChange(host, {}));
+    expect(adds("new.test")).toBe(true);
+    expect(adds("host-0.test")).toBe(false);
+  });
+
   it("shows credentials without their values, and whether the network lets them be used", () => {
     const settings = withProject({
       vmNetworkAllowlist: ["*.example.com"],
@@ -368,6 +492,34 @@ describe("VM thread access", () => {
     expect(widensVmAccess(narrowed, inherited, project)).toBe(true);
     expect(widensVmAccess(inherited, narrowed, project)).toBe(false);
     expect(widensVmAccess(inherited, inherited, project)).toBe(false);
+  });
+
+  it("notices a host that may be sent more than before", () => {
+    const access = (
+      vmNetworkAllowlist: ReadonlyArray<string>,
+      vmNetworkDownloadHosts: ProjectSettingsOverrides["vmNetworkDownloadHosts"] = [],
+    ) => withProject({ vmNetworkAllowlist, vmNetworkDownloadHosts });
+    const host = "npm.example.com";
+    const steps = [
+      access([]),
+      access([], [{ host }]),
+      access([], [{ host, registry: "npm" }]),
+      access([host]),
+      access(["*.example.com"]),
+    ];
+    steps.forEach((before, from) => {
+      steps.forEach((after, to) => {
+        expect(widensVmAccess(before, after, project), `${from} to ${to}`).toBe(to > from);
+      });
+    });
+    // Without the entry, the wildcard allows all requests there.
+    const held = access(["*.example.com"], [{ host }]);
+    expect(widensVmAccess(held, access(["*.example.com"]), project)).toBe(true);
+    expect(widensVmAccess(access(["*.example.com"]), held, project)).toBe(false);
+    // An audit turned off under a wildcard that has it on.
+    const npm = { host: "*.example.com", registry: "npm" };
+    const quiet = access([], [npm, { host, registry: "npm", audit: false }]);
+    expect(widensVmAccess(quiet, access([], [npm]), project)).toBe(true);
   });
 
   it("notices a raised task limit, also against the one that goes by memory", () => {

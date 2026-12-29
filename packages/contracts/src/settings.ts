@@ -30,6 +30,7 @@ import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import {
   VmNetworkAllowlist,
+  VmNetworkDownloadHosts,
   VmNetworkCredentials,
   VmSettings,
   VmSettingsPatch,
@@ -1303,6 +1304,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "mcpServers",
   "disabledSkills",
   "vmNetworkAllowlist",
+  "vmNetworkDownloadHosts",
   "vmNetworkCredentials",
   "vmSetupScript",
   "vmForgeAccess",
@@ -1356,7 +1358,9 @@ export const ProjectSettingsOverrides = Schema.Struct({
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
   // Never in t3.json: the guest can edit and push repository files.
+  // With either of the two, the project has both of its own: `resolveProjectSettings`.
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
+  vmNetworkDownloadHosts: Schema.optionalKey(VmNetworkDownloadHosts),
   // Replaces the environment's whole set, like the allowlist; secrets are stored per project.
   vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
   // Runs as root in the project's VMs, so it changes what they hold; never in t3.json either.
@@ -1803,6 +1807,9 @@ export const ServerSettings = Schema.Struct({
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   vm: VmSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   vmNetworkAllowlist: VmNetworkAllowlist.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  vmNetworkDownloadHosts: VmNetworkDownloadHosts.pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   vmNetworkCredentials: VmNetworkCredentials.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   vmSetupScript: VmSetupScript.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   vmForgeAccess: VmForgeAccess.pipe(
@@ -2542,6 +2549,7 @@ export const ServerSettingsPatch = Schema.Struct({
   disabledSkills: Schema.optionalKey(DisabledSkills),
   vm: Schema.optionalKey(VmSettingsPatch),
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
+  vmNetworkDownloadHosts: Schema.optionalKey(VmNetworkDownloadHosts),
   vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
   vmSetupScript: Schema.optionalKey(VmSetupScript),
   vmForgeAccess: Schema.optionalKey(VmForgeAccess),
@@ -2603,6 +2611,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "vm" ||
       // Hosts on it are reachable from inside every VM thread's sandbox.
       key === "vmNetworkAllowlist" ||
+      key === "vmNetworkDownloadHosts" ||
       // Every VM thread's requests to these hosts carry them.
       key === "vmNetworkCredentials" ||
       // Runs as root in the VM that makes a project's setup image.
@@ -2633,6 +2642,7 @@ export function requiredScopesForServerSettingsPatch(
     Object.values(patch.projectSettingsOverrides ?? {}).some(
       (entry) =>
         entry?.vmNetworkAllowlist !== undefined ||
+        entry?.vmNetworkDownloadHosts !== undefined ||
         entry?.vmNetworkCredentials !== undefined ||
         entry?.vmSetupScript !== undefined ||
         entry?.vmForgeAccess !== undefined ||

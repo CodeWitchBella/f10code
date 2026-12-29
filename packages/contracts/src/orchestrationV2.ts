@@ -28,6 +28,7 @@ import {
   MessageId,
   EnvironmentId,
   NodeId,
+  ForwardCompatibleOptional,
   ForwardCompatibleUnion,
   ForwardCompatibleUnionArray,
   hasUnknownUnionTag,
@@ -2063,7 +2064,15 @@ const OrchestrationV2McpSignIn = Schema.Struct({
   requested: Schema.optionalKey(Schema.Literal(true)),
 });
 /** A VM thread's guest was refused this host; clients offer to allowlist it. */
-const OrchestrationV2NetworkBlocked = Schema.Struct({ hostname: Schema.String });
+const OrchestrationV2NetworkBlocked = Schema.Struct({
+  hostname: Schema.String,
+  /** Of the first request refused; `CONNECT` for a host that isn't allowed. Absent in old notices. */
+  method: Schema.optionalKey(Schema.String),
+  /** The host is allowed, but download only. Absent: it isn't allowed. */
+  reason: ForwardCompatibleOptional(Schema.Literal("download-only")),
+  /** With `download-only`: Git wanted to fetch or push, which needs all requests. */
+  git: Schema.optionalKey(Schema.Literal(true)),
+});
 /** A VM thread's disk booted without its project's setup. */
 const OrchestrationV2VmSetupMissing = Schema.Struct({
   ...VmSetupMissing.fields,

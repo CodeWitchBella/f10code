@@ -12,8 +12,10 @@ import {
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
   type VmAccessChange,
   type VmAccessView,
+  type VmDownloadAccess,
   type VmForgeAccess,
   VmNetworkAllowlist,
+  type VmNetworkDownloadHost,
   type VmState,
   type VmNetworkCredential,
 } from "@t3tools/contracts";
@@ -224,6 +226,42 @@ function previewRows<Row extends AccessRow>(
   ];
 }
 
+function previewNetwork(
+  rows: VmAccessView["network"],
+  change: Pick<VmAccessChange, "network" | "downloads">,
+  reset: boolean,
+): VmAccessView["network"] {
+  const { network = {}, downloads = {} } = change;
+  const chosen = new Map(Object.entries(network));
+  for (const [entry, download] of Object.entries(downloads)) {
+    // `vmHostChange` never clears this part alone, and only the server can say what that does.
+    if (download !== null) chosen.set(entry, true);
+  }
+  const before = new Map(rows.map((row) => [row.entry, row]));
+  return previewRows<VmAccessView["network"][number]>(
+    rows,
+    (row) => row.entry,
+    Object.fromEntries(chosen),
+    reset,
+    (entry) => ({ on: true, inherited: false, source: "thread", entry }),
+  ).map((row) => {
+    const old = before.get(row.entry);
+    if (row === old) return row;
+    const { download: _download, downloadOnlyBy: _downloadOnlyBy, ...next } = row;
+    const picked = Object.hasOwn(downloads, row.entry) ? downloads[row.entry] : null;
+    // Turning on what is on already changes nothing.
+    const unchanged = chosen.get(row.entry) === true && old?.on === true;
+    const download = picked
+      ? picked
+      : picked === false
+        ? undefined
+        : unchanged
+          ? old.download
+          : row.inheritedDownload;
+    return download === undefined ? next : { ...next, download };
+  });
+}
+
 /**
  * `view` as `change` will leave it, to show while the server works out the real one: what one
  * choice does to another, such as a wildcard it blocks, only the server's answer has.
@@ -258,13 +296,7 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
           : [],
       ),
     ],
-    network: previewRows(
-      view.network,
-      (row) => row.entry,
-      change.network,
-      reset,
-      (entry) => ({ ...own, entry }),
-    ),
+    network: previewNetwork(view.network, change, reset),
     // One that only the thread's own choice kept listed goes with it.
     credentials: previewRows(
       view.credentials,
@@ -525,12 +557,26 @@ export function allowlistCandidateHost(hostname: string): string | null {
 /**
  * The entry a draft adds to a project's VM network allowlist, or why it can't. Matching is
  * case-insensitive and `*.example.com` covers only the names below `example.com`, as in the proxy.
+ *
+ * `entries` are those for all requests, and with `download`, the draft is for `downloadHosts`. One
+ * for all requests stays download only under the wildcard in `heldBy`.
  */
 export function validateVmAllowlistEntry(
   draft: string,
   entries: ReadonlyArray<string>,
   resolve: M = mSource,
-): { readonly entry: string | null; readonly error: string | null } {
+  {
+    downloadHosts = [],
+    download,
+  }: {
+    readonly downloadHosts?: ReadonlyArray<VmNetworkDownloadHost>;
+    readonly download?: VmDownloadAccess | undefined;
+  } = {},
+): {
+  readonly entry: string | null;
+  readonly error: string | null;
+  readonly heldBy?: string;
+} {
   const entry = normalizeVmHostName(draft);
   if (entry.length === 0) return { entry: null, error: null };
   const refuse = (error: string) => ({ entry: null, error });
@@ -554,18 +600,41 @@ export function validateVmAllowlistEntry(
       ),
     );
   }
-  if (entries.includes(entry)) return refuse(resolve(msg("Already on the allowlist.")));
+  if (entries.includes(entry) || downloadHosts.some(({ host }) => host === entry)) {
+    return refuse(resolve(msg("Already on the allowlist.")));
+  }
   const name = entry.replace(/^\*\./u, "");
-  const wildcard = entries.find(
-    (candidate) => candidate.startsWith("*.") && name.endsWith(candidate.slice(1)),
-  );
+  const covering = (list: ReadonlyArray<string>) =>
+    list
+      .filter((candidate) => candidate.startsWith("*.") && name.endsWith(candidate.slice(1)))
+      .reduce<string | undefined>(
+        (best, candidate) =>
+          best === undefined || candidate.length > best.length ? candidate : best,
+        undefined,
+      );
+  const heldBy = covering(downloadHosts.map(({ host }) => host));
+  const holder = downloadHosts.find(({ host }) => host === heldBy);
+  // Under a wildcard an entry can be stricter, or another kind of registry.
+  const wildcard =
+    download === undefined
+      ? heldBy === undefined
+        ? covering(entries)
+        : undefined
+      : holder?.registry === download.registry && holder?.audit === download.audit
+        ? holder?.host
+        : undefined;
   if (wildcard !== undefined) {
     return refuse(resolve(msg`Already allowed by ${{ wildcard }}.`));
   }
-  if (entries.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
+  const list = download === undefined ? entries : downloadHosts;
+  if (list.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
     return refuse(resolve(msg("The allowlist holds up to 200 hosts.")));
   }
-  return { entry, error: null };
+  return {
+    entry,
+    error: null,
+    ...(download === undefined && heldBy !== undefined ? { heldBy } : {}),
+  };
 }
 
 /** How the settings offer a credential; a PyPI token is a password for the user name `__token__`. */

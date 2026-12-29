@@ -13,7 +13,10 @@ const PageToDraw = {
   html: Schema.String.check(Schema.isMaxLength(27_262_976)),
   /** Empty or `#...`. */
   urlFragment: Schema.String.check(Schema.isMaxLength(65_536), Schema.isPattern(/^(?:#.*)?$/)),
-  /** The server's proxy on 127.0.0.1 and the hosts it lets through; none means no network. */
+  /**
+   * The server's proxy on 127.0.0.1, which decides, and the most it could let through; none means
+   * no network.
+   */
   network: Schema.optionalKey(
     Schema.Struct({
       port: LocalPort,

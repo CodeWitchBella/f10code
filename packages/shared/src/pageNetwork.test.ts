@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { pageNetworkHeaders, readPageHosts, vmAllowsLoad } from "./pageNetwork.ts";
+import {
+  pageNetworkHeaders,
+  readPageHosts,
+  vmAllowsLoad,
+  vmPageBlockedHosts,
+  vmPageHosts,
+} from "./pageNetwork.ts";
 
 describe("pageNetworkHeaders", () => {
   it("allows no address that the VM proxy would refuse", () => {
@@ -103,5 +109,38 @@ describe("vmAllowsLoad", () => {
   it("loads from no host while the allowlist isn't known", () => {
     expect(vmAllowsLoad(undefined, "https://api.example.com/")).toBe(false);
     expect(vmAllowsLoad(undefined, "data:,x")).toBe(true);
+  });
+});
+
+describe("the pages of a VM with download-only hosts", () => {
+  const hosts = {
+    allowlist: ["*.example.com", "www.example.com", "*.cdn.test", "a.cdn.test", "open.test"],
+    downloadHosts: [
+      { host: "npm.example.com", registry: "npm" },
+      { host: "*.a.cdn.test" },
+      { host: "down.test" },
+      { host: "open.test" },
+    ],
+  };
+
+  it("load from no entry that has a download-only name in it", () => {
+    expect(vmPageHosts(hosts)).toEqual(["www.example.com", "a.cdn.test"]);
+  });
+
+  it("tell which entries must take all requests for a host they asked for", () => {
+    expect(
+      vmPageBlockedHosts(hosts, [
+        "www.example.com",
+        "Other.example.com.",
+        "npm.example.com",
+        "down.test",
+        "blocked.test",
+        "f10.t3.internal",
+      ]),
+    ).toEqual([
+      { hostname: "other.example.com", downloadOnly: ["npm.example.com"] },
+      { hostname: "npm.example.com", downloadOnly: ["npm.example.com"] },
+      { hostname: "down.test", downloadOnly: ["down.test"] },
+    ]);
   });
 });

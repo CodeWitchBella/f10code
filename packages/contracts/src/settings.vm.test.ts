@@ -87,6 +87,25 @@ describe("ServerSettings VM isolation", () => {
     ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
   });
 
+  it("keeps download-only hosts as a list of their own, which only provider managers change", () => {
+    const project = ProjectId.make("vm-project");
+    const hosts = [
+      { host: "registry.npmjs.org", registry: "npm", audit: false as const },
+      { host: "*.example.com", registry: "a-later-kind" },
+    ];
+    expect(decodeServerSettings({}).vmNetworkDownloadHosts).toEqual([]);
+    expect(decodeServerSettings({ vmNetworkDownloadHosts: hosts }).vmNetworkDownloadHosts).toEqual(
+      hosts,
+    );
+    const twice = [{ host: "a.example.com" }, { host: "A.example.com" }];
+    expect(() => decodeServerSettingsPatch({ vmNetworkDownloadHosts: twice })).toThrow();
+    const patch = { vmNetworkDownloadHosts: hosts };
+    expect(requiredScopesForServerSettingsPatch(patch)).toEqual([AuthProvidersManageScope]);
+    expect(
+      requiredScopesForServerSettingsPatch({ projectSettingsOverrides: { [project]: patch } }),
+    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+  });
+
   it("keeps VM network credentials by host, which only provider managers change", () => {
     const project = ProjectId.make("vm-project");
     const credentials: VmNetworkCredentials = {

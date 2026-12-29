@@ -187,6 +187,14 @@ function resolveProjectOverrides(
     effective[key] = value;
     sources[key] = "project";
   }
+  // One list of its own would otherwise get the environment's hosts added from the other.
+  const hostLists = ["vmNetworkAllowlist", "vmNetworkDownloadHosts"] as const;
+  if (hostLists.some((key) => overrides[key] !== undefined)) {
+    for (const key of hostLists) {
+      effective[key] = overrides[key] ?? [];
+      sources[key] = "project";
+    }
+  }
   const textGeneration = effective.textGenerationModelSelection as ModelSelection;
   if (!resolveTextGenerationSelectionEnabled(settings, projectId, textGeneration.instanceId)) {
     const fallback = fallbackTextGenerationModelSelection(

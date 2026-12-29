@@ -103,6 +103,79 @@ export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
   Schema.isMaxLength(VM_NETWORK_ALLOWLIST_MAX_ENTRIES),
 );
 
+/** The registry whose tools send its audit requests, the one extra a kind allows so far. */
+export const VM_NPM_REGISTRY = "npm";
+
+const VmDownloadOptions = {
+  /** The kind of registry the host is. One this version doesn't know gets plain downloads. */
+  registry: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+  /** An npm registry's audit requests, which send the list of packages, are refused too. */
+  audit: Schema.optionalKey(Schema.Literal(false)),
+};
+
+/** How a host is download only. */
+export const VmDownloadAccess = Schema.Struct(VmDownloadOptions);
+export type VmDownloadAccess = typeof VmDownloadAccess.Type;
+
+const VmNetworkDownloadHost = Schema.Struct({
+  host: VmNetworkAllowlistEntry,
+  ...VmDownloadOptions,
+});
+export type VmNetworkDownloadHost = typeof VmNetworkDownloadHost.Type;
+
+/**
+ * Hosts a VM thread may only download from, with the names the allowlist takes. One on both lists is
+ * download only. A list of its own, so that a server or client that doesn't know it blocks them.
+ */
+export const VmNetworkDownloadHosts = Schema.Array(VmNetworkDownloadHost).check(
+  Schema.isMaxLength(VM_NETWORK_ALLOWLIST_MAX_ENTRIES),
+  Schema.makeFilter(
+    (hosts: ReadonlyArray<VmNetworkDownloadHost>) =>
+      new Set(hosts.map(({ host }) => normalizeVmHostName(host))).size === hosts.length ||
+      "A host is on the list twice.",
+  ),
+);
+
+/** The hosts a VM may reach. */
+export interface VmReachableHosts {
+  /** For all requests, unless `downloadHosts` has the host too. */
+  readonly allowlist: ReadonlyArray<string>;
+  readonly downloadHosts: ReadonlyArray<VmNetworkDownloadHost>;
+}
+
+/**
+ * What a VM may do at `hostname`, as `normalizeVmHostName` returns it. Any download-only entry that
+ * matches beats every one for all requests; the most specific says which kind of registry it is.
+ */
+export function vmHostReach(
+  hosts: VmReachableHosts,
+  hostname: string,
+): "blocked" | "all" | VmDownloadAccess {
+  const specificity = ({ host }: VmNetworkDownloadHost) =>
+    host.startsWith("*.") ? host.length : Number.MAX_SAFE_INTEGER;
+  const download = hosts.downloadHosts
+    .filter(({ host }) => vmHostMatches(host, hostname))
+    .reduce<VmNetworkDownloadHost | undefined>(
+      (best, entry) =>
+        best === undefined || specificity(entry) > specificity(best) ? entry : best,
+      undefined,
+    );
+  if (download !== undefined) return download;
+  return isVmHostAllowlisted(hosts.allowlist, hostname) ? "all" : "blocked";
+}
+
+/** Whether a download-only host takes the audit requests of npm and the tools like it. */
+export const allowsNpmAudit = ({ registry, audit }: VmDownloadAccess): boolean =>
+  registry === VM_NPM_REGISTRY && audit !== false;
+
+/** A host that a VM's page was refused, since pages can't be held to downloads. */
+export const VmPageBlockedHost = Schema.Struct({
+  hostname: Schema.String,
+  /** The download-only entries that must take all requests for pages to load it. */
+  downloadOnly: Schema.Array(Schema.String),
+});
+export type VmPageBlockedHost = typeof VmPageBlockedHost.Type;
+
 export const VM_MAX_RUNNING_TASKS = 32;
 export const VM_MAX_TASK_STARTS_PER_HOUR = 1_000;
 export const VM_MAX_TASK_DEPTH = 5;
@@ -428,6 +501,14 @@ export const VmAccessOverrides = Schema.Struct({
   handedOver: Schema.optionalKey(Schema.Record(ThreadId, Schema.Literal(true))),
   /** A host that is off is never reachable, so a wildcard that covers it is off for the thread too. */
   network: Schema.optionalKey(byAllowlistEntry(Schema.Boolean)),
+  /**
+   * Hosts the thread may only download from, and with `false`, those it may send any request to
+   * where the settings say download only. `network` has each of them too: off for a download-only
+   * one, which is what a server that doesn't know this reads, and on for the others.
+   */
+  downloads: Schema.optionalKey(
+    byAllowlistEntry(Schema.Union([VmDownloadAccess, Schema.Literal(false)])),
+  ),
   /** Settings' credentials the thread's requests go without. */
   credentials: Schema.optionalKey(byAllowlistEntry(Schema.Literal(false))),
 });
@@ -452,6 +533,15 @@ export const VmAccessChange = Schema.Struct({
   ),
   network: Schema.optionalKey(
     byAllowlistEntry(Schema.NullOr(Schema.Boolean)).check(boundedEntries<boolean | null>()),
+  ),
+  /**
+   * Download only, or `false` for all requests. Send `vmHostChange`'s, which an older server
+   * reads as off instead of on.
+   */
+  downloads: Schema.optionalKey(
+    byAllowlistEntry(Schema.NullOr(Schema.Union([VmDownloadAccess, Schema.Literal(false)]))).check(
+      boundedEntries<VmDownloadAccess | false | null>(),
+    ),
   ),
   credentials: Schema.optionalKey(
     byAllowlistEntry(Schema.NullOr(Schema.Literal(false))).check(boundedEntries<false | null>()),
@@ -503,6 +593,12 @@ export const VmAccessView = Schema.Struct({
       ...VmAccessSwitch,
       /** A wildcard that is off because it covers this entry, which the thread turned off. */
       blockedBy: Schema.optionalKey(Schema.String),
+      /** Download only while on; absent for all requests. */
+      download: Schema.optionalKey(VmDownloadAccess),
+      /** What the settings say of that, which it returns to when the thread's change is reset. */
+      inheritedDownload: Schema.optionalKey(VmDownloadAccess),
+      /** A download-only wildcard that covers this entry, which is download only with it. */
+      downloadOnlyBy: Schema.optionalKey(Schema.String),
     }),
   ),
   credentials: Schema.Array(
@@ -839,10 +935,16 @@ export const VmState = Schema.Struct({
   /** The user gave this VM credentials of its own, which go with it. */
   givenCredentials: Schema.optionalKey(Schema.Literal(true)),
   /**
-   * The network allowlist as it is now, by which clients load what the guest wrote. Absent, so
+   * The hosts the VM may reach now, by which clients load what the guest wrote. It has download-only
+   * hosts too, so use it for nothing but a `GET` that no page of the guest's can change. Absent, so
    * nothing is allowed, while it can't be read and from older servers.
    */
   allowlist: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * What the pages of the VM's servers, open now, were refused at hosts that are still download
+   * only. From the browser's proxy, never from a page.
+   */
+  previewBlocked: Schema.optionalKey(Schema.Array(VmPageBlockedHost)),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
   failure: Schema.optionalKey(
     Schema.Struct({

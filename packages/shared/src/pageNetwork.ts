@@ -4,7 +4,13 @@
  * the desktop shell and the phone bridge read the hosts back and write their own.
  */
 
-import { isVmHostAllowlisted, normalizeVmHostName } from "@t3tools/contracts";
+import {
+  isVmHostAllowlisted,
+  normalizeVmHostName,
+  vmHostMatches,
+  type VmPageBlockedHost,
+  type VmReachableHosts,
+} from "@t3tools/contracts";
 
 import type { McpAppCsp } from "./mcpApp.ts";
 import { parseUrl } from "./url.ts";
@@ -25,6 +31,50 @@ const MAX_HEADER_LENGTH = 32 * 1024;
 /** Its host ends the way every address parser ends it: no user, escape, space or backslash. */
 const NAMED_HTTPS_URL = /^https:\/\/((?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]*\.?)(?::443)?(?:[/?#]|$)/i;
 
+/** Whether some name matches both entries. */
+const overlap = (left: string, right: string) =>
+  vmHostMatches(left, normalizeVmHostName(right)) ||
+  vmHostMatches(right, normalizeVmHostName(left));
+
+/**
+ * The entries a VM's own pages may reach: its previews, visuals and MCP apps. Nothing can hold a
+ * page's script to downloads, so each download-only host stays out, and with it every wildcard
+ * that covers it: the headers below can't leave a name out of one.
+ */
+export const vmPageHosts = ({
+  allowlist,
+  downloadHosts,
+}: VmReachableHosts): ReadonlyArray<string> =>
+  allowlist.filter((entry) => !downloadHosts.some(({ host }) => overlap(entry, host)));
+
+/**
+ * Of the hosts pages asked for, those they are refused only because of download-only entries. The
+ * others are allowed, or the VM can't reach them either.
+ */
+export function vmPageBlockedHosts(
+  hosts: VmReachableHosts,
+  asked: Iterable<string>,
+): ReadonlyArray<VmPageBlockedHost> {
+  const pageHosts = vmPageHosts(hosts);
+  const downloadOnly = hosts.downloadHosts.map(({ host }) => host);
+  const entries = [...hosts.allowlist, ...downloadOnly];
+  return [...new Set([...asked].map(normalizeVmHostName))].flatMap((hostname) => {
+    if (LOCAL_NAME.test(hostname) || isVmHostAllowlisted(pageHosts, hostname)) return [];
+    const matching = entries.filter((entry) => vmHostMatches(entry, hostname));
+    if (matching.length === 0) return [];
+    // One entry has to let it through: the narrowest, which the fewest others hold back.
+    const narrowest = matching.reduce((best, entry) => (vmHostMatches(best, entry) ? entry : best));
+    return [
+      {
+        hostname,
+        downloadOnly: downloadOnly.filter(
+          (entry) => vmHostMatches(entry, hostname) || overlap(entry, narrowest),
+        ),
+      },
+    ];
+  });
+}
+
 /**
  * Whether a VM thread's `allowlist` lets a client load `url` with nobody asking for it, as it lets
  * the VM connect. An allowlist that isn't known allows nothing. Give it the address as the loader
@@ -41,17 +91,28 @@ export function vmAllowsLoad(allowlist: ReadonlyArray<string> | undefined, url: 
   );
 }
 
+/** The host of a domain that a VM's MCP app can have at all, or "". */
+const domainHost = (domain: string) =>
+  /^(?:https|wss):\/\/([^:]+)(?::443)?$/i.exec(domain)?.[1]?.toLowerCase() ?? "";
+
+/** The hosts an MCP app declared that `vmMcpAppCsp` looks at. */
+export const mcpAppHosts = (csp: McpAppCsp | undefined): ReadonlyArray<string> =>
+  [csp?.connectDomains, csp?.resourceDomains, csp?.baseUriDomains].flatMap((domains) =>
+    (domains ?? []).map(domainHost).filter((host) => host !== ""),
+  );
+
 /**
  * What of an MCP app's declared domains a VM thread's allowlist lets it have. Never a frame: its
  * document would bring its own network, without the app's limits.
  */
 export function vmMcpAppCsp(
   csp: McpAppCsp | undefined,
+  /** `vmPageHosts` of the thread's access. */
   allowlist: ReadonlyArray<string>,
 ): McpAppCsp {
   const allowed = (domains: ReadonlyArray<string> | undefined) =>
     domains?.filter((domain) => {
-      const host = /^(?:https|wss):\/\/([^:]+)(?::443)?$/i.exec(domain)?.[1]?.toLowerCase() ?? "";
+      const host = domainHost(domain);
       // An entry matches a `*.` domain as it does any name: when it covers all below it.
       return host !== "" && !LOCAL_NAME.test(host) && isVmHostAllowlisted(allowlist, host);
     }) ?? [];

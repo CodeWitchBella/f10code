@@ -1,8 +1,16 @@
-import { EnvironmentId, ProjectId, ThreadId, VmAccessView } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  type VmAccessChange,
+  VmAccessView,
+} from "@t3tools/contracts";
+import { applyVmAccessChange, resolveVmAccess, vmHostChange } from "@t3tools/shared/vmAccess";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { allowlistCandidateHost, vmReadingRows } from "./vmAccess.ts";
+import { allowlistCandidateHost, previewVmAccess, vmReadingRows } from "./vmAccess.ts";
 
 describe("allowlistCandidateHost", () => {
   it.each([
@@ -59,5 +67,46 @@ describe("vmReadingRows", () => {
     expect(vmReadingRows(view, { environmentId }, { projects, threads: [] }, "").summary).toBe(
       expected,
     );
+  });
+});
+
+describe("previewVmAccess", () => {
+  // A row that is wrong until the server answers can show a host as open that is download only.
+  it("shows a change to a host as the server will", () => {
+    const projectId = ProjectId.make("project-1");
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        [projectId]: {
+          vmNetworkAllowlist: ["all.test"],
+          vmNetworkDownloadHosts: [{ host: "down.test", registry: "npm" }],
+        },
+      },
+    };
+    const quiet = { registry: "npm", audit: false as const };
+    const changes = ["all.test", "down.test", "own.test"].flatMap(
+      (entry): ReadonlyArray<VmAccessChange> => [
+        vmHostChange(entry, "all"),
+        vmHostChange(entry, "off"),
+        vmHostChange(entry, quiet),
+        vmHostChange(entry, null),
+        { network: { [entry]: true } },
+      ],
+    );
+    for (const first of changes) {
+      const owner = applyVmAccessChange({}, first);
+      const { view } = resolveVmAccess(settings, projectId, owner);
+      for (const change of [...changes, { reset: true as const }]) {
+        const rows = resolveVmAccess(settings, projectId, applyVmAccessChange(owner, change)).view
+          .network;
+        // Adding a host as off shows nothing until the server lists it.
+        const expected = rows.filter(
+          ({ entry, on }) => on || view.network.some((row) => row.entry === entry),
+        );
+        expect(previewVmAccess(view, change).network, JSON.stringify([first, change])).toEqual(
+          expected,
+        );
+      }
+    }
   });
 });
