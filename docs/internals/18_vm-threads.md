@@ -1096,7 +1096,8 @@ turns: one that asks for a credential, and one with three small delegated tasks.
 read-only; it also reads that instance's Claude login and `gh auth token` to search the guest for
 them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an
-isolation gap), and 2 when it couldn't run.
+isolation gap) or anything stopped the run once it was probing, and 2 when it stopped before that.
+Only 2 is safe to try again: a gap can be what stopped the rest.
 
 A check can also be skipped, or shown as missing when nothing reported it: on a host whose VMs only
 run contained, everything about isolation and a second VM is. Such a run still exits 0, so read the last line,
