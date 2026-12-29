@@ -29,7 +29,9 @@ audits the lockfile against RustSec; for `@hpke/core`, check its repository's ad
 ## Rust
 
 - **`nix/f10-rtc-native`:** exact `=` pins in four Cargo.toml files (str0m, aws-lc-rs, rustls, ureq, landlock, mimalloc, ...).
-  str0m, aws-lc-rs and libc appear in several: move them together. A new crate needs the user's yes (DECISIONS-phase6
+  str0m, aws-lc-rs and libc appear in several: move them together. str0m comes from a Git `rev` because 0.26.0 can't take
+  dimpl 0.10 (post-quantum key exchange): return to crates.io with its next release, and drop `outputHashes` in `flake.nix` and
+  `allow-git` in `deny.toml` then. A new crate needs the user's yes (DECISIONS-phase6
   round 5, in the spec repo). str0m, dimpl (through it), aws-lc-rs and rustls are the trust base: bump each alone, read its diff for DTLS,
   fingerprint and ICE changes, and run every attack suite of SKILL.md step 7 after it. mimalloc: only with the gateway's benchmark.
   Its crate comes from Microsoft's repository since 3.7: check what `secure` turns on in that release's `include/mimalloc/config.h`.

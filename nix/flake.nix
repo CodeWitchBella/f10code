@@ -235,7 +235,12 @@
       rtcNativeSrc = rtcSrc "native";
       gatewaySrc = rtcSrc "gateway";
       rtcNativeLock = ./f10-rtc-native/Cargo.lock;
-      rtcNativeVendor = pkgs.rustPlatform.importCargoLock { lockFile = rtcNativeLock; };
+      rtcNativeCargoLock = {
+        lockFile = rtcNativeLock;
+        # str0m from Git until its first release on dimpl 0.10; one hash covers its crates.
+        outputHashes."str0m-0.26.0" = "sha256-ik5I21eKcoYw7MJtkNSwz/AckpRBi0o4A1nWOx/w+g8=";
+      };
+      rtcNativeVendor = pkgs.rustPlatform.importCargoLock rtcNativeCargoLock;
       awsLcEnv = {
         AWS_LC_SYS_USE_SYSTEM = "0";
         AWS_LC_SYS_CMAKE_BUILDER = "0";
@@ -297,7 +302,7 @@
           vendor ? rtcNativeVendor,
           fallback ? rtcNativeNoticeFallback,
           # A sed command on `cargo tree`'s lines, for the sources of crates from Git.
-          sourceFilter ? "",
+          sourceFilter ? "; s/ (https:[^)]*)$//",
         }:
         ''
           vendor=${vendor}
@@ -379,7 +384,7 @@
         pname = "f10-rtc-native";
         version = rtcNativeVersion;
         src = rtcNativeSrc;
-        cargoLock.lockFile = rtcNativeLock;
+        cargoLock = rtcNativeCargoLock;
         cargoBuildFlags = [
           "-p"
           "f10-rtc-native"
@@ -722,7 +727,7 @@
         pname = "f10-release-sign";
         version = gatewayVersion;
         src = gatewaySrc;
-        cargoLock.lockFile = rtcNativeLock;
+        cargoLock = rtcNativeCargoLock;
         cargoBuildFlags = [
           "-p"
           "f10-gateway"
@@ -740,7 +745,7 @@
         pname = "f10-gateway-dev";
         version = gatewayVersion;
         src = gatewaySrc;
-        cargoLock.lockFile = rtcNativeLock;
+        cargoLock = rtcNativeCargoLock;
         cargoBuildFlags = [
           "-p"
           "f10-gateway"
@@ -1048,7 +1053,7 @@
         pname = "f10-gateway-tests";
         version = gatewayVersion;
         src = gatewaySrc;
-        cargoLock.lockFile = rtcNativeLock;
+        cargoLock = rtcNativeCargoLock;
         cargoBuildFlags = [
           "-p"
           "f10-gateway"

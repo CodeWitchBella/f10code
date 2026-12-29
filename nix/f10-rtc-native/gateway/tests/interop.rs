@@ -7,6 +7,9 @@ mod common;
 use common::*;
 use f10_gateway::peers::{Chan, PeerEvent, Reach};
 
+/// The post-quantum hybrid of RFC 10024: f10code.app says connections use it.
+const X25519MLKEM768: u16 = 0x11ec;
+
 fn opens_rpc(reach: Reach, test: &str) {
     let Some(ip) = client_ip(reach, test) else {
         return;
@@ -25,6 +28,7 @@ fn opens_rpc(reach: Reach, test: &str) {
         client.events
     );
     assert!(gw.ice_connected());
+    assert_eq!(client.key_share_group, Some(X25519MLKEM768));
 
     let rpc = client.rpc;
     assert!(client.send(rpc, true, b"ping"));

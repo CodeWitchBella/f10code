@@ -41,3 +41,6 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Until str0m's first release on dimpl 0.10 (post-quantum key exchange).
+allow-git = ["https://github.com/algesten/str0m"]
+required-git-spec = "rev"

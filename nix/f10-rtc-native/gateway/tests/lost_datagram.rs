@@ -1,6 +1,6 @@
 //! dimpl #212: losing the last datagram of the gateway's DTLS server flight must not stall the
-//! handshake (it retransmits). On dimpl 0.9 the flight is one datagram; after the bump with PQ key
-//! exchange it is two (S21 re-runs this), and the client drops whichever is last.
+//! handshake (it retransmits). With post-quantum key exchange the flight is more than one datagram,
+//! and the client drops whichever is last.
 
 mod common;
 

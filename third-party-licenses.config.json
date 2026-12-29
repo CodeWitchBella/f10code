@@ -141,7 +141,7 @@
     {
       "bundles": ["gateway"],
       "includeInBundles": ["web"],
-      "license": "Apache-2.0, BSD-2-Clause, BSD-3-Clause, CDLA-Permissive-2.0, ISC, MIT, MIT-0, Unlicense",
+      "license": "Apache-2.0, BSD-3-Clause, CDLA-Permissive-2.0, ISC, MIT, MIT-0, Unlicense",
       "name": "f10-gateway (str0m, aws-lc-rs, rustls and other Rust crates)",
       "noticeFile": "third-party-licenses/gateway/NOTICES.txt",
       "sourceUrl": "https://github.com/CodeWitchBella/f10code/tree/main/nix/f10-rtc-native/gateway"
@@ -156,7 +156,7 @@
     },
     {
       "bundles": ["android", "mobile"],
-      "license": "Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT, MIT-0, Unlicense",
+      "license": "Apache-2.0, BSD-3-Clause, ISC, MIT, MIT-0, Unlicense",
       "name": "F10 RTC native library (str0m, aws-lc-rs and other Rust crates)",
       "noticeFile": "apps/mobile/modules/f10-rtc/NOTICES.txt",
       "sourceUrl": "https://github.com/CodeWitchBella/f10code/tree/main/nix/f10-rtc-native"

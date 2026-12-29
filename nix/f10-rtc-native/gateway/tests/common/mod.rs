@@ -160,6 +160,20 @@ impl ClientOpts {
     }
 }
 
+/// The group in a plaintext ServerHello's `key_share` (RFC 8446 §4.2.8): extension 51, its length,
+/// the group and a share that fills the rest. str0m doesn't report the group.
+fn key_share_group(datagram: &[u8]) -> Option<u16> {
+    const HANDSHAKE: u8 = 22;
+    const SERVER_HELLO: u8 = 2;
+    if datagram.first() != Some(&HANDSHAKE) || datagram.get(13) != Some(&SERVER_HELLO) {
+        return None;
+    }
+    datagram.windows(8).find_map(|w| {
+        let word = |i: usize| u16::from_be_bytes([w[i], w[i + 1]]);
+        (word(0) == 51 && word(6) >= 32 && word(2) == word(6) + 4).then(|| word(4))
+    })
+}
+
 pub struct Client {
     pub rtc: Rtc,
     pub socket: UdpSocket,
@@ -173,6 +187,8 @@ pub struct Client {
     held: Vec<(Instant, Vec<u8>, SocketAddr)>,
     flight_done: bool,
     pub lost_flight_datagrams: usize,
+    /// The key exchange group the gateway's ServerHello chose.
+    pub key_share_group: Option<u16>,
     connected: bool,
     pub dead: bool,
     buf: Vec<u8>,
@@ -208,6 +224,7 @@ impl Client {
             held: Vec::new(),
             flight_done: false,
             lost_flight_datagrams: 0,
+            key_share_group: None,
             connected: false,
             dead: false,
             buf: vec![0; 2048],
@@ -303,6 +320,7 @@ impl Client {
         while let Ok((n, source)) = self.socket.recv_from(&mut self.buf) {
             let data = self.buf[..n].to_vec();
             let dtls = (20..=63).contains(&data[0]);
+            self.key_share_group = self.key_share_group.or_else(|| key_share_group(&data));
             if self.opts.drop_last_server_flight && !self.flight_done && dtls {
                 self.held.push((now, data, source));
                 continue;
