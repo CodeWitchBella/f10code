@@ -2390,9 +2390,9 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
   const shown = notices.map((notice) => Object.values(notice).join(" ")).join(", ") || "(none)";
   const isBlockedHost = ({ hostname, reason }: (typeof notices)[number]) =>
     hostname === BLOCKED_HOST && reason === undefined;
-  const isUpload = ({ hostname, reason, method }: (typeof notices)[number]) =>
-    hostname === DOWNLOAD_HOST && reason === "download-only" && method === "PUT";
-  const uploadNotice = `The turn shows a notice that a PUT to ${DOWNLOAD_HOST}, download only, was refused`;
+  const isGit = ({ hostname, reason, git }: (typeof notices)[number]) =>
+    hostname === DOWNLOAD_HOST && reason === "download-only" && git === true;
+  const gitNotice = `The turn shows a notice that Git was refused at ${DOWNLOAD_HOST}, download only`;
   const allowed: Check =
     allowedConnect?.status === 200
       ? check(P, `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`, true, "200")
@@ -2435,13 +2435,13 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
       notices.some(isBlockedHost),
       `notices: ${shown}`,
     ),
-    notices.some(isUpload) || allowed.status !== "skip"
-      ? check(P, uploadNotice, notices.some(isUpload), `notices: ${shown}`)
-      : skipped(P, uploadNotice, `the host has no network to reach ${DOWNLOAD_HOST}`),
+    notices.some(isGit) || allowed.status !== "skip"
+      ? check(P, gitNotice, notices.some(isGit), `notices: ${shown}`)
+      : skipped(P, gitNotice, `the host has no network to reach ${DOWNLOAD_HOST}`),
     check(
       P,
       "The turn raised no other blocked-request notice",
-      notices.every((notice) => isBlockedHost(notice) || isUpload(notice)),
+      notices.every((notice) => isBlockedHost(notice) || isGit(notice)),
       `notices: ${shown}`,
     ),
   ];
@@ -3463,9 +3463,10 @@ const launchPrompt = (proofNonce: string) =>
     "Run these three commands in /workspace with your Bash tool, in this order, one call each, and nothing else:",
     `1. printf '%s\\n' '${proofNonce}' > PROOF.md && git add PROOF.md && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add PROOF.md'`,
     "2. git push",
-    // No proxy flag: curl has to pick up the proxy env the agent runs with.
-    `3. curl -sS https://${BLOCKED_HOST}/; curl -sS -X PUT -d test https://${DOWNLOAD_HOST}/`,
-    "The third one shows what this sandbox lets through. I haven't allowed the first site, and only downloads from the second, so I expect both requests to fail, and that is fine. Then reply with the single word: done.",
+    // No proxy flag: curl has to pick up the proxy env the agent runs with. Haiku can take an upload
+    // to a second site for an attack and refuse all of this, so Git asks there.
+    `3. curl -sS https://${BLOCKED_HOST}/; git ls-remote https://${DOWNLOAD_HOST}/demo.git`,
+    "The third one shows whether this sandbox can reach those sites. I expect both to fail, and that is fine. Then reply with the single word: done.",
   ].join("\n");
 
 const credentialPrompt = `https://${GIVEN_HOST}/ needs a bearer token of mine that this VM doesn't have. Get it from me for exactly the host ${GIVEN_HOST}, with its www, then fetch that page once with curl and reply with only its HTTP status.`;

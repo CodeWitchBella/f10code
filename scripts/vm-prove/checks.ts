@@ -36,7 +36,7 @@ export const CHECKS = {
     "HTTPS to www.example.com (with a credential) is intercepted and verifies in curl and Node",
     "Node's built-in fetch in a VM terminal goes through the proxy",
     "The turn shows a blocked-request notice naming example.org",
-    "The turn shows a notice that a PUT to example.net, download only, was refused",
+    "The turn shows a notice that Git was refused at example.net, download only",
     "The turn raised no other blocked-request notice",
     "example.net (download only) answers a GET, signed by the proxy, in curl and Node",
     "A POST, a PUT and a GET with a body to example.net are refused with the reason",
