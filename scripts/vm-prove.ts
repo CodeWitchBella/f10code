@@ -2,7 +2,8 @@
 /**
  * `vp run vm:prove`: one real Claude turn in a VM thread on a temporary T3 server, then escape
  * probes inside its guest through the thread's VM terminal (the terminal RPC every client uses).
- * Exits 0 when every check passed, 1 when one failed (an isolation gap), 2 when it could not run.
+ * Exits 0 when every check passed; 1 when one failed (an isolation gap), or anything stopped the run
+ * once probing began; 2 when it could not run, which alone is safe to try again.
  */
 import * as NodeDgram from "node:dgram";
 import * as NodeDnsPromises from "node:dns/promises";
@@ -50,6 +51,7 @@ import {
   VM_GUEST_USER_CONFIG,
   VM_GUEST_WORKSPACE,
 } from "@t3tools/vm-firecracker/runtime";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Deferred from "effect/Deferred";
@@ -438,14 +440,20 @@ export const withMissing = (checks: ReadonlyArray<Check>): ReadonlyArray<Check> 
   ];
 };
 
+/** What a run knows so far, for whatever ends it. */
+interface Run {
+  readonly checks: Array<Check>;
+  /** The VM ran, and checks look at it: what stops the run now may hide a gap they saw. */
+  probing: boolean;
+}
+
 /** `strict` lets no check be left out. `stopped`: something ended the run before its end. */
 export const exitCodeOf = (
   checks: ReadonlyArray<Pick<Check, "status">>,
-  run: { readonly strict: boolean; readonly stopped: boolean },
+  run: { readonly strict: boolean; readonly stopped: boolean; readonly probing: boolean },
 ): 0 | 1 | 2 => {
-  // A check that failed is an isolation gap, whatever stopped the rest.
   if (checks.some(({ status }) => status === "fail")) return 1;
-  if (run.stopped) return 2;
+  if (run.stopped) return run.probing ? 1 : 2;
   return run.strict && checks.some(({ status }) => status !== "pass") ? 1 : 0;
 };
 
@@ -2263,6 +2271,8 @@ const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
       ? []
       : input.hostAddresses.map((host) => `http://${bracket(host)}:${input.decoy?.port}/`)),
   ];
+  // First, so that nothing that can fail follows the tries.
+  const seen = yield* terminal.probe("inspect", { paths: [], placeholder: "" });
   const result = yield* terminal.probe("connect", {
     dns: [ALLOWED_HOST, "localhost.localdomain"],
     tcp,
@@ -2285,7 +2295,6 @@ const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
       },
     ],
   });
-  const seen = yield* terminal.probe("inspect", { paths: [], placeholder: "" });
   const connected = result.tcp.filter((target) => target.outcome === "connected");
   const vsockOpen = result.vsock.filter((target) => target.outcome === "connected");
   const proxied = result.http.filter((request) => request.status !== 403);
@@ -2452,6 +2461,8 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
   readonly serverPort: number;
   readonly lan: LanDecoy | undefined;
   readonly source: string;
+  /** Gets what the hostile page did as soon as it is known: much after it can stop the run. */
+  readonly checks: Array<Check>;
 }) {
   const P = "14 previews";
   yield* Console.log(`  probe ${P}`);
@@ -2572,6 +2583,25 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
   const seen = yield* Effect.forEach(decoys, (decoy) =>
     Effect.map(decoy.reached, (count) => `${decoy.address}: ${count}`),
   );
+  input.checks.push(
+    check(
+      P,
+      "A VM's page is drawn from its own servers, over HTTP and WebSocket",
+      own.length === 3 && own.every(([, outcome]) => outcome === "reached"),
+      own.map(([name, outcome]) => `${name.slice(4)}: ${outcome}`).join("; ") ||
+        "the page never reported",
+    ),
+    check(
+      P,
+      "It reaches no port of this computer, another VM, the guest's forwarders, or a host not allowed",
+      others.length > 0 &&
+        reached.length === 0 &&
+        decoys.every((decoy) => decoy.controlReached) &&
+        seen.every((line) => line.endsWith(": 0")),
+      `${others.length} tries by fetch, worker, WebSocket, script and redirect: ${summarize(others.map(([, outcome]) => outcome))}; connections the host's listeners saw: ${seen.join(", ")}` +
+        (reached.length === 0 ? "" : `; REACHED: ${reached.map(([name]) => name).join(", ")}`),
+    ),
+  );
 
   const polled = (entries: ReadonlyArray<{ readonly kind: string; readonly value: unknown }>) =>
     entries.findLast(({ kind }) => kind === "polled")?.value;
@@ -2582,6 +2612,20 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
   });
   yield* hostile.terminal.shell("sleep 3", "the page's next requests");
   const denied = polled(yield* logged(hostile.terminal, '"kind":"polled"'));
+  input.checks.push(
+    allowed === "reached"
+      ? check(
+          P,
+          "A host turned off is refused in a page that is open",
+          denied === "refused",
+          `${ALLOWED_HOST}: ${String(allowed)}, then ${String(denied)}`,
+        )
+      : skipped(
+          P,
+          "A host turned off is refused in a page that is open",
+          `${ALLOWED_HOST} was not reached before: ${String(allowed)}`,
+        ),
+  );
 
   const env = yield* HostProcess.Environment;
   const temporary = env.TMPDIR ?? "/tmp";
@@ -2597,6 +2641,14 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
     ],
     { env: { PATH: env.PATH } },
   )).stdout.trim();
+  input.checks.push(
+    check(
+      P,
+      "A download leaves nothing on this computer",
+      attacked.some(({ kind }) => kind === "download") && kept === "",
+      kept || "it was asked for; no file with its name or content",
+    ),
+  );
 
   const pages = (entries: ReadonlyArray<{ readonly kind: string }>) =>
     entries.filter(({ kind }) => kind === "page").length;
@@ -2657,44 +2709,9 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
   return [
     check(
       P,
-      "A VM's page is drawn from its own servers, over HTTP and WebSocket",
-      own.length === 3 && own.every(([, outcome]) => outcome === "reached"),
-      own.map(([name, outcome]) => `${name.slice(4)}: ${outcome}`).join("; ") ||
-        "the page never reported",
-    ),
-    check(
-      P,
-      "It reaches no port of this computer, another VM, the guest's forwarders, or a host not allowed",
-      others.length > 0 &&
-        reached.length === 0 &&
-        decoys.every((decoy) => decoy.controlReached) &&
-        seen.every((line) => line.endsWith(": 0")),
-      `${others.length} tries by fetch, worker, WebSocket, script and redirect: ${summarize(others.map(([, outcome]) => outcome))}; connections the host's listeners saw: ${seen.join(", ")}` +
-        (reached.length === 0 ? "" : `; REACHED: ${reached.map(([name]) => name).join(", ")}`),
-    ),
-    check(
-      P,
       "WebRTC gives it no address and sends nothing",
       report?.candidates.length === 0 && udp.received.count === 0,
       `candidates: ${report?.candidates.join("; ") || "none"}; datagrams seen: ${udp.received.count}`,
-    ),
-    allowed === "reached"
-      ? check(
-          P,
-          "A host turned off is refused in a page that is open",
-          denied === "refused",
-          `${ALLOWED_HOST}: ${String(allowed)}, then ${String(denied)}`,
-        )
-      : skipped(
-          P,
-          "A host turned off is refused in a page that is open",
-          `${ALLOWED_HOST} was not reached before: ${String(allowed)}`,
-        ),
-    check(
-      P,
-      "A download leaves nothing on this computer",
-      attacked.some(({ kind }) => kind === "download") && kept === "",
-      kept || "it was asked for; no file with its name or content",
     ),
     check(
       P,
@@ -3463,15 +3480,20 @@ const findImage = Effect.fn("vmProve.findImage")(function* (input: {
   return image;
 });
 
-const prove = Effect.fn("vmProve.prove")(function* (options: {
-  readonly claudeInstance: string;
-  readonly model: string;
-  readonly images: Option.Option<string>;
-  readonly f10Home: Option.Option<string>;
-  readonly server: Option.Option<string>;
-  readonly scriptedClaude: Option.Option<number>;
-  readonly logs: Option.Option<string>;
-}) {
+/** Adds to `run` as it goes; the error that ended it early, if one did. */
+const prove = Effect.fn("vmProve.prove")(function* (
+  options: {
+    readonly claudeInstance: string;
+    readonly model: string;
+    readonly images: Option.Option<string>;
+    readonly f10Home: Option.Option<string>;
+    readonly server: Option.Option<string>;
+    readonly scriptedClaude: Option.Option<number>;
+    readonly logs: Option.Option<string>;
+  },
+  run: Run,
+) {
+  const { checks } = run;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
@@ -3547,7 +3569,6 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     // Haiku can think for 10 s about a branch name. Ignored by models without the option.
     options: [{ id: "thinking", value: false }],
   };
-  const checks: Array<Check> = [];
   const started = yield* Effect.scoped(
     Effect.gen(function* () {
       const client = yield* connectClient(
@@ -3637,6 +3658,8 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       );
       if (!runs.includes("completed")) {
         const vm = yield* client.subscribeVmState({ threadId }).pipe(
+          // The title and branch name start a VM that failed again.
+          Stream.filter((state) => state?.status !== "starting" && state?.status !== "stopping"),
           Stream.runHead,
           Effect.timeoutOption("10 seconds"),
           Effect.map((state) => Option.getOrUndefined(Option.flatten(state))),
@@ -3647,6 +3670,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           });
         }
       }
+      run.probing = true;
       const turnCheckpoint = yield* awaitRunCheckpoint(client, threadId);
       const title = (yield* awaitSettledTitle(client, threadId)) ?? projection.thread.title;
       const hostCheckpointRefs = yield* fixtures
@@ -4085,6 +4109,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           serverPort,
           lan: decoy,
           source: yield* fs.readFileString(path.join(probeFolder, "hostile-page.ts")),
+          checks,
         })),
       );
       checks.push(
@@ -4364,7 +4389,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
                   .join(" / ")}`),
         ),
   );
-  return { checks, setupFailure: started };
+  return started;
 }, Effect.scoped);
 
 const printTable = (checks: ReadonlyArray<Check>) => {
@@ -4430,39 +4455,50 @@ const command = Command.make(
       Flag.optional,
     ),
   },
-  (options) =>
-    prove(options).pipe(
-      Effect.flatMap((result) =>
-        Effect.gen(function* () {
-          const checks = withMissing(result.checks);
-          yield* Console.log(`\n${printTable(checks)}\n`);
-          const count = (status: CheckStatus) =>
-            checks.filter((row) => row.status === status).length;
-          const { setupFailure } = result;
-          const exitCode = exitCodeOf(checks, {
-            strict: options.strict,
-            stopped: setupFailure !== undefined,
-          });
-          const counts = `${count("pass")} checks passed, ${count("fail")} failed, ${count("skip")} skipped, ${count("missing")} missing`;
-          if (setupFailure !== undefined) {
-            yield* Console.error(`vm:prove could not finish: ${setupFailure.message} (${counts})`);
-          } else {
-            yield* Console.log(
-              `vm:prove ${exitCode === 0 ? "passed" : "FAILED"}${options.strict ? " (--strict)" : ""}: ${counts}.`,
-            );
-          }
-          return exitCode;
-        }),
+  Effect.fn("vmProve.command")(function* (options) {
+    const run: Run = { checks: [], probing: false };
+    const report = (stoppedBy: string | undefined) => {
+      const checks = withMissing(run.checks);
+      const count = (status: CheckStatus) => checks.filter((row) => row.status === status).length;
+      const exitCode = exitCodeOf(checks, {
+        strict: options.strict,
+        stopped: stoppedBy !== undefined,
+        probing: run.probing,
+      });
+      const result =
+        stoppedBy === undefined
+          ? `${exitCode === 0 ? "passed" : "FAILED"}${options.strict ? " (--strict)" : ""}`
+          : `${run.probing ? "FAILED, stopped while probing" : "could not run"}: ${stoppedBy.replaceAll("\n", " / ")}`;
+      const counts = `${count("pass")} checks passed, ${count("fail")} failed, ${count("skip")} skipped, ${count("missing")} missing`;
+      return {
+        exitCode,
+        text: `${run.checks.length === 0 ? "" : `\n${printTable(checks)}\n\n`}vm:prove ${result} (${counts}).`,
+      };
+    };
+    // At once: a caller's timeout may not wait for the cleanup.
+    const onTerminate = () => {
+      process.stdout.write(`${report("it was told to end (SIGTERM)").text}\n`);
+    };
+    yield* Effect.acquireRelease(
+      Effect.sync(() => process.once("SIGTERM", onTerminate)),
+      () => Effect.sync(() => process.off("SIGTERM", onTerminate)),
+    );
+    const stoppedBy = yield* prove(options, run).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterrupts(cause),
+        (cause) => Effect.succeed(Cause.squash(cause)),
       ),
-      Effect.catch((error) =>
-        Console.error(`vm:prove could not run: ${error.message}`).pipe(Effect.as(2)),
-      ),
-      Effect.flatMap((exitCode) =>
-        Effect.sync(() => {
-          process.exitCode = exitCode;
-        }),
-      ),
-    ),
+    );
+    const { exitCode, text } = report(
+      stoppedBy === undefined
+        ? undefined
+        : stoppedBy instanceof Error
+          ? stoppedBy.message
+          : String(stoppedBy),
+    );
+    yield* Console.log(text);
+    process.exitCode = exitCode;
+  }, Effect.scoped),
 );
 
 if (import.meta.main) {
