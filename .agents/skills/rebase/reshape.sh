@@ -3,8 +3,8 @@
 # tree, then moves the current branch there. Every path is in exactly one commit, so a rebase stops
 # at most once per area and never twice for a file. Upstream files the fork deleted come first (their
 # conflicts all have one answer, settle-deletions.sh), then files only the fork has (which can't
-# conflict), then edits to upstream's files by folder. Each commit names the tip it was reshaped from
-# and the commit that held its area there, so a line can be traced to its original commit while that
+# conflict), then edits to upstream's files by folder. Each commit names the tip it was reshaped from,
+# the upstream commit that tip was on and the commit that held its area there, so a line can be traced to its original commit while that
 # tip is kept.
 # Usage: reshape.sh <base>, on a branch other than main.
 set -euo pipefail -f # -f: the area globs below match paths, not files here
@@ -80,6 +80,7 @@ for i in "${!areas[@]}"; do
 $subject
 
 Reshaped from $tip
+Upstream base: $base
 ${previous:+Previous fold: $previous
 }
 For the commit behind a line, run git blame on its file at the tip above (git log for a deleted

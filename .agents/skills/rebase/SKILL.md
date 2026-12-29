@@ -81,7 +81,7 @@ echo "RESHAPED=$(git rev-parse HEAD)" >> "$tools/refs"
 bash "$tools/git.sh" rebase "$NEW_BASE"
 ```
 
-`reshape.sh` folds the branch into one commit per area and keeps the tree: first the deletions, then the files only the fork has, then edits to upstream's files by folder. Each commit's message names the old tip and the area's previous fold, which is how the original commits are found later. No file is in two commits, so nothing conflicts twice. `git.sh` is git with this rebase's settings (catalog and lockfile merge drivers, `diff3` markers, `rerere`). It sets them for that one command and writes nothing to the shared config, which other worktrees use. Run **every** `rebase`, `rebase --continue` and `rebase --abort` through it.
+`reshape.sh` folds the branch into one commit per area and keeps the tree: first the deletions, then the files only the fork has, then edits to upstream's files by folder. Each commit's message names the old tip, its upstream base and the area's previous fold, which is how the original commits are found later. No file is in two commits, so nothing conflicts twice. `git.sh` is git with this rebase's settings (catalog and lockfile merge drivers, `diff3` markers, `rerere`). It sets them for that one command and writes nothing to the shared config, which other worktrees use. Run **every** `rebase`, `rebase --continue` and `rebase --abort` through it.
 
 Read `conflicts.md` now. Then, at each stop:
 
