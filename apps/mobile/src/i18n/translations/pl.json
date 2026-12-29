@@ -3610,7 +3610,7 @@
   "d5fc26bc0e251a53": "Nic nie działa w tle.",
   "52dc93a40982a2a0": "Nie udało się zaktualizować wątku",
   "9d66ac3cdb1a88da": "Utwórz nowy link…",
-  "42dd28ba38d7062b": "Wstrzymano: goście nic nie widzą, dopóki linki gości są wyłączone w Ustawienia > Laboratorium.",
+  "d4468c82ba05c849": "Wstrzymano: goście nic nie widzą, dopóki linki gości są wyłączone. Włącz je na komputerze w Ustawienia > Laboratorium.",
   "66caf0dc64ce2f9b": ["Dostęp gościa: ", ["label"]],
   "2ac326714c36ea39": "Zatrzymaj",
   "e2b5f170e6809236": [["guestName"], " to gość"],

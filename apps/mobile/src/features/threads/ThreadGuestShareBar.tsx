@@ -125,7 +125,7 @@ function GuestShareStatus(props: {
   ];
   const pausedNote =
     paused && !ended
-      ? gt`Paused: guests see nothing while Guest links are off in Settings > Labs.`
+      ? gt`Paused: guests see nothing while Guest links are off. Turn them on in Settings > Labs on your computer.`
       : null;
   const summary = (
     <View className="min-w-0 flex-1 gap-0.5">

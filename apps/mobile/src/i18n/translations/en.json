@@ -3447,7 +3447,7 @@
   "d5fc26bc0e251a53": "Nothing running in the background.",
   "52dc93a40982a2a0": "Could not update thread",
   "9d66ac3cdb1a88da": "Create a new link…",
-  "42dd28ba38d7062b": "Paused: guests see nothing while Guest links are off in Settings > Labs.",
+  "d4468c82ba05c849": "Paused: guests see nothing while Guest links are off. Turn them on in Settings > Labs on your computer.",
   "66caf0dc64ce2f9b": ["Guest access: ", ["label"]],
   "2ac326714c36ea39": "Stop",
   "e2b5f170e6809236": [["guestName"], " is a guest"],

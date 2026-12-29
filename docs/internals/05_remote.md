@@ -288,8 +288,8 @@ previews, device hub) for that peer's session.
   `Authorization`, DPoP, host and forwarding headers are dropped (headers are allowlisted), and only
   first-party route prefixes are reachable (compared as the router matches: any case, decoded, cut
   at `;`); credential-minting routes (`/oauth/*`, browser-session,
-  websocket-ticket), outside callers (MCP, guest and peer links, webhooks) and browser traces 404
-  before dispatch. An allowed path no route matches 404s, never the SPA fallback; of the static app
+  websocket-ticket), outside callers (MCP, peer links, webhooks) and browser traces 404
+  before dispatch. The guest routes are the reverse: only a guest reaches them, and nothing else. An allowed path no route matches 404s, never the SPA fallback; of the static app
   only the EPUB reader's files (`isEpubReaderPath`) are served, for mobile's reader grants.
   Requests are remote for every network check (their host is `rtc.invalid`), but uploads get the direct 2 GiB
   limit (the RTC `/ws` advertises it too): there is no relay body limit to respect.

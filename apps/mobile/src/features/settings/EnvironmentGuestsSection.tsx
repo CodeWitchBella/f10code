@@ -54,7 +54,7 @@ export function EnvironmentGuestsSection(
     >
       {paused ? (
         <Text className="p-4 text-sm text-warning-foreground">
-          {gt`Paused: guests see nothing while Guest links are off in Settings > Labs.`}
+          {gt`Paused: guests see nothing while Guest links are off. Turn them on in Settings > Labs on your computer.`}
         </Text>
       ) : null}
       {guests.map((guest) => (

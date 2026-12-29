@@ -3491,7 +3491,7 @@
   "d5fc26bc0e251a53": "No hay nada ejecutándose en segundo plano.",
   "52dc93a40982a2a0": "No se pudo actualizar el hilo",
   "9d66ac3cdb1a88da": "Crear un enlace nuevo…",
-  "42dd28ba38d7062b": "En pausa: los invitados no ven nada mientras los enlaces de invitado estén desactivados en Ajustes > Experimentos.",
+  "d4468c82ba05c849": "En pausa: los invitados no ven nada mientras los enlaces de invitado estén desactivados. Actívalos en Ajustes > Experimentos en tu ordenador.",
   "66caf0dc64ce2f9b": ["Acceso de invitado: ", ["label"]],
   "2ac326714c36ea39": "Detener",
   "e2b5f170e6809236": [["guestName"], " es un invitado"],

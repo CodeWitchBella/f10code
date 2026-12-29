@@ -3462,7 +3462,7 @@
   "d5fc26bc0e251a53": "Im Hintergrund läuft nichts.",
   "52dc93a40982a2a0": "Thread konnte nicht aktualisiert werden",
   "9d66ac3cdb1a88da": "Neuen Link erstellen…",
-  "42dd28ba38d7062b": "Pausiert: Gäste sehen nichts, solange Gastlinks unter Einstellungen > Labs ausgeschaltet sind.",
+  "d4468c82ba05c849": "Pausiert: Gäste sehen nichts, solange Gastlinks ausgeschaltet sind. Schalte sie unter Einstellungen > Labs auf deinem Computer ein.",
   "66caf0dc64ce2f9b": ["Gastzugriff: ", ["label"]],
   "2ac326714c36ea39": "Stoppen",
   "e2b5f170e6809236": [["guestName"], " ist Gast"],

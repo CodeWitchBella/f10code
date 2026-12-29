@@ -3496,7 +3496,7 @@
   "d5fc26bc0e251a53": "Nada em execução em segundo plano.",
   "52dc93a40982a2a0": "Não foi possível atualizar a thread",
   "9d66ac3cdb1a88da": "Criar um novo link…",
-  "42dd28ba38d7062b": "Em pausa: os convidados não veem nada enquanto os links de convidado estiverem desativados em Configurações > Labs.",
+  "d4468c82ba05c849": "Em pausa: os convidados não veem nada enquanto os links de convidado estiverem desativados. Ative-os em Configurações > Labs no seu computador.",
   "66caf0dc64ce2f9b": ["Acesso de convidado: ", ["label"]],
   "2ac326714c36ea39": "Parar",
   "e2b5f170e6809236": [["guestName"], " é convidado"],

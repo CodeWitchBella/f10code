@@ -3502,7 +3502,7 @@
   "d5fc26bc0e251a53": "Rien ne s’exécute en arrière-plan.",
   "52dc93a40982a2a0": "Impossible de mettre à jour le fil",
   "9d66ac3cdb1a88da": "Créer un nouveau lien…",
-  "42dd28ba38d7062b": "En pause : les invités ne voient rien tant que les liens invités sont désactivés dans Paramètres > Labs.",
+  "d4468c82ba05c849": "En pause : les invités ne voient rien tant que les liens invités sont désactivés. Activez-les dans Paramètres > Labs sur votre ordinateur.",
   "66caf0dc64ce2f9b": ["Accès invité : ", ["label"]],
   "2ac326714c36ea39": "Arrêter",
   "e2b5f170e6809236": [["guestName"], " est invité"],

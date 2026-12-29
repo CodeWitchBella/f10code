@@ -124,7 +124,11 @@ export function ThreadGuestShareBar(props: {
   ];
   const pausedNote =
     paused && !ended
-      ? m(msg("Paused: guests see nothing while Guest links are off in Settings > Labs."))
+      ? m(
+          msg(
+            "Paused: guests see nothing while Guest links are off. Turn them on in Settings > Labs on your computer.",
+          ),
+        )
       : null;
 
   return (
