@@ -12,10 +12,9 @@ The cut is **ready to announce, part 2**. Agreed on 2026-12-29.
    publish the project's source. For a host marked download only, the proxy allows just `GET` and
    `HEAD`. That means intercepting its TLS, which the proxy does today only to add a credential. A
    `GET` can still carry data out in its URL.
-2. **Small fixes:** the gateway's rough edges, and the leftovers of the last two cuts, all listed below.
-3. **Checks on real installs:** the packaged desktop app and Flatpak, also on Ubuntu, with a real Claude
+2. **Checks on real installs:** the packaged desktop app and Flatpak, also on Ubuntu, with a real Claude
    turn, a VM preview and guest links.
-4. **Android links on the marketing site** point to F10's app once its first Stable APK is out.
+3. **Android links on the marketing site** point to F10's app once its first Stable APK is out.
 
 ## Later
 
@@ -38,11 +37,6 @@ The cut is **ready to announce, part 2**. Agreed on 2026-12-29.
   Flatpak it would be a broker operation that takes only a path, with the terminal
   (`xdg-terminal-exec` or host config) chosen on the host. The same shape could open a path in a
   terminal editor, if those start to matter.
-- **Gateway rough edges from the phase-6 proof** (spec `phase6-proof/`):
-  - Devices paired from a CLI link show type `cli`, and the list shows the link's label rather than
-    the name typed in Add environment.
-  - Every dial opens new ntfy topics, so a retry loop or several devices behind one IP can hit
-    ntfy's per-IP topic limit.
 - **The user's stdio MCP servers in the Flatpak.** They run on the server's side, not in the guest
   (`ClaudeVm.ts`), and their commands (`npx`, `uvx`, `docker`, …) aren't in the sandbox, so they
   don't start there. Likely fixable by running them in the sandbox.
@@ -72,8 +66,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   show the "not available over this connection" label, since their media needs a network path to
   the host. Carrying the hub's WebRTC signaling over the encrypted channel would lift it; it needs
   its own security review first.
-- **Relative files 404 in an HTML preview opened from a draft thread** (CSS, images, scripts), over
-  direct HTTP too: the absolute path gets a single-file asset token, so sibling files aren't served.
 - **Upstream mobile app links on the marketing site** (`apps/marketing/src/lib/site.ts`), which still
   shows T3 Code's App Store and Google Play QR codes and links.
 - **Run Git in a VM instead of on the host.** Status, diffs, checkpoints, commits, fetches and pushes
@@ -91,9 +83,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
 
 - **MCP apps in the Linux releases.** They don't show there today: the desktop app and paired devices
   use the encrypted connection, which doesn't carry them. Asked for on 2026-12-24.
-
-- **Leftovers of the ready-to-announce cut** (2026-12-25):
-  - `mobile:metrics` and `mobile-behavior` with a release build can't pair, as those pair directly.
 
 - **Named access presets** for VM threads, like the environments in Claude Code's cloud, on top of
   project defaults and per-thread changes.
