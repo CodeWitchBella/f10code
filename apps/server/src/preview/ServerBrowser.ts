@@ -61,6 +61,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -147,6 +148,8 @@ const SCREENCAST_START_TRIES = 10;
 const SCREENCAST_START_RETRY_MS = 50;
 /** How often a viewer hears how far the browser's install is; agents wait it out instead. */
 const VIEWER_INSTALL_WAIT = "2 seconds";
+/** A viewer tries again well within this, over a slow connection too. Older failures say little. */
+const MISSED_FAILURE_MAX_AGE_MS = 30_000;
 const VIEWER_OUTPUT_LIMIT = 64;
 const RECORDING_SCREENCAST = { format: "jpeg", quality: 90, everyNthFrame: 1 } as const;
 const RECORDING_BINARY_EXPORT_MIN_BYTES = 8 * 1024 * 1024;
@@ -838,6 +841,8 @@ const make = Effect.gen(function* () {
   >();
 
   const closedPendingTabs = new Set<string>();
+  /** Failed openings no viewer has heard of: it may have failed between two of a viewer's tries. */
+  const missedFailures = new Map<string, { readonly cause: unknown; readonly at: number }>();
   const adoptedPages = new Map<
     string,
     { readonly page: Page; readonly openerTabId: string; readonly desktopMissed: boolean }
@@ -2223,10 +2228,12 @@ const make = Effect.gen(function* () {
     if (pending?.promise) return pending.promise;
     const existing = tabs.get(key);
     if (existing) return Promise.resolve(existing);
+    missedFailures.delete(key);
     const opening = createTab(snapshot)
       .catch((cause: unknown) => {
         // Not a failure, and a viewer asks again every few seconds.
         if (isInstallingError(cause)) throw cause;
+        if (!closedPendingTabs.has(key)) missedFailures.set(key, { cause, at: Date.now() });
         runFork(
           Effect.logWarning(
             isHostSetupError(cause) ? cause.message : "server preview tab failed to start",
@@ -3608,6 +3615,7 @@ const make = Effect.gen(function* () {
       const key = tabKey(event.threadId, event.tabId);
       const tab = tabs.get(key);
       const opening = pendingTabs.get(key);
+      if (event.type === "closed") missedFailures.delete(key);
       if (event.type === "closed" && !tab && opening) closedPendingTabs.add(key);
       if (!tab) {
         if (event.type === "resized" && event.snapshot.vm)
@@ -3963,8 +3971,20 @@ const make = Effect.gen(function* () {
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
     "ServerBrowser.attachViewer",
   )(function* (input) {
+    const key = tabKey(input.threadId, input.tabId);
+    const missed = missedFailures.get(key);
+    missedFailures.delete(key);
+    // Opening again could fail between two tries again, and the viewer would never hear why.
+    if (missed && (yield* Clock.currentTimeMillis) - missed.at < MISSED_FAILURE_MAX_AGE_MS) {
+      return yield* new ServerBrowserLaunchError({ cause: missed.cause });
+    }
     // The tab goes on opening for the viewer's next try.
-    const tab = yield* Effect.raceFirst(findTab(input.threadId, input.tabId), failWhileInstalling);
+    const tab = yield* Effect.raceFirst(
+      findTab(input.threadId, input.tabId).pipe(
+        Effect.tapError(() => Effect.sync(() => missedFailures.delete(key))),
+      ),
+      failWhileInstalling,
+    );
     const output = yield* Queue.make<ServerBrowserViewerOutput>({
       capacity: VIEWER_OUTPUT_LIMIT,
       strategy: "dropping",
