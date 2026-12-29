@@ -154,10 +154,3 @@ what's built and why, and what's left; the invariants code must keep are in
   1-minute idle timeout: a polling TLS connection through the proxy keeps it running, and once that
   ends a background process survives the hibernate and restore. The switch to full snapshots after
   a failed one, and a second diff into a cold-booted VM's file, have no test.
-- **A 5 s grace before SIGKILL.** The desktop app
-  ([`DesktopBackendManager`](../apps/desktop/src/backend/DesktopBackendManager.ts)) and the
-  server's update and restart path
-  ([`serviceLauncher.ts`](../apps/server/src/serviceLauncher.ts)) both SIGKILL the server 5 s
-  after asking it to stop, before the 15 s limit; VMs still hibernating then cold-boot. A stop of
-  4 VMs with 1.8 GiB dirtied each took at most 3.2 s, so raise either only if real stops come
-  close. Untested through those two paths themselves.

@@ -29,9 +29,9 @@ The cut is **ready to announce, part 2**. Agreed on 2026-12-29.
   `apps/server/src/machineLinking.ts`). Before turning it on, settle VM launches on a linked
   machine: MCP refuses them (`McpToolAccess.routed`), because a peer that predates VM threads would
   start a host worktree, and allowing them needs a peer capability check.
-- **Untested surfaces.** The packaged desktop app. In the Flatpak, what the sandbox work's manual
-  checks (its ticket 23) still have to prove: Ubuntu, a real Claude turn, the actual **Open in**
-  opens, and the X11 refusal.
+- **Untested surfaces.** In the Flatpak, which is also the only packaged desktop app, what the sandbox
+  work's manual checks (its ticket 23) still have to prove: Ubuntu with a real Claude turn, the actual
+  **Open in** opens, and the X11 refusal.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
@@ -72,10 +72,7 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   app's connection code.
 - **Smaller host reads.** The skill scan's cwd and the turn-start reservation lock key use the host
   project root for VM threads; they read and lock only.
-- **Check failures that also fail on upstream v0.1.16:** `vp run check:changed`'s unused-patches step
-  (an `apps/docs` peer dependency, `@astrojs/markdown-satteri`), the `HandoffGit.test.ts` and
-  `GitManager.test.ts` submodule tests on this host's git 2.56, and
-  `VoiceSettingsPanel.browser.test.tsx`, which times out under load but passes alone.
+- **`HandoffGit.test.ts` fails where the user's Git config has `submodule.recurse=true`.**
 - **Agent HTML can't `fetch()` its own files**, over direct HTTP or an encrypted connection (tags
   such as script, link and img work). Allow it once a safe CORS path exists, e.g. the server sending
   `Access-Control-Allow-Origin: null` on HTML-grant assets, for direct HTTP and `f10render` alike.
@@ -85,10 +82,8 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   its own security review first.
 - **Relative files 404 in an HTML preview opened from a draft thread** (CSS, images, scripts), over
   direct HTTP too: the absolute path gets a single-file asset token, so sibling files aren't served.
-- **Upstream mobile app links while F10's isn't published.** The web/desktop Settings "Mobile app"
-  row (`apps/web/src/components/settings/MobileAppSettingsRow.tsx`) and the marketing site
-  (`apps/marketing/src/lib/site.ts`) still show upstream T3 Code's App Store/Google Play QR codes and
-  links. Found in the phase-5 docs review (2026-12-19).
+- **Upstream mobile app links on the marketing site** (`apps/marketing/src/lib/site.ts`), which still
+  shows T3 Code's App Store and Google Play QR codes and links.
 - **Run Git in a VM instead of on the host.** Status, diffs, checkpoints, commits, fetches and pushes
   run host Git on project folders that a VM thread's push can change, so every Git feature that runs
   a program (hooks, included config, filters, `core.fsmonitor`) has to be closed one by one. Git in a

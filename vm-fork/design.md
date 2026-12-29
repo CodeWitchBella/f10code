@@ -34,9 +34,10 @@ Each was weighed before v1. Revisit one only when its reason no longer holds; op
 - **Compacting data disks on the host** (`e2fsck -E discard`, `zerofree`, hole punching). It parses
   a file system the guest wrote, with host tools, as the server's user. Compaction has to happen in
   the guest.
-- **A mirror of the remote for the git route.** Serving the project's own `.git` needs no fetch
-  credentials or mirror upkeep, works for projects without a remote, and lets a thread start from
-  unpushed local commits.
+- **Serving the project's own branches on the git route.** It needed no fetch, but the user's branches
+  go stale and may hold what they never meant to share. With a remote, the route now serves a
+  [mirror of its branches](../docs/internals/18_vm-threads.md), and unpushed work goes in only when the
+  user includes it.
 - **sshd over vsock for exec and PTYs** (v1's transport). It needed no guest code to prove
   isolation, but cost an ssh client and a vsock proxy process per command on the host, keys on
   every disk, and OpenSSH on the host. The guest agent is a static Rust binary the server ships

@@ -24,11 +24,11 @@ The code behind each entry is still there; **Where** names the condition that hi
 
 - **What:** the **Changes** row in the thread details of a thread that hasn't started, and the project folder's
   diff: the Diff tab and its shortcut. Web and desktop only.
-- **Why:** nothing uncommitted or unpushed in the project folder reaches the thread's VM. The notice under the
-  composer says so instead (`vmBranchNotice`).
-- **To bring it back:** let a VM start from the folder's uncommitted changes, or present them as the
-  project's and not the thread's. The Diff panel shows only turns for a draft, so give it the folder again
-  too. Then un-skip the scenario whose skip reason names the folder's changes.
+- **Why:** a VM gets the folder's changes only when the user includes them, and that choice, under the
+  composer, names them (`VmBranchNotice.tsx`). The row and the diff would suggest that they always go along.
+- **To bring it back:** present them as the project's and not the thread's. The Diff panel shows only
+  turns for a draft, so give it the folder again too. Then un-skip
+  the scenario whose skip reason names the folder's changes.
 - **Where:** `offersFolderChanges` in `apps/web/src/components/chat/ThreadDetailsPanel.tsx` and
   `diffAvailable` in `apps/web/src/components/ChatView.tsx`. The mobile apps never had this on a new
   thread.
