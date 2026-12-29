@@ -299,9 +299,13 @@ const awaitOpen = Effect.fn("RtcDialer.awaitOpen")(function* (peer: RtcPeer) {
       iceConnectedAt = now;
     }),
     Effect.andThen(Effect.sleep(DTLS_STALL_TIMEOUT)),
-    Effect.andThen(failure),
-    Effect.flatMap((error) =>
-      error.reason === "dtls_stalled" ? Effect.fail(error) : Effect.never,
+    // Not `stalledFor`: a timer can end a millisecond early by the wall clock.
+    Effect.andThen(
+      Effect.suspend(() =>
+        peer.dtlsConnected?.() === false
+          ? Effect.fail(new RtcDialError({ reason: "dtls_stalled" }))
+          : Effect.never,
+      ),
     ),
   );
   return yield* Effect.raceFirst(opened, dtlsStall).pipe(
