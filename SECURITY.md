@@ -147,7 +147,7 @@ what a full-scope session can do once issued.
   none is made, or when the app does for the content what the content could
   not do from where it runs (see 7 and 8).
 - An `html_render` page from a VM thread reaches the hosts on the
-  thread's network allowlist, on port 443, straight from the device of whoever reads the
+  thread's network allowlist, except download-only ones, on port 443, straight from the device of whoever reads the
   thread. Those hosts learn that device's address and anything the page holds,
   and the browser, unlike the VM proxy, doesn't check which address an
   allowlisted name has. Readers whose browser can't enforce the limit are asked

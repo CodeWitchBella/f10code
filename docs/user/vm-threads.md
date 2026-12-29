@@ -20,7 +20,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
   Either way, the VM still runs on your computer. For code you expect to attack the VM itself, such as malware, use a separate machine.
 
-- **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use its network credentials for anything their hosts allow. A page the agent previews reaches the same hosts from your machine, without those credentials.
+- **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist (to a [download-only](#download-only-hosts) one, only what fits in the addresses it asks for), can make Claude requests on your account, which count against your plan or API credits, and can use its network credentials for anything their hosts allow. A page the agent previews reaches the same hosts, except download-only ones, from your machine, without those credentials.
 - **Chromium's sandbox**: A page the agent makes, or a [server in the VM](#open-a-vms-servers) you open, is drawn by a browser outside the VM, on your machine. Code that gets out of the browser's sandbox runs as your user. In the [Flatpak](./flatpak.md), the browser of a VM's servers has a second sandbox around it, without your files or a network. A page that uses more than 2 GB of memory is stopped. The exception is a page the agent makes, in the Flatpak or without systemd: it can use up your machine's memory.
 - **MCP servers you allow**: The agent can call any tool of an [MCP server you allow in VM threads](#mcp-servers), with the credentials you gave it, and send what the tools return wherever the VM can reach.
 - **Your repository**: The VM can fetch every branch on the project's Git remote, and push to any of them as you, the default branch included, as far as the remote's own rules let you. Protect the branches it must not change on the remote, with rules that you can't bypass either, and treat what it pushed like work from an untrusted contributor, including any CI it triggers and any script in it you run. Your local branches, stashes and tags stay out of its reach. See [Git and pushes](#git-and-pushes).
@@ -163,7 +163,7 @@ A thread follows its project's settings until you change something here for this
 
 - **Forge**: what agents may do with the project's pull requests on GitHub: **Off**, **Read**, or **Read + open PRs**, the default.
 - **Can read**: hand over a thread, or turn a project on to let agents read every VM thread in it. See [Reading other threads](#reading-other-threads).
-- **Network**: turn a host off, or type one to add it. Turning off `files.pythonhosted.org` also turns off a wildcard that covers it, such as `*.pythonhosted.org`.
+- **Network**: turn a host off, choose what it takes ([**All requests** or **Download only**](#download-only-hosts)), or type one to add it. Turning off `files.pythonhosted.org` also turns off a wildcard that covers it, such as `*.pythonhosted.org`.
 - **Credentials**: turn off one the project has, or remove one you [gave this VM](#when-an-agent-asks-for-a-credential). New ones for the project are added in Settings.
 - **Raised task limits**: what you allowed when [an agent asked for more](./subagents.md#when-an-agent-asks-for-a-higher-limit), with **End** for each. Listed only while one is raised.
 - **MCP servers**: turn off an allowed one. A server you haven't allowed in Settings isn't listed. One you turned on for a new thread and then stopped allowing in Settings is listed as not allowed: remove it, or the thread can't start.
@@ -193,15 +193,31 @@ Each allowed server is a way out of the VM: the agent can call any of its tools,
 **Settings → VM threads → Access → Network allowlist** has the hosts every VM thread may reach. A project can have its own list instead, in **Settings → Projects → (project) → VM access**, and a thread can differ from it in its [**Access**](#access) menu:
 
 - Add a host name such as `registry.npmjs.org`, or `*.example.com` for every name below `example.com` (not `example.com` itself). IP addresses and ports can't be added; the list holds up to 200 hosts.
-- Allowed hosts are reachable over HTTPS on port 443 only, through a tunnel T3 Code doesn't decrypt unless the host has a [credential](#network-credentials). Plain HTTP stays blocked. An allowed name that resolves to a local, private, or Tailscale address is blocked too.
+- Allowed hosts are reachable over HTTPS on port 443 only, through a tunnel T3 Code doesn't decrypt unless the host is [download only](#download-only-hosts) or has a [credential](#network-credentials). Plain HTTP stays blocked. An allowed name that resolves to a local, private, or Tailscale address is blocked too.
 - Changes apply at once, without restarting VMs. Taking a host off also closes the connections VMs have open to it.
-- A [visual](./html-renders.md) that a VM thread's agent shows can reach the same hosts, from the device you read it on and without your [credentials](#network-credentials).
+- A [visual](./html-renders.md) that a VM thread's agent shows can reach the same hosts, except download-only ones, from the device you read it on and without your [credentials](#network-credentials).
 - What the agent writes follows the list too. T3 Code loads an image, video or link icon in a VM thread by itself only from an allowed host, because its address could carry something the agent read. Any other shows as **This site isn't allowed in this thread** with its address, which you can still open; it loads once you allow the host.
 - The list is stored in the server's settings, never in `t3.json`, because the agent can edit and push the repository's files. Changing it needs provider management permission.
 
 Only tools that send their requests through T3 Code's proxy reach the network. The agent and VM terminals get `HTTP_PROXY` and `HTTPS_PROXY` (in upper and lower case) and `NODE_USE_ENV_PROXY`, which Git, `curl`, `wget`, npm, pip and Node's built-in `fetch` follow. These fail inside a VM even for allowed hosts: `git@` (SSH) remotes, databases and other raw TCP, UDP, and tools that ignore the proxy settings or look up host names themselves. A failure that never reaches the proxy shows no blocked notice; the agent only sees a connection or DNS error.
 
 A VM can hold 512 connections through the proxy at once. Past that, new ones get `503` until some close.
+
+### Download-only hosts
+
+Many package registries take uploads on the same host as downloads, so a thread that can install from `registry.npmjs.org` could also publish your project's source there. Choose **Download only** for such a host: threads can fetch from it, and T3 Code refuses uploads.
+
+Pick it in the menu on the host's row, in settings, in a thread's [**Access**](#access), or on your phone. New hosts start at **All requests**. When you add a well-known registry, such as npm's, PyPI or crates.io, the form offers **Add as download only**.
+
+- **It isn't a full stop to leaks.** The address of a download can still carry a little data to the host, any number of times. Go's module proxy (`proxy.golang.org`) goes further: it contacts the address in a module's path itself, so data put in that path can reach a stranger's server.
+- **T3 Code decrypts the host's traffic** to tell downloads from uploads, the same way it does [for a credential](#network-credentials). Tools that don't use the VM's certificates, such as Java's (Maven, Gradle), fail for these hosts.
+- **What stops working with such a host:** `git clone` and `git fetch` over HTTPS, `npm publish` and publishing with other tools, and container pushes. Keep `github.com` at **All requests** if the agent must clone other repositories from it; the project's own repository doesn't need it.
+- **Pages can't use these hosts.** T3 Code can't hold a page to downloads, so [visuals](./html-renders.md), MCP apps and [the VM's servers](#open-a-vms-servers) you open load nothing from them, nor from a wildcard that covers one. When a page asked for such a host, a line below it names the host, and **Allow all requests** changes that one host for this thread, not a wildcard it falls under, and loads the page again.
+- **Wildcards:** the most specific entry decides. With `*.example.com` as download only and `cdn.example.com` at **All requests**, `cdn.example.com` takes everything and the other names only downloads. The other way round works too.
+
+For an npm registry, also turn on **npm registry** in the same menu; for `registry.npmjs.org` the suggestion does it. Any host can be marked as one, for private registries. `npm audit` then works although it uploads: it sends the registry the list of packages the project uses, with their versions. Turn off **Allow npm audit** to refuse that too; `npm install` works without it.
+
+Allowing all requests needs provider management permission; without it, the notices have no button.
 
 ### Network credentials
 
@@ -216,7 +232,7 @@ A project's first own change copies the environment's credentials, secrets inclu
 
 The host must also be on the allowlist. `*.example.com` covers the names below `example.com`; a credential for an exact name wins over one for a wildcard. A credential replaces any `Authorization` (or header of the same name) the VM sends.
 
-To add the credential, T3 Code decrypts that host's HTTPS: it ends the VM's TLS connection with a certificate from its own certificate authority, which every VM trusts, and makes a new verified connection to the host. VM threads trust that authority through the system certificate store, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `NODE_EXTRA_CA_CERTS`; a tool with its own fixed list of certificates fails for these hosts only. Hosts without a credential stay tunnels T3 Code doesn't decrypt.
+To add the credential, T3 Code decrypts that host's HTTPS: it ends the VM's TLS connection with a certificate from its own certificate authority, which every VM trusts, and makes a new verified connection to the host. VM threads trust that authority through the system certificate store, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `NODE_EXTRA_CA_CERTS`; a tool with its own fixed list of certificates fails for these hosts only. Hosts without a credential that take all requests stay tunnels T3 Code doesn't decrypt.
 
 T3 Code removes the credential from the headers of the host's answers, but not from their content. A host that writes request headers into a page or error message (some debugging endpoints do) shows it to the VM, so add credentials only for hosts you trust with them.
 
@@ -234,7 +250,7 @@ It lasts until you remove it under **Access → Credentials** or delete the VM o
 - One card at a time can be open in a VM, and five an hour together with VMs its agents start. Cards for a [higher task limit](./subagents.md#when-an-agent-asks-for-a-higher-limit) count too. After you decline, none of them can ask for that host again until you write in one of their threads, or for an hour.
 - Answering needs provider management permission. Without it, you see the card but can't answer.
 
-When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host that is off because of what you turned off for the thread, it opens the thread's [access](#access) at that host instead. On your phone it always opens the thread's access. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
+When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. For a host that is off because of what you turned off for the thread, it opens the thread's [access](#access) at that host instead. On your phone it always opens the thread's access. When a [download-only host](#download-only-hosts) refused an upload, the notice says so and has **Allow all requests** instead, which changes that host for this thread at once. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
 
 ## Reading other threads
 
@@ -330,7 +346,7 @@ A web server the agent or you start in the VM, such as a dev server, shows up in
 
 On an Android phone, tap **Servers** above the message field, or **Browser** in the menu of the branch button. The page is the same one you see on your computer: it's streamed to the phone, which never opens the address itself. The stream stops while the app is in the background.
 
-- `localhost` means the VM. The page can't reach your computer, your network or other VMs. Of the internet it reaches the thread's [allowed hosts](#network-allowlist) over HTTPS, without your [credentials](#network-credentials), and a change to them applies to pages that are open.
+- `localhost` means the VM. The page can't reach your computer, your network or other VMs. Of the internet it reaches the thread's [allowed hosts](#network-allowlist), except [download-only](#download-only-hosts) ones, over HTTPS, without your [credentials](#network-credentials), and a change to them applies to pages that are open.
 - The page is drawn by a browser on the machine that runs the VM, with none of your profiles, cookies or logins. What a page stores is shared by the tabs of one VM, and gone when the last of them closes.
 - Downloads, file uploads, copying out of the page, and sites that ask for a password in a browser prompt don't work.
 - A page keeps the VM running while it holds a connection open, as a dev server's live reload does. Any other page lets the VM hibernate, even while you look at it, and wakes it when it next asks the server for something. A page hidden for half a minute loses its connections. Looking again wakes the VM, and a dev server reloads its page. A stopped VM isn't started just to show a page.

@@ -7,14 +7,9 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 The cut is **ready to announce, part 2**. Agreed on 2026-12-29.
 
-1. **Download-only hosts on the network allowlist.** Threads and setup need package registries, but
-   some take publishes on the same host (`registry.npmjs.org`), so allowing one lets anything in the VM
-   publish the project's source. For a host marked download only, the proxy allows just `GET` and
-   `HEAD`. That means intercepting its TLS, which the proxy does today only to add a credential. A
-   `GET` can still carry data out in its URL.
-2. **Checks on real installs:** the packaged desktop app and Flatpak, also on Ubuntu, with a real Claude
+1. **Checks on real installs:** the packaged desktop app and Flatpak, also on Ubuntu, with a real Claude
    turn, a VM preview and guest links.
-3. **Android links on the marketing site** point to F10's app once its first Stable APK is out.
+2. **Android links on the marketing site** point to F10's app once its first Stable APK is out.
 
 ## Later
 
