@@ -1349,7 +1349,8 @@
                 <p>
                   The VM gets its own disk with a clone of the thread's branch. From your home
                   folder, only your CLAUDE.md, skills and plugins are copied in, and you can turn
-                  that off. Other projects and uncommitted changes stay out.
+                  that off. Other projects stay out, and so do uncommitted changes, unless you
+                  include them.
                 </p>
               </div>
             </div>
@@ -1401,8 +1402,8 @@
                 <h3>It can't reach your network</h3>
                 <p>
                   Every request goes through a proxy that blocks everything except Claude, your
-                  repository and the hosts you allow. A blocked host shows up in the thread, one
-                  click from the allowlist.
+                  repository, a few of the app's own tools, and the hosts and MCP servers you allow.
+                  A blocked host shows up in the thread, one click from the allowlist.
                 </p>
               </div>
             </div>
@@ -1501,8 +1502,9 @@
                 <div>
                   <h3>What a VM can't protect you from</h3>
                   <p>
-                    The agent can still push bad code and send your project's code to hosts you
-                    allow. Review its work like a pull request from a stranger.
+                    The agent can still push bad code, open pull requests in your name and send your
+                    project's code to hosts you allow. Review its work like a pull request from a
+                    stranger.
                   </p>
                 </div>
               </div>
@@ -1645,7 +1647,7 @@
             <h2 class="title" id="about-nat-title">Complicated networks</h2>
             <p>
               Some networks don't allow a direct connection, usually because of carrier-grade or
-              double NAT. If both sides have that, use Tailscale. F10 Code works over it too.
+              double NAT. If yours is one of them, use Tailscale. F10 Code works over it too.
             </p>
             <button
               class="btn"
@@ -1713,8 +1715,8 @@
             <div>
               <h3>Nobody in the middle</h3>
               <p>
-                Your devices exchange keys when you pair them, so no server can read the traffic or
-                pair a device of its own.
+                Your devices exchange keys when you pair them, so no server in between can read the
+                traffic or pair a device of its own.
               </p>
             </div>
             <div>
@@ -1727,8 +1729,8 @@
             <div>
               <h3>Direct or not at all</h3>
               <p>
-                There is no relay to fall back on. Home routers are usually fine; mobile data and
-                some corporate networks block direct connections.
+                There is no relay to fall back on. Home routers are usually fine; some mobile and
+                corporate networks block direct connections.
               </p>
             </div>
           </div>

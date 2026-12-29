@@ -1792,8 +1792,8 @@
           <h2>Every request goes through a proxy</h2>
           <p class="lede">
             The VM isn't connected to your network. It can only talk to our proxy, a program on your
-            computer that decides what gets through. Each VM has its own line to it, so one agent
-            can't pose as another.
+            computer that decides what gets through. Each VM has its own line to it, so one VM can't
+            pose as another.
           </p>
           <div class="way">
             <div class="frame vm">
@@ -1820,7 +1820,7 @@
                 </svg>
                 <div>
                   <b>Your repository</b
-                  ><span>Only this project's, and only through Git, with your remote's rules.</span>
+                  ><span>Only this project's, through Git, with your remote's rules.</span>
                 </div>
               </li>
               <li>
@@ -1828,7 +1828,11 @@
                   <use href="#p-tools" />
                 </svg>
                 <div>
-                  <b>Tools</b><span>A few of the app's own, and MCP servers you allow.</span>
+                  <b>Tools</b
+                  ><span
+                    >A few of the app's own, such as opening pull requests, and MCP servers you
+                    allow.</span
+                  >
                 </div>
               </li>
               <li>
@@ -1937,7 +1941,8 @@
           <ul class="stack">
             <li class="rw">
               <svg class="px" width="48" height="45" aria-hidden="true"><use href="#p-disk" /></svg>
-              <b>The thread's disk</b><span>The agent's work and its home folder</span
+              <b>The thread's disk</b
+              ><span>The agent's work, its home folder and any unpushed work you include</span
               ><span class="mode"
                 ><svg class="px" width="22" height="22" aria-hidden="true">
                   <use href="#p-pencil" /></svg
@@ -2350,8 +2355,9 @@
               <a href="https://github.com/CodeWitchBella/f10code/blob/main/scripts/vm-prove.ts"
                 >the script</a
               >
-              too. For now we start it by hand, not on every change. It can only show that the
-              attacks we thought of fail. Nobody outside the project has checked our design yet.
+              too. We publish a nightly build only once its x64 version has passed. The ARM64
+              version isn't tested this way. The script can only show that the attacks we thought of
+              fail. Nobody outside the project has checked our design yet.
             </p>
           </div>
         </div>
@@ -2472,14 +2478,17 @@
                 and the agent can use all their tools.
               </li>
               <li>
-                <strong>Pages it shows you.</strong> When the agent makes a chart or a mockup, a
-                browser on your computer draws it, in Chromium's own sandbox and with only the hosts
-                you allowed. A bad enough bug in Chromium could let it out.
+                <strong>Pages it shows you.</strong> When the agent makes a chart, or you open a
+                server in the VM, a browser on your computer draws the page, in Chromium's own
+                sandbox and with only the hosts you allowed. Firefox and Safari can't hold a chart
+                to those hosts, so there the app asks first. A bad enough bug in Chromium could let
+                it out.
               </li>
               <li>
                 <strong>Your branches.</strong> The agent can still write bad code, and push it to
                 any branch your remote doesn't protect. It's there before you've seen it, so in a
-                public repository it's public right away.
+                public repository it's public right away. On GitHub it can also open pull requests
+                in your name, unless you turn that off.
               </li>
               <li>
                 <strong>Logins it can use.</strong> The agent can't see them, but it can use up your
@@ -2487,8 +2496,9 @@
               </li>
               <li>
                 <strong>Bugs in our code, or in Linux.</strong> The proxy and our Git code handle
-                from the agent, and they run outside the VM and its walls. A bad enough bug there
-                could let it out. So could one in Linux itself, which all the walls depend on.
+                what comes from the agent, and they run outside the VM and its walls. A bad enough
+                bug there could let it out. So could one in Linux itself, which all the walls depend
+                on.
               </li>
             </ul>
             <div class="ctas">
