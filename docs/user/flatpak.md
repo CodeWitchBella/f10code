@@ -118,7 +118,7 @@ flatpak run --command="$HOME/.var/app/app.f10code.F10Code/data/claude/.local/bin
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
 - Importing projects and threads from your agents' history, on the Welcome page or in **Settings → Projects**. The sandbox's Claude starts with no history, and it can't open the folders yours names.
 - Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel.
-- **Open in**: opening files and folders of this computer in an editor or the file manager. The sandbox keeps F10 Code's server away from your desktop session, so F10 Code doesn't show these buttons; open the folder yourself. Connected to another computer whose server isn't in the Flatpak, you still get that computer's editors.
+- **Open in**: opening files and folders of this computer in an editor or the file manager. The sandbox keeps F10 Code's server away from your desktop session, so F10 Code doesn't show these buttons; open the folder yourself. Before Linux 7.1, as on Ubuntu 26.04, the sandbox can't do that, so the buttons may show. Connected to another computer whose server isn't in the Flatpak, you still get that computer's editors.
 - Opening VM threads in Zed, for now.
 
 ## Updating from an older Flatpak
