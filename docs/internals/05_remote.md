@@ -152,7 +152,8 @@ environment side is `f10-gateway`'s [`signaling`](../../nix/f10-rtc-native/gatew
   younger than the device's 15 s reply window: an older one would spend a pairing link or a guest's
   budget on a device that gave up. For the same reason it reads the mailboxes only while Node is
   ready, since an offer it read earlier would be dropped and never come again. A server that keeps
-  nothing works, but a starting gateway is reached at the next try.
+  nothing works, but a starting gateway is reached at the next try. An offer dropped because too many
+  peers are pending costs its whole try too.
 - **Reconnects reuse one reply topic per mailbox and app process.** ntfy holds every new topic for
   hours and limits them per address and overall. So an answer to an offer the device gave up on can
   arrive during the next dial. The client remembers its latest nonces and skips such an answer; one

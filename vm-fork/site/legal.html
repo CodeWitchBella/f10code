@@ -720,7 +720,8 @@
                 log connections. When a device connects, it holds the encrypted request and the IP
                 address it came from for a minute or two, in memory only, so a computer that is just
                 starting still finds it. It sees IP addresses and timing, but can't read the
-                messages. It limits requests per IP address without logging them.
+                messages. It limits requests per IP address without logging them. Another server may
+                keep the request and the IP address longer, by default 12 hours.
               </div>
             </li>
             <li>

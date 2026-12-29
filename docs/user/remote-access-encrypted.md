@@ -15,7 +15,7 @@ Use it when you want remote access without trusting the network or a relay in be
 
 **ntfy server** in Settings starts as `https://ntfy.f10code.app/`, an open ntfy server the F10 team runs. It needs no account or token. It relays only sealed, signed messages, so it can't read your signaling or pair a device, but it sees the public IP addresses of the computer, its devices and its [guests](./guest-links.md), the topic names they use, and when they connect.
 
-When a device connects or pairs, ntfy keeps its encrypted request, together with the IP address it came from, for a minute or two, so that a computer that is just starting still finds it. F10's server keeps it in memory only. The computer's answers are passed on and not kept.
+When a device connects or pairs, ntfy keeps its encrypted request, together with the IP address it came from, so that a computer that is just starting still finds it. F10's server keeps it for a minute or two, in memory only. Any other server keeps it as long as its own `cache-duration` says, which is 12 hours unless its owner changed it. The computer's answers are passed on and not kept.
 
 If you'd rather not rely on it, host your own (below) and enter its URL; **Use default** puts F10's back.
 
