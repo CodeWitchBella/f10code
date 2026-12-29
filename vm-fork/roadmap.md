@@ -5,10 +5,12 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 ## Next, in order
 
-The cut is **ready to announce, part 2**. Agreed on 2026-12-29. What is left:
+**Ready to announce, part 2** is done, agreed and finished on 2026-12-29. Left from it:
 
-1. **Isabella's check on their laptop**, of the nightly with this cut.
-2. **Stable** with this cut.
+1. **Say when a VM started fresh.** An app update that changes the guest agent boots a hibernated VM anew, which
+   ends what ran in it, and the thread doesn't say so.
+2. **Stable or Nightly on the site**, which still recommends Nightly.
+3. **The `mcp-tool-use` evals** for what a preview tells the agent about download-only hosts. They need an API key.
 
 ## Later
 
