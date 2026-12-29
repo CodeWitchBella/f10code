@@ -204,6 +204,7 @@ type RawThreadFeedEntry = (
       readonly id: string;
       readonly createdAt: string;
       readonly runId: RunId | null;
+      readonly sourceThreadId: ThreadId;
       readonly render: HtmlRenderReference;
     }
   | {
@@ -3531,6 +3532,7 @@ export function buildThreadFeed(
         historyEndOrdinal: item.ordinal,
         createdAt,
         runId: item.runId,
+        sourceThreadId: row.sourceThreadId,
         render,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });

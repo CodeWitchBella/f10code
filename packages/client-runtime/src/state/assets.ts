@@ -6,6 +6,7 @@ import {
   AssetTooLargeError,
   EnvironmentId,
   type ProjectCloneSnapshot,
+  type VmPageBlockedHost,
 } from "@t3tools/contracts";
 import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
@@ -61,6 +62,7 @@ export type AssetUrlState =
       readonly imageDimensions?: AssetImageDimensions;
       readonly fileRevision?: string;
       readonly mcpAppDocumentProof?: string;
+      readonly blockedHosts?: ReadonlyArray<VmPageBlockedHost>;
     };
 
 export const HTTP_UNAVAILABLE_ASSET_URL_STATE: AssetUrlState = {
@@ -119,6 +121,7 @@ export function assetUrlStateFromResult(
     ...(result.value.mcpAppDocumentProof !== undefined
       ? { mcpAppDocumentProof: result.value.mcpAppDocumentProof }
       : {}),
+    ...(result.value.blockedHosts !== undefined ? { blockedHosts: result.value.blockedHosts } : {}),
   };
 }
 
@@ -314,10 +317,11 @@ export function createAssetEnvironmentAtoms<R, E>(
       .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, () => error))));
     return { ...asset, relativeUrl: new URL(asset.relativeUrl, local.httpBaseUrl).href };
   });
-  // Minting one asks the guest: a timer would keep waking its VM for a panel left open, and a
-  // kept URL would name a revision of the file the agent has since replaced.
-  const createVmFileUrl = createEnvironmentQueryAtomFamily(runtime, {
-    label: "environment-data:assets:create-vm-file-url",
+  // For a VM's files, minting one asks the guest: a timer would keep waking its VM for a panel left
+  // open, and a kept URL would name a revision of the file the agent has since replaced. For its
+  // pages, a kept answer would name hosts that were blocked under an earlier access.
+  const createFreshUrl = createEnvironmentQueryAtomFamily(runtime, {
+    label: "environment-data:assets:create-fresh-url",
     execute,
     idleTtlMs: 0,
   });
@@ -332,7 +336,7 @@ export function createAssetEnvironmentAtoms<R, E>(
       input.resource._tag === "media-file" ? localMediaEnvironment : undefined,
   });
   const createUrl: typeof createHostUrl = (target, mountScope) =>
-    (target.input.resource._tag === "vm-workspace-file" ? createVmFileUrl : createHostUrl)(
+    (target.input.resource._tag === "vm-workspace-file" ? createFreshUrl : createHostUrl)(
       target,
       mountScope,
     );
@@ -355,6 +359,8 @@ export function createAssetEnvironmentAtoms<R, E>(
 
   return {
     createUrl,
+    /** Mints with each mount. */
+    createFreshUrl,
     createUrls: (target: {
       readonly environmentId: EnvironmentId;
       readonly resources: ReadonlyArray<AssetResource>;

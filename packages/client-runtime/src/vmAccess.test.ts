@@ -10,7 +10,13 @@ import { applyVmAccessChange, resolveVmAccess, vmHostChange } from "@t3tools/sha
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { allowlistCandidateHost, previewVmAccess, vmReadingRows } from "./vmAccess.ts";
+import {
+  allowlistCandidateHost,
+  previewVmAccess,
+  vmReadingRows,
+  vmRowReachChange,
+  vmRowSwitchChange,
+} from "./vmAccess.ts";
 
 describe("allowlistCandidateHost", () => {
   it.each([
@@ -108,5 +114,36 @@ describe("previewVmAccess", () => {
         );
       }
     }
+  });
+});
+
+describe("vmRowSwitchChange", () => {
+  // The server forgets a thread's own choice with "off", so on could mean all requests.
+  it("brings a host back as it was, and never for more", () => {
+    const projectId = ProjectId.make("project-1");
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      vmNetworkAllowlist: ["all.test"],
+      vmNetworkDownloadHosts: [{ host: "down.test" }],
+    };
+    const npm = { registry: "npm" as const };
+    for (const entry of ["all.test", "down.test", "own.test"]) {
+      const start = applyVmAccessChange({}, vmHostChange(entry, npm));
+      const rowOf = (owner: typeof start) =>
+        resolveVmAccess(settings, projectId, owner).view.network.find(
+          (row) => row.entry === entry,
+        )!;
+      const off = applyVmAccessChange(start, vmRowSwitchChange(rowOf(start), false, undefined));
+      expect(rowOf(off).on, entry).toBe(false);
+      const on = applyVmAccessChange(off, vmRowSwitchChange(rowOf(off), true, npm));
+      expect(rowOf(on), entry).toMatchObject({ on: true, download: npm });
+    }
+    const [down] = resolveVmAccess(settings, projectId, {}).view.network.filter(
+      (row) => row.entry === "down.test",
+    );
+    const open = applyVmAccessChange({}, vmRowReachChange(down!, "all"));
+    expect(resolveVmAccess(settings, projectId, open).allowlist).toContain("down.test");
+    // Back to the settings' own choice follows them again.
+    expect(vmRowReachChange(down!, {})).toEqual(vmHostChange("down.test", null));
   });
 });

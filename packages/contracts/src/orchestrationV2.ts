@@ -2064,7 +2064,7 @@ const OrchestrationV2McpSignIn = Schema.Struct({
   requested: Schema.optionalKey(Schema.Literal(true)),
 });
 /** A VM thread's guest was refused this host; clients offer to allowlist it. */
-const OrchestrationV2NetworkBlocked = Schema.Struct({
+export const OrchestrationV2NetworkBlocked = Schema.Struct({
   hostname: Schema.String,
   /** Of the first request refused; `CONNECT` for a host that isn't allowed. Absent in old notices. */
   method: Schema.optionalKey(Schema.String),
@@ -2073,6 +2073,7 @@ const OrchestrationV2NetworkBlocked = Schema.Struct({
   /** With `download-only`: Git wanted to fetch or push, which needs all requests. */
   git: Schema.optionalKey(Schema.Literal(true)),
 });
+export type OrchestrationV2NetworkBlocked = typeof OrchestrationV2NetworkBlocked.Type;
 /** A VM thread's disk booted without its project's setup. */
 const OrchestrationV2VmSetupMissing = Schema.Struct({
   ...VmSetupMissing.fields,

@@ -14,12 +14,14 @@ import {
   type VmAccessView,
   type VmDownloadAccess,
   type VmForgeAccess,
+  vmHostMatches,
   VmNetworkAllowlist,
   type VmNetworkDownloadHost,
+  type VmPageBlockedHost,
   type VmState,
   type VmNetworkCredential,
 } from "@t3tools/contracts";
-import { applyVmAccessChange, type VmAccessOwner } from "@t3tools/shared/vmAccess";
+import { applyVmAccessChange, type VmAccessOwner, vmHostChange } from "@t3tools/shared/vmAccess";
 import * as Cause from "effect/Cause";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -634,6 +636,243 @@ export function validateVmAllowlistEntry(
     entry,
     error: null,
     ...(download === undefined && heldBy !== undefined ? { heldBy } : {}),
+  };
+}
+
+/** Registries that threads usually only download from. Not hosts that also serve anyone's uploads. */
+const SUGGESTED_DOWNLOADS: Readonly<Record<string, VmDownloadAccess>> = {
+  "registry.npmjs.org": { registry: "npm" },
+  "registry.yarnpkg.com": { registry: "npm" },
+  "pypi.org": {},
+  "files.pythonhosted.org": {},
+  "crates.io": {},
+  "index.crates.io": {},
+  "static.crates.io": {},
+  "proxy.golang.org": {},
+  "sum.golang.org": {},
+  "rubygems.org": {},
+  "index.rubygems.org": {},
+  "repo.packagist.org": {},
+  "deb.debian.org": {},
+};
+
+export const suggestedVmDownload = (entry: string | null): VmDownloadAccess | undefined =>
+  entry !== null && Object.hasOwn(SUGGESTED_DOWNLOADS, entry)
+    ? SUGGESTED_DOWNLOADS[entry]
+    : undefined;
+
+const NPM_REGISTRY: VmDownloadAccess = { registry: "npm" };
+
+/** What a host's row says it takes. */
+export function vmReachLabel(download: VmDownloadAccess | undefined, resolve: M = mSource): string {
+  if (download === undefined) return resolve(msg("All requests"));
+  if (download.registry === undefined) return resolve(msg("Download only"));
+  return download.audit === false
+    ? resolve(msg("Download only, npm without audit"))
+    : resolve(msg("Download only, npm"));
+}
+
+export const VM_DOWNLOAD_ONLY_ABOUT = msg(
+  "Download only: T3 Code decrypts the host's traffic and refuses uploads. A download's address can still carry a little data out. Previews and visuals load nothing from it.",
+);
+
+export interface VmReachChoice {
+  readonly id: "all" | "download" | "npm" | "audit";
+  readonly label: string;
+  readonly detail: string;
+  readonly on: boolean;
+  /** What the host takes after picking this. */
+  readonly next: "all" | VmDownloadAccess;
+}
+
+/** What can be picked for a host: one of `reach`, and `options` that come with download only. */
+export function vmReachChoices(
+  entry: string,
+  download: VmDownloadAccess | undefined,
+  resolve: M = mSource,
+): {
+  readonly reach: ReadonlyArray<VmReachChoice>;
+  readonly options: ReadonlyArray<VmReachChoice>;
+} {
+  const npm = download?.registry !== undefined;
+  const audit = download?.audit !== false;
+  return {
+    reach: [
+      {
+        id: "all",
+        label: resolve(msg("All requests")),
+        detail: resolve(msg("Downloads and uploads.")),
+        on: download === undefined,
+        next: "all",
+      },
+      {
+        id: "download",
+        label: resolve(msg("Download only")),
+        detail: resolve(
+          msg(
+            "T3 Code decrypts this host's traffic and refuses uploads. A download's address can still carry a little data out. Previews and visuals load nothing from it.",
+          ),
+        ),
+        on: download !== undefined,
+        next: download ?? suggestedVmDownload(entry) ?? {},
+      },
+    ],
+    options: [
+      ...(download === undefined
+        ? []
+        : [
+            {
+              id: "npm" as const,
+              label: resolve(msg("npm registry")),
+              detail: resolve(msg("Also a private one.")),
+              on: npm,
+              next: npm ? {} : NPM_REGISTRY,
+            },
+          ]),
+      ...(npm
+        ? [
+            {
+              id: "audit" as const,
+              label: resolve(msg("Allow npm audit")),
+              detail: resolve(msg("Sends the registry the list of packages.")),
+              on: audit,
+              next: audit ? { ...NPM_REGISTRY, audit: false as const } : NPM_REGISTRY,
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+type NetworkRow = VmAccessView["network"][number];
+
+/** The change for what a host's row takes. Back to what the settings say follows them again. */
+export function vmRowReachChange(row: NetworkRow, next: "all" | VmDownloadAccess): VmAccessChange {
+  const follows =
+    row.inherited &&
+    (next === "all"
+      ? row.inheritedDownload === undefined
+      : row.inheritedDownload !== undefined && Equal.equals(next, row.inheritedDownload));
+  return vmHostChange(row.entry, follows ? null : next);
+}
+
+/**
+ * The change for a row's switch. Off drops the row's own download-only choice, so the caller keeps
+ * it as `before`, or the host would come back for all requests.
+ */
+export function vmRowSwitchChange(
+  row: NetworkRow,
+  on: boolean,
+  before: VmDownloadAccess | undefined,
+): VmAccessChange {
+  // An added host stays listed while it's off; its Remove button drops it.
+  if (!on) return vmHostChange(row.entry, "off");
+  if (before !== undefined) return vmRowReachChange(row, before);
+  return vmHostChange(row.entry, row.inherited ? null : "all");
+}
+
+/** What a VM may do at `hostname`, going by its access rows. */
+export function vmViewReach(view: VmAccessView, hostname: string): "all" | "download" | "blocked" {
+  const rows = view.network.filter(({ on, entry }) => on && vmHostMatches(entry, hostname));
+  if (rows.length === 0) return "blocked";
+  return rows.some((row) => (row.download ?? row.downloadOnlyBy) !== undefined)
+    ? "download"
+    : "all";
+}
+
+/** The download-only entries that hold a VM to downloads at `hostname`. */
+export const vmDownloadEntries = (view: VmAccessView, hostname: string): ReadonlyArray<string> =>
+  view.network
+    .filter((row) => row.on && row.download !== undefined && vmHostMatches(row.entry, hostname))
+    .map((row) => row.entry);
+
+/** Lets a VM do everything at these entries. */
+export const vmAllowAllChange = (entries: ReadonlyArray<string>): VmAccessChange => ({
+  network: Object.fromEntries(entries.map((entry) => [entry, true])),
+  downloads: Object.fromEntries(entries.map((entry) => [entry, false])),
+});
+
+const NAMED_HOSTS = 3;
+
+const nameHosts = (hosts: ReadonlyArray<string>) =>
+  hosts.length > NAMED_HOSTS
+    ? `${hosts.slice(0, NAMED_HOSTS).join(", ")} (+${hosts.length - NAMED_HOSTS})`
+    : hosts.join(", ");
+
+/** What to say under a page that was refused download-only hosts, and what allowing them changes. */
+export function vmPageBlockedNotice(
+  blocked: ReadonlyArray<VmPageBlockedHost>,
+  canManage: boolean,
+  resolve: M = mSource,
+): {
+  readonly title: string;
+  /** Why, and what allowing them changes. */
+  readonly detail: string;
+  readonly change: VmAccessChange | null;
+} {
+  const hosts = nameHosts(blocked.map(({ hostname }) => hostname));
+  const entries = [...new Set(blocked.flatMap(({ downloadOnly }) => downloadOnly))];
+  const why =
+    blocked.length === 1
+      ? resolve(msg("Pages can't use a download-only host."))
+      : resolve(msg("Pages can't use download-only hosts."));
+  const effect = canManage
+    ? resolve(
+        msg`Allowing all requests lets this page load from there, and lets everything in this thread's VM send data to ${{ hosts: nameHosts(entries) }}.`,
+      )
+    : resolve(msg("Allowing all requests needs permission to manage providers."));
+  return {
+    title: resolve(msg`Not loaded: ${{ hosts }}`),
+    detail: `${why} ${effect}`,
+    change: canManage ? vmAllowAllChange(entries) : null,
+  };
+}
+
+/** The hosts in settings, from both lists. */
+export interface VmHostLists {
+  readonly vmNetworkAllowlist: ReadonlyArray<string>;
+  readonly vmNetworkDownloadHosts: ReadonlyArray<VmNetworkDownloadHost>;
+}
+
+/** One row for each host of both lists, by name, so a choice doesn't move its row. */
+export function vmHostRows({
+  vmNetworkAllowlist,
+  vmNetworkDownloadHosts,
+}: VmHostLists): ReadonlyArray<{
+  readonly entry: string;
+  readonly download?: VmDownloadAccess;
+  /** The wildcard that makes this one download only too. */
+  readonly downloadOnlyBy?: string;
+}> {
+  const downloads = new Set(vmNetworkDownloadHosts.map(({ host }) => host));
+  const rows = [
+    ...vmNetworkDownloadHosts.map(({ host, ...download }) => ({ entry: host, download })),
+    ...vmNetworkAllowlist
+      .filter((entry) => !downloads.has(entry))
+      .map((entry) => {
+        const sample = entry.replace(/^\*/u, "x");
+        const holder = vmNetworkDownloadHosts.find(({ host }) => vmHostMatches(host, sample));
+        return { entry, ...(holder === undefined ? {} : { downloadOnlyBy: holder.host }) };
+      }),
+  ];
+  return rows.sort((left, right) => (left.entry < right.entry ? -1 : 1));
+}
+
+/** Both lists after a choice for one host. A project that sets either has both. */
+export function setVmHost(
+  lists: VmHostLists,
+  entry: string,
+  reach: "all" | "off" | VmDownloadAccess,
+): { vmNetworkAllowlist: Array<string>; vmNetworkDownloadHosts: Array<VmNetworkDownloadHost> } {
+  return {
+    vmNetworkAllowlist: [
+      ...lists.vmNetworkAllowlist.filter((host) => host !== entry),
+      ...(reach === "all" ? [entry] : []),
+    ],
+    vmNetworkDownloadHosts: [
+      ...lists.vmNetworkDownloadHosts.filter(({ host }) => host !== entry),
+      ...(typeof reach === "string" ? [] : [{ host: entry, ...reach }]),
+    ],
   };
 }
 
