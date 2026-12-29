@@ -563,7 +563,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **Download only means `GET` and `HEAD` without a body**, decided before the host is dialed. The
   kind of registry can add requests that its tools need: npm's audits, so far. They are matched by
   method and the exact end of the path, because a private registry has a path before it, and never
-  with an escape or a dot segment, which the host could read as another path. The audit's body isn't
+  with an escape or a dot segment, which the host could read as another path. Only headers the npm tools need go with them. The audit's body isn't
   checked, so a guest can send anything there that the registry will take. This limits uploads, not
   leaks: the address of a `GET` can carry data, and some hosts act on one. Nor does it limit another
   host on the same CDN that is allowed all requests, whose tunnel the proxy can't look into. Git over
@@ -572,7 +572,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **Whoever doesn't know download only must block the host.** So it is a list of its own beside the
   allowlist, and a thread's own choice also turns the host off in `network`, which is all an older
   server reads (`vmHostChange`, `applyVmAccessChange`). A project with one of the two lists of its own has
-  both, or the environment's other list would add hosts to it.
+  both, or the environment's other list would add hosts to it. With the allowlist alone, which only an older
+  client writes, it keeps those of the environment's download-only entries that its own list reaches:
+  that client couldn't show the user that they are download only.
 - **Git on the host runs nothing from a project's files.** A push from a VM can put any file on a
   branch the user then checks out, so hooks run only in VMs. [`HostGitSpawner`](../../apps/server/src/process/HostGitSpawner.ts)
   wraps the server's one spawner and gives every child process config that turns hooks off, so Git

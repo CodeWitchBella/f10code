@@ -1358,7 +1358,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
   // Never in t3.json: the guest can edit and push repository files.
-  // With either of the two, the project has both of its own: `resolveProjectSettings`.
+  // With either of the two, the project has both: `resolveProjectSettings`.
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
   vmNetworkDownloadHosts: Schema.optionalKey(VmNetworkDownloadHosts),
   // Replaces the environment's whole set, like the allowlist; secrets are stored per project.

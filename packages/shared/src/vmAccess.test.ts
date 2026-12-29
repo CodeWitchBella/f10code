@@ -12,6 +12,7 @@ import {
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
+import { clearProjectSettingsOverrides } from "./projectSettings.ts";
 import {
   addsTooManyVmEntries,
   applyVmAccessChange,
@@ -309,6 +310,56 @@ describe("VM thread access", () => {
     expect(entries({ vmNetworkDownloadHosts: [{ host: "own.test" }] })).toEqual([
       ["own.test", "project"],
     ]);
+  });
+
+  it("keeps the environment's download-only hosts within a list from an older client", () => {
+    const environment = {
+      vmNetworkAllowlist: ["Same.test", "*.wide.test"],
+      vmNetworkDownloadHosts: [
+        { host: "same.test", registry: "npm" },
+        { host: "one.wide.test" },
+        { host: "*.sub.wide.test" },
+        { host: "*.held.test" },
+        { host: "other.test" },
+      ],
+    };
+    const own = ["Same.test", "*.wide.test", "git.sub.wide.test", "a.held.test"];
+    const settings = withProject({ vmNetworkAllowlist: own }, environment);
+    const access = resolveVmAccess(settings, project, {});
+    const reach = (host: string) => vmHostReach(access, host);
+    // It may have been added by somebody who couldn't see that it is download only.
+    expect(reach("same.test")).toMatchObject({ registry: "npm" });
+    expect(reach("one.wide.test")).toMatchObject({ host: "one.wide.test" });
+    expect(reach("x.sub.wide.test")).toMatchObject({ host: "*.sub.wide.test" });
+    // The more specific entry decides, as within one list.
+    expect(reach("git.sub.wide.test")).toBe("all");
+    expect(reach("a.held.test")).toBe("all");
+    // Nothing the project's own list doesn't reach.
+    expect(reach("b.held.test")).toBe("blocked");
+    expect(reach("other.test")).toBe("blocked");
+
+    // An environment that drops one widens the project, a project that answers for both doesn't.
+    const without = { ...environment, vmNetworkDownloadHosts: [] };
+    expect(
+      widensVmAccess(settings, withProject({ vmNetworkAllowlist: own }, without), project),
+    ).toBe(true);
+    const both = { vmNetworkAllowlist: own, vmNetworkDownloadHosts: [] };
+    expect(widensVmAccess(settings, withProject(both, environment), project)).toBe(true);
+    expect(
+      widensVmAccess(withProject(both, environment), withProject(both, without), project),
+    ).toBe(false);
+    // What is stored to compare with later says the same.
+    const stored = { ...settings, ...vmAccessSettings(settings) };
+    expect(resolveVmAccess(stored, project, {}).downloadHosts).toEqual(access.downloadHosts);
+    // Reset clears both keys, and the project follows the environment again.
+    const reset = clearProjectSettingsOverrides(settings, project, [
+      "vmNetworkAllowlist",
+      "vmNetworkDownloadHosts",
+    ]);
+    expect(reset).toBeNull();
+    expect(resolveVmAccess(withProject({}, environment), project, {}).downloadHosts).toHaveLength(
+      environment.vmNetworkDownloadHosts.length,
+    );
   });
 
   it("stores a VM's own download-only host as one that an older server blocks", () => {
