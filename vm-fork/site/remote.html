@@ -154,13 +154,13 @@
       }
 
       h1 {
-        margin: 0 0 40px;
-        font-size: min((100vw - 40px) / 3.5, 150px);
+        margin: 0;
+        font-size: min((100vw - 40px) / 5.4, 200px);
         line-height: 0.8;
       }
 
       h1 span {
-        display: block;
+        display: inline-block;
         white-space: nowrap;
       }
 
@@ -187,14 +187,14 @@
       }
 
       .lede {
-        max-width: 62ch;
+        max-width: 96ch;
         font-size: 19px;
       }
       /* Each section is a band of its own colour, with a dithered edge onto the one above. */
       section {
         position: relative;
         /* The next band's dithered edge covers the last 32px. */
-        padding: 64px 0 88px;
+        padding: 48px 0 76px;
         background: var(--band);
         color: var(--ink);
       }
@@ -359,14 +359,22 @@
       }
 
       .intro {
-        padding: 56px 0 96px;
+        padding: 48px 0 80px;
       }
 
       .hero {
         display: grid;
-        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 40px 56px;
         align-items: center;
+      }
+
+      .hero > :first-child {
+        display: contents;
+      }
+
+      .hero h1 {
+        grid-column: 1 / -1;
       }
 
       code {
@@ -535,9 +543,12 @@
         margin: 0;
         padding: 0;
         list-style: none;
+        columns: 2 400px;
+        column-gap: 40px;
       }
 
       .proof li {
+        break-inside: avoid;
         padding: 4px 0 4px 3ch;
         text-indent: -3ch;
       }
@@ -571,7 +582,7 @@
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 40px;
-        margin: 40px 0 56px;
+        margin: 32px 0 40px;
       }
 
       .why p {
@@ -719,7 +730,9 @@
 
       .ends {
         display: grid;
-        justify-items: center;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 16px;
       }
 
       .ends > div {
@@ -728,16 +741,19 @@
         gap: 8px;
       }
 
+      .ends .px {
+        width: clamp(90px, 24vw, 144px);
+        height: auto;
+      }
+
       .ends .wire {
-        width: 0;
-        height: 56px;
-        margin: 12px 0;
-        border-top: 0;
-        border-left: 10px double var(--yellow);
+        width: 100%;
+        margin-bottom: 32px;
       }
 
       .ends .screen {
-        margin: 32px 0 0;
+        grid-column: 1 / -1;
+        margin: 24px 0 0;
       }
 
       .punch {
@@ -800,8 +816,7 @@
         display: grid;
         grid-template-columns: 64px minmax(0, 1fr);
         gap: 24px;
-        max-width: 820px;
-        margin-top: 48px;
+        margin-top: 40px;
         padding: 24px;
         background: #ffff55;
         box-shadow: 10px 10px 0 var(--shadow);
@@ -1127,16 +1142,12 @@
       }
 
       @media (max-width: 1000px) {
-        .hero {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
         .way {
           grid-template-columns: 180px 32px 110px minmax(0, 1fr);
         }
 
         .steps {
-          grid-template-columns: minmax(0, 1fr);
+          grid-template-columns: repeat(2, minmax(0, 1fr));
         }
       }
 
@@ -1243,39 +1254,19 @@
         .hero {
           grid-template-columns: minmax(0, 1fr);
         }
-
-        .ends {
-          grid-template-columns: auto minmax(0, 1fr) auto;
-          align-items: center;
-          column-gap: 16px;
-        }
-
-        .ends .px {
-          width: clamp(90px, 24vw, 144px);
-          height: auto;
-        }
-
-        .ends .wire {
-          width: 100%;
-          height: 0;
-          margin: 0 0 32px;
-          border-top: 10px double var(--yellow);
-          border-left: 0;
-        }
-
-        .ends .screen {
-          grid-column: 1 / -1;
-          width: 100%;
-        }
       }
 
-      @media (min-width: 540px) and (max-width: 860px) {
+      @media (max-width: 539px) {
         h1 {
-          font-size: calc((100vw - 40px) / 5.6);
+          font-size: calc((100vw - 40px) / 3.5);
         }
 
         h1 span {
-          display: inline-block;
+          display: block;
+        }
+
+        .steps {
+          grid-template-columns: minmax(0, 1fr);
         }
       }
 
