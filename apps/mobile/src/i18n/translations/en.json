@@ -14448,6 +14448,7 @@
   "5ca7f69612fe028a": "Create pairing link",
   "2bff954a8eb57e5e": "Each link works once, for one new device.",
   "c3f63194ff9da69c": "This device is not allowed to pair others.",
+  "e3b779ad4005fa71": "Pairing link. Scan to open on another device",
   "b2e0aa106ba01e9a": "Open pairing links",
   "fc9e408340189134": "Unnamed link",
   "14d60259fcff6409": ["Expires ", ["time"], ". Tap to revoke."],

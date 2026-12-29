@@ -180,14 +180,20 @@ function DialogPresentation(props: DialogPresentationProps) {
     props.onConfirm(value);
   };
   const actions = props.alertActions ?? [
-    { text: props.request.cancelText ?? gt`Cancel`, onPress: props.onCancel },
+    {
+      text: props.request.cancelText ?? gt`Cancel`,
+      style: "cancel" as const,
+      onPress: props.onCancel,
+    },
     {
       text: props.request.confirmText,
       style: props.request.destructive ? ("destructive" as const) : ("default" as const),
       onPress: confirm,
     },
   ];
-  const destructive = actions.some((action) => action.style === "destructive");
+  // With other choices beside it, as Rename beside Revoke, the dialog isn't about deleting.
+  const choices = actions.filter((action) => action.style !== "cancel");
+  const onlyDestructive = choices.length === 1 && choices[0]?.style === "destructive";
   // Error text colors can be pastel in dark themes. Filled actions need a white-label contrast pair.
   const destructiveFill = themeColorWithContrast(colors["--color-danger-foreground"], "#ffffff");
   const renderAction = (action: AlertButton, index: number) => {
@@ -232,7 +238,7 @@ function DialogPresentation(props: DialogPresentationProps) {
       >
         <AlertDialog.Title>
           <Column verticalArrangement={{ spacedBy: 16 }}>
-            {destructive ? (
+            {onlyDestructive ? (
               <Icon
                 source={require("../../../assets/icons/delete.xml")}
                 tint={colors["--color-danger-foreground"]}

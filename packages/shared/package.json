@@ -331,6 +331,10 @@
       "types": "./src/qrCode.ts",
       "import": "./src/qrCode.ts"
     },
+    "./qrCodePath": {
+      "types": "./src/qrCodePath.ts",
+      "import": "./src/qrCodePath.ts"
+    },
     "./cliArgs": {
       "types": "./src/cliArgs.ts",
       "import": "./src/cliArgs.ts"

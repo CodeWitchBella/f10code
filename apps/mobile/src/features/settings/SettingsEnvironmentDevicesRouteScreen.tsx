@@ -20,6 +20,7 @@ import { Share, View } from "react-native";
 import { T, useGT, Var } from "gt-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { QrCodeImage } from "../../components/QrCodeImage";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
@@ -316,6 +317,13 @@ function Devices({ environmentId }: { readonly environmentId: EnvironmentId }) {
               />
               {created ? (
                 <>
+                  <View className="items-center px-4 pt-4">
+                    <QrCodeImage
+                      value={created.url}
+                      size={240}
+                      accessibilityLabel={gt`Pairing link. Scan to open on another device`}
+                    />
+                  </View>
                   <View className="gap-1 p-4">
                     <Text selectable className="text-sm text-foreground" numberOfLines={3}>
                       {created.url}

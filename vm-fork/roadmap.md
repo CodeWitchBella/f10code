@@ -43,8 +43,6 @@ The cut is **ready to announce, part 2**. Agreed on 2026-12-29.
 - **Gateway rough edges from the phase-6 proof** (spec `phase6-proof/`):
   - Devices paired from a CLI link show type `cli`, and the list shows the link's label rather than
     the name typed in Add environment.
-  - The phone's Rename dialog shows a trash icon; a link made on the phone has no QR code and
-    expires in 5 minutes.
   - Every dial opens new ntfy topics, so a retry loop or several devices behind one IP can hit
     ntfy's per-IP topic limit.
 - **The user's stdio MCP servers in the Flatpak.** They run on the server's side, not in the guest

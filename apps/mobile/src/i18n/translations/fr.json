@@ -14686,6 +14686,7 @@
   "5ca7f69612fe028a": "Créer un lien d’association",
   "2bff954a8eb57e5e": "Chaque lien fonctionne une seule fois, pour un nouvel appareil.",
   "c3f63194ff9da69c": "Cet appareil n’a pas le droit d’en associer d’autres.",
+  "e3b779ad4005fa71": "Lien d’appairage. Scannez pour l’ouvrir sur un autre appareil",
   "b2e0aa106ba01e9a": "Liens d’association ouverts",
   "fc9e408340189134": "Lien sans nom",
   "14d60259fcff6409": ["Expire : ", ["time"], ". Touchez pour révoquer."],
