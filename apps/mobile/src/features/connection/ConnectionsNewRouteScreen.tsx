@@ -155,7 +155,7 @@ function PairingForm({
   const routeForLabel =
     routeFor === undefined
       ? ""
-      : (catalog.entries.get(routeFor)?.target.label ?? shortEnvironmentId(routeFor));
+      : (catalog.entries.get(routeFor)?.target.label ?? shortEnvironmentId(routeFor) ?? routeFor);
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
   const [hostInput, setHostInput] = useState(linkOnly ? "" : (linked?.host ?? initialPairing.host));
   const [codeInput, setCodeInput] = useState(linkOnly ? "" : initialPairing.code);
@@ -183,13 +183,15 @@ function PairingForm({
     ownAttempt,
   );
   const connecting = isSubmitting || autoConnect.connecting;
+  const [confirming, setConfirming] = useState(false);
   const [seenLinkId, setSeenLinkId] = useState<string | null>(null);
   const [openedLinkUnused, setOpenedLinkUnused] = useState(false);
   // Any page or app can open one, so it never takes the place of a link the user scanned or pasted,
-  // or of the one that is pairing: a retry would pair with another machine.
+  // of the one that is pairing (a retry would pair with another machine), or of the one a dialog
+  // asks about: the user would answer for the wrong link.
   if (openedLink !== null && openedLink.id !== seenLinkId) {
     setSeenLinkId(openedLink.id);
-    if (connecting || (encryptedLink !== null && encryptedLink.from !== "opened")) {
+    if (connecting || confirming || (encryptedLink !== null && encryptedLink.from !== "opened")) {
       setOpenedLinkUnused(true);
     } else {
       setEncryptedLink({ link: openedLink.link, from: "opened" });
@@ -203,9 +205,6 @@ function PairingForm({
   }
   const pairingConnectionError =
     submitError ??
-    (openedLinkUnused
-      ? gt`Another pairing link was opened but not used. To use it, clear this one, then open it again.`
-      : null) ??
     (refusedLink !== null && refusedLink !== dismissedRefusal
       ? m(ENCRYPTED_PAIRING_LINK_SCAN_ONLY)
       : null) ??
@@ -213,6 +212,12 @@ function PairingForm({
     (encrypted === null || encrypted._tag === "Valid"
       ? null
       : m(encrypted._tag === "Guest" ? GUEST_LINK_REFUSAL : INVALID_ENCRYPTED_PAIRING_LINK));
+  const openedLinkNotice = openedLinkUnused
+    ? gt`Another pairing link was opened but not used. To use it, clear this one, then open it again.`
+    : null;
+  // The notice comes before an error, not after it: the user just opened that link.
+  const problem =
+    [openedLinkNotice, pairingConnectionError].filter((text) => text !== null).join("\n\n") || null;
   // Pair again opens the scanner on arrival, asking for the camera if it may.
   const [cameraPermission, requestCameraPermission] = useCameraPermissions({
     request: pairAgain !== null,
@@ -372,7 +377,9 @@ function PairingForm({
   };
 
   const start = () => {
-    clearError();
+    setSubmitError(null);
+    setDismissedRefusal(refusedLink);
+    setOwnAttempt(true);
     setIsSubmitting(true);
   };
 
@@ -417,22 +424,34 @@ function PairingForm({
       // anyone can open a link here that claims to be for a saved environment, so those always ask.
       if (opened || (replacing !== null && pairAgain === null)) {
         const environment = saved?.target.label ?? shortEnvironmentId(encrypted.fragment.env);
+        const replacesDirect =
+          saved !== undefined &&
+          encrypted.fragment.env === routeFor &&
+          connectionRoutes(saved).some((route) => isRetiredRoute(route));
+        const message = [
+          gt`This pairing link was opened from outside the app. Continue only if it's from your own computer or from someone you trust: the app can't check who made it.`,
+          saved && gt`The link claims to be for ${{ environment: saved.target.label }}.`,
+          replacesDirect && gt`Pairing removes the saved direct connection.`,
+        ];
+        setConfirming(true);
         Dialog.confirm({
           title:
-            replacing === null
-              ? gt`Pair with ${{ environment }}?`
-              : gt`Replace the encrypted pairing for ${{ environment: replacing }}?`,
-          ...(opened
-            ? {
-                message: gt`This pairing link was opened from outside the app. Continue only if it's from your own computer or from someone you trust: the app can't check who made it.`,
-              }
-            : {}),
+            replacing !== null
+              ? gt`Replace the encrypted pairing for ${{ environment: replacing }}?`
+              : environment === null
+                ? gt`Pair with a new computer?`
+                : gt`Pair with ${{ environment }}?`,
+          ...(opened ? { message: message.filter(Boolean).join("\n\n") } : {}),
           confirmText:
             replacing === null
               ? gt({ context: "confirm button, connects this device to a computer" })`Pair`
               : gt({ context: "confirm button, replaces a pairing" })`Replace`,
           destructive: replacing !== null,
-          onConfirm: () => void pairEncrypted(encryptedLink.link, pasted, replacing !== null),
+          onCancel: () => setConfirming(false),
+          onConfirm: () => {
+            setConfirming(false);
+            void pairEncrypted(encryptedLink.link, pasted, replacing !== null);
+          },
         });
         return;
       }
@@ -524,7 +543,7 @@ function PairingForm({
               collapsable={false}
               className={cn(
                 "overflow-hidden rounded-[26px] border-continuous border bg-grouped-card",
-                pairingConnectionError ? "border-danger-foreground" : "border-transparent",
+                problem ? "border-danger-foreground" : "border-transparent",
               )}
             >
               {encryptedLink !== null ? (
@@ -583,10 +602,10 @@ function PairingForm({
               accessibilityLiveRegion="polite"
               className={cn(
                 "px-4 text-sm leading-normal",
-                pairingConnectionError ? "text-danger-foreground" : "text-foreground-muted",
+                problem ? "text-danger-foreground" : "text-foreground-muted",
               )}
             >
-              {pairingConnectionError ??
+              {problem ??
                 (encrypted?._tag === "Valid"
                   ? gt`Signaling goes through ${{ host: new URL(encrypted.fragment.nt).host }}, which can't read the connection. Not available over it yet: device streams and MCP apps.`
                   : hint)}
@@ -607,6 +626,7 @@ function EncryptedLinkRow(props: {
   readonly onClear: () => void;
 }) {
   const gt = useGT();
+  const shortId = props.environmentId === null ? null : shortEnvironmentId(props.environmentId);
   return (
     <View collapsable={false} className="min-h-[56px] flex-row items-center gap-3 pl-4">
       <SymbolView
@@ -619,9 +639,9 @@ function EncryptedLinkRow(props: {
         <Text className="text-base leading-[23px] text-foreground">
           {gt`Encrypted pairing link`}
         </Text>
-        {props.environmentId === null ? null : (
+        {shortId === null ? null : (
           <Text numberOfLines={1} className="text-sm text-foreground-muted">
-            {gt`Environment ${{ id: shortEnvironmentId(props.environmentId) }}`}
+            {gt`Environment ${{ id: shortId }}`}
           </Text>
         )}
       </View>
@@ -643,8 +663,9 @@ function EncryptedLinkRow(props: {
   );
 }
 
-function shortEnvironmentId(id: string): string {
-  return id.length > 12 ? `${id.slice(0, 8)}…` : id;
+/** Null for anything but the UUID servers generate: a link can put any text there, even a name. */
+function shortEnvironmentId(id: string): string | null {
+  return /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id) ? `${id.slice(0, 8)}…` : null;
 }
 
 const SCAN_CARD_HEIGHT = 250;

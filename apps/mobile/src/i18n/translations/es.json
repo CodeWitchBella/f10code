@@ -14647,7 +14647,10 @@
   "72e37e31c3554ecb": "Para volver a emparejar se necesita un enlace de emparejamiento cifrado de extremo a extremo.",
   "f52e079d86cbf8d1": ["¿Emparejar con ", ["environment"], "?"],
   "eaf615b6e98bb847": ["¿Reemplazar el emparejamiento cifrado de ", ["environment"], "?"],
+  "fca88398a372b634": "¿Emparejar con un ordenador nuevo?",
   "02f5f3b8e3185c70": "Este enlace de emparejamiento se abrió desde fuera de la aplicación. Continúa solo si es de tu propio ordenador o de alguien en quien confías: la aplicación no puede comprobar quién lo creó.",
+  "57596278c6b0fe7d": ["El enlace dice ser de ", ["environment"], "."],
+  "79fdaac0b77d2e34": "Al emparejar se elimina la conexión directa guardada.",
   "13b803f94c2b835f": "Emparejar",
   "c76fa1f1ef6f427a": "Reemplazar",
   "7d541387f81ff79b": [

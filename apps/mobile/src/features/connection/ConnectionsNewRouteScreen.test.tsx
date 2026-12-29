@@ -13,7 +13,15 @@ const { Children, harness } = vi.hoisted(() => ({
       ok: false,
       error: null,
     })),
-    confirm: vi.fn<(request: { title: string; message?: string; onConfirm: () => void }) => void>(),
+    confirm:
+      vi.fn<
+        (request: {
+          title: string;
+          message?: string;
+          onConfirm: () => void;
+          onCancel: () => void;
+        }) => void
+      >(),
     catalogAtom: {},
     openedLinkAtom: {},
     openedLink: null as { id: string; link: string } | null,
@@ -266,7 +274,9 @@ it("always asks before it pairs from a link that opened the app, and never swaps
   vi.stubGlobal("__DEV__", false);
   const environmentId = "6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f";
   const second = ENCRYPTED_LINK.replace("23456789ABCD", "3456789ABCDE");
-  const saved = (_tag: string) => ({ target: { _tag, environmentId, label: "Desk" } });
+  const saved = (_tag: string) => ({
+    target: { _tag, environmentId, label: "Desk", connectionId: "desk" },
+  });
   const container = document.createElement("div");
   let root = createRoot(container);
   let openedLinks = 0;
@@ -286,6 +296,16 @@ it("always asks before it pairs from a link that opened the app, and never swaps
     act(async () => {
       container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!.click();
     });
+  const paste = () => {
+    const input = container.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        ENCRYPTED_LINK,
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
   const reset = () => {
     act(() => root.unmount());
     root = createRoot(container);
@@ -322,6 +342,10 @@ it("always asks before it pairs from a link that opened the app, and never swaps
       const dialog = harness.confirm.mock.lastCall![0];
       expect(dialog.title).toBe(title);
       expect(dialog.message).toContain("opened from outside the app");
+      expect(dialog.message!.includes("claims to be for Desk")).toBe(route !== null);
+      expect(dialog.message!.includes("removes the saved direct connection")).toBe(
+        route === "BearerConnectionTarget" && "routeFor" in params,
+      );
       harness.catalogEntries.clear();
       await act(async () => dialog.onConfirm());
       expect(harness.pairEncrypted).toHaveBeenCalledExactlyOnceWith({
@@ -332,23 +356,41 @@ it("always asks before it pairs from a link that opened the app, and never swaps
       });
     }
 
+    // The link can't pass a name of its choice off as the computer's.
+    reset();
+    open(ENCRYPTED_LINK.replace(environmentId, "Desk"));
+    expect(container.textContent).not.toContain("Desk");
+    await submit();
+    expect(harness.confirm.mock.lastCall![0].title).toBe("Pair with a new computer?");
+
+    // The dialog asks about one link, so another waits until it is closed.
+    reset();
+    open(ENCRYPTED_LINK);
+    await submit();
+    open(second);
+    expect(container.textContent).toContain("Another pairing link was opened but not used");
+    act(() => harness.confirm.mock.lastCall![0].onCancel());
+    open(second);
+    expect(container.textContent).not.toContain("Another pairing link was opened but not used");
+    await submit();
+    await act(async () => harness.confirm.mock.lastCall![0].onConfirm());
+    expect(harness.pairEncrypted).toHaveBeenCalledExactlyOnceWith({
+      pairingLink: second,
+      label: "Pixel 8",
+    });
+
     // A link that arrives while the user's own one pairs changes neither it nor its failure.
     reset();
+    harness.openedLink = null;
     open(null);
-    const input = container.querySelector<HTMLInputElement>("input")!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        input,
-        ENCRYPTED_LINK,
-      );
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    paste();
     const running = Promise.withResolvers<{ ok: boolean; error: string }>();
     harness.pairEncrypted.mockReturnValueOnce(running.promise);
     await submit();
     open(second);
     await act(async () => running.resolve({ ok: false, error: "No answer" }));
     expect(container.textContent).toContain("No answer");
+    expect(container.textContent).toContain("Another pairing link was opened but not used");
     await submit();
     expect(harness.confirm).not.toHaveBeenCalled();
     expect(harness.pairEncrypted).toHaveBeenCalledTimes(2);
@@ -356,7 +398,15 @@ it("always asks before it pairs from a link that opened the app, and never swaps
       pairingLink: ENCRYPTED_LINK,
       label: "Pixel 8",
     });
+    // It also shows beside the failure when nothing is pairing.
+    harness.pairEncrypted.mockResolvedValueOnce({ ok: false, error: "No answer" });
+    reset();
+    open(null);
+    paste();
+    await submit();
+    expect(container.textContent).not.toContain("Another pairing link was opened");
     open(second);
+    expect(container.textContent).toContain("No answer");
     expect(container.textContent).toContain("Another pairing link was opened but not used");
   } finally {
     act(() => root.unmount());

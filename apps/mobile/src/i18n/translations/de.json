@@ -14656,7 +14656,10 @@
   "72e37e31c3554ecb": "„Erneut koppeln“ braucht einen Ende-zu-Ende-verschlüsselten Kopplungslink.",
   "f52e079d86cbf8d1": ["Mit ", ["environment"], " koppeln?"],
   "eaf615b6e98bb847": ["Die verschlüsselte Kopplung für ", ["environment"], " ersetzen?"],
+  "fca88398a372b634": "Mit einem neuen Computer koppeln?",
   "02f5f3b8e3185c70": "Dieser Kopplungslink wurde von außerhalb der App geöffnet. Fahre nur fort, wenn er von deinem eigenen Computer oder von jemandem stammt, dem du vertraust: Die App kann nicht prüfen, wer ihn erstellt hat.",
+  "57596278c6b0fe7d": ["Der Link gibt an, für ", ["environment"], " zu sein."],
+  "79fdaac0b77d2e34": "Beim Koppeln wird die gespeicherte direkte Verbindung entfernt.",
   "13b803f94c2b835f": "Koppeln",
   "c76fa1f1ef6f427a": "Ersetzen",
   "7d541387f81ff79b": [

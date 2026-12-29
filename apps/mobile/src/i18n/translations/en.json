@@ -14424,7 +14424,10 @@
   "72e37e31c3554ecb": "Pair again needs an end-to-end encrypted pairing link.",
   "f52e079d86cbf8d1": ["Pair with ", ["environment"], "?"],
   "eaf615b6e98bb847": ["Replace the encrypted pairing for ", ["environment"], "?"],
+  "fca88398a372b634": "Pair with a new computer?",
   "02f5f3b8e3185c70": "This pairing link was opened from outside the app. Continue only if it's from your own computer or from someone you trust: the app can't check who made it.",
+  "57596278c6b0fe7d": ["The link claims to be for ", ["environment"], "."],
+  "79fdaac0b77d2e34": "Pairing removes the saved direct connection.",
   "13b803f94c2b835f": "Pair",
   "c76fa1f1ef6f427a": "Replace",
   "7d541387f81ff79b": [

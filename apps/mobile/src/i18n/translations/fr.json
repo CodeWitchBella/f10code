@@ -14666,7 +14666,10 @@
   "72e37e31c3554ecb": "Pour appairer à nouveau, il faut un lien d’appairage chiffré de bout en bout.",
   "f52e079d86cbf8d1": ["Appairer avec ", ["environment"], " ?"],
   "eaf615b6e98bb847": ["Remplacer l'appairage chiffré de ", ["environment"], " ?"],
+  "fca88398a372b634": "Appairer avec un nouvel ordinateur ?",
   "02f5f3b8e3185c70": "Ce lien d’appairage a été ouvert depuis l’extérieur de l’application. Continuez seulement s’il vient de votre propre ordinateur ou d’une personne de confiance : l’application ne peut pas vérifier qui l’a créé.",
+  "57596278c6b0fe7d": ["Le lien prétend être celui de ", ["environment"], "."],
+  "79fdaac0b77d2e34": "L’appairage supprime la connexion directe enregistrée.",
   "13b803f94c2b835f": "Appairer",
   "c76fa1f1ef6f427a": "Remplacer",
   "7d541387f81ff79b": [

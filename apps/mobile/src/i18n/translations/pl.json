@@ -15779,7 +15779,10 @@
   "72e37e31c3554ecb": "Ponowne parowanie wymaga linku parowania szyfrowanego end-to-end.",
   "f52e079d86cbf8d1": ["Sparować z ", ["environment"], "?"],
   "eaf615b6e98bb847": ["Zastąpić szyfrowane parowanie z ", ["environment"], "?"],
+  "fca88398a372b634": "Sparować z nowym komputerem?",
   "02f5f3b8e3185c70": "Ten link parowania otwarto spoza aplikacji. Kontynuuj tylko wtedy, gdy pochodzi z Twojego komputera lub od osoby, której ufasz: aplikacja nie może sprawdzić, kto go utworzył.",
+  "57596278c6b0fe7d": ["Według linku dotyczy on: ", ["environment"], "."],
+  "79fdaac0b77d2e34": "Sparowanie usuwa zapisane połączenie bezpośrednie.",
   "13b803f94c2b835f": "Sparuj",
   "c76fa1f1ef6f427a": "Zastąp",
   "7d541387f81ff79b": [
