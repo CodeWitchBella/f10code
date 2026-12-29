@@ -1841,7 +1841,10 @@
                 </svg>
                 <div>
                   <b>Hosts you allow</b
-                  ><span>Only over HTTPS, and never at a private address, like your router's.</span>
+                  ><span
+                    >Only over HTTPS, and never at a private address, like your router's. You can
+                    limit a host to downloads.</span
+                  >
                 </div>
               </li>
               <li class="blocked">
@@ -1915,8 +1918,8 @@
               <p>
                 The proxy runs on your computer, not on our servers. It can't read traffic to hosts
                 you just allow, because that stays encrypted. It does open requests to Claude, your
-                repository, the tools and hosts you added a login for, because it has to check them
-                or put the login in.
+                repository and the tools, and to hosts you added a login for or set to download
+                only, because it has to check them or put the login in.
               </p>
             </div>
             <div>
@@ -2471,7 +2474,9 @@
             <ul class="checks">
               <li>
                 <strong>Hosts you allow.</strong> The agent can send them anything in the VM: every
-                branch on your project's remote, your CLAUDE.md, skills and plugins.
+                branch on your project's remote, your CLAUDE.md, skills and plugins. You can set a
+                host to download only, but the address of a download can still carry data out, any
+                number of times.
               </li>
               <li>
                 <strong>MCP servers you allow.</strong> They run on your computer, not in the VM,
@@ -2480,9 +2485,9 @@
               <li>
                 <strong>Pages it shows you.</strong> When the agent makes a chart, or you open a
                 server in the VM, a browser on your computer draws the page, in Chromium's own
-                sandbox and with only the hosts you allowed. Firefox and Safari can't hold a chart
-                to those hosts, so there the app asks first. A bad enough bug in Chromium could let
-                it out.
+                sandbox and with only the hosts you allowed, except download-only ones. Firefox and
+                Safari can't hold a chart to those hosts, so there the app asks first. A bad enough
+                bug in Chromium could let it out.
               </li>
               <li>
                 <strong>Your branches.</strong> The agent can still write bad code, and push it to
