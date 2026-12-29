@@ -321,6 +321,10 @@ describe("VM thread access", () => {
     const plain = access(vmHostChange("npm.test", {}));
     expect(vmAccessLostWith(narrowed, plain, narrowed)).toEqual(vmHostChange("npm.test", {}));
     expect(vmAccessLostWith(access(), narrowed, plain)).toBeUndefined();
+    // Turned back on, it still takes only downloads.
+    expect(vmAccessLostWith(narrowed, access(vmHostChange("npm.test", "off")), narrowed)).toEqual({
+      network: { "npm.test": { ...npm, off: true } },
+    });
     // Only one name below a wildcard both have.
     expect(
       vmAccessLostWith(access(), access(vmHostChange("api.example.com", {})), access()),

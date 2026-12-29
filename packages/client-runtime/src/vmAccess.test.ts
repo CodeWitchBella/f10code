@@ -141,8 +141,8 @@ describe("vmRowSwitchChange", () => {
         const off = mergeVmAccessChange(start, vmRowSwitchChange(rowOf(start), false))!;
         expect(rowOf(off).on, at).toBe(false);
         const on = mergeVmAccessChange(off, vmRowSwitchChange(rowOf(off), true)) ?? {};
-        // Off doesn't remember all requests, only that the settings give them.
-        const download = entry !== "all.test" && reach === "all" ? {} : rowOf(start).download;
+        // Off doesn't remember all requests over the settings' download only, so that one returns.
+        const download = entry === "down.test" && reach === "all" ? {} : rowOf(start).download;
         expect([rowOf(on).on, rowOf(on).download], at).toEqual([true, download]);
       }
     }

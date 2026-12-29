@@ -91,12 +91,7 @@ export function vmHostRow(
   const inherited = settings !== undefined;
   const { off, ...chosen } = typeof choice === "object" ? choice : {};
   const download =
-    typeof choice === "object"
-      ? chosen
-      : choice === true
-        ? undefined
-        : // Nothing says that a host turned off, which the settings don't have, took all requests.
-          (inheritedDownload ?? (inherited ? undefined : {}));
+    typeof choice === "object" ? chosen : choice === true ? undefined : inheritedDownload;
   return {
     entry,
     on: choice === undefined ? inherited : choice !== false && off === undefined,
@@ -362,14 +357,16 @@ const sendsCredential = (access: VmAccess, entry: string) =>
 const offFor = (names: ReadonlyArray<string>) =>
   Object.fromEntries(names.map((name) => [name, false as const]));
 
-/** The thread's choice that gives an entry no more than `access` does. */
-const choiceOf = (access: VmReachableHosts, entry: string): VmHostChoice => {
-  const reach = vmHostReach(access, entry);
-  if (typeof reach === "string") return reach === "all";
+/** The choice that takes an entry of `from` down to what `to` does there. */
+const lowerTo = (to: VmReachableHosts, from: VmReachableHosts, entry: string): VmHostChoice => {
+  const left = vmHostReach(to, entry);
+  const reach = left === "blocked" ? vmHostReach(from, entry) : left;
+  if (typeof reach === "string") return left === "all";
   const { registry, audit } = reach;
   return {
     ...(registry === undefined ? {} : { registry }),
     ...(audit === undefined ? {} : { audit }),
+    ...(left === "blocked" ? { off: true as const } : {}),
   };
 };
 
@@ -409,7 +406,11 @@ export function vmAccessLostWith(
     ...(readableProjects.length === 0 ? {} : { readableProjects: offFor(readableProjects) }),
     ...(network.length === 0
       ? {}
-      : { network: Object.fromEntries(network.map((entry) => [entry, choiceOf(after, entry)])) }),
+      : {
+          network: Object.fromEntries(
+            network.map((entry) => [entry, lowerTo(after, access, entry)]),
+          ),
+        }),
     ...(credentials.length === 0 ? {} : { credentials: offFor(credentials) }),
     ...(mcpServers.length === 0 ? {} : { mcpServers: offFor(mcpServers) }),
   };
