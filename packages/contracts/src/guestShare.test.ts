@@ -16,11 +16,7 @@ describe("ThreadGuestShare", () => {
       guestName: "Sam",
       messages: [],
     };
-    const { host: _host, ...rest } = stored;
-    expect(decodeShare(stored)).toEqual({
-      ...rest,
-      linkOpen: false,
-    });
+    expect(decodeShare(stored)).toEqual({ ...stored, linkOpen: false });
   });
 });
 
