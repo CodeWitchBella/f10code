@@ -143,6 +143,8 @@ const HOST_RECONNECT_DELAY = "1 second";
 const DESKTOP_ATTACH_TIMEOUT = "10 seconds";
 // A viewer still is best-effort; a capture Chromium never answers must not hold the capture lock.
 const VIEWER_STILL_TIMEOUT_MS = 2_000;
+const SCREENCAST_START_TRIES = 10;
+const SCREENCAST_START_RETRY_MS = 50;
 const VIEWER_OUTPUT_LIMIT = 64;
 const RECORDING_SCREENCAST = { format: "jpeg", quality: 90, everyNthFrame: 1 } as const;
 const RECORDING_BINARY_EXPORT_MIN_BYTES = 8 * 1024 * 1024;
@@ -1714,7 +1716,13 @@ const make = Effect.gen(function* () {
     });
     // frameNavigated is cross-document only; a select's handle dies with its document.
     cdp.on("Page.frameNavigated", ({ frame }) => {
-      if (!frame.parentId) for (const viewer of tab.viewers) withdrawSelectMenu(viewer);
+      if (frame.parentId) return;
+      for (const viewer of tab.viewers) {
+        withdrawSelectMenu(viewer);
+        // Chromium loses a screencast that started just before it swapped the page's process, and a
+        // page that then draws only once would never reach the viewer.
+        void viewer.resume();
+      }
     });
     page.on("framenavigated", (frame) => {
       const open = tab.fileChooser;
@@ -3990,14 +3998,23 @@ const make = Effect.gen(function* () {
         if (tab.capturing > 0 || streamPaused || viewerClosed) return;
         await session.send("Page.stopScreencast").catch(constVoid);
         if (tab.capturing > 0 || streamPaused || viewerClosed) return;
-        await session
-          .send("Page.startScreencast", {
-            format: "jpeg",
-            quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
-            maxWidth: Math.max(1, Math.round(maxWidth * screencastScale)),
-            maxHeight: Math.max(1, Math.round(maxHeight * screencastScale)),
-          })
-          .catch(constVoid);
+        const started = () =>
+          session
+            .send("Page.startScreencast", {
+              format: "jpeg",
+              quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
+              maxWidth: Math.max(1, Math.round(maxWidth * screencastScale)),
+              maxHeight: Math.max(1, Math.round(maxHeight * screencastScale)),
+            })
+            .then(
+              () => true,
+              () => false,
+            );
+        // Chromium refuses it for a moment while a navigation swaps the page's process.
+        for (let tries = 1; !(await started()) && tries < SCREENCAST_START_TRIES; tries += 1) {
+          await sleepUntil(Date.now() + SCREENCAST_START_RETRY_MS);
+          if (tab.capturing > 0 || streamPaused || viewerClosed) return;
+        }
       });
       return screencastParams;
     };
