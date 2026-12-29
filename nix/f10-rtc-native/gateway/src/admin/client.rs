@@ -56,11 +56,15 @@ pub fn request(state: &Path, request: &Value) -> Result<Value, ClientError> {
 
 /// `uid` is the one the server must have (tests pretend to be another user).
 fn request_as(state: &Path, request: &Value, uid: u32) -> Result<Value, ClientError> {
-    let path = super::socket_path(state);
-    let mut stream = UnixStream::connect(&path).map_err(|error| match error.kind() {
-        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound => ClientError::NotRunning,
-        _ => ClientError::Io(error),
-    })?;
+    let mut stream =
+        super::with_socket_path(state, |path| UnixStream::connect(path)).map_err(|error| {
+            match error.kind() {
+                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound => {
+                    ClientError::NotRunning
+                }
+                _ => ClientError::Io(error),
+            }
+        })?;
     let server = super::server::peer_cred(&stream).map_err(ClientError::Io)?;
     if server.uid != uid {
         return Err(ClientError::Impostor { uid: server.uid });
@@ -491,12 +495,25 @@ mod tests {
             Err(ClientError::NotRunning)
         ));
         drop(AdminServer::bind(&dir).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
-        let long = dir.join("x".repeat(120));
-        std::fs::create_dir_all(&long).unwrap();
-        std::fs::set_permissions(&long, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let error = AdminServer::bind(&long).err().unwrap();
-        assert!(error.to_string().contains("admin.sock"), "{error}");
+    /// A socket address holds 107 bytes, and a home folder's path can be longer.
+    #[test]
+    fn a_state_dir_can_have_a_long_path() {
+        let dir = state_dir(&"x".repeat(150));
+        let mut server = AdminServer::bind_serving(&dir, euid(), u32::MAX).unwrap();
+        let socket = super::super::socket_path(&dir);
+        assert!(socket.exists());
+        let error = AdminServer::bind(&dir).err().unwrap();
+        assert_eq!(error.kind(), io::ErrorKind::AddrInUse, "{error}");
+        let client = {
+            let dir = dir.clone();
+            std::thread::spawn(move || request(&dir, &json!({ "op": "status" })))
+        };
+        assert_eq!(serve(&mut server, client).unwrap(), json!("pong"));
+        drop(server);
+        assert!(!socket.exists(), "removed on drop");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

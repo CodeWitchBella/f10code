@@ -168,15 +168,16 @@ impl Supervisor {
         let spawned = command.spawn();
         drop((theirs, bootstrap));
         let pasta = fence.finish();
-        let child = spawned?;
-        let pasta = match pasta {
-            Ok(pasta) => pasta,
-            Err(error) => {
-                let mut child = child;
+        let (child, pasta) = match (spawned, pasta) {
+            (Ok(child), Ok(pasta)) => (child, pasta),
+            (Ok(mut child), Err(error)) => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(error);
             }
+            // Without pasta the child only sees its pipe close, and the other way round.
+            (Err(_), Err(error)) if error.kind() != io::ErrorKind::BrokenPipe => return Err(error),
+            (Err(error), _) => return Err(error),
         };
         let pidfd = pidfd_open(child.id());
         self.running = Some(Running {

@@ -183,9 +183,6 @@ Without a yes, say in the summary that the packaged builds are untested. Delete 
 2. `p6/run.sh` and `TARGET=nightly p3/run.sh` with `NIGHTLY` pointing at the dry run's server archive. Without a dry run, use a published nightly's archive with its `f10-gateway` replaced by a release build of this tree's (`p6/README.md`); that tests the fence but not this tree's server.
 3. `browser/run.sh cr ff` with a hosted web build.
 4. `CONTROL=1` on p3 and p6: every row that has a control must say FAIL. p3 has 7, p6 has 22; the others still say PASS.
-
-   Keep the `RUN` path short, or the gateway's admin socket fails to open and a run prints no rows.
-
 5. `p4/run.sh` too if STUN or SDP code or str0m changed. `mutation/run.py check`, and the mutation run itself only if the gateway's or a client's protections changed.
 
 Then one pass as a user: the web app over RTC (`test-t3-app`), and Android if mobile changed.

@@ -154,7 +154,8 @@ impl AdminServer {
                 format!("{}: {error}", state.join(super::TOKEN_FILE).display()),
             )
         })?;
-        let listener = UnixListener::bind(&path).map_err(context)?;
+        let listener =
+            super::with_socket_path(state, |path| UnixListener::bind(path)).map_err(context)?;
         listener.set_nonblocking(true).map_err(context)?;
         Ok(Self {
             listener,
@@ -379,7 +380,7 @@ fn prepare(state: &Path, path: &Path) -> io::Result<()> {
             "something other than our socket is in its place; remove it".into(),
         ));
     }
-    match UnixStream::connect(path) {
+    match super::with_socket_path(state, |path| UnixStream::connect(path)) {
         Ok(_) => Err(io::Error::new(
             io::ErrorKind::AddrInUse,
             "another process listens on it",

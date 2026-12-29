@@ -35,6 +35,30 @@ pub fn socket_path(state: &Path) -> PathBuf {
     state.join(SOCKET_FILE)
 }
 
+/// Runs `open` with a path to the admin socket that fits a socket address, which holds 107 bytes:
+/// a longer one goes through a descriptor of the state dir. Only `open` may use it.
+fn with_socket_path<T>(
+    state: &Path,
+    open: impl FnOnce(&Path) -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    use std::os::fd::AsRawFd as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let path = socket_path(state);
+    if std::os::unix::net::SocketAddr::from_pathname(&path).is_ok() {
+        return open(&path);
+    }
+    let dir = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(state)?;
+    open(
+        &Path::new("/proc/self/fd")
+            .join(dir.as_raw_fd().to_string())
+            .join(SOCKET_FILE),
+    )
+}
+
 pub const SOCKET_FILE: &str = "admin.sock";
 /// The admin token, written fresh at every start.
 pub const TOKEN_FILE: &str = "admin.token";

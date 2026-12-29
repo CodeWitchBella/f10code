@@ -146,7 +146,10 @@ pub fn start(
     }
     let status = child.wait()?;
     if !status.success() {
-        return Err(io::Error::other(format!("pasta failed ({status})")));
+        // pasta writes to the gateway's stderr.
+        return Err(io::Error::other(format!(
+            "pasta could not set up the server's network ({status}); any message of its own is above"
+        )));
     }
     let (pasta_pid, pidfd) = open_pasta(pid_file, &args)?;
     Ok(Pasta {
