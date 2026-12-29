@@ -1,4 +1,4 @@
-import { vmPageBlockedNotice, vmViewReach } from "@t3tools/client-runtime/vm-access";
+import { vmPageBlockedNotice, vmPageStillBlocked } from "@t3tools/client-runtime/vm-access";
 import type { ScopedThreadRef, VmPageBlockedHost } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { XIcon } from "lucide-react";
@@ -34,10 +34,7 @@ export function PageBlockedNotice({
     ...threadRef,
   });
   const { title, detail, change: allow } = vmPageBlockedNotice(blockedHosts, canManage, m);
-  const blocked =
-    savedView === null
-      ? null
-      : blockedHosts.some(({ hostname }) => vmViewReach(savedView, hostname) === "download");
+  const blocked = savedView === null ? null : vmPageStillBlocked(savedView, blockedHosts);
   const [wasBlocked, setWasBlocked] = useState(false);
   if (blocked === true && !wasBlocked) setWasBlocked(true);
   const allowing = useRef(false);

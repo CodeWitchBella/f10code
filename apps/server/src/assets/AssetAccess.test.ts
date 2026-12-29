@@ -2517,19 +2517,20 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           injectMcpAppCsp("<!doctype html>app", { connectDomains: ["https://npm.example.com"] }),
         );
         expect(yield* blockedHosts(asked)).toEqual([]);
-        const downloadOnly = ["npm.example.com"];
         yield* settings.updateSettings({
           projectSettingsOverrides: {
             [projectId]: {
               vmNetworkAllowlist: ["*.example.com"],
-              vmNetworkDownloadHosts: downloadOnly.map((host) => ({ host })),
+              vmNetworkDownloadHosts: [{ host: "npm.example.com" }],
             },
           },
         });
         expect(yield* load(framed(render))).toMatchObject(offline);
-        expect(yield* blockedHosts(asked)).toEqual([{ hostname: "www.example.com", downloadOnly }]);
+        expect(yield* blockedHosts(asked)).toEqual([
+          { hostname: "www.example.com", allow: ["www.example.com"] },
+        ]);
         expect(yield* blockedHosts(app, "mcp-app")).toEqual([
-          { hostname: "npm.example.com", downloadOnly },
+          { hostname: "npm.example.com", allow: ["npm.example.com"] },
         ]);
       }),
     ),

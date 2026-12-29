@@ -19,6 +19,7 @@ import {
   vmAccessForNewVm,
   vmAccessLostWith,
   vmAccessSettings,
+  type VmAccess,
   type VmAccessOwner,
   vmCredentialObstacle,
   vmHostChange,
@@ -257,15 +258,16 @@ describe("VM thread access", () => {
     expect(allowAt("example.org")).toBeNull();
   });
 
-  it("lets the strictest entry decide, and the most specific say which registry it is", () => {
+  it("lets the most specific entry of both lists decide", () => {
     const settings = withProject({
-      vmNetworkAllowlist: ["*.example.com", "both.test", "git.npm.test"],
+      vmNetworkAllowlist: ["*.example.com", "both.test", "git.npm.test", "x.y.test"],
       vmNetworkDownloadHosts: [
         { host: "Api.Example.com." },
         { host: "both.test" },
         { host: "*.npm.test", registry: "npm" },
         { host: "old.npm.test", registry: "npm", audit: false },
         { host: "new.npm.test", registry: "a-later-kind" },
+        { host: "*.y.test" },
       ],
     });
     const access = resolveVmAccess(settings, project, {});
@@ -273,17 +275,13 @@ describe("VM thread access", () => {
     expect(reach("www.example.com")).toBe("all");
     expect(reach("api.example.com")).toMatchObject({ host: "api.example.com" });
     expect(reach("both.test")).toMatchObject({ host: "both.test" });
-    expect(reach("git.npm.test")).toMatchObject({ registry: "npm" });
+    expect(reach("git.npm.test")).toBe("all");
+    expect(reach("x.y.test")).toBe("all");
+    expect(reach("z.y.test")).toMatchObject({ host: "*.y.test" });
+    expect(reach("other.npm.test")).toMatchObject({ registry: "npm" });
     expect(reach("old.npm.test")).toMatchObject({ audit: false });
     expect(reach("new.npm.test")).toMatchObject({ registry: "a-later-kind" });
     expect(reach("npm.test")).toBe("blocked");
-    expect(access.view.network).toContainEqual({
-      entry: "git.npm.test",
-      on: true,
-      inherited: true,
-      source: "project",
-      downloadOnlyBy: "*.npm.test",
-    });
     // Off beats both, and takes the wildcard with it.
     const off = resolveVmAccess(settings, project, {
       vmAccess: { network: { "api.example.com": false, "x.npm.test": false } },
@@ -368,6 +366,51 @@ describe("VM thread access", () => {
     expect(
       vmAccessLostWith(access(), access(vmHostChange("api.example.com", {})), access()),
     ).toEqual(vmHostChange("api.example.com", {}));
+  });
+
+  it("never lets a VM do more anywhere by turning entries off, or by what its parent loses", () => {
+    const entries = ["*.x.test", "*.a.x.test", "r.x.test", "r.a.x.test", "b.r.x.test"];
+    const names = [...entries, "n.x.test", "n.a.x.test", "x.test"];
+    let seed = 1;
+    const pick = <Value>(values: ReadonlyArray<Value>): Value => {
+      seed = (seed * 48271) % 2147483647;
+      return values[seed % values.length]!;
+    };
+    const kinds = [{}, { registry: "npm" }, { registry: "npm", audit: false as const }];
+    const rank = (access: VmAccess, name: string) => {
+      const reach = vmHostReach(access, name);
+      if (typeof reach === "string") return reach === "all" ? 3 : 0;
+      return reach.registry === "npm" && reach.audit !== false ? 2 : 1;
+    };
+    const change = (owner: VmAccessOwner, reaches: ReadonlyArray<"all" | "off" | object | null>) =>
+      entries.reduce<VmAccessOwner>((next, entry) => {
+        const reach = pick([undefined, ...reaches]);
+        return reach === undefined ? next : applyVmAccessChange(next, vmHostChange(entry, reach));
+      }, owner);
+    for (let round = 0; round < 3000; round++) {
+      const settings = withProject({
+        vmNetworkAllowlist: entries.filter(() => pick([true, false])),
+        vmNetworkDownloadHosts: entries
+          .filter(() => pick([true, false]))
+          .map((host) => ({ host, ...pick(kinds) })),
+      });
+      const resolve = (owner: VmAccessOwner) => resolveVmAccess(settings, project, owner);
+      const any = ["all", "off", null, ...kinds] as const;
+      const child = change({}, any);
+      const parent = change({}, any);
+      const [had, before] = [resolve(child), resolve(parent)];
+      const off = resolve(change(child, ["off"]));
+      const after = resolve(change(parent, any));
+      const lost = vmAccessLostWith(before, after, had);
+      const has = resolve(lost === undefined ? child : applyVmAccessChange(child, lost));
+      for (const name of names) {
+        const at = `${name} in round ${round}`;
+        expect(rank(off, name), at).toBeLessThanOrEqual(rank(had, name));
+        expect(rank(has, name), at).toBeLessThanOrEqual(rank(had, name));
+        if (rank(after, name) >= rank(before, name)) continue;
+        expect(rank(has, name), at).toBeLessThanOrEqual(rank(after, name));
+      }
+    }
   });
 
   it("counts a download-only choice against the limit", () => {
@@ -516,6 +559,11 @@ describe("VM thread access", () => {
     const held = access(["*.example.com"], [{ host }]);
     expect(widensVmAccess(held, access(["*.example.com"]), project)).toBe(true);
     expect(widensVmAccess(access(["*.example.com"]), held, project)).toBe(false);
+    // The other way round, the entry is what allows them.
+    const mirror = access([], [{ host: "*.example.com" }]);
+    const excepted = access([host], [{ host: "*.example.com" }]);
+    expect(widensVmAccess(mirror, excepted, project)).toBe(true);
+    expect(widensVmAccess(excepted, mirror, project)).toBe(false);
     // An audit turned off under a wildcard that has it on.
     const npm = { host: "*.example.com", registry: "npm" };
     const quiet = access([], [npm, { host, registry: "npm", audit: false }]);

@@ -7747,8 +7747,7 @@
   "1e96f2a4557b4f66": "Także prywatny.",
   "00006174378269c7": "Zezwól na npm audit",
   "ef17ce0b5bf060f4": "Wysyła do rejestru listę pakietów.",
-  "8382241e25091ab1": "Strony nie mogą używać hosta tylko do pobierania.",
-  "30870089e791f32d": "Strony nie mogą używać hostów tylko do pobierania.",
+  "301147d40a94bb44": "Strony nie mogą używać hostów tylko do pobierania ani symbolu wieloznacznego, który taki host obejmuje.",
   "cfcde265b738b25b": [
     "Jeśli zezwolisz na wszystkie żądania, ta strona będzie mogła stamtąd wczytywać, a wszystko w VM tego wątku będzie mogło wysyłać dane do ",
     ["hosts"],
@@ -14410,7 +14409,6 @@
   "b82ec43baf55cf6d": "Sieć",
   "0b34252640a2e8e4": "Brak dozwolonych hostów. VM łączy się tylko ze swoim dostawcą, repozytorium Git projektu i T3 Code.",
   "9b0dc60d6ea5755a": ["Wyłączony, dopóki ", ["host"], " jest wyłączony"],
-  "219521e53b9d7df0": ["Ograniczone do pobierania przez ", ["host"]],
   "710eaf6d565bbb93": "Zmieniono dla tego zadania",
   "ec63efe016ad0afd": "Zmieniono dla tego wątku",
   "aae2804ad52cb89b": "Projekt nie ma poświadczeń sieciowych.",

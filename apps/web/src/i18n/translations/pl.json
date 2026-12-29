@@ -25934,8 +25934,7 @@
   "1e96f2a4557b4f66": "Także prywatny.",
   "00006174378269c7": "Zezwól na npm audit",
   "ef17ce0b5bf060f4": "Wysyła do rejestru listę pakietów.",
-  "8382241e25091ab1": "Strony nie mogą używać hosta tylko do pobierania.",
-  "30870089e791f32d": "Strony nie mogą używać hostów tylko do pobierania.",
+  "301147d40a94bb44": "Strony nie mogą używać hostów tylko do pobierania ani symbolu wieloznacznego, który taki host obejmuje.",
   "cfcde265b738b25b": [
     "Jeśli zezwolisz na wszystkie żądania, ta strona będzie mogła stamtąd wczytywać, a wszystko w VM tego wątku będzie mogło wysyłać dane do ",
     ["hosts"],
@@ -26067,7 +26066,6 @@
   "a521a77e8e0db299": "Hosty, z którymi wątki VM mogą się łączyć przez HTTPS na porcie 443, o ile ich projekt nie ma własnej listy. Wszystko inne jest blokowane. *.example.com zezwala na wszystkie subdomeny example.com. Zmiany działają od razu w uruchomionych VM.",
   "ed5f62d67bec9379": "registry.npmjs.org lub *.example.com",
   "afb1aad05dd2a8d5": "Host do dodania",
-  "219521e53b9d7df0": ["Ograniczone do pobierania przez ", ["host"]],
   "da3913c91333793c": "Dozwolone hosty",
   "a78dbcd2f64c2df9": ["Usuń ", ["host"], " z listy dozwolonych"],
   "53f644d89a2c3fa2": "Wątki zwykle tylko pobierają z tego hosta.",

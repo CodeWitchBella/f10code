@@ -6,12 +6,10 @@ import {
 import {
   allowlistCandidateHost,
   vmAccessChanged,
-  vmAllowAllChange,
-  vmDownloadEntries,
   vmViewReach,
 } from "@t3tools/client-runtime/vm-access";
 import { type OrchestrationV2NetworkBlocked, type ScopedThreadRef } from "@t3tools/contracts";
-import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
+import { vmHostChange, vmHostTurnedOff } from "@t3tools/shared/vmAccess";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -68,18 +66,16 @@ function AllowAllRequestsAction({
     );
   }
   if (!canManage) return null;
-  const entries = vmDownloadEntries(savedView, host);
-  if (entries.length === 0) return <AllowHostAction threadRef={threadRef} host={host} inThread />;
-  const names = entries.join(", ");
+  if (reach === "blocked") return <AllowHostAction threadRef={threadRef} host={host} inThread />;
   return (
     <>
       <InlineButton
         disabled={saving}
-        aria-label={gt`Allow all requests to ${{ host: names }} in this thread`}
-        title={gt`Everything in this thread's VM can then send data to ${{ host: names }}.`}
+        aria-label={gt`Allow all requests to ${{ host }} in this thread`}
+        title={gt`Everything in this thread's VM can then send data to ${{ host }}.`}
         onClick={(event) => {
           event.stopPropagation();
-          void change(vmAllowAllChange(entries));
+          void change(vmHostChange(host, "all"));
         }}
         onKeyDown={stopRowToggle}
       >

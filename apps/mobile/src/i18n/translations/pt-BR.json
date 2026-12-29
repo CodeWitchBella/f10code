@@ -7017,8 +7017,7 @@
   "1e96f2a4557b4f66": "Também um privado.",
   "00006174378269c7": "Permitir npm audit",
   "ef17ce0b5bf060f4": "Envia ao registro a lista de pacotes.",
-  "8382241e25091ab1": "As páginas não podem usar um host somente de downloads.",
-  "30870089e791f32d": "As páginas não podem usar hosts somente de downloads.",
+  "301147d40a94bb44": "As páginas não podem usar hosts somente de downloads nem um curinga que inclua um deles.",
   "cfcde265b738b25b": [
     "Se você permitir todas as solicitações, esta página poderá carregar de lá, e tudo na VM desta thread poderá enviar dados para ",
     ["hosts"],
@@ -13321,7 +13320,6 @@
   "b82ec43baf55cf6d": "Rede",
   "0b34252640a2e8e4": "Nenhum host permitido. A VM só acessa o provedor, o repositório Git do projeto e o T3 Code.",
   "9b0dc60d6ea5755a": ["Desativado enquanto ", ["host"], " estiver desativado"],
-  "219521e53b9d7df0": ["Limitado a downloads por ", ["host"]],
   "710eaf6d565bbb93": "Alterado para esta tarefa",
   "ec63efe016ad0afd": "Alterado para esta thread",
   "aae2804ad52cb89b": "O projeto não tem credenciais de rede.",

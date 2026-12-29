@@ -24076,8 +24076,7 @@
   "1e96f2a4557b4f66": "Även ett privat.",
   "00006174378269c7": "Tillåt npm audit",
   "ef17ce0b5bf060f4": "Skickar listan över paket till registret.",
-  "8382241e25091ab1": "Sidor kan inte använda en värd med endast nedladdning.",
-  "30870089e791f32d": "Sidor kan inte använda värdar med endast nedladdning.",
+  "301147d40a94bb44": "Sidor kan inte använda värdar med endast nedladdning, eller ett jokertecken som täcker en sådan.",
   "cfcde265b738b25b": [
     "Om du tillåter alla begäranden kan den här sidan läsa in därifrån, och allt i den här trådens VM kan skicka data till ",
     ["hosts"],
@@ -24209,7 +24208,6 @@
   "a521a77e8e0db299": "Värdar som VM-trådar får nå via HTTPS på port 443, om inte projektet har en egen tillåtelselista. Allt annat blockeras. *.example.com tillåter alla namn under example.com. Ändringar gäller direkt i VM:ar som körs.",
   "ed5f62d67bec9379": "registry.npmjs.org eller *.example.com",
   "afb1aad05dd2a8d5": "Värd att tillåta",
-  "219521e53b9d7df0": ["Begränsad till nedladdning av ", ["host"]],
   "da3913c91333793c": "Tillåtna värdar",
   "a78dbcd2f64c2df9": ["Ta bort ", ["host"], " från tillåtelselistan"],
   "53f644d89a2c3fa2": "Trådar laddar oftast bara ned från den här värden.",

@@ -6930,8 +6930,7 @@
   "1e96f2a4557b4f66": "Also a private one.",
   "00006174378269c7": "Allow npm audit",
   "ef17ce0b5bf060f4": "Sends the registry the list of packages.",
-  "8382241e25091ab1": "Pages can't use a download-only host.",
-  "30870089e791f32d": "Pages can't use download-only hosts.",
+  "301147d40a94bb44": "Pages can't use download-only hosts, or a wildcard that covers one.",
   "cfcde265b738b25b": [
     "Allowing all requests lets this page load from there, and lets everything in this thread's VM send data to ",
     ["hosts"],
@@ -13129,7 +13128,6 @@
   "b82ec43baf55cf6d": "Network",
   "0b34252640a2e8e4": "No hosts allowed. The VM reaches only its provider, the project's Git repository and T3 Code.",
   "9b0dc60d6ea5755a": ["Off while ", ["host"], " is off"],
-  "219521e53b9d7df0": ["Held to downloads by ", ["host"]],
   "710eaf6d565bbb93": "Changed for this task",
   "ec63efe016ad0afd": "Changed for this thread",
   "aae2804ad52cb89b": "The project has no network credentials.",

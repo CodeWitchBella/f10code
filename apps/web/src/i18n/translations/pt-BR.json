@@ -24259,8 +24259,7 @@
   "1e96f2a4557b4f66": "Também um privado.",
   "00006174378269c7": "Permitir npm audit",
   "ef17ce0b5bf060f4": "Envia ao registro a lista de pacotes.",
-  "8382241e25091ab1": "As páginas não podem usar um host somente de downloads.",
-  "30870089e791f32d": "As páginas não podem usar hosts somente de downloads.",
+  "301147d40a94bb44": "As páginas não podem usar hosts somente de downloads nem um curinga que inclua um deles.",
   "cfcde265b738b25b": [
     "Se você permitir todas as solicitações, esta página poderá carregar de lá, e tudo na VM desta thread poderá enviar dados para ",
     ["hosts"],
@@ -24392,7 +24391,6 @@
   "a521a77e8e0db299": "Hosts que as threads em VM podem acessar por HTTPS na porta 443, a menos que o projeto tenha a própria lista de permissões. Todo o resto é bloqueado. *.example.com permite todos os nomes abaixo de example.com. As alterações valem imediatamente para as VMs em execução.",
   "ed5f62d67bec9379": "registry.npmjs.org ou *.example.com",
   "afb1aad05dd2a8d5": "Host a permitir",
-  "219521e53b9d7df0": ["Limitado a downloads por ", ["host"]],
   "da3913c91333793c": "Hosts permitidos",
   "a78dbcd2f64c2df9": ["Remover ", ["host"], " da lista de permissões"],
   "53f644d89a2c3fa2": "Normalmente, as threads só baixam deste host.",

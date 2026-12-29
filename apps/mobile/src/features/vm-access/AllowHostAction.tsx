@@ -1,13 +1,8 @@
 import { useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  allowlistCandidateHost,
-  vmAllowAllChange,
-  vmDownloadEntries,
-  vmViewReach,
-} from "@t3tools/client-runtime/vm-access";
+import { allowlistCandidateHost, vmViewReach } from "@t3tools/client-runtime/vm-access";
 import type { EnvironmentId, OrchestrationV2NetworkBlocked, ThreadId } from "@t3tools/contracts";
-import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
+import { vmHostChange, vmHostTurnedOff } from "@t3tools/shared/vmAccess";
 import { T, useGT } from "gt-react-native";
 import { Pressable, type PressableProps } from "react-native";
 
@@ -58,16 +53,14 @@ function AllowAllRequestsAction(props: HostActionProps) {
     );
   }
   if (!canManage) return null;
-  const entries = vmDownloadEntries(savedView, host);
-  if (entries.length === 0) return <AllowHostAction {...props} />;
-  const names = entries.join(", ");
+  if (reach === "blocked") return <AllowHostAction {...props} />;
   return (
     <ActionButton
       label={gt`Allow all requests`}
-      accessibilityLabel={gt`Allow all requests to ${{ host: names }} in this thread`}
-      accessibilityHint={gt`Everything in this thread's VM can then send data to ${{ host: names }}.`}
+      accessibilityLabel={gt`Allow all requests to ${{ host }} in this thread`}
+      accessibilityHint={gt`Everything in this thread's VM can then send data to ${{ host }}.`}
       disabled={saving}
-      onPress={() => void change(vmAllowAllChange(entries))}
+      onPress={() => void change(vmHostChange(host, "all"))}
     />
   );
 }

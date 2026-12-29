@@ -24338,8 +24338,7 @@
   "1e96f2a4557b4f66": "Même privé.",
   "00006174378269c7": "Autoriser npm audit",
   "ef17ce0b5bf060f4": "Envoie au registre la liste des paquets.",
-  "8382241e25091ab1": "Les pages ne peuvent pas utiliser un hôte en téléchargement seul.",
-  "30870089e791f32d": "Les pages ne peuvent pas utiliser d’hôtes en téléchargement seul.",
+  "301147d40a94bb44": "Les pages ne peuvent pas utiliser d’hôtes en téléchargement seul, ni un caractère générique qui en couvre un.",
   "cfcde265b738b25b": [
     "Si vous autorisez toutes les requêtes, cette page pourra charger depuis cette adresse, et tout ce qui se trouve dans la VM de ce fil pourra envoyer des données à ",
     ["hosts"],
@@ -24471,7 +24470,6 @@
   "a521a77e8e0db299": "Hôtes que les fils en VM peuvent joindre en HTTPS sur le port 443, sauf si leur projet a sa propre liste d’autorisation. Tout le reste est bloqué. *.example.com autorise tous les sous-domaines de example.com. Les modifications s’appliquent immédiatement aux VM en cours d’exécution.",
   "ed5f62d67bec9379": "registry.npmjs.org ou *.example.com",
   "afb1aad05dd2a8d5": "Hôte à autoriser",
-  "219521e53b9d7df0": ["Limité aux téléchargements par ", ["host"]],
   "da3913c91333793c": "Hôtes autorisés",
   "a78dbcd2f64c2df9": ["Retirer ", ["host"], " de la liste d’autorisation"],
   "53f644d89a2c3fa2": "En général, les fils ne font que télécharger depuis cet hôte.",

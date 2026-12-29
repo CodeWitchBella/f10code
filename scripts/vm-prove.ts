@@ -2706,7 +2706,7 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
     check(
       P,
       "The server says which download-only host the page was refused",
-      toJson(refused) === toJson([{ hostname: DOWNLOAD_HOST, downloadOnly: [DOWNLOAD_HOST] }]),
+      toJson(refused) === toJson([{ hostname: DOWNLOAD_HOST, allow: [DOWNLOAD_HOST] }]),
       toJson(refused),
     ),
   );

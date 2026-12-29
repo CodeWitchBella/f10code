@@ -6985,8 +6985,7 @@
   "1e96f2a4557b4f66": "Även ett privat.",
   "00006174378269c7": "Tillåt npm audit",
   "ef17ce0b5bf060f4": "Skickar listan över paket till registret.",
-  "8382241e25091ab1": "Sidor kan inte använda en värd med endast nedladdning.",
-  "30870089e791f32d": "Sidor kan inte använda värdar med endast nedladdning.",
+  "301147d40a94bb44": "Sidor kan inte använda värdar med endast nedladdning, eller ett jokertecken som täcker en sådan.",
   "cfcde265b738b25b": [
     "Om du tillåter alla begäranden kan den här sidan läsa in därifrån, och allt i den här trådens VM kan skicka data till ",
     ["hosts"],
@@ -13206,7 +13205,6 @@
   "b82ec43baf55cf6d": "Nätverk",
   "0b34252640a2e8e4": "Inga värdar tillåtna. VM:en når bara sin leverantör, projektets Git-repo och T3 Code.",
   "9b0dc60d6ea5755a": ["Av så länge ", ["host"], " är av"],
-  "219521e53b9d7df0": ["Begränsad till nedladdning av ", ["host"]],
   "710eaf6d565bbb93": "Ändrat för den här uppgiften",
   "ec63efe016ad0afd": "Ändrat för den här tråden",
   "aae2804ad52cb89b": "Projektet har inga autentiseringsuppgifter för nätverk.",

@@ -22,7 +22,7 @@ import {
 } from "./useScopedSettings";
 import {
   setVmHost,
-  suggestedVmDownload,
+  vmDownloadOffer,
   validateVmAllowlistEntry,
   vmHostRows,
 } from "@t3tools/client-runtime/vm-access";
@@ -71,8 +71,7 @@ export function VmNetworkAllowlistRow() {
       download,
     });
   const validation = validate();
-  const suggestion = suggestedVmDownload(validation.entry);
-  const suggested = suggestion === undefined ? null : validate(suggestion).entry;
+  const offer = vmDownloadOffer(draft, validation.entry, validate);
   const save = (entry: string, reach: "all" | "off" | VmDownloadAccess) =>
     updateSettings(setVmHost(lists, entry, reach));
   const add = (download?: VmDownloadAccess) => {
@@ -127,16 +126,17 @@ export function VmNetworkAllowlistRow() {
             />
             {validation.error ? (
               <p className="text-xs text-destructive">{validation.error}</p>
-            ) : suggestion !== undefined && suggested !== null && readOnlyReason === null ? (
+            ) : null}
+            {offer !== undefined && readOnlyReason === null ? (
               <p className="text-xs text-muted-foreground">
-                <T>Threads usually only download from this host.</T>{" "}
-                <InlineButton onClick={() => add(suggestion)}>
+                {offer.known ? (
+                  <>
+                    <T>Threads usually only download from this host.</T>{" "}
+                  </>
+                ) : null}
+                <InlineButton onClick={() => add(offer.download)}>
                   <T>Add as download only</T>
                 </InlineButton>
-              </p>
-            ) : validation.heldBy !== undefined ? (
-              <p className="text-xs text-muted-foreground">
-                {gt`Held to downloads by ${{ host: validation.heldBy }}`}
               </p>
             ) : null}
           </div>
@@ -153,22 +153,16 @@ export function VmNetworkAllowlistRow() {
         </div>
         {rows.length > 0 ? (
           <SettingsChips.List aria-label={gt`Allowed hosts`}>
-            {rows.map(({ entry, download, downloadOnlyBy }) => (
+            {rows.map(({ entry, download }) => (
               <SettingsChips.Item key={entry}>
                 <span className="min-w-0 truncate font-mono">{entry}</span>
                 <span className="ms-auto shrink-0">
-                  {downloadOnlyBy === undefined ? (
-                    <VmReachMenu
-                      entry={entry}
-                      download={download}
-                      disabled={readOnlyReason !== null}
-                      onPick={(next) => save(entry, next)}
-                    />
-                  ) : (
-                    <span className="px-1.5 text-muted-foreground">
-                      {gt`Held to downloads by ${{ host: downloadOnlyBy }}`}
-                    </span>
-                  )}
+                  <VmReachMenu
+                    entry={entry}
+                    download={download}
+                    disabled={readOnlyReason !== null}
+                    onPick={(next) => save(entry, next)}
+                  />
                 </span>
                 <Button
                   type="button"

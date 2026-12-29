@@ -114,33 +114,46 @@ describe("vmAllowsLoad", () => {
 
 describe("the pages of a VM with download-only hosts", () => {
   const hosts = {
-    allowlist: ["*.example.com", "www.example.com", "*.cdn.test", "a.cdn.test", "open.test"],
+    allowlist: [
+      "*.example.com",
+      "www.example.com",
+      "*.cdn.test",
+      "a.cdn.test",
+      "open.test",
+      "r.mirror.test",
+    ],
     downloadHosts: [
       { host: "npm.example.com", registry: "npm" },
       { host: "*.a.cdn.test" },
       { host: "down.test" },
       { host: "open.test" },
+      { host: "*.mirror.test" },
     ],
   };
 
   it("load from no entry that has a download-only name in it", () => {
-    expect(vmPageHosts(hosts)).toEqual(["www.example.com", "a.cdn.test"]);
+    expect(vmPageHosts(hosts)).toEqual(["www.example.com", "a.cdn.test", "r.mirror.test"]);
   });
 
-  it("tell which entries must take all requests for a host they asked for", () => {
+  it("tell which entries, the host itself first, must take all requests for a host they asked for", () => {
     expect(
       vmPageBlockedHosts(hosts, [
         "www.example.com",
         "Other.example.com.",
         "npm.example.com",
         "down.test",
+        "r.mirror.test",
+        "s.mirror.test",
+        "*.example.com",
         "blocked.test",
         "f10.t3.internal",
       ]),
     ).toEqual([
-      { hostname: "other.example.com", downloadOnly: ["npm.example.com"] },
-      { hostname: "npm.example.com", downloadOnly: ["npm.example.com"] },
-      { hostname: "down.test", downloadOnly: ["down.test"] },
+      { hostname: "other.example.com", allow: ["other.example.com"] },
+      { hostname: "npm.example.com", allow: ["npm.example.com"] },
+      { hostname: "down.test", allow: ["down.test"] },
+      { hostname: "s.mirror.test", allow: ["s.mirror.test"] },
+      { hostname: "*.example.com", allow: ["*.example.com", "npm.example.com"] },
     ]);
   });
 });

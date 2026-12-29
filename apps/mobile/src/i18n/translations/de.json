@@ -7003,8 +7003,7 @@
   "1e96f2a4557b4f66": "Auch eine private.",
   "00006174378269c7": "npm audit erlauben",
   "ef17ce0b5bf060f4": "Sendet der Registry die Liste der Pakete.",
-  "8382241e25091ab1": "Seiten können einen Host mit „Nur Downloads“ nicht verwenden.",
-  "30870089e791f32d": "Seiten können Hosts mit „Nur Downloads“ nicht verwenden.",
+  "301147d40a94bb44": "Seiten können Hosts mit „Nur Downloads“ nicht verwenden, auch keinen Platzhalter, der einen davon abdeckt.",
   "cfcde265b738b25b": [
     "Wenn du alle Anfragen erlaubst, kann diese Seite von dort laden, und alles in der VM dieses Threads kann Daten an ",
     ["hosts"],
@@ -13331,7 +13330,6 @@
   "b82ec43baf55cf6d": "Netzwerk",
   "0b34252640a2e8e4": "Keine Hosts erlaubt. Die VM erreicht nur ihren Anbieter, das Git-Repository des Projekts und T3 Code.",
   "9b0dc60d6ea5755a": ["Aus, solange ", ["host"], " aus ist"],
-  "219521e53b9d7df0": ["Durch ", ["host"], " auf Downloads beschränkt"],
   "710eaf6d565bbb93": "Für diese Aufgabe geändert",
   "ec63efe016ad0afd": "Für diesen Thread geändert",
   "aae2804ad52cb89b": "Das Projekt hat keine Netzwerk-Anmeldedaten.",

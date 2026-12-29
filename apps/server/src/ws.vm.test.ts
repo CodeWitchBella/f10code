@@ -96,7 +96,7 @@ it.effect("a search that finds no editors still tells the client it is over", ()
   }),
 );
 
-const PREVIEW_BLOCKED = [{ hostname: "npm.example.com", downloadOnly: ["npm.example.com"] }];
+const PREVIEW_BLOCKED = [{ hostname: "npm.example.com", allow: ["npm.example.com"] }];
 
 const layerNetworkProxy = Layer.effect(
   VmNetworkProxy.VmNetworkProxy,

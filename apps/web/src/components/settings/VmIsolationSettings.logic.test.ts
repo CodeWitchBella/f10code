@@ -88,7 +88,7 @@ describe("validateVmAllowlistEntry", () => {
     expect(validateVmAllowlistEntry(input, entries)).toEqual({ entry: null, error });
   });
 
-  it("lets an entry be stricter than a wildcard, and says which wildcard is stricter", () => {
+  it("takes an entry below a wildcard only when it changes something", () => {
     const lists = { downloadHosts: [{ host: "*.npm.example.org", registry: "npm" }] };
     const npm = { registry: "npm" };
     const check = (draft: string, download?: { registry?: string; audit?: false }) =>
@@ -96,11 +96,7 @@ describe("validateVmAllowlistEntry", () => {
     expect(check("api.example.com", {})).toEqual({ entry: "api.example.com", error: null });
     expect(check("a.npm.example.org", {})).toEqual({ entry: "a.npm.example.org", error: null });
     expect(check("a.npm.example.org", npm).error).toBe("Already allowed by *.npm.example.org.");
-    expect(check("a.npm.example.org")).toEqual({
-      entry: "a.npm.example.org",
-      error: null,
-      heldBy: "*.npm.example.org",
-    });
+    expect(check("a.npm.example.org")).toEqual({ entry: "a.npm.example.org", error: null });
     expect(check("*.npm.example.org").error).toBe("Already on the allowlist.");
     expect(check("registry.npmjs.org", npm).error).toBe("Already on the allowlist.");
   });

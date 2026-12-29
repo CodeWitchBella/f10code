@@ -101,7 +101,7 @@ it("Allow host on a blocked-request notice opens the allowlist with the host fil
   await expect.element(input).toHaveValue("example.org");
 });
 
-const viewWith = (download: boolean): VmAccessView => ({
+const viewWith = (allowed: boolean): VmAccessView => ({
   forge: { value: "off", inherited: "off", source: "environment" },
   readableProjects: [],
   handedOver: [],
@@ -111,14 +111,17 @@ const viewWith = (download: boolean): VmAccessView => ({
       on: true,
       inherited: true,
       source: "project",
-      ...(download ? { download: {} } : {}),
+      download: {},
     },
+    ...(allowed
+      ? [{ entry: "api.example.org", on: true, inherited: false, source: "thread" as const }]
+      : []),
   ],
   credentials: [],
   mcpServers: [],
 });
 
-it("allows a refused upload in one click, at the entry that holds the host", async () => {
+it("allows a refused upload in one click, at that host alone", async () => {
   const thread = threadWithNotice({
     hostname: "api.example.org",
     method: "POST",
@@ -129,13 +132,13 @@ it("allows a refused upload in one click, at the entry that holds the host", asy
   });
   const changes: Array<VmAccessChange> = [];
   using _view = answerRpc(WS_METHODS.threadsGetVmAccess, () =>
-    Effect.succeed(viewWith(changes.length === 0)),
+    Effect.succeed(viewWith(changes.length > 0)),
   );
   using _update = answerRpc(
     WS_METHODS.threadsUpdateVmAccess,
     ({ change }: { readonly change: VmAccessChange }) => {
       changes.push(change);
-      return Effect.succeed(viewWith(false));
+      return Effect.succeed(viewWith(true));
     },
   );
   __setClientSettingsForTests({
@@ -148,13 +151,12 @@ it("allows a refused upload in one click, at the entry that holds the host", asy
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
   await expect.element(page.getByText(/blocked a request to example\.org/)).toBeVisible();
-  // The wildcard is what holds the host.
   const allow = page.getByRole("button", {
-    name: "Allow all requests to *.example.org in this thread",
+    name: "Allow all requests to api.example.org in this thread",
   });
   await allow.click();
   await expect.element(page.getByText("All requests allowed")).toBeVisible();
   expect(changes).toEqual([
-    { network: { "*.example.org": true }, downloads: { "*.example.org": false } },
+    { network: { "api.example.org": true }, downloads: { "api.example.org": false } },
   ]);
 });

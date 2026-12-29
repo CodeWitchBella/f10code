@@ -24241,8 +24241,7 @@
   "1e96f2a4557b4f66": "También uno privado.",
   "00006174378269c7": "Permitir npm audit",
   "ef17ce0b5bf060f4": "Envía al registro la lista de paquetes.",
-  "8382241e25091ab1": "Las páginas no pueden usar un host de solo descargas.",
-  "30870089e791f32d": "Las páginas no pueden usar hosts de solo descargas.",
+  "301147d40a94bb44": "Las páginas no pueden usar hosts de solo descargas ni un comodín que incluya alguno.",
   "cfcde265b738b25b": [
     "Si permites todas las solicitudes, esta página podrá cargar desde ahí y todo lo que hay en la VM de este hilo podrá enviar datos a ",
     ["hosts"],
@@ -24374,7 +24373,6 @@
   "a521a77e8e0db299": "Hosts a los que pueden acceder los hilos en VM por HTTPS en el puerto 443, salvo que su proyecto tenga su propia lista de permitidos. Todo lo demás se bloquea. *.example.com permite todos los nombres bajo example.com. Los cambios se aplican de inmediato a las VM en ejecución.",
   "ed5f62d67bec9379": "registry.npmjs.org o *.example.com",
   "afb1aad05dd2a8d5": "Host que permitir",
-  "219521e53b9d7df0": ["Limitado a descargas por ", ["host"]],
   "da3913c91333793c": "Hosts permitidos",
   "a78dbcd2f64c2df9": ["Quitar ", ["host"], " de la lista de permitidos"],
   "53f644d89a2c3fa2": "Los hilos normalmente solo descargan de este host.",

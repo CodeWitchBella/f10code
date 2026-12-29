@@ -191,7 +191,7 @@ export const servePreview = Effect.fn("VmPreviewProxy.serve")(function* (
     readonly vmId: VmId;
     /** What the VM may reach, read for every connection. Its pages get less: `vmPageHosts`. */
     readonly hosts: Effect.Effect<VmReachableHosts>;
-    /** A page was refused this host because it, or one it shares an entry with, is download only. */
+    /** A page was refused this host because it, or one its wildcard covers, is download only. */
     readonly onDownloadOnly?: (hostname: string) => Effect.Effect<void>;
   } & Pick<VmProxyOptions, "lookup" | "dial">,
 ): Effect.fn.Return<VmPreviewProxy, VmPageProxyError, Scope.Scope> {

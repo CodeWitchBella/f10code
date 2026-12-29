@@ -176,7 +176,7 @@ export function resolveVmAccess(
       ? ownDownloads[name] || undefined
       : settingsDownloads.get(name);
   const off = hosts.filter((host) => !host.on).map(({ name }) => name);
-  const switched = hosts.map(({ name, ...host }) => {
+  const network = hosts.map(({ name, ...host }) => {
     const blockedBy = host.on ? off.find((entry) => covers(name, entry)) : undefined;
     const download = downloadOf(name);
     const inheritedDownload = settingsDownloads.get(name);
@@ -188,20 +188,13 @@ export function resolveVmAccess(
       ...(inheritedDownload === undefined ? {} : { inheritedDownload }),
     };
   });
-  const reachable = switched.filter(({ on }) => on);
+  const reachable = network.filter(({ on }) => on);
   const allowlist = reachable.flatMap(({ entry, download }) =>
     download === undefined ? [entry] : [],
   );
   const downloadHosts = reachable.flatMap(({ entry, download }): Array<VmNetworkDownloadHost> =>
     download === undefined ? [] : [{ host: entry, ...download }],
   );
-  const network = switched.map((row) => {
-    const downloadOnlyBy =
-      row.on && row.download === undefined
-        ? downloadHosts.find(({ host }) => covers(host, row.entry))?.host
-        : undefined;
-    return { ...row, ...(downloadOnlyBy === undefined ? {} : { downloadOnlyBy }) };
-  });
   const reaches = (entry: string) =>
     reachable.some(
       ({ entry: allowed }) => allowed === entry || covers(allowed, entry) || covers(entry, allowed),

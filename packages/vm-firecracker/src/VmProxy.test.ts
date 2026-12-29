@@ -489,9 +489,9 @@ describe("VmProxy", () => {
       const upstream = yield* fakeUpstream(({ url }) => ({ status: 200, chunks: [`saw ${url}`] }));
       const policy = yield* Ref.make<VmProxy.VmNetworkPolicy>({
         ...denyAll,
-        // The strictest entry wins.
-        allowlist: ["allowed.example"],
-        downloadHosts: [{ host: "*.example", registry: "npm" }],
+        // The most specific entry decides.
+        allowlist: ["*.example"],
+        downloadHosts: [{ host: "allowed.example", registry: "npm" }],
         credentials: [{ host: "allowed.example", header: { name: "x-token", value: "secret" } }],
       });
       let connections = 0;
@@ -641,8 +641,31 @@ describe("VmProxy", () => {
       }));
       assert.include(yield* send(`POST ${bulk} HTTP/1.1`, audit), "is download only");
       assert.equal((yield* Queue.take(blocked)).method, "POST");
-      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
       assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+
+      // The other way round, a host of its own for all requests: through a tunnel, and with a credential.
+      const { credentials } = yield* Ref.get(policy);
+      for (const given of [[], credentials]) {
+        yield* Ref.update(policy, (current) => ({
+          ...current,
+          allowlist: ["allowed.example"],
+          credentials: given,
+        }));
+        const { tunneled: answer } = yield* guestTunnel(
+          socketPath,
+          "allowed.example:443",
+          "allowed.example",
+          {
+            ...(given.length === 0 ? {} : { ca }),
+            request: `PUT /pkg HTTP/1.1\r\nHost: allowed.example\r\nConnection: close\r\n${audit}`,
+          },
+        );
+        assert.include(answer, "200 OK");
+        const { method, body: sent, headers } = yield* Queue.take(upstream.requests);
+        assert.deepEqual([method, sent], ["PUT", "{}"]);
+        assert.equal(headers["x-token"], given.length === 0 ? undefined : "secret");
+      }
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

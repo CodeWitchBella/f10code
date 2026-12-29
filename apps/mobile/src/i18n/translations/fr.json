@@ -7043,8 +7043,7 @@
   "1e96f2a4557b4f66": "Même privé.",
   "00006174378269c7": "Autoriser npm audit",
   "ef17ce0b5bf060f4": "Envoie au registre la liste des paquets.",
-  "8382241e25091ab1": "Les pages ne peuvent pas utiliser un hôte en téléchargement seul.",
-  "30870089e791f32d": "Les pages ne peuvent pas utiliser d’hôtes en téléchargement seul.",
+  "301147d40a94bb44": "Les pages ne peuvent pas utiliser d’hôtes en téléchargement seul, ni un caractère générique qui en couvre un.",
   "cfcde265b738b25b": [
     "Si vous autorisez toutes les requêtes, cette page pourra charger depuis cette adresse, et tout ce qui se trouve dans la VM de ce fil pourra envoyer des données à ",
     ["hosts"],
@@ -13344,7 +13343,6 @@
   "b82ec43baf55cf6d": "Réseau",
   "0b34252640a2e8e4": "Aucun hôte autorisé. La VM ne peut joindre que son fournisseur, le dépôt Git du projet et T3 Code.",
   "9b0dc60d6ea5755a": ["Désactivé tant que ", ["host"], " l’est"],
-  "219521e53b9d7df0": ["Limité aux téléchargements par ", ["host"]],
   "710eaf6d565bbb93": "Modifié pour cette tâche",
   "ec63efe016ad0afd": "Modifié pour ce fil",
   "aae2804ad52cb89b": "Le projet n’a pas d’identifiants réseau.",

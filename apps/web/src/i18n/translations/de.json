@@ -24264,8 +24264,7 @@
   "1e96f2a4557b4f66": "Auch eine private.",
   "00006174378269c7": "npm audit erlauben",
   "ef17ce0b5bf060f4": "Sendet der Registry die Liste der Pakete.",
-  "8382241e25091ab1": "Seiten können einen Host mit „Nur Downloads“ nicht verwenden.",
-  "30870089e791f32d": "Seiten können Hosts mit „Nur Downloads“ nicht verwenden.",
+  "301147d40a94bb44": "Seiten können Hosts mit „Nur Downloads“ nicht verwenden, auch keinen Platzhalter, der einen davon abdeckt.",
   "cfcde265b738b25b": [
     "Wenn du alle Anfragen erlaubst, kann diese Seite von dort laden, und alles in der VM dieses Threads kann Daten an ",
     ["hosts"],
@@ -24397,7 +24396,6 @@
   "a521a77e8e0db299": "Hosts, die VM-Threads über HTTPS auf Port 443 erreichen dürfen, sofern ihr Projekt keine eigene Zulassungsliste hat. Alles andere wird blockiert. *.example.com erlaubt alle Namen unterhalb von example.com. Änderungen gelten sofort für laufende VMs.",
   "ed5f62d67bec9379": "registry.npmjs.org oder *.example.com",
   "afb1aad05dd2a8d5": "Zu erlaubender Host",
-  "219521e53b9d7df0": ["Durch ", ["host"], " auf Downloads beschränkt"],
   "da3913c91333793c": "Erlaubte Hosts",
   "a78dbcd2f64c2df9": [["host"], " von der Zulassungsliste entfernen"],
   "53f644d89a2c3fa2": "Threads laden von diesem Host normalerweise nur herunter.",

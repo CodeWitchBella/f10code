@@ -1,5 +1,6 @@
 import {
-  suggestedVmDownload,
+  vmDownloadOffer,
+  vmViewHosts,
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   vmCredentialKind,
@@ -428,22 +429,11 @@ function NetworkSection({
   const shown = rows.filter((row) => matches(draft, row.entry));
   // Off drops a row's own choice, which must not come back for all requests.
   const [turnedOff, setTurnedOff] = useState<Readonly<Record<string, VmDownloadAccess>>>({});
-  const on = rows.filter((row) => row.on);
+  const { allowlist, downloadHosts } = vmViewHosts(view);
   const validate = (download?: VmDownloadAccess) =>
-    validateVmAllowlistEntry(
-      draft,
-      on.filter((row) => row.download === undefined).map((row) => row.entry),
-      m,
-      {
-        downloadHosts: on.flatMap(({ entry, download }) =>
-          download === undefined ? [] : [{ host: entry, ...download }],
-        ),
-        download,
-      },
-    );
+    validateVmAllowlistEntry(draft, allowlist, m, { downloadHosts, download });
   const validation = validate();
-  const suggestion = suggestedVmDownload(validation.entry);
-  const suggested = suggestion === undefined ? null : validate(suggestion).entry;
+  const offer = vmDownloadOffer(draft, validation.entry, validate);
   // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
   const error = tried || shown.length === 0 ? validation.error : null;
   const add = (download?: VmDownloadAccess) => {
@@ -503,16 +493,16 @@ function NetworkSection({
           {error}
         </p>
       ) : null}
-      {!canChange || error !== null ? null : suggestion !== undefined && suggested !== null ? (
+      {canChange && offer !== undefined && (offer.known || error !== null) ? (
         <p className="pt-1 text-muted-foreground text-xs leading-4">
-          <T>Threads usually only download from this host.</T>{" "}
-          <InlineButton onClick={() => add(suggestion)}>
+          {offer.known ? (
+            <>
+              <T>Threads usually only download from this host.</T>{" "}
+            </>
+          ) : null}
+          <InlineButton onClick={() => add(offer.download)}>
             <T>Add as download only</T>
           </InlineButton>
-        </p>
-      ) : validation.heldBy !== undefined ? (
-        <p className="pt-1 text-muted-foreground text-xs leading-4">
-          {gt`Held to downloads by ${{ host: validation.heldBy }}`}
         </p>
       ) : null}
       {rows.length === 0 ? (
@@ -536,8 +526,6 @@ function NetworkSection({
                 detail={
                   row.blockedBy !== undefined ? (
                     gt`Off while ${{ host: row.blockedBy }} is off`
-                  ) : row.downloadOnlyBy !== undefined ? (
-                    gt`Held to downloads by ${{ host: row.downloadOnlyBy }}`
                   ) : own && row.on && row.inherited ? (
                     task ? (
                       <T>Changed for this task</T>
@@ -549,7 +537,7 @@ function NetworkSection({
                   ) : null
                 }
                 control={
-                  row.on && row.downloadOnlyBy === undefined ? (
+                  row.on ? (
                     <VmReachMenu
                       entry={row.entry}
                       download={row.download}

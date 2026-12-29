@@ -15,12 +15,15 @@ import {
   type VmDownloadAccess,
   type VmForgeAccess,
   vmHostMatches,
+  vmHostReach,
   VmNetworkAllowlist,
   type VmNetworkDownloadHost,
   type VmPageBlockedHost,
+  type VmReachableHosts,
   type VmState,
   type VmNetworkCredential,
 } from "@t3tools/contracts";
+import { vmPageBlockedHosts } from "@t3tools/shared/pageNetwork";
 import { applyVmAccessChange, type VmAccessOwner, vmHostChange } from "@t3tools/shared/vmAccess";
 import * as Cause from "effect/Cause";
 import type * as Duration from "effect/Duration";
@@ -249,7 +252,7 @@ function previewNetwork(
   ).map((row) => {
     const old = before.get(row.entry);
     if (row === old) return row;
-    const { download: _download, downloadOnlyBy: _downloadOnlyBy, ...next } = row;
+    const { download: _download, ...next } = row;
     const picked = Object.hasOwn(downloads, row.entry) ? downloads[row.entry] : null;
     // Turning on what is on already changes nothing.
     const unchanged = chosen.get(row.entry) === true && old?.on === true;
@@ -560,8 +563,7 @@ export function allowlistCandidateHost(hostname: string): string | null {
  * The entry a draft adds to a project's VM network allowlist, or why it can't. Matching is
  * case-insensitive and `*.example.com` covers only the names below `example.com`, as in the proxy.
  *
- * `entries` are those for all requests, and with `download`, the draft is for `downloadHosts`. One
- * for all requests stays download only under the wildcard in `heldBy`.
+ * `entries` are those for all requests, and with `download`, the draft is for `downloadHosts`.
  */
 export function validateVmAllowlistEntry(
   draft: string,
@@ -577,7 +579,6 @@ export function validateVmAllowlistEntry(
 ): {
   readonly entry: string | null;
   readonly error: string | null;
-  readonly heldBy?: string;
 } {
   const entry = normalizeVmHostName(draft);
   if (entry.length === 0) return { entry: null, error: null };
@@ -605,38 +606,24 @@ export function validateVmAllowlistEntry(
   if (entries.includes(entry) || downloadHosts.some(({ host }) => host === entry)) {
     return refuse(resolve(msg("Already on the allowlist.")));
   }
-  const name = entry.replace(/^\*\./u, "");
-  const covering = (list: ReadonlyArray<string>) =>
-    list
-      .filter((candidate) => candidate.startsWith("*.") && name.endsWith(candidate.slice(1)))
-      .reduce<string | undefined>(
-        (best, candidate) =>
-          best === undefined || candidate.length > best.length ? candidate : best,
-        undefined,
-      );
-  const heldBy = covering(downloadHosts.map(({ host }) => host));
-  const holder = downloadHosts.find(({ host }) => host === heldBy);
-  // Under a wildcard an entry can be stricter, or another kind of registry.
-  const wildcard =
-    download === undefined
-      ? heldBy === undefined
-        ? covering(entries)
-        : undefined
-      : holder?.registry === download.registry && holder?.audit === download.audit
-        ? holder?.host
-        : undefined;
-  if (wildcard !== undefined) {
-    return refuse(resolve(msg`Already allowed by ${{ wildcard }}.`));
+  // Under a wildcard, an entry that takes the same adds nothing.
+  const wildcard = [
+    ...entries.map((host) => ({ host, download: undefined })),
+    ...downloadHosts.map(({ host, ...options }) => ({ host, download: options })),
+  ]
+    .filter(({ host }) => vmHostMatches(host, entry))
+    .reduce<{ readonly host: string; readonly download: VmDownloadAccess | undefined } | undefined>(
+      (best, row) => (best === undefined || row.host.length >= best.host.length ? row : best),
+      undefined,
+    );
+  if (wildcard !== undefined && Equal.equals(wildcard.download, download)) {
+    return refuse(resolve(msg`Already allowed by ${{ wildcard: wildcard.host }}.`));
   }
   const list = download === undefined ? entries : downloadHosts;
   if (list.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
     return refuse(resolve(msg("The allowlist holds up to 200 hosts.")));
   }
-  return {
-    entry,
-    error: null,
-    ...(download === undefined && heldBy !== undefined ? { heldBy } : {}),
-  };
+  return { entry, error: null };
 }
 
 /** Registries that threads usually only download from. Not hosts that also serve anyone's uploads. */
@@ -656,10 +643,24 @@ const SUGGESTED_DOWNLOADS: Readonly<Record<string, VmDownloadAccess>> = {
   "deb.debian.org": {},
 };
 
-export const suggestedVmDownload = (entry: string | null): VmDownloadAccess | undefined =>
-  entry !== null && Object.hasOwn(SUGGESTED_DOWNLOADS, entry)
-    ? SUGGESTED_DOWNLOADS[entry]
-    : undefined;
+const suggestedVmDownload = (entry: string): VmDownloadAccess | undefined =>
+  Object.hasOwn(SUGGESTED_DOWNLOADS, entry) ? SUGGESTED_DOWNLOADS[entry] : undefined;
+
+/**
+ * What to offer instead of adding a draft for all requests: download only, for a known registry and
+ * for a name that a wildcard already lets take everything.
+ */
+export function vmDownloadOffer(
+  draft: string,
+  entry: string | null,
+  validate: (download: VmDownloadAccess) => { readonly entry: string | null },
+): { readonly download: VmDownloadAccess; readonly known: boolean } | undefined {
+  const suggested = suggestedVmDownload(normalizeVmHostName(draft));
+  const known = suggested !== undefined;
+  if (!known && entry !== null) return undefined;
+  const download = suggested ?? {};
+  return validate(download).entry === null ? undefined : { download, known };
+}
 
 const NPM_REGISTRY: VmDownloadAccess = { registry: "npm" };
 
@@ -771,23 +772,33 @@ export function vmRowSwitchChange(
   return vmHostChange(row.entry, row.inherited ? null : "all");
 }
 
-/** What a VM may do at `hostname`, going by its access rows. */
-export function vmViewReach(view: VmAccessView, hostname: string): "all" | "download" | "blocked" {
-  const rows = view.network.filter(({ on, entry }) => on && vmHostMatches(entry, hostname));
-  if (rows.length === 0) return "blocked";
-  return rows.some((row) => (row.download ?? row.downloadOnlyBy) !== undefined)
-    ? "download"
-    : "all";
+/** The hosts a VM may reach, going by its access rows. */
+export function vmViewHosts({ network }: VmAccessView): VmReachableHosts {
+  const on = network.filter((row) => row.on);
+  return {
+    allowlist: on.filter(({ download }) => download === undefined).map(({ entry }) => entry),
+    downloadHosts: on.flatMap(({ entry, download }) =>
+      download === undefined ? [] : [{ host: entry, ...download }],
+    ),
+  };
 }
 
-/** The download-only entries that hold a VM to downloads at `hostname`. */
-export const vmDownloadEntries = (view: VmAccessView, hostname: string): ReadonlyArray<string> =>
-  view.network
-    .filter((row) => row.on && row.download !== undefined && vmHostMatches(row.entry, hostname))
-    .map((row) => row.entry);
+/** What a VM may do at `hostname`, going by its access rows. */
+export const vmViewReach = (view: VmAccessView, hostname: string) =>
+  vmHostReach(vmViewHosts(view), hostname);
+
+/** Whether pages still can't load some of the hosts they were refused. */
+export const vmPageStillBlocked = (
+  view: VmAccessView,
+  blocked: ReadonlyArray<VmPageBlockedHost>,
+): boolean =>
+  vmPageBlockedHosts(
+    vmViewHosts(view),
+    blocked.map(({ hostname }) => hostname),
+  ).length > 0;
 
 /** Lets a VM do everything at these entries. */
-export const vmAllowAllChange = (entries: ReadonlyArray<string>): VmAccessChange => ({
+const vmAllowAllChange = (entries: ReadonlyArray<string>): VmAccessChange => ({
   network: Object.fromEntries(entries.map((entry) => [entry, true])),
   downloads: Object.fromEntries(entries.map((entry) => [entry, false])),
 });
@@ -811,11 +822,8 @@ export function vmPageBlockedNotice(
   readonly change: VmAccessChange | null;
 } {
   const hosts = nameHosts(blocked.map(({ hostname }) => hostname));
-  const entries = [...new Set(blocked.flatMap(({ downloadOnly }) => downloadOnly))];
-  const why =
-    blocked.length === 1
-      ? resolve(msg("Pages can't use a download-only host."))
-      : resolve(msg("Pages can't use download-only hosts."));
+  const entries = [...new Set(blocked.flatMap(({ allow }) => allow))];
+  const why = resolve(msg("Pages can't use download-only hosts, or a wildcard that covers one."));
   const effect = canManage
     ? resolve(
         msg`Allowing all requests lets this page load from there, and lets everything in this thread's VM send data to ${{ hosts: nameHosts(entries) }}.`,
@@ -841,19 +849,11 @@ export function vmHostRows({
 }: VmHostLists): ReadonlyArray<{
   readonly entry: string;
   readonly download?: VmDownloadAccess;
-  /** The wildcard that makes this one download only too. */
-  readonly downloadOnlyBy?: string;
 }> {
   const downloads = new Set(vmNetworkDownloadHosts.map(({ host }) => host));
   const rows = [
     ...vmNetworkDownloadHosts.map(({ host, ...download }) => ({ entry: host, download })),
-    ...vmNetworkAllowlist
-      .filter((entry) => !downloads.has(entry))
-      .map((entry) => {
-        const sample = entry.replace(/^\*/u, "x");
-        const holder = vmNetworkDownloadHosts.find(({ host }) => vmHostMatches(host, sample));
-        return { entry, ...(holder === undefined ? {} : { downloadOnlyBy: holder.host }) };
-      }),
+    ...vmNetworkAllowlist.filter((entry) => !downloads.has(entry)).map((entry) => ({ entry })),
   ];
   return rows.sort((left, right) => (left.entry < right.entry ? -1 : 1));
 }

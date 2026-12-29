@@ -23943,8 +23943,7 @@
   "1e96f2a4557b4f66": "Also a private one.",
   "00006174378269c7": "Allow npm audit",
   "ef17ce0b5bf060f4": "Sends the registry the list of packages.",
-  "8382241e25091ab1": "Pages can't use a download-only host.",
-  "30870089e791f32d": "Pages can't use download-only hosts.",
+  "301147d40a94bb44": "Pages can't use download-only hosts, or a wildcard that covers one.",
   "cfcde265b738b25b": [
     "Allowing all requests lets this page load from there, and lets everything in this thread's VM send data to ",
     ["hosts"],
@@ -24077,7 +24076,6 @@
   "a521a77e8e0db299": "Hosts VM threads may reach over HTTPS on port 443, unless their project has its own allowlist. Everything else is blocked. *.example.com allows every name below example.com. Changes apply to running VMs at once.",
   "ed5f62d67bec9379": "registry.npmjs.org or *.example.com",
   "afb1aad05dd2a8d5": "Host to allow",
-  "219521e53b9d7df0": ["Held to downloads by ", ["host"]],
   "da3913c91333793c": "Allowed hosts",
   "a78dbcd2f64c2df9": ["Remove ", ["host"], " from the allowlist"],
   "53f644d89a2c3fa2": "Threads usually only download from this host.",

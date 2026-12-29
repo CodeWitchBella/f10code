@@ -8,6 +8,7 @@ import {
   isVmHostAllowlisted,
   normalizeVmHostName,
   vmHostMatches,
+  vmHostReach,
   type VmPageBlockedHost,
   type VmReachableHosts,
 } from "@t3tools/contracts";
@@ -31,21 +32,19 @@ const MAX_HEADER_LENGTH = 32 * 1024;
 /** Its host ends the way every address parser ends it: no user, escape, space or backslash. */
 const NAMED_HTTPS_URL = /^https:\/\/((?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]*\.?)(?::443)?(?:[/?#]|$)/i;
 
-/** Whether some name matches both entries. */
-const overlap = (left: string, right: string) =>
-  vmHostMatches(left, normalizeVmHostName(right)) ||
-  vmHostMatches(right, normalizeVmHostName(left));
-
 /**
  * The entries a VM's own pages may reach: its previews, visuals and MCP apps. Nothing can hold a
- * page's script to downloads, so each download-only host stays out, and with it every wildcard
- * that covers it: the headers below can't leave a name out of one.
+ * page's script to downloads, so download-only hosts stay out, and with them every wildcard that
+ * covers one: the headers below can't leave a name out of it. A host for all requests under a
+ * download-only wildcard is in.
  */
 export const vmPageHosts = ({
   allowlist,
   downloadHosts,
 }: VmReachableHosts): ReadonlyArray<string> =>
-  allowlist.filter((entry) => !downloadHosts.some(({ host }) => overlap(entry, host)));
+  allowlist.filter(
+    (entry) => !downloadHosts.some(({ host }) => vmHostMatches(entry, normalizeVmHostName(host))),
+  );
 
 /**
  * Of the hosts pages asked for, those they are refused only because of download-only entries. The
@@ -56,23 +55,24 @@ export function vmPageBlockedHosts(
   asked: Iterable<string>,
 ): ReadonlyArray<VmPageBlockedHost> {
   const pageHosts = vmPageHosts(hosts);
-  const downloadOnly = hosts.downloadHosts.map(({ host }) => host);
-  const entries = [...hosts.allowlist, ...downloadOnly];
-  return [...new Set([...asked].map(normalizeVmHostName))].flatMap((hostname) => {
-    if (LOCAL_NAME.test(hostname) || isVmHostAllowlisted(pageHosts, hostname)) return [];
-    const matching = entries.filter((entry) => vmHostMatches(entry, hostname));
-    if (matching.length === 0) return [];
-    // One entry has to let it through: the narrowest, which the fewest others hold back.
-    const narrowest = matching.reduce((best, entry) => (vmHostMatches(best, entry) ? entry : best));
-    return [
-      {
+  return [...new Set([...asked].map(normalizeVmHostName))]
+    .filter(
+      (hostname) =>
+        ENTRY.test(hostname) &&
+        !LOCAL_NAME.test(hostname) &&
+        !isVmHostAllowlisted(pageHosts, hostname) &&
+        vmHostReach(hosts, hostname) !== "blocked",
+    )
+    .map((hostname) => ({
+      hostname,
+      // An app can declare a wildcard, which every download-only host in it keeps out.
+      allow: [
         hostname,
-        downloadOnly: downloadOnly.filter(
-          (entry) => vmHostMatches(entry, hostname) || overlap(entry, narrowest),
-        ),
-      },
-    ];
-  });
+        ...hosts.downloadHosts
+          .map(({ host }) => host)
+          .filter((host) => host !== hostname && vmHostMatches(hostname, host)),
+      ],
+    }));
 }
 
 /**

@@ -1,6 +1,7 @@
 import { LegendList } from "@legendapp/list/react-native";
 import {
-  suggestedVmDownload,
+  vmDownloadOffer,
+  vmViewHosts,
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   VM_FORGE_ACCESS_LABELS,
@@ -224,22 +225,19 @@ export function VmAccessList({
                 detail:
                   row.blockedBy !== undefined
                     ? gt`Off while ${{ host: row.blockedBy }} is off`
-                    : row.downloadOnlyBy !== undefined
-                      ? gt`Held to downloads by ${{ host: row.downloadOnlyBy }}`
-                      : own && row.on && row.inherited
-                        ? task
-                          ? gt`Changed for this task`
-                          : gt`Changed for this thread`
-                        : own
-                          ? ownChoice(row.on)
-                          : undefined,
-                reach:
-                  row.on && row.downloadOnlyBy === undefined
-                    ? {
-                        download: row.download,
-                        onPick: (next) => void change(vmRowReachChange(row, next)),
-                      }
-                    : undefined,
+                    : own && row.on && row.inherited
+                      ? task
+                        ? gt`Changed for this task`
+                        : gt`Changed for this thread`
+                      : own
+                        ? ownChoice(row.on)
+                        : undefined,
+                reach: row.on
+                  ? {
+                      download: row.download,
+                      onPick: (next) => void change(vmRowReachChange(row, next)),
+                    }
+                  : undefined,
                 onToggle:
                   row.blockedBy === undefined
                     ? (on) => {
@@ -401,22 +399,12 @@ export function VmAccessList({
   });
 
   const networkRows = view?.network ?? [];
-  const onRows = networkRows.filter((row) => row.on);
+  const { allowlist, downloadHosts } =
+    view === null ? { allowlist: [], downloadHosts: [] } : vmViewHosts(view);
   const validate = (download?: VmDownloadAccess) =>
-    validateVmAllowlistEntry(
-      search,
-      onRows.filter((row) => row.download === undefined).map((row) => row.entry),
-      m,
-      {
-        downloadHosts: onRows.flatMap(({ entry, download }) =>
-          download === undefined ? [] : [{ host: entry, ...download }],
-        ),
-        download,
-      },
-    );
+    validateVmAllowlistEntry(search, allowlist, m, { downloadHosts, download });
   const validation = validate();
-  const suggestion = suggestedVmDownload(validation.entry);
-  const suggested = suggestion === undefined ? null : validate(suggestion).entry;
+  const offer = vmDownloadOffer(search, validation.entry, validate);
   // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
   const hostError =
     tried || !networkRows.some((row) => row.entry.toLowerCase().includes(term))
@@ -481,21 +469,20 @@ export function VmAccessList({
           >
             {hostError}
           </Text>
-        ) : adds && suggestion !== undefined && suggested !== null ? (
+        ) : null}
+        {adds && offer !== undefined && (offer.known || hostError !== null) ? (
           <View className="gap-2">
-            <Text textRole="footnote" className="px-1 text-foreground-muted">
-              <T>Threads usually only download from this host.</T>
-            </Text>
+            {offer.known ? (
+              <Text textRole="footnote" className="px-1 text-foreground-muted">
+                <T>Threads usually only download from this host.</T>
+              </Text>
+            ) : null}
             <Button
               label={gt`Add as download only`}
               tone="secondary"
-              onPress={() => addHost(suggestion)}
+              onPress={() => addHost(offer.download)}
             />
           </View>
-        ) : adds && validation.heldBy !== undefined ? (
-          <Text textRole="footnote" className="px-1 text-foreground-muted">
-            {gt`Held to downloads by ${{ host: validation.heldBy }}`}
-          </Text>
         ) : null}
       </View>
     );

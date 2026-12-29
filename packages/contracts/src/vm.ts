@@ -136,32 +136,34 @@ export const VmNetworkDownloadHosts = Schema.Array(VmNetworkDownloadHost).check(
   ),
 );
 
-/** The hosts a VM may reach. */
+/** The hosts a VM may reach. Which list decides for a host takes both: ask `vmHostReach`. */
 export interface VmReachableHosts {
-  /** For all requests, unless `downloadHosts` has the host too. */
+  /** For all requests, except names that a more specific entry of `downloadHosts` matches. */
   readonly allowlist: ReadonlyArray<string>;
+  /** Download only, except names that a more specific entry of `allowlist` matches. */
   readonly downloadHosts: ReadonlyArray<VmNetworkDownloadHost>;
 }
 
 /**
- * What a VM may do at `hostname`, as `normalizeVmHostName` returns it. Any download-only entry that
- * matches beats every one for all requests; the most specific says which kind of registry it is.
+ * What a VM may do at `hostname`, as `normalizeVmHostName` returns it. The most specific entry of
+ * both lists decides: its own name, else the longest wildcard. One on both lists is download only.
  */
 export function vmHostReach(
-  hosts: VmReachableHosts,
+  { allowlist, downloadHosts }: VmReachableHosts,
   hostname: string,
 ): "blocked" | "all" | VmDownloadAccess {
-  const specificity = ({ host }: VmNetworkDownloadHost) =>
-    host.startsWith("*.") ? host.length : Number.MAX_SAFE_INTEGER;
-  const download = hosts.downloadHosts
-    .filter(({ host }) => vmHostMatches(host, hostname))
-    .reduce<VmNetworkDownloadHost | undefined>(
-      (best, entry) =>
-        best === undefined || specificity(entry) > specificity(best) ? entry : best,
-      undefined,
-    );
-  if (download !== undefined) return download;
-  return isVmHostAllowlisted(hosts.allowlist, hostname) ? "all" : "blocked";
+  let best = 0;
+  let reach: "blocked" | "all" | VmDownloadAccess = "blocked";
+  const consider = (entry: string, next: "all" | VmDownloadAccess) => {
+    // Of the entries that match one name, each ends in the next: `*.b.c` is `.b.c`, below `a.b.c`.
+    const { length } = normalizeVmHostName(entry).replace(/^\*/u, "");
+    if (length <= best || !vmHostMatches(entry, hostname)) return;
+    best = length;
+    reach = next;
+  };
+  for (const download of downloadHosts) consider(download.host, download);
+  for (const entry of allowlist) consider(entry, "all");
+  return reach;
 }
 
 /** Whether a download-only host takes the audit requests of npm and the tools like it. */
@@ -171,8 +173,8 @@ export const allowsNpmAudit = ({ registry, audit }: VmDownloadAccess): boolean =
 /** A host that a VM's page was refused, since pages can't be held to downloads. */
 export const VmPageBlockedHost = Schema.Struct({
   hostname: Schema.String,
-  /** The download-only entries that must take all requests for pages to load it. */
-  downloadOnly: Schema.Array(Schema.String),
+  /** The entries that must take all requests for pages to load it: the host, as an entry of its own. */
+  allow: Schema.Array(Schema.String),
 });
 export type VmPageBlockedHost = typeof VmPageBlockedHost.Type;
 
@@ -597,8 +599,6 @@ export const VmAccessView = Schema.Struct({
       download: Schema.optionalKey(VmDownloadAccess),
       /** What the settings say of that, which it returns to when the thread's change is reset. */
       inheritedDownload: Schema.optionalKey(VmDownloadAccess),
-      /** A download-only wildcard that covers this entry, which is download only with it. */
-      downloadOnlyBy: Schema.optionalKey(Schema.String),
     }),
   ),
   credentials: Schema.Array(

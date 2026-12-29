@@ -503,7 +503,8 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   project live for the rest. Never drop a choice because it equals the settings: they can widen
   later, and it, or a copy of it, would widen with them. An off host also beats a wildcard that
   covers it, an off credential a wildcard's, and a credential reaches no host that isn't allowed.
-  Download only sits between off and on: any such entry that matches a host beats every one for all requests.
+  Between download only and all requests, the most specific entry of both lists decides, so either can
+  be the exception to a wildcard of the other. Never match one list alone: ask `vmHostReach`.
   A client may lose a draft's choices only where the user sees it before sending, so load balancing
   never moves a draft that has some.
 - **Losing access closes what is open.** On every change of settings or a thread's own access the
