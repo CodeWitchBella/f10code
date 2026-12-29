@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/vm-access";
 import { type ScopedThreadRef, VM_WORKSPACE_PATH, vmThreadFolder } from "@t3tools/contracts";
 import { vmAllowsLoad } from "@t3tools/shared/pageNetwork";
+import { parseUrl } from "@t3tools/shared/url";
 import { Atom } from "effect/reactivity";
 import { createContext, useContext } from "react";
 
@@ -122,7 +123,7 @@ export function useMayLoad(ref: ScopedThreadRef | null | undefined): (url: strin
   return (url) => {
     // An embedded image's address can be megabytes long.
     if (/^(?:data|blob):/iu.test(url)) return true;
-    const target = URL.parse(url, documentBase());
+    const target = parseUrl(url, documentBase());
     // The app's own address would answer with the user's rights. By host, since a page on https
     // loads an http image over https.
     if (target?.host === window.location.host && /^https?:$/u.test(target.protocol)) return false;

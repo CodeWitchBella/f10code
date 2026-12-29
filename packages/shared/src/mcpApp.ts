@@ -1,6 +1,7 @@
 import * as Predicate from "effect/Predicate";
 
 import { deviceLoopbackAddress } from "./hostClassification.ts";
+import { parseUrl } from "./url.ts";
 
 export const MCP_APP_PROTOCOL_VERSION = "2026-01-26";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
@@ -242,7 +243,7 @@ export function mcpAppConnectionAllowlist(
     for (const domain of domains ?? []) {
       // The header matches WebSockets as http(s).
       const origin = domain.toLowerCase().replace(/^ws/, "http");
-      const url = URL.parse(origin);
+      const url = parseUrl(origin);
       if (url === null || url.hostname !== /\/\/([^:]+)/.exec(origin)![1]) continue;
       patterns.add(`"${url.origin}/*"`);
       // In a policy, an `http:` or `ws:` source allows the secure address too.

@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
 import type { ThemeAppearance } from "./themePalettes.ts";
+import { parseUrl } from "./url.ts";
 
 export class HtmlRenderBrowserError extends Schema.TaggedError<HtmlRenderBrowserError>()(
   "HtmlRenderBrowserError",
@@ -99,7 +100,7 @@ const decodeLogEntryAdded = Schema.decodeUnknownOption(
 /** The host a NO_NETWORK_ERROR is about, `http://<host>` where HTTP was the reason. */
 const refusedHost = (text: string) => {
   const address = /^[^']*'([^']*)'/.exec(text)?.[1] ?? text.slice(text.lastIndexOf(" ") + 1);
-  const url = URL.parse(address);
+  const url = parseUrl(address);
   if (url === null || !/^(?:https?|wss?):$/.test(url.protocol)) return undefined;
   return url.protocol === "http:" ? `http://${url.hostname}` : url.hostname;
 };

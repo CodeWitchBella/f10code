@@ -1,4 +1,6 @@
 /** Schemes the browser engine loads itself; every other scheme names an app the OS opens. */
+import { parseUrl } from "./url.ts";
+
 const BROWSER_PROTOCOLS = [
   "about:",
   "blob:",
@@ -17,6 +19,6 @@ const browserProtocols: ReadonlySet<string> = new Set(BROWSER_PROTOCOLS);
 
 /** The normalized URL when it is an app link, such as `obsidian:` or `mailto:`, otherwise null. */
 export function appLinkUrl(rawUrl: string): string | null {
-  const url = URL.parse(rawUrl);
+  const url = parseUrl(rawUrl);
   return url === null || browserProtocols.has(url.protocol) ? null : url.href;
 }

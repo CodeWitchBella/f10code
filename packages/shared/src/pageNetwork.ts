@@ -7,6 +7,7 @@
 import { isVmHostAllowlisted, normalizeVmHostName } from "@t3tools/contracts";
 
 import type { McpAppCsp } from "./mcpApp.ts";
+import { parseUrl } from "./url.ts";
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const NAME = `(?:${LABEL}\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?`;
@@ -71,7 +72,7 @@ function pageHosts(allowlist: ReadonlyArray<string>): ReadonlyArray<string> {
     const name = ENTRY.exec(host)?.[2];
     if (name === undefined || LOCAL_NAME.test(name)) continue;
     // A name the URL parser refuses or rewrites would stand for another host.
-    if (URL.parse(`https://${name}/`)?.hostname === name) hosts.add(host);
+    if (parseUrl(`https://${name}/`)?.hostname === name) hosts.add(host);
   }
   return [...hosts];
 }

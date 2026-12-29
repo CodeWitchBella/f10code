@@ -1,3 +1,4 @@
+import { parseUrl } from "@t3tools/shared/url";
 import { getMessages, msg } from "gt-react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -39,7 +40,7 @@ export function openPageLink(
   open: (url: string) => void,
 ) {
   if (!isSealedFrameFocused(frame)) return;
-  const url = URL.parse(requestedUrl)?.href;
+  const url = parseUrl(requestedUrl)?.href;
   if (url === undefined) return;
   const view = sealedFrameHost(frame).ownerDocument.defaultView ?? window;
   const now = performance.now();
