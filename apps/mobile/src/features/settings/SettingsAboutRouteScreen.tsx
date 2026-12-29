@@ -12,6 +12,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { isInstalledFromPlay } from "../../native/androidInstaller";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -192,7 +193,14 @@ function AppUpdateSections() {
 
   return (
     <>
-      <SettingsSection title={gt`Updates`}>
+      <SettingsSection
+        title={gt`Updates`}
+        footer={
+          isInstalledFromPlay()
+            ? gt`This checks for the updates the app downloads itself. Others come from Google Play.`
+            : undefined
+        }
+      >
         <SettingsRow
           icon="arrow.clockwise"
           label={gt`Check for updates`}
