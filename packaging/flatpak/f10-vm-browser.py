@@ -285,6 +285,8 @@ def watch(inside):
         if free_memory() < LEAST_FREE_MEMORY:
             end_all(EXIT_MEMORY, "this computer is out of memory")
         if not ready:
+            if time.monotonic() > deadline:
+                end_all(EXIT_SANDBOX, "Chrome's own sandbox didn't start")
             # The sandbox that zypak asked the portal for, and Chrome's own within it. Its first process is
             # bubblewrap's own, which starts nothing more and runs before Chrome's, with Chrome's
             # arguments in its own. Ubuntu's AppArmor refuses to have it limited. Any process may show
@@ -296,16 +298,15 @@ def watch(inside):
             if alone and any(map(is_zygote, boxed)):
                 new = boxed - limited
                 for pid in new:
-                    with contextlib.suppress(ProcessLookupError):
+                    # AppArmor also refuses it for the second process until that one runs Chrome's.
+                    with contextlib.suppress(ProcessLookupError, PermissionError):
                         limit(pid)
-                limited |= new
-                # One of them may have started another before it was limited.
+                        limited.add(pid)
+                # One of them may have started another before it was limited, or was refused.
                 if new:
                     continue
                 ready = True
                 print("ready", flush=True)
-            elif time.monotonic() > deadline:
-                end_all(EXIT_SANDBOX, "Chrome's own sandbox didn't start")
         time.sleep(POLL_SECONDS)
 
 
