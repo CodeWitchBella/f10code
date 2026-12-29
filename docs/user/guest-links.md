@@ -14,18 +14,20 @@ Share one thread with someone in their browser, without an account. They follow 
 2. Create the link, copy it and send it. It is shown only once.
 3. The guest opens it, chooses **Join** and enters a name.
 
+The Android app does all of this too. There, press and hold the thread in the list, or open its menu in the thread. Guests always join from a browser: the app doesn't open guest links.
+
 One link works for 24 hours, in up to 8 browsers, for example on the guest's laptop and phone. A thread has one guest at a time, and a new link ends the current one. A computer can have 16 guest links at once.
 
 A guest's message appears at the end of the thread, and the sidebar shows **Request**. **Send** runs it like a message of yours, with the thread's permission mode, so read the text and files first. Up to 3 messages can wait at a time; the guest can send more once you answer.
 
 ## End access
 
-The sidebar marks shared threads: a chain while the link is open, a person while a guest is in. The **Settled** header has the same mark when a thread inside is shared. The thread's menu, the header and the command palette have:
+The sidebar marks shared threads: a chain while the link is open, a person while a guest is in. The **Settled** header has the same mark when a thread inside is shared. The thread's menu, the header (on Android, the line above the message box) and the command palette have:
 
 - **Revoke guest link**: nobody else can join. A guest who is already in stays.
 - **Remove guest**: ends access at once in every browser they joined from, and closes the link. Messages that still wait are deleted.
 
-**Settings → Sharing & access → Guests** lists the guests and open links of all threads.
+**Settings → Sharing & access → Guests** lists the guests and open links of all threads. On Android, that list is under **Settings → Environments**: choose the environment, then **Devices**.
 
 Archiving or deleting a thread removes its guest, ends the link and deletes messages that still wait. F10 Code always asks first. Unarchiving the thread, or **Undo**, doesn't bring the guest back.
 

@@ -61,6 +61,8 @@ Candidates not yet decided on: each needs a yes before it moves to a section abo
 it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12).
 
 - **Choose how long a guest link lasts.** Fixed at 24 hours. Asked for on 2026-12-28.
+- **Say that a device's clock is wrong.** An encrypted connection fails when the device's clock is hours
+  off, and nothing tells the user why. Found 2026-12-29.
 - **HTML visuals for guests.** The guest page shows a line of text instead; [hidden.md](hidden.md) says what
   it takes.
 - **A smaller guest page.** It loads 6.25 MB of scripts, since the timeline it shares with the app pulls in the
