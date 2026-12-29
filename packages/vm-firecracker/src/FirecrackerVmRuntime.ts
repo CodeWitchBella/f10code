@@ -177,6 +177,24 @@ const GRACEFUL_STOP = Duration.seconds(5);
 const requestReboot = (apiSocket: string, agent: GuestAgent.GuestAgentTarget) =>
   HAS_CTRL_ALT_DEL ? sendCtrlAltDel(apiSocket) : GuestAgent.shutDown(agent);
 const GUEST_SYNC_TIMEOUT = Duration.seconds(10);
+const GUEST_LEFTOVERS_TIMEOUT = Duration.seconds(2);
+/**
+ * Exits with `NOTHING_LEFT` when the agent user runs only this and Claude's own session, whose
+ * leader is `/opt/claude`'s binary and which resumes by itself. Claude gives each shell a session
+ * of its own. It looks twice: a process killed just before may take a moment to go.
+ */
+const NOTHING_LEFT = 3;
+const GUEST_LEFTOVERS = `runs() {
+  for process in /proc/[0-9]*; do
+    [ -O "$process" ] && read -r stat 2>/dev/null < "$process/stat" || continue
+    set -- \${stat##*) }
+    [ "$1" = Z ] || [ "$4" = $$ ] && continue
+    case $(readlink "/proc/$4/exe") in /opt/claude/*) continue ;; esac
+    return 0
+  done
+  return 1
+}
+runs && sleep 0.1 && runs || exit ${NOTHING_LEFT}`;
 const TERMINATE_GRACE = Duration.seconds(2);
 const KILL_GRACE = Duration.seconds(1);
 const MAX_EXEC_OUTPUT = 4 * 1024 * 1024;
@@ -354,8 +372,9 @@ interface ThreadPaths {
   /** Delete VM leaves it alone in the directory: the thread's VM existed. */
   readonly deleted: string;
   /**
-   * There from each boot until a stop somebody asked for. A cold boot that finds it lost what ran,
-   * whatever ended the VM: a failed or dropped snapshot, a crash, or a server that died.
+   * There from each start until a stop somebody asked for, or a hibernate with nothing left running.
+   * A cold boot that finds it lost what ran, whatever ended the VM: a failed or dropped snapshot, a
+   * crash, or a server that died. Holds `update` once that is known to be why.
    */
   readonly unstopped: string;
   /**
@@ -1285,6 +1304,20 @@ const make = Effect.gen(function* () {
         { concurrency: "unbounded", discard: true },
       ).pipe(Effect.timeout(GUEST_SYNC_TIMEOUT), Effect.ignore);
     }
+    const nothingLeft = yield* runHelperCommand(
+      vm,
+      ["/bin/bash", "-c", GUEST_LEFTOVERS],
+      "exec",
+    ).pipe(
+      Effect.timeout(GUEST_LEFTOVERS_TIMEOUT),
+      Effect.map(({ code }) => code === NOTHING_LEFT),
+      Effect.orElseSucceed(() => false),
+    );
+    const endVm = (how: Parameters<typeof stopVm>[2]) =>
+      (nothingLeft
+        ? fs.remove(paths.unstopped, { force: true }).pipe(Effect.ignore)
+        : Effect.void
+      ).pipe(Effect.andThen(stopVm(entry, vm, how)));
     const awake = yield* Deferred.make<void>();
     vm.paused = awake;
     const wake = Effect.suspend(() => {
@@ -1355,7 +1388,7 @@ const make = Effect.gen(function* () {
               ),
               Effect.isSuccess,
             );
-            yield* stopVm(entry, vm, kept ? "hibernated" : "kill");
+            yield* endVm(kept ? "hibernated" : "kill");
             if (kept && reason === "idle") yield* Effect.logInfo("Hibernated an idle VM", { vmId });
           }),
         );
@@ -1371,13 +1404,13 @@ const make = Effect.gen(function* () {
         yield* Effect.logWarning("Could not resume a VM after a hibernate; stopping it", {
           vmId,
         });
-        return yield* stopVm(entry, vm, stopHow);
+        return yield* endVm(stopHow);
       }
       yield* wake;
       // As the idle stop did before hibernation; a VM in use retries at its next idle timeout.
       if ((!paused || (idle && !created)) && !inUse()) {
         yield* Effect.logWarning("Could not hibernate a VM; stopping it", { vmId, reason });
-        return yield* stopVm(entry, vm, stopHow);
+        return yield* endVm(stopHow);
       }
       if (vsockReset) yield* reattachPersistent(entry, vm);
       yield* Effect.logInfo("Kept an idle VM running: it has open sessions or connections", {
@@ -2377,11 +2410,14 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.onError(() => cleanup));
     });
 
-    const markUnstopped = fs
-      .writeFile(paths.unstopped, new Uint8Array())
-      .pipe(
-        Effect.catch((cause) => Effect.logWarning("Could not mark a started VM", { vmId, cause })),
-      );
+    const markUnstopped = (cause: "" | "update") =>
+      fs
+        .writeFileString(paths.unstopped, cause)
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not mark a started VM", { vmId, cause }),
+          ),
+        );
 
     // Restorable only while a cold boot would run over the same files, and the thread's links are
     // still those files.
@@ -2426,7 +2462,7 @@ const make = Effect.gen(function* () {
       );
       if (Option.isSome(restored)) {
         yield* Effect.logInfo("Restored a hibernated VM", { vmId });
-        yield* markUnstopped;
+        yield* markUnstopped("");
         return { vm: restored.value, createdDisk, restored: true };
       }
       // The guest may have run on past its memory before it failed, so nothing may resume from it.
@@ -2459,20 +2495,26 @@ const make = Effect.gen(function* () {
       setup = remade.setup;
       remake = { vmId, ...(remade.missing === undefined ? {} : { missing: remade.missing }) };
     }
+    // What an earlier boot that failed or was left already found, or undefined with nothing lost.
+    let lost = createdDisk
+      ? undefined
+      : yield* fs.readFileString(paths.unstopped).pipe(Effect.orElseSucceed(() => undefined));
+    if (lost !== undefined && changedByUpdate(changed ?? [])) {
+      lost = "update";
+      yield* markUnstopped("update");
+    }
     // Together, as the caller may leave during this boot: without the snapshot they are gone.
     yield* discardHibernation(paths).pipe(
       Effect.mapError(fail("start")),
       Effect.andThen(losePersistent(entry)),
       Effect.uninterruptible,
     );
-    // A snapshot without the mark is from before VMs had one.
-    const lost = !createdDisk && (recorded !== undefined || (yield* exists(paths.unstopped)));
     const vm = yield* launch(undefined);
-    yield* markUnstopped;
-    if (lost) {
+    yield* markUnstopped("");
+    if (lost !== undefined) {
       yield* PubSub.publish(freshStarts, {
         vmId,
-        cause: changedByUpdate(changed ?? []) ? ("update" as const) : ("other" as const),
+        cause: lost === "update" ? ("update" as const) : ("other" as const),
       });
     }
     if (remake !== undefined) yield* PubSub.publish(setupRemakes, remake);
@@ -2682,14 +2724,14 @@ const make = Effect.gen(function* () {
     } satisfies VmPersistentProcess;
   });
 
-  // Host-side helper commands (the guest `sync`); they hold no idle lease of their own.
+  // Host-side helper commands (the guest `sync`, what still runs); they hold no idle lease of their own.
   const runHelperCommand = Effect.fn("VmRuntime.runHelperCommand")(function* (
     vm: RunningVm,
     command: ReadonlyArray<string>,
     operation: VmCommandError["operation"],
   ) {
     const child = yield* agentOpen(vm, { command }, operation);
-    yield* child.exit;
+    return yield* child.exit;
   }, Effect.scoped);
 
   const peek = Effect.fnUntraced(

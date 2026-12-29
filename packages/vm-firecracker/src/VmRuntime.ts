@@ -500,8 +500,9 @@ export class VmRuntime extends Context.Reference<{
    */
   readonly setupRemakes: Stream.Stream<VmSetupRemake>;
   /**
-   * Every cold boot of a VM that ended or lost its saved memory without `stop`: its snapshot no
-   * longer fit or didn't load, expired or had no room, or the VM or its server died.
+   * Every cold boot of a VM that lost what ran in it without `stop`: its snapshot no longer fit or
+   * didn't load, expired or had no room, or the VM or its server died. Not after a hibernate that
+   * found nothing running but Claude.
    */
   readonly freshStarts: Stream.Stream<VmFreshStarted>;
   /**

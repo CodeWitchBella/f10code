@@ -8409,8 +8409,8 @@
     ["path"],
     "\"."
   ],
-  "8753af244a920fdd": "La VM se inició desde cero tras una actualización. Todo lo que seguía ejecutándose en ella ha terminado.",
-  "ec3ae27502371df3": "La VM se inició desde cero en lugar de reanudarse. Todo lo que seguía ejecutándose en ella ha terminado.",
+  "fb25818c5c8eaf37": "La VM se inició desde cero tras una actualización. Todo lo que seguía ejecutándose en ella ha terminado.",
+  "69b7e4fabaaac1c7": "La VM se inició desde cero en lugar de reanudarse. Todo lo que seguía ejecutándose en ella ha terminado.",
   "296c5fe93457b38b": "Un arranque posterior ya la tuvo.",
   "e21c125eb4b3a316": "Se volverá a intentar la próxima vez que arranque la VM.",
   "e8f8c6d9d4065968": [

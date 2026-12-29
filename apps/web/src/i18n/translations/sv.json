@@ -3952,8 +3952,8 @@
     ["path"],
     "” för att ta bort den i stället."
   ],
-  "8753af244a920fdd": "VM:en startade på nytt efter en uppdatering. Allt som fortfarande kördes i den har avslutats.",
-  "ec3ae27502371df3": "VM:en startade på nytt i stället för att återupptas. Allt som fortfarande kördes i den har avslutats.",
+  "fb25818c5c8eaf37": "VM:en startade på nytt efter en uppdatering. Allt som fortfarande kördes i den har avslutats.",
+  "69b7e4fabaaac1c7": "VM:en startade på nytt i stället för att återupptas. Allt som fortfarande kördes i den har avslutats.",
   "296c5fe93457b38b": "En senare uppstart fick den.",
   "e21c125eb4b3a316": "Ett nytt försök görs nästa gång VM:en startas om.",
   "e8f8c6d9d4065968": [

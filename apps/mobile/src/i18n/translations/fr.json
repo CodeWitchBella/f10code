@@ -8430,8 +8430,8 @@
     ["path"],
     " »."
   ],
-  "8753af244a920fdd": "La VM a redémarré à neuf après une mise à jour. Tout ce qui y tournait encore s’est arrêté.",
-  "ec3ae27502371df3": "La VM a redémarré à neuf au lieu de reprendre. Tout ce qui y tournait encore s’est arrêté.",
+  "fb25818c5c8eaf37": "La VM a redémarré à neuf après une mise à jour. Tout ce qui y tournait encore s’est arrêté.",
+  "69b7e4fabaaac1c7": "La VM a redémarré à neuf au lieu de reprendre. Tout ce qui y tournait encore s’est arrêté.",
   "296c5fe93457b38b": "Un démarrage ultérieur l'a obtenue.",
   "e21c125eb4b3a316": "Une nouvelle tentative aura lieu au prochain démarrage complet de la VM.",
   "e8f8c6d9d4065968": [

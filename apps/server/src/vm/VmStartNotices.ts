@@ -80,26 +80,39 @@ const reportFreshStarts = Effect.fn("VmStartNotices.reportFreshStarts")(function
   const ids = yield* IdAllocator.IdAllocatorV2;
 
   const report = Effect.fn("VmStartNotices.reportFreshStart")(
-    function* ({ vmId, cause }: VmFreshStarted) {
-      for (const { id: threadId } of yield* vmMembers(vmId)) {
-        yield* writeVmNotice(threadId, {
-          id: TurnItemId.make(`turn-item:vm-fresh:${yield* ids.allocate.event({ threadId })}`),
-          title: "VM started fresh",
-          message:
-            cause === "update"
-              ? "The VM started fresh after an update. Anything left running in it has ended."
-              : "The VM started fresh instead of resuming. Anything left running in it has ended.",
-          level: "info",
-          vmFreshStart: { cause },
-        });
-      }
+    function* (threadId: ThreadId, cause: VmFreshStarted["cause"]) {
+      yield* writeVmNotice(threadId, {
+        id: TurnItemId.make(`turn-item:vm-fresh:${yield* ids.allocate.event({ threadId })}`),
+        title: "VM started fresh",
+        message:
+          cause === "update"
+            ? "The VM started fresh after an update. What was running in it has ended."
+            : "The VM started fresh instead of resuming. What was running in it has ended.",
+        level: "info",
+        vmFreshStart: { cause },
+      });
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not record a fresh start of a VM", { cause }),
     ),
   );
 
-  yield* starts.pipe(Stream.runForEach(report));
+  yield* starts.pipe(
+    Stream.runForEach(({ vmId, cause }) =>
+      vmMembers(vmId).pipe(
+        Effect.flatMap((threads) =>
+          Effect.forEach(
+            threads.filter(({ archivedAt }) => archivedAt === null),
+            ({ id }) => report(id, cause),
+            { discard: true },
+          ),
+        ),
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not record a fresh start of a VM", { cause }),
+        ),
+      ),
+    ),
+  );
 });
 
 export const layer = Layer.effectDiscard(

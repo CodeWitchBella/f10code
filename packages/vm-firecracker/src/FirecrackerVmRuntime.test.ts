@@ -1114,9 +1114,9 @@ describe("FirecrackerVmRuntime", () => {
           );
           assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
           assert.equal(yield* sleeper(resized), "");
-          // The three boots that lost a snapshot nobody discarded: no restore, first boot or start
-          // after a stop.
-          assert.deepEqual(yield* Queue.takeN(lost, 3), ["other", "other", "other"]);
+          // The two boots that lost a sleeper: no restore, first boot, start after a stop, or boot
+          // of a VM that hibernated with nothing running.
+          assert.deepEqual(yield* Queue.takeN(lost, 2), ["other", "other"]);
           assert.equal(yield* Queue.size(lost), 0);
         }).pipe(
           Effect.provide(Logger.layer([logger])),

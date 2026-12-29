@@ -232,7 +232,7 @@ export const VmSetupMissing = Schema.Struct({
 export type VmSetupMissing = typeof VmSetupMissing.Type;
 
 /**
- * A VM booted fresh though nobody had stopped it, so what ran in it ended. `update`: the app now
+ * A VM booted fresh though nobody had stopped it, and what ran in it ended. `update`: the app now
  * boots VMs over other files or settings than the saved one had.
  */
 export const VmFreshStart = Schema.Struct({ cause: Schema.Literals(["update", "other"]) });
