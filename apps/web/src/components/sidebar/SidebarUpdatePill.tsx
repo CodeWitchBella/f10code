@@ -329,12 +329,7 @@ function SidebarUpdateControl() {
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
-  // A ready installer stays on the version the user confirmed. Only a download refreshes the feed.
-  const everything = useUpdateEverything(
-    localUpdateVersion,
-    undefined,
-    isConfirmingEverything && action === "download",
-  );
+  const everything = useUpdateEverything(localUpdateVersion);
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
   const runsEverything = everything.hasUpdates && !isDownloading;
@@ -400,9 +395,10 @@ function SidebarUpdateControl() {
       setIsConfirmingEverything(true);
       // Machines that still cache an older latest version add their rows while the dialog is open.
       setProviderCheck("dialog");
-      // With no app update on offer, a newer build found now adds this app's row too.
+      // Servers get the version this app moves to, so look for the newest first. A ready installer
+      // stays on the version it holds.
       const appCheck =
-        bridge && action === "none" && canCheckForUpdate(state)
+        bridge && action !== "install" && canCheckForUpdate(state)
           ? bridge.checkForUpdate()
           : undefined;
       void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>

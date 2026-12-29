@@ -11,12 +11,7 @@ import {
   type ServerConfig,
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
-import {
-  cliReleaseChannelOf,
-  crossesReleaseTrack,
-  releaseTrackOf,
-  type ReleaseTrack,
-} from "@t3tools/shared/cliRelease";
+import { cliReleaseChannelOf, releaseTrackOf, type ReleaseTrack } from "@t3tools/shared/cliRelease";
 import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { formatConjunctionList } from "@t3tools/client-runtime/list-format";
@@ -106,29 +101,15 @@ const serverRelease = (
   track: config.environment.releaseTrack,
 });
 
-/** The registry can know a release this app's own check has not found yet, which raises the version
- * servers move to. The caller asked for the app's track. */
-export function resolveFleetTargetVersion(
-  appTarget: string,
-  registryVersion: string | null,
-): string {
-  return registryVersion !== null &&
-    !crossesReleaseTrack(appTarget, registryVersion) &&
-    compareSemverVersions(registryVersion, appTarget) > 0
-    ? registryVersion
-    : appTarget;
-}
-
 /** Skip current and app-hosted servers; the latter update with the app and would relaunch mid-run.
- * Desktop-managed servers use their own feed. A Flatpak's can lag behind the registry, so it moves to
- * `flatpakVersion`, the one this app found. Each server's updater checks that it can install the
- * release before it restarts, so no registry precheck runs here. */
+ * Desktop-managed servers install the newest build their own feed has, which can be older than
+ * `targetVersion`. Each server's updater checks that it can install the release before it restarts,
+ * so no registry precheck runs here. */
 export function collectServerUpdateTargets(
   machines: ReadonlyArray<UpdateEverythingMachine>,
   targetVersion: string,
   resolve: MessageResolver = mSource,
   targetTrack: ReleaseTrack = releaseTrackOf(targetVersion, undefined),
-  flatpakVersion: string = targetVersion,
 ): {
   readonly targets: ServerUpdateTarget[];
   readonly skipped: SkippedMachine[];
@@ -138,13 +119,9 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
-    const machineVersion =
-      config?.environment.capabilities.serverInstallation?.kind === "flatpak"
-        ? flatpakVersion
-        : targetVersion;
     if (
       config !== null &&
-      resolveVersionMismatch(config.environment.serverVersion, machineVersion) === null
+      resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
     ) {
       continue;
     }
@@ -190,7 +167,7 @@ export function collectServerUpdateTargets(
       selfUpdate,
       installation: config.environment.capabilities.serverInstallation,
       desktopAppUpdate,
-      targetVersion: machineVersion,
+      targetVersion,
     };
     targets.push(target);
   }
