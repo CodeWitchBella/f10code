@@ -101,7 +101,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
 
 - **Leftovers of the ready-to-announce cut** (2026-12-25):
   - After removing an environment, Android stays on a nearly empty "no longer saved" page.
-  - File links in a VM thread's side chat are copy-only, since the Files panel belongs to its parent.
   - `mobile:metrics` and `mobile-behavior` with a release build can't pair, as those pair directly.
 
 - **Named access presets** for VM threads, like the environments in Claude Code's cloud, on top of

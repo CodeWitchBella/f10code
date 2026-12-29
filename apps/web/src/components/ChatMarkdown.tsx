@@ -27,6 +27,8 @@ import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   SOURCE_CONTROL_MEDIA_ASSET,
+  threadVmId,
+  vmThreadFolder,
   vmWorkspaceCwd,
   isVmThreadFolderFile,
 } from "@t3tools/contracts";
@@ -1218,8 +1220,8 @@ function useChatMarkdownState(
     );
   };
   const threadPanelRoot = (ref: ScopedThreadRef) => {
-    if (!hostFiles) return guestFolder;
     const shell = readThreadShell(ref);
+    if (!hostFiles) return shell === null ? guestFolder : vmThreadFolder(shell);
     return (
       shell?.worktreePath ??
       projects.find(
@@ -1227,12 +1229,23 @@ function useChatMarkdownState(
       )?.workspaceRoot
     );
   };
-  // Another thread's panel, as a side chat uses, reads that thread's files, not this guest's.
-  const ownsPanel = () =>
-    threadRef !== undefined &&
-    scopedThreadKey(rightPanelHostRef(threadRef)) === scopedThreadKey(threadRef);
+  // A subagent's links open in its parent's panel, which reads the parent's VM. The same path in
+  // another VM is another file, so unless both are known to share one, the links are copy-only.
+  const panelReadsGuest = () => {
+    if (!threadRef) return false;
+    const panelRef = rightPanelHostRef(threadRef);
+    if (scopedThreadKey(panelRef) === scopedThreadKey(threadRef)) return true;
+    const own = readThreadShell(threadRef);
+    const panel = readThreadShell(panelRef);
+    return (
+      panelRef.environmentId === threadRef.environmentId &&
+      own?.isolation === "vm" &&
+      panel?.isolation === "vm" &&
+      threadVmId(own) === threadVmId(panel)
+    );
+  };
   const openFileInPanel = (fileLinkMeta: MarkdownFileLinkMeta, panelPath: string) => {
-    if (!threadRef || (!hostFiles && !ownsPanel())) return;
+    if (!threadRef || (!hostFiles && !panelReadsGuest())) return;
     // The panel reads relative paths from its host thread's folder. A pull request body's `cwd` is
     // the checkout of its repository, and a side chat's can be its own folder.
     const panelRoot = threadPanelRoot(rightPanelHostRef(threadRef));
@@ -1336,7 +1349,7 @@ function useChatMarkdownState(
     const panelPath = hostFiles
       ? (fileLinkMeta.workspaceRelativePath ??
         (!canPreviewMedia && isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null))
-      : ownsPanel()
+      : panelReadsGuest()
         ? (fileLinkMeta.workspaceRelativePath ??
           (isVmThreadFolderFile(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null))
         : null;

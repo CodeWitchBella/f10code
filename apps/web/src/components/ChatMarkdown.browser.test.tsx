@@ -137,12 +137,15 @@ vi.mock(import("../localApi"), async (original) => {
   };
 });
 const threadWorktrees = vi.hoisted(() => new Map<string, string>());
+const vmShells = vi.hoisted(() => new Map<string, object>());
 vi.mock(import("../state/entities"), async (original) => {
   const actual = await original();
   return {
     ...actual,
     useWebsiteIconsAllowed: () => true,
     readThreadShell: ((ref: { threadId: string }) => {
+      const vmShell = vmShells.get(ref.threadId);
+      if (vmShell !== undefined) return { id: ref.threadId, isolation: "vm", ...vmShell };
       const worktreePath = threadWorktrees.get(ref.threadId);
       return worktreePath === undefined ? actual.readThreadShell(ref as never) : { worktreePath };
     }) as never,
@@ -958,6 +961,38 @@ describe("ChatMarkdown in a VM thread", () => {
     // The same reply in a host thread does reach the host.
     await screen.rerender(links(true));
     expect(screen.container.querySelector('[draggable="true"]')).not.toBeNull();
+  });
+
+  it("opens a subagent's files in its parent's panel only when both are known to share a VM", async () => {
+    setup();
+    const environmentId = EnvironmentId.make("host-linux");
+    const parent = { environmentId, threadId: ThreadId.make("vm-parent") };
+    using openFile = vi.spyOn(useRightPanelStore.getState(), "openFile");
+    workspaceSearch.mockResolvedValue(AsyncResult.success({ entries: [] }));
+    onTestFinished(() => vmShells.clear());
+    const opened = async (threadId: string) => {
+      openFile.mockClear();
+      const threadRef = { environmentId, threadId: ThreadId.make(threadId) };
+      const unhost = hostRightPanel(threadRef, parent);
+      await using screen = await render(
+        <HostFilesContext value={false}>
+          <ChatMarkdown cwd={undefined} text="[Main](/workspace/main.ts:7)" threadRef={threadRef} />
+        </HostFilesContext>,
+      );
+      await act(async () => screen.container.querySelector<HTMLElement>("a")?.click());
+      unhost();
+      return openFile.mock.calls.map((call) => call.slice(1));
+    };
+    vmShells.set("vm-shared", { vmId: "vm-parent" });
+    expect(await opened("vm-shared")).toEqual([]);
+    // The parent's own folder isn't the subagent's, so the path has to say which one is meant.
+    vmShells.set("vm-parent", { vmWorktreePath: "/home/agent/worktrees/parent" });
+    expect(await opened("vm-shared")).toEqual([["/workspace/main.ts", 7]]);
+    vmShells.set("vm-other", { vmId: "vm-elsewhere" });
+    vmShells.set("vm-unnamed", {});
+    for (const threadId of ["vm-other", "vm-unnamed", "vm-unlisted"]) {
+      expect(await opened(threadId)).toEqual([]);
+    }
   });
 
   it("copies the guest's path", async () => {
