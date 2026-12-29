@@ -14674,10 +14674,10 @@
   "6aa8b7d5d695bb7a": "Link",
   "aa4516afb65cdb33": "Neuen Kopplungslink einfügen",
   "420d98765ea98155": "Füge den Kopplungslink ein",
-  "4d6fda9ce422a781": [
+  "0df927d74ad924dc": [
     "Die Signalisierung läuft über ",
     ["host"],
-    ", der die Verbindung nicht lesen kann. Darüber noch nicht verfügbar: Live-Browservorschauen, Gerätestreams und MCP-Apps."
+    ", der die Verbindung nicht lesen kann. Darüber noch nicht verfügbar: Gerätestreams und MCP-Apps."
   ],
   "ae8b5e11f89eb380": "Verschlüsselter Kopplungslink",
   "83f70f97cf0fd509": ["Umgebung ", ["id"]],

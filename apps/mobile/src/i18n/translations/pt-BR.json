@@ -14652,10 +14652,10 @@
   "6aa8b7d5d695bb7a": "Link",
   "aa4516afb65cdb33": "Cole o novo link de pareamento",
   "420d98765ea98155": "Cole o link de pareamento",
-  "4d6fda9ce422a781": [
+  "0df927d74ad924dc": [
     "A sinalização passa por ",
     ["host"],
-    ", que não consegue ler a conexão. Ainda não disponível por esta conexão: prévias do navegador ao vivo, transmissões de dispositivos e apps MCP."
+    ", que não consegue ler a conexão. Ainda não disponível por esta conexão: transmissões de dispositivos e apps MCP."
   ],
   "ae8b5e11f89eb380": "Link de pareamento criptografado",
   "83f70f97cf0fd509": ["Ambiente ", ["id"]],

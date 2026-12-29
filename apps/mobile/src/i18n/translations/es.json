@@ -14665,10 +14665,10 @@
   "6aa8b7d5d695bb7a": "Enlace",
   "aa4516afb65cdb33": "Pega el nuevo enlace de emparejamiento",
   "420d98765ea98155": "Pega el enlace de emparejamiento",
-  "4d6fda9ce422a781": [
+  "0df927d74ad924dc": [
     "La señalización pasa por ",
     ["host"],
-    ", que no puede leer la conexión. Aún no disponible por esta conexión: vistas previas del navegador en vivo, transmisiones de dispositivos y apps MCP."
+    ", que no puede leer la conexión. Aún no disponible por esta conexión: transmisiones de dispositivos y apps MCP."
   ],
   "ae8b5e11f89eb380": "Enlace de emparejamiento cifrado",
   "83f70f97cf0fd509": ["Entorno ", ["id"]],

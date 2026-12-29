@@ -14517,10 +14517,10 @@
   "6aa8b7d5d695bb7a": "Länk",
   "aa4516afb65cdb33": "Klistra in den nya parkopplingslänken",
   "420d98765ea98155": "Klistra in parkopplingslänken",
-  "4d6fda9ce422a781": [
+  "0df927d74ad924dc": [
     "Signaleringen går via ",
     ["host"],
-    ", som inte kan läsa anslutningen. Ännu inte tillgängligt via den: liveförhandsvisningar i webbläsaren, enhetsströmmar och MCP-appar."
+    ", som inte kan läsa anslutningen. Ännu inte tillgängligt via den: enhetsströmmar och MCP-appar."
   ],
   "ae8b5e11f89eb380": "Krypterad parkopplingslänk",
   "83f70f97cf0fd509": ["Miljö ", ["id"]],

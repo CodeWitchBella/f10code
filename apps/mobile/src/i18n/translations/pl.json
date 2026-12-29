@@ -15797,10 +15797,10 @@
   "6aa8b7d5d695bb7a": "Link",
   "aa4516afb65cdb33": "Wklej nowy link parowania",
   "420d98765ea98155": "Wklej link parowania",
-  "4d6fda9ce422a781": [
+  "0df927d74ad924dc": [
     "Sygnalizacja przechodzi przez ",
     ["host"],
-    ", który nie może odczytać połączenia. Jeszcze niedostępne przez to połączenie: podglądy przeglądarki na żywo, strumienie urządzeń i aplikacje MCP."
+    ", który nie może odczytać połączenia. Jeszcze niedostępne przez to połączenie: strumienie urządzeń i aplikacje MCP."
   ],
   "ae8b5e11f89eb380": "Szyfrowany link parowania",
   "83f70f97cf0fd509": ["Środowisko ", ["id"]],

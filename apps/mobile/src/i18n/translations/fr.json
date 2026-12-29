@@ -14684,10 +14684,10 @@
   "6aa8b7d5d695bb7a": "Lien",
   "aa4516afb65cdb33": "Collez le nouveau lien d’appairage",
   "420d98765ea98155": "Collez le lien d’appairage",
-  "4d6fda9ce422a781": [
+  "0df927d74ad924dc": [
     "La signalisation passe par ",
     ["host"],
-    ", qui ne peut pas lire la connexion. Pas encore disponible par cette connexion : les aperçus de navigateur en direct, les flux d’appareils et les applications MCP."
+    ", qui ne peut pas lire la connexion. Pas encore disponible par cette connexion : les flux d’appareils et les applications MCP."
   ],
   "ae8b5e11f89eb380": "Lien d’appairage chiffré",
   "83f70f97cf0fd509": ["Environnement ", ["id"]],

@@ -14442,10 +14442,10 @@
   "6aa8b7d5d695bb7a": "Link",
   "aa4516afb65cdb33": "Paste the new pairing link",
   "420d98765ea98155": "Paste the pairing link",
-  "4d6fda9ce422a781": [
+  "0df927d74ad924dc": [
     "Signaling goes through ",
     ["host"],
-    ", which can't read the connection. Not available over it yet: live browser previews, device streams and MCP apps."
+    ", which can't read the connection. Not available over it yet: device streams and MCP apps."
   ],
   "ae8b5e11f89eb380": "Encrypted pairing link",
   "83f70f97cf0fd509": ["Environment ", ["id"]],

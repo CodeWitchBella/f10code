@@ -545,7 +545,7 @@ function PairingForm({
             >
               {pairingConnectionError ??
                 (encrypted?._tag === "Valid"
-                  ? gt`Signaling goes through ${{ host: new URL(encrypted.fragment.nt).host }}, which can't read the connection. Not available over it yet: live browser previews, device streams and MCP apps.`
+                  ? gt`Signaling goes through ${{ host: new URL(encrypted.fragment.nt).host }}, which can't read the connection. Not available over it yet: device streams and MCP apps.`
                   : hint)}
             </Text>
           </View>
