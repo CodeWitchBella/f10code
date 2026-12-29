@@ -2464,6 +2464,7 @@ function renderFeedEntry(
       <ThreadHtmlRender
         environmentId={props.environmentId}
         threadId={props.threadId}
+        sourceThreadId={entry.sourceThreadId}
         render={entry.render}
         frameWidth={props.contentWidth}
         iconColor={iconSubtleColor}

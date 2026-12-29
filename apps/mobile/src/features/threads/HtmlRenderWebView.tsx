@@ -1,6 +1,7 @@
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentId, ThreadId, VmPageBlockedHost } from "@t3tools/contracts";
 import {
   framedAssetUrl,
   HTML_NATIVE_REMOVE_WEBRTC_SCRIPT,
@@ -24,7 +25,8 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { usePageSealing } from "../../lib/pageSealing";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
+import { PageBlockedNotice } from "../vm-access/PageBlockedNotice";
+import { useAssetUrlState, useRefreshAssetUrlSuccess } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { loopbackRenderUrl } from "../../rtc/mobileLoopbackBridge";
@@ -222,6 +224,8 @@ export const htmlRenderPageId = (environmentId: string | null, attachmentId: str
 interface ThreadHtmlRenderProps {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  /** The thread that made the page, another than the one it is shown in after a fork. */
+  readonly sourceThreadId: ThreadId;
   readonly render: HtmlRenderReference;
   readonly frameWidth: number;
   readonly iconColor: ColorValue;
@@ -253,11 +257,15 @@ function LoadedThreadHtmlRender(props: ThreadHtmlRenderProps & { readonly vmPage
     mimeType: "text/html",
     disposition: "inline" as const,
   };
-  const asset = useAssetUrlState(props.environmentId, resource);
-  const refresh = useRefreshAssetUrl(props.environmentId, resource);
+  const asset = useAssetUrlState(props.environmentId, resource, undefined, props.vmPage);
+  const refresh = useRefreshAssetUrlSuccess(props.environmentId, resource);
   // Signed URLs are re-minted periodically; following them would reload the page.
-  const [uri, setUri] = useState<string | null>(null);
-  if (uri === null && asset._tag === "Success") setUri(asset.url);
+  const [page, setPage] = useState<{
+    readonly url: string;
+    readonly blockedHosts?: ReadonlyArray<VmPageBlockedHost>;
+  } | null>(null);
+  if (page === null && asset._tag === "Success") setPage(asset);
+  const uri = page?.url ?? null;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const retried = useRef(false);
@@ -269,14 +277,29 @@ function LoadedThreadHtmlRender(props: ThreadHtmlRenderProps & { readonly vmPage
     retried.current = true;
     void refresh().then((next) => {
       if (next === null) setFailed(true);
-      else if (next !== uri) setUri(next);
-      else setAttempt((value) => value + 1);
+      else show(next);
     });
+  };
+  // The URL can stay the same when the page has to load again.
+  const show = (next: NonNullable<typeof page>) => {
+    setPage(next);
+    setAttempt((value) => value + 1);
   };
 
   return (
     <View style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
-      <View style={{ height: ACTION_ROW_HEIGHT }} className="flex-row items-start justify-end">
+      <View
+        style={{ height: ACTION_ROW_HEIGHT }}
+        className="flex-row items-start justify-end gap-2"
+      >
+        {page?.blockedHosts === undefined ? null : (
+          <PageBlockedNotice
+            threadRef={scopeThreadRef(props.environmentId, props.sourceThreadId)}
+            blockedHosts={page.blockedHosts}
+            onAllowed={() => void refresh().then((next) => next !== null && show(next))}
+            className="-mt-0.5 flex-1"
+          />
+        )}
         {uri !== null && !failed ? (
           <Pressable
             accessibilityRole="button"
@@ -287,6 +310,7 @@ function LoadedThreadHtmlRender(props: ThreadHtmlRenderProps & { readonly vmPage
               navigation.navigate("ThreadAttachment", {
                 environmentId: String(props.environmentId),
                 threadId: String(props.threadId),
+                sourceThreadId: String(props.sourceThreadId),
                 attachmentId,
                 name: fileName,
                 mimeType: "text/html",
@@ -322,7 +346,7 @@ function LoadedThreadHtmlRender(props: ThreadHtmlRenderProps & { readonly vmPage
             onPress={() => {
               retried.current = false;
               setFailed(false);
-              if (uri === null) void refresh().then((next) => next !== null && setUri(next));
+              if (uri === null) void refresh().then((next) => next !== null && show(next));
             }}
           >
             <Text className="text-sm text-foreground-muted">

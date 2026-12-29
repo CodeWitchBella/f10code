@@ -1,4 +1,4 @@
-import { AllowHostAction } from "../vm-access/AllowHostAction";
+import { NetworkBlockedAction } from "../vm-access/AllowHostAction";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
@@ -1363,10 +1363,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               runId={notice.runId}
             />
           ) : notice.type === "system_notice" && notice.networkBlocked !== undefined ? (
-            <AllowHostAction
+            <NetworkBlockedAction
               environmentId={props.environmentId}
               threadId={notice.threadId}
-              hostname={notice.networkBlocked.hostname}
+              blocked={notice.networkBlocked}
             />
           ) : null
         }

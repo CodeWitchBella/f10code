@@ -1,8 +1,11 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef, VmPageBlockedHost } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { EmptyState } from "../../components/ui/EmptyState";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { PageBlockedNotice } from "../vm-access/PageBlockedNotice";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import type { useAttachmentDocument } from "../../lib/attachmentDocument";
 import { usePageSealing } from "../../lib/pageSealing";
@@ -26,16 +29,32 @@ export function nativeViewerKind(kind: ReturnType<typeof useAttachmentDocument>[
 function HtmlRenderDocument(props: {
   readonly pageId: string;
   readonly thread: ScopedThreadRef | null;
+  readonly source: ScopedThreadRef | null;
   readonly uri: string;
   readonly title: string;
+  readonly blockedHosts: ReadonlyArray<VmPageBlockedHost> | undefined;
+  readonly onReload: () => void;
 }) {
+  const insets = useSafeAreaInsets();
   const { heldBack, vmPage } = usePageSealing(props.pageId, props.thread);
   return heldBack ? (
     <View className="flex-1 items-center justify-center bg-sheet px-6">
       <UnsealedPageCard pageId={props.pageId} />
     </View>
   ) : (
-    <HtmlRenderWebView uri={props.uri} title={props.title} nested={false} vmPage={vmPage} />
+    <View className="flex-1">
+      <HtmlRenderWebView uri={props.uri} title={props.title} nested={false} vmPage={vmPage} />
+      {props.blockedHosts === undefined || props.source === null ? null : (
+        <View className="bg-sheet" style={{ paddingBottom: insets.bottom }}>
+          <PageBlockedNotice
+            threadRef={props.source}
+            blockedHosts={props.blockedHosts}
+            onAllowed={props.onReload}
+            className="border-t border-border px-4 py-1"
+          />
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -45,6 +64,7 @@ export function AttachmentDocumentBody(props: {
     | "kind"
     | "activeMode"
     | "uri"
+    | "blockedHosts"
     | "content"
     | "table"
     | "error"
@@ -55,7 +75,12 @@ export function AttachmentDocumentBody(props: {
   readonly name: string;
   readonly environmentId: EnvironmentId | null;
   /** The page and the thread it is shown in, for an `html_render` page. */
-  readonly htmlRender: { readonly pageId: string; readonly thread: ScopedThreadRef | null } | null;
+  readonly htmlRender: {
+    readonly pageId: string;
+    readonly thread: ScopedThreadRef | null;
+    /** The thread that made it. */
+    readonly source: ScopedThreadRef | null;
+  } | null;
   readonly nativeViewer: "pending" | "open" | "unavailable" | null;
   readonly nativeError: string | null;
   readonly onOpenNative: () => void;
@@ -121,6 +146,8 @@ export function AttachmentDocumentBody(props: {
         {...props.htmlRender}
         uri={document.uri}
         title={props.name}
+        blockedHosts={document.blockedHosts}
+        onReload={document.retry}
       />
     ) : (
       <WorkspaceFileWebPreview uri={document.uri} />

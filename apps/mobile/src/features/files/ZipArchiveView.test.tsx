@@ -20,6 +20,10 @@ vi.mock("../../state/entities", () => ({
 vi.mock("../../state/ThreadContentProvider", () => ({
   ThreadContentProvider: (props: { readonly children: ReactNode }) => props.children,
 }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("../vm-access/PageBlockedNotice", () => ({ PageBlockedNotice: () => null }));
 vi.mock("../../state/assets", () => ({
   useRefreshAssetUrl: () => server.refresh,
   useFreshAssetUrl: () => AsyncResult.success({ url: "file:///first.zip", authorizedAt: 0 }),

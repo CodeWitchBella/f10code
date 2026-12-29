@@ -1,15 +1,23 @@
 import { LegendList } from "@legendapp/list/react-native";
 import {
+  suggestedVmDownload,
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   VM_FORGE_ACCESS_LABELS,
   VM_FORGE_ACCESS_OPTIONS,
+  VM_DOWNLOAD_ONLY_ABOUT,
   vmCredentialKind,
   vmGivenCredentialDetail,
   type VmReadingRow,
+  vmReachChoices,
+  vmReachLabel,
   vmReadingRows,
+  vmRowReachChange,
+  vmRowSwitchChange,
 } from "@t3tools/client-runtime/vm-access";
 import { vmTaskRaiseRows } from "@t3tools/client-runtime/vm-task-limit-request";
+import type { VmDownloadAccess } from "@t3tools/contracts";
+import { vmHostChange } from "@t3tools/shared/vmAccess";
 import { T, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useRef, useState } from "react";
 import { Platform, Pressable, type TextInputInstance, View } from "react-native";
@@ -25,6 +33,7 @@ import { groupedListInsets, READABLE_WIDTH_STYLE } from "../../components/ui/lis
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { LIST_SECTION_RADIUS } from "../../components/ui/ListSection";
+import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
 import { SearchField } from "../../components/ui/SearchField";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
@@ -46,6 +55,13 @@ interface AccessRow {
   readonly on: boolean;
   readonly own: boolean;
   readonly detail: string | undefined;
+  /** What a host that is on takes, and how to pick another. */
+  readonly reach?:
+    | {
+        readonly download: VmDownloadAccess | undefined;
+        readonly onPick: (next: "all" | VmDownloadAccess) => void;
+      }
+    | undefined;
   /** Absent for a row that can only be dropped. */
   readonly onToggle?: ((on: boolean) => void) | undefined;
   /** Drops this target's own choice, and with `removes` the row itself. */
@@ -105,6 +121,8 @@ export function VmAccessList({
   const [open, setOpen] = useState<SectionId | null>(findHost === "" ? null : "network");
   const [search, setSearch] = useState(findHost);
   const [tried, setTried] = useState(false);
+  // Off drops a row's own choice, which must not come back for all requests.
+  const [turnedOff, setTurnedOff] = useState<Readonly<Record<string, VmDownloadAccess>>>({});
   const fieldRef = useRef<TextInputInstance | null>(null);
   const { view, change, removeGiven, endTaskRaise, canManage } = access;
   const raised = view === null ? [] : vmTaskRaiseRows(view, m);
@@ -195,6 +213,7 @@ export function VmAccessList({
             id: "network",
             icon: "globe",
             title: gt`Network`,
+            about: m(VM_DOWNLOAD_ONLY_ABOUT),
             empty: gt`No hosts allowed. The VM reaches only its provider, the project's Git repository and T3 Code.`,
             rows: view.network.map((row) => {
               const own = row.source === "thread";
@@ -205,16 +224,31 @@ export function VmAccessList({
                 detail:
                   row.blockedBy !== undefined
                     ? gt`Off while ${{ host: row.blockedBy }} is off`
-                    : own
-                      ? ownChoice(row.on)
-                      : undefined,
+                    : row.downloadOnlyBy !== undefined
+                      ? gt`Held to downloads by ${{ host: row.downloadOnlyBy }}`
+                      : own && row.on && row.inherited
+                        ? task
+                          ? gt`Changed for this task`
+                          : gt`Changed for this thread`
+                        : own
+                          ? ownChoice(row.on)
+                          : undefined,
+                reach:
+                  row.on && row.downloadOnlyBy === undefined
+                    ? {
+                        download: row.download,
+                        onPick: (next) => void change(vmRowReachChange(row, next)),
+                      }
+                    : undefined,
                 onToggle:
                   row.blockedBy === undefined
-                    ? (on) =>
-                        void change({
-                          // An added host stays listed while it's off; its Remove button drops it.
-                          network: { [row.entry]: row.inherited ? choice(on, row) : on },
-                        })
+                    ? (on) => {
+                        const { download } = row;
+                        if (!on && own && download !== undefined) {
+                          setTurnedOff((all) => ({ ...all, [row.entry]: download }));
+                        }
+                        void change(vmRowSwitchChange(row, on, turnedOff[row.entry]));
+                      }
                     : undefined,
                 undo: own
                   ? {
@@ -367,25 +401,41 @@ export function VmAccessList({
   });
 
   const networkRows = view?.network ?? [];
-  const validation = validateVmAllowlistEntry(
-    search,
-    networkRows.filter((row) => row.on).map((row) => row.entry),
-    m,
-  );
+  const onRows = networkRows.filter((row) => row.on);
+  const validate = (download?: VmDownloadAccess) =>
+    validateVmAllowlistEntry(
+      search,
+      onRows.filter((row) => row.download === undefined).map((row) => row.entry),
+      m,
+      {
+        downloadHosts: onRows.flatMap(({ entry, download }) =>
+          download === undefined ? [] : [{ host: entry, ...download }],
+        ),
+        download,
+      },
+    );
+  const validation = validate();
+  const suggestion = suggestedVmDownload(validation.entry);
+  const suggested = suggestion === undefined ? null : validate(suggestion).entry;
   // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
   const hostError =
     tried || !networkRows.some((row) => row.entry.toLowerCase().includes(term))
       ? validation.error
       : null;
-  const addHost = () => {
-    if (validation.entry === null) {
+  const addHost = (download?: VmDownloadAccess) => {
+    const { entry } = validate(download);
+    if (entry === null) {
       setTried(true);
       return;
     }
-    const known = networkRows.find((row) => row.entry === validation.entry);
-    void change({
-      network: { [validation.entry]: known === undefined ? true : choice(true, known) },
-    });
+    const known = networkRows.find((row) => row.entry === entry);
+    void change(
+      known === undefined
+        ? vmHostChange(entry, download ?? "all")
+        : download === undefined
+          ? vmRowSwitchChange(known, true, turnedOff[entry])
+          : vmRowReachChange(known, download),
+    );
     setSearch("");
     setTried(false);
   };
@@ -409,7 +459,7 @@ export function VmAccessList({
                 setSearch(next);
                 setTried(false);
               }}
-              onSubmit={adds ? addHost : undefined}
+              onSubmit={adds ? () => addHost() : undefined}
               placeholder={label ?? gt`Search`}
               accessibilityLabel={label ?? gt`Search ${{ list: section.title }}`}
               clearAccessibilityLabel={gt`Clear search`}
@@ -419,7 +469,7 @@ export function VmAccessList({
             <Button
               label={gt({ context: "verb, adds a host to the allowlist" })`Add`}
               disabled={validation.entry === null}
-              onPress={addHost}
+              onPress={() => addHost()}
             />
           ) : null}
         </View>
@@ -430,6 +480,21 @@ export function VmAccessList({
             className="px-1 text-danger-foreground"
           >
             {hostError}
+          </Text>
+        ) : adds && suggestion !== undefined && suggested !== null ? (
+          <View className="gap-2">
+            <Text textRole="footnote" className="px-1 text-foreground-muted">
+              <T>Threads usually only download from this host.</T>
+            </Text>
+            <Button
+              label={gt`Add as download only`}
+              tone="secondary"
+              onPress={() => addHost(suggestion)}
+            />
+          </View>
+        ) : adds && validation.heldBy !== undefined ? (
+          <Text textRole="footnote" className="px-1 text-foreground-muted">
+            {gt`Held to downloads by ${{ host: validation.heldBy }}`}
           </Text>
         ) : null}
       </View>
@@ -673,6 +738,9 @@ function Row({ row, disabled }: { readonly row: AccessRow; readonly disabled: bo
             {row.detail}
           </Text>
         )}
+        {row.reach === undefined ? null : (
+          <ReachMenu entry={row.id} disabled={disabled} {...row.reach} />
+        )}
       </View>
       <View className="shrink-0 flex-row items-center gap-1">
         {undo === undefined ? null : (
@@ -700,5 +768,58 @@ function Row({ row, disabled }: { readonly row: AccessRow; readonly disabled: bo
         )}
       </View>
     </View>
+  );
+}
+
+/** What a host takes: all requests, or only downloads, and as which registry. */
+function ReachMenu({
+  entry,
+  download,
+  disabled,
+  onPick,
+}: NonNullable<AccessRow["reach"]> & { readonly entry: string; readonly disabled: boolean }) {
+  const gt = useGT();
+  const m = useMessages();
+  const label = vmReachLabel(download, m);
+  const { reach, options } = vmReachChoices(entry, download, m);
+  const choices = [...reach, ...options];
+  const value = (
+    <View className="min-h-8 flex-row items-center gap-1 self-start">
+      <Text
+        textRole="footnote"
+        className={disabled ? "text-foreground-muted" : "text-primary-text"}
+      >
+        {label}
+      </Text>
+      {disabled ? null : (
+        <SymbolView
+          name="chevron.down"
+          size={12}
+          tintColorClassName="accent-chevron"
+          type="monochrome"
+        />
+      )}
+    </View>
+  );
+  if (disabled) return value;
+  return (
+    <Menu
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={gt`What ${{ host: entry }} takes: ${{ choice: label }}`}
+      actions={choices.map((choice) => ({
+        id: choice.id,
+        title: choice.label,
+        subtitle: choice.detail,
+        state: choice.on ? "on" : "off",
+      }))}
+      onPressAction={({ nativeEvent }) => {
+        const picked = choices.find(({ id }) => id === nativeEvent.event);
+        if (picked === undefined || (picked.on && reach.includes(picked))) return;
+        onPick(picked.next);
+      }}
+    >
+      {value}
+    </Menu>
   );
 }

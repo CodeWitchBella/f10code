@@ -24,6 +24,7 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { BrowserChrome } from "./BrowserBar";
 import { BrowserTabMenu } from "./BrowserTabMenu";
 import { useCanOpenVmTabs, useOpenVmTab, useVmBrowserSupported, useVmServers } from "./vmBrowser";
+import { PreviewBlockedNotice } from "../vm-access/PageBlockedNotice";
 import { VmPageFailed, VmServersPage } from "./VmServersPage";
 import {
   browserTabFor,
@@ -295,6 +296,12 @@ function BrowserPreviewScreen({
                     url={tab.navStatus.url}
                     description={tab.navStatus.description}
                     onReload={ready ? () => command({ type: "reload" }) : undefined}
+                  />
+                ) : null}
+                {tab.vm ? (
+                  <PreviewBlockedNotice
+                    threadRef={threadRef}
+                    onAllowed={() => command({ type: "reload" })}
                   />
                 ) : null}
               </>

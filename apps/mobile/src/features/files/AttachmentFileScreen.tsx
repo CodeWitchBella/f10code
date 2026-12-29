@@ -38,6 +38,8 @@ export type AttachmentFileRouteParams = {
   readonly sizeBytes: string;
   readonly draftKey?: string;
   readonly htmlRender?: "1";
+  /** The thread that made an `html_render` page, when another than `threadId`. */
+  readonly sourceThreadId?: string;
 };
 
 type AttachmentFileScreenProps = StaticScreenProps<AttachmentFileRouteParams>;
@@ -297,6 +299,13 @@ function AttachmentFile(props: AttachmentFileScreenProps) {
                 thread:
                   environmentId && params.threadId
                     ? { environmentId, threadId: ThreadId.make(params.threadId) }
+                    : null,
+                source:
+                  environmentId && (params.sourceThreadId ?? params.threadId)
+                    ? {
+                        environmentId,
+                        threadId: ThreadId.make((params.sourceThreadId ?? params.threadId)!),
+                      }
                     : null,
               }
             : null

@@ -964,6 +964,7 @@ function ZipEntryView(props: {
             kind,
             activeMode,
             uri,
+            blockedHosts: undefined,
             content: text,
             table,
             error: null,
