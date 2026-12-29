@@ -93,47 +93,55 @@ export function isVmInternalHostName(name: string): boolean {
 // A host name, or `*.` and one for the names below it. No IP literals, ports or single labels.
 const VM_NETWORK_HOST_PATTERN =
   /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu;
-const VmNetworkAllowlistEntry = Schema.String.check(
+const VmNetworkHost = Schema.String.check(
   Schema.isMaxLength(VM_HOST_NAME_MAX_LENGTH),
   Schema.isPattern(VM_NETWORK_HOST_PATTERN),
-);
-
-/** Hosts a VM thread's guest may reach with `CONNECT host:443`; everything else is blocked. */
-export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
-  Schema.isMaxLength(VM_NETWORK_ALLOWLIST_MAX_ENTRIES),
 );
 
 /** The registry whose tools send its audit requests, the one extra a kind allows so far. */
 export const VM_NPM_REGISTRY = "npm";
 
-const VmDownloadOptions = {
+/** How a host is download only. */
+export const VmDownloadAccess = Schema.Struct({
   /** The kind of registry the host is. One this version doesn't know gets plain downloads. */
   registry: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
   /** An npm registry's audit requests, which send the list of packages, are refused too. */
   audit: Schema.optionalKey(Schema.Literal(false)),
-};
-
-/** How a host is download only. */
-export const VmDownloadAccess = Schema.Struct(VmDownloadOptions);
+});
 export type VmDownloadAccess = typeof VmDownloadAccess.Type;
 
 const VmNetworkDownloadHost = Schema.Struct({
-  host: VmNetworkAllowlistEntry,
-  ...VmDownloadOptions,
+  host: VmNetworkHost,
+  ...VmDownloadAccess.fields,
 });
 export type VmNetworkDownloadHost = typeof VmNetworkDownloadHost.Type;
 
-/**
- * Hosts a VM thread may only download from, with the names the allowlist takes. One on both lists is
- * download only. A list of its own, so that a server or client that doesn't know it blocks them.
- */
-export const VmNetworkDownloadHosts = Schema.Array(VmNetworkDownloadHost).check(
+/** A host for all requests is its name alone, any other says how it is download only. */
+const VmNetworkAllowlistEntry = Schema.Union([VmNetworkHost, VmNetworkDownloadHost]);
+export type VmNetworkAllowlistEntry = typeof VmNetworkAllowlistEntry.Type;
+
+/** An entry's name as requests are matched to it, and how it is download only, if it is. */
+export function vmAllowlistRow(entry: VmNetworkAllowlistEntry): {
+  readonly entry: string;
+  readonly download?: VmDownloadAccess;
+} {
+  if (typeof entry === "string") return { entry: normalizeVmHostName(entry) };
+  const { host, ...download } = entry;
+  return { entry: normalizeVmHostName(host), download };
+}
+
+/** Hosts a VM thread's guest may reach with `CONNECT host:443`; everything else is blocked. */
+export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
   Schema.isMaxLength(VM_NETWORK_ALLOWLIST_MAX_ENTRIES),
-  Schema.makeFilter(
-    (hosts: ReadonlyArray<VmNetworkDownloadHost>) =>
-      new Set(hosts.map(({ host }) => normalizeVmHostName(host))).size === hosts.length ||
-      "A host is on the list twice.",
-  ),
+  Schema.makeFilter((entries: ReadonlyArray<VmNetworkAllowlistEntry>) => {
+    const rows = entries.map(vmAllowlistRow);
+    return (
+      rows.every(
+        ({ entry, download }) =>
+          download === undefined || rows.filter((row) => row.entry === entry).length === 1,
+      ) || "A host is on the list twice."
+    );
+  }),
 );
 
 /** The hosts a VM may reach. Which list decides for a host takes both: ask `vmHostReach`. */
@@ -146,7 +154,7 @@ export interface VmReachableHosts {
 
 /**
  * What a VM may do at `hostname`, as `normalizeVmHostName` returns it. The most specific entry of
- * both lists decides: its own name, else the longest wildcard. One on both lists is download only.
+ * both lists decides: its own name, else the longest wildcard.
  */
 export function vmHostReach(
   { allowlist, downloadHosts }: VmReachableHosts,
@@ -474,6 +482,16 @@ const boundedEntries = <Value>() =>
   );
 
 /** By allowlist entry, in lower case. Checked here since a key schema would drop a bad one silently. */
+/**
+ * What a thread does at a host: all requests, nothing, or only downloads. One that is `off` still
+ * says how, or it would come back for all requests.
+ */
+const VmHostChoice = Schema.Union([
+  Schema.Boolean,
+  Schema.Struct({ ...VmDownloadAccess.fields, off: Schema.optionalKey(Schema.Literal(true)) }),
+]);
+export type VmHostChoice = typeof VmHostChoice.Type;
+
 const byAllowlistEntry = <Value extends Schema.Top>(value: Value) =>
   Schema.Record(Schema.String, value).check(
     Schema.makeFilter((entries: Readonly<Record<string, Value["Type"]>>) => {
@@ -502,15 +520,7 @@ export const VmAccessOverrides = Schema.Struct({
    */
   handedOver: Schema.optionalKey(Schema.Record(ThreadId, Schema.Literal(true))),
   /** A host that is off is never reachable, so a wildcard that covers it is off for the thread too. */
-  network: Schema.optionalKey(byAllowlistEntry(Schema.Boolean)),
-  /**
-   * Hosts the thread may only download from, and with `false`, those it may send any request to
-   * where the settings say download only. `network` has each of them too: off for a download-only
-   * one, which is what a server that doesn't know this reads, and on for the others.
-   */
-  downloads: Schema.optionalKey(
-    byAllowlistEntry(Schema.Union([VmDownloadAccess, Schema.Literal(false)])),
-  ),
+  network: Schema.optionalKey(byAllowlistEntry(VmHostChoice)),
   /** Settings' credentials the thread's requests go without. */
   credentials: Schema.optionalKey(byAllowlistEntry(Schema.Literal(false))),
 });
@@ -534,16 +544,7 @@ export const VmAccessChange = Schema.Struct({
     ),
   ),
   network: Schema.optionalKey(
-    byAllowlistEntry(Schema.NullOr(Schema.Boolean)).check(boundedEntries<boolean | null>()),
-  ),
-  /**
-   * Download only, or `false` for all requests. Send `vmHostChange`'s, which an older server
-   * reads as off instead of on.
-   */
-  downloads: Schema.optionalKey(
-    byAllowlistEntry(Schema.NullOr(Schema.Union([VmDownloadAccess, Schema.Literal(false)]))).check(
-      boundedEntries<VmDownloadAccess | false | null>(),
-    ),
+    byAllowlistEntry(Schema.NullOr(VmHostChoice)).check(boundedEntries<VmHostChoice | null>()),
   ),
   credentials: Schema.optionalKey(
     byAllowlistEntry(Schema.NullOr(Schema.Literal(false))).check(boundedEntries<false | null>()),
@@ -595,7 +596,7 @@ export const VmAccessView = Schema.Struct({
       ...VmAccessSwitch,
       /** A wildcard that is off because it covers this entry, which the thread turned off. */
       blockedBy: Schema.optionalKey(Schema.String),
-      /** Download only while on; absent for all requests. */
+      /** Download only while on; absent for all requests. For one that is off, how it comes back. */
       download: Schema.optionalKey(VmDownloadAccess),
       /** What the settings say of that, which it returns to when the thread's change is reset. */
       inheritedDownload: Schema.optionalKey(VmDownloadAccess),

@@ -46,7 +46,7 @@ describe("vmSettingsForcedBySandbox", () => {
 });
 
 describe("validateVmAllowlistEntry", () => {
-  const entries = ["registry.npmjs.org", "*.example.com"];
+  const entries = [{ entry: "registry.npmjs.org" }, { entry: "*.example.com" }];
 
   it.each([
     ["registry.yarnpkg.com", "registry.yarnpkg.com"],
@@ -89,10 +89,10 @@ describe("validateVmAllowlistEntry", () => {
   });
 
   it("takes an entry below a wildcard only when it changes something", () => {
-    const lists = { downloadHosts: [{ host: "*.npm.example.org", registry: "npm" }] };
     const npm = { registry: "npm" };
+    const rows = [...entries, { entry: "*.npm.example.org", download: npm }];
     const check = (draft: string, download?: { registry?: string; audit?: false }) =>
-      validateVmAllowlistEntry(draft, entries, undefined, { ...lists, download });
+      validateVmAllowlistEntry(draft, rows, undefined, download);
     expect(check("api.example.com", {})).toEqual({ entry: "api.example.com", error: null });
     expect(check("a.npm.example.org", {})).toEqual({ entry: "a.npm.example.org", error: null });
     expect(check("a.npm.example.org", npm).error).toBe("Already allowed by *.npm.example.org.");
@@ -102,7 +102,9 @@ describe("validateVmAllowlistEntry", () => {
   });
 
   it("refuses a 201st host", () => {
-    const full = Array.from({ length: 200 }, (_, index) => `host-${index}.example.org`);
+    const full = Array.from({ length: 200 }, (_, index) => ({
+      entry: `host-${index}.example.org`,
+    }));
     expect(validateVmAllowlistEntry("pypi.org", full)).toEqual({
       entry: null,
       error: "The allowlist holds up to 200 hosts.",

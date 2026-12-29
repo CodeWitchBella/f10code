@@ -156,7 +156,5 @@ it("allows a refused upload in one click, at that host alone", async () => {
   });
   await allow.click();
   await expect.element(page.getByText("All requests allowed")).toBeVisible();
-  expect(changes).toEqual([
-    { network: { "api.example.org": true }, downloads: { "api.example.org": false } },
-  ]);
+  expect(changes).toEqual([{ network: { "api.example.org": true } }]);
 });

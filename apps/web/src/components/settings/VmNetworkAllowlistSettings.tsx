@@ -29,8 +29,7 @@ import {
 import { VmReachMenu } from "../vmAccess/VmReachMenu";
 import { vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
 
-/** One choice across both lists: a project that sets either has both. */
-const HOST_KEYS = ["vmNetworkAllowlist", "vmNetworkDownloadHosts"] as const;
+const HOST_KEYS = ["vmNetworkAllowlist"] as const;
 
 /**
  * The hosts VM threads may reach, for a project or as an environment's default. Stored with the
@@ -45,9 +44,7 @@ export function VmNetworkAllowlistRow() {
   const { scope, connectedEnvironments } = useSettingsScope();
   const ofProject = scope.kind === "project" || scope.kind === "checkout";
   const vmNetworkAllowlist = useScopedSettings((settings) => settings.vmNetworkAllowlist);
-  const vmNetworkDownloadHosts = useScopedSettings((settings) => settings.vmNetworkDownloadHosts);
-  const lists = { vmNetworkAllowlist, vmNetworkDownloadHosts };
-  const rows = vmHostRows(lists);
+  const rows = vmHostRows(vmNetworkAllowlist);
   const mixed = useScopedSettingsMixed(HOST_KEYS);
   const updateSettings = useUpdateScopedSettings();
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
@@ -66,14 +63,11 @@ export function VmNetworkAllowlistRow() {
         : gt`These environments have different allowlists. Pick one environment to change its allowlist.`
       : null);
   const validate = (download?: VmDownloadAccess) =>
-    validateVmAllowlistEntry(draft, vmNetworkAllowlist, m, {
-      downloadHosts: vmNetworkDownloadHosts,
-      download,
-    });
+    validateVmAllowlistEntry(draft, rows, m, download);
   const validation = validate();
   const offer = vmDownloadOffer(draft, validation.entry, validate);
   const save = (entry: string, reach: "all" | "off" | VmDownloadAccess) =>
-    updateSettings(setVmHost(lists, entry, reach));
+    updateSettings({ vmNetworkAllowlist: setVmHost(vmNetworkAllowlist, entry, reach) });
   const add = (download?: VmDownloadAccess) => {
     const { entry } = validate(download);
     if (entry === null || readOnlyReason !== null) return;

@@ -12,7 +12,9 @@ import {
   type VmAccessView,
   type VmDownloadAccess,
   vmHostReach,
+  type VmHostChoice,
   type VmNetworkDownloadHost,
+  vmAllowlistRow,
   type VmReachableHosts,
   type VmTaskLimit,
   type VmTaskRaise,
@@ -72,16 +74,36 @@ export function vmHostTurnedOff(
 }
 
 /** The change that lets a thread do `reach` at an entry; `null` follows its project again. */
-export function vmHostChange(
+export const vmHostChange = (
   entry: string,
   reach: "all" | "off" | VmDownloadAccess | null,
-): VmAccessChange {
-  if (reach === null || reach === "off") {
-    return { network: { [entry]: reach === null ? null : false } };
-  }
-  return reach === "all"
-    ? { network: { [entry]: true }, downloads: { [entry]: false } }
-    : { network: { [entry]: false }, downloads: { [entry]: reach } };
+): VmAccessChange => ({
+  network: { [entry]: reach === "all" ? true : reach === "off" ? false : reach },
+});
+
+/** A host's row, from what the settings say, if they have it, and the thread's `choice` over that. */
+export function vmHostRow(
+  entry: string,
+  settings: { readonly download?: VmDownloadAccess } | undefined,
+  choice: VmHostChoice | undefined,
+) {
+  const inheritedDownload = settings?.download;
+  const inherited = settings !== undefined;
+  const { off, ...chosen } = typeof choice === "object" ? choice : {};
+  const download =
+    typeof choice === "object"
+      ? chosen
+      : choice === true
+        ? undefined
+        : // Nothing says that a host turned off, which the settings don't have, took all requests.
+          (inheritedDownload ?? (inherited ? undefined : {}));
+  return {
+    entry,
+    on: choice === undefined ? inherited : choice !== false && off === undefined,
+    inherited,
+    ...(download === undefined ? {} : { download }),
+    ...(inheritedDownload === undefined ? {} : { inheritedDownload }),
+  };
 }
 
 /** Whether `wildcard` lets through `entry`, a host or a wildcard itself. */
@@ -158,35 +180,21 @@ export function resolveVmAccess(
     });
   };
 
-  const settingsDownloads = new Map(
-    project.vmNetworkDownloadHosts.map(({ host, ...download }) => [
-      normalizeVmHostName(host),
-      download,
-    ]),
+  const settingsHosts = new Map(
+    project.vmNetworkAllowlist.map(vmAllowlistRow).map((row) => [row.entry, row]),
   );
-  const ownDownloads = overrides.downloads ?? {};
-  const hosts = switches(
-    [...project.vmNetworkAllowlist.map(normalizeVmHostName), ...settingsDownloads.keys()],
-    // `network` says off beside a download-only choice, for a server that doesn't know those.
-    { ...overrides.network, ...onFor(Object.keys(ownDownloads)) },
-    settingsSource("vmNetworkAllowlist"),
-  );
-  const downloadOf = (name: string): VmDownloadAccess | undefined =>
-    Object.hasOwn(ownDownloads, name)
-      ? ownDownloads[name] || undefined
-      : settingsDownloads.get(name);
-  const off = hosts.filter((host) => !host.on).map(({ name }) => name);
-  const network = hosts.map(({ name, ...host }) => {
-    const blockedBy = host.on ? off.find((entry) => covers(name, entry)) : undefined;
-    const download = downloadOf(name);
-    const inheritedDownload = settingsDownloads.get(name);
+  const ownHosts = overrides.network ?? {};
+  const hosts = [...new Set([...settingsHosts.keys(), ...Object.keys(ownHosts)])].map((entry) => {
+    const choice = Object.hasOwn(ownHosts, entry) ? ownHosts[entry] : undefined;
     return {
-      entry: name,
-      ...host,
-      ...(blockedBy === undefined ? {} : { on: false, blockedBy }),
-      ...(download === undefined ? {} : { download }),
-      ...(inheritedDownload === undefined ? {} : { inheritedDownload }),
+      ...vmHostRow(entry, settingsHosts.get(entry), choice),
+      source: choice === undefined ? settingsSource("vmNetworkAllowlist") : ("thread" as const),
     };
+  });
+  const off = hosts.filter((host) => !host.on).map(({ entry }) => entry);
+  const network = hosts.map((row) => {
+    const blockedBy = row.on ? off.find((entry) => covers(row.entry, entry)) : undefined;
+    return blockedBy === undefined ? row : { ...row, on: false, blockedBy };
   });
   const reachable = network.filter(({ on }) => on);
   const allowlist = reachable.flatMap(({ entry, download }) =>
@@ -354,8 +362,16 @@ const sendsCredential = (access: VmAccess, entry: string) =>
 const offFor = (names: ReadonlyArray<string>) =>
   Object.fromEntries(names.map((name) => [name, false as const]));
 
-const onFor = (names: ReadonlyArray<string>) =>
-  Object.fromEntries(names.map((name) => [name, true as const]));
+/** The thread's choice that gives an entry no more than `access` does. */
+const choiceOf = (access: VmReachableHosts, entry: string): VmHostChoice => {
+  const reach = vmHostReach(access, entry);
+  if (typeof reach === "string") return reach === "all";
+  const { registry, audit } = reach;
+  return {
+    ...(registry === undefined ? {} : { registry }),
+    ...(audit === undefined ? {} : { audit }),
+  };
+};
 
 /**
  * What a VM made for a task must turn off once the VM it comes from went from `before` to `after`:
@@ -370,20 +386,6 @@ export function vmAccessLostWith(
   const network = reachableEntries(access, before, after).filter((entry) => {
     const left = reachRank(after, entry);
     return left < reachRank(before, entry) && left < reachRank(access, entry);
-  });
-  const downloads = network.flatMap((entry) => {
-    const reach = vmHostReach(after, entry);
-    if (typeof reach === "string") return [];
-    const { registry, audit } = reach;
-    return [
-      [
-        entry,
-        {
-          ...(registry === undefined ? {} : { registry }),
-          ...(audit === undefined ? {} : { audit }),
-        },
-      ] as const,
-    ];
   });
   const credentials = [
     ...new Set([...before.credentials, ...after.credentials].map(({ entry }) => entry)),
@@ -405,8 +407,9 @@ export function vmAccessLostWith(
   const change: VmAccessChange = {
     ...(forge ? { forge: after.forge } : {}),
     ...(readableProjects.length === 0 ? {} : { readableProjects: offFor(readableProjects) }),
-    ...(network.length === 0 ? {} : { network: offFor(network) }),
-    ...(downloads.length === 0 ? {} : { downloads: Object.fromEntries(downloads) }),
+    ...(network.length === 0
+      ? {}
+      : { network: Object.fromEntries(network.map((entry) => [entry, choiceOf(after, entry)])) }),
     ...(credentials.length === 0 ? {} : { credentials: offFor(credentials) }),
     ...(mcpServers.length === 0 ? {} : { mcpServers: offFor(mcpServers) }),
   };
@@ -419,7 +422,6 @@ export type VmAccessSettings = Pick<
   | "vmForgeAccess"
   | "vmReadableProjects"
   | "vmNetworkAllowlist"
-  | "vmNetworkDownloadHosts"
   | "vmNetworkCredentials"
   | "mcpServers"
   | "projectSettingsOverrides"
@@ -439,7 +441,6 @@ export function vmAccessSettings(settings: VmAccessSettings): VmAccessSettings {
     vmForgeAccess: settings.vmForgeAccess,
     vmReadableProjects: settings.vmReadableProjects,
     vmNetworkAllowlist: settings.vmNetworkAllowlist,
-    vmNetworkDownloadHosts: settings.vmNetworkDownloadHosts,
     vmNetworkCredentials: bare(settings.vmNetworkCredentials),
     mcpServers: Object.fromEntries(
       Object.entries(settings.mcpServers)
@@ -457,9 +458,6 @@ export function vmAccessSettings(settings: VmAccessSettings): VmAccessSettings {
           ...(own.vmNetworkAllowlist === undefined
             ? {}
             : { vmNetworkAllowlist: own.vmNetworkAllowlist }),
-          ...(own.vmNetworkDownloadHosts === undefined
-            ? {}
-            : { vmNetworkDownloadHosts: own.vmNetworkDownloadHosts }),
           ...(own.vmNetworkCredentials === undefined
             ? {}
             : { vmNetworkCredentials: bare(own.vmNetworkCredentials) }),
@@ -494,37 +492,6 @@ function applySwitches<Value>(
   return next.size === 0 ? undefined : Object.fromEntries(next);
 }
 
-/** One entry's `network` and `downloads` are one choice, which these keep together. */
-function applyHostChange(
-  current: Pick<VmAccessOverrides, "network" | "downloads">,
-  change: Pick<VmAccessChange, "network" | "downloads">,
-): Pick<VmAccessOverrides, "network" | "downloads"> {
-  const network = new Map(Object.entries(current.network ?? {}));
-  const downloads = new Map(Object.entries(current.downloads ?? {}));
-  const alsoSays = (part: "network" | "downloads", entry: string) =>
-    Object.hasOwn(change[part] ?? {}, entry);
-  for (const [entry, on] of Object.entries(change.network ?? {})) {
-    if (on === true) {
-      // Download only is on, so a client that doesn't know it changes nothing by turning it on.
-      if (!downloads.get(entry) || alsoSays("downloads", entry)) network.set(entry, true);
-      continue;
-    }
-    downloads.delete(entry);
-    if (on === null) network.delete(entry);
-    else network.set(entry, false);
-  }
-  for (const [entry, download] of Object.entries(change.downloads ?? {})) {
-    if (download !== null) {
-      downloads.set(entry, download);
-      network.set(entry, download === false);
-    } else if (downloads.delete(entry) && !alsoSays("network", entry)) network.delete(entry);
-  }
-  return {
-    ...(network.size === 0 ? {} : { network: Object.fromEntries(network) }),
-    ...(downloads.size === 0 ? {} : { downloads: Object.fromEntries(downloads) }),
-  };
-}
-
 /**
  * What a thread stores after `change`; a part with nothing changed is undefined, which clears it.
  * A choice equal to the settings' is kept: dropped, it would follow them once they widen.
@@ -537,12 +504,13 @@ export function applyVmAccessChange(
   const forge = change.forge === undefined ? current.forge : (change.forge ?? undefined);
   const readableProjects = applySwitches(current.readableProjects, change.readableProjects);
   const handedOver = applySwitches<true>(current.handedOver, change.handedOver);
+  const network = applySwitches<VmHostChoice>(current.network, change.network);
   const credentials = applySwitches<false>(current.credentials, change.credentials);
   const vmAccess: VmAccessOverrides = {
     ...(forge === undefined ? {} : { forge }),
     ...(readableProjects === undefined ? {} : { readableProjects }),
     ...(handedOver === undefined ? {} : { handedOver }),
-    ...applyHostChange(current, change),
+    ...(network === undefined ? {} : { network }),
     ...(credentials === undefined ? {} : { credentials }),
   };
   const mcpServers = applySwitches(
@@ -563,19 +531,16 @@ export function addsTooManyVmEntries(
   change: VmAccessChange,
 ): boolean {
   const next = applyVmAccessChange({ vmAccess: current }, change).vmAccess;
-  // Each host with a download choice is in `network` too.
-  const given = {
-    readableProjects: change.readableProjects,
-    handedOver: change.handedOver,
-    network: { ...change.network, ...onFor(Object.keys(change.downloads ?? {})) },
-  };
   return (["readableProjects", "handedOver", "network"] as const).some((part) => {
-    const own: Readonly<Record<string, boolean>> = current?.[part] ?? {};
+    const own: Readonly<Record<string, unknown>> = current?.[part] ?? {};
     const after = next?.[part] ?? {};
     return (
       Object.keys(after).length > VM_ACCESS_MAX_ENTRIES &&
-      Object.entries(given[part] ?? {}).some(
-        ([name, on]) => on === true && !Object.hasOwn(own, name) && Object.hasOwn(after, name),
+      Object.entries(change[part] ?? {}).some(
+        ([name, on]) =>
+          (on === true || (typeof on === "object" && on !== null && on.off === undefined)) &&
+          !Object.hasOwn(own, name) &&
+          Object.hasOwn(after, name),
       )
     );
   });

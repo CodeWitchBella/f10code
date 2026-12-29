@@ -87,23 +87,25 @@ describe("ServerSettings VM isolation", () => {
     ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
   });
 
-  it("keeps download-only hosts as a list of their own, which only provider managers change", () => {
+  it("takes a host once on the allowlist when it is download only", () => {
     const project = ProjectId.make("vm-project");
     const hosts = [
+      "github.com",
       { host: "registry.npmjs.org", registry: "npm", audit: false as const },
       { host: "*.example.com", registry: "a-later-kind" },
     ];
-    expect(decodeServerSettings({}).vmNetworkDownloadHosts).toEqual([]);
-    expect(decodeServerSettings({ vmNetworkDownloadHosts: hosts }).vmNetworkDownloadHosts).toEqual(
-      hosts,
-    );
-    const twice = [{ host: "a.example.com" }, { host: "A.example.com" }];
-    expect(() => decodeServerSettingsPatch({ vmNetworkDownloadHosts: twice })).toThrow();
-    const patch = { vmNetworkDownloadHosts: hosts };
-    expect(requiredScopesForServerSettingsPatch(patch)).toEqual([AuthProvidersManageScope]);
-    expect(
-      requiredScopesForServerSettingsPatch({ projectSettingsOverrides: { [project]: patch } }),
-    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+    expect(decodeServerSettings({ vmNetworkAllowlist: hosts }).vmNetworkAllowlist).toEqual(hosts);
+    const patch = (...entries: ReadonlyArray<unknown>) => ({ vmNetworkAllowlist: entries });
+    expect(() =>
+      decodeServerSettingsPatch(patch("A.example.com", { host: "a.example.com" })),
+    ).toThrow();
+    // Lists stored before still load.
+    expect(() => decodeServerSettingsPatch(patch("a.example.com", "A.example.com"))).not.toThrow();
+    const overrides = { projectSettingsOverrides: { [project]: { vmNetworkAllowlist: hosts } } };
+    expect(requiredScopesForServerSettingsPatch(overrides)).toEqual([
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+    ]);
   });
 
   it("keeps VM network credentials by host, which only provider managers change", () => {

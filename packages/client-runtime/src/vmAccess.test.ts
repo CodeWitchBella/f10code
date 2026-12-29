@@ -3,7 +3,7 @@ import {
   EnvironmentId,
   ProjectId,
   ThreadId,
-  type VmAccessChange,
+  VmAccessChange,
   VmAccessView,
 } from "@t3tools/contracts";
 import { applyVmAccessChange, resolveVmAccess, vmHostChange } from "@t3tools/shared/vmAccess";
@@ -15,6 +15,7 @@ import {
   previewVmAccess,
   vmReadingRows,
   vmRowReachChange,
+  mergeVmAccessChange,
   vmRowSwitchChange,
 } from "./vmAccess.ts";
 
@@ -31,6 +32,8 @@ describe("allowlistCandidateHost", () => {
     expect(allowlistCandidateHost(hostname)).toBe(expected);
   });
 });
+
+const asSent = Schema.decodeSync(VmAccessChange);
 
 // As a server from before threads could be handed over answers.
 const older = Schema.decodeSync(VmAccessView)({
@@ -84,8 +87,7 @@ describe("previewVmAccess", () => {
       ...DEFAULT_SERVER_SETTINGS,
       projectSettingsOverrides: {
         [projectId]: {
-          vmNetworkAllowlist: ["all.test"],
-          vmNetworkDownloadHosts: [{ host: "down.test", registry: "npm" }],
+          vmNetworkAllowlist: ["all.test", { host: "down.test", registry: "npm" }],
         },
       },
     };
@@ -96,7 +98,7 @@ describe("previewVmAccess", () => {
         vmHostChange(entry, "off"),
         vmHostChange(entry, quiet),
         vmHostChange(entry, null),
-        { network: { [entry]: true } },
+        { network: { [entry]: { ...quiet, off: true } } },
       ],
     );
     for (const first of changes) {
@@ -118,25 +120,31 @@ describe("previewVmAccess", () => {
 });
 
 describe("vmRowSwitchChange", () => {
-  // The server forgets a thread's own choice with "off", so on could mean all requests.
-  it("brings a host back as it was, and never for more", () => {
+  it("brings a host back as it was, and never for more, also in a draft", () => {
     const projectId = ProjectId.make("project-1");
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
-      vmNetworkAllowlist: ["all.test"],
-      vmNetworkDownloadHosts: [{ host: "down.test" }],
+      vmNetworkAllowlist: ["all.test", { host: "down.test" }],
     };
     const npm = { registry: "npm" as const };
     for (const entry of ["all.test", "down.test", "own.test"]) {
-      const start = applyVmAccessChange({}, vmHostChange(entry, npm));
-      const rowOf = (owner: typeof start) =>
-        resolveVmAccess(settings, projectId, owner).view.network.find(
-          (row) => row.entry === entry,
-        )!;
-      const off = applyVmAccessChange(start, vmRowSwitchChange(rowOf(start), false, undefined));
-      expect(rowOf(off).on, entry).toBe(false);
-      const on = applyVmAccessChange(off, vmRowSwitchChange(rowOf(off), true, npm));
-      expect(rowOf(on), entry).toMatchObject({ on: true, download: npm });
+      for (const reach of ["all", npm, {}] as const) {
+        const at = JSON.stringify([entry, reach]);
+        const start = vmHostChange(entry, reach);
+        // What a draft holds goes to the server as one change.
+        const rowOf = (draft: VmAccessChange) =>
+          resolveVmAccess(
+            settings,
+            projectId,
+            applyVmAccessChange({}, asSent(draft)),
+          ).view.network.find((row) => row.entry === entry)!;
+        const off = mergeVmAccessChange(start, vmRowSwitchChange(rowOf(start), false))!;
+        expect(rowOf(off).on, at).toBe(false);
+        const on = mergeVmAccessChange(off, vmRowSwitchChange(rowOf(off), true)) ?? {};
+        // Off doesn't remember all requests, only that the settings give them.
+        const download = entry !== "all.test" && reach === "all" ? {} : rowOf(start).download;
+        expect([rowOf(on).on, rowOf(on).download], at).toEqual([true, download]);
+      }
     }
     const [down] = resolveVmAccess(settings, projectId, {}).view.network.filter(
       (row) => row.entry === "down.test",

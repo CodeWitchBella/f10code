@@ -3,7 +3,11 @@ import {
   type VmCredentialKind,
   vmCredentialKind,
 } from "@t3tools/client-runtime/vm-access";
-import { AuthProvidersManageScope, VM_HOST_NAME_MAX_LENGTH } from "@t3tools/contracts";
+import {
+  AuthProvidersManageScope,
+  VM_HOST_NAME_MAX_LENGTH,
+  vmAllowlistRow,
+} from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
@@ -42,8 +46,7 @@ export function VmNetworkCredentialsRow() {
   const ofProject = scope.kind === "project" || scope.kind === "checkout";
   const credentials = useScopedSettings((settings) => settings.vmNetworkCredentials);
   const allowlist = useScopedSettings((settings) => settings.vmNetworkAllowlist);
-  const downloadHosts = useScopedSettings((settings) => settings.vmNetworkDownloadHosts);
-  const allowed = [...allowlist, ...downloadHosts.map((entry) => entry.host)];
+  const allowed = allowlist.map((host) => vmAllowlistRow(host).entry);
   const mixed = useScopedSettingsMixed(["vmNetworkCredentials"]);
   const updateSettings = useUpdateScopedSettings();
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);

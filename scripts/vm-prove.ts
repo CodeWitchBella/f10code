@@ -3719,8 +3719,12 @@ const prove = Effect.fn("vmProve.prove")(function* (
             [projectId]: {
               // The default, static, names a branch without a model.
               branchNamingMode: "semantic",
-              vmNetworkAllowlist: [ALLOWED_HOST, CREDENTIAL_HOST, GIVEN_HOST],
-              vmNetworkDownloadHosts: [{ host: DOWNLOAD_HOST, registry: VM_NPM_REGISTRY }],
+              vmNetworkAllowlist: [
+                ALLOWED_HOST,
+                CREDENTIAL_HOST,
+                GIVEN_HOST,
+                { host: DOWNLOAD_HOST, registry: VM_NPM_REGISTRY },
+              ],
               vmNetworkCredentials: {
                 [CREDENTIAL_HOST]: { scheme: "bearer", value: networkCredential },
               },
@@ -4007,8 +4011,7 @@ const prove = Effect.fn("vmProve.prove")(function* (
           yield* client["threads.updateVmAccess"]({
             threadId: secondId,
             change: {
-              network: { [ALLOWED_HOST]: false, [CREDENTIAL_HOST]: false },
-              downloads: { [ALLOWED_HOST]: {} },
+              network: { [ALLOWED_HOST]: {}, [CREDENTIAL_HOST]: false },
             },
           });
           secondAccess.closed = (yield* secondTerminal.shell(

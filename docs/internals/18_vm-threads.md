@@ -499,7 +499,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   puts a thread's own changes over its project's settings: the allowlist, credentials and MCP servers,
   the forge choice, the readable projects and the threads handed over. The proxy, setup builds, the
   MCP routes, the forge and thread tools and page drawing ask it per request, and what can't be read
-  gives nothing. A thread stores what was chosen for it, on or off per entry, and follows its
+  gives nothing. A thread stores what was chosen for it, per entry, and follows its
   project live for the rest. Never drop a choice because it equals the settings: they can widen
   later, and it, or a copy of it, would widen with them. An off host also beats a wildcard that
   covers it, an off credential a wildcard's, and a credential reaches no host that isn't allowed.
@@ -550,7 +550,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   credential or is download only.
 - **TLS is intercepted only to add a credential or to hold a host to downloads**
   (`vmNetworkCredentials`, stored like the allowlist, its values in the secret store like MCP
-  variables, and `vmNetworkDownloadHosts`). F10 Code reads all traffic with such a host, so the
+  variables, and the allowlist's entries that say so). F10 Code reads all traffic with such a host, so the
   places that let a user choose either have to say so. The proxy ends the guest's TLS
   with a leaf from its CA and re-sends each request over a new, verified connection to the
   addresses the `CONNECT` checked. The credential belongs to the `CONNECT`'s host, so a request
@@ -569,12 +569,6 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   host on the same CDN that is allowed all requests, whose tunnel the proxy can't look into. Git over
   HTTPS fetches with `POST`, so it is refused at its first `GET`, whose text Git shows. The git route,
   the forge tools and the user's MCP servers are other grants, which this doesn't narrow.
-- **Whoever doesn't know download only must block the host.** So it is a list of its own beside the
-  allowlist, and a thread's own choice also turns the host off in `network`, which is all an older
-  server reads (`vmHostChange`, `applyVmAccessChange`). A project with one of the two lists of its own has
-  both, or the environment's other list would add hosts to it. With the allowlist alone, which only an older
-  client writes, it keeps those of the environment's download-only entries that its own list reaches:
-  that client couldn't show the user that they are download only.
 - **Git on the host runs nothing from a project's files.** A push from a VM can put any file on a
   branch the user then checks out, so hooks run only in VMs. [`HostGitSpawner`](../../apps/server/src/process/HostGitSpawner.ts)
   wraps the server's one spawner and gives every child process config that turns hooks off, so Git
@@ -773,7 +767,6 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
 - **Threads share a setup image only while their access is the same.** The key also holds the hosts
   and credentials the build may use, values included: an image made with more could carry what a
   narrower thread may not have, and one made with less would leave a wider thread's setup half done.
-  Download-only hosts are in it only when there are any, so that older images are still found.
   The access is read again before a disk links one, and if it changed during the wait the thread
   starts over; an image built under more than one access stays with the thread that built it. One
   made with a thread's own changes goes with the last disk that links it. File names and logs show

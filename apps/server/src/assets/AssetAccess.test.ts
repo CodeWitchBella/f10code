@@ -2520,8 +2520,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         yield* settings.updateSettings({
           projectSettingsOverrides: {
             [projectId]: {
-              vmNetworkAllowlist: ["*.example.com"],
-              vmNetworkDownloadHosts: [{ host: "npm.example.com" }],
+              vmNetworkAllowlist: ["*.example.com", { host: "npm.example.com" }],
             },
           },
         });

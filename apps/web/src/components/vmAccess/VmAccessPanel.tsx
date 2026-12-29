@@ -1,6 +1,5 @@
 import {
   vmDownloadOffer,
-  vmViewHosts,
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   vmCredentialKind,
@@ -427,11 +426,9 @@ function NetworkSection({
   const [tried, setTried] = useState(false);
   const rows = view.network;
   const shown = rows.filter((row) => matches(draft, row.entry));
-  // Off drops a row's own choice, which must not come back for all requests.
-  const [turnedOff, setTurnedOff] = useState<Readonly<Record<string, VmDownloadAccess>>>({});
-  const { allowlist, downloadHosts } = vmViewHosts(view);
+  const reachable = rows.filter((row) => row.on);
   const validate = (download?: VmDownloadAccess) =>
-    validateVmAllowlistEntry(draft, allowlist, m, { downloadHosts, download });
+    validateVmAllowlistEntry(draft, reachable, m, download);
   const validation = validate();
   const offer = vmDownloadOffer(draft, validation.entry, validate);
   // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
@@ -447,7 +444,7 @@ function NetworkSection({
       known === undefined
         ? vmHostChange(entry, download ?? "all")
         : download === undefined
-          ? vmRowSwitchChange(known, true, turnedOff[entry])
+          ? vmRowSwitchChange(known, true)
           : vmRowReachChange(known, download),
     );
     setDraft("");
@@ -549,11 +546,7 @@ function NetworkSection({
                 onToggle={
                   row.blockedBy === undefined
                     ? (next) => {
-                        const { download } = row;
-                        if (!next && download !== undefined && own) {
-                          setTurnedOff((all) => ({ ...all, [row.entry]: download }));
-                        }
-                        void change(vmRowSwitchChange(row, next, turnedOff[row.entry]));
+                        void change(vmRowSwitchChange(row, next));
                       }
                     : undefined
                 }

@@ -1,7 +1,6 @@
 import { LegendList } from "@legendapp/list/react-native";
 import {
   vmDownloadOffer,
-  vmViewHosts,
   validateVmAllowlistEntry,
   VM_CREDENTIAL_KIND_LABELS,
   VM_FORGE_ACCESS_LABELS,
@@ -122,8 +121,6 @@ export function VmAccessList({
   const [open, setOpen] = useState<SectionId | null>(findHost === "" ? null : "network");
   const [search, setSearch] = useState(findHost);
   const [tried, setTried] = useState(false);
-  // Off drops a row's own choice, which must not come back for all requests.
-  const [turnedOff, setTurnedOff] = useState<Readonly<Record<string, VmDownloadAccess>>>({});
   const fieldRef = useRef<TextInputInstance | null>(null);
   const { view, change, removeGiven, endTaskRaise, canManage } = access;
   const raised = view === null ? [] : vmTaskRaiseRows(view, m);
@@ -241,11 +238,7 @@ export function VmAccessList({
                 onToggle:
                   row.blockedBy === undefined
                     ? (on) => {
-                        const { download } = row;
-                        if (!on && own && download !== undefined) {
-                          setTurnedOff((all) => ({ ...all, [row.entry]: download }));
-                        }
-                        void change(vmRowSwitchChange(row, on, turnedOff[row.entry]));
+                        void change(vmRowSwitchChange(row, on));
                       }
                     : undefined,
                 undo: own
@@ -399,10 +392,13 @@ export function VmAccessList({
   });
 
   const networkRows = view?.network ?? [];
-  const { allowlist, downloadHosts } =
-    view === null ? { allowlist: [], downloadHosts: [] } : vmViewHosts(view);
   const validate = (download?: VmDownloadAccess) =>
-    validateVmAllowlistEntry(search, allowlist, m, { downloadHosts, download });
+    validateVmAllowlistEntry(
+      search,
+      networkRows.filter((row) => row.on),
+      m,
+      download,
+    );
   const validation = validate();
   const offer = vmDownloadOffer(search, validation.entry, validate);
   // One field finds a host and adds it, so what is typed is only wrong once nothing matches it.
@@ -421,7 +417,7 @@ export function VmAccessList({
       known === undefined
         ? vmHostChange(entry, download ?? "all")
         : download === undefined
-          ? vmRowSwitchChange(known, true, turnedOff[entry])
+          ? vmRowSwitchChange(known, true)
           : vmRowReachChange(known, download),
     );
     setSearch("");

@@ -151,7 +151,7 @@ it("fills in the host from a blocked-request link and adds it only when the user
         input: {
           patch: {
             projectSettingsOverrides: {
-              [projectId]: { vmNetworkAllowlist: ["pypi.org"], vmNetworkDownloadHosts: [] },
+              [projectId]: { vmNetworkAllowlist: ["pypi.org"] },
             },
           },
         },
@@ -170,7 +170,6 @@ it("adds a known npm registry as download only in one click", async () => {
     manageable: true,
   });
   await screen.getByRole("button", { name: "Add as download only" }).click();
-  // A project that sets either list has both, so the environment's hosts don't mix in.
   await vi.waitFor(() =>
     expect(state.updateSettings).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -178,8 +177,7 @@ it("adds a known npm registry as download only in one click", async () => {
           patch: {
             projectSettingsOverrides: {
               [projectId]: {
-                vmNetworkAllowlist: [],
-                vmNetworkDownloadHosts: [{ host: "registry.npmjs.org", registry: "npm" }],
+                vmNetworkAllowlist: [{ host: "registry.npmjs.org", registry: "npm" }],
               },
             },
           },

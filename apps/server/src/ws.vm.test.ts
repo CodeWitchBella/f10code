@@ -8,6 +8,7 @@ import {
   type ServerConfig,
   ThreadId,
   WS_METHODS,
+  type VmNetworkAllowlistEntry,
   VmId,
   type VmState,
 } from "@t3tools/contracts";
@@ -190,7 +191,7 @@ it.effect("streams a thread's VM state, who shares it included, and deletes its 
     const shared = yield* nextState;
     assert.equal(shared.shared, "folder");
     const settings = yield* ServerSettingsService;
-    const allow = (vmNetworkAllowlist: ReadonlyArray<string>) =>
+    const allow = (vmNetworkAllowlist: ReadonlyArray<VmNetworkAllowlistEntry>) =>
       settings.updateSettings({ vmNetworkAllowlist });
     yield* allow(["api.example.com"]);
     // The new thread's defaults can come first.
@@ -198,11 +199,11 @@ it.effect("streams a thread's VM state, who shares it included, and deletes its 
       Effect.repeat({ until: (state) => state.allowlist?.length === 1 }),
     );
     assert.deepEqual(allowed.allowlist, ["api.example.com"]);
-    yield* settings.updateSettings({ vmNetworkDownloadHosts: [{ host: "npm.example.com" }] });
+    yield* allow(["api.example.com", { host: "npm.example.com" }]);
     const both = yield* nextState;
     assert.deepEqual(both.allowlist, ["api.example.com", "npm.example.com"]);
     assert.deepEqual(both.previewBlocked, PREVIEW_BLOCKED);
-    yield* settings.updateSettings({ vmNetworkAllowlist: [], vmNetworkDownloadHosts: [] });
+    yield* allow([]);
     assert.deepEqual((yield* nextState).allowlist, []);
   }).pipe(
     Effect.provide(

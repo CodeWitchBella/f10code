@@ -5,7 +5,6 @@ import {
   type McpServerProjectOverrides,
   type McpServers,
   type ModelSelection,
-  normalizeVmHostName,
   PROJECT_FILE_BACKED_SETTINGS,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectFileBackedSettingKey,
@@ -18,7 +17,6 @@ import {
   type ServerSettings,
   type T3ProjectFile,
   type ThreadEnvMode,
-  vmHostMatches,
   type WorktreeCleanupRules,
 } from "@t3tools/contracts";
 import { readCustomModelEntries } from "./model.ts";
@@ -188,21 +186,6 @@ function resolveProjectOverrides(
     }
     effective[key] = value;
     sources[key] = "project";
-  }
-  // One list of its own would otherwise get the environment's hosts added from the other.
-  const { vmNetworkAllowlist, vmNetworkDownloadHosts } = overrides;
-  if (vmNetworkAllowlist !== undefined || vmNetworkDownloadHosts !== undefined) {
-    effective.vmNetworkAllowlist = vmNetworkAllowlist ?? [];
-    // Only a client that doesn't know download only writes the allowlist alone, and it shows such
-    // a host as not listed. So what its list reaches stays as the environment holds it, also at an
-    // entry of the same name, as for one on both lists.
-    effective.vmNetworkDownloadHosts =
-      vmNetworkDownloadHosts ??
-      settings.vmNetworkDownloadHosts.filter(({ host }) =>
-        vmNetworkAllowlist?.some((entry) => vmHostMatches(entry, normalizeVmHostName(host))),
-      );
-    sources.vmNetworkAllowlist = "project";
-    sources.vmNetworkDownloadHosts = "project";
   }
   const textGeneration = effective.textGenerationModelSelection as ModelSelection;
   if (!resolveTextGenerationSelectionEnabled(settings, projectId, textGeneration.instanceId)) {

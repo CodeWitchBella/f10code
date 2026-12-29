@@ -17,14 +17,21 @@ import {
   vmHostMatches,
   vmHostReach,
   VmNetworkAllowlist,
-  type VmNetworkDownloadHost,
+  type VmHostChoice,
+  type VmNetworkAllowlistEntry,
+  vmAllowlistRow,
   type VmPageBlockedHost,
   type VmReachableHosts,
   type VmState,
   type VmNetworkCredential,
 } from "@t3tools/contracts";
 import { vmPageBlockedHosts } from "@t3tools/shared/pageNetwork";
-import { applyVmAccessChange, type VmAccessOwner, vmHostChange } from "@t3tools/shared/vmAccess";
+import {
+  applyVmAccessChange,
+  type VmAccessOwner,
+  vmHostChange,
+  vmHostRow,
+} from "@t3tools/shared/vmAccess";
 import * as Cause from "effect/Cause";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -233,38 +240,30 @@ function previewRows<Row extends AccessRow>(
 
 function previewNetwork(
   rows: VmAccessView["network"],
-  change: Pick<VmAccessChange, "network" | "downloads">,
+  chosen: Readonly<Record<string, VmHostChoice | null>>,
   reset: boolean,
 ): VmAccessView["network"] {
-  const { network = {}, downloads = {} } = change;
-  const chosen = new Map(Object.entries(network));
-  for (const [entry, download] of Object.entries(downloads)) {
-    // `vmHostChange` never clears this part alone, and only the server can say what that does.
-    if (download !== null) chosen.set(entry, true);
-  }
-  const before = new Map(rows.map((row) => [row.entry, row]));
-  return previewRows<VmAccessView["network"][number]>(
-    rows,
-    (row) => row.entry,
-    Object.fromEntries(chosen),
-    reset,
-    (entry) => ({ on: true, inherited: false, source: "thread", entry }),
-  ).map((row) => {
-    const old = before.get(row.entry);
-    if (row === old) return row;
-    const { download: _download, ...next } = row;
-    const picked = Object.hasOwn(downloads, row.entry) ? downloads[row.entry] : null;
-    // Turning on what is on already changes nothing.
-    const unchanged = chosen.get(row.entry) === true && old?.on === true;
-    const download = picked
-      ? picked
-      : picked === false
-        ? undefined
-        : unchanged
-          ? old.download
-          : row.inheritedDownload;
-    return download === undefined ? next : { ...next, download };
-  });
+  const known = new Set(rows.map((row) => row.entry));
+  return [
+    ...rows.flatMap((row) => {
+      const { entry, inherited, inheritedDownload } = row;
+      const choice = Object.hasOwn(chosen, entry) ? chosen[entry] : reset ? null : undefined;
+      if (choice === undefined || (choice === null && row.source !== "thread")) return [row];
+      if (choice === null && !inherited) return [];
+      const settings = inherited
+        ? inheritedDownload === undefined
+          ? {}
+          : { download: inheritedDownload }
+        : undefined;
+      const source = choice === null ? ("project" as const) : ("thread" as const);
+      return [{ ...vmHostRow(entry, settings, choice ?? undefined), source }];
+    }),
+    ...Object.entries(chosen).flatMap(([entry, choice]) => {
+      if (choice === null || known.has(entry)) return [];
+      const row = { ...vmHostRow(entry, undefined, choice), source: "thread" as const };
+      return row.on ? [row] : [];
+    }),
+  ];
 }
 
 /**
@@ -301,7 +300,7 @@ export function previewVmAccess(view: VmAccessView, change: VmAccessChange): VmA
           : [],
       ),
     ],
-    network: previewNetwork(view.network, change, reset),
+    network: previewNetwork(view.network, change.network ?? {}, reset),
     // One that only the thread's own choice kept listed goes with it.
     credentials: previewRows(
       view.credentials,
@@ -559,23 +558,18 @@ export function allowlistCandidateHost(hostname: string): string | null {
   return host;
 }
 
+type VmHostRow = ReturnType<typeof vmAllowlistRow>;
+
 /**
  * The entry a draft adds to a project's VM network allowlist, or why it can't. Matching is
  * case-insensitive and `*.example.com` covers only the names below `example.com`, as in the proxy.
- *
- * `entries` are those for all requests, and with `download`, the draft is for `downloadHosts`.
  */
 export function validateVmAllowlistEntry(
   draft: string,
-  entries: ReadonlyArray<string>,
+  rows: ReadonlyArray<VmHostRow>,
   resolve: M = mSource,
-  {
-    downloadHosts = [],
-    download,
-  }: {
-    readonly downloadHosts?: ReadonlyArray<VmNetworkDownloadHost>;
-    readonly download?: VmDownloadAccess | undefined;
-  } = {},
+  /** To add it as download only. */
+  download?: VmDownloadAccess,
 ): {
   readonly entry: string | null;
   readonly error: string | null;
@@ -603,24 +597,20 @@ export function validateVmAllowlistEntry(
       ),
     );
   }
-  if (entries.includes(entry) || downloadHosts.some(({ host }) => host === entry)) {
+  if (rows.some((row) => row.entry === entry)) {
     return refuse(resolve(msg("Already on the allowlist.")));
   }
   // Under a wildcard, an entry that takes the same adds nothing.
-  const wildcard = [
-    ...entries.map((host) => ({ host, download: undefined })),
-    ...downloadHosts.map(({ host, ...options }) => ({ host, download: options })),
-  ]
-    .filter(({ host }) => vmHostMatches(host, entry))
-    .reduce<{ readonly host: string; readonly download: VmDownloadAccess | undefined } | undefined>(
-      (best, row) => (best === undefined || row.host.length >= best.host.length ? row : best),
+  const wildcard = rows
+    .filter((row) => vmHostMatches(row.entry, entry))
+    .reduce<VmHostRow | undefined>(
+      (best, row) => (best === undefined || row.entry.length > best.entry.length ? row : best),
       undefined,
     );
   if (wildcard !== undefined && Equal.equals(wildcard.download, download)) {
-    return refuse(resolve(msg`Already allowed by ${{ wildcard: wildcard.host }}.`));
+    return refuse(resolve(msg`Already allowed by ${{ wildcard: wildcard.entry }}.`));
   }
-  const list = download === undefined ? entries : downloadHosts;
-  if (list.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
+  if (rows.length >= VM_NETWORK_ALLOWLIST_MAX_ENTRIES) {
     return refuse(resolve(msg("The allowlist holds up to 200 hosts.")));
   }
   return { entry, error: null };
@@ -758,22 +748,20 @@ export function vmRowReachChange(row: NetworkRow, next: "all" | VmDownloadAccess
 }
 
 /**
- * The change for a row's switch. Off drops the row's own download-only choice, so the caller keeps
- * it as `before`, or the host would come back for all requests.
+ * The change for a row's switch. An added host stays listed while it's off; its Remove button drops
+ * it. On, a host takes what it did before, which its row says while it is off.
  */
-export function vmRowSwitchChange(
-  row: NetworkRow,
-  on: boolean,
-  before: VmDownloadAccess | undefined,
-): VmAccessChange {
-  // An added host stays listed while it's off; its Remove button drops it.
-  if (!on) return vmHostChange(row.entry, "off");
-  if (before !== undefined) return vmRowReachChange(row, before);
-  return vmHostChange(row.entry, row.inherited ? null : "all");
-}
+export const vmRowSwitchChange = (row: NetworkRow, on: boolean): VmAccessChange =>
+  on
+    ? vmRowReachChange(row, row.download ?? "all")
+    : {
+        network: {
+          [row.entry]: row.download === undefined ? false : { ...row.download, off: true },
+        },
+      };
 
 /** The hosts a VM may reach, going by its access rows. */
-export function vmViewHosts({ network }: VmAccessView): VmReachableHosts {
+function vmViewHosts({ network }: VmAccessView): VmReachableHosts {
   const on = network.filter((row) => row.on);
   return {
     allowlist: on.filter(({ download }) => download === undefined).map(({ entry }) => entry),
@@ -800,7 +788,6 @@ export const vmPageStillBlocked = (
 /** Lets a VM do everything at these entries. */
 const vmAllowAllChange = (entries: ReadonlyArray<string>): VmAccessChange => ({
   network: Object.fromEntries(entries.map((entry) => [entry, true])),
-  downloads: Object.fromEntries(entries.map((entry) => [entry, false])),
 });
 
 const NAMED_HOSTS = 3;
@@ -836,45 +823,21 @@ export function vmPageBlockedNotice(
   };
 }
 
-/** The hosts in settings, from both lists. */
-export interface VmHostLists {
-  readonly vmNetworkAllowlist: ReadonlyArray<string>;
-  readonly vmNetworkDownloadHosts: ReadonlyArray<VmNetworkDownloadHost>;
-}
+/** The settings' hosts by name, so a choice doesn't move its row. */
+export const vmHostRows = (
+  allowlist: ReadonlyArray<VmNetworkAllowlistEntry>,
+): ReadonlyArray<VmHostRow> =>
+  allowlist.map(vmAllowlistRow).sort((left, right) => (left.entry < right.entry ? -1 : 1));
 
-/** One row for each host of both lists, by name, so a choice doesn't move its row. */
-export function vmHostRows({
-  vmNetworkAllowlist,
-  vmNetworkDownloadHosts,
-}: VmHostLists): ReadonlyArray<{
-  readonly entry: string;
-  readonly download?: VmDownloadAccess;
-}> {
-  const downloads = new Set(vmNetworkDownloadHosts.map(({ host }) => host));
-  const rows = [
-    ...vmNetworkDownloadHosts.map(({ host, ...download }) => ({ entry: host, download })),
-    ...vmNetworkAllowlist.filter((entry) => !downloads.has(entry)).map((entry) => ({ entry })),
-  ];
-  return rows.sort((left, right) => (left.entry < right.entry ? -1 : 1));
-}
-
-/** Both lists after a choice for one host. A project that sets either has both. */
-export function setVmHost(
-  lists: VmHostLists,
+/** The settings' list after a choice for one host. */
+export const setVmHost = (
+  allowlist: ReadonlyArray<VmNetworkAllowlistEntry>,
   entry: string,
   reach: "all" | "off" | VmDownloadAccess,
-): { vmNetworkAllowlist: Array<string>; vmNetworkDownloadHosts: Array<VmNetworkDownloadHost> } {
-  return {
-    vmNetworkAllowlist: [
-      ...lists.vmNetworkAllowlist.filter((host) => host !== entry),
-      ...(reach === "all" ? [entry] : []),
-    ],
-    vmNetworkDownloadHosts: [
-      ...lists.vmNetworkDownloadHosts.filter(({ host }) => host !== entry),
-      ...(typeof reach === "string" ? [] : [{ host: entry, ...reach }]),
-    ],
-  };
-}
+): Array<VmNetworkAllowlistEntry> => [
+  ...allowlist.filter((host) => vmAllowlistRow(host).entry !== entry),
+  ...(reach === "off" ? [] : [reach === "all" ? entry : { host: entry, ...reach }]),
+];
 
 /** How the settings offer a credential; a PyPI token is a password for the user name `__token__`. */
 export type VmCredentialKind = "pypi" | "bearer" | "basic" | "header";

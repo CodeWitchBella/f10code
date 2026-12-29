@@ -310,14 +310,9 @@ const setupAccessOf = ({ allowlist, downloadHosts, credentials }: VmNetworkPolic
         ...(header === undefined ? [] : [header.name, header.value]),
       ])
       .sort(([left], [right]) => (left! < right! ? -1 : 1)),
-    // Left out without any, so that images made before there were such hosts are still found.
-    ...(downloadHosts.length === 0
-      ? []
-      : [
-          downloadHosts
-            .map((download) => [download.host, download.registry ?? "", allowsNpmAudit(download)])
-            .sort(([left], [right]) => (left! < right! ? -1 : 1)),
-        ]),
+    downloadHosts
+      .map((download) => [download.host, download.registry ?? "", allowsNpmAudit(download)])
+      .sort(([left], [right]) => (left! < right! ? -1 : 1)),
   ]);
 
 const sameHeader = (left: VmHostCredential["header"], right: VmHostCredential["header"]) =>

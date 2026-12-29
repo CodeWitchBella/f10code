@@ -34,7 +34,6 @@ const Stored = Schema.fromJsonString(
     vmForgeAccess: fields.vmForgeAccess,
     vmReadableProjects: fields.vmReadableProjects,
     vmNetworkAllowlist: fields.vmNetworkAllowlist,
-    vmNetworkDownloadHosts: fields.vmNetworkDownloadHosts,
     vmNetworkCredentials: fields.vmNetworkCredentials,
     mcpServers: fields.mcpServers,
     projectSettingsOverrides: fields.projectSettingsOverrides,
