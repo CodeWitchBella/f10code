@@ -77,6 +77,7 @@ export function PageBlockedNotice({
               title: allow.title,
               message: allow.message,
               confirmText: gt`Allow all requests`,
+              afterTaps: true,
               onConfirm: () => void allowAll(allow.change),
             });
           }

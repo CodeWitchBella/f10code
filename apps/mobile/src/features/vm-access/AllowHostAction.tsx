@@ -71,6 +71,7 @@ function AllowAllRequestsAction(props: HostActionProps) {
           title: question.title,
           message: question.message,
           confirmText: gt`Allow all requests`,
+          afterTaps: true,
           onConfirm: () => void change(question.change),
         });
       }}

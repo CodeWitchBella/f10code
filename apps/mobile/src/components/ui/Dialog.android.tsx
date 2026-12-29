@@ -16,7 +16,7 @@ import { useAppearancePreferences } from "../../features/settings/appearance/App
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
 
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { themeColorWithContrast } from "../../lib/mobileTheme";
 import type { Alert, AlertButton } from "react-native";
 import type { ConfirmDialogRequest, TextInputDialogRequest } from "./Dialog.types";
@@ -179,6 +179,7 @@ function DialogPresentation(props: DialogPresentationProps) {
     const value = props.inputInitialValue === undefined ? undefined : inputState.get();
     props.onConfirm(value);
   };
+  const tapsOver = useTapsOver(props.request.afterTaps === true);
   const actions = props.alertActions ?? [
     {
       text: props.request.cancelText ?? gt`Cancel`,
@@ -203,6 +204,7 @@ function DialogPresentation(props: DialogPresentationProps) {
     return (
       <Component
         key={index}
+        enabled={tapsOver || action.style === "cancel"}
         onClick={() => (props.alertActions ? props.onAlertAction?.(action) : action.onPress?.())}
         colors={{
           containerColor: isDestructive
@@ -309,6 +311,20 @@ function DialogPresentation(props: DialogPresentationProps) {
   );
 }
 
+const TAPS_OVER_MS = 800;
+
+/** Outside taps close the dialog, so one that is still open needs no more than a moment. */
+function useTapsOver(wait: boolean) {
+  const [over, setOver] = useState(!wait);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer from when the dialog shows, cleared with it
+  useEffect(() => {
+    if (over) return;
+    const timer = setTimeout(() => setOver(true), TAPS_OVER_MS);
+    return () => clearTimeout(timer);
+  }, [over]);
+  return over;
+}
+
 interface DialogPresentationProps {
   readonly choiceList?: boolean;
   readonly alertActions?: readonly AlertButton[];
@@ -316,7 +332,7 @@ interface DialogPresentationProps {
   readonly dismissable?: boolean;
   readonly request: Pick<
     ConfirmDialogRequest,
-    "title" | "message" | "cancelText" | "confirmText" | "destructive"
+    "title" | "message" | "cancelText" | "confirmText" | "destructive" | "afterTaps"
   >;
   readonly inputInitialValue?: string;
   readonly inputPlaceholder?: string;

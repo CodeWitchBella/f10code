@@ -144,7 +144,7 @@ export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
   }),
 );
 
-/** The hosts a VM may reach. Which list decides for a host takes both: ask `vmHostReach`. */
+/** The hosts a VM may reach, resolved. Which list decides for a host takes both: ask `vmHostReach`. */
 export interface VmReachableHosts {
   /** For all requests, except names that a more specific entry of `downloadHosts` matches. */
   readonly allowlist: ReadonlyArray<string>;
@@ -481,7 +481,6 @@ const boundedEntries = <Value>() =>
       `At most ${VM_ACCESS_MAX_ENTRIES} entries.`,
   );
 
-/** By allowlist entry, in lower case. Checked here since a key schema would drop a bad one silently. */
 /**
  * What a thread does at a host: all requests, nothing, or only downloads. One that is `off` still
  * says how, or it would come back for all requests.
@@ -492,6 +491,7 @@ const VmHostChoice = Schema.Union([
 ]);
 export type VmHostChoice = typeof VmHostChoice.Type;
 
+/** By allowlist entry, in lower case. Checked here since a key schema would drop a bad one silently. */
 const byAllowlistEntry = <Value extends Schema.Top>(value: Value) =>
   Schema.Record(Schema.String, value).check(
     Schema.makeFilter((entries: Readonly<Record<string, Value["Type"]>>) => {

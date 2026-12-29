@@ -357,11 +357,11 @@ const sendsCredential = (access: VmAccess, entry: string) =>
 const offFor = (names: ReadonlyArray<string>) =>
   Object.fromEntries(names.map((name) => [name, false as const]));
 
-/** The choice that takes an entry of `from` down to what `to` does there. */
+/** The choice that takes an entry of `from` down to what `to`, which allows less, does there. */
 const lowerTo = (to: VmReachableHosts, from: VmReachableHosts, entry: string): VmHostChoice => {
   const left = vmHostReach(to, entry);
   const reach = left === "blocked" ? vmHostReach(from, entry) : left;
-  if (typeof reach === "string") return left === "all";
+  if (typeof reach === "string") return false;
   const { registry, audit } = reach;
   return {
     ...(registry === undefined ? {} : { registry }),

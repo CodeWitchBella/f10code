@@ -144,12 +144,11 @@
     "usagePriceOverrides": { "value": {}, "locked": true },
     "vm": { "value": {}, "locked": true },
     "vmForgeAccess": { "value": "off", "locked": true },
-    "vmNetworkAllowlist": { "value": [], "locked": true },
-    "vmNetworkCredentials": { "value": {}, "locked": true },
-    "vmNetworkDownloadHosts": {
-      "value": [{ "host": "registry.npmjs.org", "registry": "npm", "audit": false }],
+    "vmNetworkAllowlist": {
+      "value": ["github.com", { "host": "registry.npmjs.org", "registry": "npm", "audit": false }],
       "locked": true
     },
+    "vmNetworkCredentials": { "value": {}, "locked": true },
     "vmReadableProjects": { "value": [], "locked": true },
     "vmRunningTasks": { "value": 4, "locked": true },
     "vmSetupScript": { "value": "", "locked": true },

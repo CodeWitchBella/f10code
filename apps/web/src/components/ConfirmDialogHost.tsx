@@ -1,5 +1,12 @@
 import { msg, T, useMessages } from "gt-react";
-import { type ComponentProps, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  type ComponentProps,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { confirmDialogsFor } from "../confirmDialog";
 import { useOwnerWindow } from "../lib/ownerWindow";
@@ -60,24 +67,45 @@ export function resolveConfirmDialogCopy(
 /** Longer than the system waits for the next click of a double or triple one. */
 const CLICKS_OVER_MS = 800;
 
-/** Can't be hit by the clicks that opened the dialog: works once none came for a moment. */
-function ButtonAfterClicks(props: ComponentProps<typeof Button>) {
+/**
+ * Can't be hit by the clicks or keys that opened the dialog: works once none came for a moment. A
+ * page in a frame that takes the focus doesn't keep it, or the next Tab could end up here.
+ */
+function ButtonAfterClicks({
+  cancelRef,
+  ...props
+}: ComponentProps<typeof Button> & { readonly cancelRef: RefObject<HTMLButtonElement | null> }) {
   const view = useOwnerWindow();
   const [ready, setReady] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits for the user's pointer to rest, which only window events tell
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits for the user's hands to rest, which only window events tell
   useEffect(() => {
-    if (ready) return;
-    let timer = view.setTimeout(() => setReady(true), CLICKS_OVER_MS);
+    let timer = ready ? undefined : view.setTimeout(() => setReady(true), CLICKS_OVER_MS);
     const wait = () => {
+      if (ready) return;
       view.clearTimeout(timer);
       timer = view.setTimeout(() => setReady(true), CLICKS_OVER_MS);
     };
+    let refocus: number | undefined;
+    const onBlur = () => {
+      wait();
+      // The frame is the active element only after this event.
+      refocus = view.setTimeout(() => {
+        if (view.document.activeElement?.tagName !== "IFRAME") return;
+        setReady(false);
+        cancelRef.current?.focus();
+      });
+    };
     view.addEventListener("pointerdown", wait, true);
+    view.addEventListener("keydown", wait, true);
+    view.addEventListener("blur", onBlur);
     return () => {
       view.clearTimeout(timer);
+      view.clearTimeout(refocus);
       view.removeEventListener("pointerdown", wait, true);
+      view.removeEventListener("keydown", wait, true);
+      view.removeEventListener("blur", onBlur);
     };
-  }, [ready, view]);
+  }, [cancelRef, ready, view]);
   return <Button {...props} disabled={!ready} />;
 }
 
@@ -89,6 +117,7 @@ export function ConfirmDialogHost() {
   const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
   const confirmVariant = state.status === "idle" ? "default" : state.variant;
   const focusConfirm = state.status !== "idle" && state.initialFocus === "confirm";
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const onCancel = () => queue.respond(state, false);
   const onConfirm = () => queue.respond(state, true);
 
@@ -112,11 +141,11 @@ export function ConfirmDialogHost() {
           ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>
+          <AlertDialogClose ref={cancelRef} render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
           {state.status !== "idle" && state.afterClicks === true ? (
-            <ButtonAfterClicks variant={confirmVariant} onClick={onConfirm}>
+            <ButtonAfterClicks cancelRef={cancelRef} variant={confirmVariant} onClick={onConfirm}>
               <T>Confirm</T>
             </ButtonAfterClicks>
           ) : focusConfirm && confirmVariant === "default" ? (
