@@ -287,10 +287,13 @@ def watch(inside):
         if not ready:
             # The sandbox that zypak asked the portal for, and Chrome's own within it. Its first process is
             # bubblewrap's own, which starts nothing more and runs before Chrome's, with Chrome's
-            # arguments in its own. Ubuntu's AppArmor refuses to have it limited.
-            boxed = {pid for pid, status in found
-                     if len(inside := status["NSpid"].split()) == 2 and inside[1] != "1"}
-            if any(is_zygote(pid) and network_of(pid) not in {None, *networks} for pid in boxed):
+            # arguments in its own. Ubuntu's AppArmor refuses to have it limited. Any process may show
+            # the network: Chrome's zygote hides its own moments after it starts.
+            inner = {pid: status["NSpid"].split()[1] for pid, status in found
+                     if len(status["NSpid"].split()) == 2}
+            boxed = {pid for pid, pid_inside in inner.items() if pid_inside != "1"}
+            alone = any(network_of(pid) not in {None, *networks} for pid in inner)
+            if alone and any(map(is_zygote, boxed)):
                 new = boxed - limited
                 for pid in new:
                     with contextlib.suppress(ProcessLookupError):
