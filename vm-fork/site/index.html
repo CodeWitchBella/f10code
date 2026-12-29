@@ -1892,8 +1892,15 @@ f10 service install
 f10 pair</pre>
           </div>
           <p>
-            Open the link <code>f10 pair</code> prints in your browser. The desktop app can connect
-            to the server too.
+            Open the link <code>f10 pair</code> prints in your browser. The desktop and Android apps
+            can connect to the server too.
+          </p>
+
+          <h3>Either way</h3>
+          <p>
+            You need a Claude subscription or an Anthropic API key. Setting up VMs might take a few
+            extra steps, depending on your distribution; the app guides you through the best setup
+            for your machine.
           </p>
 
           <!-- The web app's QR codes link to #android (MOBILE_APP_URL). -->
@@ -1908,22 +1915,15 @@ f10 pair</pre>
           </p>
           <p>
             <a class="btn primary" id="android-download" hidden
-              >Download the APK<span id="android-version"></span
+              >Download the APK<span id="android-size"></span
             ></a>
             <span id="android-missing" hidden
-              >Couldn't find the newest version. Check your connection and reload the page.</span
+              >Couldn't get the download link. Check your connection and reload the page.</span
             >
           </p>
           <p>
-            There is no iPhone app. On an iPhone, use the
-            <a href="https://app.f10code.app">web app</a>.
-          </p>
-
-          <h3>Either way</h3>
-          <p>
-            You need a Claude subscription or an Anthropic API key. Setting up VMs might take a few
-            extra steps, depending on your distribution; the app guides you through the best setup
-            for your machine.
+            Once installed, the app updates itself to the current version. There is no iPhone app;
+            on an iPhone, open your computer's pairing link in the browser.
           </p>
         </div>
       </section>
@@ -2022,15 +2022,15 @@ f10 pair</pre>
         document.getElementById("nightly-version").textContent = ` v${version}`;
         document.getElementById("nightly").hidden = false;
       });
+      // The APK is rebuilt only when its native side changes, so its version isn't the app's.
       fetch("https://dl.f10code.app/android/stable/latest.json", { cache: "no-cache" })
         .then((response) => response.json())
-        .then(({ url, version, size }) => {
+        .then(({ url, size }) => {
           if (!url.startsWith("https://dl.f10code.app/android/apk/")) throw new Error(url);
           const link = document.getElementById("android-download");
           link.href = url;
           link.hidden = false;
-          document.getElementById("android-version").textContent =
-            ` v${version}, ${Math.round(size / 1e6)} MB`;
+          document.getElementById("android-size").textContent = ` (${Math.round(size / 1e6)} MB)`;
         })
         .catch(() => {
           document.getElementById("android-missing").hidden = false;

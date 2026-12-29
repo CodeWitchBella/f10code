@@ -77,7 +77,7 @@ The F10 Code app for Android controls agents that run on your computer or server
 3. The first time, Android says your browser may not install apps. Tap **Settings**, turn on **Allow from this source**, and go back. You can turn it off again afterwards.
 4. Tap **Install**, open **F10 Code**, and [pair it with your computer](./remote-access-encrypted.md#mobile).
 
-The app installs most updates itself; see [Mobile updates](./updating.md#mobile-updates).
+The APK's version can be older than the current one: the app installs most updates itself after you open it. See [Mobile updates](./updating.md#mobile-updates).
 
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
