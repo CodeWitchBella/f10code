@@ -8567,6 +8567,11 @@
     "."
   ],
   "bea831d808c58a30": "Aktualizacja serwera nie powiodła się:",
+  "86827ae76ac4b6cd": [
+    "Dla tego komputera nie ma jeszcze nowszej wersji. Działa na nim wersja ",
+    ["version"],
+    "."
+  ],
   "806f44c2bf6a1aa6": "Narzędzia T3 Code",
   "4794fd5ae2302a97": ["Zawsze dozwolone: ", ["count"]],
   "7d58eea9b7b3617b": "Nie udało się zsynchronizować danych środowiska.",

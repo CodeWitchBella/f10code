@@ -1654,6 +1654,8 @@ export class ServerSelfUpdateError extends Schema.TaggedError<ServerSelfUpdateEr
         savedChannel: DesktopUpdateChannelSchema,
       }),
     ),
+    /** Set when the host's desktop app already runs this version, the newest its feed has. */
+    newestVersion: Schema.optionalKey(TrimmedNonEmptyString),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

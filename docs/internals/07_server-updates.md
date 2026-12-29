@@ -109,6 +109,15 @@ no unit changes and a foreground `f10 serve` updates too.
    only after recording the outcome.
    The next valid update request reclaims it even if a reinstall cleared the update record.
 
+## Who picks the version
+
+A client asks for its own version, or the one its feed names. The background service installs exactly
+that. A desktop app installs the newest build its own feed has instead: a Flatpak can be published
+later than the release, or never for one architecture, and only the host knows its track, architecture
+and feed. So clients don't look up a Flatpak's version to update it, and when there is nothing newer
+the host answers with the version it already runs. A track switch still insists on its release,
+because that is the one whose migrations were checked against the host's database.
+
 ## Client acknowledgement
 
 An accepted update RPC is only pending. Clients correlate the launcher's update ID with the

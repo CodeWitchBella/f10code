@@ -7752,6 +7752,11 @@
     " igen."
   ],
   "bea831d808c58a30": "Serveruppdateringen misslyckades:",
+  "86827ae76ac4b6cd": [
+    "Det finns ingen nyare version för den datorn än. Den kör ",
+    ["version"],
+    "."
+  ],
   "806f44c2bf6a1aa6": "T3 Code-verktyg",
   "4794fd5ae2302a97": ["Alltid tillåtna: ", ["count"]],
   "7d58eea9b7b3617b": "Kunde inte synkronisera miljöns data.",

@@ -3384,6 +3384,11 @@
     "."
   ],
   "bea831d808c58a30": "Échec de la mise à jour du serveur :",
+  "86827ae76ac4b6cd": [
+    "Il n'y a pas encore de version plus récente pour cette machine. Elle exécute la version ",
+    ["version"],
+    "."
+  ],
   "806f44c2bf6a1aa6": "Outils T3 Code",
   "4794fd5ae2302a97": ["Toujours autorisés : ", ["count"]],
   "7d58eea9b7b3617b": "Impossible de synchroniser les données de l’environnement.",

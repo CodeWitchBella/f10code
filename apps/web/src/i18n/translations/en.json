@@ -3300,6 +3300,11 @@
     "."
   ],
   "bea831d808c58a30": "Server update failed:",
+  "86827ae76ac4b6cd": [
+    "There is no newer version for that machine yet. It runs ",
+    ["version"],
+    "."
+  ],
   "806f44c2bf6a1aa6": "T3 Code tools",
   "4794fd5ae2302a97": [["count"], " always allowed"],
   "7d58eea9b7b3617b": "Could not synchronize environment data.",

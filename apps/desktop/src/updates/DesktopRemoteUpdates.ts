@@ -295,15 +295,18 @@ export const listen: Effect.Effect<
             yield* retryLater();
             return false;
           }
+          // A plain update takes the newest build this app's own feed has: the client named its own
+          // version, which that feed may not have. Only a track switch insists on its release.
           if (next.action === "install" && behindTarget(state.downloadedVersion)) {
-            next =
-              attempts.checks === 0
-                ? { action: "check" }
-                : {
-                    action: "done",
-                    outcome: "failed",
-                    reason: `The desktop app found no build of ${request.targetVersion}.`,
-                  };
+            if (attempts.checks === 0) {
+              next = { action: "check" };
+            } else if (request.channel !== undefined) {
+              next = {
+                action: "done",
+                outcome: "failed",
+                reason: `The desktop app found no build of ${request.targetVersion}.`,
+              };
+            }
           }
           switch (next.action) {
             case "wait":
@@ -368,7 +371,7 @@ export const listen: Effect.Effect<
               // A switch that leaves the host on its old track, or below its checked release, did
               // not reach it; a track-only host already at the release is done.
               const done =
-                request.targetVersion !== undefined &&
+                request.channel !== undefined &&
                 next.outcome === "up-to-date" &&
                 (crossing(state) || behindTarget(state.currentVersion))
                   ? {

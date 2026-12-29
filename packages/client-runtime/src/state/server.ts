@@ -595,9 +595,17 @@ export function desktopTrackMismatchText(mismatch: {
 
 const isServerSelfUpdateError = Schema.is(ServerSelfUpdateError);
 
-/** Gives a host's track mismatch marked text; older hosts send only the English `reason`. */
+/** Gives the refusals a host explains with data marked text; the rest carry an English `reason`. */
 export function localizeServerSelfUpdateError<E>(error: E): E {
-  if (!isServerSelfUpdateError(error) || error.trackMismatch === undefined) return error;
+  if (!isServerSelfUpdateError(error)) return error;
+  if (error.newestVersion !== undefined) {
+    return withI18nMessage(
+      error,
+      msg("Server update failed:"),
+      msg`There is no newer version for that machine yet. It runs ${{ version: error.newestVersion }}.`,
+    );
+  }
+  if (error.trackMismatch === undefined) return error;
   return withI18nMessage(
     error,
     msg("Server update failed:"),

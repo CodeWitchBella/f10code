@@ -531,6 +531,7 @@ export const DesktopTelemetryRequestDesktopUpdate = Schema.Struct({
   requestId: TrimmedNonEmptyString,
   /** A track switch: move to this channel first, and install only `targetVersion`. */
   channel: Schema.optionalKey(DesktopUpdateChannelSchema),
+  /** Without `channel`, only a hint to check the feed again: the app installs what its feed has. */
   targetVersion: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type DesktopTelemetryRequestDesktopUpdate = typeof DesktopTelemetryRequestDesktopUpdate.Type;
