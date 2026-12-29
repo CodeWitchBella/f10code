@@ -456,10 +456,10 @@ flatpak run --user app.f10code.F10Code//nightly
 
 Installed copies never downgrade. Hold the staged builds that carry the problem and fix forward with a higher version. To stop copies that have not updated yet until then:
 
-- **Servers:** re-upload the previous release's feed files, `<track>-linux.yml` and `<track>-linux-arm64.yml`.
-- **The Flatpak:** delete `releases/flatpak-<track>-linux.yml` and `releases/flatpak-<track>-linux-arm64.yml` from the bucket. A missing feed means no update. Don't restore the previous version there: Flatpak installs the newest build in the repository whatever the feed names, so older copies would be offered the previous version and get the bad one. The next publish writes the feeds again.
+- **Servers:** re-upload the previous release's feed files to `releases/`, with `Cache-Control: no-cache` as `f10-release.sh` sets it: `latest-linux.yml` and `latest-linux-arm64.yml` for Stable, `nightly-linux.yml` and `nightly-linux-arm64.yml` for Nightly.
+- **The Flatpak:** delete its feeds from `releases/`: `flatpak-latest-linux.yml` and `flatpak-latest-linux-arm64.yml` for Stable, `flatpak-nightly-linux.yml` and `flatpak-nightly-linux-arm64.yml` for Nightly. For Stable, also delete `flatpak/pending/v<bad version>/` if it is there: a promoted Flatpak whose publish failed waits in it, and `hold` doesn't stop the next scheduled promotion from publishing it. A missing feed means no update. Don't restore the previous version there: Flatpak installs the newest build in the repository whatever the feed names, so older copies would be offered the previous version and get the bad one. The next publish writes the feeds again.
 
-Until that publish, don't run an older release's jobs again. The feed is what tells `publish` that a newer version is out, so without it an old `flatpak_publish` job puts its old build on the branch.
+Until that publish, don't run the bad release's or an older one's jobs again. The bad one's `publish` and `flatpak_publish` put its feeds back. The feed is also what tells `f10-flatpak.sh publish` that a newer version is out, so without it an old `flatpak_publish` puts its old build on the branch.
 
 Deleting the feeds only stops the app from offering the build: a plain `flatpak update` still gets it from the repository.
 
