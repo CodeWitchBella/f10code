@@ -1,0 +1,1889 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How remote access works · F10 Code</title>
+    <meta
+      name="description"
+      content="How F10 Code connects your devices directly and encrypts everything between them, without an account or an open port."
+    />
+    <link rel="canonical" href="https://f10code.app/remote" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="F10 Code" />
+    <meta property="og:url" content="https://f10code.app/remote" />
+    <meta property="og:title" content="F10 Code: how remote access works" />
+    <meta
+      property="og:description"
+      content="How your devices connect directly, encrypted end to end, without an account or an open port."
+    />
+    <meta property="og:image" content="https://f10code.app/img/social.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0000aa" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
+    />
+    <style>
+      /* The landing page's text-mode screen; keep the palette in step with index.html. */
+      :root {
+        color-scheme: dark;
+        --blue: #0000aa;
+        --cyan: #00aaaa;
+        --grey: #c3c3c3;
+        --dim: #c5c9f2;
+        --white: #ffffff;
+        --yellow: #ffff55;
+        --red: #aa0000;
+        --black: #000000;
+        --page: var(--blue);
+        --band: var(--page);
+        --ink: var(--white);
+        --accent: var(--yellow);
+        --shadow: #00004a;
+        --bar: var(--grey);
+        --bar-ink: var(--black);
+        --vm: var(--cyan);
+        --vm-ink: var(--black);
+        --terminal: var(--black);
+        --window: var(--grey);
+        --window-ink: var(--black);
+        --window-head: var(--blue);
+        --window-warn: var(--red);
+        --display: "Jersey 10", ui-monospace, monospace;
+        --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      }
+      /* The same screen after dark: a black console, where the dialogs are the blue part. */
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --dim: #b4b4b4;
+          --page: var(--black);
+          --vm: #004f4f;
+          --vm-ink: var(--white);
+          --terminal: #1a1a1a;
+          --shadow: #2e2e2e;
+          --bar: #262626;
+          --bar-ink: #dddddd;
+          --window: var(--blue);
+          --window-ink: var(--white);
+          --window-head: var(--yellow);
+          --window-warn: #ff9c9c;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      ::selection {
+        background: var(--yellow);
+        color: var(--black);
+      }
+
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--white);
+        font: 16px/1.6 var(--mono);
+      }
+
+      a {
+        color: inherit;
+        text-underline-offset: 3px;
+      }
+
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+
+      header {
+        background: var(--bar);
+        color: var(--bar-ink);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font: 28px/1 var(--display);
+        text-decoration: none;
+      }
+
+      .brand img {
+        width: 28px;
+        height: 28px;
+      }
+
+      footer {
+        padding: 10px 0;
+        background: var(--bar);
+        color: var(--bar-ink);
+        font-size: 15px;
+      }
+
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+
+      header .wrap {
+        padding-block: 9px;
+      }
+
+      header :focus-visible,
+      footer :focus-visible {
+        outline-color: var(--bar-ink);
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 400;
+        text-wrap: balance;
+      }
+
+      h1 {
+        margin: 0 0 40px;
+        font-size: min((100vw - 40px) / 3.5, 150px);
+        line-height: 0.8;
+      }
+
+      h1 span {
+        display: block;
+        white-space: nowrap;
+      }
+
+      h1 em {
+        font-style: normal;
+        color: var(--yellow);
+      }
+
+      h2 {
+        margin-bottom: 24px;
+        font-size: clamp(46px, 8vw, 88px);
+        line-height: 0.85;
+      }
+
+      h3 {
+        margin-bottom: 8px;
+        font-size: 32px;
+        line-height: 1;
+      }
+
+      p {
+        margin: 0 0 16px;
+        text-wrap: pretty;
+      }
+
+      .lede {
+        max-width: 62ch;
+        font-size: 19px;
+      }
+      /* Each section is a band of its own colour, with a dithered edge onto the one above. */
+      section {
+        position: relative;
+        /* The next band's dithered edge covers the last 32px. */
+        padding: 64px 0 88px;
+        background: var(--band);
+        color: var(--ink);
+      }
+
+      section:not(.intro)::before {
+        content: "";
+        position: absolute;
+        inset: -32px 0 auto;
+        height: 32px;
+        pointer-events: none;
+        background: repeating-conic-gradient(var(--band) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+      }
+
+      .frame {
+        position: relative;
+        padding: 32px;
+      }
+
+      .frame::before {
+        content: "";
+        position: absolute;
+        inset: 8px;
+        border: 6px double;
+        pointer-events: none;
+      }
+
+      .frame > .title {
+        position: relative;
+        width: fit-content;
+        margin: -32px auto 16px;
+        padding: 0 12px;
+        background: var(--fill);
+        font: 700 16px/22px var(--mono);
+      }
+
+      .frame ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .frame li {
+        padding: 3px 0;
+      }
+
+      .dialog {
+        --fill: var(--window);
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 48px 56px;
+        background: var(--fill);
+        box-shadow: 16px 16px 0 var(--shadow);
+        color: var(--window-ink);
+      }
+
+      .dialog > .title {
+        margin-top: -48px;
+        margin-bottom: 40px;
+      }
+
+      .dialog h2 {
+        text-align: center;
+      }
+
+      .dialog .checks {
+        margin: 32px 0;
+      }
+
+      .dialog .checks li {
+        position: relative;
+        margin-bottom: 16px;
+        padding: 0 0 0 5ch;
+      }
+
+      .dialog .checks li::before {
+        content: "[x]";
+        content: "[x]" / "";
+        position: absolute;
+        left: 0;
+        color: var(--window-warn);
+        font-weight: 700;
+      }
+
+      .dialog strong {
+        color: var(--window-head);
+      }
+
+      .dialog :focus-visible {
+        outline-color: var(--window-ink);
+      }
+
+      .ctas {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 16px;
+      }
+
+      .btn {
+        padding: 10px 18px;
+        background: var(--cyan);
+        box-shadow: 6px 6px 0 rgb(0 0 0 / 0.45);
+        color: var(--black);
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      .btn.primary {
+        background: var(--yellow);
+      }
+
+      .btn:hover {
+        background: var(--white);
+      }
+
+      .btn:active {
+        transform: translate(6px, 6px);
+        box-shadow: none;
+      }
+
+      #pair,
+      #door {
+        --band: var(--black);
+        --terminal: #1a1a1a;
+        --shadow: #2e2e2e;
+      }
+
+      #see,
+      #networks {
+        --band: var(--vm);
+        --ink: var(--vm-ink);
+        --accent: var(--vm-ink);
+      }
+
+      #meet,
+      #try {
+        --band: var(--grey);
+        --ink: var(--black);
+        --accent: var(--blue);
+        --shadow: #8a8a8a;
+      }
+
+      #limits {
+        --band: var(--black);
+        --shadow: #2e2e2e;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        #pair,
+        #door {
+          --band: var(--blue);
+          --shadow: #00004a;
+        }
+
+        #meet,
+        #try {
+          --band: #262626;
+          --ink: var(--white);
+          --accent: var(--yellow);
+          --shadow: #111111;
+        }
+      }
+
+      .intro {
+        padding: 56px 0 96px;
+      }
+
+      .hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        gap: 40px 56px;
+        align-items: center;
+      }
+
+      code {
+        font: inherit;
+        font-weight: 700;
+      }
+
+      pre {
+        margin: 0;
+        font: inherit;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .screen {
+        padding: 24px;
+        background: var(--terminal);
+        box-shadow: 10px 10px 0 var(--shadow);
+        color: var(--grey);
+      }
+
+      .two {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 40px 56px;
+        margin-top: 40px;
+      }
+
+      #meet h3,
+      .two h3,
+      .text h3 {
+        color: var(--accent);
+      }
+
+      .two p + h3 {
+        margin-top: 40px;
+      }
+
+      .lede + details,
+      .proof {
+        margin-top: 40px;
+      }
+
+      .text {
+        max-width: 80ch;
+        margin-top: 48px;
+      }
+
+      .vm {
+        --fill: var(--vm);
+        background: var(--fill);
+        color: var(--vm-ink);
+      }
+
+      .no {
+        color: #ff9c9c;
+      }
+
+      .ok {
+        color: #55ff55;
+      }
+
+      .stack {
+        margin: 40px 0 0;
+        padding: 0;
+        list-style: none;
+        box-shadow: 10px 10px 0 var(--shadow);
+        background: var(--terminal);
+        color: var(--grey);
+      }
+
+      .stack li + li {
+        border-top: 2px solid #333333;
+      }
+
+      .stack b {
+        color: var(--white);
+      }
+
+      .steps h3 {
+        color: var(--yellow);
+      }
+
+      .steps p {
+        margin: 0;
+      }
+
+      details {
+        margin-top: 12px;
+        background: var(--black);
+        color: var(--grey);
+      }
+
+      summary {
+        padding: 12px 20px;
+        color: var(--white);
+        font-weight: 700;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+        list-style: none;
+      }
+
+      summary::-webkit-details-marker {
+        display: none;
+      }
+
+      summary::before {
+        content: "> ";
+        color: #55ffff;
+      }
+
+      summary i {
+        color: #9a9a9a;
+        font-style: normal;
+        font-weight: 400;
+      }
+
+      .works,
+      .works::before {
+        color: var(--yellow);
+      }
+
+      summary:hover,
+      summary:hover i,
+      summary:hover::before {
+        background: var(--yellow);
+        color: var(--black);
+      }
+
+      table {
+        width: 100%;
+        margin-top: 40px;
+        border-collapse: collapse;
+        background: var(--terminal);
+        box-shadow: 10px 10px 0 var(--shadow);
+        color: var(--grey);
+        text-align: left;
+      }
+
+      th,
+      td {
+        padding: 10px 24px;
+        vertical-align: top;
+      }
+
+      thead th {
+        padding-top: 20px;
+        color: var(--yellow);
+        font: 400 32px/1 var(--display);
+      }
+
+      tbody th {
+        font-weight: 400;
+      }
+
+      tbody tr {
+        border-top: 2px solid #333333;
+      }
+
+      tbody td {
+        width: 36%;
+        font-weight: 700;
+      }
+
+      .proof ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .proof li {
+        padding: 4px 0 4px 3ch;
+        text-indent: -3ch;
+      }
+
+      .proof li::before {
+        content: "?  ";
+        white-space: pre;
+        color: #55ffff;
+      }
+
+      .more {
+        margin: 56px 0 0;
+        text-align: center;
+        color: var(--dim);
+      }
+
+      .defs {
+        position: absolute;
+      }
+
+      .px {
+        flex: none;
+        shape-rendering: crispEdges;
+      }
+
+      .why + h2 {
+        color: var(--accent);
+      }
+
+      .why {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 40px;
+        margin: 40px 0 56px;
+      }
+
+      .why p {
+        margin-bottom: 0;
+      }
+
+      .way {
+        display: grid;
+        grid-template-columns: 210px 60px 130px minmax(0, 1fr);
+        align-items: center;
+        margin-top: 40px;
+      }
+
+      .way .vm {
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        text-align: center;
+      }
+
+      .wire {
+        border-top: 10px double var(--yellow);
+      }
+
+      .gate {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 20px 12px;
+        background: var(--red);
+        color: var(--white);
+        text-align: center;
+      }
+
+      .way .gate {
+        align-self: stretch;
+      }
+
+      .lanes {
+        position: relative;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .lanes li {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        min-height: 80px;
+        padding: 8px 0 8px 80px;
+      }
+
+      .lanes li::before {
+        content: "";
+        position: absolute;
+        top: calc(50% - 5px);
+        left: 0;
+        width: 64px;
+        border-top: 10px double var(--yellow);
+      }
+
+      .lanes .blocked::before {
+        top: calc(50% - 2px);
+        border-top: 4px dashed #ff5555;
+      }
+
+      .lanes b,
+      .lanes span {
+        display: block;
+      }
+
+      .lanes .blocked span {
+        color: #ff9c9c;
+      }
+
+      .stack li {
+        display: grid;
+        grid-template-columns: 48px 12ch minmax(0, 1fr) minmax(0, 1fr);
+        gap: 0 3ch;
+        align-items: center;
+        padding: 12px 24px;
+      }
+
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 40px 32px;
+        margin: 40px 0 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+      }
+
+      .steps li {
+        position: relative;
+        counter-increment: step;
+      }
+
+      .steps li::before {
+        content: "";
+        position: absolute;
+        top: 51px;
+        left: 0;
+        width: calc(100% + 32px);
+        border-top: 10px double var(--yellow);
+      }
+
+      .steps li:last-child::before {
+        display: none;
+      }
+
+      .cell {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 144px;
+        height: 112px;
+        margin-bottom: 24px;
+        background: var(--cyan);
+        box-shadow: 8px 8px 0 var(--shadow);
+      }
+
+      .cell::after {
+        content: counter(step);
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 28px;
+        background: var(--black);
+        color: var(--white);
+        font: 28px/30px var(--display);
+        text-align: center;
+      }
+
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 32px;
+        margin-bottom: 24px;
+      }
+
+      .head h2 {
+        margin: 0;
+      }
+
+      summary {
+        display: flex;
+      }
+
+      summary::before {
+        flex: none;
+        margin-right: 1ch;
+      }
+
+      summary::after {
+        content: "[+]";
+        flex: none;
+        margin-left: auto;
+        padding-left: 2ch;
+      }
+
+      [open] > summary::after {
+        content: "[-]";
+      }
+
+      .fate {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 6px 20px 18px;
+      }
+
+      .fate p {
+        max-width: 80ch;
+        margin: 0;
+      }
+
+      .big {
+        display: block;
+        margin: 0 auto 20px;
+      }
+
+      .ends {
+        display: grid;
+        justify-items: center;
+      }
+
+      .ends > div {
+        display: grid;
+        justify-items: center;
+        gap: 8px;
+      }
+
+      .ends .wire {
+        width: 0;
+        height: 56px;
+        margin: 12px 0;
+        border-top: 0;
+        border-left: 10px double var(--yellow);
+      }
+
+      .ends .screen {
+        margin: 32px 0 0;
+      }
+
+      .punch {
+        display: block;
+        width: 100%;
+        margin-bottom: 20px;
+        padding: 16px;
+        background: var(--terminal);
+        shape-rendering: crispEdges;
+      }
+
+      .call {
+        fill: #ffff55;
+      }
+
+      .url {
+        margin-top: 40px;
+        overflow-wrap: anywhere;
+      }
+
+      .url span {
+        color: var(--white);
+      }
+
+      .url b,
+      .parts b {
+        color: #ffff55;
+      }
+
+      .parts tr:first-child {
+        border-top: 0;
+      }
+
+      .parts tbody td {
+        width: 72%;
+        font-weight: 400;
+      }
+
+      .url b {
+        display: inline-block;
+      }
+
+      .cipher {
+        word-break: break-all;
+      }
+
+      .two h3 + .screen {
+        margin-top: 16px;
+      }
+
+      #connect .two {
+        align-items: start;
+      }
+
+      .keys {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        display: flex;
+        background: var(--black);
+      }
+
+      .keys a {
+        display: flex;
+        flex: 1;
+        color: var(--black);
+        font-size: 15px;
+        line-height: 28px;
+        text-decoration: none;
+      }
+
+      .keys kbd {
+        padding: 0 4px 0 8px;
+        background: var(--black);
+        color: var(--white);
+        font: inherit;
+      }
+
+      .keys span {
+        flex: 1;
+        padding: 0 6px;
+        background: var(--cyan);
+      }
+
+      .keys a:hover span {
+        background: var(--yellow);
+      }
+
+      .keys :focus-visible {
+        outline-offset: -3px;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+      }
+
+      @media (max-width: 1000px) {
+        .hero {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .way {
+          grid-template-columns: 180px 32px 110px minmax(0, 1fr);
+        }
+
+        .steps {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .steps li {
+          min-height: 112px;
+          padding-left: 172px;
+        }
+
+        .steps li::before {
+          top: 0;
+          left: 67px;
+          width: 0;
+          height: calc(100% + 40px);
+          border-top: 0;
+          border-left: 10px double var(--yellow);
+        }
+
+        .cell {
+          position: absolute;
+          top: 0;
+          left: 0;
+        }
+      }
+
+      @media (max-width: 860px) {
+        .hero {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      @media (max-width: 760px) {
+        section {
+          padding: 48px 0 72px;
+        }
+
+        .intro {
+          padding: 40px 0 72px;
+        }
+
+        .two,
+        .why {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .frame {
+          padding-inline: 24px;
+        }
+
+        .way {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .way > .wire {
+          justify-self: center;
+          width: 0;
+          height: 36px;
+          border-top: 0;
+          border-left: 10px double var(--yellow);
+        }
+
+        .gate {
+          flex-direction: row;
+          padding: 12px;
+        }
+
+        .lanes {
+          padding-left: 20px;
+        }
+
+        .lanes li {
+          padding-left: 36px;
+        }
+
+        .lanes li::before {
+          width: 26px;
+        }
+
+        .lanes::before {
+          content: "";
+          position: absolute;
+          top: 0;
+          bottom: 40px;
+          left: 16px;
+          border-left: 10px double var(--yellow);
+        }
+
+        .stack li {
+          grid-template-columns: 48px minmax(0, 1fr);
+        }
+
+        .stack li > :not(svg) {
+          grid-column: 2;
+        }
+
+        .stack li > svg {
+          grid-row: 1 / span 3;
+        }
+
+        .steps li {
+          min-height: 80px;
+          padding-left: 104px;
+        }
+
+        .steps li::before {
+          left: 35px;
+        }
+
+        .cell {
+          width: 80px;
+          height: 80px;
+        }
+
+        .cell .px {
+          width: 48px;
+          height: 48px;
+        }
+
+        .cell::after {
+          width: 22px;
+          font-size: 24px;
+          line-height: 24px;
+        }
+
+        .head {
+          gap: 20px;
+        }
+
+        .head .px {
+          width: 64px;
+          height: 64px;
+        }
+
+        th,
+        td {
+          padding: 8px 10px;
+          font-size: 14px;
+        }
+      }
+
+      @media (max-width: 980px), (hover: none) {
+        .keys {
+          display: none;
+        }
+      }
+    </style>
+    <style>
+      /* Jersey 10 (OFL 1.1, github.com/scfried/soft-type-jersey), cut to ASCII. Inlined because this page loads nothing from other companies. */
+      @font-face {
+        font-family: "Jersey 10";
+        src: url("data:font/woff2;base64,d09GMgABAAAAABxoABEAAAAAU7wAABwIAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGmobIByBRgZgAIEuCDwJnAwRCAr3aOsDATYCJAODLAuBWAAEIAWEPAcgDIEnG1lLZYYUbBxgEPudlShKJekYClX1lkDHGJfc0UxKERjIWVGySFWUGKLWeI23MjApGIF54N0nVVN8+VvtcHvCUnTNBYqQWyWgv7Sc4EqJjzocKPqphSP1/6N9pZO7UyCtfsRB5giNfZILz/e69M99eqvIG1nekYGUWCFkI0Gqj9AD4PSZXwFW2AGLqHZ7DwFQ0GSBVIwBUPD8q3tNaZlUeDqvU2y5RC7pUxCkovRpmDPM3qYrJwwRbWundUrgCEX1zcTnTWd9yXKlFmeIQLEBW5DaDMKp3TNbUm/bL8fs7cK8t+8+x22gLK7boLKZWE87AfD7pWp973U30DA0Ejlc7fepS5JzqbQ/42bkWUw4pcpVOOe/LWkXf6sopcyntDYvQZHsCoOmz9BVrf/Ri7CoHYtEmHkJklthT0NpS66tT3KFfQELVr5HnZyEUCvn8RU72aNU6oKQePH6hEDd6FLYupUMITEgIG/s/72qZXUz74FRkgPlqHXIGtNZ56LKqSjdNMT7HwDxAUlDQAIlciWboHiB0gZCIe3sEQRuh6J2s86XougQMi/pYuwuVw6pT6lo3IZU9K5CakoXVWkbw2WzaOZ4Pfha1rIW6zFz4ziWYkRKQ4iYKnu89/af/dY3dV5sfk4CJpHCFXRzLgLY6GlFDNI8p0EIYdlqIQobwQF8P7vEIySSiJBMKsIK0hBWsQphDRsQNtmMsI2dhN12E/baRxAgjMdK5Oz5raMVCw0QBAAAemY6vdRNdurXohGX9cBqQqfmyLf1jHPEe6+o3Eelq/QuZ5N5m1YIajxkHG6d60+9nrjm3TEkpb0y/XBMDQl0HhYee426xdBEWbPGsi34HZU6ySWftYdw734nrl2rNXKXEBiLxkWgZvTxyI/sTjX9mgL9X8vXy3v4DOqKPwO6Nl3AbSpb/Trto+AdDT2ODOl6NQ/dUpcIBoodHHKSXIqp0WuQ5Wvy2ekwp+RRolaf5a9CE4L3IHgjeBMQXGA7OAjgOLjMDQVuU6pGMYVkkc0tylwlwxXucI3rVCpX4SZF5JFOPtUyqZVDiVyq6Nn3cZ90KTgVPqCZ3udQv6psCGoN30JWF0gB92EURTZvkL3exLj9FVhxp72YltLdB6iXby1YeJvp1LQtSIDSYQ8ClbyDSHhahjQq1ardUpMyP9fKFYwHlJQkcGChZeWL90DVqqMzIS3mmzPIc9jVWU8pVcnTXjxu22r7bIWMH/O1Rn1fIiXg0hRchUXsq4ReF1iNFlJRIWWMUFWm3VXD58KPK5j/q+/dy6jRbIQRB4vmxYPfQVNrPp+Eq70XejRbbIxnNpIoRZXynF5UTBlIWhALcPixmyyl+3x5AEdPsuCALudZrI1hbew5RsXVTKlHWs3ATQCnnW7FrIlSy9s6zTd5vMGu40bHa4zzHCFhjDQg3odUlfro0KWMBObluWCqvYApPJbwpm0j5NlhJD2TIKwW89XLFIraNFHQUIYzewk9sD1jSrrzbk9JWBZ0D+bvh7RnXg5i0GijEB0GSGjYUW7oshymxFZVD7raYO1uC68CluNl6OsS8rYCM3DYUjCvyKrZDcOr+HGJUpxop2F1ZY7s7SzUyK/a7QMp/3Yy076um4QKFMxLMupElnnKLbjrsgtuplHaxtA8zBxeaX8yi+SYsyICa8hSXFudZ9LQ4r1gjbBx1eYlOVkojXmHBzjyEvIshZzaWEa+V4WP5E14Y+SzBgWbfGq2lBuGt05kCipJ9yxVpg90y6LcPAqFvQ/jczIfeiZDaWo/bB4+5kx7jJTSy7KgqI6zRe6FvHgK4Z3ngXq+5J4wvxRSFYLm7XVTEr0wz3ef/OqlfGBVrRpMAwIqM/ayeySnJuS93GqwZmFW8hoLUBJDiAJ7PSHk+V6ryJXvoPFRoCi8jMgKT0ZAnr2k63qdoIASxt7zAOUbDXkpZSvk39B0clRlQSV01CqJQF2i0JA0aEoMXEmHGcmAL5IJLcmCWcmeDGvNQkeM582joNJAft4zZ3TIKYlq9O+XHCT86D+fNF6vTHMh2SnIy+UjKR9JbCPHDnIUyHEOOXrI0UeOXeTYQ4595BggLw9rabctzHsS9WcZ3IgxWFmXPDMU7pIFyXzF/Gp52qIUmYTIqav5ox7v4WHCcABL/MEtWSOW3aVNF4Oik0ocXkbVXE5SeGB5Rco7/BOrckWtEweegISIAqxXi+p/AIDJN/1YVkiF8CdlTUorExJjQNFPkWNdNrUdx8aMEkTNVEs3ZaGoetKUAhB75qT17vNQz2qWMDWl9yYI328QUikHjq0aVKe1Ice8C5u8dUljTEpVi26oIm234V7G9og0Xk/AEN6lIDwXlqXRfjhn/BE3vOo/aia+3E47Sjrh9nHqOGGou1akkse/NX0NptJc0VWeTyWmshFEemvoOJ5VLJ18HeePRuCo8bct21GhjpmkFqp0bYu0Ju9f9zK673GY/y/dzNM1rpTTuoAnRMcOI7q0RnVfjWm70ZHYtXFA2bGna1Muh/YALCbOd0YecBcaadUa7VEIukE2LWd40pr1H2D4WgZKXsmZEBt/aP+dcqC+iPR9TsPI1ZUei2qFicsM27qmwp65iUHa2JQFUg6Rlx699YG5Wn/sIbTbB61qtqrr7j6p2a46PpPQNthtzKjBUA0LNiOOXLAfDTj/M5m08AmgbZpVZUUa/RjEe1AXh3le7euN/V8xkTIRo2L23q1+NG3RjNqIFg4nsVVxox9JmXnUaqNQ0hKBx2bl7rd67PNsqZlcC16Rk+WndQEpl6brQumsZvMG5+9CNdaYknGncmZd1Ns6B8j9oca0XngFLUmwuwEdSXB7hQ89SfC7AQPJ2tDOBXbGKCLEPYBJREgfJYhZRMh7AIuIogyMV6pQBdVuwJok1HuFHxuS0OwGbEkabXR4pA47QbcHsBcR+o8SxEFEGPYAjiLuGluRtY7GxJRDH6JTVGKWelahUZlbAQiLGJFlDFjlJb5xHQ1uohFbxd9wp7zBPgYcYujHLVE8RYvnaPESLV4VBbcYcI+hP3xi8BkdfEUH39HBj6LgGwN+Mcp/LfwLy3+8vf2YqS9oZZwbusqsyol99ZxV8Yy1Nzdfszs4BAkCYtDdda7lc+BRsFLA+gH964vA6q8AhYGgkCaqgq3aUAU3cn15gpIQNAItJp4U0P6FEDYLgYSC0D0RZ2ltJ1mWHU6xtZNkenG2Hda262jPiiR5a5O8uL70OEdHdMQVWi+zknSCY2s9ltwk10G/dkqCrU3fM50EHefo5sVpW4dXGqnOkDDdLVOfY7pk+ZGIl33KsnRpq9Y+ktxoVz0vErd2qfLe1cw+gtVVFDTN0U35FbwxujiEbB2GgBB0JiMDJ8MEGVCFvLgoFR7kJrLDaYVMZz+7+NAJ6rqKAs651YVhRsylSE+rGXhlI2I8RDQpWXyIIAO9ROaR4GsvAAqkYuABCLWPCAan77M3r1w5eu7AsXihBwUiuEBShSAHyo2ug05U1YWYHMuGH7gM9BIZVQGoOlAB2ugJxTTPnJ8XDTw4OiNgcqUGGnb/7OQScjsWA1LozKEqBxzFYXPmhJxmGSRKJfzLeezi1M0UnE1ForvAdNQwM1GcWMQ+M98rFA/NEIQFmQZfR3gY/GInUBoIgnBfmj/FZ8MAw8zTRTwUpqsjtPqnNvEQJIVU+Ba949wx0TOWFMJKhzR7jhUhrj+yRFbe0rDOblIA4doEOFCp6qvXB53JWOyI4q+C3zVNLKMCQZ9gGMOtBFHEIQ5n8jz66atimsDGy4LG/McJf3Z+NSfWnh5nLGag4RCLvpXyQ3tPI0OAhtQM5hfqhrO8/pfkl+YVKdXurzgHl8RoRXJoE6CeEOXd8FBXwYaBrXlr44VqvUmVRk8/GBp4xjV+2A9L6GFObQdxR78MVfHxEsuf1Y1pgI0TuUSDDleJ5n/r41Bzs9bKjlEcWEklZPIju8iVEY5eI1875L6jvyQbETbixcVYcu3Da/XIvUim1FKEj9aTeROIecvAOEhKgy8ZJRctJ6TUVjHwvOandj77lsdlRb0/VRqHLQerCkQNNgg7UC2g/h2Po0H/OqHmvTMp5Bf2Z+pO4QaYOBh4j+g6An0pDSnSg3g2dTi1Xao3QSHCgDIUQNiZKjHIRjeskiBeLO5s9K7fDtVYW3jC3WjOkj+HqGXeW8bqAy+ovWVfY+R9mFqbNszNG1JxgjvOwc/A8vIaUM8FIAr6phiFe+5iHjgtJAAlNEHJUqTsvj9UEJmEgguCQYdv/YzLCv5gA0NxNULIe5qYWkkrIlUgk9Hp6nYEUYnX80xDpkuLybtNhGg1j9xnuuxj3pKF7DgjVLqQrc/M1MfZhYDCnBGdypmBTT/cxaqMJrDVmkeLXEu+uL34rdYulWmCKpbNMxMVSIvOVDO+OEZIJUFkVDQ3Gd2jfe6yCiSKePJcK5x4kTF3c2qZJXX67NCbbE+vHMvL7+lB0OYGJNOBZGbGipF8nnse+jy9Kt3w0YuUJKEtkF0+0txSwzlb7sjeWXGsGFskbpTL5IT5sSRR5rPtB6OCPfOsqDN3XB3sgh0XN1HmUkotVnAhLOKPuT7bgSKd3cU5r01cwUKIkV8+HazOIA6ywZokxSCHr7Gb2Qksds9pAkxXz0RHMcoci5S1GJ3r2kQt+Nmnej6N8CCqHw4wvwFZYKfR/JHm3741uuEPHkZZuGLQwA7TRDUqSKRZnuzx5XcN9fWg7YQqUbNDB1T9Dq/QnmgXGrnw0Ds9Fg+lUNC4yXf0uNrvaQnXWPI1unhCCeQIszKgeiBm48HvX/+CIh5v6+yPOMtrCVRH+XmGFkATfTFb5Td6rvkkjfCr1uaHQLLG26Fl1SmNT2yG4R/NGn3ChBU30U9oTgupJMX+G26acLDkjnaibkzM+ZyP/WVxvEwJqKN7nwSDz+PPfUxi4mWRdtUo/OPUqj4hMaIMTTBFTSsY3XeA+lFqNLk1xXOK8uwuhWXqQZBf3BXLuvHZ3QrtReuBfwM0yOcwTmdzMMZLDNketsXAmfxc1c4fKNZ6FVNUeUKMKOXYqDIzyb5pm4ofJWyQDMHG/5Xw58h/j5pazvbYXfaJgdc4IQUQ7relJh3JTbR56m3irwg0bc1rjgh51+djPBCXADNFtAv6FashAGz9Kh2bxUfGOtItVGIu8nJ06NdJvJ3YItUmTKQAphqq4h8fWxB5NP/FoL4xf4gNGVmL1GYieUmtQW53HIMeMF3uBoCfNu6rP9zfbz7/Bt7j/iIvk//0W7StkJlyA1SojSNEC43ADwxf7lCJBzKu8eEjUlId+53kMG8FlBSwqRQORFjuWFVOqKzyQICD9/S55/cnwVXvvxie3N0+AFFKkxEHBMsdw/WE6aoPd8s5Oev5kkfzVzOZSJ08yX/8LfIjlJAylS6VlIAzcOVjeir691McQGfUjVEeC5s4Efy7CPZYNYday5OHjjsEQ8HQOsbHK2IFd685t3EotTdnnShnUhpXtQRQgcrAXe6MWb64zHyCONlf6iX++beoa0Aod52UpNsJt9V48073HyK+T4Zp9KdS5PRkQFY0jkqrTUY5dHx5OvN0CCgHse7smmtv2qEJvTm7RFE2+aiau+gpDyn1b27eKGGVhLFJjBLHNnm/7DRAOExC2O5OekLdEal10S2hRD1Mz5nBIzPmO2i49mmJaegNXFK7D208xZSvtoi1xo8AgWpQkwJ7oCrpCXcvvGbFjk2kWF8IJZumIBSyeAdGJ0JIhDCpsRWu94fwWaRKj8mbwDSGqVHJBzovdwYQ/JRYLm88cY638eHubR7vZnR8oET973sjSLPYmA2mJZOEYCnkRwyfZWqHwaSy2SN7zUOLHsjDf0uuGdl8NzBoMW2m1LKjIcjSyMg6oHrXFw8OB45hHaxiZ10J6ILFFXpgwvxbWa6cTYLueAbdx8VDh0xZBn/uognvCE5TXPgt6idaTfRZINICrA0uUdtedSaz1vBwd8CwqarWEcqGrnZ9g0NJGp2xrZa3AlM57n8qf/Ah340dIZEqzwPO4IfEjDi3id7Q6lvueVRP7JQGGM8C47g6lLHHxY3CjvZFzi8sSLT+O+3/LdNorIml2p8wOP3qjhWiGlSl+XoqQnVXXatkGcOmAtERfKKOcXquGMFC3Ow1Dfd1q2iWDikq5QVKHfgkdRjw5Ci00hgqtDYRPCixkMz4hJpvhF+cJe1oX2HtGNl3vE+rdWy+Yui4REmqAdYXgVrZoaAxnkR4QX6GQMamgB/1o4QJtN9rnQcQfmUIQpTwXrDsabrdIYgnafGTAH11M3Bp6QLbkzrL0bDUuf494RJ2h2QUJmnlxm7xsInxA6aWudzsBaSnOZcZI8afoi7C7qqCdK/hPYAzRISmc4SBbUNuFMsJGJOvcHHgMSCBdFqmBOU5iKNc+eSFtqMnjfnhs6gUr3TzhxsYq42OTSN6x5kTedNIdXYXrrCvDsEmuRcF0FMnjqrL0c5oRsgYTyHWINI6UZOIBT4ywIfBgppPEBvo4bdQ/nDZDG8SmIejxhJmrlon4zz9JCaxLb+jXUi1IzhKBJdkywYWMSB+3UhxLAlPh9Mekr4DVB0VGzdQc3NQVPRkhO1Jw+3w+0irRa9yBh7Fl3JueG0wUoYdb6TtNu4s6KQMywLkUcRl6Q2P9AEM89k3jah07LsW/07vFTORXpEzkQ7O3kr6m60Yyfxrloec9q4FGaqLSZCsgUwTPEEHqn9mqIG0VM4HPNK1mI8QN/ydpwsYqbtLypHJk9v9YoAVhdUt6g9gmXg2tDIXzS1fRoOFOhR3lrUsNIxhU4bcEe6Ej74wFwgN+VkAD9NtaFdmSc7XSLKVcqbp31h8sS0UdISM5UpBGaYMmE7ChcSwLp83LgJezk54Lvv+W6cRWij5iTLKFYE6hNqIjpiU49EUqs81QA6cGk7MuQ0PdytBOfbcdmF5IXgVp5GG9F1pavEBMDf1F4aYf9AE+VC0xBcA+MEt4syzAcrpWHzC6+3zyskrb9okvTCyR2JOi3ZcAiNeWC/JDsEJ6RVbKlUR+emv9bi6vNcsFa0lCgw4FIZxIlS94zS5aR4j00OIol4ax0AbGsMIHZsI6UCl5Y5rmk/c8zoXWEH832MDx46N7lve7R4xdZCk96dp/XChmug3EjmG3SIia8yNQYpKM1HLfki5+Rs9nGtgwCoXiOE2Kkh9ykKxKA3IibkUcwQ50a20praHj3nzUHbIYWFDsC7Xy1+OejwiIFAr+HyzJlj0qN7hknxHQiDWK4UpI0mQuRibJKtNj7XmjGqMDCDJcyhAwUgkxXBW/erAaipcVE6GuD0GPjnE8EIgIsROYpoXckrbWcSyWaF1yGGNs7z3HWqkj0VYnRjG0kBKR6YnuLMqn/I5pkOdwaZlMhjgBJgGS5tQFn1uEpEJldg7KlIMOO1LD6+0hCxnKxrAk772Gk44cYVSoi5UqHJaMOIp1LpRtBrkYyiGUQanHniO04lrWqdj7VOe7a4YOkJuYvyD7X0DAoqYNGJhSu9CqVkOGy5Gqbj/9k+ntIiZQWKIGIXCTIv2xpvyEzmKFYyfEEO51igZBAGqMMf0W6jVxGvyUJSSPiMChSgrJFhtU6WKW+vR/PLQsbXDSR6O9eu0l7vxLl/Uh0sQkzYQWgOorQFxU77ZfXzjoaOx5LWRvIJL+jbUwR+8kJFyh9J0r/j3Ri7I71Q2AA+bpekjdkS0W+kdoeo8QybpaaVos5wTPfrfp7MOt5Bxbl9brODv2QZU8XG66HqV+aLze5HSck+nkH6kWty3e5HLZb3QxMYCxN4OQl/45CY6Xd97iPTg29Z4Uphk/6GiML6giJD4C5KKwM8q0Zfwl+zSEINE+9MiQ2RagB44ahrkcyzccdaK8yCYMR9FtgGrIhjcnX07+OXyUb/nP/7cJywKvgaBQq/qN8zBX3YvnuaE2tMipxg+DpAi0z4QW7uLlbgrc6HdC2J2aehoQw6pQ46tsyaWHlekPIyCg4OaLlBT1az4fNUh5+1orMGBp3UTE9Prbgq5ox0wdpCFvpAAK9bua73tilTRKB1O0NEhoAvb5oYvim+rlE+4NWxPXfcRWDCGDkSP8B5Ni42347XWDR/jF5hOVLqlx7BO0RCA4N/lW9/sKcw6I9ak/F07XkBQr8NF2P0plI3BZVOgvd6UDzl/gvxLSiJMHObp6cuxXJ8O3D4Nt+aJ/mnHKkniWGNzZvp19HdvvC1v/3DPDs83881tt610VFiP8sPd33pwOQ0d/yN+RcdPSyKYHw7kL+i/nit9fgB/S8ypMG0EbxlvrUpkZR2kNn3lPOa5gZHNU2QYprPZbq6Ux86DU9fp2q2t1eKm8nv1iplz+XDOadzTJPiSvHlDl73AHAmb0fhKlQF7rikfKfaQDL0lgmVYU5/t8v/J67JtD3dfYubyf7HnNuHLVvq0R8tII0KziTls87bhKK9125YVVdk94SxEvyxa6WMsi6mrhdI0sUIiA2mNwlx4s3HvBgwjh/eSEbaUYFTaJ2LCy87apse877+H/KKO92mDKXpfISfwLrE0gEykKcYiI3RXzXZGV26xZdkXmzCY6KntTHhxC3nmS0KnXgAL2DVYvwGH4le/Z0L4kpkoP9CLSgHJmpc22DSXwtUpHOJtBzFgZ6K6Tzv7ezQGLGWhd1xSxNARkA9oBN9F0f+fVTwX34NZDd9w0DA0jlFsbLelOs2yd7QfOFGn9nlxg/M+x4M/+/R15aVd5JyOcnbv4H5LKfGovmU3YlfzR2q9tmQG4Hp0if9Txnp9ENr29uD66vLi/Oz05Pjo8CCeqPEoavd39veyvbW5sb62urK8tLiQajDUSVMv8bT9B1LoVgYKQ1Ut0CuLEeRm6kn/uUtkaDWMevJJ0vo6IoBwek3bIZQxR3+zYkLdgG8ueX8DfP9sdmqQ9v+Mfk5XABMFgAD6y030fxC4R65+/f7rKhseI9Ga8TC+tXTJB/Brl3o6lAdFPdw4tJ9POx0hHwTjgxHZ6s3mW08BJw1RUMCm6NFGZCuxltHWU1k5shWlX2lobGNccWTR6I1I1wA+sPjWkaM/gm8RBbBGYBYU5AGmTjohABSZPMgC8IVjAwAWlQxERwEvgaFfcHmpX+HwSb/Bfvf6Nasl3B8iXbb2m/gyfN877M8TnKFJsx6talSp1s5nt51228MnnWoVfO7QpBKgpxuMZsv4TVpJrxWMMnvtKR3aVUdvqzY+G33KQW+Wxg+z4yxWqYHdkg6ltivTpMEO2pSpRFGsUG7kAR+7jXaxLRTzrVfIZ9zksqnWZ5edbvvjV+lQr0Srvp30ndXyI1znhuucI58rtS22qSDfrfxuMBP2sWs0aeQHM3zCxUolXOhNpNeARrsyOuH6QYZ70w/Yxj7lm1JqE7bGTBpNvBQbVSLR29FCjTIz82Rsz0G5ioF+h8Ej7HbZV17js9vZRWQx5zn5SfoO93mWnX4hVdj8eeZFJyzhpifJXG6dfsN4D2E5QVSUq30dA84+v1amb2VzcjrbCOXSxu03Fo2Hsznm+Q3dbnfWMKJhp6xfJr3VuWuKs/k1CSae0wvPq837Yqi8cfYsAAAA")
+          format("woff2");
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="/">
+          <img
+            alt=""
+            src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000' stroke='%23333' stroke-width='16'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
+          />
+          F10 Code
+        </a>
+      </div>
+    </header>
+
+    <svg class="defs" width="0" height="0" shape-rendering="crispEdges" aria-hidden="true">
+      <pattern
+        id="bricks"
+        width="12"
+        height="12"
+        patternUnits="userSpaceOnUse"
+        patternTransform="scale(2)"
+      >
+        <path fill="#000" d="M0 0h12v12H0z" />
+        <path
+          fill="#a00"
+          d="M0 1h5v2H0zM6 1h6v2H6zM0 4h2v2H0zM3 4h6v2H3zM10 4h2v2h-2zM0 7h5v2H0zM6 7h6v2H6zM0 10h2v2H0zM3 10h6v2H3zM10 10h2v2h-2z"
+        />
+      </pattern>
+      <symbol id="p-app" viewBox="0 0 16 14">
+        <path
+          fill="#000"
+          d="M0 0h16v1h-16zM0 1h1v12h-1zM15 1h1v12h-1zM1 3h14v1h-14zM5 4h1v9h-1zM0 13h16v1h-16z"
+        />
+        <path fill="#00aa00" d="M1 1h14v2h-14z" />
+        <path fill="#55ff55" d="M2 5h2v1h-2zM2 7h2v1h-2zM2 9h2v1h-2z" />
+        <path
+          fill="#c3c3c3"
+          d="M1 4h4v1h-4zM1 5h1v1h-1zM4 5h1v1h-1zM1 6h4v1h-4zM1 7h1v1h-1zM4 7h1v1h-1zM1 8h4v1h-4zM1 9h1v1h-1zM4 9h1v1h-1zM1 10h4v3h-4z"
+        />
+        <path
+          fill="#fff"
+          d="M2 1h1v1h-1zM4 1h1v1h-1zM6 4h9v1h-9zM6 5h1v1h-1zM13 5h2v1h-2zM6 6h9v1h-9zM6 7h1v1h-1zM11 7h4v1h-4zM6 8h9v2h-9zM6 10h1v2h-1zM14 10h1v2h-1zM6 12h9v1h-9z"
+        />
+        <path fill="#ffaa00" d="M7 5h6v1h-6zM7 7h4v1h-4z" />
+        <path fill="#555" d="M7 10h7v2h-7z" />
+      </symbol>
+      <symbol id="p-browser" viewBox="0 0 18 16">
+        <path
+          fill="#000"
+          d="M0 1h18v1h-18zM2 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM0 2h1v3h-1zM17 2h1v3h-1zM0 5h18v1h-18zM3 7h8v1h-8zM3 9h11v1h-11zM3 11h6v1h-6zM0 6h1v8h-1zM17 6h1v8h-1zM0 14h18v1h-18z"
+        />
+        <path
+          fill="#55ffff"
+          d="M1 6h16v1h-16zM1 7h2v1h-2zM11 7h6v1h-6zM1 8h16v1h-16zM1 9h2v1h-2zM14 9h3v1h-3zM1 10h16v1h-16zM1 11h2v1h-2zM9 11h8v1h-8zM1 12h16v2h-16z"
+        />
+        <path fill="#fff" d="M8 3h8v1h-8z" />
+        <path
+          fill="#c3c3c3"
+          d="M1 2h16v1h-16zM1 3h1v1h-1zM3 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM16 3h1v1h-1zM1 4h16v1h-16z"
+        />
+      </symbol>
+      <symbol id="p-chat" viewBox="0 0 16 14">
+        <path
+          fill="#000"
+          d="M1 0h14v1h-14zM0 1h1v9h-1zM15 1h1v9h-1zM1 10h4v1h-4zM7 10h8v1h-8zM4 11h1v2h-1zM7 11h1v1h-1zM6 12h1v1h-1zM4 13h2v1h-2z"
+        />
+        <path
+          fill="#fff"
+          d="M1 1h14v2h-14zM1 3h2v1h-2zM12 3h3v1h-3zM1 4h14v1h-14zM1 5h2v1h-2zM9 5h6v1h-6zM1 6h14v1h-14zM1 7h2v1h-2zM11 7h4v1h-4zM1 8h14v2h-14zM5 10h2v2h-2zM5 12h1v1h-1z"
+        />
+        <path fill="#ffaa00" d="M3 3h9v1h-9zM3 5h6v1h-6zM3 7h8v1h-8z" />
+      </symbol>
+      <symbol id="p-globe" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M5 0h6v1h-6zM3 1h2v1h-2zM11 1h2v1h-2zM2 2h1v1h-1zM6 2h1v2h-1zM9 2h1v2h-1zM13 2h1v1h-1zM1 3h1v2h-1zM14 3h1v2h-1zM5 4h1v1h-1zM10 4h1v1h-1zM0 5h16v1h-16zM0 6h1v3h-1zM4 6h1v3h-1zM11 6h1v3h-1zM15 6h1v3h-1zM0 9h16v1h-16zM1 10h1v2h-1zM5 10h1v1h-1zM10 10h1v1h-1zM14 10h1v2h-1zM6 11h1v2h-1zM9 11h1v2h-1zM2 12h1v1h-1zM13 12h1v1h-1zM3 13h2v1h-2zM11 13h2v1h-2zM5 14h6v1h-6z"
+        />
+        <path
+          fill="#55ffff"
+          d="M5 1h1v1h-1zM9 1h2v1h-2zM3 2h2v1h-2zM10 2h3v1h-3zM2 3h2v1h-2zM12 3h2v1h-2zM1 7h3v1h-3zM5 7h6v1h-6zM12 7h3v1h-3zM2 11h2v1h-2zM12 11h2v1h-2zM3 12h2v1h-2zM10 12h3v1h-3zM5 13h1v1h-1zM9 13h2v1h-2z"
+        />
+        <path
+          fill="#00aaaa"
+          d="M6 1h3v1h-3zM5 2h1v1h-1zM7 2h2v2h-2zM4 3h2v1h-2zM10 3h2v1h-2zM2 4h3v1h-3zM6 4h4v1h-4zM11 4h3v1h-3zM1 6h3v1h-3zM5 6h6v1h-6zM12 6h3v1h-3zM1 8h3v1h-3zM5 8h6v1h-6zM12 8h3v1h-3zM2 10h3v1h-3zM6 10h4v1h-4zM11 10h3v1h-3zM4 11h2v1h-2zM7 11h2v2h-2zM10 11h2v1h-2zM5 12h1v1h-1zM6 13h3v1h-3z"
+        />
+      </symbol>
+      <symbol id="p-key" viewBox="0 0 16 9">
+        <path
+          fill="var(--edge, #000)"
+          d="M3 0h4v1h-4zM2 1h1v1h-1zM7 1h1v1h-1zM1 2h1v5h-1zM8 2h1v1h-1zM4 3h2v3h-2zM8 3h8v1h-8zM15 4h1v2h-1zM8 6h3v1h-3zM12 6h1v2h-1zM14 6h2v1h-2zM2 7h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM14 7h1v1h-1zM3 8h4v1h-4zM10 8h5v1h-5z"
+        />
+        <path
+          fill="#ffff55"
+          d="M3 1h4v1h-4zM2 2h6v1h-6zM2 3h2v3h-2zM6 3h2v1h-2zM6 4h9v2h-9zM2 6h6v1h-6zM11 6h1v2h-1zM13 6h1v2h-1zM3 7h4v1h-4z"
+        />
+      </symbol>
+      <symbol id="p-letter" viewBox="0 0 16 12">
+        <path
+          fill="#000"
+          d="M0 0h16v1h-16zM0 1h2v1h-2zM14 1h2v1h-2zM0 2h1v1h-1zM2 2h1v1h-1zM13 2h1v1h-1zM15 2h1v1h-1zM0 3h1v1h-1zM3 3h1v1h-1zM12 3h1v1h-1zM15 3h1v1h-1zM0 4h1v1h-1zM4 4h2v1h-2zM10 4h2v1h-2zM15 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM9 5h1v1h-1zM15 5h1v1h-1zM0 6h1v1h-1zM5 6h1v1h-1zM10 6h1v1h-1zM15 6h1v1h-1zM0 7h1v1h-1zM4 7h1v1h-1zM11 7h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM3 8h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM0 9h1v1h-1zM2 9h1v1h-1zM13 9h1v1h-1zM15 9h1v1h-1zM0 10h2v1h-2zM14 10h2v1h-2zM0 11h16v1h-16z"
+        />
+        <path
+          fill="#fff"
+          d="M2 1h12v1h-12zM1 2h1v1h-1zM3 2h10v1h-10zM14 2h1v1h-1zM1 3h2v1h-2zM4 3h8v1h-8zM13 3h2v1h-2zM1 4h3v1h-3zM6 4h4v1h-4zM12 4h3v1h-3zM1 5h5v1h-5zM10 5h5v1h-5zM1 6h4v1h-4zM11 6h4v1h-4zM1 7h3v1h-3zM5 7h1v1h-1zM10 7h1v1h-1zM12 7h3v1h-3zM1 8h2v1h-2zM4 8h3v1h-3zM9 8h3v1h-3zM13 8h2v1h-2zM1 9h1v1h-1zM3 9h10v1h-10zM14 9h1v1h-1z"
+        />
+        <path fill="#aa0000" d="M7 5h2v1h-2zM6 6h4v1h-4zM6 7h4v1h-4zM7 8h2v1h-2z" />
+        <path fill="#c3c3c3" d="M2 10h12v1h-12z" />
+      </symbol>
+      <symbol id="p-linux" viewBox="0 0 18 16">
+        <path
+          fill="#000"
+          d="M0 0h18v1h-18zM2 2h14v1h-14zM2 3h1v1h-1zM4 3h12v1h-12zM2 4h2v1h-2zM5 4h11v1h-11zM2 5h3v1h-3zM6 5h10v1h-10zM2 6h2v1h-2zM5 6h11v1h-11zM2 7h1v1h-1zM4 7h3v1h-3zM11 7h5v1h-5zM2 8h14v2h-14zM0 1h1v10h-1zM17 1h1v10h-1zM0 11h18v1h-18z"
+        />
+        <path
+          fill="#c3c3c3"
+          d="M1 1h16v1h-16zM1 2h1v8h-1zM16 2h1v8h-1zM1 10h16v1h-16zM7 12h4v2h-4zM3 14h12v2h-12z"
+        />
+        <path
+          fill="#55ff55"
+          d="M3 3h1v1h-1zM4 4h1v1h-1zM5 5h1v1h-1zM4 6h1v1h-1zM3 7h1v1h-1zM7 7h4v1h-4z"
+        />
+      </symbol>
+      <symbol id="p-rogue" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M1 0h2v1h-2zM13 0h2v1h-2zM1 1h1v2h-1zM3 1h1v1h-1zM12 1h1v1h-1zM14 1h1v2h-1zM4 2h8v1h-8zM2 3h12v1h-12zM2 4h1v2h-1zM13 4h1v2h-1zM0 6h3v1h-3zM4 6h2v1h-2zM10 6h2v1h-2zM13 6h3v1h-3zM0 7h1v2h-1zM2 7h1v2h-1zM4 7h1v1h-1zM6 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v2h-1zM15 7h1v2h-1zM5 8h2v1h-2zM9 8h2v1h-2zM0 9h3v1h-3zM13 9h3v1h-3zM2 10h1v3h-1zM5 10h6v1h-6zM13 10h1v3h-1zM5 11h1v1h-1zM7 11h1v1h-1zM9 11h2v1h-2zM6 12h4v1h-4zM2 13h12v1h-12zM4 14h1v1h-1zM6 14h1v1h-1zM9 14h1v1h-1zM11 14h1v1h-1zM4 15h3v1h-3zM9 15h3v1h-3z"
+        />
+        <path
+          fill="#ff5555"
+          d="M2 1h1v1h-1zM13 1h1v1h-1zM2 2h2v1h-2zM12 2h2v1h-2zM4 5h8v1h-8zM6 6h4v1h-4zM7 7h2v2h-2zM4 8h1v1h-1zM11 8h1v1h-1zM4 9h8v1h-8zM4 10h1v2h-1zM11 10h1v2h-1zM4 12h2v1h-2zM10 12h2v1h-2z"
+        />
+        <path
+          fill="#aa0000"
+          d="M3 4h10v1h-10zM3 5h1v8h-1zM12 5h1v8h-1zM1 7h1v2h-1zM14 7h1v2h-1zM5 14h1v1h-1zM10 14h1v1h-1z"
+        />
+        <path fill="#ffff55" d="M5 7h1v1h-1zM10 7h1v1h-1z" />
+        <path fill="#fff" d="M6 11h1v1h-1zM8 11h1v1h-1z" />
+      </symbol>
+      <symbol id="p-shield" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M7 0h2v1h-2zM5 1h2v1h-2zM9 1h2v1h-2zM1 2h4v1h-4zM10 2h5v1h-5zM1 3h1v6h-1zM14 3h1v6h-1zM2 9h1v2h-1zM13 9h1v2h-1zM3 11h1v1h-1zM12 11h1v1h-1zM4 12h1v1h-1zM11 12h1v1h-1zM5 13h1v1h-1zM10 13h1v1h-1zM6 14h4v1h-4z"
+        />
+        <path
+          fill="#55ff55"
+          d="M7 1h2v1h-2zM5 2h3v1h-3zM2 3h6v4h-6zM8 7h6v2h-6zM8 9h5v2h-5zM8 11h4v1h-4zM8 12h3v1h-3zM8 13h2v1h-2z"
+        />
+        <path
+          fill="#00aa00"
+          d="M8 2h2v1h-2zM8 3h6v4h-6zM2 7h6v2h-6zM3 9h5v2h-5zM4 11h4v1h-4zM5 12h3v1h-3zM6 13h2v1h-2z"
+        />
+      </symbol>
+      <symbol id="p-stop" viewBox="0 0 16 16">
+        <path
+          fill="#000"
+          d="M5 0h6v1h-6zM3 1h2v1h-2zM11 1h2v1h-2zM2 2h1v1h-1zM13 2h1v1h-1zM1 3h1v2h-1zM14 3h1v2h-1zM0 5h1v6h-1zM15 5h1v6h-1zM1 11h1v2h-1zM14 11h1v2h-1zM2 13h1v1h-1zM13 13h1v1h-1zM3 14h2v1h-2zM11 14h2v1h-2zM5 15h6v1h-6z"
+        />
+        <path
+          fill="#aa0000"
+          d="M5 1h6v1h-6zM3 2h10v1h-10zM2 3h12v1h-12zM2 4h2v1h-2zM6 4h4v1h-4zM12 4h2v1h-2zM1 5h3v1h-3zM7 5h2v1h-2zM12 5h3v1h-3zM1 6h4v1h-4zM11 6h4v1h-4zM1 7h5v2h-5zM10 7h5v2h-5zM1 9h4v1h-4zM11 9h4v1h-4zM1 10h3v1h-3zM7 10h2v1h-2zM12 10h3v1h-3zM2 11h2v1h-2zM6 11h4v1h-4zM12 11h2v1h-2zM2 12h12v1h-12zM3 13h10v1h-10zM5 14h6v1h-6z"
+        />
+        <path
+          fill="#fff"
+          d="M4 4h2v1h-2zM10 4h2v1h-2zM4 5h3v1h-3zM9 5h3v1h-3zM5 6h6v1h-6zM6 7h4v2h-4zM5 9h6v1h-6zM4 10h3v1h-3zM9 10h3v1h-3zM4 11h2v1h-2zM10 11h2v1h-2z"
+        />
+      </symbol>
+      <symbol id="p-warn" viewBox="0 0 16 15">
+        <path
+          fill="#000"
+          d="M7 0h2v1h-2zM6 1h1v2h-1zM9 1h1v2h-1zM5 3h1v2h-1zM10 3h1v2h-1zM7 4h2v6h-2zM4 5h1v2h-1zM11 5h1v2h-1zM3 7h1v2h-1zM12 7h1v2h-1zM2 9h1v2h-1zM13 9h1v2h-1zM1 11h1v2h-1zM7 11h2v2h-2zM14 11h1v2h-1zM0 13h1v1h-1zM15 13h1v1h-1zM0 14h16v1h-16z"
+        />
+        <path
+          fill="#ffff55"
+          d="M7 1h2v2h-2zM6 3h4v1h-4zM6 4h1v1h-1zM9 4h1v1h-1zM5 5h2v2h-2zM9 5h2v2h-2zM4 7h3v2h-3zM9 7h3v2h-3zM3 9h4v1h-4zM9 9h4v1h-4zM3 10h10v1h-10zM2 11h5v2h-5zM9 11h5v2h-5zM1 13h14v1h-14z"
+        />
+      </symbol>
+    </svg>
+    <main>
+      <section class="intro">
+        <div class="wrap hero">
+          <div>
+            <h1>
+              <span>How</span> <span><em>remote</em></span> <span><em>access</em></span>
+              <span>works</span>
+            </h1>
+            <p class="lede">
+              Your agents run on your computer, and you use them from your laptop. F10 Code connects
+              the two directly and encrypts everything between them. Our servers only help them find
+              each other. They can't read your traffic.
+            </p>
+          </div>
+          <div class="ends">
+            <div>
+              <svg class="px" width="144" height="128" aria-hidden="true">
+                <use href="#p-browser" /></svg
+              ><b>Your laptop</b>
+            </div>
+            <div class="wire"></div>
+            <div>
+              <svg class="px" width="144" height="128" aria-hidden="true">
+                <use href="#p-linux" /></svg
+              ><b>Your computer</b>
+            </div>
+            <p class="screen">You don't need an account, a VPN or an open port.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="meet">
+        <div class="wrap">
+          <h2>Routers block incoming traffic</h2>
+          <p class="lede">
+            A home router lets your computer connect to others, and lets their replies back in. It
+            blocks everything else. That stops strangers, but also your own laptop when you're away.
+          </p>
+          <div class="why">
+            <div>
+              <svg class="punch" viewBox="0 0 340 96" aria-hidden="true">
+                <use href="#p-browser" y="16" width="72" height="64" />
+                <use href="#p-linux" x="268" y="16" width="72" height="64" />
+                <path fill="url(#bricks)" d="M88 0h24v36h-24zM88 60h24v36h-24zM228 0h24v96h-24z" />
+                <path class="call" d="M80 40h128v4h-128zM80 52h128v4h-128z" />
+                <path fill="#aa0000" d="M208 28h12v40h-12z" />
+              </svg>
+              <h3>One side tries</h3>
+              <p>
+                Your laptop sends something to your computer. The router there didn't expect it, so
+                it blocks it.
+              </p>
+            </div>
+            <div>
+              <svg class="punch" viewBox="0 0 340 96" aria-hidden="true">
+                <use href="#p-browser" y="16" width="72" height="64" />
+                <use href="#p-linux" x="268" y="16" width="72" height="64" />
+                <path
+                  fill="url(#bricks)"
+                  d="M88 0h24v36h-24zM88 60h24v36h-24zM228 0h24v36h-24zM228 60h24v36h-24z"
+                />
+                <path
+                  class="call"
+                  d="M80 40h64v4h-64zM80 52h64v4h-64zM144 32h8v32h-8zM152 40h8v16h-8zM196 40h64v4h-64zM196 52h64v4h-64zM188 32h8v32h-8zM180 40h8v16h-8z"
+                />
+              </svg>
+              <h3>Both sides try</h3>
+              <p>
+                Now both send at the same time. Each router sees traffic going out, so it expects a
+                reply.
+              </p>
+            </div>
+            <div>
+              <svg class="punch" viewBox="0 0 340 96" aria-hidden="true">
+                <use href="#p-browser" y="16" width="72" height="64" />
+                <use href="#p-linux" x="268" y="16" width="72" height="64" />
+                <path
+                  fill="url(#bricks)"
+                  d="M88 0h24v36h-24zM88 60h24v36h-24zM228 0h24v36h-24zM228 60h24v36h-24z"
+                />
+                <path class="call" d="M80 40h180v4h-180zM80 52h180v4h-180z" />
+              </svg>
+              <h3>It works</h3>
+              <p>
+                Each router takes the other side's traffic for that reply and lets it in. Now
+                they're connected directly.
+              </p>
+            </div>
+          </div>
+          <p class="lede">
+            Video calls work this way too. For it to work, both sides need each other's address and
+            have to start at the same time. They also have to check that they reached the right
+            computer.
+          </p>
+        </div>
+      </section>
+
+      <section id="pair">
+        <div class="wrap">
+          <h2>Pairing: exchanging keys</h2>
+          <p class="lede">
+            You create a link on your computer and open it on your laptop, or scan it with a phone.
+            It contains your computer's keys, so your laptop doesn't have to get them from a server.
+          </p>
+          <div class="screen url">
+            <span>https://app.f10code.app/pair</span
+            >#<b>token</b>=K7QM2XWP9RTD&amp;<b>sig</b>=A9f3…&amp;<b>kem</b>=Ax71…&amp;<b>env</b>=67ae6d4d…&amp;<b>nt</b>=https://ntfy.f10code.app/&amp;<b>mb</b>=f10-in-…
+          </div>
+          <table class="parts">
+            <tbody>
+              <tr>
+                <th scope="row">Before the #</th>
+                <td>
+                  The web app that opens the link. Browsers never send what comes after the # to a
+                  server, so ours doesn't see it.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><b>token</b></th>
+                <td>
+                  A code that works once. If nobody uses it, it expires, normally after five
+                  minutes.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><b>sig</b> and <b>kem</b></th>
+                <td>
+                  Your computer's public keys: one to check its signature, one to encrypt messages
+                  that only it can read.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><b>env</b>, <b>nt</b> and <b>mb</b></th>
+                <td>
+                  The computer's ID, the ntfy server it uses, and the address there where it gets
+                  messages.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="two">
+            <div>
+              <h3>Your laptop makes its own keys</h3>
+              <p>
+                It sends the public ones to your computer, encrypted. The private ones never leave
+                your laptop. In a browser, the web app can use them but can't copy them.
+              </p>
+            </div>
+            <div>
+              <h3>Why can't I just type a code?</h3>
+              <p>
+                A code alone doesn't prove who you're connecting to. A server in between could
+                pretend to be your computer. The keys in the link prevent that.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="connect">
+        <div class="wrap">
+          <h2>Connecting: exchanging addresses</h2>
+          <p class="lede">
+            Your laptop and your computer can't reach each other yet, but both can reach an ntfy
+            server, which passes messages on. They use it each time your laptop connects.
+          </p>
+          <ol class="steps">
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="75" aria-hidden="true">
+                  <use href="#p-globe" />
+                </svg>
+              </div>
+              <h3>Find the address</h3>
+              <p>Your laptop asks a STUN server for its own public address.</p>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="60" aria-hidden="true">
+                  <use href="#p-letter" />
+                </svg>
+              </div>
+              <h3>Send it</h3>
+              <p>
+                It puts its addresses in a message, signs and encrypts it, and sends it through
+                ntfy.
+              </p>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="75" aria-hidden="true">
+                  <use href="#p-shield" />
+                </svg>
+              </div>
+              <h3>Check and reply</h3>
+              <p>
+                Your computer checks the signature and replies with its own addresses. It ignores
+                messages that fail the check.
+              </p>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="90" height="80" aria-hidden="true">
+                  <use href="#p-linux" />
+                </svg>
+              </div>
+              <h3>Connect</h3>
+              <p>
+                Both sides connect. The messages also say which certificate to expect. If it doesn't
+                match, the connection fails.
+              </p>
+            </li>
+          </ol>
+          <div class="two">
+            <div>
+              <h3>What your laptop sends</h3>
+              <pre class="screen"><b>to</b>       your computer
+<b>from</b>     your laptop
+<b>written</b>  14:02:07
+<b>number</b>   q8Zr41…
+<b>address</b>  203.0.113.7:51820
+         [2001:db8::7]:51820
+<b>expect</b>   certificate 3F:A9:07:…
+<b>signed</b>   by your laptop</pre>
+            </div>
+            <div>
+              <h3>What ntfy sees</h3>
+              <pre class="screen cipher">
+AQT03BHkrF-VwhQrMttbCmJe7jK_ZMnD8wDgNrCNAeta3ZZ0jXQOprFfXe41tIFmAtHxflJp4O2hM_vzQQpOazOCFeWSoW5P3Z9Q-voU3eXehMwyP8_hm_Q8xLP6_PmJdy-71se_17kdFwcDGgLxBWfa4ODM9zlI4EjKbNqmiii5loJ7rBhA_XXaw80m0hfU6zTDX_KrO55J0Pt4vJ0LDa3LF6elK__S5hNs8JuqV6H0lwK2woiy0L5dNAEkcQsLizcXW9_-8IGSD2f0in4tsGMc…</pre>
+            </div>
+          </div>
+          <div class="text">
+            <h3>We use standard encryption</h3>
+            <p>
+              The messages use <a href="https://www.rfc-editor.org/rfc/rfc9180">HPKE</a> with P-384
+              keys and AES-256-GCM, and are signed with ECDSA. The connection is
+              <a href="https://www.rfc-editor.org/rfc/rfc8827">WebRTC</a>, the technology behind
+              video calls in browsers, with
+              <a href="https://www.rfc-editor.org/rfc/rfc9147">DTLS 1.3</a> and no older version.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="see">
+        <div class="wrap">
+          <h2>What our servers see</h2>
+          <p class="lede">
+            We run three, so you don't have to. None of them ever gets your code, chats or private
+            keys.
+          </p>
+          <ul class="stack">
+            <li>
+              <svg class="px" width="48" height="42" aria-hidden="true"><use href="#p-app" /></svg>
+              <b>The web app</b><span>Files for your browser. The desktop app doesn't need it.</span
+              ><span
+                >Sees your IP address, the files you load and the IDs in a thread's address.</span
+              >
+            </li>
+            <li>
+              <svg class="px" width="48" height="36" aria-hidden="true">
+                <use href="#p-letter" />
+              </svg>
+              <b>ntfy</b
+              ><span>Passes messages on. Keeps a request for a minute or two, in memory only.</span
+              ><span>Sees IP addresses, random IDs, and when you connect.</span>
+            </li>
+            <li>
+              <svg class="px" width="48" height="45" aria-hidden="true">
+                <use href="#p-globe" />
+              </svg>
+              <b>STUN</b><span>Tells a computer its own public address. Keeps no logs.</span
+              ><span>Sees IP addresses, and when you connect.</span>
+            </li>
+            <li>
+              <svg class="px" width="48" height="48" aria-hidden="true"><use href="#p-stop" /></svg>
+              <b>A relay</b><span>We don't have one, because your traffic goes directly.</span
+              ><span>Nothing to see.</span>
+            </li>
+          </ul>
+          <div class="two">
+            <div>
+              <h3>Can I use my own?</h3>
+              <p>
+                Yes, all three. For ntfy and STUN, another public server works too. Our web app only
+                works with our ntfy, so with another one, use the desktop app or host the web app as
+                well.
+                <a
+                  href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md#host-your-own-ntfy-server"
+                  >Here's how</a
+                >.
+              </p>
+            </div>
+            <div>
+              <h3>What if they go down?</h3>
+              <p>
+                Without ntfy, you can't make new connections. Without STUN, you can still connect on
+                the same network or over Tailscale. Existing connections keep working.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="door">
+        <div class="wrap">
+          <h2>Your computer opens no port</h2>
+          <p class="lede">
+            Anyone can try to connect to an open port. F10 Code doesn't have one. Instead, a small
+            separate program, the gateway, reads the messages from ntfy and decides who can connect.
+          </p>
+          <div class="way">
+            <div class="frame vm">
+              <p class="title">The internet</p>
+              <svg class="px" width="96" height="72" aria-hidden="true">
+                <use href="#p-letter" /></svg
+              ><b>A message</b><span>Anyone can send one</span>
+            </div>
+            <div class="wire"></div>
+            <div class="gate">
+              <svg class="px" width="64" height="60" aria-hidden="true">
+                <use href="#p-shield" /></svg
+              ><b>The gateway</b>
+            </div>
+            <ul class="lanes">
+              <li>
+                <svg class="px" width="54" height="48" aria-hidden="true">
+                  <use href="#p-browser" />
+                </svg>
+                <div>
+                  <b>A device you paired</b><span>Can connect, and do what you allowed.</span>
+                </div>
+              </li>
+              <li>
+                <svg class="px" width="48" height="27" aria-hidden="true">
+                  <use href="#p-key" />
+                </svg>
+                <div>
+                  <b>A new device with an unused link</b
+                  ><span>Gets paired. The link stops working.</span>
+                </div>
+              </li>
+              <li>
+                <svg class="px" width="48" height="42" aria-hidden="true">
+                  <use href="#p-chat" />
+                </svg>
+                <div>
+                  <b>A guest</b
+                  ><span
+                    >Sees the one thread you shared.
+                    <a
+                      href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/guest-links.md"
+                      >Guest links</a
+                    >
+                    are new, and off until you turn them on.</span
+                  >
+                </div>
+              </li>
+              <li class="blocked">
+                <svg class="px" width="48" height="48" aria-hidden="true">
+                  <use href="#p-stop" />
+                </svg>
+                <div><b>Anyone else</b><span>Gets no reply.</span></div>
+              </li>
+            </ul>
+          </div>
+          <div class="two">
+            <div>
+              <h3>Lost your laptop?</h3>
+              <p>
+                Revoke it in settings, and it's disconnected right away. If it tries again, it's
+                only told that it was removed. A device that hasn't connected for 30 days has to
+                pair again.
+              </p>
+            </div>
+            <div>
+              <h3>What's behind the gateway?</h3>
+              <p>
+                The server with your threads. It has its own isolated network, so it can only be
+                reached through the gateway. If you turn on webhooks, the gateway opens a port just
+                for them.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="try">
+        <div class="wrap">
+          <div class="head">
+            <svg class="px" width="112" height="112" aria-hidden="true">
+              <use href="#p-rogue" />
+            </svg>
+            <h2>What if a server is hacked?</h2>
+          </div>
+          <p class="lede">
+            Say an attacker controls our servers, or the network you're on. Here's what they could
+            try. The yellow ones can work.
+          </p>
+          <details open>
+            <summary>Read the messages</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>They're encrypted, and only the receiving device has the key.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Pretend to be your computer</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>
+                Your laptop got your computer's public key from the pairing link. Replies without a
+                matching signature are ignored.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>Send an old message again</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>
+                Each message works once and only for a minute. If your computer restarts within that
+                minute, it may reply again, but only your laptop can read the reply.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>Intercept the connection</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>
+                It's encrypted. To read it, they'd have to use their own certificate, and it
+                wouldn't match the one in the signed message.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>Force older, weaker encryption</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>Your computer only accepts DTLS 1.3.</p>
+            </div>
+          </details>
+          <details>
+            <summary>Guess a pairing code</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="32" aria-hidden="true"><use href="#p-stop" /></svg>
+              <p>
+                There are 32<sup>12</sup> possible codes, about a billion billion. Only your
+                computer can check a guess, and the link normally expires after five minutes.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary class="works">Use your pairing link before you do</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
+              <p>
+                <strong class="no">This one can work.</strong> Anyone who has the link can pair with
+                it. If someone else uses it first, it won't work for you. You can see their device
+                in settings and revoke it.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary class="works">Change the web app</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
+              <p>
+                <strong class="no">This one can work.</strong> Whoever serves the web app could
+                change it to do anything you can do. To avoid that, use the desktop app or host the
+                web app yourself.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary class="works">Block the messages</summary>
+            <div class="fate">
+              <svg class="px" width="32" height="30" aria-hidden="true"><use href="#p-warn" /></svg>
+              <p>
+                <strong class="no">This one can work.</strong> You can't connect then, but they
+                still can't read anything.
+              </p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <section id="proof">
+        <div class="wrap">
+          <div class="head">
+            <svg class="px" width="112" height="105" aria-hidden="true">
+              <use href="#p-shield" />
+            </svg>
+            <h2>We test these attacks</h2>
+          </div>
+          <p class="lede">
+            We run the real gateway against an ntfy server that we changed to attack it. Some of
+            what we check:
+          </p>
+          <div class="screen proof">
+            <ul>
+              <li>Can ntfy read any addresses, codes or keys?</li>
+              <li>Does a message still work if one byte is changed?</li>
+              <li>Does a message for one computer work on another?</li>
+              <li>Does a device accept a reply signed by someone else?</li>
+              <li>Does either side accept the wrong certificate?</li>
+              <li>Can a revoked device connect?</li>
+              <li>Does a used or expired pairing link still work?</li>
+              <li>Can someone block you by sending lots of junk messages?</li>
+            </ul>
+          </div>
+          <div class="text">
+            <p>
+              We run these tests by hand, not for every nightly, and they aren't public. The
+              gateway's
+              <a
+                href="https://github.com/CodeWitchBella/f10code/tree/main/nix/f10-rtc-native/gateway/tests"
+                >own tests</a
+              >
+              are public, and a new gateway isn't published until they pass. Tests only cover the
+              attacks we thought of. Nobody outside the project has checked our design yet.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="networks">
+        <div class="wrap">
+          <h2>It doesn't work everywhere</h2>
+          <p class="lede">
+            Some networks block direct connections. Other tools then send your traffic through a
+            server, called a relay. We don't have one, so there F10 Code can't connect.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <td>Where you are</td>
+                <th scope="col">Does it work?</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">On the same Wi-Fi or local network</th>
+                <td class="ok">yes</td>
+              </tr>
+              <tr>
+                <th scope="row">Each behind a home router</th>
+                <td class="ok">usually</td>
+              </tr>
+              <tr>
+                <th scope="row">On Tailscale, or another VPN that reaches your computer</th>
+                <td class="ok">yes</td>
+              </tr>
+              <tr>
+                <th scope="row">On mobile data or a phone's hotspot</th>
+                <td class="no">often not</td>
+              </tr>
+              <tr>
+                <th scope="row">In an office that blocks UDP</th>
+                <td class="no">no</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="two">
+            <div>
+              <h3>Can I use Tailscale?</h3>
+              <p>
+                Yes, F10 Code works over it. Tailscale has relays, so it works on more networks. But
+                it needs an account, and an app on both computers. We wanted this to work with just
+                a browser.
+              </p>
+            </div>
+            <div>
+              <h3>Will you add a relay?</h3>
+              <p>
+                We don't have one yet. If we add one, your traffic will stay encrypted, so the relay
+                couldn't read it.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="limits">
+        <div class="wrap">
+          <div class="frame dialog">
+            <p class="title">Before you turn it on</p>
+            <svg class="px big" width="80" height="75" aria-hidden="true">
+              <use href="#p-warn" />
+            </svg>
+            <h2>What you have to trust</h2>
+            <ul class="checks">
+              <li>
+                <strong>Whoever serves the web app.</strong> By default, that's us and our hosting
+                provider. You can use the desktop app or host the web app yourself instead.
+              </li>
+              <li>
+                <strong>Anyone with the pairing link.</strong> Until it's used or expires, anyone
+                who has it can pair. Treat it like a password.
+              </li>
+              <li>
+                <strong>The devices you pair.</strong> Anyone using your unlocked laptop can do what
+                you allowed it to. With full access, that includes reading your code, running agents
+                and changing settings.
+              </li>
+              <li>
+                <strong>The servers, a little.</strong> They can't read your traffic, but they see
+                IP addresses and when you connect. If you use another ntfy server, it may keep
+                requests longer than ours, by default 12 hours.
+              </li>
+              <li>
+                <strong>Our code.</strong> The encryption is standard, but the code that uses it is
+                ours. A serious bug there could let someone in.
+              </li>
+            </ul>
+            <p>Remote access is off until you turn it on. You can turn it off at any time.</p>
+            <div class="ctas">
+              <a
+                class="btn primary"
+                href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/remote-access-encrypted.md"
+                >Set it up</a
+              ><a
+                class="btn"
+                href="https://github.com/CodeWitchBella/f10code/blob/main/docs/internals/05_remote.md#end-to-end-encrypted-route"
+                >Read every detail</a
+              >
+            </div>
+          </div>
+          <p class="more">
+            Found a way in?
+            <a href="https://github.com/CodeWitchBella/f10code/security/advisories/new"
+              >Tell us privately</a
+            >.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a href="/">F10 Code</a> · <a href="/isolation">How the isolation works</a> ·
+        <a href="/differences">Differences from T3 Code</a> · <a href="/legal">Legal</a>
+      </div>
+    </footer>
+    <nav class="keys" aria-label="Sections">
+      <a href="#meet"><kbd>1</kbd><span>Routers</span></a>
+      <a href="#pair"><kbd>2</kbd><span>Pairing</span></a>
+      <a href="#connect"><kbd>3</kbd><span>Connecting</span></a>
+      <a href="#see"><kbd>4</kbd><span>Servers</span></a>
+      <a href="#door"><kbd>5</kbd><span>Gateway</span></a>
+      <a href="#try"><kbd>6</kbd><span>Attacks</span></a>
+      <a href="#proof"><kbd>7</kbd><span>Tests</span></a>
+      <a href="#networks"><kbd>8</kbd><span>Networks</span></a>
+      <a href="#limits"><kbd>9</kbd><span>Limits</span></a>
+      <a href="/#install"><kbd>F10</kbd><span>Install</span></a>
+    </nav>
+    <script>
+      addEventListener("keydown", (event) => {
+        if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+        const link = [...document.querySelectorAll(".keys a")].find(
+          (a) => a.querySelector("kbd").textContent === event.key,
+        );
+        if (!link) return;
+        event.preventDefault();
+        link.click();
+      });
+    </script>
+  </body>
+</html>
