@@ -1,15 +1,14 @@
 name: F10 release
 
 # Builds F10 Code for Linux through upstream's release-desktop.yml: for x64 and arm64, the
-# server archive, the desktop app as the Flatpak's input, and the .debs from the archives. The build
-# goes out as Nightly at once, and is staged for f10-promote.yml to make the same files Stable a week
+# server archive, the desktop app as the Flatpak's input, and the .debs from the archives. Once
+# vm:prove passed on the x64 archive, the build goes out as Nightly, and is staged for f10-promote.yml to make the same files Stable a week
 # later. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
   schedule:
-    # The run finishes before a European working day starts.
-    # 03:00 UTC is 04:00 in Prague in winter and 05:00 in summer.
+    # GitHub starts it hours late: between 08:45 and 10:33 UTC in December 2026.
     - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
@@ -128,6 +127,7 @@ jobs:
       attestations: read
     outputs:
       references: ${{ steps.references.outputs.references }}
+      vm_image: ${{ steps.references.outputs.vm_image }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,6 +196,12 @@ jobs:
               echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash --arch "$arch")/"
             done
             echo EOF
+            # Whether a server of this build can download its VM image.
+            if [[ -n "${T3CODE_VM_HOST_FILES:-}" && -n "${T3CODE_VM_ROOTFS:-}" ]]; then
+              echo vm_image=true
+            else
+              echo vm_image=false
+            fi
           } >> "$GITHUB_OUTPUT"
 
       - name: Align package versions to release version
@@ -333,6 +339,132 @@ jobs:
       ref: ${{ needs.preflight.outputs.sha }}
     # Without it, the called job's f10-release environment secrets come through empty.
     secrets: inherit
+
+  # Proves that VMs hold on the very archive `publish` uploads, installed as on a user's Ubuntu, with a
+  # scripted Claude API instead of a login. It has no secret. Nothing goes out unless it succeeds, and
+  # there is no override. x64 only: GitHub's arm64 runners have no /dev/kvm.
+  # Runbook: docs/operations/06_f10-release.md#when-vmprove-blocks-a-nightly.
+  prove:
+    name: Prove VM isolation
+    needs: [preflight, bundle, mirror, desktop_x64]
+    # Not the implicit success(), which a mirror skipped with publish off would fail. Only such a
+    # build may lack an image to boot; the bundle job warns then.
+    if: >-
+      ${{ !cancelled() && needs.desktop_x64.result == 'success'
+      && needs.bundle.outputs.vm_image == 'true' && needs.mirror.result != 'failure' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      archive: ${{ steps.install.outputs.sha256 }}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+          save-pnpm-store: "false"
+
+      - name: Download server archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-linux-x64
+          path: archive
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      # The packages apt_debs makes from the same files. The launcher's loads the AppArmor profile VMs
+      # need and opens /dev/kvm.
+      - name: Install the archive's server and the VM launcher
+        id: install
+        env:
+          # The host files, as the bundle job's f10-vm-host.ts list lines: they pin the launcher.
+          F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
+        run: |
+          set -euo pipefail
+          archive="archive/t3-$VERSION-linux-x64.tar.gz"
+          echo "sha256=$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          scripts/f10-apt.sh build-keyring "$VERSION" debs
+          scripts/f10-apt.sh build-launcher "$VERSION" amd64 debs
+          scripts/f10-apt.sh build-server "$VERSION" amd64 "$archive" debs
+          sudo apt-get update
+          sudo apt-get install -y ./debs/*.deb
+
+      # What a user's computer has and a runner may lack, and the way to the scripted API: a released
+      # server talks only to api.anthropic.com. VMs run the Claude version of the host's.
+      - name: Prepare the runner
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version apps/server/node_modules/@anthropic-ai/claude-agent-sdk/manifest.json)"
+          npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@$version"
+          for ids in subuid subgid; do
+            grep -q "^$USER:" "/etc/$ids" || sudo usermod "--add-${ids}s" 200000-265535 "$USER"
+          done
+          chmod 0750 "$HOME"
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 30); do [[ -S "$runtime/bus" ]] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "127.0.0.1 api.anthropic.com" | sudo tee -a /etc/hosts
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+
+      # Exit 2 means it couldn't run (no KVM, a failed download), which gets one more try. A failed
+      # check never does: a rare hole in the isolation would look just like that.
+      - name: Prove
+        run: |
+          set -euo pipefail
+          logs="$RUNNER_TEMP/prove-logs"
+          export TMPDIR="$RUNNER_TEMP/prove"
+          mkdir "$logs" "$TMPDIR"
+          for try in 1 2; do
+            out="$logs/$try.txt" code=0
+            timeout --kill-after=1m 10m node scripts/vm-prove.ts --server /usr/lib/f10code-server/t3 \
+              --scripted-claude 443 --strict --logs "$logs/$try" 2>&1 | tee "$out" || code=$?
+            if [[ "$code" != 2 ]]; then break; fi
+            echo "::warning::$(tail -1 "$out")"
+          done
+          result="$(tail -1 "$out")"
+          not_passed='^[0-9]+ .* (FAIL|SKIP|MISSING) +'
+          {
+            if [[ "$code" == 0 ]]; then
+              echo "### VM isolation proven on x64"
+            else
+              echo "### VM isolation not proven (exit $code): nothing is published"
+            fi
+            printf '%s\n\n%s\n' "$result" "Not proven on arm64: GitHub's arm64 runners can't start VMs."
+            if [[ "$code" != 0 ]]; then
+              printf '\n~~~\n%s\n~~~\n' "$(grep -A1 -E "$not_passed" "$out" | cut -c1-500 || true)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$code" != 0 ]]; then echo "::error::$result"; fi
+          exit "$code"
+
+      - name: Collect system logs
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/prove-logs"
+          journalctl --user -u 'f10-vm-*' --no-pager > "$RUNNER_TEMP/prove-logs/vm-units.txt" || true
+          sudo dmesg | grep -iE 'kvm|apparmor|landlock' > "$RUNNER_TEMP/prove-logs/kernel.txt" || true
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prove-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/prove-logs
+          retention-days: 14
 
   # Builds both gateways again from source, away from every secret and from what our own bucket and
   # Nix cache serve. The sign job signs only what this and the pinned file agree on, so whoever can
@@ -505,14 +637,14 @@ jobs:
           retention-days: 1
 
   # The skipped signing jobs would skip this one and those after it, so their conditions name what
-  # they need.
+  # they need. Every job that puts a release out waits for this one, so also for prove.
   publish:
     name: Publish nightly
-    needs: [preflight, bundle, desktop_x64, desktop_arm64, mirror, vm_host, vm_rootfs, sign]
+    needs: [preflight, bundle, desktop_x64, desktop_arm64, prove, mirror, vm_host, vm_rootfs, sign]
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
       && needs.bundle.result == 'success' && needs.desktop_x64.result == 'success'
-      && needs.desktop_arm64.result == 'success'
+      && needs.desktop_arm64.result == 'success' && needs.prove.result == 'success'
       && needs.mirror.result == 'success' && needs.vm_host.result == 'success'
       && needs.vm_rootfs.result == 'success'
       && (needs.sign.result == 'success' || needs.preflight.outputs.signed == 'false') }}
@@ -551,6 +683,11 @@ jobs:
           pattern: cli-linux-*
           merge-multiple: true
           path: release
+
+      - name: Check that the x64 archive is the proven one
+        env:
+          PROVEN: ${{ needs.prove.outputs.archive }}
+        run: echo "$PROVEN  release/t3-$VERSION-linux-x64.tar.gz" | sha256sum -c -
 
       # f10-release.sh refuses a release without them once release-keys.txt lists a key.
       - name: Download signed gateway release
