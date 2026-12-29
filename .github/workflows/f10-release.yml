@@ -420,9 +420,10 @@ jobs:
           echo "127.0.0.1 api.anthropic.com" | sudo tee -a /etc/hosts
           sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
 
-      # Exit 2 means it couldn't run (no KVM, a failed download), which gets one more try. A failed
-      # check never does: a rare hole in the isolation would look just like that.
+      # Exit 2 means it stopped before any probe (no KVM, a failed download), which gets one more try.
+      # Nothing after that does, a failed check or a run cut short: a rare hole would look just like it.
       - name: Prove
+        id: prove
         run: |
           set -euo pipefail
           logs="$RUNNER_TEMP/prove-logs"
@@ -434,6 +435,7 @@ jobs:
               --scripted-claude 443 --strict --logs "$logs/$try" 2>&1 | tee "$out" || code=$?
             if [[ "$code" != 2 ]]; then break; fi
             echo "::warning::$(tail -1 "$out")"
+            echo "retried=true" >> "$GITHUB_OUTPUT"
           done
           result="$(tail -1 "$out")"
           not_passed='^[0-9]+ .* (FAIL|SKIP|MISSING) +'
@@ -444,6 +446,9 @@ jobs:
               echo "### VM isolation not proven (exit $code): nothing is published"
             fi
             printf '%s\n\n%s\n' "$result" "Not proven on arm64: GitHub's arm64 runners can't start VMs."
+            if [[ "$try" == 2 ]]; then
+              printf '\nThis was the second try. The first: %s\n' "$(tail -1 "$logs/1.txt")"
+            fi
             if [[ "$code" != 0 ]]; then
               printf '\n~~~\n%s\n~~~\n' "$(grep -A1 -E "$not_passed" "$out" | cut -c1-500 || true)"
             fi
@@ -452,14 +457,14 @@ jobs:
           exit "$code"
 
       - name: Collect system logs
-        if: failure()
+        if: failure() || steps.prove.outputs.retried == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/prove-logs"
           journalctl --user -u 'f10-vm-*' --no-pager > "$RUNNER_TEMP/prove-logs/vm-units.txt" || true
           sudo dmesg | grep -iE 'kvm|apparmor|landlock' > "$RUNNER_TEMP/prove-logs/kernel.txt" || true
 
       - name: Upload logs
-        if: failure()
+        if: failure() || steps.prove.outputs.retried == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prove-logs-${{ github.run_attempt }}
