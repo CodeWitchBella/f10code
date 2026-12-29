@@ -303,6 +303,9 @@
       #android-download {
         margin: 12px 0 18px;
       }
+      .spaced {
+        margin-top: 16px;
+      }
       .btn.primary {
         background: var(--yellow);
       }
@@ -662,7 +665,8 @@
       .note {
         cursor: pointer;
       }
-      .note span {
+      .note span,
+      .keep {
         white-space: nowrap;
       }
       .note:hover {
@@ -1922,8 +1926,30 @@ f10 pair</pre>
             >
           </p>
           <p>
-            Once installed, the app updates itself to the current version. There is no iPhone app;
-            on an iPhone, open your computer's pairing link in the browser.
+            Once installed, the app updates itself to the current version. It starts on
+            <b>Stable</b>. For <b>Nightly</b>, open <span class="keep">Settings → About</span> in
+            the app and choose Nightly under Update track. Nightly gets changes about a week before
+            Stable and can break.
+          </p>
+          <p class="spaced">
+            Play Store version coming
+            <span class="keep"
+              >soon-ish
+              <a
+                class="note-ref"
+                id="play-store-ref"
+                href="#play-store-note"
+                aria-label="Note about the Play Store version"
+                >[*]</a
+              ></span
+            >
+          </p>
+          <p class="spaced">
+            There is no iPhone app; on an iPhone, open your computer's pairing link in the browser.
+          </p>
+          <p class="spaced" id="play-store-note">
+            <a class="note-ref" href="#play-store-ref" aria-label="Back to the text">[*]</a>
+            Depends on how much of a pain Google Play will be. It already has been.
           </p>
         </div>
       </section>
