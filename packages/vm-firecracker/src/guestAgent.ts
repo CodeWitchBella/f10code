@@ -8,6 +8,7 @@ import * as NodeNet from "node:net";
 
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -216,10 +217,19 @@ const connect = Effect.fn("GuestAgent.connect")(function* (target: GuestAgentTar
   return connection;
 });
 
-/** The agent's protocol version, the first thing a boot asks for. */
+const timePayload = (millis: number) => {
+  const payload = new Uint8Array(8);
+  new DataView(payload.buffer).setBigUint64(0, BigInt(millis));
+  return payload;
+};
+
+/**
+ * The agent's protocol version, the first thing a boot or restore asks for. It tells the guest the
+ * host's time, which it uses when it can't read the host's clock itself (`clock.rs`).
+ */
 export const ping = Effect.fn("GuestAgent.ping")(function* (target: GuestAgentTarget) {
   const connection = yield* connect(target);
-  yield* connection.send(Kind.ping);
+  yield* connection.send(Kind.ping, timePayload(yield* Clock.currentTimeMillis));
   const frame = yield* connection.next;
   if (frame.kind !== Kind.pong) return yield* new GuestAgentError({ reason: "protocol" });
   return decoder.decode(frame.payload);

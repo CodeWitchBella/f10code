@@ -4,6 +4,7 @@
 //! reattaches by its id. A restore drops every connection, so this is how a process outlives a
 //! hibernation. A detachable session nobody reattaches within `reap_after` is ended.
 
+use crate::clock;
 use crate::frame::{self, Frame};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -165,7 +166,15 @@ pub fn serve(stream: UnixStream, identity: Option<Identity>) -> io::Result<()> {
         .then(|| reader.try_clone())
         .transpose()?;
     let served = match first.kind {
-        frame::PING => send(&mut writer, frame::PONG, frame::PROTOCOL_VERSION.as_bytes()),
+        frame::PING => {
+            // Only in a guest: a host test must not set the clock of the machine it runs on.
+            if identity.is_some()
+                && let Ok(host_time) = first.payload.as_slice().try_into()
+            {
+                clock::follow_ping(u64::from_be_bytes(host_time));
+            }
+            send(&mut writer, frame::PONG, frame::PROTOCOL_VERSION.as_bytes())
+        }
         frame::OPEN => match serde_json::from_slice::<Open>(&first.payload) {
             Ok(open) if !open.command.is_empty() => run(open, identity, reader, writer),
             _ => send(&mut writer, frame::ERROR, b"invalid open request"),

@@ -12,6 +12,7 @@ pub const STDIN: u8 = 2;
 pub const STDIN_END: u8 = 3;
 pub const RESIZE: u8 = 4;
 pub const SIGNAL: u8 = 5;
+/// Carries the host's time in milliseconds since 1970, a big-endian u64; see `clock.rs`.
 pub const PING: u8 = 6;
 /// Carries a detachable session on a new connection: `{session, stdout, stderr}`, the output
 /// bytes the host already has of each stream.

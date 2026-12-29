@@ -79,8 +79,9 @@ what's built and why, and what's left; the invariants code must keep are in
   three times the CPU, and is 7.5 MB of packages against 1 MB. systemd has no hook for this: a
   snapshot is invisible to the guest's systemd, and the guest kernel (6.18) sends no uevent for
   VMGenID, which only reseeds its RNG. The runtime's KVM hibernate test checks the first command
-  after a 1 s gap reads the host's time. Untested: a host whose clocksource isn't `tsc`, such as a
-  cloud VM.
+  after a 1 s gap reads the host's time. A host whose clocksource isn't `tsc`,
+  such as many cloud VMs, gives the guest no `/dev/ptp_kvm`; there the time in the host's ping after
+  the restore sets the clock. Before that, it stayed behind by all the time spent hibernated.
 - Claude sleeps in the hibernated VM instead of ending. Its guest agent session is detachable
   (protocol 2): the agent keeps the process and the last 4 MiB of each output stream when the
   connection drops, and the host reattaches by session id after a restore, replaying what it
