@@ -1,5 +1,5 @@
 import { msg, T, useMessages } from "gt-react";
-import { useSyncExternalStore } from "react";
+import { type ComponentProps, useEffect, useState, useSyncExternalStore } from "react";
 
 import { confirmDialogsFor } from "../confirmDialog";
 import { useOwnerWindow } from "../lib/ownerWindow";
@@ -57,6 +57,30 @@ export function resolveConfirmDialogCopy(
   };
 }
 
+/** Longer than the system waits for the next click of a double or triple one. */
+const CLICKS_OVER_MS = 800;
+
+/** Can't be hit by the clicks that opened the dialog: works once none came for a moment. */
+function ButtonAfterClicks(props: ComponentProps<typeof Button>) {
+  const view = useOwnerWindow();
+  const [ready, setReady] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits for the user's pointer to rest, which only window events tell
+  useEffect(() => {
+    if (ready) return;
+    let timer = view.setTimeout(() => setReady(true), CLICKS_OVER_MS);
+    const wait = () => {
+      view.clearTimeout(timer);
+      timer = view.setTimeout(() => setReady(true), CLICKS_OVER_MS);
+    };
+    view.addEventListener("pointerdown", wait, true);
+    return () => {
+      view.clearTimeout(timer);
+      view.removeEventListener("pointerdown", wait, true);
+    };
+  }, [ready, view]);
+  return <Button {...props} disabled={!ready} />;
+}
+
 export function ConfirmDialogHost() {
   const m = useMessages();
   const queue = confirmDialogsFor(useOwnerWindow());
@@ -91,7 +115,11 @@ export function ConfirmDialogHost() {
           <AlertDialogClose render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
-          {focusConfirm && confirmVariant === "default" ? (
+          {state.status !== "idle" && state.afterClicks === true ? (
+            <ButtonAfterClicks variant={confirmVariant} onClick={onConfirm}>
+              <T>Confirm</T>
+            </ButtonAfterClicks>
+          ) : focusConfirm && confirmVariant === "default" ? (
             <AlertDialogAction onClick={onConfirm}>
               <T>Confirm</T>
             </AlertDialogAction>

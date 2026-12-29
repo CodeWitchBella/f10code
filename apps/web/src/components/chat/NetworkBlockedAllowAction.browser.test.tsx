@@ -121,7 +121,7 @@ const viewWith = (allowed: boolean): VmAccessView => ({
   mcpServers: [],
 });
 
-it("allows a refused upload in one click, at that host alone", async () => {
+it("allows a refused upload at that host alone, once its question is answered", async () => {
   const thread = threadWithNotice({
     hostname: "api.example.org",
     method: "POST",
@@ -155,6 +155,12 @@ it("allows a refused upload in one click, at that host alone", async () => {
     name: "Allow all requests to api.example.org in this thread",
   });
   await allow.click();
+  const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Confirm" });
+  // A page can move the button under a double-click, so the clicks that opened this can't answer it.
+  await expect.element(confirm).toBeDisabled();
+  expect(changes).toEqual([]);
+  await expect.element(confirm).toBeEnabled();
+  (confirm.element() as HTMLElement).click();
   await expect.element(page.getByText("All requests allowed")).toBeVisible();
   expect(changes).toEqual([{ network: { "api.example.org": true } }]);
 });

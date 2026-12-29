@@ -5,14 +5,15 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
   allowlistCandidateHost,
+  vmAllowHostQuestion,
   vmAccessChanged,
   vmViewReach,
 } from "@t3tools/client-runtime/vm-access";
 import { type OrchestrationV2NetworkBlocked, type ScopedThreadRef } from "@t3tools/contracts";
-import { vmHostChange, vmHostTurnedOff } from "@t3tools/shared/vmAccess";
+import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -20,6 +21,7 @@ import { readProject, readThreadShell, useQuietThreadProjection } from "../../st
 import { serverEnvironment } from "../../state/server";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { confirmVmAllow } from "../vmAccess/confirmVmAllow";
 import { useVmAccess } from "../vmAccess/useVmAccess";
 import { VmAccessPanel } from "../vmAccess/VmAccessPanel";
 
@@ -52,6 +54,7 @@ function AllowAllRequestsAction({
   readonly host: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { savedView, canManage, change, saving, saveError } = useVmAccess({
     kind: "thread",
     ...threadRef,
@@ -72,10 +75,10 @@ function AllowAllRequestsAction({
       <InlineButton
         disabled={saving}
         aria-label={gt`Allow all requests to ${{ host }} in this thread`}
-        title={gt`Everything in this thread's VM can then send data to ${{ host }}.`}
-        onClick={(event) => {
+        onClick={async (event) => {
           event.stopPropagation();
-          void change(vmHostChange(host, "all"));
+          const question = vmAllowHostQuestion(host, m);
+          if (await confirmVmAllow(question)) void change(question.change);
         }}
         onKeyDown={stopRowToggle}
       >

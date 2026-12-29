@@ -1,6 +1,7 @@
 import type { AssetResource, ThreadId, VmReachableHosts } from "@t3tools/contracts";
 import { readStoredMcpAppCsp } from "@t3tools/shared/mcpApp";
 import { mcpAppHosts, vmPageBlockedHosts, vmPageHosts } from "@t3tools/shared/pageNetwork";
+import { MAX_ASKED_PAGE_HOSTS } from "@t3tools/vm-firecracker/proxy";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
@@ -91,7 +92,8 @@ export const vmAssetBlockedHosts = Effect.fn("AssetAccess.vmAssetBlockedHosts")(
     if (filePath === null) return [];
     if (isApp) {
       const start = yield* readText(filePath, { bytesToRead: STORED_CSP_BYTES });
-      return vmPageBlockedHosts(hosts, mcpAppHosts(readStoredMcpAppCsp(start)));
+      const asked = mcpAppHosts(readStoredMcpAppCsp(start));
+      return vmPageBlockedHosts(hosts, asked).slice(0, MAX_ASKED_PAGE_HOSTS);
     }
     const { size } = yield* (yield* FileSystem.FileSystem).stat(filePath);
     const end = yield* readText(filePath, {

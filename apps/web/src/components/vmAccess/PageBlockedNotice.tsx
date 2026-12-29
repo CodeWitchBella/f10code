@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { Button, InlineButton } from "../ui/button";
+import { confirmVmAllow } from "./confirmVmAllow";
 import { useVmAccess } from "./useVmAccess";
 
 /**
@@ -33,7 +34,7 @@ export function PageBlockedNotice({
     kind: "thread",
     ...threadRef,
   });
-  const { title, detail, change: allow } = vmPageBlockedNotice(blockedHosts, canManage, m);
+  const { title, detail, allow } = vmPageBlockedNotice(blockedHosts, canManage, m);
   const blocked = savedView === null ? null : vmPageStillBlocked(savedView, blockedHosts);
   const [wasBlocked, setWasBlocked] = useState(false);
   if (blocked === true && !wasBlocked) setWasBlocked(true);
@@ -58,8 +59,9 @@ export function PageBlockedNotice({
           <InlineButton
             disabled={saving}
             onClick={async () => {
+              if (!(await confirmVmAllow(allow))) return;
               allowing.current = true;
-              const saved = await change(allow);
+              const saved = await change(allow.change);
               // Also after this notice is gone, which can be before the answer.
               if (saved) onAllowed();
               allowing.current = false;

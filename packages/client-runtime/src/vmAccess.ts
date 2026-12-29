@@ -664,7 +664,7 @@ export function vmReachLabel(download: VmDownloadAccess | undefined, resolve: M 
 }
 
 export const VM_DOWNLOAD_ONLY_ABOUT = msg(
-  "Download only: T3 Code decrypts the host's traffic and refuses uploads. A download's address can still carry a little data out. Previews and visuals load nothing from it.",
+  "Download only: T3 Code decrypts the host's traffic and refuses uploads. The address of a download can still carry data out. Previews and visuals load nothing from it.",
 );
 
 export interface VmReachChoice {
@@ -701,7 +701,7 @@ export function vmReachChoices(
         label: resolve(msg("Download only")),
         detail: resolve(
           msg(
-            "T3 Code decrypts this host's traffic and refuses uploads. A download's address can still carry a little data out. Previews and visuals load nothing from it.",
+            "T3 Code decrypts this host's traffic and refuses uploads. The address of a download can still carry data out. Previews and visuals load nothing from it.",
           ),
         ),
         on: download !== undefined,
@@ -797,29 +797,73 @@ const nameHosts = (hosts: ReadonlyArray<string>) =>
     ? `${hosts.slice(0, NAMED_HOSTS).join(", ")} (+${hosts.length - NAMED_HOSTS})`
     : hosts.join(", ");
 
-/** What to say under a page that was refused download-only hosts, and what allowing them changes. */
+/** What to ask before a VM may send anything to some hosts. A page can choose which, and their order. */
+export interface VmAllowQuestion {
+  readonly title: string;
+  /** Names every host that `change` allows, which `title` does for only one. */
+  readonly message: string;
+  readonly change: VmAccessChange;
+}
+
+function vmAllowQuestion(
+  entries: ReadonlyArray<string>,
+  effect: string,
+  resolve: M,
+): VmAllowQuestion {
+  const change = vmAllowAllChange(entries);
+  const [host] = entries;
+  if (entries.length === 1 && host !== undefined && !host.startsWith("*.")) {
+    return { title: resolve(msg`Allow all requests to ${{ host }}?`), message: effect, change };
+  }
+  const list = entries.map((entry) =>
+    entry.startsWith("*.")
+      ? resolve(msg`${{ wildcard: entry }} (every name below ${{ name: entry.slice(2) }})`)
+      : entry,
+  );
+  return {
+    title: resolve(msg("Allow all requests to these hosts?")),
+    message: [effect, "", ...list].join("\n"),
+    change,
+  };
+}
+
+/** What to ask before a turn's refused upload is allowed. */
+export const vmAllowHostQuestion = (host: string, resolve: M = mSource): VmAllowQuestion =>
+  vmAllowQuestion(
+    [host],
+    resolve(msg`Everything in this thread's VM can then send data to ${{ host }}.`),
+    resolve,
+  );
+
+/** What to say under a page that was refused download-only hosts, and what allowing them asks. */
 export function vmPageBlockedNotice(
   blocked: ReadonlyArray<VmPageBlockedHost>,
   canManage: boolean,
   resolve: M = mSource,
 ): {
   readonly title: string;
-  /** Why, and what allowing them changes. */
   readonly detail: string;
-  readonly change: VmAccessChange | null;
+  /** Without permission to change it, null. */
+  readonly allow: VmAllowQuestion | null;
 } {
   const hosts = nameHosts(blocked.map(({ hostname }) => hostname));
   const entries = [...new Set(blocked.flatMap(({ allow }) => allow))];
   const why = resolve(msg("Pages can't use download-only hosts, or a wildcard that covers one."));
-  const effect = canManage
-    ? resolve(
-        msg`Allowing all requests lets this page load from there, and lets everything in this thread's VM send data to ${{ hosts: nameHosts(entries) }}.`,
-      )
-    : resolve(msg("Allowing all requests needs permission to manage providers."));
+  const permission = resolve(msg("Allowing all requests needs permission to manage providers."));
   return {
     title: resolve(msg`Not loaded: ${{ hosts }}`),
-    detail: `${why} ${effect}`,
-    change: canManage ? vmAllowAllChange(entries) : null,
+    detail: canManage ? why : `${why} ${permission}`,
+    allow: canManage
+      ? vmAllowQuestion(
+          entries,
+          resolve(
+            msg(
+              "This page can then load from there, and everything in this thread's VM can send data there.",
+            ),
+          ),
+          resolve,
+        )
+      : null,
   };
 }
 

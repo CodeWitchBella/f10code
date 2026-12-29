@@ -1,12 +1,17 @@
 import { useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { allowlistCandidateHost, vmViewReach } from "@t3tools/client-runtime/vm-access";
+import {
+  allowlistCandidateHost,
+  vmAllowHostQuestion,
+  vmViewReach,
+} from "@t3tools/client-runtime/vm-access";
 import type { EnvironmentId, OrchestrationV2NetworkBlocked, ThreadId } from "@t3tools/contracts";
-import { vmHostChange, vmHostTurnedOff } from "@t3tools/shared/vmAccess";
-import { T, useGT } from "gt-react-native";
+import { vmHostTurnedOff } from "@t3tools/shared/vmAccess";
+import { T, useGT, useMessages } from "gt-react-native";
 import { Pressable, type PressableProps } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails } from "../../state/threads";
@@ -37,6 +42,7 @@ export function NetworkBlockedAction({
 /** Lets this thread do more than download from the host. */
 function AllowAllRequestsAction(props: HostActionProps) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, threadId, host } = props;
   const { savedView, canManage, change, saving } = useVmAccess({
     kind: "thread",
@@ -58,9 +64,16 @@ function AllowAllRequestsAction(props: HostActionProps) {
     <ActionButton
       label={gt`Allow all requests`}
       accessibilityLabel={gt`Allow all requests to ${{ host }} in this thread`}
-      accessibilityHint={gt`Everything in this thread's VM can then send data to ${{ host }}.`}
       disabled={saving}
-      onPress={() => void change(vmHostChange(host, "all"))}
+      onPress={() => {
+        const question = vmAllowHostQuestion(host, m);
+        void Dialog.confirm({
+          title: question.title,
+          message: question.message,
+          confirmText: gt`Allow all requests`,
+          onConfirm: () => void change(question.change),
+        });
+      }}
     />
   );
 }
@@ -70,7 +83,7 @@ function ActionButton({
   ...props
 }: { readonly label: string } & Pick<
   PressableProps,
-  "accessibilityLabel" | "accessibilityHint" | "disabled" | "onPress"
+  "accessibilityLabel" | "disabled" | "onPress"
 >) {
   return (
     <Pressable

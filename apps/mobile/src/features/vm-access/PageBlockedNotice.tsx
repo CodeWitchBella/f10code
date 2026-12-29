@@ -1,6 +1,11 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { vmPageBlockedNotice, vmPageStillBlocked } from "@t3tools/client-runtime/vm-access";
-import type { ScopedThreadRef, VmPageBlockedHost, VmState } from "@t3tools/contracts";
+import type {
+  ScopedThreadRef,
+  VmAccessChange,
+  VmPageBlockedHost,
+  VmState,
+} from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react-native";
@@ -37,7 +42,7 @@ export function PageBlockedNotice({
   const gt = useGT();
   const m = useMessages();
   const { savedView, canManage, change, saving } = useVmAccess({ kind: "thread", ...threadRef });
-  const { title, detail, change: allow } = vmPageBlockedNotice(blockedHosts, canManage, m);
+  const { title, detail, allow } = vmPageBlockedNotice(blockedHosts, canManage, m);
   const blocked = savedView === null ? null : vmPageStillBlocked(savedView, blockedHosts);
   const [wasBlocked, setWasBlocked] = useState(false);
   if (blocked === true && !wasBlocked) setWasBlocked(true);
@@ -50,11 +55,10 @@ export function PageBlockedNotice({
   useEffect(() => {
     if (lifted) allowedElsewhere();
   }, [lifted]);
-  const allowAll = async () => {
-    if (allow === null) return;
+  const allowAll = async (hosts: VmAccessChange) => {
     allowing.current = true;
     // Also after this notice is gone, which can be before the answer.
-    if (await change(allow)) onAllowed();
+    if (await change(hosts)) onAllowed();
     allowing.current = false;
   };
   return (
@@ -70,10 +74,10 @@ export function PageBlockedNotice({
           if (allow === null) Dialog.alert(title, detail);
           else {
             void Dialog.confirm({
-              title,
-              message: detail,
+              title: allow.title,
+              message: allow.message,
               confirmText: gt`Allow all requests`,
-              onConfirm: () => void allowAll(),
+              onConfirm: () => void allowAll(allow.change),
             });
           }
         }}
