@@ -56,6 +56,8 @@ describe("the window's local WebRTC", () => {
       NodeFS.readFileSync(path, "utf8").includes("setPermissionCheckHandler"),
     );
     assert.deepEqual(checkers.map((path) => NodePath.relative(srcDir, path)).toSorted(), [
+      // Agents' HTML pages: refuses every check.
+      "preview/AgentPages.ts",
       "preview/BrowserSession.ts",
       "window/DesktopWindow.ts",
     ]);
