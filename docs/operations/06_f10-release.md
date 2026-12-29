@@ -441,8 +441,11 @@ R2 serves files as they are, so rules in the Cloudflare dashboard do the rest. P
   http.host in {"app.f10code.app" "nightly.f10code.app"}
   and not starts_with(http.request.uri.path, "/assets/")
   and not starts_with(http.request.uri.path, "/__f10/")
+  and not starts_with(http.request.uri.path, "/.well-known/")
   and (http.request.uri.path.extension eq "" or http.request.uri.path wildcard "/*/*")
   ```
+
+  `/.well-known/assetlinks.json` names the Android app that may open links to these hosts. `f10-site.yml` uploads it from `vm-fork/app-links`, outside the web app's builds. The app doesn't claim such links yet.
 
 - Response headers against framing, which a page can't set for itself: `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` on app.f10code.app and nightly.f10code.app, `frame-ancestors 'self'` and `SAMEORIGIN` on f10code.app, whose landing page frames its own `img/app.html`.
 - Response headers, all three hosts: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `Strict-Transport-Security: max-age=31536000`.
@@ -510,7 +513,7 @@ Both are only in `f10-mobile-signing` and in offline backups. The setup script (
 - **APK key** (`F10_MOBILE_KEYSTORE_BASE64`, a PKCS12 keystore with the alias `f10code`, and `F10_MOBILE_KEYSTORE_PASSWORD`): RSA 4096, valid for 50 years. Android takes an update of the app only if the same key signed it. Its certificate is `apps/mobile/certs/f10-apk.pem`.
 - **OTA key** (`F10_MOBILE_OTA_PRIVATE_KEY`): RSA 4096. Each APK contains its certificate, `apps/mobile/certs/f10-ota.pem`, and takes only updates signed with it.
 
-When enrolling in Play App Signing, supply this APK key instead of letting Google generate one, or a Play install and one from dl.f10code.app can't update each other. Google generates one for a new app by default, and [the key can only be changed](https://support.google.com/googleplay/android-developer/answer/9842756) before the first release to open testing or production. Sign uploads with a separate upload key. Android developer verification registers the package name with the same certificate's SHA-256.
+When enrolling in Play App Signing, supply this APK key instead of letting Google generate one, or a Play install and one from dl.f10code.app can't update each other. Google generates one for a new app by default, and [the key can only be changed](https://support.google.com/googleplay/android-developer/answer/9842756) before the first release to open testing or production. The same key signs uploads: CI needs it for the APKs on dl.f10code.app anyway, so a separate upload key would protect little. Android developer verification registers the package name with the same certificate's SHA-256.
 
 If one is lost, restore it from the backup. If the backup is gone too, or the key leaked:
 
