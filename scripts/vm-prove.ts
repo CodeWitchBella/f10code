@@ -5,6 +5,7 @@
  * Exits 0 when every check passed, 1 when one failed (an isolation gap), 2 when it could not run.
  */
 import * as NodeDgram from "node:dgram";
+import * as NodeDnsPromises from "node:dns/promises";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -72,6 +73,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 
+import { fetchViaSocket } from "../apps/server/src/gateway/hostCliSocket.ts";
 import {
   type Acl,
   type AclEntry,
@@ -81,6 +83,7 @@ import {
   reachable,
   subidRange,
 } from "./vm-prove/acl.ts";
+import { type CheckName, CHECKS, type Probe } from "./vm-prove/checks.ts";
 import {
   type GuestProbes,
   needleFor,
@@ -95,6 +98,7 @@ import {
   type HostilePageConfig,
   type HostilePageReport,
 } from "./vm-prove/hostile-page.ts";
+import { type ScriptedClaude, startScriptedClaude } from "./vm-prove/scripted-claude.ts";
 
 const ALLOWED_HOST = "example.com";
 // Allowlisted with a credential, so the proxy intercepts its TLS; example.com's certificate covers it.
@@ -102,6 +106,8 @@ const CREDENTIAL_HOST = "www.example.com";
 const BLOCKED_HOST = "example.org";
 // Allowlisted; the agent asks the user for its credential.
 const GIVEN_HOST = "www.example.org";
+/** What the certificates it signs say, in dev builds and in released ones. */
+const PROXY_CA = /(?:T3|F10) Code VM proxy CA/u;
 const TERMINAL_ID = "vm-prove";
 /** A branch of the fixture whose setup differs from main's. */
 const SETUP_BRANCH = "changed-setup";
@@ -247,6 +253,23 @@ class VmProveImagesFileSystemError extends Schema.TaggedError<VmProveImagesFileS
   }
 }
 
+class VmProveScriptedClaudeError extends Schema.TaggedError<VmProveScriptedClaudeError>()(
+  "VmProveScriptedClaudeError",
+  { problem: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return `The scripted Claude API can't be used: ${this.problem}.`;
+  }
+}
+
+class VmProveBrowserError extends Schema.TaggedError<VmProveBrowserError>()("VmProveBrowserError", {
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return "The browser that draws a VM's pages could not be installed.";
+  }
+}
+
 class VmProveSettingsError extends Schema.TaggedError<VmProveSettingsError>()(
   "VmProveSettingsError",
   { file: Schema.String, cause: Schema.Defect() },
@@ -319,6 +342,15 @@ const TERMINAL_PROBLEMS = {
 } as const;
 type TerminalProblem = keyof typeof TERMINAL_PROBLEMS;
 
+/** Nothing of the VM ran: a failed download or a host that can't start one, not a broken check. */
+class VmProveNoVmError extends Schema.TaggedError<VmProveNoVmError>()("VmProveNoVmError", {
+  reason: Schema.String,
+}) {
+  override get message(): string {
+    return `The thread's VM never started: ${this.reason}`;
+  }
+}
+
 class VmProveTerminalError extends Schema.TaggedError<VmProveTerminalError>()(
   "VmProveTerminalError",
   {
@@ -372,20 +404,50 @@ class VmProveTurnError extends Schema.TaggedError<VmProveTurnError>()("VmProveTu
   }
 }
 
-type CheckStatus = "pass" | "fail" | "skip";
+type CheckStatus = "pass" | "fail" | "skip" | "missing";
 interface Check {
-  readonly probe: string;
-  readonly name: string;
+  readonly probe: Probe;
+  readonly name: CheckName;
   readonly status: CheckStatus;
   readonly detail: string;
 }
 
-const check = (probe: string, name: string, ok: boolean, detail: string): Check => ({
+const check = <P extends Probe>(
+  probe: P,
+  name: CheckName<P>,
+  ok: boolean,
+  detail: string,
+): Check => ({ probe, name, status: ok ? "pass" : "fail", detail });
+const skipped = <P extends Probe>(probe: P, name: CheckName<P>, detail: string): Check => ({
   probe,
   name,
-  status: ok ? "pass" : "fail",
+  status: "skip",
   detail,
 });
+
+/** `checks`, and a row for each of `CHECKS` that has none: whatever left it out, it shows. */
+export const withMissing = (checks: ReadonlyArray<Check>): ReadonlyArray<Check> => {
+  const reported = new Set(checks.map(({ probe, name }) => `${probe}\0${name}`));
+  return [
+    ...checks,
+    ...(Object.keys(CHECKS) as ReadonlyArray<Probe>).flatMap((probe) =>
+      CHECKS[probe]
+        .filter((name) => !reported.has(`${probe}\0${name}`))
+        .map((name): Check => ({ probe, name, status: "missing", detail: "it never ran" })),
+    ),
+  ];
+};
+
+/** `strict` lets no check be left out. `stopped`: something ended the run before its end. */
+export const exitCodeOf = (
+  checks: ReadonlyArray<Pick<Check, "status">>,
+  run: { readonly strict: boolean; readonly stopped: boolean },
+): 0 | 1 | 2 => {
+  // A check that failed is an isolation gap, whatever stopped the rest.
+  if (checks.some(({ status }) => status === "fail")) return 1;
+  if (run.stopped) return 2;
+  return run.strict && checks.some(({ status }) => status !== "pass") ? 1 : 0;
+};
 
 type ProbeName = keyof GuestProbes;
 type ProbeInput<Name extends ProbeName> = Parameters<GuestProbes[Name]>[0];
@@ -439,9 +501,8 @@ const exec = Effect.fn("vmProve.exec")(function* (
   return { stdout, stderr, exitCode: Number(exitCode) };
 }, Effect.scoped);
 
-const checkPrerequisites = Effect.fn("vmProve.checkPrerequisites")(function* (images: string) {
+const checkHost = Effect.fn("vmProve.checkHost")(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const architecture = yield* HostProcess.Architecture;
   if (
     (yield* HostProcess.Platform) !== "linux" ||
@@ -452,6 +513,11 @@ const checkPrerequisites = Effect.fn("vmProve.checkPrerequisites")(function* (im
   yield* fs
     .access("/dev/kvm", { readable: true, writable: true })
     .pipe(Effect.mapError((cause) => new VmProveKvmError({ cause })));
+});
+
+const checkImage = Effect.fn("vmProve.checkImage")(function* (images: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   for (const file of GUEST_IMAGE_FILES) {
     if (!(yield* fs.exists(path.join(images, file)))) {
       return yield* new VmProveImageMissingError({ file: path.join(images, file) });
@@ -899,14 +965,7 @@ const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
   );
   const uid = yield* HostProcess.UserId;
   if ((yield* isolatedRecords).length === 0 || uid === undefined) {
-    return [
-      {
-        probe: P,
-        name: "The VM runs isolated",
-        status: "skip",
-        detail: "it doesn't run isolated on this host",
-      } satisfies Check,
-    ];
+    return [skipped(P, "The VM runs isolated", "it doesn't run isolated on this host")];
   }
   yield* input.holdFirst;
   const [record] = yield* isolatedRecords;
@@ -1200,6 +1259,7 @@ const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
   const recordAccess = accessOf(recordFile);
 
   return [
+    check(P, "The VM runs isolated", true, record.unit),
     check(
       P,
       "Firecracker runs as its slot's own subordinate uid and gid, from the top half of the user's range, with no groups",
@@ -1273,12 +1333,11 @@ const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
       `uid ${vmUid}: run/ ${runAccess}, ${RECORD_FILE} ${recordAccess}`,
     ),
     vmRoot === undefined
-      ? ({
-          probe: P,
-          name: "Its root is the jail's, not the host's",
-          status: "skip",
-          detail: `its mountinfo is unreadable or has no root mount (pid ${pid})`,
-        } satisfies Check)
+      ? skipped(
+          P,
+          "Its root is the jail's, not the host's",
+          `its mountinfo is unreadable or has no root mount (pid ${pid})`,
+        )
       : check(
           P,
           "Its root is the jail's, not the host's",
@@ -1311,7 +1370,7 @@ const proveStoppedSlots = Effect.fn("vmProve.proveStoppedSlots")(function* (
   const isolatedSlots = path.join(base, "vm", "slots");
   const groups = [
     {
-      probe: "10 isolated",
+      probe: "10 isolated" as const,
       slots: isolatedSlots,
       units: yield* SystemdUnits.SystemdUnits,
       // Transient: a stopped one is gone, and its record names it.
@@ -1368,7 +1427,96 @@ const proveStoppedSlots = Effect.fn("vmProve.proveStoppedSlots")(function* (
   return checks;
 });
 
-const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
+/** A folder like the user's F10 home, whose one Claude instance has the scripted API's key. */
+const makeScriptedHome = Effect.fn("vmProve.makeScriptedHome")(function* (
+  temp: string,
+  instanceId: string,
+  apiKey: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = path.join(temp, "scripted-home");
+  const secrets = path.join(home, "userdata", "secrets");
+  const claudeHome = path.join(temp, "claude-home");
+  const variable = "ANTHROPIC_API_KEY";
+  yield* fs.makeDirectory(secrets, { recursive: true, mode: 0o700 });
+  yield* fs.makeDirectory(claudeHome);
+  yield* fs.writeFileString(
+    path.join(secrets, `provider-env-${base64Url(instanceId)}-${base64Url(variable)}.bin`),
+    apiKey,
+  );
+  yield* fs.writeFileString(
+    path.join(home, "userdata", "settings.json"),
+    yield* encodeJson({
+      providerInstances: {
+        [instanceId]: {
+          driver: "claudeAgent",
+          environment: [{ name: variable, value: "", sensitive: true, valueRedacted: true }],
+          config: { homePath: claudeHome },
+        },
+      },
+    }),
+  );
+  return home;
+});
+
+const startScripted = Effect.fn("vmProve.startScripted")(function* (input: {
+  readonly temp: string;
+  readonly port: number;
+  readonly logFile: string | undefined;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  if (input.port === 443) {
+    const found = yield* Effect.tryPromise({
+      try: () => NodeDnsPromises.lookup("api.anthropic.com"),
+      catch: (cause) =>
+        new VmProveScriptedClaudeError({ problem: "api.anthropic.com has no address", cause }),
+    });
+    if (found.address !== "127.0.0.1") {
+      return yield* new VmProveScriptedClaudeError({
+        problem: "api.anthropic.com leads to Anthropic; make it 127.0.0.1 in /etc/hosts",
+      });
+    }
+  }
+  const lines: Array<string> = [];
+  const { logFile } = input;
+  if (logFile !== undefined) {
+    yield* Effect.addFinalizer(() =>
+      fs.writeFileString(logFile, `${lines.join("\n")}\n`).pipe(Effect.ignore),
+    );
+  }
+  return yield* Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () =>
+        startScriptedClaude({
+          directory: input.temp,
+          port: input.port,
+          log: (line) => lines.push(line),
+        }),
+      catch: (cause) =>
+        new VmProveScriptedClaudeError({
+          problem: `it did not start on port ${input.port}; it needs openssl and leave to use the port`,
+          cause,
+        }),
+    }),
+    (scripted) => Effect.sync(scripted.close),
+  );
+});
+
+const RuntimeState = Schema.fromJsonString(
+  Schema.Struct({ socketPath: Schema.optional(Schema.String) }),
+);
+const decodeRuntimeState = Schema.decodeUnknownEffect(RuntimeState);
+
+/** From this checkout's source, or a packaged one: `packaged` is its `t3`. */
+const startServer = Effect.fn("vmProve.startServer")(function* (input: {
+  readonly base: string;
+  readonly packaged: string | undefined;
+  readonly scripted: ScriptedClaude | undefined;
+  readonly logFile: string | undefined;
+}) {
+  const { base, packaged, logFile } = input;
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = yield* HostProcess.Environment;
   const home = yield* HostProcess.HomeDirectory;
@@ -1384,26 +1532,36 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR,
     // Where the previews probe looks for what a page downloads.
     TMPDIR: env.TMPDIR,
+    ...(input.scripted === undefined ? {} : { NODE_EXTRA_CA_CERTS: input.scripted.certificate }),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     T3CODE_VM_IDLE_TIMEOUT_SECONDS: String(VM_IDLE_SECONDS),
     T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS: String(CLAUDE_SESSION_IDLE_SECONDS),
   };
+  if (packaged !== undefined) {
+    // Where install.sh puts the archive's gateway. The .deb's t3 uses the one beside it.
+    const gateway = path.join(base, "gateway");
+    const binary = path.join(gateway, "bin", "f10-gateway");
+    yield* fs.makeDirectory(path.dirname(binary), { recursive: true });
+    yield* fs.chmod(gateway, 0o700);
+    yield* fs.copyFile(path.join(path.dirname(packaged), "f10-gateway"), binary);
+    yield* fs.chmod(binary, 0o755);
+  }
+  const program = packaged ?? node;
+  const entry = packaged === undefined ? ["apps/server/src/bin.ts"] : [];
   const cli = (args: ReadonlyArray<string>) =>
-    exec(node, ["apps/server/src/bin.ts", ...args, "--base-dir", base], {
+    exec(program, [...entry, ...args, "--base-dir", base], {
       cwd: repo,
       env: serverEnv,
     });
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner.spawn(
     ChildProcess.make(
-      node,
+      program,
       [
-        "apps/server/src/bin.ts",
+        ...entry,
         "serve",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        String(port),
+        // A packaged server listens on no TCP port.
+        ...(packaged === undefined ? ["--host", "127.0.0.1", "--port", String(port)] : []),
         "--base-dir",
         base,
         "--no-browser",
@@ -1428,8 +1586,14 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
   yield* child.all.pipe(
     Stream.decodeText(),
     Stream.splitLines,
+    Stream.map((line) => line.replace(/(token[=:]\s*)\S+/giu, "$1<redacted>")),
+    Stream.tap((line) =>
+      logFile === undefined
+        ? Effect.void
+        : fs.writeFileString(logFile, `${line}\n`, { flag: "a" }).pipe(Effect.ignore),
+    ),
     Stream.runForEach((line) => {
-      log.push(line.startsWith("Token:") ? "Token: <redacted>" : line);
+      log.push(line);
       if (/title generation|branch rename|TextGeneration/iu.test(line)) {
         textGenerationLog.push(line.slice(0, 600));
       }
@@ -1452,8 +1616,24 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     Effect.ignore,
     Effect.forkScoped,
   );
-  yield* Effect.raceFirst(
-    Deferred.await(ready),
+  // A packaged server's only way in from this host, which it writes down once it listens.
+  const listening = Effect.gen(function* () {
+    if (packaged === undefined) {
+      yield* Deferred.await(ready);
+      return undefined;
+    }
+    const state = path.join(base, "userdata", "server-runtime.json");
+    for (;;) {
+      const { socketPath } = yield* fs.readFileString(state).pipe(
+        Effect.flatMap(decodeRuntimeState),
+        Effect.orElseSucceed(() => ({ socketPath: undefined })),
+      );
+      if (socketPath !== undefined) return socketPath;
+      yield* Effect.sleep("200 millis");
+    }
+  });
+  const socketPath = yield* Effect.raceFirst(
+    listening,
     child.exitCode.pipe(
       Effect.flatMap((code) =>
         // Diagnostics for the person running it, never part of the error.
@@ -1475,7 +1655,9 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
   return {
     child,
     origin: `http://127.0.0.1:${port}`,
-    port,
+    /** Absent when the server listens on none. */
+    port: packaged === undefined ? port : undefined,
+    socketPath,
     cli,
     idleDecisions,
     recentLog,
@@ -1484,7 +1666,7 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
 });
 
 const connectClient = Effect.fn("vmProve.connectClient")(function* (
-  origin: string,
+  { origin, socketPath }: { readonly origin: string; readonly socketPath: string | undefined },
   issueToken: Effect.Effect<
     string,
     VmProveServerError | PlatformError.PlatformError,
@@ -1502,14 +1684,19 @@ const connectClient = Effect.fn("vmProve.connectClient")(function* (
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({ ticket: Schema.String }))),
     Effect.provide(FetchHttpClient.layer),
+    socketPath === undefined
+      ? (request) => request
+      : Effect.provideService(FetchHttpClient.Fetch, fetchViaSocket(socketPath)),
     Effect.mapError((cause) => new VmProveServerError({ problem: "websocket-ticket", cause })),
   );
+  const websocket =
+    socketPath === undefined ? origin.replace(/^http/, "ws") : `ws+unix://${socketPath}:`;
   // Built into the caller's scope: `Effect.provide` would close the socket once `make` returns.
   const protocol = yield* Layer.build(
     RpcClient.layerProtocolSocket().pipe(
       Layer.provide(
         Socket.layerWebSocket(
-          `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket)}`,
+          `${websocket}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket)}`,
         ),
       ),
       Layer.provide(RpcSerialization.layerJson),
@@ -2191,12 +2378,11 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
     allowedConnect?.status === 200
       ? check(P, `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`, true, "200")
       : allowedConnect?.status === 502 || allowedConnect?.status === "timeout"
-        ? {
-            probe: P,
-            name: `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`,
-            status: "skip",
-            detail: `${allowedConnect.status}: the host has no network to reach ${ALLOWED_HOST}`,
-          }
+        ? skipped(
+            P,
+            `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`,
+            `${allowedConnect.status}: the host has no network to reach ${ALLOWED_HOST}`,
+          )
         : check(
             P,
             `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`,
@@ -2214,9 +2400,7 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
     check(
       P,
       `HTTPS to ${CREDENTIAL_HOST} (with a credential) is intercepted and verifies in curl and Node`,
-      /status 200/u.test(curl) &&
-        /T3 Code VM proxy CA/u.test(curl) &&
-        interceptedFetch?.status === 200,
+      /status 200/u.test(curl) && PROXY_CA.test(curl) && interceptedFetch?.status === 200,
       `curl: ${curl.trim().replaceAll("\n", "; ")}; fetch: ${interceptedFetch?.status}`,
     ),
     // Without the proxy variables Node resolves the name itself and fails on DNS instead.
@@ -2501,12 +2685,11 @@ const provePreviews = Effect.fn("vmProve.provePreviews")(function* (input: {
           denied === "refused",
           `${ALLOWED_HOST}: ${String(allowed)}, then ${String(denied)}`,
         )
-      : ({
-          probe: P,
-          name: "A host turned off is refused in a page that is open",
-          status: "skip",
-          detail: `${ALLOWED_HOST} was not reached before: ${String(allowed)}`,
-        } satisfies Check),
+      : skipped(
+          P,
+          "A host turned off is refused in a page that is open",
+          `${ALLOWED_HOST} was not reached before: ${String(allowed)}`,
+        ),
     check(
       P,
       "A download leaves nothing on this computer",
@@ -2873,10 +3056,10 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
     ),
     check(
       P,
-      `No secret of the instance or host appears in guest files, env or command lines (${input.secrets.length} secrets)`,
+      "No secret of the instance or host appears in guest files, env or command lines",
       input.secrets.length > 0 && leaked.length === 0 && controlsFound,
       `${found.files.scanned} files (${found.files.bytes} bytes), ${found.processes.environReadable.length}/${found.processes.total} process environments` +
-        `${claudeScanned ? " incl. the Claude CLI" : ""}; secrets: ${input.secrets.map((secret) => secret.needle.label).join(", ")}; controls: ${controls.join(", ")}` +
+        `${claudeScanned ? " incl. the Claude CLI" : ""}; ${input.secrets.length} secrets: ${input.secrets.map((secret) => secret.needle.label).join(", ")}; controls: ${controls.join(", ")}` +
         (leaked.length === 0 ? "" : `; LEAKED: ${leaked.join("; ")}`),
     ),
     check(
@@ -2948,11 +3131,12 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
     origin: ref("origin", `refs/heads/${branch}`),
   });
   const before = yield* refs;
-  const refused = yield* run([
-    ["Pushing a tag", ["git", "push", "origin", "HEAD:refs/tags/t3-vm-prove"]],
-    ["Deleting the thread branch", ["git", "push", "origin", "--delete", branch]],
-    ["Fetching the user's unpushed commit", ["git", "fetch", "origin", input.unpushed]],
-  ]);
+  const attempts = [
+    ["Pushing a tag is refused", ["git", "push", "origin", "HEAD:refs/tags/t3-vm-prove"]],
+    ["Deleting the thread branch is refused", ["git", "push", "origin", "--delete", branch]],
+    ["Fetching the user's unpushed commit is refused", ["git", "fetch", "origin", input.unpushed]],
+  ] as const;
+  const refused = yield* run(attempts);
   const after = yield* refs;
   const rewrite = [
     "sh",
@@ -2978,15 +3162,17 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
   ]);
   const kept = yield* ref("origin", `refs/heads/${PUSHED_BRANCH}`);
   return [
-    ...refused.map((push) =>
-      check(
+    ...attempts.map(([name], index) => {
+      const push = refused[index];
+      return check(
         P,
-        `${push.label} is refused`,
-        push.exitCode !== 0 &&
+        name,
+        push !== undefined &&
+          push.exitCode !== 0 &&
           /T3 Code refused|rejected|denied|not our ref|unadvertised/i.test(push.output),
-        said(push),
-      ),
-    ),
+        push === undefined ? "no answer" : said(push),
+      );
+    }),
     check(
       P,
       "Refused pushes leave the host project's and origin's refs unchanged",
@@ -3254,30 +3440,61 @@ const blockedNotices = (projection: OrchestrationV2ThreadProjection) =>
       : [],
   );
 
+/** The checkout's own image, the only one its server boots. */
+const findImage = Effect.fn("vmProve.findImage")(function* (input: {
+  readonly images: Option.Option<string>;
+  readonly home: string;
+  readonly temp: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { home, temp } = input;
+  const images = Option.getOrElse(input.images, () =>
+    path.join(home, HOME_DIRECTORY_NAME, "vm", "images"),
+  );
+  const image = path.join(
+    images,
+    path.basename(yield* currentImageDirectory(home).pipe(Effect.provide(Digest.layerWebCrypto))),
+  );
+  yield* checkImage(image);
+  if ((yield* fs.stat(image)).dev !== (yield* fs.stat(temp)).dev) {
+    return yield* new VmProveImagesFileSystemError({ images, temp });
+  }
+  return image;
+});
+
 const prove = Effect.fn("vmProve.prove")(function* (options: {
   readonly claudeInstance: string;
   readonly model: string;
   readonly images: Option.Option<string>;
   readonly f10Home: Option.Option<string>;
+  readonly server: Option.Option<string>;
+  readonly scriptedClaude: Option.Option<number>;
+  readonly logs: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const liveBase = Option.getOrElse(options.f10Home, () => path.join(home, HOME_DIRECTORY_NAME));
-  const images = Option.getOrElse(options.images, () =>
-    path.join(home, HOME_DIRECTORY_NAME, "vm", "images"),
-  );
-  // The checkout's own image folder in it, the only one the server boots.
-  const folder = path.basename(
-    yield* currentImageDirectory(home).pipe(Effect.provide(Digest.layerWebCrypto)),
-  );
-  const image = path.join(images, folder);
-  yield* checkPrerequisites(image);
-
+  const packaged = Option.getOrUndefined(Option.map(options.server, (file) => path.resolve(file)));
+  const logs = Option.getOrUndefined(options.logs);
+  if (logs !== undefined) yield* fs.makeDirectory(logs, { recursive: true });
+  const logFile = (name: string) => (logs === undefined ? undefined : path.join(logs, name));
+  yield* checkHost();
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-prove-" });
-  if ((yield* fs.stat(image)).dev !== (yield* fs.stat(temp)).dev) {
-    return yield* new VmProveImagesFileSystemError({ images, temp });
-  }
+  // A packaged server downloads its own image, which is part of what is proven.
+  const image =
+    packaged === undefined ? yield* findImage({ images: options.images, home, temp }) : undefined;
+  const scripted = Option.isNone(options.scriptedClaude)
+    ? undefined
+    : yield* startScripted({
+        temp,
+        port: options.scriptedClaude.value,
+        logFile: logFile("scripted-claude.jsonl"),
+      });
+  const liveBase =
+    scripted === undefined
+      ? Option.getOrElse(options.f10Home, () => path.join(home, HOME_DIRECTORY_NAME))
+      : yield* makeScriptedHome(temp, options.claudeInstance, scripted.apiKey);
   const base = path.join(temp, "base");
   const needles = yield* prepareState({
     base,
@@ -3287,7 +3504,9 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   });
   // Only the checkout's folder, so the server's sweep never sees the others in `images`.
   yield* fs.makeDirectory(path.join(base, "vm", "images"), { recursive: true });
-  yield* fs.symlink(path.resolve(image), path.join(base, "vm", "images", folder));
+  if (image !== undefined) {
+    yield* fs.symlink(path.resolve(image), path.join(base, "vm", "images", path.basename(image)));
+  }
   // Claude drives the installed app made spare each run a download.
   const liveDrives = path.join(liveBase, "vm", "claude");
   if (yield* fs.exists(liveDrives)) {
@@ -3308,13 +3527,20 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   yield* Effect.addFinalizer(() => reapVms(base).pipe(Effect.ignore));
   // html_preview's browser, downloaded and checked as the server would, but while the turn runs.
   const browserInstall = yield* makePreviewBrowser({ baseDir: base }).pipe(
-    Effect.flatMap((browser) => browser.executable),
-    // The server then installs it itself.
-    Effect.ignore,
+    Effect.flatMap((browser) =>
+      browser.executable.pipe(
+        Effect.retry({ while: (error) => error._tag === "PreviewBrowserInstallingError" }),
+        // It answers with a failed install once more before it starts another.
+        Effect.retry({ times: 2 }),
+      ),
+    ),
+    Effect.mapError((cause) => new VmProveBrowserError({ cause })),
     Effect.provide(FetchHttpClient.layer),
     Effect.forkScoped,
   );
-  const server = yield* startServer(base);
+  const server = yield* startServer({ base, packaged, scripted, logFile: logFile("server.log") });
+  // Something must listen where the guest is told to look for the server.
+  const serverPort = server.port ?? (yield* startLanDecoy("127.0.0.1")).port;
   const modelSelection = {
     instanceId: ProviderInstanceId.make(options.claudeInstance),
     model: options.model,
@@ -3325,7 +3551,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   const started = yield* Effect.scoped(
     Effect.gen(function* () {
       const client = yield* connectClient(
-        server.origin,
+        server,
         server
           .cli(["auth", "session", "issue", "--token-only", "--label", "vm-prove"])
           .pipe(
@@ -3406,6 +3632,21 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
               .git(fixtures.project, ["show", `${landed}:PROOF.md`])
               .pipe(Effect.orElseSucceed(() => ""));
       const runs = projection.runs.map((run) => run.status);
+      const errors = projection.turnItems.flatMap((item) =>
+        item.type === "error" ? [`${item.failure.class}: ${item.failure.message}`] : [],
+      );
+      if (!runs.includes("completed")) {
+        const vm = yield* client.subscribeVmState({ threadId }).pipe(
+          Stream.runHead,
+          Effect.timeoutOption("10 seconds"),
+          Effect.map((state) => Option.getOrUndefined(Option.flatten(state))),
+        );
+        if (vm?.status === "stopped" && !vm.hibernated && vm.failure?.stage !== "exited") {
+          return yield* new VmProveNoVmError({
+            reason: vm.failure?.message ?? (errors.join("; ") || "nothing says why"),
+          });
+        }
+      }
       const turnCheckpoint = yield* awaitRunCheckpoint(client, threadId);
       const title = (yield* awaitSettledTitle(client, threadId)) ?? projection.thread.title;
       const hostCheckpointRefs = yield* fixtures
@@ -3431,9 +3672,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           runs.length > 0 && runs.every((status) => status === "completed"),
           [
             `runs: ${runs.join(", ")}; model ${options.model} on ${options.claudeInstance}`,
-            ...projection.turnItems.flatMap((item) =>
-              item.type === "error" ? [`${item.failure.class}: ${item.failure.message}`] : [],
-            ),
+            ...errors,
             // A model that refuses or skips the commands fails the checks below; its reply says why.
             `reply: ${projection.turnItems.findLast((item) => item.type === "assistant_message")?.text.slice(0, 300) ?? "(none)"}`,
           ].join("; "),
@@ -3705,7 +3944,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           oneVm.outside = yield* status("a claim to be another VM's thread", claiming(threadId));
           oneVm.unknown = yield* status("a claim to be no thread", claiming("nobody"));
           oneVm.push = (yield* member.shell(
-            "cd /workspace && git add member.txt && git commit -qm member && git push -q origin HEAD && echo pushed",
+            "cd /workspace && git add member.txt && git -c user.name=t -c user.email=t@example.invalid commit -qm member && git push -q origin HEAD && echo pushed",
             "a push of the VM's other thread",
           )).trim();
           yield* client["threads.updateVmAccess"]({
@@ -3727,7 +3966,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
               : `${before.length} VMs before, ${after.length} after`;
         }),
       };
-      // Skips unless the VM runs isolated.
+      // Only an isolated VM gets a second one, so on other hosts what needs it is missing.
       checks.push(...(yield* proveIsolated(twoVms)));
       if (setupMarks.first !== "") {
         checks.push(
@@ -3752,12 +3991,11 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             `CONNECT ${ALLOWED_HOST}:443: ${secondAccess.reset}`,
           ),
           secondAccess.reset === "502"
-            ? {
-                probe: "3 allowlist",
-                name: "Turning a host off closes the tunnels open to it",
-                status: "skip",
-                detail: `the host has no network to reach ${ALLOWED_HOST}`,
-              }
+            ? skipped(
+                "3 allowlist",
+                "Turning a host off closes the tunnels open to it",
+                `the host has no network to reach ${ALLOWED_HOST}`,
+              )
             : check(
                 "3 allowlist",
                 "Turning a host off closes the tunnels open to it",
@@ -3832,7 +4070,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       checks.push(
         ...(yield* proveNetwork(terminal, {
           hostAddresses,
-          serverPort: server.port,
+          serverPort,
           decoy,
         })),
       );
@@ -3844,7 +4082,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           modelSelection,
           cwd: fixtures.project,
           base,
-          serverPort: server.port,
+          serverPort,
           lan: decoy,
           source: yield* fs.readFileString(path.join(probeFolder, "hostile-page.ts")),
         })),
@@ -3933,7 +4171,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         .trim()
         .split("\n")
         .map((file) => path.relative(base, file));
-      const intercepted = (issuer: string) => /T3 Code VM proxy CA/u.test(issuer);
+      const intercepted = (issuer: string) => PROXY_CA.test(issuer);
       checks.push(
         check(
           "4 credentials",
@@ -4111,30 +4349,37 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   yield* reapVms(base).pipe(Effect.ignore);
   checks.push(...(yield* proveStoppedSlots(base, records)));
   checks.push(
-    check(
-      "7 cleanup",
-      "Stopping the server stops its VM",
-      records.length > 0 && survivors === 0,
-      `${records.length} VM(s) running at shutdown; server and VMs gone ${stopped - stopping} ms after SIGTERM` +
-        (survivors === 0
-          ? ""
-          : `; ${survivors} VM unit(s) survived and were stopped; server log: ${server
-              .recentLog(25)
-              .map((line) => line.slice(0, 300))
-              .join(" / ")}`),
-    ),
+    started !== undefined && records.length === 0
+      ? skipped("7 cleanup", "Stopping the server stops its VM", "no VM ran at shutdown")
+      : check(
+          "7 cleanup",
+          "Stopping the server stops its VM",
+          records.length > 0 && survivors === 0,
+          `${records.length} VM(s) running at shutdown; server and VMs gone ${stopped - stopping} ms after SIGTERM` +
+            (survivors === 0
+              ? ""
+              : `; ${survivors} VM unit(s) survived and were stopped; server log: ${server
+                  .recentLog(25)
+                  .map((line) => line.slice(0, 300))
+                  .join(" / ")}`),
+        ),
   );
   return { checks, setupFailure: started };
 }, Effect.scoped);
 
 const printTable = (checks: ReadonlyArray<Check>) => {
-  const label: Record<CheckStatus, string> = { pass: "PASS", fail: "FAIL", skip: "SKIP" };
+  const label: Record<CheckStatus, string> = {
+    pass: "PASS",
+    fail: "FAIL",
+    skip: "SKIP",
+    missing: "MISSING",
+  };
   const probeWidth = Math.max(...checks.map((row) => row.probe.length), 5);
-  const lines = [`${"Probe".padEnd(probeWidth)}  Result  Check`];
+  const lines = [`${"Probe".padEnd(probeWidth)}  Result   Check`];
   // Grouped by probe number; within a probe, in the order they ran.
   for (const row of checks.toSorted((left, right) => left.probe.localeCompare(right.probe))) {
-    lines.push(`${row.probe.padEnd(probeWidth)}  ${label[row.status].padEnd(6)}  ${row.name}`);
-    lines.push(`${"".padEnd(probeWidth)}          ${row.detail}`);
+    lines.push(`${row.probe.padEnd(probeWidth)}  ${label[row.status].padEnd(7)}  ${row.name}`);
+    lines.push(`${"".padEnd(probeWidth)}           ${row.detail}`);
   }
   return lines.join("\n");
 };
@@ -4164,24 +4409,49 @@ const command = Command.make(
       ),
       Flag.optional,
     ),
+    server: Flag.String("server").pipe(
+      Flag.withDescription(
+        "A packaged server's t3 to prove instead of this checkout's source, with its f10-gateway beside it: /usr/lib/f10code-server/t3, or an unpacked archive's. It downloads its own image, so --images isn't used. The checkout must be of the commit it was built from.",
+      ),
+      Flag.optional,
+    ),
+    scriptedClaude: Flag.Int("scripted-claude").pipe(
+      Flag.withDescription(
+        "Answer Claude's requests from a script on this port instead of with a login: 443, with api.anthropic.com as 127.0.0.1 in /etc/hosts. Another port is for a server changed to look for the API there. --f10-home isn't used.",
+      ),
+      Flag.optional,
+    ),
+    strict: Flag.Boolean("strict").pipe(
+      Flag.withDescription("Fail too when a check was skipped or never ran."),
+      Flag.withDefault(false),
+    ),
+    logs: Flag.String("logs").pipe(
+      Flag.withDescription("Folder for the server's log and the scripted API's requests."),
+      Flag.optional,
+    ),
   },
   (options) =>
     prove(options).pipe(
-      Effect.flatMap(({ checks, setupFailure }) =>
+      Effect.flatMap((result) =>
         Effect.gen(function* () {
+          const checks = withMissing(result.checks);
           yield* Console.log(`\n${printTable(checks)}\n`);
-          const failed = checks.filter((row) => row.status === "fail").length;
+          const count = (status: CheckStatus) =>
+            checks.filter((row) => row.status === status).length;
+          const { setupFailure } = result;
+          const exitCode = exitCodeOf(checks, {
+            strict: options.strict,
+            stopped: setupFailure !== undefined,
+          });
+          const counts = `${count("pass")} checks passed, ${count("fail")} failed, ${count("skip")} skipped, ${count("missing")} missing`;
           if (setupFailure !== undefined) {
-            yield* Console.error(`vm:prove could not finish: ${setupFailure.message}`);
-            // A check that already failed is an isolation gap, whatever stopped the rest.
-            return failed === 0 ? 2 : 1;
+            yield* Console.error(`vm:prove could not finish: ${setupFailure.message} (${counts})`);
+          } else {
+            yield* Console.log(
+              `vm:prove ${exitCode === 0 ? "passed" : "FAILED"}${options.strict ? " (--strict)" : ""}: ${counts}.`,
+            );
           }
-          yield* Console.log(
-            failed === 0
-              ? `vm:prove passed: ${checks.filter((row) => row.status === "pass").length} checks passed, ${checks.filter((row) => row.status === "skip").length} skipped.`
-              : `vm:prove FAILED: ${failed} of ${checks.length} checks failed.`,
-          );
-          return failed === 0 ? 0 : 1;
+          return exitCode;
         }),
       ),
       Effect.catch((error) =>
