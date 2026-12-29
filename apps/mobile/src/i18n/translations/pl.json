@@ -7938,6 +7938,7 @@
   ],
   "af6e26f55b8534f4": ["Upewnij się, że T3 Code działa na ", ["host"], "."],
   "908211dc25baaa25": "Spróbuj ponownie. Jeśli problem się powtarza, skopiuj diagnostykę.",
+  "f764f4d46420c74b": "Spróbuj ponownie później. Inne urządzenia w tej sieci korzystają z tego samego limitu ntfy.",
   "77cf0dd437e97fc8": ["T3 Code na ", ["host"]],
   "19525502f7f9d83d": "Przyczyna",
   "142615b813f083e3": "Status HTTP",
@@ -15533,8 +15534,7 @@
     ["host"],
     "."
   ],
-  "404d37bf1d50ccca": "ntfy ogranicza żądania na adres sieciowy. Jeśli inne urządzenia w tej sieci też się łączą, odczekaj minutę.",
-  "352c28176f9da031": "Odczekaj minutę i spróbuj ponownie.",
+  "216d509f7e501c7e": "ntfy ogranicza żądania na adres sieciowy. Jeśli inne urządzenia w tej sieci też się łączą, spróbuj ponownie później.",
   "f3b223e1dd2cd203": [
     "Upewnij się, że T3 Code działa na ",
     ["host"],
@@ -15620,7 +15620,7 @@
   "796957808d18cdd1": "To urządzenie utraciło klucze do tego środowiska. Sparuj je ponownie nowym linkiem parowania.",
   "54cffba0bfe1bb20": "Ta aplikacja nie może otwierać połączeń szyfrowanych end-to-end.",
   "fea14004c9ea4a1c": [["host"], " odrzucił połączenie: ", ["reason"]],
-  "4354fa05d8cdbe4f": "Osiągnięto limit zapytań ntfy, odczekaj minutę.",
+  "93cc93f479c87c87": "Osiągnięto limit zapytań ntfy, spróbuj ponownie później.",
   "6b22e9b59e4bcbdb": [
     "Serwer sygnalizacyjny dla ",
     ["host"],

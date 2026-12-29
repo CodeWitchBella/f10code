@@ -7166,6 +7166,7 @@
   ],
   "af6e26f55b8534f4": ["Se till att T3 Code körs på ", ["host"], "."],
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
+  "f764f4d46420c74b": "Försök igen senare. Andra enheter i det här nätverket delar ntfy:s gräns.",
   "77cf0dd437e97fc8": ["T3 Code på ", ["host"]],
   "19525502f7f9d83d": "Orsak",
   "142615b813f083e3": "HTTP-status",
@@ -14261,8 +14262,7 @@
     ["host"],
     " signalerar via."
   ],
-  "404d37bf1d50ccca": "ntfy begränsar förfrågningar per nätverksadress. Om andra enheter här också ansluter, vänta en minut.",
-  "352c28176f9da031": "Vänta en minut och försök sedan igen.",
+  "216d509f7e501c7e": "ntfy begränsar förfrågningar per nätverksadress. Om andra enheter här också ansluter, försök igen senare.",
   "f3b223e1dd2cd203": [
     "Se till att T3 Code körs på ",
     ["host"],
@@ -14348,7 +14348,7 @@
   "796957808d18cdd1": "Den här enheten har tappat sina nycklar för den här miljön. Parkoppla den igen med en ny parkopplingslänk.",
   "54cffba0bfe1bb20": "Den här appen kan inte öppna end-to-end-krypterade anslutningar.",
   "fea14004c9ea4a1c": [["host"], " avvisade anslutningen: ", ["reason"]],
-  "4354fa05d8cdbe4f": "ntfy:s hastighetsgräns nåddes, vänta en minut.",
+  "93cc93f479c87c87": "ntfy:s hastighetsgräns nåddes, försök igen senare.",
   "6b22e9b59e4bcbdb": [
     "Signaleringsservern för ",
     ["host"],

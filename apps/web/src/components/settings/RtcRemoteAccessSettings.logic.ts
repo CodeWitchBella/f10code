@@ -75,7 +75,7 @@ export function ntfySetupCommands(topicPrefix: string): string {
   ].join("\n");
 }
 
-/** ntfy answered 429 to one of the test's requests; its per-IP budget refills within a minute. */
+/** ntfy answered 429 to one of the test's requests, so the checks after it say nothing. */
 export function rtcTestHitRateLimit(checks: ReadonlyArray<RtcSignalingCheck>): boolean {
   return checks.some((check) => check.httpStatus === 429);
 }
@@ -113,7 +113,7 @@ const GATEWAY_WARNING_LABELS: Record<
   ntfy_forbidden: msg(
     "New connections fail: ntfy doesn't allow this environment to read its mailboxes or to write to f10-reply-*. Check the token's permissions on the ntfy server. Test shows which one is missing.",
   ),
-  ntfy_rate_limited: msg("New connections are paused: ntfy's rate limit was hit. Wait a minute."),
+  ntfy_rate_limited: msg("New connections are paused until ntfy lifts its rate limit."),
   ntfy_protocol: msg("New connections fail: ntfy answered unexpectedly."),
 };
 
@@ -196,7 +196,7 @@ export function gatewayErrorMessage(
       return resolve(msg("Your organization's policy doesn't allow this."));
     case "unavailable":
       if (error.detail === "rate_limited") {
-        return resolve(msg("ntfy rate limit hit, wait a minute"));
+        return resolve(msg("ntfy rate limit hit, try again later"));
       }
       if (error.detail?.startsWith("remote access is not set up")) {
         return resolve(msg("Set the ntfy server, topic prefix and web app URL first."));

@@ -359,7 +359,8 @@ export const RtcSignalingCheckId = Schema.Literals([
   "anon-read-mailbox-denied",
   "anon-publish-reply-denied",
   "body-limit",
-  "no-cache",
+  /** Whether ntfy keeps a message for a later reader. `ok: false` is slower, not a fault. */
+  "retention",
 ]);
 export type RtcSignalingCheckId = typeof RtcSignalingCheckId.Type;
 
@@ -382,7 +383,7 @@ export const RtcSignalingFailureCategory = Schema.Literals([
   "unauthorized",
   "forbidden",
   "protocol",
-  /** ntfy answered 429; its per-IP budget refills within about a minute. */
+  /** ntfy answered 429; which of its limits was hit, and so when it passes, isn't known. */
   "rate_limited",
   /** The environment's RTC keys could not be loaded. */
   "keys_unavailable",

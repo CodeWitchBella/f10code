@@ -291,7 +291,7 @@ describe("EnvironmentSupervisor", () => {
       });
       const rateLimited = new ConnectionTransientError({
         reason: "network",
-        detail: "ntfy rate limit hit, wait a minute.",
+        detail: "ntfy rate limit hit, try again later.",
         hop: "signaling",
         failureCause: "rtc_signaling_rate_limited",
         httpStatus: 429,
@@ -357,7 +357,7 @@ describe("EnvironmentSupervisor", () => {
       expect(delays).toEqual([5_000, 10_000, 60_000, 60_000, 80_000]);
       // The rate limit keeps the reason the retries started with.
       expect(backoffs[2]?.lastFailure?.message).toBe(
-        "ntfy rate limit hit, wait a minute. Before that: Could not open the encrypted connection.",
+        "ntfy rate limit hit, try again later. Before that: Could not open the encrypted connection.",
       );
       expect(backoffs[3]?.lastFailure).toBe(backoffs[2]?.lastFailure);
 

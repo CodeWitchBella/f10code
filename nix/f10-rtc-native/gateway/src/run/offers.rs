@@ -645,7 +645,7 @@ impl Gateway {
             let remote =
                 !self.peers.get(&id).is_some_and(|e| e.local) && device.subject != Subject::Desktop;
             if remote {
-                // The client reconnects on its mailbox at once; ntfy keeps nothing for later.
+                // The client reconnects on its mailbox at once; ntfy may keep nothing for later.
                 if let (Some(mailbox), Some(entry)) = (payload.mb, self.peers.get_mut(&id))
                     && let Some(Reply::Ntfy { topic }) = entry.reply.take()
                 {

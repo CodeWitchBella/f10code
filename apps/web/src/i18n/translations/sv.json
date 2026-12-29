@@ -2818,6 +2818,7 @@
   ],
   "af6e26f55b8534f4": ["Se till att T3 Code körs på ", ["host"], "."],
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
+  "f764f4d46420c74b": "Försök igen senare. Andra enheter i det här nätverket delar ntfy:s gräns.",
   "d794ec1b0592d85a": "Den här enheten",
   "77cf0dd437e97fc8": ["T3 Code på ", ["host"]],
   "19525502f7f9d83d": "Orsak",
@@ -22897,8 +22898,7 @@
     ["host"],
     " signalerar via."
   ],
-  "404d37bf1d50ccca": "ntfy begränsar förfrågningar per nätverksadress. Om andra enheter här också ansluter, vänta en minut.",
-  "352c28176f9da031": "Vänta en minut och försök sedan igen.",
+  "216d509f7e501c7e": "ntfy begränsar förfrågningar per nätverksadress. Om andra enheter här också ansluter, försök igen senare.",
   "f3b223e1dd2cd203": [
     "Se till att T3 Code körs på ",
     ["host"],
@@ -22984,7 +22984,7 @@
   "796957808d18cdd1": "Den här enheten har tappat sina nycklar för den här miljön. Parkoppla den igen med en ny parkopplingslänk.",
   "54cffba0bfe1bb20": "Den här appen kan inte öppna end-to-end-krypterade anslutningar.",
   "fea14004c9ea4a1c": [["host"], " avvisade anslutningen: ", ["reason"]],
-  "4354fa05d8cdbe4f": "ntfy:s hastighetsgräns nåddes, vänta en minut.",
+  "93cc93f479c87c87": "ntfy:s hastighetsgräns nåddes, försök igen senare.",
   "6b22e9b59e4bcbdb": [
     "Signaleringsservern för ",
     ["host"],
@@ -23892,7 +23892,7 @@
   "735fcae7c396fb15": "Gatewayen är upptagen: högst 16 parkopplingslänkar kan vara öppna och ett test körs åt gången.",
   "89d5b4177ea83ea7": "Ämnesprefixet kan inte ändras medan en fjärrenhet är parkopplad, en parkopplingslänk är öppen eller en gäst har åtkomst. Återkalla dem först.",
   "1fbf9cccdeb93226": "Din organisations policy tillåter inte det.",
-  "62a0c6e1dc52dc86": "ntfy:s hastighetsgräns nåddes, vänta en minut",
+  "437646428eb61437": "ntfy:s hastighetsgräns nåddes, försök igen senare",
   "87541bcfd4a7d21a": "Ange först ntfy-servern, ämnesprefixet och webbappens URL.",
   "f4fd91db0f88fa77": "Ange först en giltig URL för webbappen.",
   "f2e3d24247165457": "Gatewayen kan inte göra det just nu.",
@@ -23905,7 +23905,7 @@
   "f7a0773745181408": "Andra kan inte läsa brevlådor",
   "0acfaa8d8a6c75ad": "Andra kan inte skicka svar",
   "1ee55356caac249d": "Stora meddelanden och bilagor avvisas",
-  "acb37bd7ceac4cd4": "Meddelanden sparas inte för senare läsare",
+  "bae1a300379e2bc6": "Förfrågningar sparas för en dator som håller på att starta",
   "d8794bd795198018": "ntfy-servern går inte att nå",
   "bcb9ad9190896112": "ntfy avvisade token eller kräver en",
   "2c5ca61615e49ad8": "ntfy svarade oväntat",
@@ -23953,7 +23953,8 @@
   "1e5252729203a8b4": "Tokens ntfy-åtkomst måste täcka ämnen med det här prefixet.",
   "0d28ea0c004de32a": "Den här miljöns brevlådeämnen börjar med det.",
   "a1e15598c5447e2f": "Genererat för den här miljön och sparas med din första ändring här.",
-  "0322b6c5382f3cc5": "ntfy:s hastighetsgräns nåddes, vänta en minut innan du testar igen. Kontroller som träffades visas som misslyckade.",
+  "b338220659d0b659": "ntfy:s hastighetsgräns nåddes, testa igen senare. Kontroller som träffades visas som misslyckade.",
+  "ea6f601db146aa32": "Den här ntfy-servern sparar inte förfrågningar, så en dator som håller på att starta kanske nås först vid nästa försök.",
   "fe24293583c80cc0": "Parkoppla en enhet (end-to-end-krypterad)",
   "48f75293cfa214f0": "Skapa en engångslänk. Enheten som öppnar den parkopplas via en krypterad anslutning som ntfy-servern inte kan läsa.",
   "e6edebd35d5ead3d": "Öppna länken i F10 Codes webbapp eller skrivbordsapp på enheten du vill parkoppla. Den fungerar en gång.",
@@ -23961,7 +23962,7 @@
   "a40be93fb91b3b30": "Skrivskyddat: bara en enhet med alla behörigheter kan ändra de här inställningarna, eftersom de avgör vart parkopplingslänkar och ntfy-token går.",
   "5acaf61225717fe3": "Använd standard",
   "a4303b4798e08d65": "Konfigurera ntfy-servern",
-  "0ac3beb950810c64": "Kör de här kommandona på ntfy-servern och klistra sedan in token som skrivs ut ovan. Dess server.yml måste neka åtkomst som standard, inte behålla någon cache och stänga av bilagor.",
+  "add906375ae18d37": "Kör de här kommandona på ntfy-servern och klistra sedan in token som skrivs ut ovan. Dess server.yml måste neka åtkomst som standard, stänga av bilagor och spara meddelanden i en minut (cache-duration: \"1m\").",
   "4c294187887352d2": "Nivån ger den här miljön egna, högre gränser för förfrågningar, så att enheter i samma nätverk inte kan förbruka budgeten den svarar från.",
   "b8935bf1d9960871": [
     "Ta bort den end-to-end-krypterade vägen till ",
@@ -24484,7 +24485,7 @@
   "38615515b858623b": "Nya anslutningar misslyckas: ntfy-servern går inte att nå.",
   "2668c2ec939198d2": "Nya anslutningar misslyckas: ntfy avvisade token eller kräver en.",
   "b38361b8437c5fff": "Nya anslutningar misslyckas: ntfy låter inte den här miljön läsa sina brevlådor eller skriva till f10-reply-*. Kontrollera tokenets behörigheter på ntfy-servern. ”Testa” visar vilken som saknas.",
-  "30e0d470f922f47b": "Nya anslutningar är pausade: ntfy:s hastighetsgräns nåddes. Vänta en minut.",
+  "52a7f64643208982": "Nya anslutningar är pausade tills ntfy häver sin hastighetsgräns.",
   "e05eb3595394738b": "Nya anslutningar misslyckas: ntfy svarade oväntat.",
   "b59ef9a2b61b977b": "ntfy låter inte den här miljön läsa sina brevlådor eller skriva till f10-reply-*"
 }

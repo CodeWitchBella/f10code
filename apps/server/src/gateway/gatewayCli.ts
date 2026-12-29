@@ -435,7 +435,7 @@ const GATEWAY_WARNINGS: Record<RtcGatewayWarning, string> = {
     "New connections fail: ntfy rejected the token or requires one. Set it in F10 Code under Settings → Sharing & access.",
   ntfy_forbidden:
     "New connections fail: ntfy doesn't allow this computer to read its mailboxes or to write to f10-reply-*. Check the token's permissions on the ntfy server; Test in F10 Code's settings shows which one is missing.",
-  ntfy_rate_limited: "New connections are paused: ntfy's rate limit was hit. Wait a minute.",
+  ntfy_rate_limited: "New connections are paused until ntfy lifts its rate limit.",
   ntfy_protocol:
     "New connections fail: ntfy answered unexpectedly. Check the address of the ntfy server.",
 };

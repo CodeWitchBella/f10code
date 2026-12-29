@@ -56,7 +56,6 @@ import * as Fiber from "effect/Fiber";
 import * as Filter from "effect/Filter";
 import type { HttpClient } from "effect/http";
 import * as Option from "effect/Option";
-import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Socket from "effect/socket/Socket";
@@ -73,18 +72,6 @@ const CONNECT_TIMEOUT = Duration.seconds(15);
  * only, and a browser without it never completes one; a lossy path can take this long too.
  */
 const DTLS_STALL_TIMEOUT = Duration.seconds(5);
-/**
- * The environment may start reading a pairing mailbox late (`pair --rtc` writes the link from
- * another process) and ntfy keeps nothing, so the same sealed pair-offer goes out again until
- * answered. Copies after the first are replays the environment drops; none costs it a publish.
- */
-const PAIR_OFFER_RESEND_INTERVAL = Duration.seconds(4);
-/**
- * Likewise for a reconnect: an environment that is restarting, or still holds this device's old
- * channel, misses the first copy, and waiting out the reply window would cost 15 seconds. Spaced
- * wider than pairing because each copy spends one of this device's ntfy requests.
- */
-const OFFER_RESEND_INTERVAL = Duration.seconds(5);
 /**
  * Long enough for the dial to fail with its own reason first: ntfy's open (≤ 15 s), the publish
  * (≤ 10 s), the reply window and the connect window.
@@ -156,14 +143,12 @@ const peerFailed = () => new RtcDialError({ reason: "peer_failed" });
 export interface RtcSignalingTransport {
   /**
    * Sends `frame` to `topic` and streams the frames that come back for `reply`, listening before
-   * the frame leaves. `resend`: how often to send it again while the scope lasts, where a
-   * transport may lose it (ntfy keeps nothing for a mailbox nobody reads yet).
+   * the frame leaves.
    */
   readonly exchange: (input: {
     readonly frame: Uint8Array;
     readonly topic: RtcMailboxTopic;
     readonly reply: RtcReplyTopic;
-    readonly resend: Duration.Duration;
   }) => Effect.Effect<
     Stream.Stream<Uint8Array, RtcDialError>,
     RtcDialError,
@@ -178,13 +163,11 @@ const ntfySignaling = (config: NtfyMailboxConfig): RtcSignalingTransport => ({
   local: false,
   exchange: Effect.fnUntraced(function* (input) {
     const frames = yield* subscribe(config, [input.reply]).pipe(Effect.mapError(signalingError));
-    const send = publish(config, input.topic, input.frame).pipe(Effect.mapError(offerError));
-    yield* send;
-    yield* send.pipe(
-      Effect.ignore,
-      Effect.repeat(Schedule.spaced(input.resend)),
-      Effect.delay(input.resend),
-      Effect.forkScoped,
+    // Sent once: an environment that starts reading within the reply window (it is starting, or
+    // the pairing link is new) finds the kept offer. On a server that keeps nothing it is missed
+    // then, and the next dial reaches it.
+    yield* publish(config, input.topic, input.frame, { keep: true }).pipe(
+      Effect.mapError(offerError),
     );
     return frames.pipe(
       Stream.map((frame) => frame.frame),
@@ -228,11 +211,12 @@ const tryPeer = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catc
 
 /**
  * The first frame `accept` takes within the reply window. Frames it rejects with an
- * `RtcMessageError` are counted and skipped; any other failure ends the wait.
+ * `RtcMessageError` are counted and skipped, ones it has no use for (undefined) only skipped; any
+ * other failure ends the wait.
  */
 const firstAccepted = Effect.fn("RtcDialer.firstAccepted")(function* <A, E>(
   frames: Stream.Stream<Uint8Array, RtcDialError>,
-  accept: (frame: Uint8Array) => Effect.Effect<A, RtcMessageError | E>,
+  accept: (frame: Uint8Array) => Effect.Effect<A | undefined, RtcMessageError | E>,
   stage: "pairing" | "answer",
 ) {
   let rejected = 0;
@@ -240,7 +224,7 @@ const firstAccepted = Effect.fn("RtcDialer.firstAccepted")(function* <A, E>(
   const found = yield* frames.pipe(
     Stream.mapEffect((frame) =>
       accept(frame).pipe(
-        Effect.asSome,
+        Effect.map(Option.fromUndefinedOr),
         Effect.catchIf(isRtcMessageError, (error) => {
           rejected += 1;
           if (error.reason === "stale") stale = true;
@@ -390,6 +374,36 @@ const openAnswer = (
         signer: mode.recipient,
       });
 
+interface MailboxDials {
+  readonly reply: RtcReplyTopic;
+  /** Nonces of the latest offers, oldest first. */
+  readonly offers: Array<string>;
+}
+
+/** More than can still be answered: the environment answers only offers of the last seconds. */
+const REMEMBERED_OFFERS = 16;
+
+/**
+ * This process's reconnect dials by mailbox. They share one reply topic, because ntfy keeps each
+ * new one for hours and limits how many an address, and the whole server, may have. So an answer to
+ * an earlier dial can arrive during a later one, and its nonce tells it from a replay.
+ */
+const dialsByMailbox = new Map<RtcMailboxTopic, MailboxDials>();
+
+const dialsOf = (mailbox: RtcMailboxTopic): MailboxDials => {
+  const known = dialsByMailbox.get(mailbox);
+  if (known !== undefined) return known;
+  const dials = { reply: newReplyTopic(), offers: [] };
+  dialsByMailbox.set(mailbox, dials);
+  return dials;
+};
+
+/** Drops what this process remembers of dialing an environment that was removed. */
+export const forgetDials = (environmentId: EnvironmentId, mailbox: RtcMailboxTopic) => {
+  dialsByMailbox.delete(mailbox);
+  dtlsStalls.delete(environmentId);
+};
+
 /** One offer and its verified answer. The caller owns the peer. */
 const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
   readonly environmentId: EnvironmentId;
@@ -402,11 +416,17 @@ const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
 }) {
   const { environmentId, keys, mode, peer, signaling } = input;
   const sdp = yield* tryPeer(() => peer.createOffer());
-  const reply = newReplyTopic();
+  // Each pairing has keys of its own, so answers to one mean nothing to the next.
+  const { reply, offers }: MailboxDials =
+    mode._tag === "pair" ? { reply: newReplyTopic(), offers: [] } : dialsOf(input.mailbox);
   const candidates = { allowLoopback: signaling.local };
   const answer = yield* Effect.scoped(
     Effect.gen(function* () {
       const nonce = randomId();
+      const isLate = (re: string | undefined) =>
+        re !== undefined && re !== nonce && offers.includes(re);
+      offers.push(nonce);
+      if (offers.length > REMEMBERED_OFFERS) offers.shift();
       const base = {
         v: 1 as const,
         env: environmentId,
@@ -444,7 +464,6 @@ const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
         frame,
         topic: input.mailbox,
         reply,
-        resend: mode._tag === "pair" ? PAIR_OFFER_RESEND_INTERVAL : OFFER_RESEND_INTERVAL,
       });
       return yield* firstAccepted(
         frames,
@@ -452,10 +471,15 @@ const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
           const payload = yield* openAnswer(mode, frame, environmentId, keys).pipe(
             Effect.catchIf(
               (error) => error.reason === "stale" && error.re !== nonce,
-              () => Effect.fail(new RtcMessageError({ reason: "replay" })),
+              (error) =>
+                isLate(error.re)
+                  ? Effect.undefined
+                  : Effect.fail(new RtcMessageError({ reason: "replay" })),
             ),
           );
-          // A signed answer to an earlier offer: replayed, not for this dial.
+          // This process gave up on that offer; the answer was only slow.
+          if (payload === undefined || isLate(payload.re)) return undefined;
+          // A signed answer to an offer it never sent: replayed.
           if (payload.re !== nonce) return yield* new RtcMessageError({ reason: "replay" });
           if ("error" in payload) {
             return yield* new RtcDialError({

@@ -3475,6 +3475,7 @@
   ],
   "af6e26f55b8534f4": ["Upewnij się, że na ", ["host"], " działa T3 Code."],
   "908211dc25baaa25": "Spróbuj ponownie. Jeśli nadal się nie udaje, skopiuj diagnostykę.",
+  "f764f4d46420c74b": "Spróbuj ponownie później. Inne urządzenia w tej sieci korzystają z tego samego limitu ntfy.",
   "d794ec1b0592d85a": "To urządzenie",
   "77cf0dd437e97fc8": ["T3 Code na ", ["host"]],
   "19525502f7f9d83d": "Przyczyna",
@@ -24725,8 +24726,7 @@
     ["host"],
     "."
   ],
-  "404d37bf1d50ccca": "ntfy ogranicza żądania na adres sieciowy. Jeśli inne urządzenia w tej sieci też się łączą, odczekaj minutę.",
-  "352c28176f9da031": "Odczekaj minutę i spróbuj ponownie.",
+  "216d509f7e501c7e": "ntfy ogranicza żądania na adres sieciowy. Jeśli inne urządzenia w tej sieci też się łączą, spróbuj ponownie później.",
   "f3b223e1dd2cd203": [
     "Upewnij się, że T3 Code działa na ",
     ["host"],
@@ -24812,7 +24812,7 @@
   "796957808d18cdd1": "To urządzenie utraciło klucze do tego środowiska. Sparuj je ponownie nowym linkiem parowania.",
   "54cffba0bfe1bb20": "Ta aplikacja nie może otwierać połączeń szyfrowanych end-to-end.",
   "fea14004c9ea4a1c": [["host"], " odrzucił połączenie: ", ["reason"]],
-  "4354fa05d8cdbe4f": "Osiągnięto limit zapytań ntfy, odczekaj minutę.",
+  "93cc93f479c87c87": "Osiągnięto limit zapytań ntfy, spróbuj ponownie później.",
   "6b22e9b59e4bcbdb": [
     "Serwer sygnalizacyjny dla ",
     ["host"],
@@ -25746,7 +25746,7 @@
   "735fcae7c396fb15": "Bramka jest zajęta: otwartych może być najwyżej 16 linków parowania, a naraz działa jeden test.",
   "89d5b4177ea83ea7": "Prefiksu tematu nie można zmienić, dopóki sparowane jest zdalne urządzenie, otwarty jest link parowania lub gość ma dostęp. Najpierw je unieważnij.",
   "1fbf9cccdeb93226": "Zasady Twojej organizacji na to nie pozwalają.",
-  "62a0c6e1dc52dc86": "osiągnięto limit zapytań ntfy, odczekaj minutę",
+  "437646428eb61437": "osiągnięto limit zapytań ntfy, spróbuj ponownie później",
   "87541bcfd4a7d21a": "Najpierw ustaw serwer ntfy, prefiks tematu i adres URL aplikacji webowej.",
   "f4fd91db0f88fa77": "Najpierw ustaw prawidłowy adres URL aplikacji webowej.",
   "f2e3d24247165457": "Bramka nie może teraz tego zrobić.",
@@ -25759,7 +25759,7 @@
   "f7a0773745181408": "Inni nie mogą czytać skrzynek",
   "0acfaa8d8a6c75ad": "Inni nie mogą publikować odpowiedzi",
   "1ee55356caac249d": "Duże wiadomości i załączniki są odrzucane",
-  "acb37bd7ceac4cd4": "Wiadomości nie są przechowywane dla późniejszych odbiorców",
+  "bae1a300379e2bc6": "Żądania są przechowywane dla komputera, który dopiero się uruchamia",
   "d8794bd795198018": "serwer ntfy jest nieosiągalny",
   "bcb9ad9190896112": "ntfy odrzucił token albo go wymaga",
   "2c5ca61615e49ad8": "ntfy odpowiedział nieoczekiwanie",
@@ -25807,7 +25807,8 @@
   "1e5252729203a8b4": "Dostęp ntfy tokena musi obejmować tematy z tym prefiksem.",
   "0d28ea0c004de32a": "Tematy skrzynek tego środowiska zaczynają się od niego.",
   "a1e15598c5447e2f": "Wygenerowany dla tego środowiska i zapisany przy pierwszej zmianie tutaj.",
-  "0322b6c5382f3cc5": "Osiągnięto limit zapytań ntfy, odczekaj minutę przed kolejnym testem. Sprawdzenia, których to dotyczy, są oznaczone jako nieudane.",
+  "b338220659d0b659": "Osiągnięto limit zapytań ntfy, przetestuj ponownie później. Sprawdzenia, których to dotyczy, są oznaczone jako nieudane.",
+  "ea6f601db146aa32": "Ten serwer ntfy nie przechowuje żądań, więc komputer, który dopiero się uruchamia, może być osiągalny dopiero przy następnej próbie.",
   "fe24293583c80cc0": "Sparuj urządzenie (szyfrowanie end-to-end)",
   "48f75293cfa214f0": "Utwórz jednorazowy link. Urządzenie, które go otworzy, sparuje się przez szyfrowane połączenie, którego serwer ntfy nie może odczytać.",
   "e6edebd35d5ead3d": "Otwórz ten link w aplikacji webowej lub desktopowej F10 Code na urządzeniu, które chcesz sparować. Działa jeden raz.",
@@ -25815,7 +25816,7 @@
   "a40be93fb91b3b30": "Tylko do odczytu: tylko urządzenie mające wszystkie uprawnienia może zmienić te ustawienia, ponieważ decydują one, dokąd trafiają linki parowania i token ntfy.",
   "5acaf61225717fe3": "Użyj domyślnego",
   "a4303b4798e08d65": "Konfiguracja serwera ntfy",
-  "0ac3beb950810c64": "Uruchom te polecenia na serwerze ntfy, a potem wklej powyżej wyświetlony token. Jego server.yml musi domyślnie odmawiać dostępu, nie przechowywać pamięci podręcznej i wyłączać załączniki.",
+  "add906375ae18d37": "Uruchom te polecenia na serwerze ntfy, a potem wklej powyżej wyświetlony token. Jego server.yml musi domyślnie odmawiać dostępu, wyłączać załączniki i przechowywać wiadomości przez minutę (cache-duration: \"1m\").",
   "4c294187887352d2": "Poziom daje temu środowisku własne, wyższe limity żądań, więc urządzenia w tej samej sieci nie mogą wyczerpać budżetu, z którego odpowiada.",
   "b8935bf1d9960871": [
     "Usunąć trasę szyfrowaną end-to-end do ",
@@ -26344,7 +26345,7 @@
   "38615515b858623b": "Nowe połączenia nie działają: serwer ntfy jest nieosiągalny.",
   "2668c2ec939198d2": "Nowe połączenia nie działają: ntfy odrzucił token albo go wymaga.",
   "b38361b8437c5fff": "Nowe połączenia nie działają: ntfy nie pozwala temu środowisku odczytywać swoich skrzynek lub zapisywać do f10-reply-*. Sprawdź uprawnienia tokenu na serwerze ntfy. „Testuj” pokaże, którego brakuje.",
-  "30e0d470f922f47b": "Nowe połączenia są wstrzymane: osiągnięto limit żądań ntfy. Poczekaj minutę.",
+  "52a7f64643208982": "Nowe połączenia są wstrzymane, dopóki ntfy nie zniesie limitu żądań.",
   "e05eb3595394738b": "Nowe połączenia nie działają: ntfy odpowiedział nieoczekiwanie.",
   "b59ef9a2b61b977b": "ntfy nie pozwala temu środowisku odczytywać swoich skrzynek lub zapisywać do f10-reply-*"
 }

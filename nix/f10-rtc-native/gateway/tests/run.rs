@@ -617,9 +617,13 @@ impl Gateway {
     }
 
     fn env_keys(&self) -> PublicKeys {
-        let jwks: PrivateKeyJwks = serde_json::from_value(self.state()["keys"].clone()).unwrap();
-        EnvironmentKeys::from_jwks(&jwks).unwrap().public.clone()
+        env_keys(&self.state())
     }
+}
+
+fn env_keys(state: &Value) -> PublicKeys {
+    let jwks: PrivateKeyJwks = serde_json::from_value(state["keys"].clone()).unwrap();
+    EnvironmentKeys::from_jwks(&jwks).unwrap().public.clone()
 }
 
 impl Drop for Gateway {
@@ -1821,6 +1825,52 @@ fn ntfy_offers_make_remote_sessions() {
     assert_eq!(open["json"]["identity"]["subject"], "device");
 }
 
+/// An offer that came while the gateway wasn't listening is answered once Node is ready, and only
+/// once however often the mailboxes change after. One whose device gave up waiting isn't.
+#[test]
+fn an_offer_ntfy_kept_is_answered_once() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("ntfy_kept");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let stub = ntfy_stub::NtfyStub::start();
+    let (code, mailbox) = ntfy::remote_state(&dir, &stub.url, "tk_stub");
+    let state = fs::read(dir.join("gateway/gateway.json")).unwrap();
+    let env = env_keys(&serde_json::from_slice(&state).unwrap());
+    let keys = EnvironmentKeys::generate().unwrap();
+    let psk = pairing_psk(&code);
+    // Refused, so it is answered without a peer and without spending the link.
+    let offer = || {
+        let typ = MessageType::PairOffer;
+        let mut offer = offer_payload(&keys, typ, "v=0\r\n");
+        offer.query = "orchestrationProtocol=0".into();
+        let frame =
+            checks::seal_payload(ENV_ID, typ, &offer, &keys.kid, &keys.sig, &env, Some(&psk))
+                .unwrap();
+        (offer.reply, encode_body(&frame).unwrap())
+    };
+    stub.keep(&mailbox, &offer().1, Duration::from_secs(20));
+    let (reply, waiting) = offer();
+    stub.keep(&mailbox, &waiting, Duration::from_secs(1));
+
+    let gw = Gateway::start_in(&dir, "echo");
+    stub.wait_post(&reply, Duration::from_secs(10));
+    // Each new link's mailbox is another subscription, which gets the kept offer again.
+    for subscriptions in 2..4 {
+        cli_ok(&gw, &["pair"]);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while stub.subscriptions() < subscriptions {
+            assert!(Instant::now() < deadline, "{}", gw.log());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let (reply, last) = offer();
+    stub.publish(&mailbox, &last);
+    stub.wait_post(&reply, Duration::from_secs(5));
+    assert_eq!(stub.posts(), 2, "{}", gw.log());
+}
+
 /// A guest link over the same stub: two browsers join through it, each with its own keys, and one
 /// dials a session that has only `http`; ending the guest closes it, and its next offer is told.
 #[test]
@@ -1939,6 +1989,8 @@ mod ntfy_stub {
         posts: Vec<(String, String)>,
         subscriptions: usize,
         next_id: u64,
+        /// What a server that keeps messages for a while holds: topic, line and when it came.
+        kept: Vec<(String, String, Instant)>,
         /// The status every POST gets instead of being taken.
         refuse: Option<u16>,
     }
@@ -1968,6 +2020,15 @@ mod ntfy_stub {
             broadcast(&self.inner, topic, message);
         }
 
+        /// Holds `message` as if it had been published `age` ago, when nobody was subscribed.
+        pub fn keep(&self, topic: &str, message: &str, age: Duration) {
+            let mut inner = self.inner.0.lock().unwrap();
+            inner.next_id += 1;
+            let line = message_line(inner.next_id, topic, message);
+            let at = Instant::now() - age;
+            inner.kept.push((topic.to_owned(), line, at));
+        }
+
         /// Refuses every POST with `status` from now on, or takes them again.
         pub fn refuse(&self, status: Option<u16>) {
             self.inner.0.lock().unwrap().refuse = status;
@@ -1978,7 +2039,6 @@ mod ntfy_stub {
             self.inner.0.lock().unwrap().subscriptions
         }
 
-        #[cfg(feature = "dev")]
         pub fn posts(&self) -> usize {
             self.inner.0.lock().unwrap().posts.len()
         }
@@ -1999,13 +2059,16 @@ mod ntfy_stub {
         }
     }
 
+    fn message_line(id: u64, topic: &str, message: &str) -> String {
+        let line =
+            json!({"id": format!("m{id}"), "event": "message", "topic": topic, "message": message});
+        format!("{line}\n")
+    }
+
     fn broadcast(inner: &(Mutex<Inner>, Condvar), topic: &str, message: &str) {
         let mut inner = inner.0.lock().unwrap();
         inner.next_id += 1;
-        let line = format!(
-            "{}\n",
-            json!({"id": format!("m{}", inner.next_id), "event": "message", "topic": topic, "message": message})
-        );
+        let line = message_line(inner.next_id, topic, message);
         inner.subscribers.retain_mut(|(topics, stream)| {
             !topics.iter().any(|t| t == topic) || stream.write_all(line.as_bytes()).is_ok()
         });
@@ -2031,7 +2094,8 @@ mod ntfy_stub {
         }
         let mut parts = request.split_whitespace();
         let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        let path = path.split('?').next().unwrap_or("").trim_start_matches('/');
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let path = path.trim_start_matches('/');
         let mut stream = stream;
         if method == "GET"
             && let Some(topics) = path.strip_suffix("/json")
@@ -2042,6 +2106,15 @@ mod ntfy_stub {
             if stream.write_all(head.as_bytes()).is_ok() {
                 let mut inner = shared.0.lock().unwrap();
                 inner.subscriptions += 1;
+                let since = query
+                    .strip_prefix("since=")
+                    .and_then(|since| since.strip_suffix('s')?.parse().ok())
+                    .map(Duration::from_secs);
+                for (topic, line, at) in &inner.kept {
+                    if topics.contains(topic) && since.is_some_and(|since| at.elapsed() <= since) {
+                        let _ = stream.write_all(line.as_bytes());
+                    }
+                }
                 inner.subscribers.push((topics, stream));
             }
             return;
@@ -2078,7 +2151,7 @@ fn node_without_hello_is_restarted() {
     gw.logged("(no_hello)", 1);
 }
 
-/// Ignored: needs podman and the local ntfy image (`docker.io/binwiederhier/ntfy:v2.38.4`) and a
+/// Ignored: needs podman and the local ntfy image (`docker.io/binwiederhier/ntfy:v2.39.0`) and a
 /// LAN address. Never contacts a public ntfy or STUN server.
 #[test]
 #[ignore]
@@ -2130,7 +2203,7 @@ mod ntfy {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    /// ntfy 2.38.4 with the spec's ACLs: anyone writes `f10-in-*` and reads `f10-reply-*`; the
+    /// ntfy 2.39.0 with the spec's ACLs: anyone writes `f10-in-*` and reads `f10-reply-*`; the
     /// environment's token reads its prefix and writes replies. State under the test's tmp dir.
     fn ntfy_up(dir: &Path, prefix: &str) -> (Container, u16, String) {
         let port = free_port();
@@ -2142,7 +2215,7 @@ mod ntfy {
             etc.join("server.yml"),
             format!(
                 "base-url: \"http://127.0.0.1:{port}\"\nlisten-http: \":80\"\nauth-file: \"/var/lib/ntfy/user.db\"\n\
-                 auth-default-access: \"deny-all\"\ncache-duration: \"0\"\nenable-login: false\nenable-signup: false\n\
+                 auth-default-access: \"deny-all\"\ncache-duration: \"1m\"\nenable-login: false\nenable-signup: false\n\
                  message-size-limit: \"4K\"\n"
             ),
         )
@@ -2157,7 +2230,7 @@ mod ntfy {
             &format!("{}:/etc/ntfy:Z", etc.display()),
             "-v",
             &format!("{}:/var/lib/ntfy:Z", lib.display()),
-            "docker.io/binwiederhier/ntfy:v2.38.4",
+            "docker.io/binwiederhier/ntfy:v2.39.0",
             "serve",
         ])
         .trim()
@@ -2364,7 +2437,7 @@ mod ntfy {
         }
     }
 
-    /// Subscribes to `topic` (ntfy keeps nothing, so before the offer goes out), then publishes
+    /// Subscribes to `topic` (ntfy keeps no answer, so before the offer goes out), then publishes
     /// `frame` to `to` and returns the first message's frame.
     fn exchange(ntfy_url: &str, topic: &str, to: &str, frame: &[u8]) -> Vec<u8> {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -3230,7 +3303,7 @@ fn f10_auth_p1_to_p13() {
     // the two "others are denied" checks are not run.
     let tested = admin.ok("settings.test", json!({}));
     let checks = tested["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 7);
+    assert_eq!(checks.len(), 6);
     assert!(checks.iter().all(|c| c["ok"] == false), "{tested}");
 
     // P4: revoking a device closes its f10-auth channel (with its peer); nothing answers after.

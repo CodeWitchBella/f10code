@@ -59,7 +59,7 @@ const HOUSEKEEPING: Duration = Duration::from_secs(60);
 /// With this set in a debug build, housekeeping runs every second.
 pub const TEST_FAST_HOUSEKEEPING_ENV: &str = "F10_GATEWAY_TEST_FAST_HOUSEKEEPING";
 /// A pair-answer waits this long for the new device mailbox to be read (the client reconnects
-/// there at once, and ntfy keeps nothing for later subscribers).
+/// there at once, and an ntfy server may keep nothing for later subscribers).
 pub const MAILBOX_OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 /// Longer than a device waits between tries (`RETRY_MAX_DELAY_MS` in client-runtime's
 /// supervisor.ts), so one that keeps failing keeps the status from flapping.
@@ -213,8 +213,8 @@ pub(super) struct NtfyState {
     pub stop: Option<SubStop>,
     /// The stream of `generation` is open.
     open: bool,
-    /// The open stream being replaced, until the newest one opens: ntfy may refuse that one for a
-    /// while, and keeps nothing for later, so until then this is what devices are heard on.
+    /// The open stream being replaced, until the newest one opens: ntfy may refuse that one for
+    /// longer than devices wait, so until then this is what they are heard on.
     previous: Option<(u64, SubStop)>,
     pub status: Subscription,
     /// The last answer didn't go out, so no device can connect however well the subscription
@@ -1059,6 +1059,7 @@ impl Gateway {
         self.chans.clear();
         self.hooks.link_lost();
         self.sup.link_closed(now);
+        self.sync_ntfy();
     }
 
     fn read_link(&mut self, now: Instant) {
@@ -1332,6 +1333,7 @@ impl Gateway {
         self.emit_guests();
         self.last_status = None;
         self.update_works(now);
+        self.sync_ntfy();
     }
 
     pub(super) fn identity(device: &Device, local: bool) -> Identity {
@@ -1991,7 +1993,8 @@ impl Gateway {
     }
 
     /// Subscribes to the current mailbox set (a new subscription when it or the config changed;
-    /// the old one keeps reading until the new one opens).
+    /// the old one keeps reading until the new one opens). Only while Node is ready: an offer that
+    /// can't be answered yet stays on ntfy, and the next subscription asks for it.
     pub fn sync_ntfy(&mut self) {
         if self.shutdown {
             return;
@@ -2013,9 +2016,15 @@ impl Gateway {
             self.ntfy.status = Subscription::Off;
             return;
         };
+        if !self.node_ready() {
+            self.stop_subscription();
+            self.ntfy.topics.clear();
+            self.ntfy.status = Subscription::Connecting;
+            return;
+        }
         if self.ntfy.config.as_ref() == Some(&config)
             && self.ntfy.topics == topics
-            && self.ntfy.status != Subscription::Off
+            && (self.ntfy.stop.is_some() || self.ntfy.status == Subscription::Idle)
         {
             return;
         }
@@ -2154,6 +2163,10 @@ impl Gateway {
                 }
             }
             SubEvent::Frame { topic, id, frame } => {
+                // Not remembered as seen: ntfy may still have it when Node is back.
+                if !self.node_ready() {
+                    return;
+                }
                 // Two subscriptions overlap while the mailbox set changes.
                 if !self.ntfy.seen_set.insert(id.clone()) {
                     return;
@@ -2616,8 +2629,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// ntfy keeps nothing, so whatever happens to newer subscriptions, the open one is read until
-    /// one of them opens.
+    /// ntfy may keep nothing, so whatever happens to newer subscriptions, the open one is read
+    /// until one of them opens.
     #[test]
     fn mailboxes_that_change_twice_are_never_unread() {
         use std::io::BufRead;
@@ -2635,6 +2648,7 @@ mod tests {
         settings.web_app_url = "http://localhost:1".into();
         settings.stun_url = String::new();
         let mut gateway = Gateway::new(Startup::for_test(dir, state, Policy::none())).unwrap();
+        gateway.node_ready_for_test("env-1");
 
         // A subscription, not answered yet.
         let subscribed = || {

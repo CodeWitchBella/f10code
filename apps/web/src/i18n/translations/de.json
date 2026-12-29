@@ -2832,6 +2832,7 @@
   ],
   "af6e26f55b8534f4": ["Stelle sicher, dass T3 Code auf ", ["host"], " läuft."],
   "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
+  "f764f4d46420c74b": "Versuche es später erneut. Andere Geräte in diesem Netzwerk teilen sich das Limit von ntfy.",
   "d794ec1b0592d85a": "Dieses Gerät",
   "77cf0dd437e97fc8": ["T3 Code auf ", ["host"]],
   "19525502f7f9d83d": "Ursache",
@@ -23082,8 +23083,7 @@
     ["host"],
     " signalisiert."
   ],
-  "404d37bf1d50ccca": "ntfy begrenzt Anfragen pro Netzwerkadresse. Wenn sich hier auch andere Geräte verbinden, warten Sie eine Minute.",
-  "352c28176f9da031": "Warte eine Minute und versuche es dann erneut.",
+  "216d509f7e501c7e": "ntfy begrenzt Anfragen pro Netzwerkadresse. Wenn sich hier auch andere Geräte verbinden, versuche es später erneut.",
   "f3b223e1dd2cd203": [
     "Stelle sicher, dass T3 Code auf ",
     ["host"],
@@ -23169,7 +23169,7 @@
   "796957808d18cdd1": "Dieses Gerät hat seine Schlüssel für diese Umgebung verloren. Kopple es erneut mit einem neuen Kopplungslink.",
   "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
   "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
-  "4354fa05d8cdbe4f": "ntfy-Ratenlimit erreicht, warte eine Minute.",
+  "93cc93f479c87c87": "ntfy-Ratenlimit erreicht, versuche es später erneut.",
   "6b22e9b59e4bcbdb": [
     "Der Signalisierungsserver für ",
     ["host"],
@@ -24076,7 +24076,7 @@
   "735fcae7c396fb15": "Das Gateway ist ausgelastet: Höchstens 16 Kopplungslinks können offen sein, und es läuft jeweils nur ein Test.",
   "89d5b4177ea83ea7": "Das Themenpräfix kann nicht geändert werden, solange ein entferntes Gerät gekoppelt ist, ein Kopplungslink offen ist oder ein Gast Zugriff hat. Widerrufe sie zuerst.",
   "1fbf9cccdeb93226": "Die Richtlinie deiner Organisation erlaubt das nicht.",
-  "62a0c6e1dc52dc86": "ntfy-Ratenlimit erreicht, warte eine Minute",
+  "437646428eb61437": "ntfy-Ratenlimit erreicht, versuche es später erneut",
   "87541bcfd4a7d21a": "Lege zuerst den ntfy-Server, das Themenpräfix und die Web-App-URL fest.",
   "f4fd91db0f88fa77": "Lege zuerst eine gültige Web-App-URL fest.",
   "f2e3d24247165457": "Das Gateway kann das gerade nicht tun.",
@@ -24089,7 +24089,7 @@
   "f7a0773745181408": "Andere können Postfächer nicht lesen",
   "0acfaa8d8a6c75ad": "Andere können keine Antworten senden",
   "1ee55356caac249d": "Große Nachrichten und Anhänge werden abgelehnt",
-  "acb37bd7ceac4cd4": "Nachrichten werden nicht für spätere Leser aufbewahrt",
+  "bae1a300379e2bc6": "Anfragen werden für einen gerade startenden Computer aufbewahrt",
   "d8794bd795198018": "der ntfy-Server ist nicht erreichbar",
   "bcb9ad9190896112": "ntfy hat das Token abgelehnt oder verlangt eines",
   "2c5ca61615e49ad8": "ntfy hat unerwartet geantwortet",
@@ -24141,7 +24141,8 @@
   "1e5252729203a8b4": "Der ntfy-Zugriff des Tokens muss Themen mit diesem Präfix abdecken.",
   "0d28ea0c004de32a": "Die Postfach-Topics dieser Umgebung beginnen damit.",
   "a1e15598c5447e2f": "Für diese Umgebung erzeugt und mit deiner ersten Änderung hier gespeichert.",
-  "0322b6c5382f3cc5": "ntfy-Ratenlimit erreicht, warte eine Minute, bevor du erneut testest. Prüfungen, die es getroffen hat, erscheinen als fehlgeschlagen.",
+  "b338220659d0b659": "ntfy-Ratenlimit erreicht, teste später erneut. Prüfungen, die es getroffen hat, erscheinen als fehlgeschlagen.",
+  "ea6f601db146aa32": "Dieser ntfy-Server bewahrt keine Anfragen auf. Ein Computer, der gerade startet, wird daher eventuell erst beim nächsten Versuch erreicht.",
   "fe24293583c80cc0": "Gerät koppeln (Ende-zu-Ende-verschlüsselt)",
   "48f75293cfa214f0": "Erstelle einen einmaligen Link. Das Gerät, das ihn öffnet, koppelt sich über eine verschlüsselte Verbindung, die der ntfy-Server nicht lesen kann.",
   "e6edebd35d5ead3d": "Öffne diesen Link in der F10 Code Web-App oder Desktop-App auf dem Gerät, das du koppeln willst. Er funktioniert einmal.",
@@ -24149,7 +24150,7 @@
   "a40be93fb91b3b30": "Nur lesen: Nur ein Gerät mit allen Berechtigungen kann diese Einstellungen ändern, denn sie bestimmen, wohin Kopplungslinks und das ntfy-Token gehen.",
   "5acaf61225717fe3": "Standard verwenden",
   "a4303b4798e08d65": "ntfy-Server einrichten",
-  "0ac3beb950810c64": "Führe diese Befehle auf dem ntfy-Server aus und füge dann oben das ausgegebene Token ein. Seine server.yml muss Zugriff standardmäßig verweigern, keinen Cache behalten und Anhänge abschalten.",
+  "add906375ae18d37": "Führe diese Befehle auf dem ntfy-Server aus und füge dann oben das ausgegebene Token ein. Seine server.yml muss Zugriff standardmäßig verweigern, Anhänge abschalten und Nachrichten eine Minute lang aufbewahren (cache-duration: \"1m\").",
   "4c294187887352d2": "Die Stufe gibt dieser Umgebung eigene, höhere Anfragelimits, damit Geräte im selben Netzwerk das Budget, aus dem sie antwortet, nicht aufbrauchen können.",
   "b8935bf1d9960871": [
     "Die Ende-zu-Ende-verschlüsselte Route zu ",
@@ -24671,7 +24672,7 @@
   "38615515b858623b": "Neue Verbindungen schlagen fehl: Der ntfy-Server ist nicht erreichbar.",
   "2668c2ec939198d2": "Neue Verbindungen schlagen fehl: ntfy hat das Token abgelehnt oder verlangt eines.",
   "b38361b8437c5fff": "Neue Verbindungen schlagen fehl: ntfy erlaubt dieser Umgebung nicht, ihre Postfächer zu lesen oder in f10-reply-* zu schreiben. Prüfe die Berechtigungen des Tokens auf dem ntfy-Server. „Testen“ zeigt, welche fehlt.",
-  "30e0d470f922f47b": "Neue Verbindungen sind pausiert: Das Ratenlimit von ntfy wurde erreicht. Warte eine Minute.",
+  "52a7f64643208982": "Neue Verbindungen sind pausiert, bis ntfy sein Ratenlimit aufhebt.",
   "e05eb3595394738b": "Neue Verbindungen schlagen fehl: ntfy hat unerwartet geantwortet.",
   "b59ef9a2b61b977b": "ntfy erlaubt dieser Umgebung nicht, ihre Postfächer zu lesen oder in f10-reply-* zu schreiben"
 }

@@ -7183,6 +7183,7 @@
   ],
   "af6e26f55b8534f4": ["Stelle sicher, dass T3 Code auf ", ["host"], " läuft."],
   "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
+  "f764f4d46420c74b": "Versuche es später erneut. Andere Geräte in diesem Netzwerk teilen sich das Limit von ntfy.",
   "77cf0dd437e97fc8": ["T3 Code auf ", ["host"]],
   "19525502f7f9d83d": "Ursache",
   "142615b813f083e3": "HTTP-Status",
@@ -14414,8 +14415,7 @@
     ["host"],
     " signalisiert."
   ],
-  "404d37bf1d50ccca": "ntfy begrenzt Anfragen pro Netzwerkadresse. Wenn sich hier auch andere Geräte verbinden, warten Sie eine Minute.",
-  "352c28176f9da031": "Warte eine Minute und versuche es dann erneut.",
+  "216d509f7e501c7e": "ntfy begrenzt Anfragen pro Netzwerkadresse. Wenn sich hier auch andere Geräte verbinden, versuche es später erneut.",
   "f3b223e1dd2cd203": [
     "Stelle sicher, dass T3 Code auf ",
     ["host"],
@@ -14501,7 +14501,7 @@
   "796957808d18cdd1": "Dieses Gerät hat seine Schlüssel für diese Umgebung verloren. Kopple es erneut mit einem neuen Kopplungslink.",
   "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
   "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
-  "4354fa05d8cdbe4f": "ntfy-Ratenlimit erreicht, warte eine Minute.",
+  "93cc93f479c87c87": "ntfy-Ratenlimit erreicht, versuche es später erneut.",
   "6b22e9b59e4bcbdb": [
     "Der Signalisierungsserver für ",
     ["host"],

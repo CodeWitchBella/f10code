@@ -7227,6 +7227,7 @@
   ],
   "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
+  "f764f4d46420c74b": "Réessayez plus tard. Les autres appareils de ce réseau partagent la limite de ntfy.",
   "77cf0dd437e97fc8": ["T3 Code sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "Statut HTTP",
@@ -14420,8 +14421,7 @@
     ["host"],
     " signale."
   ],
-  "404d37bf1d50ccca": "ntfy limite les requêtes par adresse réseau. Si d'autres appareils ici se connectent aussi, attendez une minute.",
-  "352c28176f9da031": "Attendez une minute, puis réessayez.",
+  "216d509f7e501c7e": "ntfy limite les requêtes par adresse réseau. Si d'autres appareils ici se connectent aussi, réessayez plus tard.",
   "f3b223e1dd2cd203": [
     "Vérifiez que T3 Code tourne sur ",
     ["host"],
@@ -14507,7 +14507,7 @@
   "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
   "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
   "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
-  "4354fa05d8cdbe4f": "Limite de débit ntfy atteinte, attendez une minute.",
+  "93cc93f479c87c87": "Limite de débit ntfy atteinte, réessayez plus tard.",
   "6b22e9b59e4bcbdb": [
     "Le serveur de signalisation de ",
     ["host"],

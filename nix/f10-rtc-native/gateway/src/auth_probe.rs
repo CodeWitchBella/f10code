@@ -1,8 +1,9 @@
 //! `f10-auth` `settings.test` (port of the server's `signalingChecks.ts`): checks an ntfy server
-//! against what end-to-end encrypted signaling relies on (the ACLs, the body limit, no message
-//! cache). ntfy's config is not trusted; its behaviour is tested. ntfy's per-IP budget is shared
-//! with the environment's own signaling, so the run uses two fresh topics and seven requests (five
-//! without a token), and stops at the first 429. Runs on its own thread; nothing it logs carries a topic, URL or token.
+//! against what end-to-end encrypted signaling relies on (the ACLs, the body limit) and whether it
+//! keeps a message for a later reader, which it may or may not. ntfy's config is not trusted; its
+//! behaviour is tested. ntfy's per-IP budget is shared with the environment's own signaling, so the
+//! run uses two fresh topics and seven requests (five without a token), and stops at the first 429.
+//! Runs on its own thread; nothing it logs carries a topic, URL or token.
 
 use std::io::Read;
 use std::time::{Duration, Instant};
@@ -27,7 +28,6 @@ const CHECK_IDS: &[&str] = &[
     "anon-read-mailbox-denied",
     "anon-publish-reply-denied",
     "body-limit",
-    "no-cache",
 ];
 /// Without a token the environment reads mailboxes and writes replies as anyone (an open server
 /// such as F10's), so these checks would only report what that mode needs.
@@ -81,8 +81,8 @@ pub fn run(ntfy: &Ntfy, topic_prefix: &str, live: bool) -> Result<Value, ProbeEr
     let bearer = (!ntfy.token.is_empty()).then(|| format!("Bearer {}", ntfy.token));
     let mut checks = Checks(Vec::new());
 
-    // Anyone may write to a mailbox. Unlike a real frame this one asks to be cached, so the
-    // environment's poll below catches a server that keeps messages.
+    // Anyone may write to a mailbox. Like an offer this one may be kept, so the environment's poll
+    // below sees whether the server does.
     let anon_publish = status_of(
         agent
             .post(format!("{base}/{mailbox}"))
@@ -109,26 +109,24 @@ pub fn run(ntfy: &Ntfy, topic_prefix: &str, live: bool) -> Result<Value, ProbeEr
         None,
     );
 
-    // The environment reads its mailboxes, and nothing published before it read is kept.
+    // The environment reads its mailboxes, and what was published before if the server keeps it.
     let mut poll = agent.get(format!("{base}/{mailbox}/json?poll=1&since=all"));
     if let Some(bearer) = &bearer {
         poll = poll.header("Authorization", bearer);
     }
-    let (poll_status, poll_clean) = match poll.call() {
+    let (poll_status, kept) = match poll.call() {
         Ok(response) => {
             let status = response.status().as_u16();
             let mut body = String::new();
-            let read = response
+            let _ = response
                 .into_body()
                 .into_reader()
                 .take(1 << 20)
-                .read_to_string(&mut body)
-                .is_ok();
-            let clean = read
-                && !body
-                    .lines()
-                    .any(|line| line.contains("\"event\":\"message\""));
-            (Some(status), clean)
+                .read_to_string(&mut body);
+            let kept = body
+                .lines()
+                .any(|line| line.contains("\"event\":\"message\""));
+            (Some(status), kept)
         }
         Err(_) => (None, false),
     };
@@ -202,12 +200,10 @@ pub fn run(ntfy: &Ntfy, topic_prefix: &str, live: bool) -> Result<Value, ProbeEr
         None,
     );
 
-    checks.add(
-        "no-cache",
-        is_ok(poll_status) && poll_clean,
-        poll_status,
-        None,
-    );
+    // Not a fault when it doesn't: the app says what is slower then.
+    if is_ok(poll_status) {
+        checks.add("retention", kept, None, Some("other-check"));
+    }
     Ok(json!({ "checks": checks.0 }))
 }
 

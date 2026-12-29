@@ -74,7 +74,7 @@ struct Rate {
 /// Every answer or refusal to a guest is an ntfy publish from the budget devices reconnect with, and
 /// a guest link is held by anyone it was passed on to. So guests get a part of the smallest limits
 /// F10 documents for a computer without a token (docs/user/remote-access-encrypted.md and
-/// docs/operations/08_f10-ntfy.md): 30 requests, then one every 10 s, and 500 messages a day.
+/// docs/operations/08_f10-ntfy.md): 30 requests, then one every 10 s.
 const GUESTS: Rate = Rate {
     burst: 12,
     every_ms: 30_000,

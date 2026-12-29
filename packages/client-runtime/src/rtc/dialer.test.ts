@@ -17,7 +17,6 @@ import {
 } from "@t3tools/shared/rtc/protocol";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
@@ -355,7 +354,7 @@ describe("RtcDialer", () => {
       expect(ntfy.publishes).toEqual([
         {
           headers: ["content-type: text/plain", "content-length"],
-          search: "?cache=no&firebase=no",
+          search: "?firebase=no",
         },
       ]);
     }),
@@ -429,35 +428,43 @@ describe("RtcDialer", () => {
     }),
   );
 
-  it.effect("re-sends a reconnect offer that an environment still starting missed", () =>
+  it.effect("a dial sends one offer, and a late answer to an earlier dial is not a bad one", () =>
     Effect.gen(function* () {
       const { environment, client, pins } = yield* makeParties;
-      const offers: Array<string> = [];
-      const firstMissed = yield* Deferred.make<void>();
+      const offers: Array<{ readonly nonce: string; readonly reply: string }> = [];
+      const offered = yield* Queue.unbounded<void>();
+      const answer = (re: string, sdp: string) =>
+        Effect.flatMap(answerSdp(sdp), (sdp) => sealAnswer(environment, client, { re, sdp }));
       const ntfy = makeNtfy((topic, frame) =>
         Effect.gen(function* () {
           if (topic !== DEVICE_MAILBOX) return;
-          offers.push(Base64Url.encode(frame));
-          if (offers.length === 1) return yield* Deferred.succeed(firstMissed, undefined);
           const offer = yield* openOffer(frame, environment, client);
-          yield* ntfy.deliver(
-            offer.reply,
-            yield* sealAnswer(environment, client, { re: offer.nonce, sdp: yield* answerSdp("a") }),
-          );
+          offers.push(offer);
+          if (offers.length > 1) {
+            yield* ntfy.deliver(offer.reply, yield* answer(offers[0]!.nonce, "late"));
+          }
+          if (offers.length > 2) yield* ntfy.deliver(offer.reply, yield* answer(offer.nonce, "a"));
+          Queue.offerUnsafe(offered, undefined);
         }),
       );
-      const { peer, layer: peers } = makePeer();
-      const opened = yield* Effect.gen(function* () {
-        const dial = yield* Effect.forkChild(
-          RtcDialer.dial({ environmentId: ENV, pins, keys: client, query: "" }),
-        );
-        yield* Deferred.await(firstMissed);
-        yield* TestClock.adjust("5 seconds");
-        return yield* Fiber.join(dial);
+      const { peer, applied, layer: peers } = makePeer();
+      const dial = RtcDialer.dial({ environmentId: ENV, pins, keys: client, query: "" });
+      yield* Effect.gen(function* () {
+        for (const count of [1, 2]) {
+          const dialing = yield* Effect.forkChild(Effect.flip(dial));
+          yield* Queue.take(offered);
+          yield* TestClock.adjust("15 seconds");
+          expect(yield* Fiber.join(dialing)).toMatchObject({ reason: "no_answer" });
+          expect(offers).toHaveLength(count);
+        }
+        expect(yield* dial).toBe(peer);
+        expect(applied).toEqual([yield* answerSdp("a")]);
+        expect(new Set(offers.map((offer) => offer.reply)).size).toBe(1);
+
+        RtcDialer.forgetDials(ENV, DEVICE_MAILBOX);
+        yield* dial;
+        expect(offers[3]!.reply).not.toBe(offers[0]!.reply);
       }).pipe(Effect.provide([ntfy.layer, peers]));
-      expect(opened).toBe(peer);
-      expect(offers).toHaveLength(2);
-      expect(offers[1]).toBe(offers[0]);
     }),
   );
 
@@ -657,7 +664,7 @@ describe("RtcDialer", () => {
     }),
   );
 
-  it.effect("pairs with the keys the link pins at the verified answer, re-sending the offer", () =>
+  it.effect("pairs with the keys the link pins at the verified answer", () =>
     Effect.gen(function* () {
       const { environment, attacker } = yield* makeParties;
       const compressed = (key: string) => Option.getOrThrow(compressPublicKey(key));
@@ -707,11 +714,8 @@ describe("RtcDialer", () => {
                 pairingCode: CODE,
               }).pipe(Effect.orDie);
             });
-          // The environment isn't reading the mailbox yet; a hostile ntfy that knows the code
-          // answers with its own keys, which the link doesn't pin.
-          if (offers.length === 1) {
-            return yield* ntfy.deliver(offer.reply, yield* pairAnswer(attacker));
-          }
+          // A hostile ntfy that knows the code answers with its own keys, which the link doesn't pin.
+          yield* ntfy.deliver(offer.reply, yield* pairAnswer(attacker));
           yield* ntfy.deliver(offer.reply, yield* pairAnswer(environment));
         }),
       );
@@ -723,14 +727,12 @@ describe("RtcDialer", () => {
           RtcDialer.pair({ link, keys, query: "", label: "Laptop" }),
         );
         yield* Queue.take(ignored);
-        yield* TestClock.adjust("4 seconds");
         return yield* Fiber.join(dial);
       }).pipe(
         Effect.provide([ntfy.layer, peers, logs]),
         Effect.provideService(References.MinimumLogLevel, "Debug"),
       );
-      expect(offers).toHaveLength(2);
-      expect(offers[1]).toBe(offers[0]);
+      expect(offers).toHaveLength(1);
       expect(pairing.environmentId).toBe(ENV);
       expect(pairing.pins).toEqual({
         nt: NTFY_URL,

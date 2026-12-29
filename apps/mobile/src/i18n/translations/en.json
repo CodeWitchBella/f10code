@@ -7111,6 +7111,7 @@
   ],
   "af6e26f55b8534f4": ["Make sure T3 Code is running on ", ["host"], "."],
   "908211dc25baaa25": "Retry. If it keeps failing, copy the diagnostics.",
+  "f764f4d46420c74b": "Try again later. Other devices on this network share ntfy's limit.",
   "77cf0dd437e97fc8": ["T3 Code on ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "HTTP status",
@@ -14182,8 +14183,7 @@
     ["host"],
     " signals through."
   ],
-  "404d37bf1d50ccca": "ntfy limits requests per network address. If other devices here dial too, wait a minute.",
-  "352c28176f9da031": "Wait a minute, then retry.",
+  "216d509f7e501c7e": "ntfy limits requests per network address. If other devices here connect too, try again later.",
   "f3b223e1dd2cd203": [
     "Make sure T3 Code is running on ",
     ["host"],
@@ -14269,7 +14269,7 @@
   "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
   "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
   "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
-  "4354fa05d8cdbe4f": "ntfy rate limit hit, wait a minute.",
+  "93cc93f479c87c87": "ntfy rate limit hit, try again later.",
   "6b22e9b59e4bcbdb": [
     "The signaling server for ",
     ["host"],

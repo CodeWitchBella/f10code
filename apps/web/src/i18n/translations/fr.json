@@ -2830,6 +2830,7 @@
   ],
   "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
+  "f764f4d46420c74b": "Réessayez plus tard. Les autres appareils de ce réseau partagent la limite de ntfy.",
   "d794ec1b0592d85a": "Cet appareil",
   "77cf0dd437e97fc8": ["T3 Code sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
@@ -23134,8 +23135,7 @@
     ["host"],
     " signale."
   ],
-  "404d37bf1d50ccca": "ntfy limite les requêtes par adresse réseau. Si d'autres appareils ici se connectent aussi, attendez une minute.",
-  "352c28176f9da031": "Attendez une minute, puis réessayez.",
+  "216d509f7e501c7e": "ntfy limite les requêtes par adresse réseau. Si d'autres appareils ici se connectent aussi, réessayez plus tard.",
   "f3b223e1dd2cd203": [
     "Vérifiez que T3 Code tourne sur ",
     ["host"],
@@ -23221,7 +23221,7 @@
   "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
   "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
   "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
-  "4354fa05d8cdbe4f": "Limite de débit ntfy atteinte, attendez une minute.",
+  "93cc93f479c87c87": "Limite de débit ntfy atteinte, réessayez plus tard.",
   "6b22e9b59e4bcbdb": [
     "Le serveur de signalisation de ",
     ["host"],
@@ -24150,7 +24150,7 @@
   "735fcae7c396fb15": "La passerelle est occupée : 16 liens d'association au plus peuvent être ouverts, et un seul test s'exécute à la fois.",
   "89d5b4177ea83ea7": "Le préfixe de sujet ne peut pas changer tant qu’un appareil distant est associé, qu’un lien d’association est ouvert ou qu’un invité a accès. Révoquez-les d’abord.",
   "1fbf9cccdeb93226": "La stratégie de votre organisation ne le permet pas.",
-  "62a0c6e1dc52dc86": "limite de débit ntfy atteinte, attendez une minute",
+  "437646428eb61437": "limite de débit ntfy atteinte, réessayez plus tard",
   "87541bcfd4a7d21a": "Définissez d'abord le serveur ntfy, le préfixe de sujet et l'URL de l'app web.",
   "f4fd91db0f88fa77": "Définissez d'abord une URL d'app web valide.",
   "f2e3d24247165457": "La passerelle ne peut pas le faire pour le moment.",
@@ -24163,7 +24163,7 @@
   "f7a0773745181408": "Les autres ne peuvent pas lire les boîtes aux lettres",
   "0acfaa8d8a6c75ad": "Les autres ne peuvent pas publier de réponses",
   "1ee55356caac249d": "Les gros messages et les pièces jointes sont refusés",
-  "acb37bd7ceac4cd4": "Les messages ne sont pas conservés pour des lecteurs ultérieurs",
+  "bae1a300379e2bc6": "Les requêtes sont conservées pour un ordinateur en cours de démarrage",
   "d8794bd795198018": "le serveur ntfy est injoignable",
   "bcb9ad9190896112": "ntfy a refusé le jeton ou en exige un",
   "2c5ca61615e49ad8": "ntfy a répondu de façon inattendue",
@@ -24211,7 +24211,8 @@
   "1e5252729203a8b4": "L’accès ntfy du jeton doit couvrir les sujets avec ce préfixe.",
   "0d28ea0c004de32a": "Les sujets des boîtes aux lettres de cet environnement commencent par ce préfixe.",
   "a1e15598c5447e2f": "Généré pour cet environnement et enregistré avec votre première modification ici.",
-  "0322b6c5382f3cc5": "Limite de débit ntfy atteinte, attendez une minute avant de tester à nouveau. Les vérifications concernées apparaissent en échec.",
+  "b338220659d0b659": "Limite de débit ntfy atteinte, testez à nouveau plus tard. Les vérifications concernées apparaissent en échec.",
+  "ea6f601db146aa32": "Ce serveur ntfy ne conserve pas les requêtes : un ordinateur en cours de démarrage peut n'être joint qu'à la tentative suivante.",
   "fe24293583c80cc0": "Appairer un appareil (chiffré de bout en bout)",
   "48f75293cfa214f0": "Créez un lien à usage unique. L’appareil qui l’ouvre s’appaire via une connexion chiffrée que le serveur ntfy ne peut pas lire.",
   "e6edebd35d5ead3d": "Ouvrez ce lien dans l’application web ou de bureau F10 Code sur l’appareil à appairer. Il ne fonctionne qu’une fois.",
@@ -24219,7 +24220,7 @@
   "a40be93fb91b3b30": "Lecture seule : seul un appareil qui détient toutes les autorisations peut modifier ces réglages, car ils déterminent où vont les liens d'association et le jeton ntfy.",
   "5acaf61225717fe3": "Utiliser la valeur par défaut",
   "a4303b4798e08d65": "Configuration du serveur ntfy",
-  "0ac3beb950810c64": "Exécutez ces commandes sur le serveur ntfy, puis collez ci-dessus le jeton affiché. Son server.yml doit refuser l’accès par défaut, ne garder aucun cache et désactiver les pièces jointes.",
+  "add906375ae18d37": "Exécutez ces commandes sur le serveur ntfy, puis collez ci-dessus le jeton affiché. Son server.yml doit refuser l’accès par défaut, désactiver les pièces jointes et conserver les messages une minute (cache-duration: \"1m\").",
   "4c294187887352d2": "Le palier donne à cet environnement ses propres limites de requêtes, plus élevées, afin que les appareils du même réseau ne puissent pas épuiser le budget avec lequel il répond.",
   "b8935bf1d9960871": [
     "Supprimer la route chiffrée de bout en bout vers ",
@@ -24743,7 +24744,7 @@
   "38615515b858623b": "Les nouvelles connexions échouent : le serveur ntfy est injoignable.",
   "2668c2ec939198d2": "Les nouvelles connexions échouent : ntfy a refusé le jeton ou en exige un.",
   "b38361b8437c5fff": "Les nouvelles connexions échouent : ntfy n’autorise pas cet environnement à lire ses boîtes aux lettres ou à écrire dans f10-reply-*. Vérifiez les autorisations du jeton sur le serveur ntfy. « Tester » indique celle qui manque.",
-  "30e0d470f922f47b": "Les nouvelles connexions sont en pause : la limite de débit de ntfy est atteinte. Patientez une minute.",
+  "52a7f64643208982": "Les nouvelles connexions sont en pause jusqu'à ce que ntfy lève sa limite de débit.",
   "e05eb3595394738b": "Les nouvelles connexions échouent : ntfy a répondu de manière inattendue.",
   "b59ef9a2b61b977b": "ntfy n’autorise pas cet environnement à lire ses boîtes aux lettres ou à écrire dans f10-reply-*"
 }

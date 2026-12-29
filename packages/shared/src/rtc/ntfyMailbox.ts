@@ -12,6 +12,7 @@ import {
   type HttpClientResponse,
 } from "effect/http";
 import * as Option from "effect/Option";
+import * as Random from "effect/Random";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -145,25 +146,40 @@ const checkTopics = (operation: NtfyMailboxError["operation"], topics: ReadonlyA
     : Effect.fail(failure(operation, "protocol"));
 
 /**
- * Publishes one frame. Nothing is cached for later subscribers or forwarded to push providers:
- * ntfy reads `cache` and `firebase` from the query as it does from its `Cache`/`Firebase` headers.
+ * Publishes one frame. `keep` lets ntfy hold it for an environment that starts reading a little
+ * later; only for offers, nothing else is worth reading late. ntfy reads `cache` and `firebase`
+ * from the query as it does from its headers.
  * @public
  */
 export const publish = Effect.fn("NtfyMailbox.publish")(function* (
   config: NtfyMailboxConfig,
   topic: string,
   frame: Uint8Array,
+  options?: { readonly keep?: boolean },
 ) {
   yield* checkTopics("publish", [topic]);
   const body = yield* encodeFrameBody(frame);
   const client = yield* HttpClient.HttpClient;
   const httpRequest = request(config, (base) =>
     HttpClientRequest.post(`${base}/${topic}`).pipe(
-      HttpClientRequest.setUrlParams({ cache: "no", firebase: "no" }),
+      HttpClientRequest.setUrlParams({
+        ...(options?.keep === true ? {} : { cache: "no" }),
+        firebase: "no",
+      }),
       HttpClientRequest.bodyText(body, "text/plain"),
     ),
   );
-  yield* execute(client, "publish", httpRequest).pipe(
+  const send = execute(client, "publish", httpRequest);
+  yield* send.pipe(
+    // Under load ntfy's in-memory store sometimes fails to keep a message (500). Once more is
+    // enough for that, and no burst when the server is down.
+    Effect.catchIf(
+      (error) => (error.httpStatus ?? 0) >= 500,
+      () =>
+        Effect.flatMap(Random.nextIntBetween(500, 1_500), (delay) =>
+          Effect.andThen(Effect.sleep(delay), send),
+        ),
+    ),
     Effect.timeoutOrElse({
       duration: PUBLISH_TIMEOUT,
       orElse: () => Effect.fail(failure("publish", "unreachable")),

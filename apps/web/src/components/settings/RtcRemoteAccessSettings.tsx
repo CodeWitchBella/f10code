@@ -78,7 +78,7 @@ const CHECK_LABELS: Record<RtcSignalingCheckId, Msg | string> = {
   "anon-read-mailbox-denied": msg("Others cannot read mailboxes"),
   "anon-publish-reply-denied": msg("Others cannot post replies"),
   "body-limit": msg("Large messages and attachments are refused"),
-  "no-cache": msg("Messages are not kept for later readers"),
+  retention: msg("Requests are kept for a computer that is just starting"),
 };
 
 const FAILURE_LABELS: Record<RtcSignalingFailureCategory, Msg | string> = {
@@ -88,7 +88,7 @@ const FAILURE_LABELS: Record<RtcSignalingFailureCategory, Msg | string> = {
     "ntfy doesn't allow this environment to read its mailboxes or to write to f10-reply-*",
   ),
   protocol: msg("ntfy answered unexpectedly"),
-  rate_limited: msg("ntfy rate limit hit, wait a minute"),
+  rate_limited: msg("ntfy rate limit hit, try again later"),
   keys_unavailable: msg("this environment's encryption keys could not be loaded"),
 };
 
@@ -124,18 +124,17 @@ function RtcSignalingTestResults({
 }) {
   const gt = useGT();
   const m = useMessages();
+  // ntfy may keep nothing: a note, not a failure.
+  const listed = checks.filter((check) => check.id !== "retention" || check.ok);
   return (
     <div className="space-y-2">
       {rtcTestHitRateLimit(checks) ? (
         <p role="alert" className="text-xs text-warning">
-          <T>
-            ntfy rate limit hit, wait a minute before testing again. Checks that hit it show as
-            failed.
-          </T>
+          <T>ntfy rate limit hit, test again later. Checks that hit it show as failed.</T>
         </p>
       ) : null}
       <ul className="grid gap-1 text-xs">
-        {checks.map((check) => (
+        {listed.map((check) => (
           <li
             key={check.id}
             className={cn(
@@ -162,6 +161,14 @@ function RtcSignalingTestResults({
           </li>
         ))}
       </ul>
+      {listed.length < checks.length ? (
+        <p className="text-xs text-muted-foreground">
+          <T>
+            This ntfy server doesn't keep requests, so a computer that is just starting may be
+            reached only at the next try.
+          </T>
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -816,7 +823,8 @@ export function RtcRemoteAccessForm({
             <p className="text-xs text-muted-foreground">
               <T>
                 Run these on the ntfy server, then paste the token it prints above. Its server.yml
-                must deny access by default, keep no cache and turn attachments off.
+                must deny access by default, turn attachments off and keep messages for one minute
+                (cache-duration: "1m").
               </T>
             </p>
             <p className="text-xs text-muted-foreground">

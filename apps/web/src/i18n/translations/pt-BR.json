@@ -2815,6 +2815,7 @@
   ],
   "af6e26f55b8534f4": ["Verifique se o T3 Code está em execução em ", ["host"], "."],
   "908211dc25baaa25": "Tente novamente. Se continuar falhando, copie o diagnóstico.",
+  "f764f4d46420c74b": "Tente novamente mais tarde. Outros dispositivos nesta rede compartilham o limite do ntfy.",
   "d794ec1b0592d85a": "Este dispositivo",
   "77cf0dd437e97fc8": ["T3 Code em ", ["host"]],
   "19525502f7f9d83d": "Causa",
@@ -23059,8 +23060,7 @@
     ["host"],
     " faz a sinalização."
   ],
-  "404d37bf1d50ccca": "O ntfy limita as solicitações por endereço de rede. Se outros dispositivos aqui também estiverem se conectando, aguarde um minuto.",
-  "352c28176f9da031": "Aguarde um minuto e tente novamente.",
+  "216d509f7e501c7e": "O ntfy limita as solicitações por endereço de rede. Se outros dispositivos aqui também estiverem se conectando, tente novamente mais tarde.",
   "f3b223e1dd2cd203": [
     "Confira se o T3 Code está em execução em ",
     ["host"],
@@ -23146,7 +23146,7 @@
   "796957808d18cdd1": "Este dispositivo perdeu as chaves deste ambiente. Pareie-o de novo com um novo link de pareamento.",
   "54cffba0bfe1bb20": "Este app não consegue abrir conexões criptografadas de ponta a ponta.",
   "fea14004c9ea4a1c": [["host"], " recusou a conexão: ", ["reason"]],
-  "4354fa05d8cdbe4f": "Limite de taxa do ntfy atingido, aguarde um minuto.",
+  "93cc93f479c87c87": "Limite de taxa do ntfy atingido, tente novamente mais tarde.",
   "6b22e9b59e4bcbdb": [
     "O servidor de sinalização de ",
     ["host"],
@@ -24075,7 +24075,7 @@
   "735fcae7c396fb15": "O gateway está ocupado: no máximo 16 links de pareamento podem estar abertos, e só um teste roda por vez.",
   "89d5b4177ea83ea7": "O prefixo de tópico não pode mudar enquanto houver um dispositivo remoto pareado, um link de pareamento aberto ou um convidado com acesso. Revogue-os primeiro.",
   "1fbf9cccdeb93226": "A política da sua organização não permite isso.",
-  "62a0c6e1dc52dc86": "limite de taxa do ntfy atingido, aguarde um minuto",
+  "437646428eb61437": "limite de taxa do ntfy atingido, tente novamente mais tarde",
   "87541bcfd4a7d21a": "Defina primeiro o servidor ntfy, o prefixo de tópico e a URL do app web.",
   "f4fd91db0f88fa77": "Defina primeiro uma URL válida do app web.",
   "f2e3d24247165457": "O gateway não pode fazer isso agora.",
@@ -24088,7 +24088,7 @@
   "f7a0773745181408": "Outros não podem ler as caixas postais",
   "0acfaa8d8a6c75ad": "Outros não podem publicar respostas",
   "1ee55356caac249d": "Mensagens grandes e anexos são recusados",
-  "acb37bd7ceac4cd4": "As mensagens não ficam guardadas para leitores posteriores",
+  "bae1a300379e2bc6": "As solicitações ficam guardadas para um computador que está iniciando",
   "d8794bd795198018": "o servidor ntfy não pode ser acessado",
   "bcb9ad9190896112": "o ntfy rejeitou o token ou exige um",
   "2c5ca61615e49ad8": "o ntfy respondeu de forma inesperada",
@@ -24136,7 +24136,8 @@
   "1e5252729203a8b4": "O acesso ntfy do token deve abranger tópicos com este prefixo.",
   "0d28ea0c004de32a": "Os tópicos de caixa postal deste ambiente começam com ele.",
   "a1e15598c5447e2f": "Gerado para este ambiente e salvo com sua primeira alteração aqui.",
-  "0322b6c5382f3cc5": "Limite de taxa do ntfy atingido, aguarde um minuto antes de testar novamente. As verificações afetadas aparecem como falhas.",
+  "b338220659d0b659": "Limite de taxa do ntfy atingido, teste novamente mais tarde. As verificações afetadas aparecem como falhas.",
+  "ea6f601db146aa32": "Este servidor ntfy não guarda as solicitações, então um computador que está iniciando pode só ser alcançado na próxima tentativa.",
   "fe24293583c80cc0": "Parear um dispositivo (criptografado de ponta a ponta)",
   "48f75293cfa214f0": "Crie um link de uso único. O dispositivo que o abrir é pareado por uma conexão criptografada que o servidor ntfy não consegue ler.",
   "e6edebd35d5ead3d": "Abra este link no aplicativo web ou para desktop do F10 Code no dispositivo que deseja parear. Ele funciona uma vez.",
@@ -24144,7 +24145,7 @@
   "a40be93fb91b3b30": "Somente leitura: só um dispositivo com todas as permissões pode alterar estas configurações, porque elas decidem para onde vão os links de pareamento e o token do ntfy.",
   "5acaf61225717fe3": "Usar padrão",
   "a4303b4798e08d65": "Configuração do servidor ntfy",
-  "0ac3beb950810c64": "Execute estes comandos no servidor ntfy e cole acima o token exibido. O server.yml dele deve negar acesso por padrão, não manter cache e desativar anexos.",
+  "add906375ae18d37": "Execute estes comandos no servidor ntfy e cole acima o token exibido. O server.yml dele deve negar acesso por padrão, desativar anexos e guardar as mensagens por um minuto (cache-duration: \"1m\").",
   "4c294187887352d2": "O nível dá a este ambiente limites de solicitações próprios e mais altos, para que dispositivos na mesma rede não esgotem o orçamento com que ele responde.",
   "b8935bf1d9960871": [
     "Remover a rota criptografada de ponta a ponta para ",
@@ -24668,7 +24669,7 @@
   "38615515b858623b": "Novas conexões falham: não é possível alcançar o servidor ntfy.",
   "2668c2ec939198d2": "Novas conexões falham: o ntfy rejeitou o token ou exige um.",
   "b38361b8437c5fff": "Novas conexões falham: o ntfy não permite que este ambiente leia suas caixas postais ou escreva em f10-reply-*. Verifique as permissões do token no servidor ntfy. “Testar” mostra qual está faltando.",
-  "30e0d470f922f47b": "Novas conexões estão pausadas: o limite de requisições do ntfy foi atingido. Aguarde um minuto.",
+  "52a7f64643208982": "Novas conexões estão pausadas até o ntfy liberar o limite de requisições.",
   "e05eb3595394738b": "Novas conexões falham: o ntfy respondeu de forma inesperada.",
   "b59ef9a2b61b977b": "o ntfy não permite que este ambiente leia suas caixas postais ou escreva em f10-reply-*"
 }

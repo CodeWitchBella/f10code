@@ -185,13 +185,13 @@ function steps(
         resolve(msg`Check that this device can reach the ntfy server ${{ host }} signals through.`),
         resolve(
           msg(
-            "ntfy limits requests per network address. If other devices here dial too, wait a minute.",
+            "ntfy limits requests per network address. If other devices here connect too, try again later.",
           ),
         ),
         resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
     case "rtc_signaling_rate_limited":
-      return [resolve(msg("Wait a minute, then retry."))];
+      return [resolve(msg("Try again later. Other devices on this network share ntfy's limit."))];
     case "rtc_no_answer":
       return [
         resolve(

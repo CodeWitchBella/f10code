@@ -9,7 +9,7 @@ use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
@@ -22,6 +22,11 @@ const PUBLISH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Far above any event a 4K body makes: an untrusted server must not grow a line without end.
 const MAX_LINE: usize = 16 * 1024;
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
+/// How old an offer that ntfy kept may be when a subscription asks for it. A device waits 15 s for
+/// its answer (`REPLY_TIMEOUT` in client-runtime's dialer.ts), and this leaves time to answer.
+/// An older one would spend a pairing code or a guest's budget on a device that gave up. ntfy
+/// compares this with its own clock.
+const KEPT_OFFER_MAX_AGE: Duration = Duration::from_secs(12);
 const STOP_CHECK: Duration = Duration::from_millis(200);
 
 #[derive(Clone, PartialEq, Eq)]
@@ -131,7 +136,8 @@ impl Ntfy {
         (!self.token.is_empty()).then(|| format!("Bearer {}", self.token))
     }
 
-    /// Publishes one body; nothing is cached for later subscribers or forwarded to push providers.
+    /// Publishes one body (an answer or a test); ntfy keeps it for nobody and forwards it to no
+    /// push provider.
     pub fn publish(&self, agent: &ureq::Agent, topic: &str, body: &str) -> Result<(), Failure> {
         let mut request = agent
             .post(format!("{}/{topic}?cache=no&firebase=no", self.base))
@@ -160,7 +166,12 @@ impl Ntfy {
         stop: &AtomicBool,
         on_event: &mut dyn FnMut(SubEvent) -> bool,
     ) -> Result<(), Failure> {
-        let mut request = agent.get(format!("{}/{}/json", self.base, topics.join(",")));
+        let mut request = agent.get(format!(
+            "{}/{}/json?since={}s",
+            self.base,
+            topics.join(","),
+            KEPT_OFFER_MAX_AGE.as_secs()
+        ));
         if let Some(auth) = self.authorization() {
             request = request.header("Authorization", auth);
         }
@@ -271,9 +282,10 @@ pub fn subscribe(
             let mut attempt = 0;
             while !stop.load(Ordering::Relaxed) {
                 let mut alive = true;
+                let mut opened = None;
                 let result = ntfy.stream(&agent, &topics, &stop, &mut |event| {
                     if event == SubEvent::Open {
-                        attempt = 0;
+                        opened = Some(Instant::now());
                     }
                     alive = send(event);
                     alive
@@ -282,6 +294,10 @@ pub fn subscribe(
                     return;
                 }
                 let failure = result.err().unwrap_or(Failure::new(Category::Unreachable));
+                // ntfy can fail right after `open`, when it reads what it kept: that is no success.
+                if opened.is_some_and(|at| at.elapsed() >= MAX_RETRY_DELAY) {
+                    attempt = 0;
+                }
                 let delay = retry_delay(attempt);
                 attempt += 1;
                 if !send(SubEvent::Retrying { failure, delay }) {
@@ -402,7 +418,10 @@ mod tests {
             ]
         );
         let head = server.join().unwrap();
-        assert!(head.starts_with("GET /a,b/json HTTP/1.1"), "{head}");
+        assert!(
+            head.starts_with("GET /a,b/json?since=12s HTTP/1.1"),
+            "{head}"
+        );
         assert!(
             head.contains("authorization: Bearer tk_x")
                 || head.contains("Authorization: Bearer tk_x")
@@ -504,7 +523,7 @@ mod tests {
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let read = std::io::Read::read(&mut stream, &mut [0u8; 64]);
         let closed = match &read {
             Ok(n) => *n == 0,

@@ -7198,6 +7198,7 @@
   ],
   "af6e26f55b8534f4": ["Verifique se o T3 Code está em execução em ", ["host"], "."],
   "908211dc25baaa25": "Tente novamente. Se continuar falhando, copie o diagnóstico.",
+  "f764f4d46420c74b": "Tente novamente mais tarde. Outros dispositivos nesta rede compartilham o limite do ntfy.",
   "77cf0dd437e97fc8": ["T3 Code em ", ["host"]],
   "19525502f7f9d83d": "Causa",
   "142615b813f083e3": "Status HTTP",
@@ -14392,8 +14393,7 @@
     ["host"],
     " faz a sinalização."
   ],
-  "404d37bf1d50ccca": "O ntfy limita as solicitações por endereço de rede. Se outros dispositivos aqui também estiverem se conectando, aguarde um minuto.",
-  "352c28176f9da031": "Aguarde um minuto e tente novamente.",
+  "216d509f7e501c7e": "O ntfy limita as solicitações por endereço de rede. Se outros dispositivos aqui também estiverem se conectando, tente novamente mais tarde.",
   "f3b223e1dd2cd203": [
     "Confira se o T3 Code está em execução em ",
     ["host"],
@@ -14479,7 +14479,7 @@
   "796957808d18cdd1": "Este dispositivo perdeu as chaves deste ambiente. Pareie-o de novo com um novo link de pareamento.",
   "54cffba0bfe1bb20": "Este app não consegue abrir conexões criptografadas de ponta a ponta.",
   "fea14004c9ea4a1c": [["host"], " recusou a conexão: ", ["reason"]],
-  "4354fa05d8cdbe4f": "Limite de taxa do ntfy atingido, aguarde um minuto.",
+  "93cc93f479c87c87": "Limite de taxa do ntfy atingido, tente novamente mais tarde.",
   "6b22e9b59e4bcbdb": [
     "O servidor de sinalização de ",
     ["host"],

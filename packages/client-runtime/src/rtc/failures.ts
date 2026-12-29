@@ -88,7 +88,7 @@ export function rtcDialConnectionError(
       if (error.category === "rate_limited") {
         return new ConnectionTransientError({
           reason: "network",
-          ...translatableDetail(msg("ntfy rate limit hit, wait a minute.")),
+          ...translatableDetail(msg("ntfy rate limit hit, try again later.")),
           hop: "signaling",
           failureCause: "rtc_signaling_rate_limited",
           ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }),

@@ -2821,6 +2821,7 @@
   ],
   "af6e26f55b8534f4": ["Asegúrate de que T3 Code se está ejecutando en ", ["host"], "."],
   "908211dc25baaa25": "Vuelve a intentarlo. Si sigue fallando, copia el diagnóstico.",
+  "f764f4d46420c74b": "Vuelve a intentarlo más tarde. Otros dispositivos de esta red comparten el límite de ntfy.",
   "d794ec1b0592d85a": "Este dispositivo",
   "77cf0dd437e97fc8": ["T3 Code en ", ["host"]],
   "19525502f7f9d83d": "Causa",
@@ -23044,8 +23045,7 @@
     ["host"],
     "."
   ],
-  "404d37bf1d50ccca": "ntfy limita las solicitudes por dirección de red. Si otros dispositivos de aquí también se conectan, espera un minuto.",
-  "352c28176f9da031": "Espera un minuto y vuelve a intentarlo.",
+  "216d509f7e501c7e": "ntfy limita las solicitudes por dirección de red. Si otros dispositivos de aquí también se conectan, vuelve a intentarlo más tarde.",
   "f3b223e1dd2cd203": [
     "Asegúrate de que T3 Code se está ejecutando en ",
     ["host"],
@@ -23131,7 +23131,7 @@
   "796957808d18cdd1": "Este dispositivo perdió sus claves para este entorno. Vuelve a emparejarlo con un nuevo enlace de emparejamiento.",
   "54cffba0bfe1bb20": "Esta app no puede abrir conexiones cifradas de extremo a extremo.",
   "fea14004c9ea4a1c": [["host"], " rechazó la conexión: ", ["reason"]],
-  "4354fa05d8cdbe4f": "Límite de frecuencia de ntfy alcanzado, espera un minuto.",
+  "93cc93f479c87c87": "Límite de frecuencia de ntfy alcanzado, vuelve a intentarlo más tarde.",
   "6b22e9b59e4bcbdb": [
     "No se pudo contactar con el servidor de señalización de ",
     ["host"],
@@ -24049,7 +24049,7 @@
   "735fcae7c396fb15": "El gateway está ocupado: puede haber como máximo 16 enlaces de vinculación abiertos y solo se ejecuta una prueba a la vez.",
   "89d5b4177ea83ea7": "El prefijo de tema no puede cambiar mientras haya un dispositivo remoto vinculado, un enlace de vinculación abierto o un invitado con acceso. Revócalos primero.",
   "1fbf9cccdeb93226": "La política de tu organización no lo permite.",
-  "62a0c6e1dc52dc86": "límite de frecuencia de ntfy alcanzado, espera un minuto",
+  "437646428eb61437": "límite de frecuencia de ntfy alcanzado, vuelve a intentarlo más tarde",
   "87541bcfd4a7d21a": "Configura primero el servidor ntfy, el prefijo de tema y la URL de la app web.",
   "f4fd91db0f88fa77": "Configura primero una URL válida de la app web.",
   "f2e3d24247165457": "El gateway no puede hacerlo ahora mismo.",
@@ -24062,7 +24062,7 @@
   "f7a0773745181408": "Otros no pueden leer los buzones",
   "0acfaa8d8a6c75ad": "Otros no pueden publicar respuestas",
   "1ee55356caac249d": "Se rechazan los mensajes grandes y los adjuntos",
-  "acb37bd7ceac4cd4": "Los mensajes no se guardan para lectores posteriores",
+  "bae1a300379e2bc6": "Las solicitudes se guardan para un equipo que está arrancando",
   "d8794bd795198018": "no se puede contactar con el servidor ntfy",
   "bcb9ad9190896112": "ntfy rechazó el token o exige uno",
   "2c5ca61615e49ad8": "ntfy respondió de forma inesperada",
@@ -24114,7 +24114,8 @@
   "1e5252729203a8b4": "El acceso ntfy del token debe cubrir los temas con este prefijo.",
   "0d28ea0c004de32a": "Los temas de buzón de este entorno empiezan por él.",
   "a1e15598c5447e2f": "Generado para este entorno y guardado con tu primer cambio aquí.",
-  "0322b6c5382f3cc5": "Límite de frecuencia de ntfy alcanzado, espera un minuto antes de volver a probar. Las comprobaciones afectadas aparecen como fallidas.",
+  "b338220659d0b659": "Límite de frecuencia de ntfy alcanzado, vuelve a probar más tarde. Las comprobaciones afectadas aparecen como fallidas.",
+  "ea6f601db146aa32": "Este servidor ntfy no guarda las solicitudes, así que es posible que un equipo que está arrancando no responda hasta el siguiente intento.",
   "fe24293583c80cc0": "Emparejar un dispositivo (cifrado de extremo a extremo)",
   "48f75293cfa214f0": "Crea un enlace de un solo uso. El dispositivo que lo abra se empareja mediante una conexión cifrada que el servidor ntfy no puede leer.",
   "e6edebd35d5ead3d": "Abre este enlace en la aplicación web o de escritorio de F10 Code en el dispositivo que quieras emparejar. Funciona una vez.",
@@ -24122,7 +24123,7 @@
   "a40be93fb91b3b30": "Solo lectura: solo un dispositivo con todos los permisos puede cambiar estos ajustes, porque deciden adónde van los enlaces de vinculación y el token de ntfy.",
   "5acaf61225717fe3": "Usar predeterminado",
   "a4303b4798e08d65": "Configuración del servidor ntfy",
-  "0ac3beb950810c64": "Ejecuta estos comandos en el servidor ntfy y pega arriba el token que muestre. Su server.yml debe denegar el acceso por defecto, no guardar caché y desactivar los adjuntos.",
+  "add906375ae18d37": "Ejecuta estos comandos en el servidor ntfy y pega arriba el token que muestre. Su server.yml debe denegar el acceso por defecto, desactivar los adjuntos y guardar los mensajes durante un minuto (cache-duration: \"1m\").",
   "4c294187887352d2": "El nivel da a este entorno sus propios límites de solicitudes, más altos, para que los dispositivos de la misma red no puedan agotar el presupuesto con el que responde.",
   "b8935bf1d9960871": [
     "¿Quitar la ruta cifrada de extremo a extremo a ",
@@ -24646,7 +24647,7 @@
   "38615515b858623b": "Las conexiones nuevas fallan: no se puede contactar con el servidor ntfy.",
   "2668c2ec939198d2": "Las conexiones nuevas fallan: ntfy rechazó el token o exige uno.",
   "b38361b8437c5fff": "Las conexiones nuevas fallan: ntfy no permite a este entorno leer sus buzones o escribir en f10-reply-*. Revisa los permisos del token en el servidor ntfy. «Probar» muestra cuál falta.",
-  "30e0d470f922f47b": "Las conexiones nuevas están en pausa: se alcanzó el límite de solicitudes de ntfy. Espera un minuto.",
+  "52a7f64643208982": "Las conexiones nuevas están en pausa hasta que ntfy levante su límite de solicitudes.",
   "e05eb3595394738b": "Las conexiones nuevas fallan: ntfy respondió de forma inesperada.",
   "b59ef9a2b61b977b": "ntfy no permite a este entorno leer sus buzones o escribir en f10-reply-*"
 }

@@ -39,6 +39,7 @@ import type {
 import { ConnectionBlockedError } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { requestInSession } from "../rpc/client.ts";
+import { forgetDials } from "../rtc/dialer.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import { RtcDialGate } from "../rtc/peer.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
@@ -1119,8 +1120,10 @@ export const make = Effect.gen(function* () {
   });
 
   /** The session they unlock stays on the host, unless `endHostSession` ended it first. */
-  const forgetRtcKeys = (environmentId: EnvironmentId, route: ConnectionRoute) =>
-    route.target._tag !== "RtcConnectionTarget" || Option.isNone(rtcKeys)
+  const forgetRtcKeys = (environmentId: EnvironmentId, route: ConnectionRoute) => {
+    const profile = Option.getOrUndefined(route.profile);
+    if (profile?._tag === "RtcConnectionProfile") forgetDials(environmentId, profile.rtc.mailbox);
+    return route.target._tag !== "RtcConnectionTarget" || Option.isNone(rtcKeys)
       ? Effect.void
       : rtcKeys.value.remove(route.target.connectionId).pipe(
           Effect.catch((error) =>
@@ -1130,6 +1133,7 @@ export const make = Effect.gen(function* () {
             }),
           ),
         );
+  };
 
   // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
   const allowInsecureRoutes =

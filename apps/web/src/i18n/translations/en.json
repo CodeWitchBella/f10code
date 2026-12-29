@@ -2781,6 +2781,7 @@
   ],
   "af6e26f55b8534f4": ["Make sure T3 Code is running on ", ["host"], "."],
   "908211dc25baaa25": "Retry. If it keeps failing, copy the diagnostics.",
+  "f764f4d46420c74b": "Try again later. Other devices on this network share ntfy's limit.",
   "d794ec1b0592d85a": "This device",
   "77cf0dd437e97fc8": ["T3 Code on ", ["host"]],
   "19525502f7f9d83d": "Cause",
@@ -22762,8 +22763,7 @@
     ["host"],
     " signals through."
   ],
-  "404d37bf1d50ccca": "ntfy limits requests per network address. If other devices here dial too, wait a minute.",
-  "352c28176f9da031": "Wait a minute, then retry.",
+  "216d509f7e501c7e": "ntfy limits requests per network address. If other devices here connect too, try again later.",
   "f3b223e1dd2cd203": [
     "Make sure T3 Code is running on ",
     ["host"],
@@ -22849,7 +22849,7 @@
   "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
   "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
   "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
-  "4354fa05d8cdbe4f": "ntfy rate limit hit, wait a minute.",
+  "93cc93f479c87c87": "ntfy rate limit hit, try again later.",
   "6b22e9b59e4bcbdb": [
     "The signaling server for ",
     ["host"],
@@ -23759,7 +23759,7 @@
   "735fcae7c396fb15": "The gateway is busy: at most 16 pairing links can be open, and one test runs at a time.",
   "89d5b4177ea83ea7": "The topic prefix can't change while a remote device is paired, a pairing link is open or a guest has access. Revoke them first.",
   "1fbf9cccdeb93226": "Your organization's policy doesn't allow this.",
-  "62a0c6e1dc52dc86": "ntfy rate limit hit, wait a minute",
+  "437646428eb61437": "ntfy rate limit hit, try again later",
   "87541bcfd4a7d21a": "Set the ntfy server, topic prefix and web app URL first.",
   "f4fd91db0f88fa77": "Set a valid web app URL first.",
   "f2e3d24247165457": "The gateway can't do this right now.",
@@ -23772,7 +23772,7 @@
   "f7a0773745181408": "Others cannot read mailboxes",
   "0acfaa8d8a6c75ad": "Others cannot post replies",
   "1ee55356caac249d": "Large messages and attachments are refused",
-  "acb37bd7ceac4cd4": "Messages are not kept for later readers",
+  "bae1a300379e2bc6": "Requests are kept for a computer that is just starting",
   "d8794bd795198018": "the ntfy server cannot be reached",
   "bcb9ad9190896112": "ntfy rejected the token or requires one",
   "2c5ca61615e49ad8": "ntfy answered unexpectedly",
@@ -23820,7 +23820,8 @@
   "1e5252729203a8b4": "The token's ntfy access must cover topics with this prefix.",
   "0d28ea0c004de32a": "This environment's mailbox topics start with it.",
   "a1e15598c5447e2f": "Generated for this environment and saved with your first change here.",
-  "0322b6c5382f3cc5": "ntfy rate limit hit, wait a minute before testing again. Checks that hit it show as failed.",
+  "b338220659d0b659": "ntfy rate limit hit, test again later. Checks that hit it show as failed.",
+  "ea6f601db146aa32": "This ntfy server doesn't keep requests, so a computer that is just starting may be reached only at the next try.",
   "fe24293583c80cc0": "Pair a device (end-to-end encrypted)",
   "48f75293cfa214f0": "Create a one-time link. The device that opens it pairs over an encrypted connection the ntfy server cannot read.",
   "e6edebd35d5ead3d": "Open this link in the F10 Code web app or desktop app on the device you want to pair. It works once.",
@@ -23828,7 +23829,7 @@
   "a40be93fb91b3b30": "Read only: only a device that holds every permission can change these settings, because they decide where pairing links and the ntfy token go.",
   "5acaf61225717fe3": "Use default",
   "a4303b4798e08d65": "ntfy server setup",
-  "0ac3beb950810c64": "Run these on the ntfy server, then paste the token it prints above. Its server.yml must deny access by default, keep no cache and turn attachments off.",
+  "add906375ae18d37": "Run these on the ntfy server, then paste the token it prints above. Its server.yml must deny access by default, turn attachments off and keep messages for one minute (cache-duration: \"1m\").",
   "4c294187887352d2": "The tier gives this environment its own, higher request limits, so devices on the same network can't use up the budget it answers from.",
   "b8935bf1d9960871": [
     "Remove the end-to-end encrypted route to ",
@@ -24351,7 +24352,7 @@
   "38615515b858623b": "New connections fail: the ntfy server cannot be reached.",
   "2668c2ec939198d2": "New connections fail: ntfy rejected the token or requires one.",
   "b38361b8437c5fff": "New connections fail: ntfy doesn't allow this environment to read its mailboxes or to write to f10-reply-*. Check the token's permissions on the ntfy server. Test shows which one is missing.",
-  "30e0d470f922f47b": "New connections are paused: ntfy's rate limit was hit. Wait a minute.",
+  "52a7f64643208982": "New connections are paused until ntfy lifts its rate limit.",
   "e05eb3595394738b": "New connections fail: ntfy answered unexpectedly.",
   "b59ef9a2b61b977b": "ntfy doesn't allow this environment to read its mailboxes or to write to f10-reply-*"
 }
