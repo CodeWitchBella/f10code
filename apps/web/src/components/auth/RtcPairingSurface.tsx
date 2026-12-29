@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { RtcPairingLinkFragment } from "@t3tools/contracts";
+import { ConnectionBlockedError } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
+import * as Schema from "effect/Schema";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
@@ -23,6 +25,8 @@ import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { HostedTrustNotice } from "./HostedTrustNotice";
 
+const isBlocked = Schema.is(ConnectionBlockedError);
+
 type Status = "confirm" | "pairing" | "paired" | "error";
 
 /** Pairs with an environment from an end-to-end encrypted (RTC) pairing link opened at /pair. */
@@ -41,6 +45,7 @@ export function RtcPairingSurface({
   const [label, setLabel] = useState(() => defaultDeviceLabel(currentClientMetadata()));
   const [status, setStatus] = useState<Status>("confirm");
   const [errorMessage, setErrorMessage] = useState("");
+  const [refused, setRefused] = useState(false);
   const openApp = () => void navigate({ to: "/", replace: true });
 
   if (request._tag !== "Valid") {
@@ -117,6 +122,8 @@ export function RtcPairingSurface({
         ? (thrownErrorMessage(error, m) ?? error.message)
         : gt`Pairing failed.`,
     );
+    // A refusal doesn't use up the link's code; a timeout or a lost connection may have.
+    setRefused(isBlocked(error));
     setStatus("error");
   };
 
@@ -176,8 +183,15 @@ export function RtcPairingSurface({
       {status === "error" ? (
         <Alert variant="error" className="mt-5">
           <AlertDescription>
-            {errorMessage}{" "}
-            <T>If the environment already accepted this link, ask for a new one before retrying.</T>
+            {errorMessage}
+            {refused ? null : (
+              <>
+                {" "}
+                <T>
+                  If the environment already accepted this link, ask for a new one before retrying.
+                </T>
+              </>
+            )}
           </AlertDescription>
         </Alert>
       ) : null}
