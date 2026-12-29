@@ -21,6 +21,7 @@ fi
 
 case " $SUITES mutation all " in *" $suite "*) ;; *) usage ;; esac
 [ -n "$suite" ] || usage
+case "${STRICT:+strict} $suite" in "strict all" | "strict mutation") echo "STRICT takes one suite" >&2; exit 2 ;; esac
 if [ "$suite" = mutation ]; then case ${1:-list} in list | check) exec "$HARNESS/mutation/run.py" "$@" ;; esac; fi
 "$HARNESS/setup.sh" || exit 1
 if [ "$suite" != mutation ] && [ ! -x "$F10_GATEWAY_BIN" ]; then echo "no gateway at $F10_GATEWAY_BIN: run \`vp run gateway\`" >&2; exit 1; fi
@@ -33,8 +34,15 @@ PODMAN_DIR=$RUN/podman
 "$HARNESS/common/private-podman/service.sh" > "$RUN/podman-service.log" 2>&1 &
 service=$!
 trap 'kill "$service" 2>/dev/null; wait "$service" 2>/dev/null' EXIT
-for _ in $(seq 1 50); do [ -S "$PODMAN_DIR/xdg/svc.sock" ] && break; sleep 0.1; done
-[ -S "$PODMAN_DIR/xdg/svc.sock" ] || { cat "$RUN/podman-service.log" >&2; exit 1; }
+# On a fresh, busy machine the first start takes longer than 5 seconds.
+for _ in $(seq 1 600); do [ ! -S "$PODMAN_DIR/xdg/svc.sock" ] && kill -0 "$service" 2>/dev/null || break; sleep 0.1; done
+[ -S "$PODMAN_DIR/xdg/svc.sock" ] || { echo "the private podman service didn't start:" >&2; cat "$RUN/podman-service.log" >&2; exit 1; }
 
 if [ "$suite" = all ]; then command=("$HARNESS/run.sh" --all-inside); else command=("$(script "$suite")" "$@"); fi
-PATH="$HARNESS/common/private-podman/bin:$PATH" "$HARNESS/common/block-names.sh" "${command[@]}"
+run() { PATH="$HARNESS/common/private-podman/bin:$PATH" "$HARNESS/common/block-names.sh" "${command[@]}"; }
+if [ -z "${STRICT:-}" ]; then run; exit; fi
+# As CI runs it: also a row that says NOT RUN, or that never came, fails.
+name=$suite; [ "$suite" != rpc ] || name="rpc ${1:-}"; [ "${TARGET:-dev}" = dev ] || name="$TARGET $name"
+run 2>&1 | tee "$RUN/strict.txt"; code=${PIPESTATUS[0]}
+node "$HARNESS/common/strict.ts" "$name" "$RUN/strict.txt" "$code" | tee "$RUN/strict-result.txt"
+exit "${PIPESTATUS[0]}"

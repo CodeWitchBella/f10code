@@ -35,10 +35,12 @@ if (p.ok) {
   log.start();
   const old = await L.prodDial(p.value, "smoke", { dtlsVersions: ["1.2"] });
   await L.sleep(500);
+  // The pairing above never had a channel, and its own peer may end meanwhile.
+  const ended = log.ended().filter((e) => e.reason !== "PairingEnded");
   check(
     "control: DTLS 1.2 only never connects",
-    !old.ok && log.ended().length > 0 && log.ended().every((e) => e.ice && !e.dtls),
-    `${err(old)} after ${old.ms} ms; gateway ${JSON.stringify(log.ended())}`,
+    !old.ok && ended.length > 0 && ended.every((e) => e.ice && !e.dtls),
+    `${err(old)} after ${old.ms} ms; gateway ${JSON.stringify(ended)}`,
   );
   L.revoke("a", L.sessionOf("a", "smoke")!);
   const gone = await L.prodDial(p.value, "smoke");

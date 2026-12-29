@@ -27,6 +27,7 @@ const pair = async (label: string) => {
 };
 const before = await pair("before"),
   during = await pair("during");
+let failures = 0;
 for (const delay of (process.env.DELAYS ?? "10 40").split(" ").map(Number)) {
   const a = await realClient(before, "before");
   await a.until("connected", 60_000);
@@ -115,15 +116,14 @@ for (const delay of (process.env.DELAYS ?? "10 40").split(" ").map(Number)) {
     ended = events()
       .slice(booted)
       .filter((e) => e.what.startsWith("served-end rpc")).length;
+  const ok = open > 0 && open === ended;
+  if (!ok) failures++;
+  const last = events().findLast((e) => /connected/.test(e.what))?.what;
   console.log(
-    `all closed: rpc channels opened ${open}, ended ${ended}; ${
-      events()
-        .filter((e) => /connected/.test(e.what))
-        .at(-1)?.what
-    } | ${open === ended ? "PASS" : "FAIL"}`,
+    `server ready after ${delay} s: every rpc channel ended with its peer | as many ended as opened | opened ${open}, ended ${ended}; ${last} | ${ok ? "PASS" : "FAIL"}`,
   );
 }
 for (const pc of L.weriftPeers) pc.close().catch(() => undefined);
 proxy.close();
 proxy.closeAllConnections?.();
-process.exit(0);
+process.exit(failures ? 1 : 0);

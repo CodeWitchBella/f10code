@@ -8,7 +8,7 @@ sed "s/@PROXY_PORT@/$PROXY_PORT/" "$HARNESS/common/server.yml.tmpl" > "$N/etc/se
 [ "${EXEMPT_ENV:-0}" = "1" ] && echo 'visitor-request-limit-exempt-hosts: "10.1.0.1,10.1.0.2"' >> "$N/etc/server.yml"
 CID=$(podman run -d --rm -p 127.0.0.1:$NTFY_PORT:80 -v "$N/etc:/etc/ntfy:Z" -v "$N/lib:/var/lib/ntfy:Z" "$NTFY_IMAGE" serve)
 echo "$CID" > "$N/container-id"
-for i in $(seq 1 50); do curl -fsS http://127.0.0.1:$NTFY_PORT/v1/health >/dev/null 2>&1 && break; sleep 0.2; done
+for i in $(seq 1 300); do curl -fsS http://127.0.0.1:$NTFY_PORT/v1/health >/dev/null 2>&1 && break; sleep 0.2; done
 X() { podman exec -e NTFY_PASSWORD=harness-pw "$CID" ntfy "$@"; }
 X access everyone 'f10-in-*' write-only
 X access everyone 'f10-reply-*' read-only

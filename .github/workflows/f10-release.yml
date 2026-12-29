@@ -2,8 +2,8 @@ name: F10 release
 
 # Builds F10 Code for Linux through upstream's release-desktop.yml: for x64 and arm64, the
 # server archive, the desktop app as the Flatpak's input, and the .debs from the archives. Once
-# vm:prove passed on the x64 archive, the build goes out as Nightly, and is staged for f10-promote.yml to make the same files Stable a week
-# later. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
+# vm:prove and the remote access attack suites passed, the build goes out as Nightly, and is staged for
+# f10-promote.yml to make the same files Stable a week later. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
@@ -471,6 +471,32 @@ jobs:
           path: ${{ runner.temp }}/prove-logs
           retention-days: 14
 
+  # Attack encrypted remote access as a hostile ntfy, network, device or Node would. No secrets, and no override.
+  # Runbook: docs/operations/06_f10-release.md#when-the-attack-suites-block-a-nightly.
+  attack_source:
+    name: Remote access
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/f10-rtc-attacks.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+      suites: source
+
+  # On the very archive `publish` uploads. x64 only, like prove.
+  attack_archive:
+    name: Remote access
+    needs: [preflight, desktop_x64]
+    if: ${{ !cancelled() && needs.desktop_x64.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/f10-rtc-attacks.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+      suites: archive
+      version: ${{ needs.preflight.outputs.version }}
+
   # Builds both gateways again from source, away from every secret and from what our own bucket and
   # Nix cache serve. The sign job signs only what this and the pinned file agree on, so whoever can
   # write the bucket can't choose what is signed.
@@ -642,14 +668,28 @@ jobs:
           retention-days: 1
 
   # The skipped signing jobs would skip this one and those after it, so their conditions name what
-  # they need. Every job that puts a release out waits for this one, so also for prove.
+  # they need. Every job that puts a release out waits for this one, so also for prove and the attacks.
   publish:
     name: Publish nightly
-    needs: [preflight, bundle, desktop_x64, desktop_arm64, prove, mirror, vm_host, vm_rootfs, sign]
+    needs:
+      [
+        preflight,
+        bundle,
+        desktop_x64,
+        desktop_arm64,
+        prove,
+        attack_source,
+        attack_archive,
+        mirror,
+        vm_host,
+        vm_rootfs,
+        sign,
+      ]
     if: >-
       ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
       && needs.bundle.result == 'success' && needs.desktop_x64.result == 'success'
       && needs.desktop_arm64.result == 'success' && needs.prove.result == 'success'
+      && needs.attack_source.result == 'success' && needs.attack_archive.result == 'success'
       && needs.mirror.result == 'success' && needs.vm_host.result == 'success'
       && needs.vm_rootfs.result == 'success'
       && (needs.sign.result == 'success' || needs.preflight.outputs.signed == 'false') }}
@@ -689,10 +729,15 @@ jobs:
           merge-multiple: true
           path: release
 
-      - name: Check that the x64 archive is the proven one
+      - name: Check that the x64 archive is the proven and attacked one
         env:
           PROVEN: ${{ needs.prove.outputs.archive }}
-        run: echo "$PROVEN  release/t3-$VERSION-linux-x64.tar.gz" | sha256sum -c -
+          ATTACKED: ${{ needs.attack_archive.outputs.archive }}
+        run: |
+          set -euo pipefail
+          for sha256 in "$PROVEN" "$ATTACKED"; do
+            echo "$sha256  release/t3-$VERSION-linux-x64.tar.gz" | sha256sum -c -
+          done
 
       # f10-release.sh refuses a release without them once release-keys.txt lists a key.
       - name: Download signed gateway release

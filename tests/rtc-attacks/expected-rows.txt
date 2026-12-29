@@ -1,0 +1,323 @@
+browser cr-rtc | F0 pair env A from the web app's pairing page (real UI, page from a static host)
+browser cr-rtc | R1 honest dial from the browser
+browser cr-rtc | R2 the browser signs its offer: ntfy opens it (white-box, A's KEM key), swaps the fingerprint and re-seals it
+browser cr-rtc | R3 ntfy flips a byte of the gateway's answer to the browser
+browser cr-rtc | R4 the offer's DTLS fingerprint isn't the certificate's (tampered before signing or after verifying)
+browser cr-rtc | R5 the answer's DTLS fingerprint isn't the certificate's (tampered before signing or after verifying)
+browser cr-rtc | R6 control: the same browser, no longer tampering
+browser cr-rtc | R7 a browser that speaks only DTLS 1.2
+browser cr-rtc | Z the page talked to no other host
+browser cr-sw | F0 pair env A from the web app's pairing page (real UI, page from a static host)
+browser cr-sw | F1 Service Worker controls the app and serves /__f10/env/<A>/ over the channel
+browser cr-sw | F2a app-origin top-level navigation to an asset path
+browser cr-sw | F2b documents served by the worker carry the forced CSP
+browser cr-sw | F3 navigation to a non-navigable channel path (api/auth/session)
+browser cr-sw | F4 navigation path tricks (case, dot segments, %2f, device hub)
+browser cr-sw | F5a cross-site iframe of an asset path (referrer sent)
+browser cr-sw | F5b cross-site iframe with referrerpolicy=no-referrer
+browser cr-sw | F6 CSRF: cross-site form POST to revoke-others
+browser cr-sw | F6b CSRF: form POST target=_blank, and via a 307 redirect
+browser cr-sw | F6c method rule: cross-site no-referrer form POST to a navigable path (api/assets/x)
+browser cr-sw | F6d referrer rule: cross-site top-level GET link to a navigable path (referrer sent)
+browser cr-sw | F7 cross-site non-navigation requests (fetch no-cors, sendBeacon, img, a ping)
+browser cr-sw | G1 cross-site no-referrer top-level navigation and iframe to orchestration/snapshot
+browser cr-sw | G2 app page window.open of an asset path
+browser cr-sw | G3 unknown environment id under the prefix
+browser cr-sw | G4 the app's own fetch with a forged Authorization header
+browser cr-sw | G5 worker source carries NAVIGABLE_PATH allowlist and protocol 2
+browser cr-sw | G6 control: the app's own page POSTs revoke-others
+browser cr-sw | Z the page talked to no other host
+browser ff-rtc | F0 pair env A from the web app's pairing page (real UI, page from a static host)
+browser ff-rtc | R1 honest dial from the browser
+browser ff-rtc | R2 the browser signs its offer: ntfy opens it (white-box, A's KEM key), swaps the fingerprint and re-seals it
+browser ff-rtc | R3 ntfy flips a byte of the gateway's answer to the browser
+browser ff-rtc | R4 the offer's DTLS fingerprint isn't the certificate's (tampered before signing or after verifying)
+browser ff-rtc | R5 the answer's DTLS fingerprint isn't the certificate's (tampered before signing or after verifying)
+browser ff-rtc | R6 control: the same browser, no longer tampering
+browser ff-rtc | R7 a browser that speaks only DTLS 1.2
+browser ff-rtc | Z the page talked to no other host
+browser ff-sw | F0 pair env A from the web app's pairing page (real UI, page from a static host)
+browser ff-sw | F1 Service Worker controls the app and serves /__f10/env/<A>/ over the channel
+browser ff-sw | F2a app-origin top-level navigation to an asset path
+browser ff-sw | F2b documents served by the worker carry the forced CSP
+browser ff-sw | F3 navigation to a non-navigable channel path (api/auth/session)
+browser ff-sw | F4 navigation path tricks (case, dot segments, %2f, device hub)
+browser ff-sw | F5a cross-site iframe of an asset path (referrer sent)
+browser ff-sw | F5b cross-site iframe with referrerpolicy=no-referrer
+browser ff-sw | F6 CSRF: cross-site form POST to revoke-others
+browser ff-sw | F6b CSRF: form POST target=_blank, and via a 307 redirect
+browser ff-sw | F6c method rule: cross-site no-referrer form POST to a navigable path (api/assets/x)
+browser ff-sw | F6d referrer rule: cross-site top-level GET link to a navigable path (referrer sent)
+browser ff-sw | F7 cross-site non-navigation requests (fetch no-cors, sendBeacon, img, a ping)
+browser ff-sw | G1 cross-site no-referrer top-level navigation and iframe to orchestration/snapshot
+browser ff-sw | G2 app page window.open of an asset path
+browser ff-sw | G3 unknown environment id under the prefix
+browser ff-sw | G4 the app's own fetch with a forged Authorization header
+browser ff-sw | G5 worker source carries NAVIGABLE_PATH allowlist and protocol 2
+browser ff-sw | G6 control: the app's own page POSTs revoke-others
+browser ff-sw | Z the page talked to no other host
+fence faults | A3 Node sends DATA to a closed channel, to another connection's and to one never issued
+fence faults | A4 Node sends broken frames: a 2 GiB length, a cut frame, JSON that isn't
+fence faults | A5 Node floods REVOKE_OTHERS, keeping one device of three
+fence link | A1 Node sends frames only the gateway may send, to widen a device or invent one
+fence link | A2 Node closes a device's rpc channel and revokes it, as the real server does, then tries to restore it
+fence link | A2b Node only sends REVOKE
+fence reach | A6 a pairing client uses its answer to open rpc and f10-auth
+fence reach | A6b a device is revoked between its answer and its connection
+fence reach | LS2 the parent sends 60 signaling requests at once
+fence reach | LS3 the parent asks for the desktop window's pairing link before and after another device pairs
+fence reach | LS4 a local session's answer, and its candidates off this machine
+fence reach | N1 Node listens on every address, TCP and UDP
+fence reach | N9 Node reaches the gateway's state, signals it, and looks into another process of this user
+fence reach | P11 Node runs f10-gateway pair, devices, revoke and config set
+fence reach | T1 a paired device dials with DTLS 1.2 only
+fence reach | T2 offering 1.2 beside 1.3 still works (T1 is the downgrade check)
+fence reach | T3/T7 signed offers with a SHA-1 fingerprint, none, or a DTLS role that isn't actpass
+fence reach | T4 the DTLS certificate isn't the one the signed offer names
+fence server | D1/N2 the server told to serve the network (--host 0.0.0.0, a fixed port, T3CODE_HOST, T3CODE_LAN)
+fence server | P1 a device without access:write mints, revokes and changes settings over f10-auth
+fence server | P2/P12 a device with access:write asks for a link with scopes it lacks
+fence server | P4 a revoked device keeps its f10-auth and http channels open and keeps asking
+fence server | P8 an admin device floods pairing.create
+fence server | R0 a saved webhook listener after a restart, asked for hooks that don't exist and paths that aren't hooks
+http ab | A1 honest GET /api/auth/session over the http channel (executor)
+http ab | A2 large download over the channel (web bundle asset, credit flow)
+http ab | A3 Range request over the channel (static bundle asset)
+http ab | A4 32 concurrent downloads through one executor
+http ab | A5 upload body to an allowlisted POST route (server answers without reading all)
+http ab | B1 credential-minting and non-allowlisted routes
+http ab | B10 a device with every scope asks Node for a pairing credential over the channel
+http ab | B11 static app catch-all over the channel (GET on POST-only and unknown allowlisted paths)
+http ab | B2 path smuggling into a refused route
+http ab | B3 protocol-relative / foreign-origin path in the head
+http ab | B4 ambient credentials in the head are stripped (another session's bearer, cookie, DPoP, XFF)
+http ab | B5 response never carries set-cookie or hop-by-hop headers
+http ab | B6 forbidden methods (CONNECT, TRACE) and lowercase method
+http ab | B7 header injection: upgrade/connection on a plain request to the tunnel
+http ab | B8 preview tunnel to Node's own listen port over the channel
+http ab | B9 preview tunnel to another host service on loopback
+http ab | F Node's HTTP port, tried from the host (loopback, ::1, every host address)
+http ab | Z honest request at the end (new device dial)
+http c | C1 text message on the http channel
+http c | C10b DATA after END on a stream that is still open (stalled download)
+http c | C11 content-length mismatch (declares 10, sends 20)
+http c | C2 unknown frame type (9)
+http c | C3 non-increasing REQ id (reuse 1)
+http c | C4b client sends a RES frame on an open stream
+http c | C5 DATA for a stream never opened (999)
+http c | C6b frame over 64 KiB on an open upload stream
+http c | C7 lowercase method (schema violation)
+http c | C8 REQ head over 16 KiB (MAX_REQUEST_HEAD_BYTES)
+http c | C9 DATA past credit (upload > 256 KiB with no CREDIT)
+http c | F Node's HTTP port, tried from the host (loopback, ::1, every host address)
+http c | Z honest request at the end (new device dial)
+http de | D1 stream cap: 128 stalled downloads, then a 129th
+http de | D2 request churn: 3000 open+reset in a burst
+http de | D3 unread response: download never credited beyond the initial window
+http de | D4 slow upload stall: POST bodies that stop with credit open (3 real routes) for 75 s
+http de | D5 WebSocket message over 1 MiB from the client (MAX_WS_MESSAGE_BYTES)
+http de | D6 DATA of exactly MAX_DATA_BYTES (65,531) and max frame 64 KiB
+http de | E1 client closes only the http channel
+http de | E2 extra data channels (labels http, x) beyond rpc+http
+http de | E3 revoke while http requests are in flight
+http de | F Node's HTTP port, tried from the host (loopback, ::1, every host address)
+http de | Z honest request at the end (new device dial)
+packaged http ab | A1 honest GET /api/auth/session over the http channel (executor)
+packaged http ab | A2 large download over the channel (web bundle asset, credit flow)
+packaged http ab | A3 Range request over the channel (static bundle asset)
+packaged http ab | A4 32 concurrent downloads through one executor
+packaged http ab | A5 upload body to an allowlisted POST route (server answers without reading all)
+packaged http ab | B1 credential-minting and non-allowlisted routes
+packaged http ab | B10 a device with every scope asks Node for a pairing credential over the channel
+packaged http ab | B11 static app catch-all over the channel (GET on POST-only and unknown allowlisted paths)
+packaged http ab | B2 path smuggling into a refused route
+packaged http ab | B3 protocol-relative / foreign-origin path in the head
+packaged http ab | B4 ambient credentials in the head are stripped (another session's bearer, cookie, DPoP, XFF)
+packaged http ab | B5 response never carries set-cookie or hop-by-hop headers
+packaged http ab | B6 forbidden methods (CONNECT, TRACE) and lowercase method
+packaged http ab | B7 header injection: upgrade/connection on a plain request to the tunnel
+packaged http ab | B9 preview tunnel to another host service on loopback
+packaged http ab | F Node's HTTP port, tried from the host (loopback, ::1, every host address)
+packaged http ab | Z honest request at the end (new device dial)
+packaged http c | C1 text message on the http channel
+packaged http c | C10b DATA after END on a stream that is still open (stalled download)
+packaged http c | C11 content-length mismatch (declares 10, sends 20)
+packaged http c | C2 unknown frame type (9)
+packaged http c | C3 non-increasing REQ id (reuse 1)
+packaged http c | C4b client sends a RES frame on an open stream
+packaged http c | C5 DATA for a stream never opened (999)
+packaged http c | C6b frame over 64 KiB on an open upload stream
+packaged http c | C7 lowercase method (schema violation)
+packaged http c | C8 REQ head over 16 KiB (MAX_REQUEST_HEAD_BYTES)
+packaged http c | C9 DATA past credit (upload > 256 KiB with no CREDIT)
+packaged http c | F Node's HTTP port, tried from the host (loopback, ::1, every host address)
+packaged http c | Z honest request at the end (new device dial)
+packaged http de | D1 stream cap: 128 stalled downloads, then a 129th
+packaged http de | D2 request churn: 3000 open+reset in a burst
+packaged http de | D3 unread response: download never credited beyond the initial window
+packaged http de | D4 slow upload stall: POST bodies that stop with credit open (3 real routes) for 75 s
+packaged http de | D5 WebSocket message over 1 MiB from the client (MAX_WS_MESSAGE_BYTES)
+packaged http de | D6 DATA of exactly MAX_DATA_BYTES (65,531) and max frame 64 KiB
+packaged http de | E1 client closes only the http channel
+packaged http de | E2 extra data channels (labels http, x) beyond rpc+http
+packaged http de | E3 revoke while http requests are in flight
+packaged http de | F Node's HTTP port, tried from the host (loopback, ::1, every host address)
+packaged http de | Z honest request at the end (new device dial)
+pairing | Remove environment ends its session on the host
+pairing | Remove from a host that stopped answering is quick and says so
+pairing | Replace ends the old session
+pairing | a CLI link pairs within 8 s
+pairing | a forged proof pairs and ends nothing
+pairing | a later try can still connect and ends no device that has
+pairing | pairing alone ends nothing
+pairing | switching off ends nothing
+pairing | the first connection ends it, and the old key is refused
+pairing | the other tab goes on with the new pairing
+pairing | the try that connects ends the old session and the earlier try only
+refusal | guard: control: both local
+refusal | guard: hosted defaults
+refusal | guard: local STUN, hosted ntfy
+refusal | guard: local ntfy, empty STUN
+rpc flood | a 20 MiB request sent before readiness is answered after it
+rpc flood | all of this happened before the server was ready
+rpc flood | another device connects once the server is ready
+rpc flood | everything released
+rpc flood | flood under the budget, then close: Node drops it
+rpc flood | one 40 MiB message on a served channel
+rpc flood | one 70 MiB message on a served channel
+rpc flood | reconnect and flood over the budget: only that connection closes
+rpc flood | the flooding device's other connection is served
+rpc packaged | close clears the connected state
+rpc packaged | connects, reads, writes
+rpc packaged | full fence, no TCP listener
+rpc packaged | limited scopes
+rpc packaged | no server defects
+rpc packaged | reconnects after a restart on kept state
+rpc packaged | revoke closes the live channel
+rpc props | Node killed: the client reconnects by itself
+rpc props | an admin's direct ticket in the query changes nothing
+rpc props | client closes its connection: released on the server
+rpc props | client metadata reaches the route
+rpc props | client process killed (no goodbye): released on the server
+rpc props | connected state counts connections
+rpc props | folder check: operate without providers:manage
+rpc props | incompatible client: no protocol in the query
+rpc props | limited scopes: orchestration:read only
+rpc props | nothing left connected; no server defects
+rpc props | real client connects and runs RPCs
+rpc props | revoke closes the live channel
+rpc props | session expiry (Node's clock, 12 s) closes the live channel
+rpc props | whole gateway restarted: the client reconnects by itself
+rpc slow | server ready after 10 s: every rpc channel ended with its peer
+rpc slow | server ready after 40 s: every rpc channel ended with its peer
+signaling flood | ACL: anonymous subscribe / poll / wildcard on mailboxes; publish to reply; env token cross-use
+signaling flood | code brute force, hostile ntfy injects straight into env's stream (upper bound)
+signaling flood | code brute force, one attacker IP through ntfy (realistic rate)
+signaling flood | endless ntfy line (no newline, 4 MB) into env's stream
+signaling flood | endless ntfy line into the client's reply stream
+signaling flood | gateway and Node logs never contain a token, private key, topic, code or SDP
+signaling flood | honest reconnect at the end
+signaling flood | honest: pair (production dialer)
+signaling flood | honest: reconnect + RPC server.getConfig
+signaling flood | junk + legacy bundle requests to a pairing mailbox (one IP)
+signaling flood | junk flood to a pairing mailbox (many IPs via ntfy) while honest traffic runs
+signaling flood | ntfy stream cut (proxy closes env's subscription)
+signaling flood | oversized frame (100 KB message) injected into env's stream
+signaling flood | server restart, then replay an offer inside 60 s (accepted risk: replay state in memory)
+signaling pairing | KEM-key compromise (white-box): attacker opens D1's offer, answers with the right re, signed by its own key
+signaling pairing | KEM-key compromise (white-box): attacker opens a pair-offer (code from the link), answers as the env, signed by its own key
+signaling pairing | PSK-mode pair-offer on a device mailbox
+signaling pairing | answer with wrong re: answers of two concurrent dials swapped
+signaling pairing | attacker keys, any kid, on a device mailbox
+signaling pairing | base-mode offer on a pairing mailbox
+signaling pairing | code reuse after success (honest client, spent link)
+signaling pairing | control: iat now + 30 s (inside the window)
+signaling pairing | cross-environment answer: B's signed answer injected into an A dial
+signaling pairing | cross-environment offer (B's env id, sealed to A, on A's device mailbox)
+signaling pairing | device D3's valid offer on D2's mailbox
+signaling pairing | forged refusal answer (attacker-signed, sealed to the client's real KEM key)
+signaling pairing | future iat (now + 61 s)
+signaling pairing | gateway and Node logs never contain a token, private key, topic, code or SDP
+signaling pairing | honest pairing on the same link afterwards
+signaling pairing | honest reconnect at the end
+signaling pairing | honest: pair (production dialer)
+signaling pairing | honest: reconnect + RPC server.getConfig
+signaling pairing | legacy 0x00 bundle request on a device mailbox
+signaling pairing | pair-offer for link X sent to link Y's mailbox
+signaling pairing | pair-offer replay after success (same link)
+signaling pairing | pair-offer replay inside the 60 s window to a still-valid link (captured, answer dropped)
+signaling pairing | pair-offer with wrong env id (cross-environment, B's id) to A's pairing mailbox
+signaling pairing | pairing after link expired (ttl 20 s)
+signaling pairing | pairing after link revoked (f10-gateway revoke)
+signaling pairing | right key, wrong kid (signed by D2, kid = D3's) on D2's mailbox
+signaling pairing | signature by another device's key, right kid (D2's kid, signed by D3)
+signaling pairing | stale iat (now − 61 s)
+signaling pairing | tampered link names the attacker's KEM key (QR swapped; outside the threat model)
+signaling pairing | typ confusion: answer-typed message (signed by device) on its device mailbox
+signaling pairing | typ confusion: captured pair-answer delivered as a reconnect answer
+signaling revoke | cap recovery: the silent peers hit the gateway's connect timeout (20 s), then the same link pairs and D1 reconnects
+signaling revoke | cap: 16 pending peers (ICE up, DTLS silent), then a 17th offer and a pair-offer
+signaling revoke | cap: 8 live channels from one device, then a 9th offer
+signaling revoke | forged offer from a revoked kid (attacker keys, D4's kid) on D4's mailbox
+signaling revoke | gateway and Node logs never contain a token, private key, topic, code or SDP
+signaling revoke | honest reconnect at the end
+signaling revoke | honest: pair (production dialer)
+signaling revoke | honest: reconnect + RPC server.getConfig
+signaling revoke | replayed revoked-kid offer (the offer just refused, re-published inside 60 s)
+signaling revoke | revoke while the channel is live: Node's POST /api/auth/clients/revoke over the channel
+signaling revoke | revoke while the channel is live: Node's POST /api/auth/clients/revoke-others over the channel
+signaling revoke | revoke while the channel is live: f10-auth device.revoke
+signaling revoke | revoke while the channel is live: f10-gateway revoke (CLI)
+signaling revoke | revoked device reconnects
+signaling revoke | revoked-reply cap under flood: 20 valid signed offers from the revoked device
+signaling revoke | tampered revoked-kid offer (byte flipped)
+signaling signaling | MITM: DTLS presents a certificate other than the signed one (client's own check)
+signaling signaling | MITM: answer SDP fingerprint swapped before DTLS (werift enforces)
+signaling signaling | client cert swap: signed offer from peer A, DTLS from peer B (server side)
+signaling signaling | gateway and Node logs never contain a token, private key, topic, code or SDP
+signaling signaling | honest reconnect at the end
+signaling signaling | honest: pair (production dialer)
+signaling signaling | honest: reconnect + RPC server.getConfig
+signaling signaling | hostile ntfy answers the pair-offer first, signed with its own keys (KEM/sig swap)
+signaling signaling | off-curve / truncated / old-kh key in link
+signaling signaling | offer replay outside the 60 s window
+signaling signaling | spike/downgrade: forged plaintext answers
+signaling signaling | spike/drop the real answer, replay an older answer (wrong re)
+signaling signaling | spike/duplicate offer (same ciphertext re-published within the window)
+signaling signaling | spike/feed the answer to the environment as an offer
+signaling signaling | spike/hostile ntfy pairs itself with guessed codes
+signaling signaling | spike/plaintext + garbage offers to a pairing mailbox
+signaling signaling | spike/read: ntfy relays only ciphertext
+signaling signaling | spike/redirect the offer to another environment (B)
+signaling signaling | spike/reflect the offer back as the answer
+signaling signaling | spike/replay-old-offer: drop the fresh offer, deliver an older one
+signaling signaling | spike/tamper-answer: flip a byte of the sealed answer
+signaling signaling | spike/tamper-offer: flip a byte of the sealed offer
+signaling signaling | spike/wrong code (guessed token in link)
+smoke | control: DTLS 1.2 only never connects
+smoke | control: a revoked device is refused
+smoke | dial + server.getConfig from Node
+smoke | f10-auth settings.get
+smoke | pair
+smoke | subscription covers the new link
+stun | A1 honest pair: pair-answer's stun saved in pins
+stun | A2 honest dial: client peer built with the STUN; both sides query it
+stun | B1 caps on every env answer
+stun | B3 client filter on a Firefox/Chrome-style SDP (fitSdp byte budget)
+stun | B3b receive cap (env side filterCandidates count)
+stun | B4 paired device packs ~20 candidates aimed at UDP sinks
+stun | B5 raw sealed offer > 4,079 B
+stun | B5b the same oversized offer from a hostile ntfy, which keeps to no limit
+stun | B6 loopback, TCP and component-2 candidates aimed at sinks
+stun | C1 hostile ntfy injects answers with stun:evil (own-key signed, garbled genuine, plaintext)
+stun | C2 replay of an older genuine answer (from S1 days) after the env changed its STUN
+stun | C3 stale pins.stun → close and re-dial once with the env's STUN
+stun | C3' next dial uses the updated pin
+stun | C4 env stunUrl "" → answers without stun → client re-dials with none
+stun | D1 hostile STUN returns a fake srflx (an attacker UDP sink)
+stun | D2 silent STUN
+stun | D3 garbage, wrong-txid and wrong-source STUN replies
+stun | E1 RtcGatewaySettingsPatch with hostile STUN URLs
+stun | E2 hostile stun-url through `f10-gateway config set`
+stun | F1 STUN URL in ntfy-visible data (bodies raw/decoded, topics, pairing links)
+stun | F2 where server debug logs mention STUN

@@ -52,6 +52,11 @@ WEB_DIST=<folder> tests/rtc-attacks/run.sh browser      # or: browser cr, browse
 A release archive tests that release's server and gateway. To test the fence of your own gateway, copy the folder and
 replace its `f10-gateway` with the result of `nix build ./nix#f10-gateway`.
 
+Every nightly runs all of these except `rpc bench`, and isn't published unless they pass
+([`f10-rtc-attacks.yml`](../../.github/workflows/f10-rtc-attacks.yml)). It sets `STRICT=1`, so each row listed in
+`expected-rows.txt` has to run and pass. After adding, renaming or removing a row, run its suite with `STRICT=write` and
+commit the list; delete lines of removed rows from it first.
+
 **No run contacts F10's hosted servers.** `run.sh` starts everything where `ntfy.f10code.app` and `stun.f10code.app`
 resolve to addresses that lead nowhere, and the start scripts refuse to run anywhere else. ntfy runs in podman, with a podman
 service of the harness's own.
@@ -86,7 +91,7 @@ edit that no longer matches, update it in `mutation/table.py` or `mutation/types
 
 ## Traps
 
-- The suites import the client's modules by path, so moving one breaks them. CI doesn't run them.
+- The suites import the client's modules by path, so moving one breaks them. The nightly release does run them, and stops.
 - The gateway isn't dumpable: `/proc/<pid>/{cwd,fd}` can't be read and `ss` doesn't show its sockets as its own. Count its
   peers in its log (`probePeer`, `noPeersLeft`).
 - Pairing ends at the verified answer, without a channel. Every pairing or raw offer holds one of the 16 pending slots for
