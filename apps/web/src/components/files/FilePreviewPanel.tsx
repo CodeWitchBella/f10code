@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
 import {
   DownloadIcon,
@@ -22,6 +23,7 @@ import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { vmWorkspaceCwdFolder, vmWorkspaceThreadId } from "@t3tools/contracts/vm";
 import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
 import {
   isWorkspaceAudioPreviewPath,
@@ -30,6 +32,7 @@ import {
   isWorkspaceVideoPreviewPath,
   officePreviewKind,
   binaryPreviewKind,
+  vmFilePreviewMimeType,
 } from "@t3tools/shared/filePreview";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
@@ -55,7 +58,6 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
@@ -77,7 +79,10 @@ import { useOpenAssetUrlState } from "~/assets/openAssetUrl";
 import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { dismissChatOverlaysIn } from "~/components/chat/dismissChatOverlaysIn";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
-import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
+import {
+  fileManagerActionForPath,
+  hostReportedNoEditors,
+} from "~/components/chat/OpenInPicker.logic";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
 import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
 import { useRemoteOpenState } from "~/remoteOpen";
@@ -109,9 +114,14 @@ import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/envi
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { previewEnvironment } from "~/state/preview";
 import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
+import {
+  useEnvironmentHttpUnavailable,
+  useEnvironmentRtcLimited,
+  useEnvironmentScope,
+} from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
 
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
@@ -171,6 +181,7 @@ import {
   resolveFilePreviewPath,
   shouldShowFileExplorer,
   workspaceAssetResource,
+  workspaceFileReference,
 } from "./filePreviewMode";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import {
@@ -188,6 +199,7 @@ import {
   useProjectFileQuery,
 } from "./projectFilesQueryState";
 
+const FILE_TOO_LARGE_MESSAGE = msg("This file is too large to preview.");
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
 interface FilePreviewPanelProps {
@@ -245,8 +257,9 @@ function WorkspaceImagePreview(props: {
   readonly workspaceMutationId: string | null;
   readonly refreshRevision: number;
 }) {
+  const messages = useMessages();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
-  const reference = mediaFileReference(props.absolutePath, props.workspaceRoot);
+  const reference = workspaceFileReference(props.absolutePath, props.workspaceRoot);
   const media = workspaceAssetResource({
     kind: "media-file",
     threadRef: props.threadRef,
@@ -284,7 +297,11 @@ function WorkspaceImagePreview(props: {
     return (
       <MediaActions source={actionsSource}>
         <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-destructive">
-          <T>Unable to load workspace image.</T>
+          {assetUrl.reason === "too-large" ? (
+            messages(FILE_TOO_LARGE_MESSAGE)
+          ) : (
+            <T>Unable to load workspace image.</T>
+          )}
         </div>
       </MediaActions>
     );
@@ -424,7 +441,11 @@ export function WorkspaceBrowserPreview(props: {
   if (assetUrl._tag === "Failure") {
     return (
       <FileSurfaceFailure
-        message={messages(msg("This file is unavailable."))}
+        message={messages(
+          assetUrl.reason === "too-large"
+            ? FILE_TOO_LARGE_MESSAGE
+            : msg("This file is unavailable."),
+        )}
         onRetry={() => void refreshAssetUrl().catch(() => undefined)}
       />
     );
@@ -555,7 +576,7 @@ function WorkspaceVideoPreview(props: {
           kind: "video",
           name: props.name,
           src: latestUrl,
-          reference: mediaFileReference(props.absolutePath, props.workspaceRoot),
+          reference: workspaceFileReference(props.absolutePath, props.workspaceRoot),
           asset: { environmentId: props.environmentId, resource },
         }}
       />
@@ -1648,8 +1669,14 @@ function FilePreviewPanelContent({
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.shellRevealInFileManager === true,
   );
+  const noEditors = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    hostReportedNoEditors,
+  );
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
-  const previewAvailable = usePreviewAvailable(environmentId);
+  const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
+  const rtcLimited = useEnvironmentRtcLimited(environmentId);
+  const previewAvailable = usePreviewAvailable(threadRef);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,
@@ -1657,25 +1684,6 @@ function FilePreviewPanelContent({
   const openPreview = useAtomCommand(previewEnvironment.open, {
     reportFailure: false,
   });
-  const isVideo = relativePath !== null && isWorkspaceVideoPreviewPath(relativePath);
-  const isAudioPath =
-    relativePath !== null && !isVideo && isWorkspaceAudioPreviewPath(relativePath);
-  const isAudio = isAudioPath && browserCanPlayAudio({ name: relativePath });
-  const isImage = relativePath !== null && !isVideo && isWorkspaceImagePreviewPath(relativePath);
-  const isMedia = isImage || isVideo || isAudio;
-  const isPdf = relativePath !== null && isPdfPreviewFile(relativePath);
-  const isDocument =
-    relativePath !== null &&
-    ((isAudioPath && !isAudio) ||
-      binaryPreviewKind({ name: relativePath }) !== null ||
-      officePreviewKind({ name: relativePath }) !== null ||
-      isWorkspaceFontPreviewPath(relativePath));
-  const isHtml = relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
-  const isHostFile =
-    attachment !== undefined || (relativePath !== null && isHostPath(relativePath));
-  const fileAccess = useFilesystemReadAccess(environmentId, m);
-  const { canReadFiles } = fileAccess;
-  const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const file = useProjectFileQuery(
     environmentId,
     cwd,
@@ -1683,6 +1691,36 @@ function FilePreviewPanelContent({
     attachment === undefined && relativePath !== null,
     m,
   );
+  // A VM thread's files are read in its guest: as text, or for these types through a URL of their
+  // own. What loads a file by its host path (documents, the browser, editors) has nothing to load.
+  const vmFiles = vmWorkspaceThreadId(cwd) !== undefined;
+  // A guest that can't be read says why (stopped, no such file) through the text read.
+  const guestReadFailed = file.readError !== null && file.readError.failure !== "binary_file";
+  const showsMedia =
+    !vmFiles ||
+    (relativePath !== null && vmFilePreviewMimeType(relativePath) !== null && !guestReadFailed);
+  const isVideo = showsMedia && relativePath !== null && isWorkspaceVideoPreviewPath(relativePath);
+  const isAudioPath =
+    showsMedia && relativePath !== null && !isVideo && isWorkspaceAudioPreviewPath(relativePath);
+  const isAudio = isAudioPath && browserCanPlayAudio({ name: relativePath });
+  const isImage =
+    showsMedia && relativePath !== null && !isVideo && isWorkspaceImagePreviewPath(relativePath);
+  const isMedia = isImage || isVideo || isAudio;
+  const isPdf = showsMedia && relativePath !== null && isPdfPreviewFile(relativePath);
+  const isDocument =
+    !vmFiles &&
+    relativePath !== null &&
+    ((isAudioPath && !isAudio) ||
+      binaryPreviewKind({ name: relativePath }) !== null ||
+      officePreviewKind({ name: relativePath }) !== null ||
+      isWorkspaceFontPreviewPath(relativePath));
+  const isHtml = !vmFiles && relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
+  // In a VM thread an absolute path is a guest path, which the guest read maps or refuses.
+  const isHostFile =
+    attachment !== undefined || (!vmFiles && relativePath !== null && isHostPath(relativePath));
+  const fileAccess = useFilesystemReadAccess(environmentId, m);
+  const { canReadFiles } = fileAccess;
+  const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const [fileRefreshRevision, setFileRefreshRevision] = useState(0);
   const attemptedPath = file.readError?.resolvedPath ?? file.readError?.operationPath;
   // Folder links fail file reads; retain mutation refresh to detect conversion to files. Host folders own
@@ -1803,6 +1841,7 @@ function FilePreviewPanelContent({
       ? file.data.contents
       : null;
   const showsLargeText =
+    !vmFiles &&
     previewPath !== null &&
     attachment === undefined &&
     !isMedia &&
@@ -1879,6 +1918,7 @@ function FilePreviewPanelContent({
         ? setRenderTablePreferred
         : setRenderBrowserFilePreferred;
   const canOpenInBrowser =
+    !vmFiles &&
     canOperatePreview &&
     previewPath !== null &&
     attachment === undefined &&
@@ -1893,12 +1933,19 @@ function FilePreviewPanelContent({
         : crumbPath;
     onNavigateFolder(path, retainedBreadcrumbTrail(breadcrumbTrail ?? undefined, path), !isFolder);
   };
-  const absolutePath =
-    breadcrumbPath === ""
+  // Host actions (open in, save, previews by path) take this path; a guest file has none.
+  const absolutePath = vmFiles
+    ? null
+    : breadcrumbPath === ""
       ? cwd
       : relativePath && attachment === undefined
         ? resolvePathLinkTarget(relativePath, cwd)
         : null;
+  // What the signed previews load, which for a VM thread is a path in its guest.
+  const assetPath =
+    vmFiles && showsMedia && relativePath !== null
+      ? resolvePathLinkTarget(relativePath, vmWorkspaceCwdFolder(cwd) ?? cwd)
+      : absolutePath;
   const downloadFile = useFileDownload(environmentId);
   // PDFs, large text, and binary or document files render their own Save button.
   const rendersOwnSave = isPdf || showsLargeText || rendersDocumentPreview;
@@ -2040,6 +2087,7 @@ function FilePreviewPanelContent({
             </div>
           </ScrollArea>
           {absolutePath &&
+          !(remoteOpenState.mode === "local-exec" && noEditors) &&
           (environmentId === primaryEnvironmentId ||
             environmentId === hostEnvironmentId ||
             remoteOpenState.mode !== "local-exec") ? (
@@ -2273,7 +2321,25 @@ function FilePreviewPanelContent({
               onFocus={() => queueMicrotask(focusEditorFromContent)}
             />
           ) : null}
-          {isFolder || showsKeptDocument ? null : relativePath && attachment ? (
+          {isFolder || showsKeptDocument ? null : relativePath &&
+            ((httpUnavailable &&
+              (attachment ||
+                (assetPath &&
+                  (isVideo ||
+                    isAudio ||
+                    isImage ||
+                    renderBrowserFile ||
+                    showsLargeText ||
+                    isDocument ||
+                    file.readError?.failure === "binary_file")))) ||
+              // Rendered HTML loads its own files, which only desktop serves it over RTC.
+              (rtcLimited &&
+                !desktopRenderFramesSupported() &&
+                absolutePath &&
+                isHtml &&
+                renderBrowserFile)) ? (
+            <FileSurfaceFailure message={m(HTTP_UNAVAILABLE_MESSAGE)} />
+          ) : relativePath && attachment ? (
             <AttachmentFilePreview
               key={`${environmentId}:${attachment.id}`}
               name={attachment.name}
@@ -2284,47 +2350,47 @@ function FilePreviewPanelContent({
               onAttachFile={onAttachFile}
               threadRef={threadRef}
             />
-          ) : relativePath && isVideo && absolutePath ? (
+          ) : relativePath && isVideo && assetPath ? (
             <WorkspaceVideoPreview
-              key={`${environmentId}:${threadRef.threadId}:${absolutePath}`}
+              key={`${environmentId}:${threadRef.threadId}:${assetPath}`}
               environmentId={environmentId}
               threadRef={threadRef}
               draft={draft}
-              absolutePath={absolutePath}
+              absolutePath={assetPath}
               workspaceRoot={cwd}
               name={relativePath}
               workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
             />
-          ) : relativePath && isAudio && absolutePath ? (
+          ) : relativePath && isAudio && assetPath ? (
             <WorkspaceAudioPreview
-              key={`${environmentId}:${threadRef.threadId}:${absolutePath}`}
+              key={`${environmentId}:${threadRef.threadId}:${assetPath}`}
               environmentId={environmentId}
               threadRef={threadRef}
               draft={draft}
-              absolutePath={absolutePath}
+              absolutePath={assetPath}
               workspaceRoot={cwd}
               name={relativePath}
               workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
             />
-          ) : relativePath && isImage && absolutePath ? (
+          ) : relativePath && isImage && assetPath ? (
             <WorkspaceImagePreview
-              key={absolutePath}
+              key={assetPath}
               environmentId={environmentId}
               threadRef={threadRef}
               draft={draft}
-              absolutePath={absolutePath}
+              absolutePath={assetPath}
               workspaceRoot={cwd}
               alt={relativePath}
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
             />
-          ) : relativePath && renderBrowserFile && absolutePath ? (
+          ) : relativePath && renderBrowserFile && assetPath ? (
             <WorkspaceBrowserPreview
-              key={absolutePath}
+              key={assetPath}
               environmentId={environmentId}
               threadRef={threadRef}
               draft={draft}
-              absolutePath={absolutePath}
+              absolutePath={assetPath}
               workspaceRoot={cwd}
               title={relativePath}
               workspaceMutationId={workspaceMutationId}
@@ -2395,7 +2461,7 @@ function FilePreviewPanelContent({
                     <T>
                       Workspace folder:{" "}
                       <code className="break-all font-mono select-all">
-                        <Var>{file.readError?.cwd ?? cwd}</Var>
+                        <Var>{vmWorkspaceCwdFolder(cwd) ?? file.readError?.cwd ?? cwd}</Var>
                       </code>
                       . Check the link's path or locate the file in Files.
                     </T>

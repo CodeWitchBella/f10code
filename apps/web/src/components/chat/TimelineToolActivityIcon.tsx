@@ -24,8 +24,10 @@ import {
   XIcon,
   ZapIcon,
 } from "lucide-react";
+import { useMayLoad } from "../../state/vmThread";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "~/lib/utils";
+import { useWebsiteIconsAllowed } from "../../state/entities";
 import { TimelineRowCtx } from "./timelineRowContext";
 
 export const failedToolIconClassName = "text-tool-error-icon/40";
@@ -60,14 +62,16 @@ export function ToolActivityIconView(props: {
   className: string;
   muted: boolean;
 }) {
+  const iconsAllowed = useWebsiteIconsAllowed();
+  const mayLoad = useMayLoad(null);
   const fallbackClassName = cn(props.className, props.muted && "opacity-70 light:brightness-60");
   if (!props.icon) {
     return <WorkEntryIcon name={props.fallbackName} className={fallbackClassName} />;
   }
   if (props.icon._tag === "website") {
     const { resolvedTheme } = use(TimelineRowCtx);
-    const src = toolActivityFaviconUrl(props.icon, resolvedTheme, 32);
-    return src ? (
+    const src = iconsAllowed ? toolActivityFaviconUrl(props.icon, resolvedTheme, 32) : null;
+    return src && mayLoad(src) ? (
       <ToolActivityImageIcon
         key={src}
         cacheKey={src}
@@ -86,6 +90,9 @@ export function ToolActivityIconView(props: {
       resolvedTheme === "dark"
         ? (props.icon.logoUrlDark ?? props.icon.logoUrl)
         : props.icon.logoUrl;
+    if (!mayLoad(src)) {
+      return <WorkEntryIcon name={props.fallbackName} className={fallbackClassName} />;
+    }
     return (
       <ToolActivityImageIcon
         key={src}

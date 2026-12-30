@@ -34,13 +34,11 @@ import {
   trimAsciiWhitespace,
 } from "@t3tools/contracts/baseSchemas";
 import { clampManagedRuntimeMode } from "@t3tools/contracts/managedPolicy";
-import type {
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  OrchestrationV2ThreadReference,
-} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2ThreadReference } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   type ScheduledTask,
+  type ScheduledTaskWebhookAddress,
   type ScheduledTaskThreadMode,
   type ScheduledTaskSendMode,
   type ScheduledTaskUpsertInput,
@@ -66,12 +64,15 @@ import {
   nextLocalHour,
   scheduleTimeZoneLabel,
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  scheduledTaskWorkspaceStrategy,
+  scheduledTaskBranch,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import {
   SCHEDULED_TASK_TEMPLATES,
   type ScheduledTaskTemplate,
 } from "@t3tools/client-runtime/scheduled-task-templates";
-import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
@@ -97,9 +98,12 @@ import {
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
-import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import {
+  webhookAddress,
+  WEBHOOK_URL_HIDDEN_LABEL,
+  WEBHOOKS_OFF_LABEL,
+} from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
@@ -126,15 +130,17 @@ import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/qu
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
+import { VmBranchPicker } from "../VmBranchPicker";
+import { resolveVmWorkspaceOption } from "../vmIsolation.logic";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PageEmptyState, PageEmptyTile, PageEmptyTiles } from "../PageEmptyState";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
-import { resolvePastedPath } from "@t3tools/shared/path";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
 import { readEnvironmentScope } from "~/state/session";
+import { vmAccessInput } from "@t3tools/client-runtime/vm-access";
+import { TaskVmAccessMenu } from "../vmAccess/VmAccessMenu";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
 import { SettingsGroup } from "./SettingsGroup";
@@ -211,9 +217,8 @@ const WEEKDAY_SHORT = [
 ] as const;
 
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
-  worktree: msg("Create a new worktree"),
-  root: msg("Use the project checkout"),
-  existing_worktree: msg("Use a specific checkout"),
+  "new-branch": msg("New branch"),
+  "existing-branch": msg("Existing branch"),
 };
 
 const SCOPE_SUMMARY_TEMPLATES: Record<string, (values: { environments: string }) => string | Msg> =
@@ -244,14 +249,13 @@ const EMPTY_DRAFT: DraftState = {
   savedThreadId: "",
   threadMode: "new_thread",
   sendMode: "queue",
-  workspaceMode: "worktree",
-  baseRef: "",
-  startFromOrigin: true,
-  existingWorktreePath: "",
+  workspaceMode: "new-branch",
+  branch: "",
   modelSelection: null,
   runtimeMode: "full-access",
   interactionMode: "default",
   gateScript: "",
+  vmAccess: undefined,
   signatureEnabled: false,
   ...WEBHOOK_SIGNATURE_DEFAULTS,
   signatureSecret: "",
@@ -636,6 +640,7 @@ function ScheduledTaskEnvironmentList({
       connected: index >= 0,
       pending: isServerConfigPending(environment),
       timeZone: data?.timeZone,
+      webhooksOff: data?.webhookAddress === null,
       hasAnyTask: (data?.tasks.length ?? 0) > 0,
       tasks: data?.tasks.filter((task) =>
         matchesScheduledTaskScope(scope, environment.environmentId, task.projectId),
@@ -679,7 +684,7 @@ function ScheduledTaskEnvironmentList({
   return (
     <>
       <SettingsGroup>
-        {populated.map(({ environment, tasks, timeZone }) => {
+        {populated.map(({ environment, tasks, timeZone, webhooksOff }) => {
           const { primary, secondary } = settingsScopeEnvironmentLabels(environment, environments);
           return (
             <div key={environment.environmentId} className="divide-y divide-border/50">
@@ -707,6 +712,7 @@ function ScheduledTaskEnvironmentList({
                   environmentId={environment.environmentId}
                   task={task}
                   timeZone={timeZone}
+                  webhooksOff={webhooksOff}
                   onEdit={() => onEdit(environment.environmentId, task)}
                 />
               ))}
@@ -845,7 +851,7 @@ function ScheduledTaskEnvironmentSection({
                 className="py-8"
                 icon={<CalendarClockIcon />}
                 title={gt`No scheduled tasks yet`}
-                description={gt`A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.`}
+                description={gt`A task runs a prompt on a schedule in a VM, and shows up in the sidebar as a thread when it runs.`}
               />
             ) : (
               tasks.map((task) => (
@@ -854,6 +860,7 @@ function ScheduledTaskEnvironmentSection({
                   environmentId={environment.environmentId}
                   task={task}
                   timeZone={tasksQuery.data?.timeZone}
+                  webhooksOff={tasksQuery.data?.webhookAddress === null}
                   onEdit={() => onEdit(environment.environmentId, task)}
                 />
               ))
@@ -920,7 +927,7 @@ function ScheduledTaskRunTiles() {
       <PageEmptyTile
         icon={<GitBranchIcon />}
         title={gt`In its workspace`}
-        description={gt`A project checkout or a fresh worktree, with the model you chose.`}
+        description={gt`Each run works in a VM, with the model you chose.`}
       />
       <PageEmptyTile
         icon={<MessageSquareIcon />}
@@ -970,11 +977,13 @@ function ScheduledTaskRow({
   environmentId,
   task,
   timeZone,
+  webhooksOff,
   onEdit,
 }: {
   readonly environmentId: EnvironmentId;
   readonly task: ScheduledTask;
   readonly timeZone: string | undefined;
+  readonly webhooksOff: boolean;
   readonly onEdit: () => void;
 }) {
   const messages = useMessages();
@@ -1048,6 +1057,8 @@ function ScheduledTaskRow({
               task.blockedByPolicy
             ) : !task.enabled ? (
               gt`Paused`
+            ) : isWebhook && webhooksOff ? (
+              messages(WEBHOOKS_OFF_LABEL)
             ) : isWebhook ? (
               gt`Listening`
             ) : task.nextRunAt ? (
@@ -1378,9 +1389,11 @@ function DeliveryBlock({ title, children }: { title: string; children: ReactNode
 function WebhookEndpointField({
   environmentId,
   task,
+  server,
 }: {
   readonly environmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly server: ScheduledTaskWebhookAddress | undefined;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -1403,11 +1416,15 @@ function WebhookEndpointField({
   if (!task || !endpoint) {
     return (
       <p className="text-sm text-muted-foreground">
-        <T>The URL appears after you save.</T>
+        {task?.schedule.type === "webhook" ? (
+          messages(WEBHOOK_URL_HIDDEN_LABEL)
+        ) : (
+          <T>The URL appears after you save.</T>
+        )}
       </p>
     );
   }
-  const { address: url, copyable, note } = webhookAddress(endpoint, httpBaseUrl, messages);
+  const { address: url, copyable, note } = webhookAddress(endpoint, server, httpBaseUrl, messages);
   const rotateUrl = async () => {
     const confirmed =
       (await requestConfirmDialog(
@@ -1460,24 +1477,7 @@ function WebhookEndpointField({
         </Button>
       </div>
       {note !== null ? <p className="text-xs text-muted-foreground">{note}</p> : null}
-      {endpoint.url !== null ? <WebhookDeliveryMode environmentId={environmentId} /> : null}
     </div>
-  );
-}
-
-function WebhookDeliveryMode({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const gt = useGT();
-  const cloudLink = usePrimaryCloudLinkState();
-  if (cloudLink.target?.environmentId !== environmentId || cloudLink.data === null) return null;
-  return (
-    <p className="text-xs text-muted-foreground">
-      {cloudLink.data.holdWebhooksWhileOffline
-        ? gt`Held for up to 24 hours while this environment is offline. `
-        : gt`Forwarded live. Requests fail while this environment is offline. `}
-      <Link to="/settings/access" className="underline underline-offset-2">
-        <T>Change in Sharing & access</T>
-      </Link>
-    </p>
   );
 }
 
@@ -1766,20 +1766,21 @@ function ScheduledTaskEditorForm({
     : task;
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
-  const automaticBaseRef =
-    draft.workspaceMode === "worktree" && !trimAsciiWhitespace(draft.baseRef);
-  const automaticBaseRefs = usePaginatedBranches({
+  const automaticBranch = !trimAsciiWhitespace(draft.branch);
+  const automaticBranches = usePaginatedBranches({
     environmentId,
-    cwd: automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null,
+    cwd: automaticBranch ? (selectedProject?.workspaceRoot ?? null) : null,
     query: "",
+    refKind: "vm",
   });
-  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.refs);
-  // Until the project's refs load, the automatic base would save as `main`. A failed lookup falls back to it.
-  const automaticBaseRefLoading =
-    automaticBaseRef &&
+  const branch = scheduledTaskBranch(draft.branch, automaticBranches.refs);
+  const automaticBranchLoading =
+    automaticBranch &&
     selectedProject !== undefined &&
-    automaticBaseRefs.data === null &&
-    automaticBaseRefs.error === null;
+    automaticBranches.data === null &&
+    automaticBranches.error === null;
+  // Until then the base would save as `main`. A failed lookup falls back to it.
+  const waitsForBranch = automaticBranchLoading && draft.workspaceMode === "new-branch";
   const instanceEntries = providerInstanceEntriesFor(
     providers,
     settings,
@@ -1813,6 +1814,21 @@ function ScheduledTaskEditorForm({
     shownModel,
     { keepHiddenSelection: true },
   );
+  const vmOption = resolveVmWorkspaceOption(
+    {
+      availability: environment?.serverConfig?.vmAvailability,
+      // Unknown counts as a repository, as in the composer; the run refuses otherwise.
+      projectIsGitRepo: automaticBranches.data?.isRepo !== false,
+      provider: activeEntry
+        ? {
+            displayName: activeEntry.displayName,
+            supportsVmIsolation: activeEntry.snapshot.supportsVmIsolation,
+          }
+        : null,
+      multipleModels: false,
+    },
+    messages,
+  );
 
   const reportFailure = (title: string, error: unknown) => {
     toastManager.add(
@@ -1835,7 +1851,7 @@ function ScheduledTaskEditorForm({
       editingTaskMissing ||
       !connected ||
       tasksQuery.data === null ||
-      automaticBaseRefLoading
+      waitsForBranch
     )
       return;
     const selection = activeSelection;
@@ -1892,20 +1908,15 @@ function ScheduledTaskEditorForm({
       );
       return;
     }
-    if (draft.workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
-      reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
+    if (vmOption?.disabledReason) {
+      reportFailure(gt`Can't run this task in a VM`, vmOption.disabledReason);
       return;
     }
-    const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
-      draft.workspaceMode === "root"
-        ? { type: "root" }
-        : draft.workspaceMode === "existing_worktree"
-          ? { type: "existing_worktree", worktreePath: draft.existingWorktreePath.trim() }
-          : {
-              type: "worktree",
-              baseRef: worktreeBaseRef,
-              startFromOrigin: draft.startFromOrigin,
-            };
+    const workspaceStrategy = scheduledTaskWorkspaceStrategy({
+      mode: draft.workspaceMode,
+      branch: draft.branch,
+      resolvedBranch: branch,
+    });
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
       title: draft.title.trim(),
@@ -1925,6 +1936,7 @@ function ScheduledTaskEditorForm({
         clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
         draft.runtimeMode,
       interactionMode: draft.interactionMode,
+      ...(draft.threadId ? {} : vmAccessInput(draft.vmAccess, selectedProjectId, task)),
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
       creationSource: "web",
     };
@@ -1975,9 +1987,8 @@ function ScheduledTaskEditorForm({
                   ...unbindDraftFromThread(current),
                   projectId: defaultScheduledTaskProjectId(projectsOn(next.environmentId), scope),
                   modelSelection: null,
-                  baseRef: "",
-                  startFromOrigin: true,
-                  existingWorktreePath: "",
+                  branch: "",
+                  vmAccess: undefined,
                 }));
               }}
             >
@@ -2156,56 +2167,37 @@ function ScheduledTaskEditorForm({
                   <SelectValue>{messages(WORKSPACE_MODE_LABELS[draft.workspaceMode])}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
-                  <SelectItem value="worktree">
-                    <T>Create a new worktree</T>
-                  </SelectItem>
-                  <SelectItem value="root">
-                    <T>Use the project checkout</T>
-                  </SelectItem>
-                  <SelectItem value="existing_worktree">
-                    <T>Use a specific checkout</T>
-                  </SelectItem>
+                  {(["new-branch", "existing-branch"] as const).map((mode) => (
+                    <SelectItem
+                      key={mode}
+                      value={mode}
+                      disabled={vmOption !== null && vmOption.disabledReason !== null}
+                    >
+                      <span className="flex min-w-0 flex-col">
+                        {messages(WORKSPACE_MODE_LABELS[mode])}
+                        {vmOption?.note ? (
+                          <span className="text-xs text-muted-foreground">{vmOption.note}</span>
+                        ) : null}
+                      </span>
+                    </SelectItem>
+                  ))}
                 </SelectPopup>
               </Select>
             </Field>
           </div>
 
-          {draft.workspaceMode === "worktree" ? (
-            <Field label={gt`Base branch`} htmlFor="scheduled-task-base-ref">
-              <WorktreeBaseBranchPicker
-                key={`${environmentId}:${selectedProjectId}`}
-                id="scheduled-task-base-ref"
-                environmentId={environmentId}
-                cwd={selectedProject?.workspaceRoot ?? null}
-                value={automaticBaseRefLoading ? "" : worktreeBaseRef}
-                onValueChange={(baseRef) => setDraft((current) => ({ ...current, baseRef }))}
-                startFromOrigin={draft.startFromOrigin}
-                onStartFromOriginChange={(startFromOrigin) =>
-                  setDraft((current) => ({ ...current, startFromOrigin }))
-                }
-                disabled={saving || !connected}
-              />
-            </Field>
-          ) : null}
-          {draft.workspaceMode === "existing_worktree" ? (
-            <Field label={gt`Checkout path`} htmlFor="scheduled-task-checkout">
-              <Input
-                id="scheduled-task-checkout"
-                dir="ltr"
-                value={draft.existingWorktreePath}
-                placeholder="/path/to/checkout"
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    existingWorktreePath: resolvePastedPath(
-                      current.existingWorktreePath,
-                      event.target.value,
-                    ),
-                  }))
-                }
-              />
-            </Field>
-          ) : null}
+          <Field label={gt`Branch`} htmlFor="scheduled-task-branch">
+            <VmBranchPicker
+              key={`${environmentId}:${selectedProjectId}`}
+              id="scheduled-task-branch"
+              environmentId={environmentId}
+              cwd={selectedProject?.workspaceRoot ?? null}
+              value={automaticBranchLoading ? "" : branch}
+              onValueChange={(next) => setDraft((current) => ({ ...current, branch: next }))}
+              envMode={draft.workspaceMode === "new-branch" ? "worktree" : "local"}
+              disabled={saving || !connected}
+            />
+          </Field>
 
           <Field label={gt`Prompt`} htmlFor="scheduled-task-prompt">
             <Textarea
@@ -2262,6 +2254,19 @@ function ScheduledTaskEditorForm({
               ) : null}
             </div>
           </Field>
+
+          {/* A task bound to a thread runs with that thread's own access. */}
+          {selectedProject && !draft.threadId ? (
+            <Field label={gt`VM access`} htmlFor="scheduled-task-vm-access">
+              <TaskVmAccessMenu
+                id="scheduled-task-vm-access"
+                environmentId={environmentId}
+                projectId={selectedProject.id}
+                change={draft.vmAccess}
+                onChange={(vmAccess) => setDraft((current) => ({ ...current, vmAccess }))}
+              />
+            </Field>
+          ) : null}
 
           <div className="space-y-3">
             {task?.schedule.type === "interval" &&
@@ -2342,7 +2347,11 @@ function ScheduledTaskEditorForm({
             webhookDenial !== undefined &&
             draft.enabled ? null : draft.scheduleMode === "webhook" ? (
               <div className="space-y-4">
-                <WebhookEndpointField environmentId={environmentId} task={liveTask} />
+                <WebhookEndpointField
+                  environmentId={environmentId}
+                  task={liveTask}
+                  server={tasksQuery.data?.webhookAddress}
+                />
                 <p className="text-xs text-muted-foreground">
                   {gt`Each request runs the prompt. Use ${{ bodyPath: "{{body.path}}" }}, ${{ headerName: "{{headers.name}}" }}, ${{ queryName: "{{query.name}}" }}, ${{ body: "{{body}}" }} or ${{ request: "{{request}}" }} in the prompt; only what it names reaches the agent.`}
                 </p>
@@ -2666,7 +2675,7 @@ function ScheduledTaskEditorForm({
             editingTaskMissing ||
             !connected ||
             !tasksQuery.data ||
-            automaticBaseRefLoading ||
+            waitsForBranch ||
             (draft.enabled && draft.scheduleMode === "webhook" && webhookDenial !== undefined)
           }
           onClick={() => void submit()}

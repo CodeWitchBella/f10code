@@ -1,6 +1,7 @@
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProjectReadFileError } from "@t3tools/contracts/project";
+import { vmWorkspaceCwdFolder, vmWorkspaceThreadId } from "@t3tools/contracts/vm";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import { isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { mSource, msg } from "gt-react";
@@ -32,6 +33,10 @@ export function filePreviewReadErrorMessage(
     case "resolved_path_outside_root":
       return resolve(msg("The path resolves to a location outside the workspace."));
     case "operation_failed":
+      // The VM's reason (not started, deleted, stopped, missing file) is in the message.
+      if (error.cwd !== undefined && vmWorkspaceThreadId(error.cwd) !== undefined) {
+        return error.message;
+      }
       return error.operation === "realpath-workspace-root"
         ? resolve(msg("The workspace folder could not be accessed."))
         : resolve(
@@ -56,7 +61,8 @@ export function shouldShowFileExplorer(input: {
 /**
  * The server only signs `workspace-file` assets below the workspace root, so a
  * file opened from outside it, such as an absolute link in the thread, goes
- * through the host `media-file` resource the direct media viewer uses.
+ * through the host `media-file` resource the direct media viewer uses. A VM
+ * thread's file is only ever its guest's.
  */
 export function workspaceAssetResource(input: {
   readonly kind: "workspace-file" | "media-file";
@@ -65,6 +71,10 @@ export function workspaceAssetResource(input: {
   readonly workspaceRoot: string;
   readonly absolutePath: string;
 }): AssetResource {
+  const vmThreadId = vmWorkspaceThreadId(input.workspaceRoot);
+  if (vmThreadId !== undefined) {
+    return { _tag: "vm-workspace-file", threadId: vmThreadId, path: input.absolutePath };
+  }
   if (input.draft) {
     return { _tag: "draft-workspace-file", cwd: input.workspaceRoot, path: input.absolutePath };
   }
@@ -76,3 +86,7 @@ export function workspaceAssetResource(input: {
     path: input.absolutePath,
   };
 }
+
+/** A file's paths to copy; in a VM thread they are its guest's. */
+export const workspaceFileReference = (absolutePath: string, cwd: string) =>
+  mediaFileReference(absolutePath, vmWorkspaceCwdFolder(cwd) ?? cwd);

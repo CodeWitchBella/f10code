@@ -1,4 +1,5 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
   PREVIEW_URL_MAX_LENGTH,
@@ -6,8 +7,10 @@ import {
 } from "@t3tools/contracts/preview";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 
+import { useEnvironmentSupportsVmPreviews } from "./state/entities";
 import { previewEnvironment } from "./state/preview";
 import { useEnvironmentQuery } from "./state/query";
+import { useIsVmThread } from "./state/vmThread";
 
 const EMPTY_PORTS: ReadonlyArray<DiscoveredLocalServer> = Object.freeze([]);
 
@@ -39,13 +42,6 @@ export function boundConfiguredLocalServerUrls(
   return bounded;
 }
 
-function useDiscoveredPorts(
-  environmentId: EnvironmentId | null,
-  configuredUrls?: ReadonlyArray<string>,
-): ReadonlyArray<DiscoveredLocalServer> {
-  return useDiscoveredPortsState(environmentId, configuredUrls).servers;
-}
-
 export function useDiscoveredPortsState(
   environmentId: EnvironmentId | null,
   configuredUrls?: ReadonlyArray<string>,
@@ -69,11 +65,27 @@ export function useThreadDiscoveredPorts(input: {
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
 }): ReadonlyArray<DiscoveredLocalServer> {
-  const ports = useDiscoveredPorts(input.environmentId);
+  const ports = useDiscoveredPortsState(input.environmentId).servers;
   return input.threadId
     ? ports.filter(
         (port) =>
           port.terminal?.threadId === input.threadId || port.agent?.threadId === input.threadId,
       )
     : EMPTY_PORTS;
+}
+
+/** The servers that run in the thread's VM. None for another thread, which never asks. */
+export function useVmServers(threadRef: ScopedThreadRef): ReadonlyArray<DiscoveredLocalServer> {
+  const vmThread = useIsVmThread(threadRef);
+  // An older server would list its own.
+  const supported = useEnvironmentSupportsVmPreviews(threadRef.environmentId);
+  const query = useEnvironmentQuery(
+    vmThread && supported
+      ? previewEnvironment.discoveredServers({
+          environmentId: threadRef.environmentId,
+          input: { vmThreadId: threadRef.threadId },
+        })
+      : null,
+  );
+  return query.data?.servers ?? EMPTY_PORTS;
 }

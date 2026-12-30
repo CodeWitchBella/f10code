@@ -3,7 +3,6 @@ import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSche
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   pendingWorktreeSetupStage,
-  WORKTREE_SETUP_STAGE_ORDER,
   type WorktreeSetupSnapshot,
 } from "@t3tools/contracts/worktreeSetup";
 import { useState } from "react";
@@ -23,7 +22,10 @@ import {
   resolveWorktreeSetupProgress,
   type HeldWorktreeSetup,
 } from "../ChatView.logic";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  mayHaveWorktreeSetup,
+  worktreeSetupAgentStarted,
+} from "@t3tools/client-runtime/worktree-setup";
 
 // Share in-flight preparation retries across ChatView instances.
 const retryingWorkspacePreparationRunIds = new Set<RunId>();
@@ -32,9 +34,7 @@ export function useWorktreeSetup(input: {
   readonly routeThreadRef: ScopedThreadRef;
   // Use the draft id until promotion: bootstrap rotates the thread id.
   readonly ownerKey: string;
-  readonly activeThread:
-    | { readonly id: ThreadId; readonly worktreePath: string | null }
-    | undefined;
+  readonly activeThread: Pick<Thread, "id" | "worktreePath" | "isolation"> | undefined;
   readonly threadRef: ScopedThreadRef | null;
   readonly threadDetailRef: ScopedThreadRef | null;
   readonly runs: ThreadStructure["runs"];
@@ -83,7 +83,7 @@ export function useWorktreeSetup(input: {
       (activeThread?.id === routeThreadRef.threadId &&
         (localPreparing ||
           runPreparing ||
-          activeThread.worktreePath !== null ||
+          mayHaveWorktreeSetup(activeThread) ||
           retryableRunIdsKey !== ""))
       ? vcsEnvironment.worktreeSetup({
           environmentId: target.environmentId,
@@ -163,7 +163,6 @@ export function useWorktreeSetup(input: {
                   status: "running",
                   startedAt,
                 },
-                ...WORKTREE_SETUP_STAGE_ORDER.map(pendingWorktreeSetupStage),
               ],
               error: null,
               sequence: 0,

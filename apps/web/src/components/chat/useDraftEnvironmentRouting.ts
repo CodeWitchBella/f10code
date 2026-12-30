@@ -9,6 +9,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { VcsListRefsInput } from "@t3tools/contracts/git";
 import { type ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 import {
@@ -29,7 +30,11 @@ import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
+import {
+  checkoutPullRequestUrlToLink,
+  useComposerDraftStore,
+  DraftId,
+} from "../../composerDraftStore";
 import { type EnvironmentPresentation, useEnvironmentProviders } from "../../state/environments";
 import { currentClientMetadata } from "../../connection/platform";
 import { readProject, readProjects, subscribeProjects, useProjects } from "../../state/entities";
@@ -87,9 +92,24 @@ function readDestinationWorkspace(draft: DraftSessionState, projectRef: ScopedPr
   return retargetDraftWorkspace(draft, projectRef, AbortSignal.timeout(5_000));
 }
 
-// The base a new worktree starts from follows the draft to another machine when it exists there.
-function worktreeBase(draft: DraftSessionState) {
-  return draft.envMode === "worktree" && draft.worktreePath === null ? draft.branch : null;
+/**
+ * A new branch starts from each machine's own default branch until the user chooses a base. Any
+ * other branch is what the thread is about, so nothing replaces it, and an automatic move goes only
+ * where a VM gets it.
+ */
+function followsDefaultBranch(draft: DraftSessionState) {
+  return draft.branch === null || (draft.envMode === "worktree" && draft.branchIsDefault === true);
+}
+
+/** Whether a VM on another machine gets the draft's branch; `hasBranch` asks that machine. */
+async function branchAllowsMove(
+  draft: DraftSessionState,
+  hasBranch: (branch: string) => Promise<boolean>,
+) {
+  if (draft.branch === null || followsDefaultBranch(draft)) return true;
+  // A pull request is prepared on one machine.
+  if (checkoutPullRequestUrlToLink(draft) !== null) return false;
+  return hasBranch(draft.branch);
 }
 
 function changesProject(draft: DraftSessionState, projectRef: ScopedProjectRef) {
@@ -198,37 +218,48 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     };
   }, [draftId, activeProjectKey]);
   const readRouting = useStableCallback(() => ({ input, loadBalancingCandidates }));
-  const readWorktreeBase = async (projectRef: ScopedProjectRef, branch: string | null) => {
+  const listBranches = async (
+    projectRef: ScopedProjectRef,
+    input: Pick<VcsListRefsInput, "query" | "cursor" | "fetch" | "limit">,
+    signal: AbortSignal,
+  ) => {
     const cwd = readProject(projectRef)?.workspaceRoot;
     if (!cwd) return null;
-    const { environmentId } = projectRef;
-    const call = { signal: AbortSignal.timeout(5_000) };
-    if (branch) {
+    const listed = await readRefs(
+      { environmentId: projectRef.environmentId, input: { cwd, refKind: "vm", ...input } },
+      { signal },
+    );
+    return listed._tag === "Success" ? listed.value : null;
+  };
+  /** Whether a VM on that machine gets the branch. False also when the machine can't tell. */
+  const hasBranch = async (projectRef: ScopedProjectRef, branch: string) => {
+    for (const fetch of [false, true]) {
+      // The server answers from the last fetch at once, but waits up to 20 s for a new one.
+      const signal = AbortSignal.timeout(fetch ? 25_000 : 5_000);
       let cursor: number | undefined;
       do {
-        const matching = await readRefs(
-          {
-            environmentId,
-            input: {
-              cwd,
-              query: branch.slice(0, 256),
-              cursor,
-              includeMatchingRemoteRefs: true,
-              // Only a refresh confirms a base created outside T3 Code since the last listing.
-              refresh: cursor === undefined,
-            },
-          },
-          call,
+        const listed = await listBranches(
+          projectRef,
+          { query: branch.slice(0, 256), cursor, fetch: fetch && cursor === undefined },
+          signal,
         );
-        if (matching._tag !== "Success") break;
-        if (matching.value.refs.some((ref) => ref.name === branch)) return branch;
-        cursor = matching.value.nextCursor ?? undefined;
-      } while (cursor !== undefined && !call.signal.aborted);
+        if (listed?.refs.some((ref) => ref.name === branch)) return true;
+        cursor = listed?.nextCursor ?? undefined;
+      } while (cursor !== undefined);
     }
-    const result = await readRefs({ environmentId, input: { cwd, limit: 2 } }, call);
-    return result._tag === "Success" ? resolveDefaultWorktreeBaseBranch(result.value.refs) : null;
+    return false;
   };
-  const readWorktreeBaseStable = useStableCallback(readWorktreeBase);
+  const hasBranchStable = useStableCallback(hasBranch);
+  const readDefaultBranch = async (projectRef: ScopedProjectRef) => {
+    for (const fetch of [false, true]) {
+      const signal = AbortSignal.timeout(fetch ? 25_000 : 5_000);
+      const listed = await listBranches(projectRef, { limit: 1, fetch }, signal);
+      const branch = listed && resolveDefaultWorktreeBaseBranch(listed.refs);
+      if (branch) return branch;
+    }
+    return null;
+  };
+  const readDefaultBranchStable = useStableCallback(readDefaultBranch);
   const refreshBeforeSend = (isGitRepo = true) => {
     if (!draftId || !draftThread || draftThread.promotedTo) return null;
     const originalDraft = getDraftSession(draftId);
@@ -236,12 +267,14 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     if (!originalDraft || originalDraft.promotedTo || !scope) return null;
     const shouldBalance =
       automaticEnvironment &&
+      !originalDraft.vmAccess &&
       originalDraft.loadBalancedEnvironmentId != null &&
       !composerHasAttachments;
     if (
       !shouldBalance &&
       (!isGitRepo ||
         activeProjectIsScratch ||
+        // An existing branch is the user's to choose, and the send refuses without one.
         originalDraft.envMode !== "worktree" ||
         originalDraft.worktreePath !== null ||
         originalDraft.branch !== null)
@@ -255,12 +288,13 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         latestDraft === originalDraft ||
         // The picker may fill an empty base while any of the routing reads are pending.
         // A local pick also switches to manual. Accept that only when staying on this machine.
-        (originalDraft.envMode === "worktree" &&
-          originalDraft.branch === null &&
+        (originalDraft.branch === null &&
           latestDraft?.branch != null &&
           shallow(latestDraft, {
             ...originalDraft,
             branch: latestDraft.branch,
+            ...(latestDraft.branchIsDefault ? { branchIsDefault: true } : {}),
+            ...(latestDraft.workspaceExplicit ? { workspaceExplicit: true } : {}),
             environmentSelection:
               !shouldBalance && latestDraft.environmentSelection === "manual"
                 ? "manual"
@@ -300,6 +334,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           flushSync(() =>
             setDraftThreadContext(draftId, {
               branch,
+              branchIsDefault: true,
               environmentSelection: originalDraft.environmentSelection ?? "auto",
             }),
           );
@@ -331,14 +366,16 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       }
       const projectRef = scopeProjectRef(target.environmentId, target.projectId);
       const moved = changesProject(originalDraft, projectRef);
-      const workspace = moved ? await readDestinationWorkspace(originalDraft, projectRef) : {};
-      const isWorktree = (workspace.envMode ?? originalDraft.envMode) === "worktree";
-      const branch =
-        isWorktree && (moved || originalDraft.branch === null)
-          ? await readWorktreeBase(projectRef, originalDraft.branch)
-          : moved
-            ? null
-            : originalDraft.branch;
+      const followsDefault = followsDefaultBranch(originalDraft);
+      const [workspace, allowed, defaultBranch] = await Promise.all([
+        moved ? readDestinationWorkspace(originalDraft, projectRef) : {},
+        !moved || branchAllowsMove(originalDraft, (branch) => hasBranch(projectRef, branch)),
+        originalDraft.envMode === "worktree" &&
+        followsDefault &&
+        (moved || (originalDraft.branch === null && isGitRepo))
+          ? readDefaultBranch(projectRef)
+          : null,
+      ]);
       if (
         !readCurrentRouting()?.input.logicalProjectEnvironments.some(
           (candidate) =>
@@ -346,6 +383,9 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         )
       )
         return "changed";
+      // Sent from where it is, rather than without its branch or on another.
+      if (!allowed || (moved && defaultBranch === null && originalDraft.branchIsDefault))
+        return true;
 
       carryFanoutSelections(originalDraft, target.environmentId);
       // The send must read the target project's composer and provider context after retargeting.
@@ -354,8 +394,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           projectRef,
           environmentSelection: "auto",
           loadBalancedEnvironmentId: target.environmentId,
-          ...workspace,
-          branch,
+          // Nobody would see that the thread now works on the branch itself.
+          ...("envMode" in workspace && workspace.envMode === "local" ? {} : workspace),
+          ...(followsDefault && defaultBranch !== null
+            ? { branch: defaultBranch, branchIsDefault: true }
+            : { branch: originalDraft.branch, ...(moved ? { branchIsDefault: false } : {}) }),
         }),
       );
       return true;
@@ -370,6 +413,8 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
   } | null>(null);
   const isEnvironmentChanging = busyEnvironmentChange?.scope === environmentChangeScope;
 
+  // The move being checked, so that a rerun of the effect doesn't ask for it again.
+  const confirmingMove = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes the resolved load-balanced environment into the draft store once the async pick settles
   useEffect(() => {
     if (
@@ -385,17 +430,22 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     );
     if (!target?.projectId) return;
     const draft = getDraftSession(draftId);
-    if (!draft) return;
+    // Moving would drop the access the user chose.
+    if (!draft || draft.vmAccess) return;
     const projectRef = scopeProjectRef(target.environmentId, target.projectId);
-    const base = worktreeBase(draft);
-    carryFanoutSelections(draft, target.environmentId);
-    setDraftThreadContext(draftId, {
-      projectRef,
-      environmentSelection: "auto",
-      loadBalancedEnvironmentId: target.environmentId,
-      ...(base === null ? {} : { branch: base }),
-    });
-    if (changesProject(draft, projectRef)) {
+    const moveDraft = (draft: DraftSessionState) => {
+      const moved = changesProject(draft, projectRef);
+      const followsDefault = followsDefaultBranch(draft);
+      carryFanoutSelections(draft, target.environmentId);
+      setDraftThreadContext(draftId, {
+        projectRef,
+        environmentSelection: "auto",
+        loadBalancedEnvironmentId: target.environmentId,
+        ...(draft.branch === null
+          ? {}
+          : { branch: draft.branch, ...(moved ? { branchIsDefault: followsDefault } : {}) }),
+      });
+      if (!moved) return;
       const current = { envMode: draft.envMode, startFromOrigin: draft.startFromOrigin };
       const workspace = readDestinationWorkspace(draft, projectRef);
       trackPendingWorkspaceDefault(
@@ -404,29 +454,56 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         current,
         workspace.then((resolved) => ({ ...current, ...resolved })),
       );
-      if (base !== null) {
-        // The base stays only while the destination keeps the draft a worktree and has the branch.
-        void Promise.all([workspace, readWorktreeBaseStable(projectRef, base)]).then(
-          ([resolvedWorkspace, resolvedBase]) => {
-            const latest = getDraftSession(draftId);
-            if (
-              latest?.environmentId !== projectRef.environmentId ||
-              latest.projectId !== projectRef.projectId ||
-              latest.environmentSelection !== "auto" ||
-              latest.worktreePath !== null ||
-              latest.branch !== base
-            )
-              return;
-            const branch =
-              (resolvedWorkspace.envMode ?? draft.envMode) !== "worktree"
-                ? null
-                : (resolvedBase ?? base);
-            if (branch !== base)
-              setDraftThreadContext(draftId, { environmentSelection: "auto", branch });
-          },
-        );
-      }
+      if (draft.branch === null || !followsDefault) return;
+      void readDefaultBranchStable(projectRef).then((branch) => {
+        const latest = getDraftSession(draftId);
+        if (
+          !latest?.branchIsDefault ||
+          changesProject(latest, projectRef) ||
+          latest.environmentSelection !== "auto" ||
+          latest.branch === branch
+        )
+          return;
+        // Without an answer, the picker's own refresh fills it in.
+        setDraftThreadContext(draftId, {
+          environmentSelection: "auto",
+          branch,
+          branchIsDefault: true,
+        });
+      });
+    };
+    if (!changesProject(draft, projectRef) || followsDefaultBranch(draft)) {
+      moveDraft(draft);
+      return;
     }
+    const move = `${scopedThreadKey(scopeThreadRef(target.environmentId, draft.threadId))}\0${draft.branch}`;
+    if (confirmingMove.current === move) return;
+    confirmingMove.current = move;
+    void branchAllowsMove(draft, (branch) => hasBranchStable(projectRef, branch)).then(
+      (allowed) => {
+        if (confirmingMove.current !== move) return;
+        confirmingMove.current = null;
+        const latest = getDraftSession(draftId);
+        // Anything the user changed meanwhile runs this effect again, or needs no move.
+        if (
+          !latest ||
+          sendInFlightRef.current ||
+          latest.promotedTo ||
+          latest.vmAccess ||
+          latest.branch !== draft.branch ||
+          latest.environmentSelection === "manual" ||
+          latest.loadBalancedEnvironmentId !== draft.loadBalancedEnvironmentId ||
+          changesProject(latest, scopeProjectRef(draft.environmentId, draft.projectId))
+        )
+          return;
+        if (allowed) moveDraft(latest);
+        else
+          setDraftThreadContext(draftId, {
+            environmentSelection: "auto",
+            loadBalancedEnvironmentId: latest.environmentId,
+          });
+      },
+    );
   }, [
     needsLoadBalancing,
     loadBalancing.pending,
@@ -437,7 +514,8 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     sendInFlightRef,
     getDraftSession,
     setDraftThreadContext,
-    readWorktreeBaseStable,
+    hasBranchStable,
+    readDefaultBranchStable,
   ]);
   // A change in flight belongs to the draft and project it started on.
   const environmentChangeRef = useRef<{
@@ -466,7 +544,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     return pending !== null && pending.scope === environmentChangeScopeRef.current ? pending : null;
   };
   const onAutoEnvironment = () => {
-    if (envLocked || !draftId || sendInFlightRef.current) return;
+    if (envLocked || !draftId || sendInFlightRef.current || draftThread?.vmAccess) return;
     if (composerHasAttachments) {
       toastManager.add({
         type: "warning",
@@ -495,7 +573,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     setDraftThreadContext(draftId, {
       environmentSelection: "auto",
       loadBalancedEnvironmentId: null,
-      branch: draft ? worktreeBase(draft) : null,
+      branch: draft?.worktreePath === null ? draft.branch : null,
       worktreePath: null,
     });
   };
@@ -508,6 +586,9 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         : loadBalancing.failed
           ? gt`Auto balance unavailable`
           : gt`Auto balance`
+    : undefined;
+  const autoEnvironmentDisabledReason = draftThread?.vmAccess
+    ? gt`Off while this thread's VM access is changed`
     : undefined;
 
   const onEnvironmentChange = (nextEnvironmentId: EnvironmentId) => {
@@ -569,10 +650,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
               projectRef,
               AbortSignal.any([request.controller.signal, controller.signal]),
             );
-      const base = worktreeBase(draft);
-      const [defaultWorkspace, resolvedBase] = await Promise.all([
+      const [defaultWorkspace, defaultBranch] = await Promise.all([
         workspaceRead.finally(unsubscribe),
-        base === null ? null : readWorktreeBase(projectRef, base),
+        draft.branch !== null && followsDefaultBranch(draft) && changesProject(draft, projectRef)
+          ? readDefaultBranch(projectRef)
+          : null,
       ]);
       const currentDraft = readSwitchingDraft();
       if (!currentDraft) return;
@@ -601,13 +683,13 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
         if (nextPrompt !== prompt) setPrompt(draftId, nextPrompt);
       }
       const moved = changesProject(currentDraft, projectRef);
-      const keptBase =
-        moved &&
-        resolvedBase !== null &&
-        (workspace.envMode ?? currentDraft.envMode) === "worktree" &&
-        worktreeBase(currentDraft) === base
-          ? { branch: resolvedBase }
-          : {};
+      // A chosen branch stays even where a VM wouldn't get it, which the draft then says.
+      const keptBranch =
+        !moved || currentDraft.worktreePath !== null
+          ? {}
+          : followsDefaultBranch(currentDraft)
+            ? { branch: defaultBranch, branchIsDefault: true }
+            : { branch: currentDraft.branch, branchIsDefault: false };
       carryFanoutSelections(currentDraft, target.environmentId);
       if (activeProjectIsScratch) {
         setLogicalProjectDraftThreadId(
@@ -618,7 +700,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
             environmentSelection: "manual",
             loadBalancedEnvironmentId: null,
             ...workspace,
-            ...keptBase,
+            ...keptBranch,
           },
         );
       } else {
@@ -627,7 +709,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           environmentSelection: "manual",
           loadBalancedEnvironmentId: null,
           ...workspace,
-          ...keptBase,
+          ...keptBranch,
         });
       }
       if (moved) seedDraftModelSelection(draftId, projectRef);
@@ -683,6 +765,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
     refreshBeforeSend,
     onAutoEnvironmentStable,
     autoEnvironmentLabel,
+    autoEnvironmentDisabledReason,
     isEnvironmentChanging,
     readPendingEnvironmentChange,
     onEnvironmentChangeStable,

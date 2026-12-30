@@ -19,7 +19,7 @@ export async function openDiscoveredPort<E>(input: {
 }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
   const openPanel = startPanelOpen();
   const resolvedUrl =
-    previewRuntimeFor(input.threadRef.environmentId) === "server"
+    previewRuntimeFor(input.threadRef) === "server"
       ? input.port.url
       : resolveDiscoveredServerUrl(input.threadRef.environmentId, input.port.url);
   const result = await openPreviewSession({

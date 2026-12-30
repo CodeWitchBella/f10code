@@ -53,10 +53,13 @@ function AlertDialogViewport({ className, ...props }: AlertDialogPrimitive.Viewp
 function AlertDialogPopup({
   className,
   bottomStickOnMobile = true,
+  topmost = false,
   portalContainer,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   bottomStickOnMobile?: boolean;
+  /** For a question any surface can ask: above media viewers (z-60) and popovers (z-130). */
+  topmost?: boolean;
   portalContainer?: AlertDialogPrimitive.Portal.Props["container"];
 }) {
   const inheritedContainer = usePortalContainer();
@@ -80,9 +83,12 @@ function AlertDialogPopup({
   });
   return (
     <AlertDialogPortal container={portalContainer ?? inheritedContainer}>
-      <AlertDialogBackdrop />
+      <AlertDialogBackdrop className={topmost ? "z-[135]" : undefined} />
       <AlertDialogViewport
-        className={cn(bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12")}
+        className={cn(
+          bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12",
+          topmost && "z-[135]",
+        )}
       >
         {popup}
       </AlertDialogViewport>

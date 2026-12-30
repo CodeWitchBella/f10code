@@ -75,6 +75,8 @@ const MAIN_WINDOW_COMMANDS = [
   "chat.newLocal",
   "chat.newWithoutProject",
   "usage.open",
+  "access.pairDevice",
+  "access.manageDevices",
 ] as const satisfies ReadonlyArray<KeybindingCommand>;
 
 /**
@@ -185,7 +187,7 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
 /** Draws each popped-out thread into its window. */
 export function ThreadPopoutHost() {
   const popouts = useThreadPopoutStore((state) => state.popouts);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native windows when a route without the app shell, such as /connect, unmounts this host
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native windows when a route without the app shell, such as /pair, unmounts this host
   useEffect(() => closeAllThreadPopouts, []);
   return popouts.map((popout) => <ThreadPopoutWindow key={popout.key} popout={popout} />);
 }

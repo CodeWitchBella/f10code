@@ -12,6 +12,7 @@ import { type M, getMessages, msg, plural, part, type Msg } from "gt-react";
 import { create } from "zustand";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { hostFolderOverrideOf } from "../components/HostFolderAccessDialog";
 import { suggestAppAccessForRemote } from "../components/sourceControlAppAccessToast";
 import { environmentProjectClonesAtom } from "../state/projectClones";
 import { projectEnvironment } from "../state/projects";
@@ -186,6 +187,9 @@ export async function addProjectToMachine(
   );
   if (started._tag === "Failure") {
     setFileCopy(requestedKey, null);
+    const cause = squashAtomCommandFailure(started);
+    // The dialog shows a sandboxed server's grant command in place of the message.
+    if (hostFolderOverrideOf(cause) !== null) throw cause;
     throw new Error(failureMessage(started, await getMessages()));
   }
   // The server clones for the existing project when one already owns the empty destination.

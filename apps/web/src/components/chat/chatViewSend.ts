@@ -1,7 +1,9 @@
+import { vmAccessLaunchRefusal } from "@t3tools/client-runtime/vm-access";
 import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { VmAccessChange } from "@t3tools/contracts/vm";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
@@ -43,7 +45,7 @@ import {
   prepareRevertedMessageAttachments,
   waitForRevertedMessage,
 } from "../ChatView.logic";
-import { readPreparedConnection } from "../../state/session";
+import { readHttpPreparedConnection, readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
 import {
   asKnownContextRecord,
@@ -67,6 +69,14 @@ import { formatInlineContextReference } from "@t3tools/client-runtime/composer-e
 // ChatView remounting while the user navigates.
 export const draftFanoutSelectionsAtom = Atom.family((_routeKey: string) =>
   Atom.make<ReadonlyArray<ModelSelection> | null>(null).pipe(Atom.keepAlive),
+);
+
+/**
+ * True once a draft's thread is being started with the draft's choices, until that fails: later
+ * ones would reach nothing.
+ */
+export const draftLaunchingAtom = Atom.family((_draftId: DraftId) =>
+  Atom.make(false).pipe(Atom.keepAlive),
 );
 const draftSendStateByRouteKey = new Map<
   string,
@@ -93,6 +103,7 @@ export function draftSendState(routeKey: string) {
 export async function startFanoutThread(input: {
   readonly retryKey: string;
   readonly model: string;
+  readonly vmAccess: VmAccessChange | undefined;
   readonly uncertainSubmissions: Map<string, ThreadId>;
   readonly start: (threadId: ThreadId) => Promise<AtomCommandResult<unknown, unknown>>;
   readonly openThread: (threadId: ThreadId) => void;
@@ -131,7 +142,9 @@ export async function startFanoutThread(input: {
       stackedThreadToast({
         type: "error",
         title: m(msg`Could not start ${{ model: input.model }}`),
-        description: error instanceof Error ? error.message : m(msg("Failed to send message.")),
+        description:
+          vmAccessLaunchRefusal(error, input.vmAccess, m) ??
+          (error instanceof Error ? error.message : m(msg("Failed to send message."))),
         ...(retainedThreadId
           ? {
               timeout: 0,
@@ -213,7 +226,9 @@ export async function rewindToMessage(input: {
     if (input.composerHasPendingAttachments) {
       throw new Error(m(msg("Wait for attachments to finish preparing before rewinding.")));
     }
-    const connection = readPreparedConnection(environmentId);
+    const connection = message.attachments?.length
+      ? readHttpPreparedConnection(environmentId)
+      : readPreparedConnection(environmentId);
     if (!connection) throw new Error(m(msg("The environment is not connected.")));
     const files = await prepareRevertedMessageAttachments({
       message,

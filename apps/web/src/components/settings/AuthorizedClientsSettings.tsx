@@ -146,6 +146,8 @@ type PairingLinkListRowProps = {
   revokingPairingLinkId: string | null;
   onRevoke: (id: string) => void;
   canRevoke: boolean;
+  /** False over an end-to-end encrypted connection, which can't create pairing links yet. */
+  canCreateLinks?: boolean;
 };
 
 export const PairingLinkListRow = memo(function PairingLinkListRow({
@@ -161,6 +163,7 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
   revokingPairingLinkId,
   onRevoke,
   canRevoke,
+  canCreateLinks = true,
 }: PairingLinkListRowProps) {
   const gt = useGT();
   const m = useMessages();
@@ -296,7 +299,11 @@ export const PairingLinkListRow = memo(function PairingLinkListRow({
           ) : null}
           {!credential ? (
             <p className="text-2xs text-muted-foreground/70">
-              <T>Create a new link to share from this client.</T>
+              {canCreateLinks ? (
+                <T>Create a new link to share from this client.</T>
+              ) : (
+                <T>Its code is shown only on the client that created it.</T>
+              )}
             </p>
           ) : shareablePairingUrl === null ? (
             <p className="text-2xs text-muted-foreground/70">
@@ -507,12 +514,15 @@ type CreatePairingLinkProps = {
   /** `watched`: the dialog that made it stayed open, so nothing else is on screen by now. */
   onPairingLinkCreated: (result: AuthPairingCredentialResult, watched: boolean) => void;
   delegatableScopes: ReadonlyArray<AuthEnvironmentScope>;
+  /** Off over an end-to-end encrypted connection, which cannot create these links yet. */
+  canCreateLink?: boolean;
 };
 
 export const CreatePairingLink = memo(function CreatePairingLink({
   environmentId,
   onPairingLinkCreated,
   delegatableScopes,
+  canCreateLink = true,
   initiallyOpen = false,
 }: CreatePairingLinkProps) {
   const gt = useGT();
@@ -578,13 +588,9 @@ export const CreatePairingLink = memo(function CreatePairingLink({
     setIsCreatingPairingLink(false);
   };
 
-  const togglePairingScope = (scope: AuthGrantScope, checked: boolean) => {
-    setPairingScopes((current) => togglePairingScopeSelection(current, scope, checked));
-  };
-
   return (
     <>
-      {pairingDenial !== undefined ? (
+      {!canCreateLink ? null : pairingDenial !== undefined ? (
         <ManagedControl reason={pairingDenial}>
           <Button size="xs-multiline" className="max-w-full" variant="default" disabled>
             <PlusIcon className="size-3" />
@@ -593,10 +599,10 @@ export const CreatePairingLink = memo(function CreatePairingLink({
         </ManagedControl>
       ) : null}
       <Dialog
-        open={dialogOpen && pairingDenial === undefined}
+        open={dialogOpen && canCreateLink && pairingDenial === undefined}
         onOpenChange={handlePairingDialogOpenChange}
       >
-        {pairingDenial === undefined ? (
+        {canCreateLink && pairingDenial === undefined ? (
           <DialogTrigger
             render={
               <Button size="xs-multiline" className="max-w-full" variant="default">
@@ -619,99 +625,15 @@ export const CreatePairingLink = memo(function CreatePairingLink({
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-medium text-foreground">
-                <T>Client label (optional)</T>
-              </span>
-              <Input
-                data-broadcast-field
-                value={pairingLabel}
-                onChange={(event) => setPairingLabel(event.target.value)}
-                placeholder={gt`e.g. Living room iPad`}
-                disabled={isCreatingPairingLink}
-                autoFocus
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-                  if (event.keyCode === 229) return;
-                  event.preventDefault();
-                  if (selectedScopes.length > 0) void handleCreatePairingLink();
-                }}
-              />
-            </label>
-            <section className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-xs font-medium text-foreground">
-                    <T>Permissions</T>
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    <T>Limit what the paired client can do.</T>
-                  </p>
-                </div>
-                <div className="flex gap-1">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={isCreatingPairingLink}
-                    onClick={() =>
-                      setPairingScopes(pairingScopePreset("read-only", delegatableScopes))
-                    }
-                  >
-                    <T>Read only</T>
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={isCreatingPairingLink}
-                    onClick={() =>
-                      setPairingScopes(pairingScopePreset("standard", delegatableScopes))
-                    }
-                  >
-                    {gt({ context: "standard permission preset" })`Standard`}
-                  </Button>
-                </div>
-              </div>
-              <div className="divide-y divide-border/60 rounded-lg border border-input bg-muted/25">
-                {PAIRING_SCOPE_OPTIONS.filter(({ scope }) => delegatableScopes.includes(scope)).map(
-                  ({ scope, title, description }) => (
-                    <label
-                      key={scope}
-                      className="flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors hover:bg-muted/40"
-                    >
-                      <Checkbox
-                        className="mt-0.5"
-                        checked={pairingScopes.includes(scope)}
-                        disabled={isCreatingPairingLink}
-                        onCheckedChange={(checked) => togglePairingScope(scope, checked === true)}
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-medium text-foreground">
-                          {m(title)}
-                        </span>
-                        <span className="block text-xs leading-snug text-muted-foreground">
-                          {m(description)}
-                        </span>
-                        {/* Access management is warned about once, under the list. */}
-                        {scope !== AuthAccessWriteScope && selectedScopes.includes(scope) ? (
-                          <span className="block text-xs text-warning">
-                            {pairingScopeWarning(scope, m)}
-                          </span>
-                        ) : null}
-                      </span>
-                    </label>
-                  ),
-                )}
-              </div>
-              {selectedScopes.length === 0 ? (
-                <p className="text-xs text-destructive">
-                  <T>Select at least one permission.</T>
-                </p>
-              ) : selectedScopes.includes(AuthAccessWriteScope) ? (
-                <p className="text-xs text-warning">
-                  {pairingScopeWarning(AuthAccessWriteScope, m)}
-                </p>
-              ) : null}
-            </section>
+            <PairingAccessFields
+              label={pairingLabel}
+              onLabelChange={setPairingLabel}
+              scopes={pairingScopes}
+              onScopesChange={setPairingScopes}
+              delegatableScopes={delegatableScopes}
+              disabled={isCreatingPairingLink}
+              onSubmit={() => void handleCreatePairingLink()}
+            />
           </DialogPanel>
           <DialogFooter variant="bare">
             <Button
@@ -733,6 +655,120 @@ export const CreatePairingLink = memo(function CreatePairingLink({
     </>
   );
 });
+
+/** The label and permissions a new pairing link grants, shared by both kinds of link. */
+export function PairingAccessFields({
+  label,
+  onLabelChange,
+  scopes,
+  onScopesChange,
+  delegatableScopes,
+  disabled,
+  onSubmit,
+}: {
+  readonly label: string;
+  readonly onLabelChange: (label: string) => void;
+  readonly scopes: ReadonlyArray<AuthGrantScope>;
+  readonly onScopesChange: (scopes: ReadonlyArray<AuthGrantScope>) => void;
+  readonly delegatableScopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly disabled: boolean;
+  readonly onSubmit: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const selectedScopes = selectedPairingScopes(scopes, delegatableScopes);
+  return (
+    <>
+      <label className="block">
+        <span className="mb-1.5 block text-xs font-medium text-foreground">
+          <T>Client label (optional)</T>
+        </span>
+        <Input
+          data-broadcast-field
+          value={label}
+          onChange={(event) => onLabelChange(event.target.value)}
+          placeholder={gt`e.g. Living room iPad`}
+          disabled={disabled}
+          autoFocus
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            if (event.keyCode === 229) return;
+            event.preventDefault();
+            if (selectedScopes.length > 0) onSubmit();
+          }}
+        />
+      </label>
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-medium text-foreground">
+              <T>Permissions</T>
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              <T>Limit what the paired client can do.</T>
+            </p>
+          </div>
+          <div className="flex gap-1">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => onScopesChange(pairingScopePreset("read-only", delegatableScopes))}
+            >
+              <T>Read only</T>
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => onScopesChange(pairingScopePreset("standard", delegatableScopes))}
+            >
+              {gt({ context: "standard permission preset" })`Standard`}
+            </Button>
+          </div>
+        </div>
+        <div className="divide-y divide-border/60 rounded-lg border border-input bg-muted/25">
+          {PAIRING_SCOPE_OPTIONS.filter(({ scope }) => delegatableScopes.includes(scope)).map(
+            ({ scope, title, description }) => (
+              <label
+                key={scope}
+                className="flex cursor-pointer items-start gap-3 px-3 py-2.5 transition-colors hover:bg-muted/40"
+              >
+                <Checkbox
+                  className="mt-0.5"
+                  checked={scopes.includes(scope)}
+                  disabled={disabled}
+                  onCheckedChange={(checked) =>
+                    onScopesChange(togglePairingScopeSelection(scopes, scope, checked === true))
+                  }
+                />
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-foreground">{m(title)}</span>
+                  <span className="block text-xs leading-snug text-muted-foreground">
+                    {m(description)}
+                  </span>
+                  {/* Access management is warned about once, under the list. */}
+                  {scope !== AuthAccessWriteScope && selectedScopes.includes(scope) ? (
+                    <span className="block text-xs text-warning">
+                      {pairingScopeWarning(scope, m)}
+                    </span>
+                  ) : null}
+                </span>
+              </label>
+            ),
+          )}
+        </div>
+        {selectedScopes.length === 0 ? (
+          <p className="text-xs text-destructive">
+            <T>Select at least one permission.</T>
+          </p>
+        ) : selectedScopes.includes(AuthAccessWriteScope) ? (
+          <p className="text-xs text-warning">{pairingScopeWarning(AuthAccessWriteScope, m)}</p>
+        ) : null}
+      </section>
+    </>
+  );
+}
 
 type AdvertisedEndpointListRowProps = {
   endpoint: AdvertisedEndpoint;

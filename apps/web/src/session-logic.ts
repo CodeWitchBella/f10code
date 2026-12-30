@@ -22,6 +22,7 @@ import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/tool
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
+import { systemNoticeText } from "@t3tools/client-runtime/work-log/system-notice";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   homeWidgetIdFromToolItem,
@@ -127,6 +128,7 @@ export type TimelineEntry = (
       readonly kind: "html-render";
       readonly createdAt: string;
       readonly runId: RunId | null;
+      readonly sourceThreadId: ThreadId;
       readonly htmlRender: HtmlRenderReference;
     }
   | {
@@ -302,6 +304,7 @@ const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"
   "run_interrupt_request",
   "run_interrupt_result",
   "secret_request",
+  "vm_task_limit_request",
   "feedback_request",
   "handoff_request",
   "link_request",
@@ -313,6 +316,7 @@ const PERSISTENT_RESOURCE_V2_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"
   "thread_created",
   // Still answerable after a steer supersedes the attempt that asked.
   "secret_request",
+  "vm_task_limit_request",
   "feedback_request",
   "handoff_request",
   "link_request",
@@ -463,7 +467,7 @@ function projectedWorkEntry(
     case "system_notice":
       return {
         ...common,
-        label: item.message,
+        label: systemNoticeText(item, resolve),
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
@@ -714,6 +718,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         createdAt,
         historyOrdinal: item.ordinal,
         runId: item.runId,
+        sourceThreadId: row.sourceThreadId,
         htmlRender,
         ...attemptMetadata,
       });

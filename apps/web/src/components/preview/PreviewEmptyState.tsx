@@ -1,5 +1,4 @@
 import { T } from "gt-react";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { parseUrl } from "@t3tools/shared/url";
 import { Globe, History, RadioTower } from "lucide-react";
@@ -14,7 +13,8 @@ import { useDiscoveredLocalServers } from "./useDiscoveredLocalServers";
 
 interface Props {
   threadRef: ScopedThreadRef;
-  environmentId: EnvironmentId;
+  /** The tab leads to the thread's VM. */
+  vm: boolean;
   configuredUrls?: ReadonlyArray<string> | undefined;
   recentEntries: ReadonlyArray<BrowserHistoryEntry>;
   onRemoveRecent: (url: string) => void;
@@ -23,14 +23,15 @@ interface Props {
 
 export function PreviewEmptyState({
   threadRef,
-  environmentId,
+  vm,
   configuredUrls,
   recentEntries,
   onRemoveRecent,
   onOpenUrl,
 }: Props) {
   const servers = useDiscoveredLocalServers({
-    environmentId,
+    threadRef,
+    vm,
     configuredUrls,
   });
   const recents: BrowserHistoryEntry[] = [];
@@ -49,10 +50,17 @@ export function PreviewEmptyState({
           <T>No preview yet</T>
         </EmptyTitle>
         <EmptyDescription>
-          <T>
-            Type a URL above, or run a dev script. Local servers this thread starts will show up
-            here automatically.
-          </T>
+          {vm ? (
+            <T>
+              Servers that run in this thread&rsquo;s VM show up here. This browser opens those, and
+              the hosts the thread may use.
+            </T>
+          ) : (
+            <T>
+              Type a URL above, or run a dev script. Local servers this thread starts will show up
+              here automatically.
+            </T>
+          )}
         </EmptyDescription>
       </Empty>
     );

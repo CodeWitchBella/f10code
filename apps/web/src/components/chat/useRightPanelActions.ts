@@ -59,6 +59,7 @@ interface RightPanelActionsInput {
   readonly embedded: boolean;
   /** The thread has a diff to show: a Git folder, or turns that changed tracked repositories. */
   readonly diffAvailable: boolean;
+  readonly vmThread: boolean;
   readonly browserAvailable: boolean;
   readonly canOperatePreview: boolean;
   readonly diffOpen: boolean;
@@ -69,8 +70,8 @@ interface RightPanelActionsInput {
   readonly supportsPullRequests: boolean;
   readonly pullRequestsSurfaceAvailable: boolean;
   readonly subagentsSurfaceAvailable: boolean;
-  readonly gitCwd: string | null;
-  readonly activeProjectCwd: string | null;
+  /** The folder the files panel's paths are relative to. */
+  readonly filesRoot: string | null;
   readonly onDiffPanelOpen: (() => void) | undefined;
 }
 
@@ -99,6 +100,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     isServerThread,
     embedded,
     diffAvailable,
+    vmThread,
     browserAvailable,
     canOperatePreview,
     diffOpen,
@@ -109,8 +111,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     supportsPullRequests,
     pullRequestsSurfaceAvailable,
     subagentsSurfaceAvailable,
-    gitCwd,
-    activeProjectCwd,
+    filesRoot,
     onDiffPanelOpen,
   } = input;
 
@@ -127,6 +128,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       useDiffPanelStore.getState().byThreadKey[scopedThreadKey(activeThreadRef)]?.kind ===
         "tool-call";
     if (!diffAvailable && !diffOpen && !retainsToolCallDiff) return false;
+    // A VM thread's Git diff would show the host checkout, and the keybinding has no menu to say why.
+    if (!diffOpen && vmThread && !retainsToolCallDiff) return false;
     if (diffOpen) return close(activeThreadRef);
     onDiffPanelOpen?.();
     open(activeThreadRef, "diff");
@@ -317,9 +320,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   };
   const moveRightPanelSurfacesStable = useStableCallback(moveRightPanelSurfaces);
   const copyRightPanelFilePath = (relativePath: string) => {
-    const cwd = gitCwd ?? activeProjectCwd;
     const clipboardPath = formatFilePathForClipboard(
-      cwd ? resolveWorkspaceFilePath(relativePath, cwd) : relativePath,
+      filesRoot ? resolveWorkspaceFilePath(relativePath, filesRoot) : relativePath,
     );
     void writeTextToClipboard(clipboardPath).then(undefined, (error) => {
       toastManager.add(

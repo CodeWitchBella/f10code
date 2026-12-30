@@ -16,11 +16,7 @@ import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toastManager } from "../ui/toast";
 import { resolveAppModelSelectionForInstance } from "../../modelSelection";
-import {
-  draftModelSelectionApplies,
-  resolveNewDraftStartFromOrigin,
-  threadHasStarted,
-} from "../../lib/chatThreadActions";
+import { draftModelSelectionApplies, threadHasStarted } from "../../lib/chatThreadActions";
 import {
   composerTargetKey,
   type DraftThreadEnvMode,
@@ -39,9 +35,6 @@ interface ComposerSelectionInput {
   readonly draftThread: DraftSessionState | null;
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeRuntime: ReturnType<typeof deriveThreadStructureRuntime>;
-  readonly activeProjectSettings: {
-    readonly settings: { readonly newWorktreesStartFromOrigin: boolean };
-  };
   readonly settings: UnifiedSettings;
   readonly providerStatuses: ReadonlyArray<ServerProvider>;
   readonly lockedProvider: ReturnType<typeof deriveLockedProvider>;
@@ -52,9 +45,6 @@ interface ComposerSelectionInput {
   readonly canOverrideServerThreadEnvMode: boolean;
   readonly setPendingServerThreadEnvModeEntry: Dispatch<
     SetStateAction<{ readonly threadId: ThreadId; readonly mode: DraftThreadEnvMode } | null>
-  >;
-  readonly setPendingServerThreadStartFromOriginByThreadId: Dispatch<
-    SetStateAction<Record<string, boolean>>
   >;
   readonly scheduleComposerFocus: () => void;
 }
@@ -74,7 +64,6 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     draftThread,
     activeThread,
     activeRuntime,
-    activeProjectSettings,
     settings,
     providerStatuses,
     lockedProvider,
@@ -84,7 +73,6 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     isLocalDraftThread,
     canOverrideServerThreadEnvMode,
     setPendingServerThreadEnvModeEntry,
-    setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus,
   } = input;
   const messages = useMessages();
@@ -131,6 +119,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         }
       : null,
     messages,
+    activeThread?.isolation === "vm" ? providerStatuses : null,
   );
 
   const onProviderModelSelect = (
@@ -255,7 +244,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     if (multipleModelSelections !== null) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
     if (canOverrideServerThreadEnvMode) {
-      if (activeThread) setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode });
+      if (activeThread) {
+        setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode });
+      }
       scheduleComposerFocus();
       return;
     }
@@ -263,43 +254,19 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       setDraftThreadContext(composerDraftTarget, {
         envMode: mode,
         workspaceExplicit: true,
-        startFromOrigin: resolveNewDraftStartFromOrigin({
-          envMode: mode,
-          newWorktreesStartFromOrigin: activeProjectSettings.settings.newWorktreesStartFromOrigin,
-        }),
+        // Choosing to work on a branch chooses the one shown.
+        ...(mode === "local" ? { branchIsDefault: false } : {}),
         ...(mode === "worktree" && draftThread?.worktreePath ? { worktreePath: null } : {}),
       });
     }
     scheduleComposerFocus();
   };
   const onEnvModeChangeStable = useStableCallback(onEnvModeChange);
-
-  // Reads only the id: the shell changes on every streamed event, and a new handler
-  // re-renders the branch toolbar and thread details panel with it.
-  const activeThreadId = activeThread?.id;
-  const onStartFromOriginChange = (nextStartFromOrigin: boolean) => {
-    cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
-    if (canOverrideServerThreadEnvMode && activeThreadId !== undefined) {
-      setPendingServerThreadStartFromOriginByThreadId((current) =>
-        current[activeThreadId] === nextStartFromOrigin
-          ? current
-          : { ...current, [activeThreadId]: nextStartFromOrigin },
-      );
-      return;
-    }
-    if (isLocalDraftThread) {
-      setDraftThreadContext(composerDraftTarget, {
-        startFromOrigin: nextStartFromOrigin,
-        workspaceExplicit: true,
-      });
-    }
-  };
   return {
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,
     onProviderModelSelectStable,
-    onStartFromOriginChange,
     openProviderSetupStable,
   };
 }

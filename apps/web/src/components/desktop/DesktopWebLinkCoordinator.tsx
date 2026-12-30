@@ -1,15 +1,11 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
-import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -19,8 +15,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
-import { requestConfirmDialog } from "../../confirmDialog";
-import { connectPairing } from "../../connection/onboarding";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
@@ -74,7 +68,9 @@ function threadShowingBrowser(
   threadRef: ScopedThreadRef | null,
   fileEnvironmentId: EnvironmentId | null,
 ): ScopedThreadRef | null {
-  if (threadRef === null || !isPreviewAvailableFor(threadRef.environmentId)) return null;
+  if (threadRef === null || !isPreviewAvailableFor(threadRef)) return null;
+  // Its tabs reach little beyond its own servers, and no file of this machine.
+  if (readThreadShell(threadRef)?.isolation === "vm") return null;
   if (fileEnvironmentId !== null && threadRef.environmentId !== fileEnvironmentId) return null;
   const surface = selectActiveRightPanelSurface(
     useRightPanelStore.getState().byThreadKey,
@@ -97,10 +93,8 @@ export function DesktopWebLinkCoordinator() {
     reportFailure: false,
     refresh: true,
   });
-  const connectPairingEnvironment = useAtomCommand(connectPairing, { reportFailure: false });
   const httpBaseUrl = useEnvironmentHttpBaseUrl(primaryEnvironment?.environmentId ?? null);
   const queueRef = useRef(Promise.resolve());
-  const pairedUrlsRef = useRef(new Set<string>());
   const webLinks = window.desktopBridge?.webLinks;
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
@@ -116,42 +110,6 @@ export function DesktopWebLinkCoordinator() {
     toastManager.add(
       stackedThreadToast({ type: "error", title: gt`Could not open the link`, description }),
     );
-
-  const reportPairingFailure = (error: unknown) =>
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Could not add backend`,
-        description: thrownErrorMessage(error, m) ?? gt`Failed to add backend.`,
-      }),
-    );
-
-  // Any page can open a pairing link, so the user confirms the host before its one-time token is spent.
-  const pairFromLink = async (pairingUrl: string) => {
-    // A repeated click would only ask again and then fail on the spent one-time token.
-    if (pairedUrlsRef.current.has(pairingUrl)) return;
-    // The origin keeps the scheme visible, so a plain HTTP backend is not mistaken for HTTPS.
-    let origin: string;
-    try {
-      origin = new URL(resolveRemotePairingTarget({ pairingUrl }).httpBaseUrl).origin;
-    } catch (error) {
-      reportPairingFailure(error);
-      return;
-    }
-    const confirmed = (await requestConfirmDialog(gt`Add the backend at ${{ origin }}?`)) ?? false;
-    if (!confirmed) return;
-    const result = await connectPairingEnvironment({ pairingUrl });
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) reportPairingFailure(squashAtomCommandFailure(result));
-      return;
-    }
-    pairedUrlsRef.current.add(pairingUrl);
-    toastManager.add({
-      type: "success",
-      title: gt`Backend added`,
-      description: gt`The environment is saved and will reconnect on app startup.`,
-    });
-  };
 
   const startThread = async (
     url: string,
@@ -218,11 +176,6 @@ export function DesktopWebLinkCoordinator() {
   });
 
   const openLink = useEffectEvent(async (url: string) => {
-    const pairingUrl = readPairingAppLink(url);
-    if (pairingUrl !== null) {
-      await pairFromLink(pairingUrl);
-      return;
-    }
     const appPath = promptLinkAppPath(url);
     if (appPath !== null) {
       // router.navigate would reserialize the prompt query before history keeps it.

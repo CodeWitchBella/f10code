@@ -24,10 +24,7 @@ import {
   withUnansweredPlaces,
 } from "@t3tools/client-runtime/access-matrix";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import {
-  isConnectClientSession,
-  revokesConnectDevices,
-} from "@t3tools/client-runtime/environment-access";
+import { isGatewayTarget } from "@t3tools/client-runtime/connection";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -43,9 +40,9 @@ import {
   BotIcon,
   GlobeIcon,
   LinkIcon,
+  LockIcon,
   type LucideIcon,
   MonitorIcon,
-  PlugIcon,
   PlusIcon,
   SmartphoneIcon,
   TabletIcon,
@@ -62,6 +59,7 @@ import { useEnvironments } from "../../state/environments";
 import { readEnvironmentScope } from "../../state/session";
 import { textDirection } from "../../textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -78,20 +76,18 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import {
   AccessRevokeDialog,
   deviceRevokeRun,
-  offerApproval,
   otherClientsRevokeRun,
   type RevokeStep,
   sessionRevokeRun,
 } from "./AccessRevokeDialog";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
-import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AccessScopeSummary, PairingLinkListRow } from "./AuthorizedClientsSettings";
 import { useBroadcastModeEnabled } from "../../hooks/useBroadcastMode";
 import { accessEnvironmentsAtom } from "./accessEnvironments";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
+import { accessEnvironmentLabel } from "./useAccessEnvironment";
 
 export const ALL_CLIENTS_SECTION_ID = "all-clients";
 
@@ -120,10 +116,15 @@ function useAccessClients(environmentId: EnvironmentId | null) {
     );
     return presentation === undefined
       ? environment
-      : { ...environment, label: settingsScopeEnvironmentLabel(presentation, known) };
+      : { ...environment, label: accessEnvironmentLabel(presentation, known, m) };
   });
   return {
     environments,
+    gateways: new Set(
+      known.flatMap(({ environmentId, entry }) =>
+        isGatewayTarget(entry.target) ? [environmentId] : [],
+      ),
+    ),
     deviceKey,
     nowMs,
     rows: buildAccessClientRows(environments, deviceKey, nowMs, m),
@@ -133,8 +134,6 @@ function useAccessClients(environmentId: EnvironmentId | null) {
 /** Every client once, with where it can connect, for one environment or for all of them. */
 export function AccessClientsSettings(props: {
   readonly environmentId: EnvironmentId | null;
-  /** Shows the environment a device waits on, where it can be approved. */
-  readonly onOpenRequest: (environmentId: EnvironmentId) => void;
   /** Asks which environment a new link is for. One environment brings its own `createLink`. */
   readonly onCreateLink: (environmentId: EnvironmentId) => void;
   readonly createLink?: ReactNode;
@@ -156,7 +155,10 @@ export function AccessClientsSettings(props: {
   }
   const columns = accessColumns(environments);
   const [revokeStep, setRevokeStep] = useState<RevokeStep | null>(null);
-  const revocable = otherClientsTargets(environments, access.deviceKey);
+  // A gateway's revoke ends guests too, which its own page says first.
+  const revocable = otherClientsTargets(
+    environments.filter(({ environmentId }) => !access.gateways.has(environmentId)),
+  );
   const linkable = environments.filter(({ online, canCreateLink }) => online && canCreateLink);
   const single = props.environmentId;
   const unread = environments.filter(({ failure }) => failure !== null);
@@ -169,11 +171,6 @@ export function AccessClientsSettings(props: {
   ]
     .flatMap((note) => (note === null ? [] : [m(note)]))
     .filter((note) => note !== empty);
-  const open = (row: AccessClientRow) => {
-    const waiting = row.kind === "request" ? row.places[0] : undefined;
-    if (waiting === undefined) setOpenKey(row.key);
-    else props.onOpenRequest(waiting.environment.environmentId);
-  };
   return (
     <>
       <SettingsSection
@@ -182,12 +179,6 @@ export function AccessClientsSettings(props: {
         description={gt`Every device and browser that can connect, and when each environment last saw it.`}
         headerAction={
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {single === null ? null : (
-              <Button size="xs" variant="outline" onClick={() => openUseInAnotherApp(single)}>
-                <PlugIcon aria-hidden className="size-3" />
-                <T>Use in another app (MCP)</T>
-              </Button>
-            )}
             {revocable.length === 0 ? null : (
               <Button
                 size="xs"
@@ -195,11 +186,6 @@ export function AccessClientsSettings(props: {
                 onClick={() =>
                   setRevokeStep({
                     ...otherClientsRevocationCopy(revocable, m),
-                    ...offerApproval(
-                      revocable,
-                      revocable.some(({ lists }) => revokesConnectDevices(lists)),
-                      m,
-                    ),
                     confirm: gt`Sign out all other clients`,
                     failed: false,
                     run: otherClientsRevokeRun(revocable, m),
@@ -257,7 +243,7 @@ export function AccessClientsSettings(props: {
           />
         ))}
         {rows.length > 0 ? (
-          <ClientsTable rows={rows} environments={columns} onOpen={open} />
+          <ClientsTable rows={rows} environments={columns} onOpen={(row) => setOpenKey(row.key)} />
         ) : empty === null ? null : (
           <p className="px-3 py-3 text-xs text-muted-foreground sm:px-4" dir={textDirection(empty)}>
             {empty}
@@ -414,7 +400,7 @@ function ClientName({ row }: { readonly row: AccessClientRow }) {
       <span className="min-w-0 flex-1">
         <button
           type="button"
-          aria-haspopup={row.kind === "request" ? undefined : "dialog"}
+          aria-haspopup="dialog"
           className="-mx-1 block max-w-full cursor-pointer truncate rounded-sm px-1 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           dir={textDirection(row.name)}
         >
@@ -506,6 +492,7 @@ const NO_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
 function LinkDetails(props: {
   readonly row: AccessClientRow;
   readonly sharing: PairingLinkSharing | undefined;
+  readonly gateways: ReadonlySet<EnvironmentId>;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -557,6 +544,7 @@ function LinkDetails(props: {
             revokingPairingLinkId={revokingId}
             onRevoke={(id) => void revoke(id)}
             canRevoke={canWrite && !broadcasting}
+            canCreateLinks={!props.gateways.has(environmentId)}
           />
         </SettingsGroup>
       </DialogPanel>
@@ -616,11 +604,10 @@ function ClientDetails(props: {
     );
   }
 
-  if (row.kind === "link") return <LinkDetails row={row} sharing={props.sharing} />;
+  if (row.kind === "link") {
+    return <LinkDetails row={row} sharing={props.sharing} gateways={props.access.gateways} />;
+  }
 
-  const signsBackIn = row.places.some(
-    ({ approved, sessions }) => approved !== null || sessions.some(isConnectClientSession),
-  );
   const revocation = deviceRevocation(row, environments, deviceKey);
   const note = clientPageNote(row, revocation, m);
   const revokeOn = (device: DeviceRevocation, targets: ReadonlyArray<AccessEnvironment>) => {
@@ -628,10 +615,9 @@ function ClientDetails(props: {
     const confirmed = { ...device, targets };
     setStep({
       step: {
-        ...deviceRevocationCopy(confirmed, row, m),
-        ...offerApproval(targets, signsBackIn, m),
+        ...deviceRevocationCopy(confirmed, m),
         failed: false,
-        run: deviceRevokeRun(confirmed, targets, m),
+        run: deviceRevokeRun(confirmed, targets, row.places, m),
       },
       last: targets.length === row.places.length,
     });
@@ -640,7 +626,6 @@ function ClientDetails(props: {
     setStep({
       step: {
         ...sessionRevocationCopy(place, deviceKey, formatDate, m),
-        ...offerApproval([place.environment], isConnectClientSession(place.sessions[0]!), m),
         confirm: gt`Revoke`,
         failed: false,
         run: sessionRevokeRun(place, m),
@@ -678,6 +663,7 @@ function ClientDetails(props: {
                 details={accessPlaceDetails(place, row.kind, formatDate, m)}
                 state={accessPlaceLabel(place, nowMs, m)}
                 scopes={[...new Set(sessions.flatMap((session) => session.scopes))]}
+                encrypted={sessions.some((session) => session.transport === "rtc")}
                 onRevoke={broadcasting ? undefined : revoke}
               />
             );
@@ -712,6 +698,7 @@ function PlaceRow(props: {
   readonly details: string;
   readonly state: string;
   readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly encrypted: boolean;
   readonly onRevoke: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -739,6 +726,12 @@ function PlaceRow(props: {
             </>
           )}
         </p>
+        {props.encrypted ? (
+          <Badge variant="outline" size="sm">
+            <LockIcon aria-hidden />
+            <T>End-to-end encrypted</T>
+          </Badge>
+        ) : null}
       </div>
       <span className="shrink-0 text-xs text-muted-foreground">{props.state}</span>
       {props.onRevoke === undefined ? null : (

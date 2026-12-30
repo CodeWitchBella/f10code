@@ -61,6 +61,8 @@ interface UpdateEverythingDialogProps {
   readonly busy?: boolean;
   /** Machines are still looking for provider updates, so more rows can appear. */
   readonly checking?: boolean;
+  /** The version can still change; disables the confirm button. */
+  readonly versionPending?: boolean;
 }
 
 type UpdateEverythingDialogContentProps = Omit<
@@ -111,6 +113,7 @@ function UpdateEverythingDialogContent({
   disabledReason = null,
   busy = false,
   checking = false,
+  versionPending = false,
 }: UpdateEverythingDialogContentProps) {
   const gt = useGT();
   const m = useMessages();
@@ -331,7 +334,7 @@ function UpdateEverythingDialogContent({
           <T>Cancel</T>
         </AlertDialogClose>
         <Button
-          disabled={disabledReason !== null || busy || hasNothingToUpdate}
+          disabled={disabledReason !== null || busy || versionPending || hasNothingToUpdate}
           onClick={onConfirm}
         >
           {confirmLabel ?? gt({ context: "verb, confirms the update" })`Update`}

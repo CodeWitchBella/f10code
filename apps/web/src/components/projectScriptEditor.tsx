@@ -567,7 +567,7 @@ function ProjectScriptEditorForm({
             </div>
             <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
               <span>
-                <T>Run automatically on worktree creation</T>
+                <T>Run when a new thread's VM is ready</T>
               </span>
               <Switch
                 checked={runOnWorktreeCreate}
@@ -590,13 +590,19 @@ function ProjectScriptEditorForm({
             </label>
             <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
               <span>
-                <T>Run in the thread's worktree when the thread settles</T>
+                <T>Run in the thread's VM when the thread settles</T>
               </span>
               <Switch
                 checked={runOnSettle}
                 onCheckedChange={(checked) => setRunOnSettle(Boolean(checked))}
               />
             </label>
+            <p className="text-xs text-muted-foreground">
+              <T>
+                These run in the VM, with the project's network access. To install tools for every
+                thread, use Setup under VM threads.
+              </T>
+            </p>
             <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
               <span>
                 <T>Stop this action when the thread settles</T>

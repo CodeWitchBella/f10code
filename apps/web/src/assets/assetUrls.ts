@@ -1,3 +1,4 @@
+import { connectionHttpUnavailable } from "@t3tools/client-runtime/connection";
 import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -10,6 +11,7 @@ import {
   resolveAssetUrl,
   retainShownAssetUrl,
   type ShownAssetUrl,
+  HTTP_UNAVAILABLE_ASSET_URL_STATE,
 } from "@t3tools/client-runtime/state/assets";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -24,10 +26,14 @@ import { useFilesystemReadAccess } from "~/state/filesystem";
 import { environmentPresentations } from "~/state/presentation";
 import { usePreparedConnection } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { useHostFiles } from "~/state/vmThread";
 
 export { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 
 export type AssetUrlState = RuntimeAssetUrlState & { readonly waiting?: boolean };
+
+/** A chat in a VM thread names guest files; the host would answer with its own at that path. */
+const NOT_ON_HOST_ASSET_URL_STATE: AssetUrlState = { _tag: "Failure" };
 
 const revisionedAssetUrl = makeRevisionedAssetUrlFamily(assetEnvironment.createUrl);
 
@@ -40,11 +46,14 @@ export function useAssetUrlState(
   resource: AssetResource | null,
   revision?: string | null,
 ): AssetUrlState {
-  const blocked = blockedAssetUrlState(
-    resource,
-    useFilesystemReadAccess(environmentId, useMessages()),
-  );
   const preparedConnection = usePreparedConnection(environmentId);
+  const fileAccess = useFilesystemReadAccess(environmentId, useMessages());
+  const hostFiles = useHostFiles(null);
+  const blocked = connectionHttpUnavailable(preparedConnection)
+    ? HTTP_UNAVAILABLE_ASSET_URL_STATE
+    : !hostFiles && resource !== null && isFileResource(resource)
+      ? NOT_ON_HOST_ASSET_URL_STATE
+      : blockedAssetUrlState(resource, fileAccess);
   const result = useAtomValue(
     blocked !== null || environmentId === null || resource === null
       ? EMPTY_ASSET_URL_ATOM
@@ -95,13 +104,18 @@ export function useAssetUrlRefresh(
   resource: AssetResource | null,
 ): () => Promise<string | null> {
   const connection = usePreparedConnection(environmentId);
-  const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
+  const httpBaseUrl =
+    connection._tag === "Some" && !connectionHttpUnavailable(connection)
+      ? connection.value.httpBaseUrl
+      : null;
   const refresh = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,
   });
+  const hostFiles = useHostFiles(null);
   return async () => {
     if (environmentId === null || resource === null || httpBaseUrl === null) return null;
+    if (!hostFiles && isFileResource(resource)) return null;
     const result = await refresh({ environmentId, input: { resource } });
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
     return resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
@@ -113,17 +127,22 @@ export function useAssetUrls(
   resources: ReadonlyArray<AssetResource>,
 ): ReadonlyArray<string | null> {
   const preparedConnection = usePreparedConnection(environmentId);
-  const { canReadFiles } = useFilesystemReadAccess(environmentId);
-  const allowedResources = canReadFiles
-    ? resources
-    : resources.filter((resource) => !isFileResource(resource));
+  const httpUnavailable = connectionHttpUnavailable(preparedConnection);
+  const fileAccess = useFilesystemReadAccess(environmentId);
+  const hostFiles = useHostFiles(null);
+  const canReadFiles = hostFiles && fileAccess.canReadFiles;
+  const allowedResources = httpUnavailable
+    ? []
+    : canReadFiles
+      ? resources
+      : resources.filter((resource) => !isFileResource(resource));
   const results = useAtomValue(
     assetEnvironment.createUrls({
       environmentId,
       resources: allowedResources,
     }),
   );
-  if (preparedConnection._tag === "None") return resources.map(() => null);
+  if (preparedConnection._tag === "None" || httpUnavailable) return resources.map(() => null);
   const urls: Array<string | null> = [];
   let resultIndex = 0;
   for (const resource of resources) {

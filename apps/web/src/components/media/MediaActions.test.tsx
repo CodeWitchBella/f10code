@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   clipboard: vi.fn(),
   copyText: vi.fn(),
   menuFinished: null as (() => void) | null,
+  rtcLimited: false,
+  isHost: false,
 }));
 
 vi.mock("gt-react", async (importOriginal) => {
@@ -22,6 +24,7 @@ vi.mock("gt-react", async (importOriginal) => {
 });
 vi.mock("react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react")>()),
+  use: () => null,
   useCallback: <A,>(callback: A) => callback,
   useRef: <A,>(current: A) => ({ current }),
   useState: <A,>(initial: A) => [initial, () => {}],
@@ -35,7 +38,13 @@ vi.mock("../../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => 
 vi.mock("../../state/session", () => ({
   environmentSession: { sessionStateAtom: (environmentId: string) => environmentId },
   readPreparedConnection: () => ({ httpBaseUrl: "https://host.test" }),
+  readHttpPreparedConnection: () => ({ httpBaseUrl: "https://host.test" }),
+  useEnvironmentRtcLimited: () => state.rtcLimited,
 }));
+vi.mock("../../state/clientHostEnvironment", () => ({
+  useIsClientHostEnvironment: () => state.isHost,
+}));
+vi.mock("../../state/vmThread", () => ({ useHostFiles: () => true }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (environmentId: string) => ({
     data: state.sessions.get(environmentId) ?? null,
@@ -120,6 +129,8 @@ beforeEach(() => {
   state.openFile.mockReset();
   state.copyText.mockReset().mockResolvedValue(true);
   state.menuFinished = null;
+  state.rtcLimited = false;
+  state.isHost = false;
   class TestClipboardItem {
     constructor(readonly items: Record<string, Promise<Blob>>) {}
   }
@@ -161,6 +172,16 @@ it("copies through the desktop main process, which works while the window is unf
   expect(state.png).toHaveBeenCalledWith("https://host.test/image.png");
   expect(writeClipboardPng).toHaveBeenCalledWith(new TextEncoder().encode("png"));
   expect(state.clipboard).not.toHaveBeenCalled();
+});
+
+it("over RTC, offers to copy only a file this computer has", () => {
+  vi.stubGlobal("window", { desktopBridge: { copyFile: vi.fn() } });
+  const canCopy = () => useMediaActions(hostSource()).canCopyFile;
+  expect(canCopy()).toBe(true);
+  state.rtcLimited = true;
+  expect(canCopy()).toBe(false);
+  state.isHost = true;
+  expect(canCopy()).toBe(true);
 });
 
 it.each(["workspace-file"] as const)(

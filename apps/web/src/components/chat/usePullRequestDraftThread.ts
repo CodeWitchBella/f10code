@@ -70,6 +70,7 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
     branch: string;
     worktreePath: string | null;
     envMode: DraftThreadEnvMode;
+    workspaceExplicit: true;
     checkoutPullRequest: DraftCheckoutPullRequest;
   }) => {
     if (!activeProject) {
@@ -133,14 +134,14 @@ export function usePullRequestDraftThread(input: PullRequestDraftThreadInput) {
 
   const handlePreparedPullRequestThread = async (input: {
     branch: string;
-    worktreePath: string | null;
     pullRequestUrl: string;
   }) => {
     // The draft carries the pull request until its first send makes it a thread, which links it.
     await openOrReuseProjectDraftThread({
       branch: input.branch,
-      worktreePath: input.worktreePath,
-      envMode: input.worktreePath ? "worktree" : "local",
+      worktreePath: null,
+      envMode: "local",
+      workspaceExplicit: true,
       checkoutPullRequest: { url: input.pullRequestUrl, branch: input.branch },
     });
   };

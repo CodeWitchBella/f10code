@@ -21,7 +21,6 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import type { AcpRegistrySearchAgent } from "@t3tools/contracts/acpRegistry";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -39,7 +38,8 @@ import {
   usePersistEnvironmentProviderInstanceMutation,
 } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
-import { useManagedPolicy } from "../../state/managedPolicy";
+import { useManagedPolicy, isDriverOffered } from "../../state/managedPolicy";
+import { useServerConfigs } from "../../state/entities";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -300,12 +300,13 @@ export function AddProviderInstanceDialog({
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const serverProviders = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
-  // Drivers the administrator's policy leaves out are not offered at all.
+  // Drivers the administrator's policy or the sandbox leaves out are not offered at all.
   const managedPolicy = useManagedPolicy(environmentId);
+  const serverConfig = useServerConfigs().get(environmentId);
   const options = PROVIDER_OPTIONS.filter((option) =>
-    isManagedDriverAllowed(managedPolicy, option.driverKind),
+    isDriverOffered(serverConfig, option.driverKind),
   );
-  const agentsAllowed = isManagedDriverAllowed(managedPolicy, ACP_DRIVER_KIND);
+  const agentsAllowed = isDriverOffered(serverConfig, ACP_DRIVER_KIND);
   const addedDrivers = new Set<string>(
     deriveProviderInstanceRows(settings, serverProviders).map((row) => row.driver),
   );

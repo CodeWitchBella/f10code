@@ -71,6 +71,8 @@ const WRAPPED_COMMAND_DESCRIPTION = msg("Open your T3 Code Wrapped 2026");
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
+const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
+
 /** Builds the @, /, $ and # suggestion lists, running the searches each trigger needs. */
 export function useComposerMenuItems({
   composerTrigger,
@@ -95,6 +97,7 @@ export function useComposerMenuItems({
   workspaceSkillsScanning,
   questionAttachmentTarget,
   modelMentions,
+  vmWorkspace,
 }: {
   readonly composerTrigger: ComposerTrigger | null;
   readonly environmentId: EnvironmentId;
@@ -121,6 +124,8 @@ export function useComposerMenuItems({
     readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
     readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   };
+  /** The agent runs in a VM, which reaches no machine or host folder, and only threads in VMs here. */
+  readonly vmWorkspace: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -141,12 +146,17 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
-  const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
-  const projects = useProjects();
+  const visibleThreadShells = useVisibleThreadShells(isPathTrigger);
+  const environmentThreadShells = vmWorkspace
+    ? visibleThreadShells.filter((shell) => shell.isolation === "vm")
+    : visibleThreadShells;
+  const reachedEnvironments = vmWorkspace ? NO_LINKED_ENVIRONMENTS : linkedEnvironments;
+  const hostProjects = useProjects();
+  const projects = vmWorkspace ? [] : hostProjects;
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   const { isPending: isThreadSearchPending } = useThreadSearch(
-    isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
+    isPathTrigger ? [environmentId, ...reachedEnvironments.keys()] : [],
     pathTriggerQuery,
     { titlesOnly: true },
   );
@@ -234,7 +244,7 @@ export function useComposerMenuItems({
           {
             shells: environmentThreadShells,
             environmentId,
-            linkedEnvironments,
+            linkedEnvironments: reachedEnvironments,
             excludeThreadId: activeThreadId,
             query: pathTriggerQuery,
             now,
@@ -243,7 +253,7 @@ export function useComposerMenuItems({
           messages,
         ),
         // An answer to an agent's question carries thread links, not machines.
-        ...(questionAttachmentTarget === null && offersMachines
+        ...(questionAttachmentTarget === null && offersMachines && !vmWorkspace
           ? matchComposerEnvironmentItems(
               {
                 environments: mentionableEnvironments,

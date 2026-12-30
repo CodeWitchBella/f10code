@@ -1,3 +1,4 @@
+import { createMemoryHistory } from "@tanstack/react-router";
 import {
   scopeProjectRef,
   scopeThreadRef,
@@ -43,10 +44,12 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
+import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
@@ -84,7 +87,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
-import { act, stubGlobal } from "../../test/render";
+import { act, render } from "../../test/render";
 
 const PNG = Uint8Array.from(
   atob(
@@ -181,8 +184,12 @@ it("a new draft does not load its reserved thread before the server lists it", a
   expect(threadRequests).toEqual([]);
 });
 
-it("a first New worktree send reaches launch while Git status is pending", async () => {
-  using _environment = installFakeEnvironment([]);
+it("a first New branch send reaches launch while Git status is pending", async () => {
+  // Its own folder: another test's unanswered branch list stays pending per folder.
+  const projectId = ProjectId.make("project-status-pending");
+  using _environment = installFakeEnvironment([], {
+    extraProjects: [{ id: projectId, title: "status-pending" }],
+  });
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
     Effect.succeed({
       refs: [],
@@ -202,7 +209,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
   const draftId = DraftId.make("draft-git-status-pending");
   useComposerDraftStore
     .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, projectId), draftId, {
       threadId: ThreadId.make("thread-git-status-pending"),
       envMode: "worktree",
       workspaceExplicit: true,
@@ -210,17 +217,18 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await using _app = await openApp(`/draft/${draftId}`);
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await expect.element(page.getByText("status-pending", { exact: true }).first()).toBeVisible();
   await userEvent.click(editor);
   await insertText("Start without waiting for status");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree", isolation: "vm" });
   const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
   await expect.element(projectCheck).toBeVisible();
-  const setup = page.getByRole("region", { name: "Worktree setup" });
-  await expect.element(setup.getByText("Check out files")).toBeVisible();
-  await expect.element(setup.getByText("Start agent")).toBeVisible();
+  const setup = page.getByRole("region", { name: "VM setup" });
+  // The server says which steps follow; until then the card lists only the check.
+  await expect.element(setup.getByText("Check project and base branch").first()).toBeVisible();
+  expect(setup.getByText("Check out files").query()).toBeNull();
   await userEvent.click(setup.getByRole("button", { name: "Details" }));
   await expect.element(setup.getByText("Project", { exact: true })).toBeVisible();
   launch.release();
@@ -316,12 +324,25 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     launchedOn.push(environmentId);
     return Effect.never;
   });
+  // A VM starts from a branch, which each machine answers for.
+  using _branches = answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: [],
+      isRepo: true,
+      hasPrimaryRemote: false,
+      nextCursor: null,
+      totalCount: 0,
+    }),
+  );
+  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
+    Effect.succeed({ commands: [] }),
+  );
   const draftId = DraftId.make("draft-auto-moves");
   useComposerDraftStore
     .getState()
     .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
       threadId: ThreadId.make("thread-auto-moves"),
-      envMode: "local",
+      envMode: "worktree",
       workspaceExplicit: true,
     });
   await using cleanup = new AsyncDisposableStack();
@@ -420,6 +441,7 @@ it.each(["image only", "text with an image"] as const)(
       .getState()
       .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
         threadId: ThreadId.make(`thread-${slug}-refused`),
+        branch: "main",
       });
     // A refusal fails at once; an interrupted launch would wait for a reconnect and be resent.
     using launch = holdRpc(
@@ -505,6 +527,7 @@ it.each(["new", "existing"] as const)(
         .getState()
         .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
           threadId: thread.id,
+          branch: "main",
         });
     }
     using launch = holdRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, Effect.interrupt);
@@ -569,6 +592,131 @@ it.each(["new", "existing"] as const)(
     launch.release();
   },
 );
+
+it("a draft on a pull request's branch sends that branch, not the project folder's", async () => {
+  // Its own folder: Git status stays cached per folder after another test's app unmounts.
+  const projectId = ProjectId.make("project-pr-branch");
+  using _environment = installFakeEnvironment([], {
+    extraProjects: [{ id: projectId, title: "pr-branch" }],
+    availableEditors: ["zed"],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    threadDetailsItems: { gitActions: true },
+  });
+  const draftId = DraftId.make("draft-pr-branch");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, projectId), draftId, {
+      threadId: ThreadId.make("thread-pr-branch"),
+      branch: "pr/7",
+      worktreePath: null,
+      envMode: "local",
+      checkoutPullRequest: {
+        url: "https://github.com/acme/repo/pull/7",
+        branch: "pr/7",
+      },
+    });
+  const folder = {
+    isRepo: true,
+    hasPrimaryRemote: true,
+    isDefaultRef: true,
+    refName: "main",
+    headSha: "before",
+    hasWorkingTreeChanges: true,
+    workingTree: {
+      files: [{ path: "notes.txt", insertions: 1, deletions: 0 }],
+      insertions: 1,
+      deletions: 0,
+    },
+  };
+  const committed = Promise.withResolvers<void>();
+  let unpushedCommits = 0;
+  using _status = answerRpc(WS_METHODS.subscribeVcsStatus, () =>
+    Stream.make({ _tag: "snapshot", local: folder, remote: null }).pipe(
+      Stream.concat(
+        Stream.fromEffect(
+          Effect.promise(() => committed.promise).pipe(
+            Effect.as({
+              _tag: "localUpdated",
+              local: {
+                ...folder,
+                headSha: "after",
+                hasWorkingTreeChanges: false,
+                workingTree: { files: [], insertions: 0, deletions: 0 },
+              },
+            }),
+          ),
+        ),
+      ),
+      Stream.concat(Stream.never),
+    ),
+  );
+  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
+    Effect.succeed({
+      refs: ["main", "pr/7"].map((name) => ({
+        name,
+        current: false,
+        isDefault: name === "main",
+        worktreePath: null,
+        ...(name === "main" ? { unpushedCommits } : {}),
+      })),
+      isRepo: true,
+      hasPrimaryRemote: true,
+      nextCursor: null,
+      totalCount: 2,
+    }),
+  );
+  using launch = holdRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, Effect.interrupt);
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await expect.element(page.getByText("pr-branch", { exact: true }).first()).toBeVisible();
+  await expect
+    .element(page.getByRole("combobox", { name: "Workspace" }))
+    .toHaveTextContent("Existing branch");
+  await expect.element(page.getByRole("combobox", { name: "Branch: pr/7" })).toBeVisible();
+  await page.getByRole("button", { name: "Toggle thread details panel" }).click();
+  await expect.element(page.getByRole("combobox", { name: "Workspace" })).toBeVisible();
+  const notice = page.getByText("Uncommitted changes on main won't be in the VM.");
+  // The folder is on main, so only a draft on main misses its changes.
+  const expectNotice = async (shown: boolean) => {
+    const expected = expect.element(notice);
+    await (shown ? expected.toBeVisible() : expected.not.toBeInTheDocument());
+    // The VM never works in the folder, whatever is checked out there.
+    for (const text of ["Uncommitted", "Commit & push", "Open in Zed"]) {
+      await expect.element(page.getByText(text, { exact: true })).not.toBeInTheDocument();
+    }
+  };
+  await expectNotice(false);
+  const drafts = useComposerDraftStore.getState();
+  drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "main" });
+  await expectNotice(true);
+  drafts.setDraftThreadContext(draftId, { envMode: "worktree" });
+  await expectNotice(true);
+  // Committed in a terminal: only the folder's status says so.
+  unpushedCommits = 1;
+  committed.resolve();
+  await expect
+    .element(page.getByText("1 commit on main isn't pushed, so the VM won't have it."))
+    .toBeVisible();
+  drafts.setDraftThreadContext(draftId, { envMode: "local", branch: "pr/7" });
+  await expectNotice(false);
+
+  await userEvent.click(editor);
+  await userEvent.keyboard("review it{Enter}");
+  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+  expect(launch.calls[0]).toMatchObject({
+    workspaceStrategy: { type: "root", branch: "pr/7", isolation: "vm" },
+  });
+  launch.release();
+});
 
 it("a file picked after the phone composer collapses still attaches", async () => {
   const thread = threadWithHistory("thread-40993", 1);
@@ -765,118 +913,6 @@ it("Escape in the empty composer shows Stop as Stopping, like a click", async ()
   await expect
     .element(page.getByRole("button", { name: "Stopping" }), { timeout: 2_000 })
     .toBeDisabled();
-});
-
-it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
-  await page.viewport(1400, 900);
-  const thread = threadWithHistory("side-attachments", 1);
-  let holdFork = false;
-  using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
-    holdCommand: (command) => holdFork && command.type === "thread.fork",
-  });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  using _uploads = acceptAttachmentUploads();
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-
-  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
-  const image = page.getByRole("img", { name: "shot.png" });
-  const sendImageToSideChat = async () => {
-    await userEvent.click(editor);
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
-    editor
-      .element()
-      .dispatchEvent(
-        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-      );
-    await expect.element(image).toBeVisible();
-    await insertText("/side what is this?");
-    await userEvent.keyboard("{Enter}");
-    await expect.element(image).not.toBeInTheDocument();
-  };
-  // The tab opens once the start finished; until then `/side` refuses another side chat.
-  const sideChatTabs = page.getByRole("button", { name: "Side chat", exact: true });
-  const sentMessage = async (fields: Record<string, unknown>, openTabs: number) => {
-    await vi.waitFor(() =>
-      expect(dispatchedCommands()).toContainEqual(
-        expect.objectContaining({ type: "message.dispatch", ...fields }),
-      ),
-    );
-    await expect.element(sideChatTabs).toHaveLength(openTabs);
-  };
-
-  await sendImageToSideChat();
-  await sentMessage(
-    {
-      text: "what is this?",
-      attachments: [expect.objectContaining({ type: "image", id: "upload-1" })],
-      context: {
-        version: 1,
-        records: [expect.objectContaining({ kind: "image", attachmentId: "upload-1" })],
-      },
-    },
-    1,
-  );
-
-  // A reply alone is enough to send.
-  await page.getByRole("button", { name: "Reply to this response" }).first().click();
-  await userEvent.click(editor);
-  await insertText("/side ");
-  await userEvent.keyboard("{Enter}");
-  await sentMessage(
-    {
-      context: expect.objectContaining({
-        records: [expect.objectContaining({ kind: "response" })],
-      }),
-    },
-    2,
-  );
-
-  // A failed start puts the message back after the draft typed meanwhile.
-  holdFork = true;
-  await sendImageToSideChat();
-  await insertText("next draft");
-  await vi.waitFor(() =>
-    expect(dispatchedCommands().filter((command) => command.type === "thread.fork")).toHaveLength(
-      3,
-    ),
-  );
-  await rejectPendingCommand("Side chats are paused.");
-  await expect.element(image).toBeVisible();
-  await vi.waitFor(() =>
-    expect((editor.element() as HTMLElement).innerText.split("\n").filter(Boolean)).toEqual([
-      "next draft",
-      "/side what is this?",
-    ]),
-  );
-});
-
-it("/fork from the command menu leaves a draft with an image alone, as sending /fork does", async () => {
-  await page.viewport(1400, 900);
-  const thread = threadWithHistory("fork-attachments", 1);
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  using _uploads = acceptAttachmentUploads();
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-
-  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
-  await userEvent.click(editor);
-  const clipboardData = new DataTransfer();
-  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
-  editor
-    .element()
-    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
-  await insertText("/fork");
-  await userEvent.click(page.getByText("/fork", { exact: true }).last());
-
-  await expect
-    .poll(() => dispatchedCommands().filter((command) => command.type === "thread.fork"), {
-      timeout: 1_000,
-    })
-    .toHaveLength(0);
-  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
 });
 
 it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
@@ -1109,142 +1145,6 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
   await expect.element(page.getByText(/Check the touch composer tests/)).toBeVisible();
   await page.getByRole("button", { name: "Use suggested prompt" }).click();
   await expect.element(editor).toHaveTextContent("Check the touch composer tests");
-});
-
-it("pastes oversized local files as path chips in full access and keeps the limit error otherwise", async () => {
-  const thread = threadWithHistory("oversized-local-paste", 1);
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
-  await userEvent.click(editor);
-  await insertText("extract this OLD please");
-  await userEvent.keyboard(
-    "{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{Shift>}{ArrowLeft}{ArrowLeft}{ArrowLeft}{/Shift}",
-  );
-
-  const archive = new File(["x"], "Fight Night Round 3 (USA).7z", {
-    type: "application/x-7z-compressed",
-  });
-  Object.defineProperty(archive, "size", { value: 51 * 1024 * 1024 });
-  const dispatchFilePaste = (files: File[]) => {
-    const event = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "clipboardData", {
-      value: {
-        types: ["Files", "text/plain"],
-        files,
-        items: files.map((file) => ({
-          kind: "file",
-          type: file.type,
-          getAsFile: () => file,
-          webkitGetAsEntry: () => ({ isDirectory: false }),
-        })),
-        getData: (format: string) =>
-          format === "text/plain" ? files.map((file) => file.name).join("\n") : "",
-      },
-    });
-    editor.element().dispatchEvent(event);
-  };
-
-  {
-    using _bridge = stubGlobal("desktopBridge", {
-      getLocalEnvironmentEnabled: () => true,
-      getLocalEnvironmentBootstraps: () => [],
-      getPathForFile: (file: File) => `/tmp/${file.name}`,
-      getWindowZoomFactor: () => 1,
-    });
-    await act(() => {
-      dispatchFilePaste([archive]);
-    });
-  }
-
-  await expect
-    .element(page.getByRole("button", { name: "Preview /tmp/Fight Night Round 3 (USA).7z" }))
-    .toBeVisible();
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({
-        type: "message.dispatch",
-        text: "extract this [Fight Night Round 3 (USA).7z](/tmp/Fight%20Night%20Round%203%20%28USA%29.7z) please",
-      }),
-    ),
-  );
-
-  // Mixed ordinary-file + oversized local paste mid-prompt keeps both chips together at the caret.
-  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
-  await userEvent.click(editor);
-  await insertText("check this please");
-  await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}");
-  const note = new File(["hello"], "note.txt", { type: "text/plain" });
-  {
-    using _bridge = stubGlobal("desktopBridge", {
-      getLocalEnvironmentEnabled: () => true,
-      getLocalEnvironmentBootstraps: () => [],
-      getPathForFile: (file: File) => `/tmp/${file.name}`,
-      getWindowZoomFactor: () => 1,
-    });
-    await act(() => {
-      dispatchFilePaste([note, archive]);
-    });
-  }
-  await vi.waitFor(() =>
-    expect(readComposerDraftPrompt(threadRef)).toMatch(
-      /^check this \[note\.txt\]\(t3-context:\/\/v1\/file\/[^)]+\) \[Fight Night Round 3 \(USA\)\.7z\]\(\/tmp\/Fight%20Night%20Round%203%20%28USA%29\.7z\) please$/,
-    ),
-  );
-  await act(() => {
-    useComposerDraftStore.getState().clearComposerContent(threadRef);
-  });
-
-  // On a WSL local backend, Windows paths convert before insertion.
-  {
-    const toLocalBackendPath = vi.fn(async (_backendId: string, windowsPath: string) =>
-      windowsPath.replace(/^C:\\Users\\test\\/, "/mnt/c/Users/test/").replaceAll("\\", "/"),
-    );
-    using _bridge = stubGlobal("desktopBridge", {
-      getLocalEnvironmentEnabled: () => true,
-      getLocalEnvironmentBootstraps: () => [{ id: "primary", runningDistro: "Ubuntu" }],
-      getPathForFile: (file: File) => `C:\\Users\\test\\${file.name}`,
-      toLocalBackendPath,
-      getWindowZoomFactor: () => 1,
-    });
-    await act(() => {
-      dispatchFilePaste([archive]);
-    });
-    expect(toLocalBackendPath).toHaveBeenCalledWith(
-      "primary",
-      "C:\\Users\\test\\Fight Night Round 3 (USA).7z",
-    );
-    await expect
-      .element(
-        page.getByRole("button", {
-          name: "Preview /mnt/c/Users/test/Fight Night Round 3 (USA).7z",
-        }),
-      )
-      .toBeVisible();
-  }
-
-  // Outside full access, the same local file still hits the attachment size limit error.
-  await act(() => {
-    useComposerDraftStore.getState().clearComposerContent(threadRef);
-    useComposerDraftStore.getState().setRuntimeMode(threadRef, "approval-required");
-  });
-  {
-    using _bridge = stubGlobal("desktopBridge", {
-      getLocalEnvironmentEnabled: () => true,
-      getLocalEnvironmentBootstraps: () => [],
-      getPathForFile: (file: File) => `/tmp/${file.name}`,
-      getWindowZoomFactor: () => 1,
-    });
-    await act(() => {
-      dispatchFilePaste([archive]);
-    });
-  }
-  await expect.element(page.getByText(/exceeds the .* attachment limit\./)).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: "Preview /tmp/Fight Night Round 3 (USA).7z" }))
-    .not.toBeInTheDocument();
 });
 
 it("opening the right panel keeps the chat on screen", async () => {
@@ -1488,12 +1388,11 @@ it("a confirmed sidebar rename shows the new title while the server is saving it
   );
 });
 
-it("/fork in an embedded side chat forks from its last completed response", async () => {
+it("/fork isn't offered in an embedded side chat, whose VM can't be forked", async () => {
   await page.viewport(1400, 900);
   const parent = threadWithHistory("parent-fork", 1);
   const sideChat = { ...threadWithHistory("side-fork", 1), sideChatOf: parent.id };
   const parentRef = scopeThreadRef(ENVIRONMENT_ID, parent.id);
-  const sideChatRef = scopeThreadRef(ENVIRONMENT_ID, sideChat.id);
   using _environment = installFakeEnvironment([parent, sideChat], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${parent.id}`);
   await expect.element(page.getByText(`Answer 0 for ${parent.id}.`)).toBeVisible();
@@ -1502,23 +1401,13 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
 
   const sideEditor = page.getByTestId("side-thread-pane").getByTestId("composer-editor");
   await userEvent.click(sideEditor);
-  await insertText("/fork");
+  await insertText("/");
+  await expect.element(page.getByText("/clear", { exact: true })).toBeVisible();
+  expect(page.getByText("/fork", { exact: true }).query()).toBeNull();
+  await insertText("fork");
   await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => {
-    expect(
-      dispatchedCommands().find((command) => command.type === "thread.fork"),
-      "side chat /fork dispatches thread.fork",
-    ).toEqual(
-      expect.objectContaining({
-        sourceThreadId: sideChat.id,
-        sourcePoint: { type: "run", runId: sideChat.runs[0]!.id },
-      }),
-    );
-  });
-  await expect
-    .element(page.getByRole("textbox", { name: `Message ${sideChat.title} fork`, exact: true }))
-    .toBeVisible();
-  expect(readComposerDraftPrompt(sideChatRef)).toBe("");
+  await expect.element(page.getByText("/clear", { exact: true })).not.toBeInTheDocument();
+  expect(dispatchedCommands().filter((command) => command.type === "thread.fork")).toEqual([]);
 });
 
 it("a model picked for an existing thread reaches the server before any message is sent", async () => {

@@ -3,6 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { buildRemoteOpenUrl, EDITORS, type EditorId } from "@t3tools/contracts/editor";
 import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 
+import { useHostFiles } from "./state/vmThread";
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { joinDiffFilePath, resolveDiffPathForWorkspace } from "./diffFileActions";
 import {
@@ -116,13 +117,14 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const mode = environmentId !== null && remoteOpen.isResolved ? remoteOpen.state.mode : null;
   // Shell actions run on the server host, which is the viewer's machine only in local-exec.
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const isLocalExec = mode === "local-exec" && canOperateHost;
+  const hostFiles = useHostFiles(null);
+  const isLocalExec = mode === "local-exec" && canOperateHost && hostFiles;
   const remoteHost = remoteOpen.state.mode === "remote-links" ? remoteOpen.state.host : null;
 
   const localEditors = useAtomValue(configAtom, (config) => config?.availableEditors);
   const availableEditors = isLocalExec
     ? (localEditors ?? [])
-    : mode === "remote-links"
+    : mode === "remote-links" && hostFiles
       ? remoteCapableEditors
       : [];
   // WSL can reveal in Windows Explorer despite reporting Linux; use server wording.
@@ -209,7 +211,9 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
       resolve,
     });
     const absolutePath = resolveFileContextMenuAbsolutePath(target);
-    const canCopy = copyFile !== null && absolutePath !== null && target.isDirectory !== true;
+    // The desktop app copies the path from the host, where a guest's path is another file.
+    const canCopy =
+      copyFile !== null && hostFiles && absolutePath !== null && target.isDirectory !== true;
     const menu = [
       ...items,
       ...(canCopy ? [{ id: "copy-file" as const, label: resolve(msg("Copy file")) }] : []),

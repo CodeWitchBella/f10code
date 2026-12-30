@@ -11,6 +11,7 @@ import {
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
+import { DIRECT_PAIRING_REFUSAL } from "../../hostedApp";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
@@ -152,7 +153,7 @@ export function HostedPairingRouteSurface() {
   const [request] = useState(readHostedPairingRequest);
   // The origin shows the scheme along with the host.
   const [origin] = useState(() => {
-    if (!request) return null;
+    if (!request || DIRECT_PAIRING_REFUSAL !== null) return null;
     try {
       return new URL(
         resolveRemotePairingTarget({ host: request.host, pairingCode: request.token }).httpBaseUrl,
@@ -168,14 +169,21 @@ export function HostedPairingRouteSurface() {
   const [message, setMessage] = useState(() =>
     origin
       ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
-      : request
-        ? m(msg("This pairing link has an invalid backend host."))
-        : m(msg("This pairing link is missing its backend host or token.")),
+      : DIRECT_PAIRING_REFUSAL !== null
+        ? m(DIRECT_PAIRING_REFUSAL)
+        : request
+          ? m(msg("This pairing link has an invalid backend host."))
+          : m(msg("This pairing link is missing its backend host or token.")),
   );
   const [canRetry, setCanRetry] = useState(false);
   // Nothing is sent to the link's host until the user confirms.
   // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a refused link's unspent code must leave the address bar and history
+  useEffect(() => {
+    if (DIRECT_PAIRING_REFUSAL !== null) stripPairingTokenFromUrl();
+  }, []);
 
   const submitHostedPairingRequest = async () => {
     if (!request) {
@@ -248,7 +256,7 @@ export function HostedPairingRouteSurface() {
         </div>
       ) : null}
 
-      {status === "error" ? (
+      {status === "error" && DIRECT_PAIRING_REFUSAL === null ? (
         <Alert variant="error" className="mt-5">
           <AlertDescription>
             <T>
@@ -285,8 +293,15 @@ export function HostedPairingRouteSurface() {
             <T>Try again</T>
           </Button>
         ) : null}
-        {status === "paired" ? (
-          <Button size="sm" variant="outline" onClick={() => (window.location.href = "/")}>
+        {status === "paired" || DIRECT_PAIRING_REFUSAL !== null ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              stripPairingTokenFromUrl();
+              window.location.href = "/";
+            }}
+          >
             <T>Open app</T>
           </Button>
         ) : null}

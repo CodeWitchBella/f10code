@@ -45,6 +45,7 @@ import "~/index.css";
 import { render } from "../../test/render";
 import type { EnvironmentOption } from "./BranchToolbar.logic";
 import { BranchToolbarEnvironmentSelector } from "./BranchToolbarEnvironmentSelector";
+import { BranchToolbarEnvModeSelector } from "./BranchToolbarEnvModeSelector";
 
 const PRIMARY = EnvironmentId.make("env-primary");
 const STUDIO = EnvironmentId.make("env-studio");
@@ -158,4 +159,60 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
   await userEvent.keyboard("{Escape}");
   await trigger.click();
   await expect.poll(optionLabels).toEqual(["Studio", "This machine", "VPS"]);
+});
+
+it("offers a new branch first, then an existing one", async () => {
+  const onEnvModeChange = vi.fn();
+  await using screen = await render(
+    <BranchToolbarEnvModeSelector
+      envLocked={false}
+      effectiveEnvMode="local"
+      hostThread={false}
+      activeWorktreePath={null}
+      onEnvModeChange={onEnvModeChange}
+      vmOption={{ disabledReason: null, note: null }}
+    />,
+    // Router is not used by the standalone selector control.
+    { router: false },
+  );
+  const trigger = screen.getByRole("combobox", { name: "Workspace" });
+  await expect.element(trigger).toHaveTextContent("Existing branch");
+  await trigger.click();
+  await expect
+    .poll(() =>
+      page
+        .getByRole("option")
+        .elements()
+        .map((element) => element.textContent?.trim()),
+    )
+    .toEqual(["New branch", "Existing branch"]);
+  await page.getByRole("option", { name: "New branch" }).click();
+  expect(onEnvModeChange).toHaveBeenCalledWith("worktree");
+});
+
+it("disables the workspace choices with the VM's reason", async () => {
+  const reason = "VM threads need the project folder to be a Git repository.";
+  await using screen = await render(
+    <BranchToolbarEnvModeSelector
+      envLocked={false}
+      effectiveEnvMode="local"
+      activeWorktreePath={null}
+      onEnvModeChange={vi.fn()}
+      hostThread={false}
+      vmOption={{ disabledReason: reason, note: reason }}
+    />,
+    { router: false },
+  );
+  await screen.getByRole("combobox", { name: "Workspace" }).click();
+  await expect
+    .poll(() =>
+      page
+        .getByRole("option")
+        .elements()
+        .map((element) => [element.textContent?.trim(), element.getAttribute("aria-disabled")]),
+    )
+    .toEqual([
+      [`New branch${reason}`, "true"],
+      [`Existing branch${reason}`, "true"],
+    ]);
 });

@@ -10,6 +10,7 @@ import type {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ProjectEntry } from "@t3tools/contracts/project";
+import { vmWorkspaceCwdFolder, vmWorkspaceThreadId } from "@t3tools/contracts/vm";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
@@ -198,6 +199,8 @@ export default function FileBrowserPanel({
     requestedPath && !hostFolder ? projectEntryPath(requestedPath) : requestedPath;
   const hostEntryPath = (path: string) => joinHostPath(cwd, path);
   const panelPath = hostFolder ? hostEntryPath : projectPanelPath;
+  // A VM thread's guest: its files have no host path to open, reveal or download.
+  const vmFiles = vmWorkspaceThreadId(cwd) !== undefined;
   const gt = useGT();
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
@@ -266,7 +269,7 @@ export default function FileBrowserPanel({
         workspaceRoot: cwd,
         isDirectory: item.kind === "directory",
       };
-      const fileMenuItems = fileContextMenu.buildItems(fileTarget);
+      const fileMenuItems = vmFiles ? [] : fileContextMenu.buildItems(fileTarget);
       const isFile = entryKindsRef.current.get(relativePath) === "file";
       const selectedFiles = selectedFilesRef.current;
       const downloadPaths = selectedFiles.includes(item.path) ? selectedFiles : [item.path];
@@ -281,7 +284,7 @@ export default function FileBrowserPanel({
             ...(isFile ? [{ id: "open-in-new-tab", label: gt`Open in new tab` }] : []),
             ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
             ...fileMenuItems,
-            ...(downloadFile && item.kind !== "directory"
+            ...(downloadFile && !vmFiles && item.kind !== "directory"
               ? [
                   {
                     id: "download",
@@ -292,7 +295,7 @@ export default function FileBrowserPanel({
                   },
                 ]
               : []),
-            ...(copyFile && item.kind !== "directory"
+            ...(copyFile && !vmFiles && item.kind !== "directory"
               ? [{ id: "copy-file", label: gt`Copy file` }]
               : []),
             { id: "copy-path", label: gt`Copy path` },
@@ -329,7 +332,9 @@ export default function FileBrowserPanel({
         if (clicked === "copy-path" || clicked === "copy-mention") {
           const copyingPath = clicked === "copy-path";
           try {
-            await writeTextToClipboard(copyingPath ? joinHostPath(cwd, relativePath) : mention);
+            await writeTextToClipboard(
+              copyingPath ? joinHostPath(vmWorkspaceCwdFolder(cwd) ?? cwd, relativePath) : mention,
+            );
           } catch (error) {
             toastManager.add({
               type: "error",

@@ -3,14 +3,12 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
-import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import {
   DEFAULT_RESIZE_IMAGE_ATTACHMENTS,
   useResizeImageAttachments,
 } from "../../hooks/useResizeImageAttachments";
-import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -37,12 +35,20 @@ import {
   managedUpdatesDenial,
   managedUpdatesMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import { desktopDownloadPage, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopDownloadPage, releaseTrackOf } from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import {
+  APP_BASE_NAME,
+  APP_RELEASE_TRACK,
+  APP_VERSION,
+  HOSTED_APP_CHANNEL,
+  HOSTED_APP_CHANNEL_LABEL,
+  HOSTED_TRACK_SWITCH,
+} from "../../branding";
+import { LEGAL_URL, WEBSITE_URL } from "@t3tools/shared/distribution";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
@@ -76,7 +82,7 @@ import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
-import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
+import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
   getTextGenerationModelOptionsByInstance,
   resolveAppModelSelectionState,
@@ -209,11 +215,13 @@ function AboutVersionSection() {
     hasDesktopBridge && primaryPolicy?.limits?.updates?.allowNightly === false
       ? primaryPolicy.organization
       : undefined;
-  const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
+  const selectedHostedAppChannel =
+    hasDesktopBridge || !HOSTED_TRACK_SWITCH ? null : HOSTED_APP_CHANNEL;
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
   const appOffTrack =
-    updateState?.enabled !== false && desktopUpdateChannelOf(APP_VERSION) !== selectedUpdateChannel;
+    updateState?.enabled !== false &&
+    releaseTrackOf(APP_VERSION, APP_RELEASE_TRACK) !== selectedUpdateChannel;
   const unswitchedMachines =
     (appOffTrack ? 1 : 0) +
     environments.filter(
@@ -465,6 +473,20 @@ function AboutVersionSection() {
   );
 }
 
+/**
+ * A sandboxed server reads an empty `addProjectBaseDirectory` as its private projects folder and
+ * sends that folder, so the folder counts as the default there.
+ */
+function useAddProjectBaseDirectoryDefault() {
+  const { target, connectedEnvironments } = useSettingsScope();
+  const config = connectedEnvironments.find(
+    (environment) => environment.environmentId === target?.environmentId,
+  )?.serverConfig;
+  return config?.sandboxMode === true && config.newProjectsRoot !== undefined
+    ? config.newProjectsRoot
+    : DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory;
+}
+
 export function useSettingsRestore(onRestored?: () => void) {
   const messages = useMessages();
   const gt = useGT();
@@ -481,6 +503,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   } = useTheme();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const addProjectBaseDirectoryDefault = useAddProjectBaseDirectoryDefault();
 
   const isTextGenerationModelDirty = !Equal.equals(
     settings.textGenerationModelSelection ?? null,
@@ -528,9 +551,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.notificationsOnlyWhenNeeded !==
     DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded
       ? [gt`Only when a thread needs you`]
-      : []),
-    ...(isElectron && !settings.hostRequestNotificationsEnabled
-      ? [gt`T3 Connect join requests`]
       : []),
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt`In-app notifications`]
@@ -624,6 +644,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.responseStreamingMode !== DEFAULT_UNIFIED_SETTINGS.responseStreamingMode
       ? [gt`Response streaming`]
       : []),
+    ...(settings.allowNonEssentialConnections !==
+    DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections
+      ? [gt`Non-essential connections`]
+      : []),
     ...(settings.enableProviderUpdateChecks !== DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks
       ? [gt`Provider update checks`]
       : []),
@@ -638,11 +662,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
       : []),
-    ...(settings.newWorktreesStartFromOrigin !==
-    DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin
-      ? [gt`New worktrees start from remote`]
-      : []),
-    ...(settings.addProjectBaseDirectory !== DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory
+    ...(settings.addProjectBaseDirectory !== addProjectBaseDirectoryDefault
       ? [gt`Add project base directory`]
       : []),
     ...(settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout
@@ -734,7 +754,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
-      hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
@@ -767,6 +786,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
+      allowNonEssentialConnections: DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections,
       enableProviderUpdateChecks: DEFAULT_UNIFIED_SETTINGS.enableProviderUpdateChecks,
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
@@ -775,7 +795,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
       defaultThreadEnvMode: DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode,
-      newWorktreesStartFromOrigin: DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin,
       addProjectBaseDirectory: DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory,
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
       confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
@@ -921,26 +940,6 @@ export function GeneralSettingsPanel() {
             />
           }
         />
-        {isElectron ? (
-          <SettingsRow
-            {...setting("host-request-notifications")}
-            description={
-              <T>
-                Show a notification when a machine asks to join. Dismissing or rejecting a request
-                silences new notifications for 24 hours.
-              </T>
-            }
-            control={
-              <Switch
-                checked={settings.hostRequestNotificationsEnabled}
-                onCheckedChange={(checked) =>
-                  updateSettings({ hostRequestNotificationsEnabled: checked })
-                }
-                aria-label={gt`T3 Connect join requests`}
-              />
-            }
-          />
-        ) : null}
       </SettingsSection>
 
       <SettingsSection id="sidebar" title={gt`Sidebar`}>
@@ -1321,10 +1320,6 @@ export function GeneralSettingsPanel() {
             </Select>
           }
         />
-      </SettingsSection>
-
-      <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
-        <TelemetrySettings />
       </SettingsSection>
     </SettingsPageContainer>
   );
@@ -2194,6 +2189,11 @@ export function ThreadsSettingsPanel() {
     textGenerationModelInstanceEntries,
   );
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
+  const addProjectBaseDirectoryDefault = useAddProjectBaseDirectoryDefault();
+  const sandboxedProjectsFolder =
+    addProjectBaseDirectoryDefault === DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory
+      ? null
+      : addProjectBaseDirectoryDefault;
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
 
   return (
@@ -2203,10 +2203,13 @@ export function ThreadsSettingsPanel() {
           serverScoped
           settingKeys={["addProjectBaseDirectory"]}
           {...setting("add-project-starts-in")}
-          description={gt`Leave empty to use "~/" when the Add Project browser opens.`}
+          description={
+            sandboxedProjectsFolder === null
+              ? gt`Leave empty to use "~/" when the Add Project browser opens.`
+              : gt`Leave empty to clone into the app's own projects folder. ${{ app: APP_BASE_NAME }} clones elsewhere only into a folder you've given it; a clone there shows the command to run.`
+          }
           resetAction={
-            settings.addProjectBaseDirectory !==
-            DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ? (
+            settings.addProjectBaseDirectory !== addProjectBaseDirectoryDefault ? (
               <SettingResetButton
                 ariaLabel={gt`Reset add project base directory to default`}
                 onClick={() =>
@@ -2225,7 +2228,9 @@ export function ThreadsSettingsPanel() {
               value={mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory}
               onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
               normalizeDraft={resolvePastedPath}
-              placeholder={mixedAddProjectBaseDirectory ? gt`Mixed` : "~/"}
+              placeholder={
+                mixedAddProjectBaseDirectory ? gt`Mixed` : (sandboxedProjectsFolder ?? "~/")
+              }
               spellCheck={false}
               aria-label={gt`Add project base directory`}
             />
@@ -2659,6 +2664,38 @@ export function MaintenanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="privacy" title={gt`Privacy`}>
+        <SettingsRow
+          serverScoped
+          settingKeys={["allowNonEssentialConnections"]}
+          {...setting("non-essential-connections")}
+          description={gt`Load website icons, model prices, model updates, provider version checks, and the desktop app's spellcheck dictionaries. Icons for links come from Google, which sees the site's name and your IP address. Downloads you start and T3 Code's own updates are not affected.`}
+          resetAction={
+            settings.allowNonEssentialConnections !==
+            DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset non-essential connections to default`}
+                onClick={() =>
+                  updateSettings({
+                    allowNonEssentialConnections:
+                      DEFAULT_UNIFIED_SETTINGS.allowNonEssentialConnections,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["allowNonEssentialConnections"]}
+              checked={settings.allowNonEssentialConnections}
+              onCheckedChange={(checked) =>
+                updateSettings({ allowNonEssentialConnections: Boolean(checked) })
+              }
+              aria-label={gt`Allow non-essential connections`}
+            />
+          }
+        />
+      </SettingsSection>
       <SettingsSection id="updates" title={gt`Updates`}>
         <SettingsRow
           serverScoped
@@ -2792,11 +2829,9 @@ export function MaintenanceSettingsPanel() {
 export function AboutSettingsPanel() {
   const setting = useSearchableSetting();
   const gt = useGT();
-  const messages = useMessages();
   const primaryPolicy = usePrimaryManagedPolicy();
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>
@@ -2831,6 +2866,19 @@ export function AboutSettingsPanel() {
           </>
         )}
         <MobileAppSettingsRow />
+        <SettingsRow
+          {...setting("website")}
+          description={gt`Downloads and an overview of VM threads.`}
+          control={
+            <Button
+              render={<a href={WEBSITE_URL} target="_blank" rel="noreferrer noopener" />}
+              size="sm"
+              variant="outline"
+            >
+              <T context="verb, opens a page">Open</T>
+            </Button>
+          }
+        />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}
@@ -2852,14 +2900,10 @@ export function AboutSettingsPanel() {
       <SettingsSection id="legal" title={gt`Legal`}>
         <SettingsRow
           {...setting("privacy-policy")}
-          description={
-            telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
-              : gt`How we handle your data. ${{ telemetryOff }}`
-          }
+          description={gt`How we handle your data.`}
           control={
             <Button
-              render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
+              render={<a href={`${LEGAL_URL}#privacy`} target="_blank" rel="noreferrer noopener" />}
               size="sm"
               variant="outline"
             >

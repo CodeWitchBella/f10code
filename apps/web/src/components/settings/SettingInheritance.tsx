@@ -1,5 +1,4 @@
 import { idleCompactionModeLabel } from "@t3tools/client-runtime/contract-labels";
-import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -20,7 +19,7 @@ import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
+import { resolveWorkspaceLabel } from "../BranchToolbar.logic";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
 import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -80,7 +79,7 @@ function formatValue(
             ? resolve(msg("Text generation model"))
             : key === "reviewGuideModelSelection"
               ? resolve(msg("Source control writer model"))
-              : key === "defaultThreadEnvMode" || key === "worktreeSubmodules"
+              : key === "defaultThreadEnvMode"
                 ? resolve(msg("Inherit"))
                 : resolve(msg("Not set"));
   }
@@ -104,10 +103,7 @@ function formatValue(
   }
   if (typeof value === "string") {
     if (key === "defaultThreadEnvMode" && (value === "local" || value === "worktree")) {
-      return resolveEnvModeLabel(value, resolve);
-    }
-    if (key === "worktreeSubmodules" && value in WORKTREE_SUBMODULES_LABELS) {
-      return resolve(WORKTREE_SUBMODULES_LABELS[value as WorktreeSubmodules]);
+      return resolveWorkspaceLabel({ started: false, envMode: value }, resolve);
     }
     if (key === "pullRequestMergeMethod" && value in PULL_REQUEST_MERGE_METHOD_LABELS) {
       return resolve(

@@ -90,6 +90,10 @@ vi.mock("~/state/entities", () => ({
   useQuietThreadProjection: () => null,
   useEnvironmentSupportsReviewFileGroups: () => true,
 }));
+vi.mock("~/state/vmThread", () => ({
+  useIsVmThread: () => state.thread?.isolation === "vm",
+  useSharesVmFolder: () => false,
+}));
 vi.mock("~/state/filesystem", () => ({
   useFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false, error: null }),
   filesystemEnvironment: { taskFolder: () => state.taskFolder },
@@ -179,6 +183,7 @@ import DiffPanel from "./DiffPanel";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
+import { diffPanelVmTests } from "./DiffPanel.vm.browser.testkit.tsx";
 
 const cwd = "/project-worktree";
 const errorMessage = "Could not find a common commit between 'origin/orphan' and HEAD.";
@@ -1105,3 +1110,7 @@ it("reopens at the line it was left on in a file past the first batch", async ()
     expect(Math.abs(offset!)).toBeLessThan(20);
   });
 });
+
+diffPanelVmTests({ setup, state });
+
+export { setup, state };

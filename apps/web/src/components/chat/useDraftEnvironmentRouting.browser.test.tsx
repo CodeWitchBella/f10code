@@ -155,14 +155,6 @@ function projectFileAtom(contents: string) {
   return Atom.make(projectFileResult(contents));
 }
 
-function holdProjectFile() {
-  const pending = Atom.make<AsyncResult.AsyncResult<ProjectReadFileResult, never>>(
-    AsyncResult.initial(),
-  );
-  resources.getProjectFileQueryAtom.mockReturnValue(pending);
-  return (contents: string) => appAtomRegistry.set(pending, projectFileResult(contents));
-}
-
 function setup() {
   resources.refreshSelection.mockReset();
   resources.listRefs.mockReset();
@@ -217,7 +209,6 @@ function setup() {
           environmentId: id,
           label: id,
           displayUrl: null,
-          relayManaged: false,
           pinned: false,
           entry: {
             target: new PrimaryConnectionTarget({
@@ -461,11 +452,14 @@ it("refreshes a stored automatic choice before sending an unsent draft", async (
   expect(appAtomRegistry.get(destinationSelections)).toEqual(selections);
 });
 
-it.each(["manual", "attachments", "promoted"] as const)(
+it.each(["manual", "attachments", "promoted", "changed access"] as const)(
   "keeps the machine for %s drafts",
   async (kind) => {
     const { a, draftId, input, store } = setup();
     if (kind === "manual") store.setDraftThreadContext(draftId, { environmentSelection: "manual" });
+    // Chosen after the last render, which still balances.
+    const vmAccess = kind === "changed access" ? { network: { "example.org": false } } : undefined;
+    if (vmAccess) store.setDraftThreadContext(draftId, { vmAccess });
     const guardedInput = {
       ...input,
       automaticEnvironment: kind !== "manual",
@@ -482,6 +476,7 @@ it.each(["manual", "attachments", "promoted"] as const)(
     await screen.getByRole("button", { name: "Send" }).click();
     expect(resources.refreshSelection).not.toHaveBeenCalled();
     expect(store.getDraftSession(draftId)?.environmentId).toBe(a);
+    expect(store.getDraftSession(draftId)?.vmAccess).toEqual(vmAccess);
   },
 );
 
@@ -535,13 +530,16 @@ function fanoutSetup() {
 }
 
 it.each([
-  { branch: "source-only", expected: "remote-base" },
-  { branch: "shared", expected: "shared" },
-])("sends on a usable destination worktree base from $branch", async ({ branch, expected }) => {
+  { name: "a prefilled base becomes the destination's", branch: "main", chosen: false },
+  { name: "a chosen branch that is there goes along", branch: "shared", chosen: true },
+  { name: "a chosen branch that isn't there keeps the draft here", branch: "gone", chosen: true },
+])("at send, $name", async ({ branch, chosen }) => {
   const { a, b, draftId, input, store } = fanoutSetup();
   store.setDraftThreadContext(draftId, {
-    envMode: "local",
+    envMode: chosen ? "local" : "worktree",
     branch,
+    branchIsDefault: !chosen,
+    workspaceExplicit: chosen,
     environmentSelection: "auto",
     loadBalancedEnvironmentId: a,
   });
@@ -557,7 +555,6 @@ it.each([
       worktreePath: null,
     },
   ];
-  const resolveFile = holdProjectFile();
   const onPrepared = vi.fn();
   await using screen = await render(
     <Harness
@@ -567,14 +564,11 @@ it.each([
   );
 
   await screen.getByRole("button", { name: "Send" }).click();
-  await vi.waitFor(() => expect(resources.getProjectFileQueryAtom).toHaveBeenCalled());
-  expect(onPrepared).not.toHaveBeenCalled();
-  await act(async () => resolveFile('{"defaultThreadEnvMode":"worktree"}'));
   await vi.waitFor(() => expect(onPrepared).toHaveBeenCalledWith(true));
   expect(store.getDraftSession(draftId)).toMatchObject({
-    environmentId: b,
-    envMode: "worktree",
-    branch: expected,
+    environmentId: branch === "gone" ? a : b,
+    envMode: chosen ? "local" : "worktree",
+    branch: chosen ? branch : "remote-base",
   });
 });
 
@@ -694,13 +688,18 @@ it("keeps a remote base the user picked when the draft switches machine by hand"
   expect(store.getDraftSession(draftId)?.branch).toBe("origin/release/next");
 });
 
-it("takes the destination's default base when the picked one is missing there", async () => {
+it.each([
+  { name: "keeps an existing branch", envMode: "local", chosen: true },
+  { name: "keeps a chosen base", envMode: "worktree", chosen: true },
+  { name: "replaces a prefilled base", envMode: "worktree", chosen: false },
+] as const)("$name that the machine picked by hand lacks", async ({ envMode, chosen }) => {
   const { b, draftId, input, store } = fanoutSetup();
   resources.refs = [{ name: "main", current: true, isDefault: true, worktreePath: null }];
   store.setDraftThreadContext(draftId, {
-    envMode: "worktree",
+    envMode,
     workspaceExplicit: true,
-    branch: "origin/release/next",
+    branch: "release/next",
+    branchIsDefault: !chosen,
   });
   await using screen = await render(
     <Harness
@@ -709,7 +708,7 @@ it("takes the destination's default base when the picked one is missing there", 
   );
   await screen.getByRole("button", { name: `Switch to ${b}` }).click();
   await expect.element(screen.getByText(b)).toBeInTheDocument();
-  expect(store.getDraftSession(draftId)?.branch).toBe("main");
+  expect(store.getDraftSession(draftId)?.branch).toBe(chosen ? "release/next" : "main");
 });
 
 it("keeps a remote base the user picked when the draft switches to Auto balance", async () => {

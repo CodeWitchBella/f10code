@@ -1,10 +1,16 @@
+import {
+  connectionHttpUnavailable,
+  connectionRtcLimited,
+} from "@t3tools/client-runtime/connection";
 import { useMessages } from "gt-react";
+import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AssetUrlState,
   assetUrlStateFromResult,
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
+  HTTP_UNAVAILABLE_ASSET_URL_STATE,
 } from "@t3tools/client-runtime/state/assets";
 import type { AssetCreateUrlResult, AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -71,20 +77,36 @@ const longLivedAssetUrl = makeLongLivedAssetUrlFamily(assetEnvironment.createUrl
   minLifeMs: 5 * 60_000,
 });
 
+const freshAssetUrl = makeLongLivedAssetUrlFamily(assetEnvironment.createFreshUrl, {
+  minLifeMs: 5 * 60_000,
+});
+
 /** Pass a null environment once the URL is adopted, so later mints do not re-render. */
 export function useLongLivedAssetUrl(
   environmentId: EnvironmentId | null,
   resource: AssetResource,
+  options?: {
+    readonly renderFrame?: boolean;
+    /** For a VM thread's page, whose answer names the hosts it is refused now. */
+    readonly fresh?: boolean;
+  },
 ): AssetUrlState {
-  const blocked = blockedAssetUrlState(
-    resource,
-    useFilesystemReadAccess(environmentId, useMessages()),
-  );
   const preparedConnection = usePreparedConnection(environmentId);
+  const fileAccess = useFilesystemReadAccess(environmentId, useMessages());
+  // These are agent HTML documents: in a sandboxed frame their subresources never reach the
+  // Service Worker that carries an RTC route's HTTP. Desktop serves render frames itself.
+  const blocked = (options?.renderFrame === true && desktopRenderFramesSupported()
+    ? connectionHttpUnavailable
+    : connectionRtcLimited)(preparedConnection)
+    ? HTTP_UNAVAILABLE_ASSET_URL_STATE
+    : blockedAssetUrlState(resource, fileAccess);
   const result = useAtomValue(
     blocked !== null || environmentId === null
       ? EMPTY_ASSET_URL_ATOM
-      : longLivedAssetUrl({ environmentId, input: { resource } }),
+      : (options?.fresh === true ? freshAssetUrl : longLivedAssetUrl)({
+          environmentId,
+          input: { resource },
+        }),
   );
   if (blocked !== null) return blocked;
   return assetUrlStateFromResult(

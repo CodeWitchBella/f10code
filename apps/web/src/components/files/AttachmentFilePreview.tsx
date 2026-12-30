@@ -49,6 +49,8 @@ import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipb
 import { useClientSettings } from "~/hooks/useSettings";
 import { useFileContextMenu } from "~/fileContextMenu";
 import { cn } from "~/lib/utils";
+import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
+import { useEnvironmentRtcLimited } from "~/state/session";
 
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { localFileUrl } from "./archiveImageUrl";
@@ -57,6 +59,7 @@ import { previewFailureText } from "./previewFailureMessages";
 import { PreviewImage } from "./PreviewImage";
 import { AudioPreview, browserCanPlayAudio } from "./AudioPreview";
 import { BrowserDocumentFrame } from "./BrowserDocumentFrame";
+import { usePageHeldBack } from "./pageSealing";
 import { DelimitedTablePreview } from "./DelimitedTablePreview";
 import {
   FILE_SURFACE_SUBHEADER_CLASS,
@@ -159,19 +162,29 @@ export function AttachmentFilePreview(props: {
   const kind = filePreviewKind(props);
   const officeKind = officePreviewKind(props);
   const delimiter = filePreviewDelimiter(props);
+  const attachmentId =
+    props.asset && "attachmentId" in props.asset ? props.asset.attachmentId : undefined;
+  // Only the server's copy of a page is kept offline, so a draft shows its source until it is
+  // uploaded. The server types an upload by its name; a page named otherwise would only download.
+  // Over an encrypted route only the desktop app can load a sandboxed frame.
+  const rtcLimited = useEnvironmentRtcLimited(props.asset?.environmentId ?? null);
+  const hasPage =
+    (!rtcLimited || desktopRenderFramesSupported()) &&
+    (attachmentId === undefined ? !props.file : /\.html?$/i.test(props.name));
   const renderedMode = props.sourceOnly
     ? null
     : kind === "mermaid"
       ? "mermaid"
       : kind === "markdown"
         ? "markdown"
-        : kind === "html"
+        : kind === "html" && hasPage
           ? "html"
           : delimiter
             ? "table"
             : null;
-  const attachmentId =
-    props.asset && "attachmentId" in props.asset ? props.asset.attachmentId : undefined;
+  const [renderedPreferred, setRendered] = useState(true);
+  const rendered = renderedPreferred && props.sourceOnly !== true && (kind !== "html" || hasPage);
+  const file = kind === "html" && rendered ? null : (props.file ?? null);
   const gt = useGT();
   const locale = useFormattingLocale();
   const sizeFormat = new Intl.NumberFormat(locale);
@@ -217,23 +230,24 @@ export function AttachmentFilePreview(props: {
       }
     : null;
   const resource = assetResource ?? attachmentResource;
+  const pageId = `${props.asset?.environmentId}:${attachmentId ?? JSON.stringify(resource)}`;
+  const heldBack = usePageHeldBack(pageId);
+  const draftPage = !file && !!props.file;
   const downloadResource = resource
     ? resource._tag === "draft-workspace-file"
       ? resource
       : { ...resource, disposition: "attachment" as const }
     : null;
   const refresh = useAssetUrlRefresh(
-    props.file ? null : (props.asset?.environmentId ?? null),
-    props.file ? null : resource,
+    file ? null : (props.asset?.environmentId ?? null),
+    file ? null : resource,
   );
   const prepareDownload = useAssetUrlRefresh(props.asset?.environmentId ?? null, downloadResource);
   const [saving, setSaving] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [localUrl, setLocalUrl] = useState<{ file: Blob; url: string } | null>(null);
-  const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
+  const [remote, setRemote] = useState<{ url: string; heldBack: boolean } | null>(null);
   const [reconnects, setReconnects] = useState(0);
-  const [renderedPreferred, setRendered] = useState(true);
-  const rendered = renderedPreferred && props.sourceOnly !== true;
   const [revision, setRevision] = useState(0);
   const [content, setContent] = useState<{ text: string; truncated: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -249,7 +263,6 @@ export function AttachmentFilePreview(props: {
   const reauthorize = useEffectEvent(() => refresh());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- creates a URL for the local file and revokes it on cleanup
   useEffect(() => {
-    const file = props.file;
     if (!file) return;
     // oxlint-disable-next-line react/set-state-in-effect -- A new local file clears a failed read of the previous one.
     setError(null);
@@ -271,8 +284,10 @@ export function AttachmentFilePreview(props: {
       setLocalUrl(null);
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry must read the local file again.
-  }, [props.file, props.name, revision]);
-  const url = props.file ? (localUrl?.file === props.file ? localUrl.url : null) : remoteUrl;
+  }, [file, props.name, revision]);
+  // "Show anyway" waits for its fresh URL: a frame on the old one would load and be replaced.
+  const remoteUrl = remote?.heldBack === heldBack ? remote.url : null;
+  const url = file ? (localUrl?.file === file ? localUrl.url : null) : remoteUrl;
   const streamsText =
     kind === "text" &&
     (props.sizeBytes > FILE_TEXT_PREVIEW_MAX_BYTES ||
@@ -286,7 +301,6 @@ export function AttachmentFilePreview(props: {
     // oxlint-disable-next-line react/set-state-in-effect -- A new external resource must clear the previous response before loading.
     setContent(null);
     setContentError(null);
-    const file = props.file;
     void (async () => {
       if (!file && Date.now() - authorizedAt.current > STALE_URL_MS) {
         const target = await reauthorize();
@@ -295,7 +309,7 @@ export function AttachmentFilePreview(props: {
           throw new Error(readMessages()(msg("Reconnect to the environment and try again.")));
         authorizedAt.current = Date.now();
         if (target !== url) {
-          setRemoteUrl(target);
+          setRemote({ url: target, heldBack });
           return;
         }
       }
@@ -327,7 +341,7 @@ export function AttachmentFilePreview(props: {
         );
     });
     return () => controller.abort();
-  }, [url, needsText, streamsText, revision, props.sizeBytes, props.file]);
+  }, [url, needsText, streamsText, revision, props.sizeBytes, file, heldBack]);
   const unsupported = needsText && typeof contentError === "object" ? contentError : null;
   const failure = error ?? (needsText && typeof contentError === "string" ? contentError : null);
   const isLoaded = useEffectEvent(
@@ -337,10 +351,16 @@ export function AttachmentFilePreview(props: {
         ? content !== null || unsupported !== null
         : loadedViewerUrl.current === url || ["image", "audio", "video"].includes(kind)),
   );
-  const request = JSON.stringify([props.asset?.environmentId, resource, revision]);
+  const request = JSON.stringify([props.asset?.environmentId, resource, revision, heldBack]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- authorizes a remote attachment URL from the server and ignores the result after cleanup
   useEffect(() => {
-    if (props.file) return;
+    if (file) {
+      // The page left for its source, and its URL may be too old by the time it is back.
+      openRequest.current = null;
+      // oxlint-disable-next-line react/set-state-in-effect -- A page back from its source waits for a fresh URL.
+      setRemote(null);
+      return;
+    }
     // Losing or regaining the connection changes `refresh`, not the file: what is open stays, and
     // reconnecting loads again only what has not finished. That includes every HTML file, as only
     // an HTML render tells when it is complete.
@@ -349,7 +369,7 @@ export function AttachmentFilePreview(props: {
     let cancelled = false;
     if (!isOpen) {
       openRequest.current = null;
-      setRemoteUrl(null);
+      setRemote(null);
       setError(null);
     }
     void refresh()
@@ -362,11 +382,14 @@ export function AttachmentFilePreview(props: {
         authorizedAt.current = Date.now();
         openRequest.current = request;
         setError(null);
-        setRemoteUrl(next);
+        setRemote({ url: next, heldBack });
         if (isOpen) setReconnects((value) => value + 1);
       })
       .catch((cause: unknown) => {
-        if (!cancelled && !isOpen)
+        if (cancelled || isOpen) return;
+        // The draft still has the file itself; the toggle tries the page again.
+        if (draftPage) setRendered(false);
+        else
           setError(
             thrownErrorMessage(cause, readMessages()) ??
               readMessages()(msg("The attachment is unavailable.")),
@@ -375,7 +398,7 @@ export function AttachmentFilePreview(props: {
     return () => {
       cancelled = true;
     };
-  }, [props.file, refresh, request]);
+  }, [file, refresh, request, heldBack, draftPage]);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
@@ -524,8 +547,7 @@ export function AttachmentFilePreview(props: {
       isLocalFile={isLocalFile}
       htmlRender={props.htmlRender === true}
       threadRef={props.threadRef}
-      // The page that loads after a reconnect replaces the open one once it is ready.
-      documentId={kind === "html" ? props.name : undefined}
+      documentId={kind === "html" ? pageId : undefined}
       reconnects={reconnects}
       onComplete={handleViewerLoad}
       // Each mount signs or creates a new URL, so the URL cannot identify the file across visits.

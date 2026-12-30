@@ -41,7 +41,7 @@ export function ProjectActionsList({
             </span>
             {script.runOnWorktreeCreate ? (
               <span className="shrink-0 rounded-sm border border-border/60 px-1.5 py-px text-2xs font-normal text-muted-foreground">
-                {gt({ context: "badge, action runs when a worktree is created" })`setup`}
+                <T>on creation</T>
               </span>
             ) : null}
             {script.runOnSettle ? (

@@ -3,7 +3,7 @@ import {
   EnvironmentAuthorizationError,
 } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { EDITORS, EditorId } from "@t3tools/contracts/editor";
+import { EditorId } from "@t3tools/contracts/editor";
 import {
   mapAtomCommandResult,
   type AtomCommandFailure,
@@ -20,6 +20,7 @@ import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/erro
 import { shellEnvironment } from "./state/shell";
 import { useAtomCommand } from "./state/use-atom-command";
 import { readEnvironmentScope } from "./state/session";
+import { useHostFiles } from "./state/vmThread";
 
 const LAST_EDITOR_KEY = "t3code:last-editor";
 
@@ -53,9 +54,7 @@ export class PreferredEditorUnavailableError extends Schema.TaggedError<Preferre
   }
 
   get i18nMessage(): MarkedText {
-    return [
-      msg`No available editor can open ${{ targetPath: this.targetPath }} in environment ${{ environmentId: this.environmentId }}.`,
-    ];
+    return [msg`This environment has no editor to open ${{ targetPath: this.targetPath }} with.`];
   }
 }
 
@@ -65,7 +64,7 @@ export function usePreferredEditor(availableEditors: ReadonlyArray<EditorId>) {
   const effectiveEditor =
     lastEditor && availableEditors.includes(lastEditor)
       ? lastEditor
-      : (EDITORS.find((editor) => availableEditors.includes(editor.id))?.id ?? null);
+      : (availableEditors[0] ?? null);
 
   return [effectiveEditor, setLastEditor] as const;
 }
@@ -79,7 +78,8 @@ function resolveAndPersistPreferredEditor(availableEditors: readonly EditorId[])
     console.warn("Could not read the preferred editor.", error);
   }
   if (stored && availableEditorIds.has(stored)) return stored;
-  const editor = EDITORS.find((editor) => availableEditorIds.has(editor.id))?.id ?? null;
+  // The server lists editors in its preferred order (host: EDITORS order; sandbox: VS Code first).
+  const editor = availableEditors[0] ?? null;
   if (editor) {
     try {
       setLocalStorageItem(LAST_EDITOR_KEY, editor, EditorId);
@@ -99,6 +99,7 @@ export function useOpenInPreferredEditor(
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
     reportFailure: false,
   });
+  const hostFiles = useHostFiles(null);
   type OpenInEditorError = AtomCommandFailure<Awaited<ReturnType<typeof openInEditor>>>;
 
   return async (
@@ -132,7 +133,7 @@ export function useOpenInPreferredEditor(
         ),
       );
     }
-    const editor = resolveAndPersistPreferredEditor(availableEditors);
+    const editor = hostFiles ? resolveAndPersistPreferredEditor(availableEditors) : null;
     if (!editor) {
       return AsyncResult.failure(
         Cause.fail(

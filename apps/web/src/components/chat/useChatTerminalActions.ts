@@ -31,6 +31,7 @@ import {
 import { openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
 import { resolveDiscoveredServerUrl } from "../../browser/browserTargetResolver";
+import { readThreadShell } from "../../state/entities";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { cycleThreadTerminal } from "../../lib/cycleThreadTerminal";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -78,6 +79,8 @@ interface ChatTerminalActionsInput {
   readonly panelTerminalIds: ReadonlySet<string>;
   readonly canReuseTerminal: boolean;
   readonly gitCwd: string | null;
+  /** The server refuses host shells (sandbox mode) and this thread has no VM to open one in. */
+  readonly hostTerminalRefused: boolean;
   readonly setTerminalUiLaunchContext: Dispatch<SetStateAction<TerminalLaunchContext | null>>;
   readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
 }
@@ -104,13 +107,14 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     panelTerminalIds,
     canReuseTerminal,
     gitCwd,
+    hostTerminalRefused,
     setTerminalUiLaunchContext,
     setThreadError,
   } = input;
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
 
   const hasTerminalWriteAccess = () =>
-    readEnvironmentScope(environmentId, AuthTerminalOperateScope);
+    !hostTerminalRefused && readEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const [lastInvokedScriptByProjectId, setLastInvokedScriptByProjectId] = useLocalStorage(
     LAST_INVOKED_SCRIPT_BY_PROJECT_KEY,
     {},
@@ -150,8 +154,8 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     const nextOpen = !terminalUiState.terminalOpen;
     if (
       nextOpen &&
-      !readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
-      !hasTerminalWriteAccess()
+      (hostTerminalRefused ||
+        (!readEnvironmentScope(environmentId, AuthTerminalReadScope) && !hasTerminalWriteAccess()))
     )
       return;
     if (nextOpen && hasTerminalWriteAccess() && terminalUiState.terminalIds.length === 0) {
@@ -295,14 +299,13 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
         reportFailure(squashAtomCommandFailure(writeResult));
       return;
     }
-    if (
-      script.autoOpenPreview &&
-      script.previewUrl &&
-      isPreviewAvailableFor(activeThreadRef.environmentId)
-    ) {
+    if (script.autoOpenPreview && script.previewUrl && isPreviewAvailableFor(activeThreadRef)) {
       const previewResult = await openUrlInPreview({
         threadRef: activeThreadRef,
-        url: resolveDiscoveredServerUrl(activeThreadRef.environmentId, script.previewUrl),
+        url:
+          readThreadShell(activeThreadRef)?.isolation === "vm"
+            ? script.previewUrl
+            : resolveDiscoveredServerUrl(activeThreadRef.environmentId, script.previewUrl),
         openPreview,
         openPanel,
       });
@@ -417,8 +420,9 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     "terminal.toggle": () => {
       if (
         !terminalUiState.terminalOpen &&
-        !readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
-        !hasTerminalWriteAccess()
+        (hostTerminalRefused ||
+          (!readEnvironmentScope(environmentId, AuthTerminalReadScope) &&
+            !hasTerminalWriteAccess()))
       )
         return false;
       toggleTerminalVisibility();

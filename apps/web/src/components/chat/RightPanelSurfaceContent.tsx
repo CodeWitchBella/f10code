@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -456,6 +456,13 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       );
     case "files":
     case "file":
-      return null;
+      // Its panel is one of the file panels, which need the workspace folder.
+      return props.files.projectName !== null &&
+        !props.files.workspaceRoot &&
+        !(surface.kind === "file" && isAttachmentSurface(surface)) ? (
+        <p className="m-auto px-6 text-center text-sm text-muted-foreground">
+          <T>Files show here once the VM has the thread's branch.</T>
+        </p>
+      ) : null;
   }
 }

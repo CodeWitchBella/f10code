@@ -24,7 +24,7 @@ import {
 } from "@t3tools/client-runtime/provider-instance-settings";
 import { providerModelsForDisplay } from "@t3tools/client-runtime/provider-models";
 import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   isProviderDriverKind,
@@ -63,7 +63,6 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
-import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 import {
   type CustomModelSave,
   customModelsKey,
@@ -92,12 +91,6 @@ import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SaveMark, useSaveFeedback } from "./SaveFeedback";
 import type { SecretSource } from "./SecretSourceInput";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-
-const NO_PROJECTS: ReadonlyArray<{
-  readonly id: ProjectId;
-  readonly title: string;
-  readonly workspaceRoot: string;
-}> = [];
 
 /** A command to run by hand, with its copy button. */
 function ManualCommand({
@@ -198,7 +191,6 @@ export function ProviderInstanceDetail({
   secretSources,
   account,
   managedRuntime,
-  acpProjects = NO_PROJECTS,
   hiddenModels,
   favoriteModels,
   modelOrder,
@@ -231,7 +223,6 @@ export function ProviderInstanceDetail({
   }) => ReactNode;
   /** Replaces the launch fields where T3 Code manages the runtime itself. */
   readonly managedRuntime: ReactNode;
-  readonly acpProjects?: typeof NO_PROJECTS | undefined;
   readonly hiddenModels: ReadonlyArray<string>;
   readonly favoriteModels: ReadonlyArray<string>;
   readonly modelOrder: ReadonlyArray<string>;
@@ -730,16 +721,6 @@ export function ProviderInstanceDetail({
           }
         />
       </SettingsSection>
-
-      {provider?.driver === "acpRegistry" ? (
-        <AcpSessionManagementSection
-          environmentId={environmentId}
-          instanceId={instanceId}
-          provider={provider}
-          projects={acpProjects}
-          readOnly={readOnly}
-        />
-      ) : null}
 
       {driverOption !== undefined ? (
         <ProviderModelsSection

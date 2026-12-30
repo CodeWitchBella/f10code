@@ -7,14 +7,14 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { requestedGatewayPairingAtom } from "~/state/gatewayPairing";
-import type { ServerClientSessionRecord } from "~/environments/primary";
+import type { AccessClientSession } from "@t3tools/client-runtime/environment-access";
 import { GatewayDevicesSettings } from "./GatewayDevicesSettings";
 import { GatewayWebhookSettings } from "./GatewayWebhookSettings";
 import { RtcRemoteAccessForm } from "./RtcRemoteAccessSettings";
 
 const environmentId = EnvironmentId.make("gateway-env");
 
-const device = (id: string): ServerClientSessionRecord => ({
+const device = (id: string): AccessClientSession => ({
   sessionId: AuthSessionId.make(id),
   subject: "pairing",
   scopes: [...AuthGrantScope.literals],

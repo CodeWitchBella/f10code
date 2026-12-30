@@ -34,6 +34,7 @@ import {
   shouldShowArm64IntelBuildWarning,
 } from "../desktopUpdate.logic";
 import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import { openManualUpdate } from "../ManualUpdateDialog";
 import { providerUpdateCheckFailedAtom, useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -170,6 +171,16 @@ export async function downloadLocalUpdate(
       showDesktopUpdateDownloadedToast(bridge, result.state, await getMessages());
     }
     const actionError = getDesktopUpdateActionError(result);
+    const { manualUpdate } = result.state;
+    if (manualUpdate !== undefined && result.accepted && !result.completed) {
+      openManualUpdate({
+        reason: manualUpdate,
+        retry: () => void downloadLocalUpdate(bridge, { notifyDownloaded: true }),
+        restart: (version) => void installLocalUpdate(bridge, version),
+      });
+      // The dialog replaces the toast, but a run of several updates still lists the failure.
+      if (reportError === toastUpdateError) return null;
+    }
     if (actionError)
       reportError((await getMessages())(msg("Could not download update")), actionError);
     return result.completed ? getDesktopUpdateDownloadedVersion(result.state) : null;
@@ -289,6 +300,9 @@ export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
 
+/** An unreachable feed must not hold up the update for longer. */
+const APP_CHECK_WAIT_MS = 5_000;
+
 function SidebarUpdateControl() {
   const state = useDesktopUpdateState();
   const gt = useGT();
@@ -298,6 +312,7 @@ function SidebarUpdateControl() {
   const [isActionPending, setIsActionPending] = useState(false);
   const [providerCheck, setProviderCheck] = useState<"button" | "dialog" | null>(null);
   const isCheckingProviders = providerCheck === "button";
+  const [isAppCheckPending, setIsAppCheckPending] = useState(false);
   const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
   const [checkAnimationKey, setCheckAnimationKey] = useState(0);
   const [releaseNotesPopoverHandle] = useState(() => PopoverCreateHandle());
@@ -327,12 +342,7 @@ function SidebarUpdateControl() {
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
-  // A ready installer stays on the version the user confirmed. Only a download refreshes the feed.
-  const everything = useUpdateEverything(
-    localUpdateVersion,
-    undefined,
-    isConfirmingEverything && action === "download",
-  );
+  const everything = useUpdateEverything(localUpdateVersion);
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);
   const runsEverything = everything.hasUpdates && !isDownloading;
@@ -400,11 +410,19 @@ function SidebarUpdateControl() {
       setIsConfirmingEverything(true);
       // Machines that still cache an older latest version add their rows while the dialog is open.
       setProviderCheck("dialog");
-      // With no app update on offer, a newer build found now adds this app's row too.
+      // Servers get the version this app moves to, so look for the newest first. A ready installer
+      // stays on the version it holds.
       const appCheck =
-        bridge && action === "none" && canCheckForUpdate(state)
+        bridge && action !== "install" && canCheckForUpdate(state)
           ? bridge.checkForUpdate()
           : undefined;
+      if (appCheck) {
+        setIsAppCheckPending(true);
+        const timeout = new Promise((resolve) => setTimeout(resolve, APP_CHECK_WAIT_MS));
+        void Promise.allSettled([Promise.race([appCheck, timeout])]).then(() =>
+          setIsAppCheckPending(false),
+        );
+      }
       void Promise.allSettled([appCheck, checkProviderUpdates({ quiet: true })]).then(() =>
         setProviderCheck(null),
       );
@@ -525,6 +543,7 @@ function SidebarUpdateControl() {
       }
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
+      versionPending={isAppCheckPending}
       onConfirm={() => void runEverything()}
     />
   );

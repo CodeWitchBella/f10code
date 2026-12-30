@@ -37,7 +37,7 @@ import { cn } from "~/lib/utils";
 import { authEnvironment } from "~/state/auth";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatExpiresInLabel } from "~/timestampFormat";
+import { formatExpiresInLabel } from "@t3tools/client-runtime/relative-time";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {

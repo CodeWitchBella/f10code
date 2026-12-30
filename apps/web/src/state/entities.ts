@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import { msg } from "gt-react";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { allowsWebsiteIcons } from "@t3tools/client-runtime/state/shell";
 import type {
   EnvironmentProject,
   EnvironmentThread,
@@ -162,6 +163,10 @@ export function useServerConfigEnvironmentIds(): ReadonlySet<EnvironmentId> {
 /** Enabled environments whose server supports pinning and archiving projects. */
 export function useProjectOrganizationEnvironmentIds(): ReadonlySet<EnvironmentId> {
   return useAtomValue(projectOrganizationEnvironmentIdsAtom);
+}
+
+export function useWebsiteIconsAllowed(): boolean {
+  return useAtomValue(environmentPresentations.serverConfigsAtom, allowsWebsiteIcons);
 }
 
 /** Whether any connected environment is hiding tagged threads right now. */
@@ -594,6 +599,30 @@ export function readEnvironmentSupportsServerBrowser(environmentId: EnvironmentI
   return (
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
       .serverBrowser === true
+  );
+}
+
+const environmentSupportsVmPreviewsAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .vmServerPreviews === true,
+  ).pipe(Atom.withLabel(`web-env-supports-vm-previews:${environmentId}`)),
+);
+
+/** Whether the environment draws the servers in a VM thread's VM. */
+export function useEnvironmentSupportsVmPreviews(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null
+      ? FALSE_BOOLEAN_ATOM
+      : environmentSupportsVmPreviewsAtomFamily(environmentId),
+  );
+}
+
+export function readEnvironmentSupportsVmPreviews(environmentId: EnvironmentId): boolean {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .vmServerPreviews === true
   );
 }
 

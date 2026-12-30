@@ -36,6 +36,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { ServerConfig } from "@t3tools/contracts/server";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
+import type { VmAvailability } from "@t3tools/contracts/vm";
 import type {
   ConnectionAttemptError,
   ConnectionCatalogEntry,
@@ -97,6 +98,8 @@ const readyProvider = (
   version: "1.0.0",
   status: "ready",
   auth: { status: "authenticated" },
+  // Upstream's tests switch agents in a thread, which a VM thread allows only between these.
+  supportsVmIsolation: true,
   checkedAt: "2026-03-17T19:12:28.000Z",
   models: models.map((model) => ({ ...model, isCustom: false, capabilities: null })),
 });
@@ -249,6 +252,8 @@ export interface FakeThread {
   readonly deleted?: true;
   readonly id: ThreadId;
   readonly title: string;
+  /** `threadWithHistory` makes VM threads; undefined is one from when agents also ran on the host. */
+  readonly isolation?: "vm" | undefined;
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
@@ -258,6 +263,10 @@ export interface FakeThread {
   /** Makes this a thread a linked environment's agent started, delegated from that thread. */
   readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"];
   readonly delegatedFrom?: OrchestrationV2ThreadShell["delegatedFrom"];
+  /** Defaults to "user", or "agent" for a subagent. */
+  readonly createdBy?: OrchestrationV2ThreadShell["createdBy"];
+  /** Defaults to "web", or "provider" for a subagent. */
+  readonly creationSource?: OrchestrationV2ThreadShell["creationSource"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
@@ -287,7 +296,7 @@ export function threadWithHistory(
       ),
     );
   }
-  return { id, title: `Thread ${name}`, modelSelection, runs, items };
+  return { id, title: `Thread ${name}`, isolation: "vm", modelSelection, runs, items };
 }
 
 const parentOf = (thread: FakeThread) => thread.sideChatOf ?? thread.providerSubagentOf;
@@ -305,6 +314,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     interactionMode: "default",
     branch: "main",
     worktreePath: null,
+    ...(thread.isolation === undefined ? {} : { isolation: thread.isolation }),
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
@@ -317,8 +327,8 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
       ...(thread.sideChatOf ? { sideChat: true } : {}),
     },
     forkedFrom: null,
-    createdBy: thread.providerSubagentOf ? "agent" : "user",
-    creationSource: thread.providerSubagentOf ? "provider" : "web",
+    createdBy: thread.createdBy ?? (thread.providerSubagentOf ? "agent" : "user"),
+    creationSource: thread.creationSource ?? (thread.providerSubagentOf ? "provider" : "web"),
     latestRunId: latest?.id ?? null,
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
@@ -362,6 +372,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       interactionMode: shell.interactionMode,
       branch: shell.branch,
       worktreePath: shell.worktreePath,
+      ...(shell.isolation === undefined ? {} : { isolation: shell.isolation }),
       activeProviderThreadId: shell.activeProviderThreadId,
       lineage: shell.lineage,
       forkedFrom: null,
@@ -626,6 +637,9 @@ export function installFakeEnvironment(
     readonly scratchWorkspaceRoot?: string;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
+    readonly holdConfig?: boolean;
+    readonly vmAvailability?: VmAvailability;
+    readonly availableEditors?: ServerConfig["availableEditors"];
   },
 ): Disposable {
   threads = fixtures;
@@ -637,6 +651,8 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.vmAvailability ? { vmAvailability: options.vmAvailability } : {}),
+    availableEditors: options?.availableEditors ?? [],
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

@@ -33,6 +33,8 @@ import { textDirection } from "~/textDirection";
 interface BranchToolbarEnvironmentSelectorProps {
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
+  /** Why Auto balance can't be picked now. */
+  autoEnvironmentDisabledReason?: string | undefined;
   envLocked: boolean;
   environmentId: EnvironmentId;
   availableEnvironments: readonly EnvironmentOption[];
@@ -48,6 +50,7 @@ const environmentValue = (id: EnvironmentId) => `env:${id}`;
 export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvironmentSelector({
   autoEnvironmentLabel,
   onAutoEnvironment,
+  autoEnvironmentDisabledReason,
   envLocked,
   environmentId,
   availableEnvironments,
@@ -173,6 +176,7 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
           {onAutoEnvironment && (
             <SelectItem
               value={AUTO_VALUE}
+              disabled={autoEnvironmentDisabledReason !== undefined}
               onClick={() => {
                 if (autoEnvironmentLabel) onAutoEnvironment?.();
               }}
@@ -181,6 +185,11 @@ export const BranchToolbarEnvironmentSelector = memo(function BranchToolbarEnvir
                 <ScaleIcon className="size-3" aria-hidden="true" />
                 {autoEnvironmentLabel ?? gt`Auto balance`}
               </span>
+              {autoEnvironmentDisabledReason === undefined ? null : (
+                <span className="block text-muted-foreground text-xs">
+                  {autoEnvironmentDisabledReason}
+                </span>
+              )}
             </SelectItem>
           )}
           {orderedEnvironments.map((env, index) => {

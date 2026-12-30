@@ -97,3 +97,15 @@ export function clientPresentationMetadata(input: {
     ...(input.appVersion === "0.0.0" ? {} : { appVersion: input.appVersion }),
   };
 }
+
+/** "Firefox on Linux": a starting name for this device in another environment's access list. */
+export function defaultDeviceLabel(metadata: AuthClientPresentationMetadata): string {
+  const name =
+    metadata.browser !== undefined && metadata.browser !== "unknown" && metadata.browser !== "other"
+      ? metadata.browser
+      : metadata.label;
+  if (name === undefined) return "";
+  return metadata.os === undefined || metadata.os === "unknown" || metadata.os === "other"
+    ? name
+    : `${name} on ${metadata.os}`;
+}

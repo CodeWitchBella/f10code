@@ -1,13 +1,11 @@
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-
 import {
   isClearComposerCommand,
   isForkComposerCommand,
   parseSideChatCommand,
 } from "@t3tools/shared/composerTrigger";
-import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
@@ -25,6 +23,7 @@ import {
   makeThreadErrorSetter,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
+import { vmAccessLaunchRefusal } from "@t3tools/client-runtime/vm-access";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -152,8 +151,11 @@ import {
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
-import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
+import {
+  readEnvironmentHttpUnavailable,
+  readEnvironmentScope,
+  readPreparedConnection,
+} from "../../state/session";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -166,6 +168,7 @@ import {
   resolveMultipleModelTargets,
   prepareTurnAttachments,
   restoreComposerDraft,
+  draftLaunchingAtom,
 } from "./chatViewSend";
 import type {
   EnvironmentProject,
@@ -177,6 +180,7 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
 import type { DraftSessionState } from "../../composerDraftStore";
 import { draftSendGroup } from "../../lib/draftThreadGroup";
+import { readDraftLocalChanges } from "../VmBranchNotice";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
@@ -199,7 +203,8 @@ function liveAttachmentCapabilities(
   m: M,
 ) {
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
-  const supportsAttachmentUploads = config !== null;
+  const supportsAttachmentUploads =
+    config !== null && !readEnvironmentHttpUnavailable(environmentId);
   return {
     supportsAttachmentUploads,
     fileBlockReason: fileAttachmentCapabilityBlockReason(
@@ -256,9 +261,10 @@ interface ComposerSendInput {
   readonly phase: SessionPhase;
   readonly runtimeMode: RuntimeMode;
   readonly sendEnvMode: DraftThreadEnvMode;
-  /** Tracked repositories a new worktree takes; undefined leaves the choice to the server. */
-  readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
-  readonly startFromOrigin: boolean;
+  /** The new worktree thread runs in a VM. */
+  readonly vmRequested: boolean;
+  /** Why the chosen VM can't start now; the send refuses rather than start a host worktree. */
+  readonly vmDisabledReason: string | null;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
     readonly currentBranch: string;
@@ -362,8 +368,8 @@ export function useComposerSend(input: ComposerSendInput) {
     phase,
     runtimeMode,
     sendEnvMode,
-    worktreeRepositories,
-    startFromOrigin,
+    vmRequested,
+    vmDisabledReason,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
     providerInstanceEntries,
@@ -446,8 +452,6 @@ export function useComposerSend(input: ComposerSendInput) {
     composerRef,
     promptRef,
     runtimeMode,
-    startFromOrigin,
-    worktreeRepositories,
     resetLocalDispatch,
     setThreadError,
   });
@@ -876,7 +880,7 @@ export function useComposerSend(input: ComposerSendInput) {
           type: "warning",
           title: m(msg("Choose models and a base branch")),
           description: m(
-            msg("Multiple models need a new thread in a Git project. Each gets its own worktree."),
+            msg("Multiple models need a new thread in a Git project. Each gets its own VM."),
           ),
         }),
       );
@@ -1131,9 +1135,9 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
-    const plainProjectBaseBranch = readWorktreeBaseBranch(activeProject);
     const {
       missingWorktreeBaseBranch,
+      missingExistingBranch,
       baseBranchForWorktree,
       compactBeforeSend,
       turnDispatchMode,
@@ -1147,7 +1151,6 @@ export function useComposerSend(input: ComposerSendInput) {
       worktreePath: activeThread.worktreePath,
       activeThreadBranch,
       projectIsGitRepo,
-      plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
       resumeCompactionTokens,
       keepFullHistory,
@@ -1156,58 +1159,20 @@ export function useComposerSend(input: ComposerSendInput) {
       freshContext: freshArm !== undefined,
     });
     if (missingWorktreeBaseBranch) {
-      setThreadError(
-        threadIdForSend,
-        m(msg("Select a base branch before sending in New worktree mode.")),
-      );
+      setThreadError(threadIdForSend, m(msg("Select a base branch before starting a new VM.")));
       return;
     }
     const prepareWorktree = baseBranchForWorktree !== null;
-    // A project may set its worktrees up with its own commands, which run only once a person
-    // has approved their text. Asking takes as long as the user does, so the draft is compared
-    // across it like any other wait before a send.
-    if (prepareWorktree || multipleModelSelections !== null) {
-      const draftBeforeApproval = useComposerDraftStore
-        .getState()
-        .getComposerDraft(composerDraftTarget);
-      sendInFlightRef.current = true;
-      // The commands are read as they are now, which takes a round trip, so the send shows as sending.
-      const showsWait = isCurrentRouteThread();
-      if (showsWait) {
-        beginLocalDispatch({
-          preparingWorktree: true,
-          submissionIntent:
-            submissionIntent === "background" && !isLocalDraftThread
-              ? "foreground"
-              : submissionIntent,
-        });
-      }
-      const layoutApproval = await ensureWorktreeLayoutApproved({
-        environmentId,
-        projectId: activeProject.id,
-        projectTitle: activeProject.title,
-      }).finally(() => {
-        sendInFlightRef.current = false;
-        if (showsWait && isCurrentRouteThread()) resetLocalDispatch();
-      });
-      if (layoutApproval.status === "cancelled") return;
-      if (layoutApproval.status === "blocked") {
-        setThreadError(threadIdForSend, layoutApproval.message);
-        return;
-      }
-      if (
-        composerDraftContentChanged(
-          draftBeforeApproval,
-          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
-        )
-      ) {
-        setThreadError(
-          threadIdForSend,
-          m(msg("Draft changed while preparing this message. Review it and send again.")),
-        );
-        return;
-      }
+    if (vmRequested && vmDisabledReason !== null) {
+      setThreadError(threadIdForSend, vmDisabledReason);
+      return;
     }
+    if (vmRequested && missingExistingBranch) {
+      setThreadError(threadIdForSend, m(msg("Select a branch before starting a new VM.")));
+      return;
+    }
+    const isolation = vmRequested && prepareWorktree ? ("vm" as const) : undefined;
+    const vmOnExistingBranch = vmRequested && !prepareWorktree && sendEnvMode === "local";
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
@@ -1267,6 +1232,22 @@ export function useComposerSend(input: ComposerSendInput) {
       multipleTargets.push(resolved);
     }
 
+    // Before anything is sent, so it is what the user saw when they pressed Send.
+    const { refusal: localChangesRefusal, localChanges } = readDraftLocalChanges(
+      {
+        draftId: isLocalDraftThread ? draftId : null,
+        environmentId,
+        cwd: activeProject.workspaceRoot,
+        branch: activeThreadBranch,
+        envMode: sendEnvMode,
+      },
+      m,
+    );
+    if (localChangesRefusal !== undefined) {
+      setThreadError(threadIdForSend, localChangesRefusal);
+      return;
+    }
+
     const draftBeforePreparation = useComposerDraftStore
       .getState()
       .getComposerDraft(composerDraftTarget);
@@ -1287,7 +1268,8 @@ export function useComposerSend(input: ComposerSendInput) {
     const turnUsesAttachmentUploads =
       composerFilesSnapshot.length > 0
         ? attachmentCapabilitiesBeforeUpload.supportsAttachmentUploads
-        : (readEnvironmentPresentation(environmentId)?.serverConfig ?? null) !== null;
+        : (readEnvironmentPresentation(environmentId)?.serverConfig ?? null) !== null &&
+          !readEnvironmentHttpUnavailable(environmentId);
     // Uploads finish after the message shows as sending; the turn starts once they land.
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
 
@@ -1533,11 +1515,20 @@ export function useComposerSend(input: ComposerSendInput) {
       usesAttachmentUploads: turnUsesAttachmentUploads,
       draftTarget: composerDraftTarget,
     });
+    // Read when the thread starts, so a choice made while attachments upload counts. A draft that
+    // left this project meanwhile dropped its own, which are still this send's.
+    const readVmAccess = () => {
+      const live = draftId ? useComposerDraftStore.getState().getDraftSession(draftId) : null;
+      return live?.environmentId === environmentId && live.projectId === activeProject.id
+        ? live.vmAccess
+        : draftThread?.vmAccess;
+    };
     if (multipleModelSelections !== null) {
       await sendToMultipleModels({
         threadId: threadIdForSend,
         project: activeProject,
         branch: activeThreadBranch!,
+        localChanges,
         selections: multipleModelSelections,
         targets: multipleTargets,
         sendSnapshot,
@@ -1548,6 +1539,7 @@ export function useComposerSend(input: ComposerSendInput) {
         buildOutgoingMessageContext,
         isCurrentSend: () => composerSendGenerationRef.current === sendGeneration,
         draftChangedDuringPreparation,
+        readVmAccess,
       });
       return;
     }
@@ -1675,9 +1667,11 @@ export function useComposerSend(input: ComposerSendInput) {
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
+      const vmAccess = readVmAccess();
+      if (isLocalDraftThread && draftId) appAtomRegistry.set(draftLaunchingAtom(draftId), true);
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
-        isLocalDraftThread || prepareWorktree
+        isLocalDraftThread || prepareWorktree || vmOnExistingBranch
           ? {
               ...(isLocalDraftThread
                 ? {
@@ -1691,6 +1685,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       ...(sendGroup ? { group: sendGroup } : {}),
+                      ...(vmAccess ? { vmAccess } : {}),
                     },
                   }
                 : {
@@ -1704,14 +1699,16 @@ export function useComposerSend(input: ComposerSendInput) {
                     prepareWorktree: {
                       projectCwd: activeProject.workspaceRoot,
                       ...(baseBranchForWorktree === undefined
-                        ? plainProjectBaseBranch && { plainProjectBaseBranch }
+                        ? {}
                         : { baseBranch: baseBranchForWorktree }),
-                      ...(startFromOrigin ? { startFromOrigin: true } : {}),
-                      ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
+                      ...(isolation ? { isolation } : {}),
                     },
                     runSetupScript: true,
                   }
-                : {}),
+                : vmOnExistingBranch
+                  ? { vmBranch: activeThreadBranch }
+                  : {}),
+              ...(localChanges === undefined ? {} : { localChanges }),
             }
           : undefined;
       const backgroundThreadRef =
@@ -1761,14 +1758,13 @@ export function useComposerSend(input: ComposerSendInput) {
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(
-            await handleNewThread(
-              scopeProjectRef(activeProject.environmentId, activeProject.id),
-              resolveBackgroundDraftWorkspaceOptions({
+            await handleNewThread(scopeProjectRef(activeProject.environmentId, activeProject.id), {
+              ...resolveBackgroundDraftWorkspaceOptions({
                 envMode: sendEnvMode,
                 branch: activeThreadBranch,
-                startFromOrigin,
               }),
-            ),
+              ...(vmAccess ? { vmAccess } : {}),
+            }),
           );
         } catch (error) {
           clearBackgroundDraftSubmissionByRef(backgroundThreadRef);
@@ -1847,6 +1843,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const serverRemoved = readEnvironmentPresentation(environmentId) === undefined;
     if (failure !== null && !serverRemoved) {
       if (isLocalDraftThread && draftId && draftThread) {
+        appAtomRegistry.set(draftLaunchingAtom(draftId), false);
         const failureError = squashAtomCommandFailure(failure);
         restoreFailedDraftThread(
           draftId,
@@ -1987,10 +1984,11 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
-        setThreadError(
-          threadIdForSend,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
-        );
+        const reason =
+          (isLocalDraftThread ? vmAccessLaunchRefusal(error, readVmAccess(), m) : null) ??
+          thrownErrorMessage(error, m) ??
+          m(msg("Failed to send message."));
+        setThreadError(threadIdForSend, reason);
         if (
           draftId &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)
@@ -2002,7 +2000,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 submissionIntent === "background"
                   ? m(msg("Background task failed"))
                   : m(msg("Could not start thread")),
-              description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+              description: reason,
               actionProps: {
                 children: m(msg("Open draft")),
                 onClick: () => {

@@ -1,11 +1,18 @@
 import { use, useState } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { vmWorkspaceCwdFolder, vmWorkspaceThreadId } from "@t3tools/contracts/vm";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
+import { HostFilesContext } from "~/state/vmThread";
 import { MarkdownFindContext } from "~/components/chat/markdownFindContext";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import type { MarkdownPiece } from "./markdownPieces";
+
+/** The folder a file's links resolve in: a VM's file RPC key stands for its guest workspace. */
+export function fileMarkdownRoot(cwd: string): string {
+  return vmWorkspaceCwdFolder(cwd) ?? cwd;
+}
 
 /** The folder a Markdown file's relative links and images resolve from. */
 export function fileMarkdownBaseDir(cwd: string, relativePath: string): string {
@@ -35,21 +42,25 @@ export function FileMarkdownPreview(props: {
   const next = use(MarkdownFindContext) ? piece.findTree : piece.tree;
   const [tree, setTree] = useState(next);
   if (tree !== next && JSON.stringify(tree) !== JSON.stringify(next)) setTree(next);
+  const cwd = fileMarkdownRoot(props.cwd);
 
+  // The panel read this file from `cwd`, so that says whose files its links name.
   return (
-    <ChatMarkdown
-      text={piece.source}
-      tree={tree}
-      cwd={props.cwd}
-      imageBaseDir={fileMarkdownBaseDir(props.cwd, props.relativePath)}
-      threadRef={props.threadRef}
-      workspaceMutationId={props.workspaceMutationId}
-      className="mx-auto max-w-4xl px-6"
-      onTaskListChange={
-        onTaskListChange &&
-        (({ markerOffset, checked }) =>
-          onTaskListChange({ markerOffset: piece.start + markerOffset, checked }))
-      }
-    />
+    <HostFilesContext value={vmWorkspaceThreadId(props.cwd) === undefined}>
+      <ChatMarkdown
+        text={piece.source}
+        tree={tree}
+        cwd={cwd}
+        imageBaseDir={fileMarkdownBaseDir(cwd, props.relativePath)}
+        threadRef={props.threadRef}
+        workspaceMutationId={props.workspaceMutationId}
+        className="mx-auto max-w-4xl px-6"
+        onTaskListChange={
+          onTaskListChange &&
+          (({ markerOffset, checked }) =>
+            onTaskListChange({ markerOffset: piece.start + markerOffset, checked }))
+        }
+      />
+    </HostFilesContext>
   );
 }

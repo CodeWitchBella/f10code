@@ -10,7 +10,7 @@ import {
   isWildcardHost,
 } from "@t3tools/shared/hostClassification";
 
-import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
+import { type ConnectionTarget, preparedHostname } from "@t3tools/client-runtime/connection";
 
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
@@ -21,6 +21,10 @@ export { normalizeHostname, isLocalLoopbackHost } from "@t3tools/shared/hostClas
 const readEnvironmentUrl = (environmentId: EnvironmentId): URL => {
   const connection = readPreparedConnection(environmentId);
   if (!connection) throw new Error(`Environment ${environmentId} is not connected.`);
+  // An RTC route's base URL is this app's origin, not the environment's address.
+  if (preparedHostname(connection) === null) {
+    throw new Error(`Environment ${environmentId} has no network address on this connection.`);
+  }
   return new URL(connection.httpBaseUrl);
 };
 

@@ -12,7 +12,6 @@ import {
 } from "@t3tools/client-runtime/issue-list";
 import { issueTrackerDetailText } from "@t3tools/client-runtime/state/issue-trackers";
 import { issueEntryKey } from "@t3tools/client-runtime/state/issues";
-import { leftOutEnvironmentIds } from "@t3tools/client-runtime/state/workspace";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type {
   IssueInvolvement,
@@ -251,7 +250,7 @@ export function IssuesPage() {
   const everyProjectHidden =
     filterProjects.length > 0 &&
     filterProjects.every((project) => hiddenProjects.has(pullRequestProjectKey(project)));
-  const eligibleTargets = everyProjectHidden
+  const targets = everyProjectHidden
     ? []
     : issueListTargets(
         capableEnvironments.map((e) => e.environmentId),
@@ -260,11 +259,6 @@ export function IssuesPage() {
         listInput,
       );
   const connections = useAtomValue(environmentSummaries.environmentsAtom);
-  const targetIds = new Set(eligibleTargets.map((target) => target.environmentId));
-  const leftOut = leftOutEnvironmentIds(
-    connections.filter((connection) => targetIds.has(connection.environmentId)),
-  );
-  const targets = eligibleTargets.filter((target) => !leftOut.has(target.environmentId));
   const read = useIssueList(targets);
   // A saved list settles while its machine connects. It counts as loading then, as without one, but
   // not once connecting has failed before the first answer: a machine that is down holds up no other.

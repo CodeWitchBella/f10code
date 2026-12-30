@@ -40,6 +40,7 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { PickerRowContent } from "../ui/picker-row-content";
+import { accessEnvironmentLabel } from "./useAccessEnvironment";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
 import {
@@ -56,7 +57,6 @@ import {
   settingsScopeCheckoutChoices,
   settingsScopeCheckoutLabel,
   settingsScopeEnvironmentAddress,
-  settingsScopeEnvironmentLabel,
   settingsScopeEnvironmentLabels,
   settingsScopeProjectMachines,
 } from "./settingsScopeAxis";
@@ -549,7 +549,7 @@ function EnvironmentScopeMenu({
       }
       label={
         selected
-          ? settingsScopeEnvironmentLabel(selected, environments)
+          ? accessEnvironmentLabel(selected, environments, messages)
           : environmentValue !== ALL_ENVIRONMENTS_VALUE
             ? gt`Unavailable environment`
             : singleEnvironment

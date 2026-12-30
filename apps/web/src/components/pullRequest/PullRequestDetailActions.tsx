@@ -9,7 +9,6 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   CheckIcon,
   ChevronDownIcon,
-  FolderGit2Icon,
   GitBranchIcon,
   MessageSquareIcon,
   PlayIcon,
@@ -99,7 +98,6 @@ export function PullRequestCheckoutMenu({
   handoff,
   checkoutRoot,
   canPrepareWorktree,
-  canCheckoutHere,
   onCheckout,
   pickableEnvironments,
   actingEnvironmentId,
@@ -109,8 +107,7 @@ export function PullRequestCheckoutMenu({
   handoff: string | null;
   checkoutRoot: string | null;
   canPrepareWorktree: boolean;
-  canCheckoutHere: boolean;
-  onCheckout: (mode: "worktree" | "local") => void;
+  onCheckout: () => void;
   pickableEnvironments: ReadonlyArray<PickableEnvironment>;
   actingEnvironmentId: EnvironmentId;
   onActingEnvironmentChange: (environmentId: EnvironmentId) => void;
@@ -150,25 +147,14 @@ export function PullRequestCheckoutMenu({
         }
       />
       <MenuPopup align="end" side="bottom">
-        <MenuItem disabled={!canPrepareWorktree} onClick={() => onCheckout("worktree")}>
+        <MenuItem disabled={!canPrepareWorktree} onClick={onCheckout}>
           <GitBranchIcon className="mt-1 size-3.5 shrink-0 self-start" />
           <span className="flex min-w-0 flex-col">
             <span>
-              <T>In a separate worktree</T>
+              <T>In a new VM</T>
             </span>
             <span className="text-xs text-muted-foreground">
-              <T>Its own folder and thread. Nothing you have open moves.</T>
-            </span>
-          </span>
-        </MenuItem>
-        <MenuItem disabled={!canCheckoutHere} onClick={() => onCheckout("local")}>
-          <FolderGit2Icon className="mt-1 size-3.5 shrink-0 self-start" />
-          <span className="flex min-w-0 flex-col">
-            <span>
-              <T>In this repository</T>
-            </span>
-            <span className="text-xs text-muted-foreground">
-              <T>Switches the branch you are working in.</T>
+              <T>Its own thread. Nothing you have open moves.</T>
             </span>
           </span>
         </MenuItem>

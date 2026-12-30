@@ -1,32 +1,24 @@
-import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type AgentSessionProjectCandidate,
   AgentSessionSource,
 } from "@t3tools/contracts/agentSessions";
 import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthProvidersManageScope,
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
-  AuthTerminalOperateScope,
   AuthOrchestrationOperateScope,
 } from "@t3tools/contracts/auth";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  CommandId,
-  ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, type ProjectId, CommandId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
-import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
 import {
   type ProviderInstanceId,
   ProviderDriverKind,
   withProviderUsageAccess,
 } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
-import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { AgentsUnavailable } from "@t3tools/client-runtime/agents-unavailable";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -37,10 +29,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import {
-  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CircleAlertIcon,
   FolderSearchIcon,
+  BoxIcon,
+  KeyRoundIcon,
   PlusIcon,
   SmartphoneIcon,
   TerminalIcon,
@@ -48,33 +42,24 @@ import {
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 
-import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
-import { useCloudLinkState } from "../../cloud/cloudLinkState";
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
-import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
-import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   groupOnboardingProjects,
   partitionOnboardingProjects,
   onboardingProjectKey,
-  resolveOnboardingLandingProject,
   isNewOnboardingProject,
   resolveOnboardingProjectId,
   type OnboardingProjectGroup,
   splitOnboardingProjectPath,
 } from "../../onboarding/projectImport.logic";
-import { resolveOnboardingProviderLoginCommand } from "../../onboarding/providerReadiness.logic";
 import {
   groupWelcomeAgents,
   isBrokenVersion,
-  isFirstClassAgentDriver,
   welcomeGuidesSignIn,
   welcomeAgentState,
   welcomeOffersPhone,
@@ -89,11 +74,16 @@ import {
   type WelcomeImportSelection,
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
-import { newProjectId, randomUUID } from "../../lib/utils";
-import { agentSessionImport } from "../../state/agentSessions";
+import { newProjectId } from "../../lib/utils";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
-import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
-import { managedTelemetryOffMessage, useManagedPolicy } from "../../state/managedPolicy";
+import {
+  usePrimaryEnvironmentId,
+  type EnvironmentPresentation,
+  useEnvironment,
+} from "../../state/environments";
+import { useManagedPolicy, isDriverOffered, isDriverUnsupported } from "../../state/managedPolicy";
+import { useAgentsUnavailable } from "../AgentsUnavailable";
+import { CommandBlock } from "../CommandBlock";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
@@ -103,8 +93,6 @@ import {
   useEnvironmentScope,
   useEnvironmentsWithScope,
 } from "../../state/session";
-import { terminalEnvironment } from "../../state/terminal";
-import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   managedInstanceLocks,
@@ -113,8 +101,21 @@ import {
 import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
-import { useTelemetryLockedOffMessage } from "../settings/TelemetrySettings";
-import { TerminalViewport } from "../ThreadTerminalDrawer";
+import {
+  useVmAvailabilityStatuses,
+  VmAvailabilityList,
+  VmCheckAgainButton,
+  vmCheckAgainIds,
+} from "../settings/VmIsolationSettings";
+import { offersVmIsolation } from "../settings/VmIsolationSettings.logic";
+import {
+  AppSshKeyContent,
+  AppSshKeyDescription,
+  HostSshAgentContent,
+  HostSshAgentDescription,
+  useAppSshKey,
+} from "../settings/AppSshKeySettings";
+import { hostCommandMachine } from "../HostFolderAccessDialog";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   AgentRowLayout,
@@ -136,7 +137,6 @@ import { cn } from "../../lib/utils";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
 );
@@ -160,24 +160,28 @@ export function WelcomePage({
   // An agent to start setting up on arrival, such as from a chat banner's Set up button.
   readonly setupInstanceId?: ProviderInstanceId | undefined;
 }) {
-  const environments = useEnvironmentIdentities();
   const gt = useGT();
-  const label =
-    environments.find((environment) => environment.environmentId === environmentId)?.label ??
-    gt`this computer`;
+  const environment = useEnvironment(environmentId) ?? undefined;
+  const label = environment?.label ?? gt`this computer`;
   const { readyCount } = useWelcomeAgents(environmentId);
   const agentReady = readyCount > 0;
+  const agentsUnavailable = useAgentsUnavailable(environment);
   // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
   const projectsOpen = agentReady || reviewProjects;
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
-  const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  // The same access Settings → Sharing & access checks.
-  const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
-  const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const isPrimary = primaryEnvironmentId === environmentId;
+  // A sandboxed server has no ~/.ssh, so Git over SSH needs the app key or the host agent.
+  const serverConfig = useAtomValue(welcomeServerConfigAtom(environmentId));
+  const sandboxed = serverConfig?.sandboxMode;
+  // The sandbox's agent history is its own and starts empty, and any folder it named would be
+  // outside the sandbox anyway, so a sandboxed server offers no import.
+  const offersImport = sandboxed !== true;
+  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
+  const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
     isPrimary,
-    cloud: hasCloudPublicConfig(),
-    canShare: canReadRelay && canWriteRelay,
+    canPair: canReadAccess && canWriteAccess,
     policy: useManagedPolicy(environmentId),
   });
   const [storedSelection, storeSelection] = useLocalStorage(
@@ -189,7 +193,7 @@ export function WelcomePage({
   const [scanRequested, setScanRequested] = useState(
     () => storedSelection !== null || reviewProjects,
   );
-  const scans = useProjectScans(scanRequested ? [environmentId] : []);
+  const scans = useProjectScans(scanRequested && offersImport ? [environmentId] : []);
   // The page keeps its own copy, so a failed write (a full quota) cannot undo a choice.
   const [importSelection, setImportSelectionState] = useState(storedSelection);
   const setImportSelection = (next: WelcomeImportSelection | null) => {
@@ -218,11 +222,7 @@ export function WelcomePage({
   // import a quit cut short.
   const keepChoicesRef = useRef(false);
   const completionErrorToastIdRef = useRef<ReturnType<typeof toastManager.add> | null>(null);
-  const finish = (
-    projectRef?: ScopedProjectRef,
-    importWarning?: string,
-    importedThreadCount = 0,
-  ) => {
+  const finish = (projectRef?: ScopedProjectRef, importWarning?: string) => {
     if (finishingPromiseRef.current !== null) return finishingPromiseRef.current;
     if (completionErrorToastIdRef.current !== null) {
       toastManager.close(completionErrorToastIdRef.current);
@@ -243,20 +243,9 @@ export function WelcomePage({
         if (importWarning) {
           toastManager.add({
             type: "warning",
-            title: gt`Some history was not imported`,
+            title: gt`Some projects were not imported`,
             description: importWarning,
             timeout: 0,
-          });
-        } else if (importedThreadCount > 0) {
-          toastManager.add({
-            type: "success",
-            title: gt`${plural(
-              { count: importedThreadCount },
-              {
-                one: part`Imported ${{ count: importedThreadCount }} thread`,
-                other: part`Imported ${{ count: importedThreadCount }} threads`,
-              },
-            )}`,
           });
         }
         return true;
@@ -293,7 +282,8 @@ export function WelcomePage({
     onDone: finish,
   });
   // Without import permission, or while the projects are hidden, starting skips them.
-  const selected = projectImport.canWrite && projectsOpen ? projectImport.selected : [];
+  const selected =
+    projectImport.canWrite && projectsOpen && offersImport ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
     keepChoicesRef.current =
@@ -337,9 +327,15 @@ export function WelcomePage({
               label={label}
               isPrimary={isPrimary}
               setupInstanceId={setupInstanceId}
+              agentsUnavailable={agentsUnavailable}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
-            {projectsOpen ? (
+            {environment !== undefined &&
+            agentsUnavailable === null &&
+            offersVmIsolation(environment.serverConfig?.vmAvailability) ? (
+              <VmSection environment={environment} />
+            ) : null}
+            {projectsOpen && offersImport ? (
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
                   <ProjectsSection
@@ -353,14 +349,37 @@ export function WelcomePage({
                   <FindProjectsSection
                     environmentId={environmentId}
                     disabled={isImporting}
-                    onFind={() => setScanRequested(true)}
+                    onFind={() => {
+                      setScanRequested(true);
+                      // Stored with no choices yet, so a visit to Settings does not ask again.
+                      setImportSelection({ knownKeys: [], keys: [], optedOut: false });
+                    }}
                   />
                 )}
               </div>
             ) : null}
-            {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
+            {projectsOpen && sandboxed === true && environment !== undefined ? (
+              <SshSection
+                environmentId={environmentId}
+                machine={hostCommandMachine(environment, primaryEnvironmentId)}
+              />
+            ) : null}
+            {projectsOpen && showPhone ? <PhoneSection /> : null}
+            <p className="mt-4 text-xs text-muted-foreground">
+              <T>
+                T3 Code loads website icons, model prices, and version information from the
+                internet.{" "}
+                <Link
+                  to="/settings/maintenance"
+                  hash="non-essential-connections"
+                  className="underline underline-offset-2 hover:text-foreground"
+                >
+                  Privacy settings
+                </Link>
+              </T>
+            </p>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {projectsOpen ? (
+              {projectsOpen || !offersImport ? (
                 <span />
               ) : (
                 <span className="text-sm text-muted-foreground/60">
@@ -391,13 +410,10 @@ export function WelcomePage({
                             other: part`Import ${{ count: newCount }} projects and start`,
                           },
                         )}`
-                      : selected.length > 0
-                        ? gt`Import threads and start`
-                        : gt({ context: "verb, finishes setup" })`Start`}
+                      : gt({ context: "verb, finishes setup" })`Start`}
                 </Button>
               </div>
             </div>
-            <TelemetryNotice environmentId={environmentId} />
           </div>
         </div>
       </div>
@@ -408,10 +424,12 @@ export function WelcomePage({
 /** A bright first sentence and a muted second one, as on the phone's Welcome. */
 function WelcomeHeadline({
   readyCount,
+  canRunAgents,
   label,
   action,
 }: {
   readonly readyCount: number;
+  readonly canRunAgents: boolean;
   // Another computer's name; the primary computer needs none.
   readonly label: string | null;
   // Sits at the end of the headline, such as Set up all.
@@ -419,23 +437,25 @@ function WelcomeHeadline({
 }) {
   const gt = useGT();
   const [bright, muted] =
-    readyCount > 0
-      ? [
-          gt`You're set.`,
-          gt`${plural(
-            { count: readyCount },
-            {
-              one: part`${{ count: readyCount }} agent ready.`,
-              other: part`${{ count: readyCount }} agents ready.`,
-            },
-          )}`,
-        ]
-      : [
-          label === null
-            ? gt`Set up your agents.`
-            : gt`Set up your agents on ${{ computer: label }}.`,
-          gt`Install, sign in, paste a code.`,
-        ];
+    readyCount > 0 && !canRunAgents
+      ? [gt`Almost there.`, gt`Agents need VMs to run.`]
+      : readyCount > 0
+        ? [
+            gt`You're set.`,
+            gt`${plural(
+              { count: readyCount },
+              {
+                one: part`${{ count: readyCount }} agent ready.`,
+                other: part`${{ count: readyCount }} agents ready.`,
+              },
+            )}`,
+          ]
+        : [
+            label === null
+              ? gt`Set up your agents.`
+              : gt`Set up your agents on ${{ computer: label }}.`,
+            gt`Install, sign in, paste a code.`,
+          ];
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold tracking-tight text-foreground">
@@ -443,48 +463,6 @@ function WelcomeHeadline({
       </h1>
       {action}
     </div>
-  );
-}
-
-function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const messages = useMessages();
-  const lockedOff = useTelemetryLockedOffMessage();
-  const telemetryOff =
-    managedTelemetryOffMessage(useManagedPolicy(environmentId), messages) ?? lockedOff;
-  return (
-    <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
-      {telemetryOff === undefined ? (
-        <T>
-          T3 Code collects pseudonymous product usage data to improve the app. To change the level
-          or turn it off, open Settings. For details, see the{" "}
-          <a
-            className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-            href={PRIVACY_POLICY_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            privacy policy
-          </a>
-          .
-        </T>
-      ) : (
-        <>
-          {telemetryOff}{" "}
-          <T>
-            See the{" "}
-            <a
-              className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-              href={PRIVACY_POLICY_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              privacy policy
-            </a>
-            .
-          </T>
-        </>
-      )}
-    </p>
   );
 }
 
@@ -506,20 +484,10 @@ function WelcomeSection({
   );
 }
 
-interface AgentTerminalSession {
-  readonly environmentId: EnvironmentId;
-  readonly providerInstanceId: ServerProvider["instanceId"];
-  readonly agent: string;
-  readonly cwd: string;
-  readonly command: string;
-  readonly keybindings: ServerConfig["keybindings"];
-}
-
-/**
- * What the setup terminal types for an agent: the vendor's install script, or the CLI's sign-in
- * once installed. Null when the agent has no such command.
- */
-type WelcomeServerConfig = Pick<ServerConfig, "environment" | "managedPolicy" | "settings">;
+type WelcomeServerConfig = Pick<
+  ServerConfig,
+  "environment" | "managedPolicy" | "sandboxMode" | "settings"
+>;
 
 const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): WelcomeServerConfig | null => {
@@ -530,6 +498,7 @@ const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
       previous !== null &&
       previous.environment === config.environment &&
       previous.managedPolicy === config.managedPolicy &&
+      previous.sandboxMode === config.sandboxMode &&
       previous.settings === config.settings
     ) {
       return previous;
@@ -538,31 +507,24 @@ const welcomeServerConfigAtom = Atom.family((environmentId: EnvironmentId) =>
       environment: config.environment,
       settings: config.settings,
       ...(config.managedPolicy !== undefined ? { managedPolicy: config.managedPolicy } : {}),
+      ...(config.sandboxMode !== undefined ? { sandboxMode: config.sandboxMode } : {}),
     };
   }).pipe(Atom.withLabel(`web-welcome-server-config:${environmentId}`)),
 );
-
-function terminalCommandFor(provider: ServerProvider, serverConfig: WelcomeServerConfig | null) {
-  if (serverConfig === null) return null;
-  const os = serverConfig.environment.platform.os;
-  if (provider.installed) {
-    return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
-  }
-  return isFirstClassAgentDriver(provider.driver)
-    ? vendorCliInstallCommand(provider.driver, os)
-    : null;
-}
 
 // Shared by the page (to enable Start) and the agents section, so both agree on what is ready.
 function useWelcomeAgents(environmentId: EnvironmentId) {
   const providers = useAtomValue(environmentProvidersIgnoringCheckedAtAtom(environmentId));
   const serverConfig = useAtomValue(welcomeServerConfigAtom(environmentId));
-  const managedPolicy = serverConfig?.managedPolicy;
   return {
     providers,
     serverConfig,
-    ...groupWelcomeAgents(providers, serverConfig?.settings, agentName, (provider) =>
-      isManagedDriverAllowed(managedPolicy, provider.driver),
+    ...groupWelcomeAgents(
+      providers,
+      serverConfig?.settings,
+      agentName,
+      (provider) => isDriverOffered(serverConfig, provider.driver),
+      (provider) => isDriverUnsupported(serverConfig, provider.driver),
     ),
   };
 }
@@ -577,16 +539,19 @@ function AgentsSection({
   label,
   isPrimary,
   setupInstanceId,
+  agentsUnavailable,
   onImportSourceEnabled,
 }: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly isPrimary: boolean;
   readonly setupInstanceId: ProviderInstanceId | undefined;
+  // Why no agent can run here yet; fixing it comes before the agents.
+  readonly agentsUnavailable: AgentsUnavailable | null;
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
-  const { serverConfig, checking, readyCount, firstClass, found, available } =
+  const { serverConfig, checking, readyCount, firstClass, found, available, unsupported } =
     useWelcomeAgents(environmentId);
   const guided = [...firstClass, ...found.filter(welcomeGuidesSignIn)];
   const unguided = found.filter((provider) => !welcomeGuidesSignIn(provider));
@@ -597,9 +562,7 @@ function AgentsSection({
     reportFailure: false,
   });
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
 
@@ -614,50 +577,15 @@ function AgentsSection({
     setMoreOpen(true);
   }
   const showMore = moreOpen ?? false;
-  const acpAllowed = isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
+  const acpAllowed = isDriverOffered(serverConfig, ACP_REGISTRY_DRIVER_KIND);
   const settings = serverConfig?.settings;
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, settings);
   const setupModeLocked = (provider: ServerProvider) =>
     managedInstanceLocks(managedPolicy, provider.driver, m)?.configKeys.has("setupMode") ?? false;
-  const stepOf = (provider: ServerProvider) => {
-    const step = welcomeSetupStep(provider, settings, setupModeLocked(provider));
-    // With no sign-in command to type, such as Antigravity on an older server, Settings signs in.
-    return step === "terminalSignIn" &&
-      serverConfig !== null &&
-      terminalCommandFor(provider, serverConfig) === null
-      ? "done"
-      : step;
-  };
-  // Other rows keep their instance's mode; only a guided row's Set up changes it.
-  const terminalStepOf = (provider: ServerProvider) => {
-    const step = welcomeSetupStep(provider, settings, true);
-    return (step === "terminalInstall" || step === "terminalSignIn") &&
-      terminalCommandFor(provider, serverConfig) !== null
-      ? step
-      : null;
-  };
+  const stepOf = (provider: ServerProvider) =>
+    welcomeSetupStep(provider, settings, setupModeLocked(provider));
   // Set up reads the computer's latest config, since it can run long after a render.
   const readConfig = () => appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
-
-  const openTerminal = (provider: ServerProvider) => {
-    const config = readConfig();
-    const command = terminalCommandFor(provider, config);
-    if (
-      command === null ||
-      config === null ||
-      !readEnvironmentScope(environmentId, AuthTerminalOperateScope)
-    ) {
-      return;
-    }
-    setTerminalSession({
-      environmentId,
-      providerInstanceId: provider.instanceId,
-      agent: agentName(provider),
-      cwd: config.cwd,
-      command,
-      keybindings: config.keybindings,
-    });
-  };
 
   // Turn on only enables the agent; Set up also moves a ChatGPT account instance to the CLI.
   const turnOn = async (provider: ServerProvider, setUp: boolean) => {
@@ -689,13 +617,6 @@ function AgentsSection({
     return true;
   };
 
-  // Closes the setup terminal only when it belongs to this agent.
-  const closeTerminalFor = (instanceId: ProviderInstanceId) => {
-    if (terminalSession?.providerInstanceId !== instanceId) return;
-    setTerminalSession(null);
-    void refreshProviders({ environmentId, input: {} });
-  };
-
   const setup = useWelcomeSetup({
     environmentId,
     setupModeLocked,
@@ -704,7 +625,6 @@ function AgentsSection({
       guided.some(
         (provider) => provider.instanceId === instanceId && stepOf(provider) === "done",
       ) || unguided.some((provider) => provider.instanceId === instanceId),
-    onCancel: closeTerminalFor,
   });
   const canSetUp = canManageProviders && serverConfig !== null;
   const toSetUp = guided.filter((provider) => stepOf(provider) !== "done");
@@ -759,21 +679,6 @@ function AgentsSection({
     // Settings updates a broken CLI the way it was installed, including a custom binary path.
     if (isBrokenVersion(provider))
       return settingsAction(provider, gt({ context: "verb, updates an agent CLI" })`Update`);
-    const terminalStep = terminalStepOf(provider);
-    if (terminalStep !== null) {
-      return (
-        <TerminalAction
-          name={name}
-          signIn={terminalStep === "terminalSignIn"}
-          disabled={
-            terminalSession?.providerInstanceId === provider.instanceId ||
-            serverConfig === null ||
-            !canOperateTerminal
-          }
-          onClick={() => openTerminal(provider)}
-        />
-      );
-    }
     return settingsAction(
       provider,
       state === "signIn" ? gt`Sign in` : state === "attention" ? gt`Details` : gt`Set up`,
@@ -784,9 +689,6 @@ function AgentsSection({
   // With rows above it, the fold only adds agents; alone, it is where setup starts.
   const listsAgents = firstClass.length > 0 || found.length > 0;
   const notes = [
-    !canOperateTerminal && everyAgent.some((provider) => terminalStepOf(provider) !== null)
-      ? gt`This connection cannot control terminals.`
-      : null,
     !canManageProviders &&
     (acpAllowed ||
       toSetUp.length > 0 ||
@@ -799,6 +701,7 @@ function AgentsSection({
     <>
       <WelcomeHeadline
         readyCount={readyCount}
+        canRunAgents={agentsUnavailable === null}
         label={isPrimary ? null : label}
         action={
           toSetUp.length > 1 ? (
@@ -815,7 +718,19 @@ function AgentsSection({
           ) : null
         }
       />
+      {serverConfig?.sandboxMode === true && readyCount === 0 ? <SandboxNotice /> : null}
+      {isPrimary && readyCount === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          <T>
+            Only want to use agents on other computers? Skip this: choose Start without an agent,
+            then add them in Settings → Environments.
+          </T>
+        </p>
+      ) : null}
       <div className="mt-10 border-t border-border/60">
+        {agentsUnavailable === null ? null : (
+          <VmBlockedSection environmentId={environmentId} state={agentsUnavailable} />
+        )}
         <WelcomeSection title={gt`Agents`}>
           {guided.map((provider) => (
             <SetupAgentRow
@@ -833,12 +748,8 @@ function AgentsSection({
               }
               primary={toSetUp[0] === provider && openId === null}
               canSetUp={canSetUp}
-              terminalAvailable={
-                canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
-              }
               platform={serverConfig?.environment.platform.os ?? "unknown"}
               setup={setup}
-              onOpenTerminal={() => openTerminal(provider)}
               settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
             />
           ))}
@@ -875,7 +786,9 @@ function AgentsSection({
               >
                 {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
               </span>
-              {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
+              {showMore ? null : (
+                <AgentLogoStack providers={[...available, ...unsupported]} acp={acpAllowed} />
+              )}
               <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
             </CollapsibleTrigger>
             <CollapsiblePanel>
@@ -887,6 +800,20 @@ function AgentsSection({
                     state={stateOf(provider)}
                     compact
                     action={actionFor(provider)}
+                  />
+                ))}
+                {unsupported.map((provider) => (
+                  <AgentRowLayout
+                    key={provider.instanceId}
+                    provider={provider}
+                    compact
+                    muted
+                    detail={null}
+                    trailing={
+                      <span className="text-xs text-muted-foreground">
+                        <T>Not supported here yet</T>
+                      </span>
+                    }
                   />
                 ))}
               </div>
@@ -911,19 +838,6 @@ function AgentsSection({
             </CollapsiblePanel>
           </Collapsible>
           {isPrimary ? <CliPathSetup /> : null}
-          {terminalSession !== null ? (
-            <AgentInstallTerminal
-              key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.command}`}
-              session={terminalSession}
-              onCommandFinished={() =>
-                void refreshProviders({
-                  environmentId,
-                  input: { instanceId: terminalSession.providerInstanceId },
-                })
-              }
-              onClose={() => closeTerminalFor(terminalSession.providerInstanceId)}
-            />
-          ) : null}
           {addingProvider ? (
             <AddProviderInstanceDialog
               open
@@ -942,6 +856,18 @@ function AgentsSection({
         </WelcomeSection>
       </div>
     </>
+  );
+}
+
+// Users with Claude already set up expect it to be found; the sandbox can't see it.
+function SandboxNotice() {
+  return (
+    <p className="mt-2 text-sm text-muted-foreground">
+      <T>
+        F10 Code runs in the Flatpak sandbox, so it can't use the Claude already on your computer.
+        Install it and sign in here.
+      </T>
+    </p>
   );
 }
 
@@ -1107,13 +1033,19 @@ function ProjectsSection({
     );
   }
   if (candidates.length === 0) {
-    return scan.data?.truncated ? (
+    return (
       <WelcomeSection title={gt`Projects`}>
-        <p className="text-xs leading-10 text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
+        <p className="text-sm leading-10 text-muted-foreground" role="status">
+          {scan.data?.truncated ? (
+            m(SCAN_LIMIT_MESSAGE)
+          ) : (
+            <T>
+              No projects found in your <Var>{importSourcesLabel}</Var> history.
+            </T>
+          )}
         </p>
       </WelcomeSection>
-    ) : null;
+    );
   }
 
   const allKeys = candidates.map((candidate) => candidate.key);
@@ -1146,11 +1078,11 @@ function ProjectsSection({
                 ? gt`${plural(
                     { count: selected.length },
                     {
-                      one: part`Import ${{ count: selected.length }} project and its threads`,
-                      other: part`Import ${{ count: selected.length }} projects and their threads`,
+                      one: part`Import ${{ count: selected.length }} project`,
+                      other: part`Import ${{ count: selected.length }} projects`,
                     },
                   )}`
-                : gt`Import projects and their threads`}
+                : gt`Import projects`}
             </span>
             <span className="block text-xs text-muted-foreground">
               <T>
@@ -1243,7 +1175,157 @@ function ProjectsSection({
   );
 }
 
-function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function SshSection({
+  environmentId,
+  machine,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly machine: string | null;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const { allowed, state } = useAppSshKey(environmentId);
+  const key = state.kind === "ready" ? state.key : null;
+  // The app key alone can't tell whether a Git host trusts it; a connected host agent can sign.
+  const connected = key?.hostAgentConnected === true;
+  return (
+    <WelcomeSection title={gt`SSH`}>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex min-h-10 items-center gap-3 py-1">
+          <RowIcon>
+            <KeyRoundIcon className="size-4" />
+          </RowIcon>
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">
+              <T>Use Git and SSH with your keys</T>
+            </span>
+            {connected ? (
+              <div className="text-xs leading-relaxed text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <ReadyMark />
+                  <span>· {gt`Your SSH agent`}</span>
+                </span>
+              </div>
+            ) : null}
+          </div>
+          <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
+            {open ? gt`Hide` : connected ? gt`Details` : gt`Set up`}
+            <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsiblePanel>
+          <ol className="space-y-5 pt-2 pb-3 pl-8">
+            <SetupStep step={1}>
+              <p className="text-sm text-foreground">
+                <AppSshKeyDescription />
+              </p>
+              <div className="w-full">
+                <AppSshKeyContent allowed={allowed} state={state} />
+              </div>
+            </SetupStep>
+            {key === null ? null : (
+              <SetupStep step={2}>
+                <p className="text-sm text-foreground">
+                  <HostSshAgentDescription connected={key.hostAgentConnected} />
+                </p>
+                <div className="w-full">
+                  <HostSshAgentContent sshKey={key} machine={machine} />
+                </div>
+              </SetupStep>
+            )}
+          </ol>
+        </CollapsiblePanel>
+      </Collapsible>
+    </WelcomeSection>
+  );
+}
+
+/** The VMs band while no VM can start: always open, since no agent runs until it is fixed. */
+function VmBlockedSection({
+  environmentId,
+  state,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly state: AgentsUnavailable;
+}) {
+  const gt = useGT();
+  return (
+    <WelcomeSection title={gt`VMs`}>
+      <div className="flex min-h-10 items-center gap-3 py-1">
+        <RowIcon>
+          <CircleAlertIcon aria-hidden className="size-4 text-warning" />
+        </RowIcon>
+        <div className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-foreground">
+            <T>Run agents in isolated VMs</T>
+          </span>
+          <span className="block text-xs leading-relaxed text-warning-foreground">
+            {state.title}
+          </span>
+        </div>
+      </div>
+      <div className="flex flex-col gap-3 pt-2 pb-3 pl-8 text-sm text-muted-foreground">
+        <p>{state.reason}</p>
+        {state.fix === null ? null : <p>{state.fix}</p>}
+        {state.command === null ? null : <CommandBlock command={state.command} wrap />}
+        <div className="flex flex-wrap items-center gap-2">
+          <VmCheckAgainButton environmentIds={[environmentId]} />
+          <Button size="sm" variant="ghost-muted" render={<Link to="/settings/vm-threads" />}>
+            <T>More VM settings</T>
+          </Button>
+        </div>
+      </div>
+    </WelcomeSection>
+  );
+}
+
+function VmSection({ environment }: { readonly environment: EnvironmentPresentation }) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const statuses = useVmAvailabilityStatuses([environment]);
+  const ready = statuses.every((status) => status.reason === null);
+  const checkAgainIds = vmCheckAgainIds(statuses);
+  return (
+    <WelcomeSection title={gt`VMs`}>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex min-h-10 items-center gap-3 py-1">
+          <RowIcon>
+            <BoxIcon className="size-4" />
+          </RowIcon>
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">
+              <T>Run agents in isolated VMs</T>
+            </span>
+            {ready ? (
+              <div className="text-xs leading-relaxed text-muted-foreground">
+                <ReadyMark />
+              </div>
+            ) : null}
+          </div>
+          <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
+            {open ? gt`Hide` : ready ? gt`Details` : gt`Set up`}
+            <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsiblePanel>
+          <div className="flex flex-col items-start gap-3 pt-2 pb-3 pl-8 text-sm text-muted-foreground">
+            <VmAvailabilityList statuses={statuses} />
+            <div className="flex flex-wrap items-center gap-2">
+              {checkAgainIds.length > 0 ? (
+                <VmCheckAgainButton environmentIds={checkAgainIds} />
+              ) : null}
+              <Button size="sm" variant="ghost-muted" render={<Link to="/settings/vm-threads" />}>
+                <T>More VM settings</T>
+              </Button>
+            </div>
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </WelcomeSection>
+  );
+}
+
+function PhoneSection() {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
@@ -1264,23 +1346,22 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
         <CollapsiblePanel>
           <div className="flex items-center gap-8 pt-2 pb-3 pl-8">
             <ol className="min-w-0 flex-1 space-y-5">
-              <PhoneStep step={1}>
+              <SetupStep step={1}>
                 <p className="text-sm text-foreground">
-                  <T>Scan with your phone to get the app.</T>
+                  <T>Scan with your Android phone to get the T3 Code app.</T>
                 </p>
-              </PhoneStep>
-              <PhoneStep step={2}>
-                <PhoneConnectLink environmentId={environmentId} />
-              </PhoneStep>
+              </SetupStep>
+              <SetupStep step={2}>
+                <PhonePairing />
+              </SetupStep>
             </ol>
-            {/* One code for both stores: the link opens the store that matches the phone. */}
             <div className="shrink-0 rounded-lg bg-white p-1.5">
               <QRCodeSvg
                 value={MOBILE_APP_URL}
                 size={124}
                 level="M"
                 marginSize={2}
-                title={gt`T3 Code app for iPhone and Android`}
+                title={gt`T3 Code app for Android`}
               />
             </div>
           </div>
@@ -1290,7 +1371,7 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
   );
 }
 
-function PhoneStep({ step, children }: { readonly step: number; readonly children: ReactNode }) {
+function SetupStep({ step, children }: { readonly step: number; readonly children: ReactNode }) {
   return (
     <li className="flex gap-3">
       <span className="w-3 shrink-0 text-sm text-muted-foreground tabular-nums">{step}</span>
@@ -1299,121 +1380,25 @@ function PhoneStep({ step, children }: { readonly step: number; readonly childre
   );
 }
 
-function PhoneConnectLink({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
+// Settings opens over the page that linked to it, so closing it returns here.
+function PhonePairing() {
   const gt = useGT();
-  const loadFailed = useClerkLoadFailed();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
-  const linkState = useCloudLinkState(environmentId);
-  const refreshLinkState = useEffectEvent(linkState.refresh);
-  // The server rechecks the tunnel every 30 s; read its latest result while this panel is open.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 30 s interval that refreshes the cloud link reachability while mounted
-  useEffect(() => {
-    const interval = window.setInterval(() => refreshLinkState(), 30_000);
-    return () => window.clearInterval(interval);
-  }, []);
-  const link = linkState.data;
-  // The phone reaches this computer through its tunnel; older servers leave that flag out.
-  const shared =
-    link !== null &&
-    link.linked &&
-    link.linkRevoked !== true &&
-    link.cloudUserId === userId &&
-    link.managedTunnelActive !== false;
-  // The server checks the tunnel on its own; until it has, the result is unknown.
-  const reachability = shared ? link.reachability?.status : undefined;
-  const settingsLink = (label: string) => (
-    <Button variant="outline" size="xs" render={<Link to="/settings/access" />}>
-      {label}
-    </Button>
-  );
-  if (isSignedIn && link === null && linkState.isPending) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        <T>Checking T3 Connect…</T>
-      </p>
-    );
-  }
-  if (isSignedIn && linkState.error !== null) {
-    return (
-      <>
-        <p className="text-sm text-foreground">
-          <T>Could not check T3 Connect.</T>
-        </p>
-        {settingsLink(gt`Check T3 Connect`)}
-      </>
-    );
-  }
-  if (isSignedIn && reachability === "reachable") {
-    return (
-      <p className="flex gap-1.5 text-sm text-foreground">
-        <CheckIcon className="mt-0.5 size-4 shrink-0 text-success-foreground" />
-        <T>Your phone can reach this computer. Sign in to the app with the same account.</T>
-      </p>
-    );
-  }
-  if (isSignedIn && shared && reachability === undefined) {
-    return (
-      <p className="text-sm text-foreground">
-        <T>T3 Connect is on for this computer. Sign in to the app with the same account.</T>
-      </p>
-    );
-  }
-  if (isSignedIn) {
-    // Signing in alone does not share this computer, for example after "Not now".
-    return (
-      <>
-        <p className="text-sm text-foreground">
-          {shared
-            ? gt`T3 Connect is on, but the app cannot reach this computer.`
-            : gt`Signed in. Share this computer so the app can reach it.`}
-        </p>
-        {settingsLink(shared ? gt`Check T3 Connect` : gt`Set up T3 Connect`)}
-      </>
-    );
-  }
   return (
     <>
       <p className="text-sm text-foreground">
-        <T>Sign in to T3 Connect here, then in the app with the same account.</T>
+        <T>
+          In Settings, allow encrypted connections and pair a device, then scan the QR code in the
+          app.
+        </T>
       </p>
-      {loadFailed ? (
-        <Button variant="outline" size="xs" onClick={retryClerkLoad}>
-          <T>Retry sign-in</T>
-        </Button>
-      ) : (
-        <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openAuthPrompt}>
-          <T>Sign in to T3 Connect</T>
-        </Button>
-      )}
+      <Button
+        variant="outline"
+        size="xs"
+        render={<Link to="/settings/access" hash="rtc-remote-access" />}
+      >
+        {gt`Open Sharing & access`}
+      </Button>
     </>
-  );
-}
-
-function TerminalAction({
-  name,
-  signIn,
-  disabled,
-  onClick,
-}: {
-  readonly name: string;
-  readonly signIn: boolean;
-  readonly disabled: boolean;
-  readonly onClick: () => void;
-}) {
-  const gt = useGT();
-  const label = signIn ? gt`Sign in` : gt`Install`;
-  return (
-    <Button
-      size="xs"
-      variant="outline"
-      aria-label={gt`${{ action: label }}: ${{ agent: name }}`}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <TerminalIcon className="size-3.5" />
-      {label}
-    </Button>
   );
 }
 
@@ -1462,192 +1447,9 @@ function AgentRow({
   );
 }
 
-function AgentInstallTerminal({
-  session,
-  onCommandFinished,
-  onClose,
-}: {
-  readonly session: AgentTerminalSession;
-  readonly onCommandFinished: () => void;
-  readonly onClose: () => void;
-}) {
-  const { agent, command, cwd, environmentId, keybindings, providerInstanceId } = session;
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const gt = useGT();
-  const [advancedTypography] = useLocalStorage(
-    TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
-  const openTerminal = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
-  const writeTerminal = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
-  const closeTerminal = useAtomCommand(terminalEnvironment.close, { reportFailure: false });
-  const setupQueueRef = useRef(Promise.resolve());
-  const setupGenerationRef = useRef(0);
-  const activeSetupGenerationRef = useRef<number | null>(null);
-  const [terminalId] = useState(() => `onboarding-${providerInstanceId}-${randomUUID()}`);
-  const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
-  const [setupAttempt, setSetupAttempt] = useState(0);
-  const [setupState, setSetupState] = useState<
-    "preparing" | "ready" | "openFailed" | "writeFailed"
-  >("preparing");
-  const terminalReady = setupState === "ready" || setupState === "writeFailed";
-  const commandRunning = useThreadRunningTerminalIds({
-    environmentId,
-    threadId: AGENT_ONBOARDING_THREAD_ID,
-  }).includes(terminalId);
-  const commandStartedRef = useRef(false);
-  const handleCommandFinished = useEffectEvent(onCommandFinished);
+const IMPORT_PERMISSION_MESSAGE = msg("This connection cannot import projects.");
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shell stays open after an install or sign-in, so its command exiting is the only signal to check the agent again
-  useEffect(() => {
-    if (commandRunning) {
-      commandStartedRef.current = true;
-    } else if (commandStartedRef.current) {
-      commandStartedRef.current = false;
-      handleCommandFinished();
-    }
-  }, [commandRunning]);
-
-  // StrictMode can finish a cancelled open after replacement setup; it must not close or pre-type into that
-  // session.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the setup PTY, types the command into it, and closes it on cleanup
-  useEffect(() => {
-    const generation = setupGenerationRef.current + 1;
-    setupGenerationRef.current = generation;
-    activeSetupGenerationRef.current = generation;
-    // oxlint-disable-next-line react/set-state-in-effect -- A retry or a new command reopens the terminal, which shows as preparing until the open settles.
-    setSetupState("preparing");
-
-    setupQueueRef.current = setupQueueRef.current.then(async () => {
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("openFailed");
-        return;
-      }
-      const opened = await openTerminal({
-        environmentId,
-        input: {
-          threadId: AGENT_ONBOARDING_THREAD_ID,
-          terminalId,
-          cwd,
-          providerInstanceId,
-        },
-      });
-      if (opened._tag !== "Success") {
-        if (activeSetupGenerationRef.current === generation) setSetupState("openFailed");
-        return;
-      }
-
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("writeFailed");
-        return;
-      }
-
-      const wrote = await writeTerminal({
-        environmentId,
-        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: command },
-      });
-      if (activeSetupGenerationRef.current !== generation) return;
-      setSetupState(wrote._tag === "Success" ? "ready" : "writeFailed");
-    });
-
-    // Revocation leaves the PTY running; close only while terminal access remains.
-    return () => {
-      if (activeSetupGenerationRef.current === generation) {
-        activeSetupGenerationRef.current = null;
-      }
-      setupQueueRef.current = setupQueueRef.current.then(async () => {
-        if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;
-        await closeTerminal({
-          environmentId,
-          input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, deleteHistory: true },
-        });
-      });
-    };
-  }, [
-    closeTerminal,
-    command,
-    cwd,
-    environmentId,
-    openTerminal,
-    providerInstanceId,
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry bumps setupAttempt to open the terminal again.
-    setupAttempt,
-    terminalId,
-    writeTerminal,
-  ]);
-
-  return (
-    <div
-      data-thread-terminal-drawer
-      className="mt-4 overflow-hidden rounded-lg border border-border/70 bg-background text-foreground"
-    >
-      <div className="flex items-center justify-between border-b border-border/60 bg-background/60 px-3 py-1.5">
-        <span className="text-2xs font-medium text-muted-foreground">
-          {!canOperateTerminal ? (
-            gt`This connection cannot control terminals.`
-          ) : setupState === "writeFailed" ? (
-            <T>
-              Run{" "}
-              <code className="rounded bg-muted px-1 font-mono">
-                <Var>{command}</Var>
-              </code>{" "}
-              in this terminal.
-            </T>
-          ) : setupState === "ready" ? (
-            gt`Review the command, then press Enter to run it.`
-          ) : setupState === "openFailed" ? (
-            gt`Could not open the setup terminal.`
-          ) : (
-            gt`Preparing command...`
-          )}
-        </span>
-        <div className="flex items-center gap-1">
-          {setupState === "openFailed" ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={!canOperateTerminal}
-              onClick={() => {
-                if (readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-                  setSetupAttempt((value) => value + 1);
-                }
-              }}
-            >
-              <T>Retry</T>
-            </Button>
-          ) : null}
-          <Button size="xs" variant="ghost-muted" onClick={onClose}>
-            <T>Close</T>
-          </Button>
-        </div>
-      </div>
-      <div className="h-64">
-        {terminalReady ? (
-          <TerminalViewport
-            threadRef={threadRef}
-            threadId={AGENT_ONBOARDING_THREAD_ID}
-            terminalId={terminalId}
-            terminalLabel={gt`Set up ${{ agent }}`}
-            cwd={cwd}
-            providerInstanceId={providerInstanceId}
-            advancedTypography={advancedTypography}
-            onSessionExited={onClose}
-            autoFocus
-            visible
-            keybindings={keybindings}
-          />
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-const IMPORT_PERMISSION_MESSAGE = msg("This connection cannot import projects or thread history.");
-
-// Creates the selected projects, then imports each one's agent history. Owns retry state so a
+// Creates the selected projects. Owns retry state so a
 // second Start resumes instead of recreating projects.
 function useProjectImport({
   scans,
@@ -1665,21 +1467,13 @@ function useProjectImport({
   readonly setIsImporting: (value: boolean) => void;
   // Blocks leaving the page; onDone releases it before landing.
   readonly holdPageRef: { current: boolean };
-  readonly onDone: (
-    projectRef?: ScopedProjectRef,
-    importWarning?: string,
-    importedThreadCount?: number,
-  ) => Promise<boolean>;
+  readonly onDone: (projectRef?: ScopedProjectRef, importWarning?: string) => Promise<boolean>;
 }) {
   const writableEnvironments = useEnvironmentsWithScope(scans, AuthOrchestrationOperateScope);
   const gt = useGT();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
-  const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
   const importWarningRef = useRef("");
-  // Per project, so a retry that skips finished projects still counts their threads.
-  const importedThreadsRef = useRef(new Map<string, number>());
   const importedProjectsRef = useRef(new Map<string, ScopedProjectRef>());
-  const projectsWithImportedHistoryRef = useRef(new Map<string, ScopedProjectRef>());
   const lastImportSelectionRef = useRef<ReadonlyArray<string>>([]);
   const projectAttemptsRef = useRef(
     new Map<string, { readonly projectId: ProjectId; readonly commandId: CommandId }>(),
@@ -1703,8 +1497,7 @@ function useProjectImport({
       })),
     ),
   );
-  // Projects already in T3 Code stay in the list, but reopening the page does not import their
-  // history again unless the user picks them. The scan can be 30 s old, so the live list decides.
+  // Projects already in T3 Code stay in the list, unpicked. The scan can be 30 s old, so the live list decides.
   const projects = useProjects();
   const isNewProject = isNewOnboardingProject(projects);
   const isNew = (candidate: ImportCandidate) => isNewProject(candidate.environmentId, candidate);
@@ -1733,22 +1526,16 @@ function useProjectImport({
   );
   const visibleImportError = canWrite && canImport ? "" : IMPORT_PERMISSION_MESSAGE;
 
-  const importedThreadTotal = () =>
-    lastImportSelectionRef.current.reduce(
-      (total, key) => total + (importedThreadsRef.current.get(key) ?? 0),
-      0,
-    );
-
   const finishAfterImport = () => {
-    const projectRef = resolveOnboardingLandingProject(
-      lastImportSelectionRef.current,
-      projectsWithImportedHistoryRef.current,
-      importedProjectsRef.current,
+    const landingKey = lastImportSelectionRef.current.find((key) =>
+      importedProjectsRef.current.has(key),
     );
+    const projectRef =
+      landingKey === undefined ? undefined : importedProjectsRef.current.get(landingKey);
     // Busy until setup is saved, so Start cannot run the import again meanwhile.
     setIsImporting(true);
     if (projectRef === undefined) {
-      void onDone(undefined, importWarningRef.current, importedThreadTotal()).then((completed) => {
+      void onDone(undefined, importWarningRef.current).then((completed) => {
         if (!completed) setIsImporting(false);
       });
       return;
@@ -1767,7 +1554,7 @@ function useProjectImport({
           holdPageRef.current = false;
           return;
         }
-        const completed = await onDone(landing, importWarningRef.current, importedThreadTotal());
+        const completed = await onDone(landing, importWarningRef.current);
         if (!completed) setIsImporting(false);
       });
   };
@@ -1788,14 +1575,12 @@ function useProjectImport({
     importWarningRef.current = "";
     lastImportSelectionRef.current = selection.map((candidate) => candidate.key);
     const importGeneration = importGenerationRef.current;
-    const importedThreads = importedThreadsRef.current;
     const importedProjects = importedProjectsRef.current;
     const projectAttempts = projectAttemptsRef.current;
     let importedProjectsCount =
       importedProjects.size > 0
         ? selection.filter((candidate) => importedProjects.has(candidate.key)).length
         : 0;
-    let skippedThreadCount = 0;
     const refreshEnvironments = new Set<EnvironmentId>();
     // Resolves false when the run stopped early: a newer run, an unmount, or lost access.
     const importEach = async () => {
@@ -1840,35 +1625,8 @@ function useProjectImport({
           }
         }
 
-        if (!hasAccess()) {
-          stopForDeniedAccess();
-          return false;
-        }
-        const threadImportResult = await importThreads({
-          environmentId,
-          input: { projectId, expectedWorkspaceRoot: candidate.path },
-        });
-        if (importGeneration !== importGenerationRef.current) return false;
-        if (threadImportResult._tag === "Success") {
-          importedThreads.set(
-            candidate.key,
-            (importedThreads.get(candidate.key) ?? 0) + threadImportResult.value.importedCount,
-          );
-          skippedThreadCount += threadImportResult.value.skippedCount;
-          if (threadImportResult.value.importedCount > 0) {
-            projectsWithImportedHistoryRef.current.set(
-              candidate.key,
-              scopeProjectRef(environmentId, projectId),
-            );
-          }
-          if (threadImportResult.value.skippedCount === 0) {
-            importedProjectsCount += 1;
-            importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
-          }
-        } else if (!isAtomCommandInterrupted(threadImportResult)) {
-          projectAttempts.delete(candidate.key);
-          refreshEnvironments.add(environmentId);
-        }
+        importedProjectsCount += 1;
+        importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
       }
       return true;
     };
@@ -1881,41 +1639,15 @@ function useProjectImport({
       if (refreshEnvironments.has(scan.environmentId)) scan.refresh();
     }
     setIsImporting(false);
-    const importedThreadCount = importedThreadTotal();
-    if (importedProjectsCount < selection.length) {
-      if (importedThreadCount > 0 && skippedThreadCount > 0) {
-        importWarningRef.current = `${gt`${plural(
-          { count: importedThreadCount },
-          {
-            one: part`Imported ${{ count: importedThreadCount }} thread.`,
-            other: part`Imported ${{ count: importedThreadCount }} threads.`,
-          },
-        )}`} ${gt`${plural(
-          { count: skippedThreadCount },
-          {
-            one: part`${{ count: skippedThreadCount }} thread could not be imported.`,
-            other: part`${{ count: skippedThreadCount }} threads could not be imported.`,
-          },
-        )}`}`;
-      } else if (skippedThreadCount > 0) {
-        importWarningRef.current = gt`${plural(
-          { count: skippedThreadCount },
-          {
-            one: part`${{ count: skippedThreadCount }} thread could not be imported.`,
-            other: part`${{ count: skippedThreadCount }} threads could not be imported.`,
-          },
-        )}`;
-      } else if (importedThreadCount > 0) {
-        importWarningRef.current = gt`${plural(
-          { count: importedThreadCount },
-          {
-            one: part`Imported ${{ count: importedThreadCount }} thread. Some thread history could not be imported.`,
-            other: part`Imported ${{ count: importedThreadCount }} threads. Some thread history could not be imported.`,
-          },
-        )}`;
-      } else {
-        importWarningRef.current = gt`Could not import thread history.`;
-      }
+    const failedCount = selection.length - importedProjectsCount;
+    if (failedCount > 0) {
+      importWarningRef.current = gt`${plural(
+        { count: failedCount },
+        {
+          one: part`${{ count: failedCount }} project could not be imported.`,
+          other: part`${{ count: failedCount }} projects could not be imported.`,
+        },
+      )}`;
     }
     finishAfterImport();
   };

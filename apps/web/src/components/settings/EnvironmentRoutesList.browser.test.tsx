@@ -58,14 +58,19 @@ function routesList(routes: ReadonlyArray<ConnectionRoute>) {
     environmentId: ENVIRONMENT_ID,
     label: "Desk",
     displayUrl: null,
-    relayManaged: false,
     pinned: false,
     entry,
     connection: { phase: "available", error: null, traceId: null },
     serverConfig: null,
     refusedRouteIds: [],
   };
-  return <EnvironmentRoutesList environment={environment} onAddRoute={() => undefined} />;
+  return (
+    <EnvironmentRoutesList
+      environment={environment}
+      onAddRoute={() => undefined}
+      onPairAgain={() => undefined}
+    />
+  );
 }
 
 it("does not offer to remove the only route a found-automatically route depends on", async () => {

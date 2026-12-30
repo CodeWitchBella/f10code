@@ -13,9 +13,10 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import * as Atom from "effect/reactivity/Atom";
-import { useProjects, useServerConfigs } from "~/state/entities";
+import { useProjects, useServerConfigs, useWebsiteIconsAllowed } from "~/state/entities";
 import { environmentThreadShells } from "~/state/threads";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BrowserProfile } from "@t3tools/contracts/browserProfile";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { IssueTrackerKind } from "@t3tools/contracts/issue";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
@@ -99,6 +100,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { useBrowserDefaults } from "~/browser/browserDefaults";
+import { UNSTARTED_THREAD_BROWSER_REASON } from "~/browser/previewRuntime";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
@@ -195,6 +197,10 @@ export interface RightPanelTabsProps {
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
+  /** The thread runs in a VM, whose browser tabs share one browser without profiles. */
+  vmThread?: boolean;
+  /** Leaves Files out, rather than showing it as off: the thread's VM has none yet. */
+  filesHidden?: boolean;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
   children: ReactNode;
 }
@@ -224,6 +230,15 @@ const SURFACE_DISABLED_REASONS = {
   subagents: msg("This thread has no subagents yet."),
   sideChat: msg("Side chats start after the first message."),
 } as const;
+
+const VM_THREAD_SURFACE_REASON = msg("Not available in VM threads.");
+const NO_BROWSER_PROFILES: ReadonlyArray<BrowserProfile> = [];
+const VM_THREAD_BROWSER_REASON = msg(
+  "The server this thread runs on can't open a VM's servers in the browser panel.",
+);
+// A VM thread's diff shows its turn diffs, so it opens after the first turn. `filesHidden` covers a
+// thread that hasn't started, which has no VM yet.
+const VM_THREAD_DIFF_REASON = msg("No completed turns yet.");
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
@@ -388,10 +403,14 @@ function RightPanelEmptyState(props: {
   subagentsAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
+  vmThread: boolean;
+  filesHidden: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const [highlight, setHighlight] = useState(-1);
+  const hostSurfaceHint = (hint: string, vmReason: string = VM_THREAD_SURFACE_REASON) =>
+    messages(props.vmThread ? vmReason : hint);
 
   const actions = [
     {
@@ -399,7 +418,10 @@ function RightPanelEmptyState(props: {
       icon: Globe2,
       shortcut: "B",
       available: props.browserAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.browser),
+      disabledReason: hostSurfaceHint(
+        props.filesHidden ? UNSTARTED_THREAD_BROWSER_REASON : SURFACE_UNAVAILABLE_HINTS.browser,
+        VM_THREAD_BROWSER_REASON,
+      ),
       onClick: props.onAddBrowser,
     },
     {
@@ -410,20 +432,28 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.terminal),
       onClick: props.onAddTerminal,
     },
-    {
-      label: msg("Files"),
-      icon: Files,
-      shortcut: "F",
-      available: props.filesAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
-      onClick: props.onAddFiles,
-    },
+    ...(props.filesHidden
+      ? []
+      : [
+          {
+            label: msg("Files"),
+            icon: Files,
+            shortcut: "F",
+            available: props.filesAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
+            onClick: props.onAddFiles,
+          },
+        ]),
     {
       label: msg("Diff"),
       icon: FileDiff,
       shortcut: "D",
       available: props.diffAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
+      disabledReason: messages(
+        props.vmThread || props.filesHidden
+          ? VM_THREAD_DIFF_REASON
+          : SURFACE_UNAVAILABLE_HINTS.diff,
+      ),
       onClick: props.onAddDiff,
     },
     {
@@ -450,7 +480,7 @@ function RightPanelEmptyState(props: {
       icon: Smartphone,
       shortcut: "M",
       available: props.deviceAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
     ...(props.onAddSubagents
@@ -706,7 +736,8 @@ function surfaceTitle(
 }
 
 function PreviewFavicon({ capturedUrl, url }: { capturedUrl: string | null; url: string | null }) {
-  const publicProviderUrl = faviconUrlForOrigin(url, 32);
+  const iconsAllowed = useWebsiteIconsAllowed();
+  const publicProviderUrl = iconsAllowed ? faviconUrlForOrigin(url, 32) : null;
   return (
     <FaviconImage
       sources={[capturedUrl, publicProviderUrl]}
@@ -731,6 +762,8 @@ function previewFaviconOf(
 ): { url: string | null; capturedUrl: string | null } {
   const snapshot =
     surface.kind === "preview" && surface.resourceId ? sessions[surface.resourceId] : null;
+  // A VM's page picks its own address, and an icon service would carry that name out of the VM.
+  if (snapshot?.vm === true) return { url: null, capturedUrl: null };
   const url = !snapshot || snapshot.navStatus._tag === "Idle" ? null : snapshot.navStatus.url;
   const favicon = snapshot ? (desktopByTabId[snapshot.tabId]?.favicon ?? null) : null;
   const capturedUrl = favicon && url && sameOrigin(favicon.pageUrl, url) ? favicon.dataUrl : null;
@@ -1295,7 +1328,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
-  const browserProfiles = useBrowserDefaults().profiles;
+  const allBrowserProfiles = useBrowserDefaults().profiles;
+  const browserProfiles = props.vmThread ? NO_BROWSER_PROFILES : allBrowserProfiles;
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
@@ -1373,7 +1407,13 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       icon: Globe2,
       shortcut: "B",
       available: props.browserAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.browser),
+      disabledReason: messages(
+        props.vmThread
+          ? VM_THREAD_BROWSER_REASON
+          : props.filesHidden
+            ? UNSTARTED_THREAD_BROWSER_REASON
+            : SURFACE_DISABLED_REASONS.browser,
+      ),
       onClick: props.onAddBrowser,
     },
     {
@@ -1384,20 +1424,26 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.terminal),
       onClick: props.onAddTerminal,
     },
-    {
-      label: msg("Files"),
-      icon: Files,
-      shortcut: "F",
-      available: props.filesAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.files),
-      onClick: props.onAddFiles,
-    },
+    ...(props.filesHidden
+      ? []
+      : [
+          {
+            label: msg("Files"),
+            icon: Files,
+            shortcut: "F",
+            available: props.filesAvailable,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.files),
+            onClick: props.onAddFiles,
+          },
+        ]),
     {
       label: msg("Diff"),
       icon: FileDiff,
       shortcut: "D",
       available: props.diffAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
+      disabledReason: messages(
+        props.vmThread || props.filesHidden ? VM_THREAD_DIFF_REASON : SURFACE_DISABLED_REASONS.diff,
+      ),
       onClick: props.onAddDiff,
     },
     {
@@ -1423,7 +1469,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       icon: Smartphone,
       shortcut: "M",
       available: props.deviceAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.device),
+      disabledReason: messages(
+        props.vmThread ? VM_THREAD_SURFACE_REASON : SURFACE_DISABLED_REASONS.device,
+      ),
       onClick: props.onAddDevice,
     },
     ...(props.onAddSubagents
@@ -1863,7 +1911,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                   >
                     {addSurfaceActions.map((action) => {
                       const Icon = action.icon;
-                      if (action.label === "Browser" && action.available) {
+                      if (
+                        action.label === "Browser" &&
+                        action.available &&
+                        browserProfiles.length > 0
+                      ) {
                         return (
                           <MenuSub key={action.label}>
                             <MenuSubTrigger
@@ -2008,6 +2060,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             subagentsAvailable={props.subagentsAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
+            vmThread={props.vmThread === true}
+            filesHidden={props.filesHidden === true}
           />
         ) : (
           props.children

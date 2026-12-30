@@ -1,16 +1,13 @@
 import { getMessages, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
-import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Atom from "effect/reactivity/Atom";
 
 import { APP_VERSION } from "~/branding";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
+import { useAppReleaseTrack } from "~/state/appReleaseTrack";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
-import { npmReleaseAtom } from "~/state/npmRelease";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -30,7 +27,6 @@ import {
   describeUpdateEverything,
   finishMachineProviders,
   machineProviderFailure,
-  resolveFleetTargetVersion,
   runUpdateEverything,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
@@ -59,20 +55,14 @@ export function isHostedByThisApp(
 
 export type ReportLocalUpdateError = (title: string, description: string) => void;
 
-const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
-
-/**
- * `channelSwitch` makes the run move the fleet to that release's track instead of updating it.
- * `lookUpNewest` asks the registry for the newest release while the confirm dialog is open, so
- * servers get the build this app's download will resolve, not the one its last check found.
- */
+/** `channelSwitch` makes the run move the fleet to that release's track instead of updating it. */
 export function useUpdateEverything(
   localUpdateVersion: string | null,
   channelSwitch?: ChannelSwitchRelease,
-  lookUpNewest = false,
 ) {
   const { environments } = useEnvironments();
   const resolve = useMessages();
+  const appTrack = useAppReleaseTrack();
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
   const sessionStates = useAtomValue(environmentSessionStatesAtom(environmentIds));
   const updateStates = useAtomValue(environmentUpdateStatesAtom(environmentIds));
@@ -87,24 +77,11 @@ export function useUpdateEverything(
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
   }));
-  // Servers follow the registry only when this app updates in the same run, so they never move
-  // ahead of it. Preview builds have no registry track. A managed fleet can install from an update
-  // mirror that trails the registry, so it keeps the version this app found.
-  const registry = useAtomValue(
-    lookUpNewest &&
-      localUpdateVersion !== null &&
-      cliReleaseChannelOf(APP_VERSION) !== "preview" &&
-      machines.every((machine) => machine.serverConfig?.managedPolicy === undefined)
-      ? npmReleaseAtom(desktopUpdateChannelOf(APP_VERSION))
-      : noRegistryLookupAtom,
-  );
-  const targetVersion = resolveFleetTargetVersion(
-    localUpdateVersion ?? APP_VERSION,
-    AsyncResult.isSuccess(registry) ? (registry.value?.version ?? null) : null,
-  );
+  // This app's own feed decides, so servers never move ahead of it.
+  const targetVersion = localUpdateVersion ?? APP_VERSION;
   const { targets: servers, skipped } = channelSwitch
     ? collectChannelSwitchTargets(machines, channelSwitch, resolve)
-    : collectServerUpdateTargets(machines, targetVersion, resolve);
+    : collectServerUpdateTargets(machines, targetVersion, resolve, appTrack);
   // Track-only hosts save a setting and restart nothing, so they are neither listed nor counted.
   const moving = servers.filter((server) => server.trackOnly !== true);
   const restarts = collectRestartingMachines(machines, moving, localUpdateVersion !== null);

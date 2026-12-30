@@ -58,7 +58,7 @@ export function PullRequestGuideTab({
 }) {
   const gt = useGT();
   const resolve = useMessages();
-  const { query, data, running, canWrite, write } = useReviewGuideWriter({
+  const { query, data, running, canWrite, offReason, write } = useReviewGuideWriter({
     environmentId,
     reference,
     title,
@@ -142,6 +142,9 @@ export function PullRequestGuideTab({
               : resolve(FAILURE_HINT)}
         </p>
         {writeButton(failure === null ? gt`Write guide` : gt`Try again`, "sm")}
+        {offReason === null ? null : (
+          <p className="max-w-md text-xs text-warning-foreground">{offReason}</p>
+        )}
         {failure === null || running ? null : <FailureDetails detail={failure} />}
       </div>
     );
@@ -155,7 +158,11 @@ export function PullRequestGuideTab({
           {running ? (
             gt`Rewriting this guide. You will be told when the new one is ready.`
           ) : failure === null ? (
-            gt`Written before the latest push.`
+            offReason === null ? (
+              gt`Written before the latest push.`
+            ) : (
+              `${gt`Written before the latest push.`} ${offReason}`
+            )
           ) : (
             <>
               {gt`Could not rewrite this guide. Check the review guide model in Settings → Source control.`}

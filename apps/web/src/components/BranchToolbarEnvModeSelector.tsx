@@ -1,17 +1,17 @@
 import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
-import { FolderGit2Icon, FolderGitIcon, FolderIcon } from "lucide-react";
+import { BoxIcon, FolderGitIcon, FolderIcon } from "lucide-react";
 import { memo, type MouseEvent as ReactMouseEvent } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
 import {
-  resolveCurrentWorkspaceLabel,
-  resolveEnvModeLabel,
-  resolveLockedWorkspaceLabel,
+  resolveHostWorkspaceLabel,
+  resolveWorkspaceLabel,
   type EnvMode,
 } from "./BranchToolbar.logic";
+import { WorkspaceItemContent } from "./WorkspaceItemContent";
+import type { VmWorkspaceOption } from "./vmIsolation.logic";
 import { useComposerMenuProps } from "./chat/composerEventScope";
-import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import {
   Select,
   SelectGroup,
@@ -25,7 +25,7 @@ import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-const PREVIOUS_WORKTREE_SELECT_VALUE = "previous-worktree";
+const ENV_MODES: ReadonlyArray<EnvMode> = ["worktree", "local"];
 
 interface BranchToolbarEnvModeSelectorProps {
   forceNewWorktree?: boolean;
@@ -33,9 +33,9 @@ interface BranchToolbarEnvModeSelectorProps {
   effectiveEnvMode: EnvMode;
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: EnvMode) => void;
-  previousWorktreeLabel?: string | null;
-  previousWorktreeBranch?: string | null;
-  onUsePreviousWorktree?: () => void;
+  /** An old thread that ran on the host: it can only be read. */
+  hostThread?: boolean;
+  vmOption: VmWorkspaceOption | null;
 }
 
 export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSelector({
@@ -44,9 +44,8 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   effectiveEnvMode,
   activeWorktreePath,
   onEnvModeChange,
-  previousWorktreeLabel,
-  previousWorktreeBranch = null,
-  onUsePreviousWorktree,
+  hostThread = false,
+  vmOption,
 }: BranchToolbarEnvModeSelectorProps) {
   const gt = useGT();
   const m = useMessages();
@@ -55,17 +54,15 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
     useAtomValue(primaryServerKeybindingsAtom),
     "composer.workspace",
   );
-  const showPreviousWorktree = Boolean(previousWorktreeLabel && onUsePreviousWorktree);
-  const envModeItems = [
-    {
-      value: "local",
-      label: resolveCurrentWorkspaceLabel(activeWorktreePath, m),
-    },
-    { value: "worktree", label: resolveEnvModeLabel("worktree", m) },
-    ...(showPreviousWorktree && previousWorktreeLabel
-      ? [{ value: PREVIOUS_WORKTREE_SELECT_VALUE, label: previousWorktreeLabel }]
-      : []),
-  ];
+  const note = vmOption?.note ?? null;
+  const label = hostThread
+    ? resolveHostWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
+    : resolveWorkspaceLabel({ started: envLocked, envMode: effectiveEnvMode }, m);
+  const WorkspaceIcon = !hostThread ? BoxIcon : activeWorktreePath ? FolderGitIcon : FolderIcon;
+  const envModeItems = ENV_MODES.map((envMode) => ({
+    value: envMode,
+    label: resolveWorkspaceLabel({ started: false, envMode }, m),
+  }));
 
   const stopContextMenuMouseDown = (event: ReactMouseEvent) => {
     if (event.button !== 0 || event.ctrlKey) {
@@ -73,25 +70,15 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
     }
   };
 
-  if (envLocked || forceNewWorktree) {
+  if (envLocked || forceNewWorktree || hostThread) {
     const lockedRow = (
       <span
         className="inline-flex h-7 min-w-0 items-center gap-1.5 border border-transparent px-1.75 font-normal text-muted-foreground/70 text-sm sm:h-6 sm:text-xs"
         data-composer-context-control
       >
-        {activeWorktreePath ? (
-          <FolderGitIcon className="size-3" />
-        ) : effectiveEnvMode === "worktree" ? (
-          <FolderGit2Icon className="size-3" />
-        ) : (
-          <FolderIcon className="size-3" />
-        )}
+        <WorkspaceIcon className="size-3" />
         <ComposerContextLabel>
-          <bdi dir="ltr">
-            {forceNewWorktree
-              ? resolveEnvModeLabel("worktree", m)
-              : resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)}
-          </bdi>
+          <bdi dir="ltr">{label}</bdi>
         </ComposerContextLabel>
       </span>
     );
@@ -100,12 +87,12 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       <SharedTooltipTrigger
         render={lockedRow}
         label={
-          forceNewWorktree ? (
-            gt`Each model starts in its own worktree.`
-          ) : activeWorktreePath ? (
+          hostThread && activeWorktreePath ? (
             <bdi dir="ltr">{activeWorktreePath}</bdi>
+          ) : hostThread ? (
+            label
           ) : (
-            resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)
+            (note ?? label)
           )
         }
       />
@@ -116,13 +103,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
     <Select
       modal={false}
       value={effectiveEnvMode}
-      onValueChange={(value: string | null) => {
-        if (value === PREVIOUS_WORKTREE_SELECT_VALUE) {
-          onUsePreviousWorktree?.();
-          return;
-        }
-        onEnvModeChange(value as EnvMode);
-      }}
+      onValueChange={(value: string | null) => onEnvModeChange(value as EnvMode)}
       items={envModeItems}
     >
       <SharedTooltipTrigger
@@ -138,20 +119,12 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         }
         label={
           <>
-            {effectiveEnvMode === "worktree"
-              ? resolveEnvModeLabel("worktree", m)
-              : resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
+            {label}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
           </>
         }
       >
-        {effectiveEnvMode === "worktree" ? (
-          <FolderGit2Icon className="size-3" />
-        ) : activeWorktreePath ? (
-          <FolderGitIcon className="size-3" />
-        ) : (
-          <FolderIcon className="size-3" />
-        )}
+        <WorkspaceIcon className="size-3" />
         <ComposerContextLabel>
           <SelectValue />
         </ComposerContextLabel>
@@ -159,33 +132,21 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       <SelectPopup
         alignItemWithTrigger={false}
         {...composerFloatingLayerProps}
-        className={showPreviousWorktree ? "w-[min(21rem,calc(100vw-2rem))]" : undefined}
+        className={note ? "w-[min(21rem,calc(100vw-2rem))]" : undefined}
       >
         <SelectGroup>
           <SelectGroupLabel>
             <T>Workspace</T>
           </SelectGroupLabel>
-          <SelectItem value="local">
-            <span className="inline-flex items-center gap-1.5">
-              {activeWorktreePath ? (
-                <FolderGitIcon className="size-3" />
-              ) : (
-                <FolderIcon className="size-3" />
-              )}
-              {resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
-            </span>
-          </SelectItem>
-          <SelectItem value="worktree">
-            <span className="inline-flex items-center gap-1.5">
-              <FolderGit2Icon className="size-3" />
-              {resolveEnvModeLabel("worktree", m)}
-            </span>
-          </SelectItem>
-          {showPreviousWorktree && previousWorktreeLabel ? (
-            <SelectItem value={PREVIOUS_WORKTREE_SELECT_VALUE}>
-              <PreviousWorktreeItemContent branch={previousWorktreeBranch} />
+          {envModeItems.map((item) => (
+            <SelectItem
+              key={item.value}
+              value={item.value}
+              disabled={(vmOption?.disabledReason ?? null) !== null}
+            >
+              <WorkspaceItemContent icon={BoxIcon} label={item.label} note={note} />
             </SelectItem>
-          ) : null}
+          ))}
         </SelectGroup>
       </SelectPopup>
     </Select>

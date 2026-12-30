@@ -18,7 +18,12 @@ import {
   safeDecodeURIComponent,
 } from "@t3tools/shared/markdownLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
-import { isHostPath, isWindowsDrivePath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import {
+  isHostPath,
+  isWindowsDrivePath,
+  resolveWorkspaceFilePath,
+  workspaceRelativeFilePath,
+} from "@t3tools/shared/path";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   SOURCE_CONTROL_MEDIA_ASSET,
@@ -35,6 +40,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2MessageMediaSizes } from "@t3tools/contracts/orchestrationV2";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ThreadPullRequestKey } from "@t3tools/contracts/threadPullRequest";
+import { threadVmId, vmWorkspaceCwd, isVmThreadFolderFile } from "@t3tools/contracts/vm";
 import { chatMarkdownImageSource } from "@t3tools/shared/markdownHast";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -158,6 +164,13 @@ import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import {
+  ContentThreadContext,
+  HostFilesContext,
+  useHostFiles,
+  useMayLoad,
+  useVmThreadFolder,
+} from "../state/vmThread";
 import { cn } from "../lib/utils";
 import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, startPanelOpen, useRightPanelStore } from "../rightPanelStore";
@@ -171,11 +184,17 @@ import {
 } from "./chat/rightPanelSurfacePreload";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
-import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
+import {
+  readThreadCheckpointSummaries,
+  readThreadShell,
+  useProjects,
+  useQuietThreadShellSelector,
+} from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { shellEnvironment } from "../state/shell";
 import { assetEnvironment } from "../state/assets";
 import {
+  readEnvironmentHttpUnavailable,
   readEnvironmentScope,
   readPreparedConnection,
   useEnvironmentScope,
@@ -207,6 +226,7 @@ import {
   useOpenChangeRequestLink,
 } from "~/lib/openPullRequestLink";
 import { textDirection } from "~/textDirection";
+import { guestLoopbackAddress } from "../browser/guestLoopback";
 import { useOpenLink } from "../browser/useOpenLink";
 import { loopbackWebPort, useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
@@ -758,7 +778,7 @@ function useChatMarkdownState(
     text,
     tree,
     inline = false,
-    cwd,
+    cwd: callerCwd,
     agentDirectories,
     threadRef,
     pullRequestPanelRef,
@@ -770,7 +790,7 @@ function useChatMarkdownState(
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
     onRunShellCommand,
-    imageBaseDir,
+    imageBaseDir: callerImageBaseDir,
     mediaSizes,
     workspaceMutationId,
     onImageExpand,
@@ -783,6 +803,18 @@ function useChatMarkdownState(
 ) {
   const gt = useGT();
   const messages = useMessages();
+  // A VM thread's paths are in its guest; the same path on the host is another file. So whichever
+  // host folder the caller names, they resolve in the guest's workspace.
+  const hostFiles = useHostFiles(threadRef);
+  const mayLoad = useMayLoad(threadRef);
+  const guestFolder = useVmThreadFolder(threadRef);
+  const cwd = hostFiles || callerCwd === undefined ? callerCwd : guestFolder;
+  const imageBaseDir =
+    hostFiles ||
+    (callerImageBaseDir !== undefined &&
+      workspaceRelativeFilePath(callerImageBaseDir, guestFolder) !== null)
+      ? callerImageBaseDir
+      : undefined;
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const markdownRef = useRef<HTMLElement>(null);
@@ -842,6 +874,7 @@ function useChatMarkdownState(
   const downloadFile = useFileDownload(environmentId);
   const copyFile = useFileCopy(environmentId);
   const canUseShellActions =
+    hostFiles &&
     canOperateHost &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
   const openMarkdownMedia = (
@@ -859,7 +892,9 @@ function useChatMarkdownState(
         // Read the connection on click; reconnect replaces it, and subscriptions would refresh every markdown
         // context.
         httpBaseUrl:
-          environmentId === null ? undefined : readPreparedConnection(environmentId)?.httpBaseUrl,
+          environmentId === null || readEnvironmentHttpUnavailable(environmentId)
+            ? undefined
+            : readPreparedConnection(environmentId)?.httpBaseUrl,
         createAssetUrl,
         onOpenFile: threadRef
           ? (path) =>
@@ -922,10 +957,12 @@ function useChatMarkdownState(
     isMacOS,
     serverBrowser,
     windowsDrivePaths,
-    homeDirectory,
+    homeDirectory: hostHomeDirectory,
   } = useAtomValue(markdownServerConfigFieldsAtom(environmentId));
+  const homeDirectory = hostFiles ? hostHomeDirectory : undefined;
   const canPreviewFiles =
     threadRef !== undefined &&
+    hostFiles &&
     canOperatePreview &&
     (isPreviewSupportedInRuntime() || serverBrowser);
   const revealInFileManagerLabel =
@@ -1004,9 +1041,12 @@ function useChatMarkdownState(
     startDeferredChangeRequestLinkOpen(pullRequestPanelRef ?? threadRef);
   const openIssueLink = useOpenIssueLink(threadRef, pullRequestPanelRef);
   const openDeferredMarkdownLink = useOpenLink(threadRef);
-  const openInSystemBrowser = useOpenInSystemBrowser(environmentId);
+  const openInSystemBrowser = useOpenInSystemBrowser(environmentId, hostFiles);
   const openExternalLink = (href: string) =>
-    openInSystemBrowser(href).catch((cause: unknown) => {
+    (hostFiles || guestLoopbackAddress(href) === null
+      ? openInSystemBrowser(href)
+      : openDeferredMarkdownLink(href)
+    ).catch((cause: unknown) => {
       reportMarkdownActionFailure({ operation: "open-link-external", target: href }, cause);
       toastManager.add(
         stackedThreadToast({
@@ -1115,6 +1155,27 @@ function useChatMarkdownState(
     // A `./` path names its file exactly: never searched for, but an agent's folder can have it.
     const exactPath = workspaceRelativePath.replace(/^(?:\.[\\/]+)+/, "");
     if (workspaceLinkLookupQuery(exactPath, cwd) === null) return null;
+    const searchRoot = async (root: string, searchCwd = root) => {
+      const rootQuery = workspaceLinkLookupQuery(workspaceRelativePath, root);
+      if (rootQuery === null) return { root, entries: [] };
+      const result = await searchProjectEntries({
+        environmentId,
+        input: {
+          cwd: searchCwd,
+          query: rootQuery,
+          limit: WORKSPACE_BASENAME_LOOKUP_LIMIT,
+          kind: "file",
+        },
+      });
+      return { root, entries: result._tag === "Success" ? result.value.entries : [] };
+    };
+    if (!hostFiles) {
+      if (!threadRef) return null;
+      const { entries } = await searchRoot(cwd, vmWorkspaceCwd(threadRef.threadId));
+      return entries.some((entry) => entry.path === exactPath)
+        ? exactPath
+        : pickWorkspaceLinkMatch(workspaceRelativePath, cwd, entries);
+    }
     const basenameLookup = needsWorkspaceBasenameLookup(workspaceRelativePath);
     // Search can be truncated or still scanning, so it cannot rule out the literal
     // path. A path with a folder opens as written whenever it exists.
@@ -1125,20 +1186,6 @@ function useChatMarkdownState(
       });
       if (metadata._tag !== "Success" || metadata.value.entries[0] !== null) return null;
     }
-    const searchRoot = async (root: string) => {
-      const rootQuery = workspaceLinkLookupQuery(workspaceRelativePath, root);
-      if (rootQuery === null) return { root, entries: [] };
-      const result = await searchProjectEntries({
-        environmentId,
-        input: {
-          cwd: root,
-          query: rootQuery,
-          limit: WORKSPACE_BASENAME_LOOKUP_LIMIT,
-          kind: "file",
-        },
-      });
-      return { root, entries: result._tag === "Success" ? result.value.entries : [] };
-    };
     const own = await searchRoot(cwd);
     const ownMatch = pickWorkspaceLinkMatch(workspaceRelativePath, cwd, own.entries);
     if (ownMatch !== null) return ownMatch;
@@ -1163,7 +1210,7 @@ function useChatMarkdownState(
       if (metadata._tag !== "Success" || metadata.value.entries[0] !== null) return null;
     }
     if (otherRoots.length > 0) {
-      projectSearches = await Promise.all(otherRoots.map(searchRoot));
+      projectSearches = await Promise.all(otherRoots.map((root) => searchRoot(root)));
       const projectMatch = pickProjectLinkMatch(workspaceRelativePath, [own, ...projectSearches]);
       if (projectMatch !== null) return projectMatch;
     }
@@ -1196,12 +1243,29 @@ function useChatMarkdownState(
       (directories.git ? findIn([directories.git]) : null)
     );
   };
+  // Subscribed: a subagent's shell can arrive after its text.
+  const guestVmId = useQuietThreadShellSelector(hostFiles ? null : (threadRef ?? null), (shell) =>
+    shell?.isolation === "vm" ? threadVmId(shell) : null,
+  );
+  // A subagent's links open in its parent's panel, which reads the parent's VM. The same path in
+  // another VM is another file, so unless both are known to share one, the links are copy-only.
+  const panelReadsGuest = () => {
+    if (!threadRef) return false;
+    const panelRef = rightPanelHostRef(threadRef);
+    if (scopedThreadKey(panelRef) === scopedThreadKey(threadRef)) return true;
+    const panel = readThreadShell(panelRef);
+    return (
+      panelRef.environmentId === threadRef.environmentId &&
+      panel?.isolation === "vm" &&
+      guestVmId === threadVmId(panel)
+    );
+  };
   const openFileInPanel = (
     fileLinkMeta: MarkdownFileLinkMeta,
     panelPath: string,
     isDirectory: boolean,
   ) => {
-    if (!threadRef) return;
+    if (!threadRef || (!hostFiles && !panelReadsGuest())) return;
     if (isDirectory) {
       useRightPanelStore
         .getState()
@@ -1261,8 +1325,9 @@ function useChatMarkdownState(
         cwd,
         findWorkspaceMatch: () => findWorkspaceFileMatch(fileLinkMeta),
       });
-    const isAppBundle = isMacOS && fileLinkMeta.filePath.endsWith(".app");
+    const isAppBundle = hostFiles && isMacOS && fileLinkMeta.filePath.endsWith(".app");
     const canOpenApp =
+      hostFiles &&
       environmentId !== null &&
       isAppBundle &&
       isClientHost &&
@@ -1273,12 +1338,17 @@ function useChatMarkdownState(
       mediaMimeTypeFromExtension(
         fileLinkMeta.basename.slice(fileLinkMeta.basename.lastIndexOf(".")),
       ) !== null;
-    const panelPath =
+    const workspacePath =
       fileLinkMeta.workspaceRelativePath !== null
         ? projectPanelPath(fileLinkMeta.workspaceRelativePath)
-        : !canPreviewMedia && isHostPath(fileLinkMeta.filePath)
-          ? fileLinkMeta.filePath
-          : null;
+        : null;
+    const panelPath = hostFiles
+      ? (workspacePath ??
+        (!canPreviewMedia && isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null))
+      : panelReadsGuest()
+        ? (workspacePath ??
+          (isVmThreadFolderFile(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null))
+        : null;
 
     return (
       <MarkdownFileLink
@@ -1313,7 +1383,7 @@ function useChatMarkdownState(
                   environmentId,
                   input: { cwd: (await resolveHostPath()).absolutePath, editor: "file-manager" },
                 })
-            : canUseShellActions
+            : canUseShellActions && preferredEditor !== null
               ? async () =>
                   openInPreferredEditor(
                     markdownFileEditorTarget(fileLinkMeta, await resolveHostPath()),
@@ -1329,7 +1399,7 @@ function useChatMarkdownState(
         onOpenInPanel={(path, isDirectory) => openFileInPanel(fileLinkMeta, path, isDirectory)}
         resolveOpenInDiff={() => resolveOpenInDiff(fileLinkMeta)}
         onOpenMedia={
-          threadRef && canPreviewMedia
+          threadRef && hostFiles && canPreviewMedia
             ? () => openMarkdownMedia(mediaPath, async () => (await resolveHostPath()).absolutePath)
             : undefined
         }
@@ -1341,7 +1411,7 @@ function useChatMarkdownState(
         }
         revealLabel={revealInFileManagerLabel}
         onDownload={
-          downloadFile && cwd && !isAppBundle
+          downloadFile && hostFiles && cwd && !isAppBundle
             ? () =>
                 downloadFile(
                   cwd,
@@ -1350,7 +1420,7 @@ function useChatMarkdownState(
             : undefined
         }
         onCopyFile={
-          copyFile && cwd && !isAppBundle
+          copyFile && hostFiles && cwd && !isAppBundle
             ? () =>
                 copyFile(
                   cwd,
@@ -1374,6 +1444,7 @@ function useChatMarkdownState(
     canOperateHost,
     canOperatePreview,
     cwd,
+    callerCwd,
     diffThemeName,
     environmentId,
     expandMedia,
@@ -1383,6 +1454,8 @@ function useChatMarkdownState(
     renderContextReference,
     headingLevelOffset,
     homeDirectory,
+    hostFiles,
+    mayLoad,
     imageBaseDir,
     mediaSizes,
     workspaceMutationId,
@@ -1651,6 +1724,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
       fileLinkChip,
       renderContextReference,
       windowsDrivePaths,
+      hostFiles,
+      mayLoad,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
@@ -1712,7 +1787,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
     // Prose is linked by its shape alone. On a host that cannot open drive paths, `C:\x` names a
     // file on another machine, so it stays text instead of a chip that opens nothing.
     if (windowsDrivePaths === false && "data-bare-drive-path" in props) return children;
-    const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
+    // An editor link opens its path on this computer, where a guest's path names another file.
+    const guestEditorLink = !hostFiles && href !== undefined && isLocalEditorFileHref(href);
+    const normalizedHref = href
+      ? normalizeMarkdownLinkHrefKey(guestEditorLink ? `file://${new URL(href).pathname}` : href)
+      : "";
     if (
       sourceControlContent &&
       (parseMarkdownFileLink(normalizedHref) || isLocalEditorFileHref(normalizedHref))
@@ -1723,6 +1802,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
         ? (markdownFileLinkMetaByHref.get(normalizedHref) ??
           resolveMarkdownFileLinkMeta(normalizedHref, cwd, imageBaseDir ?? cwd, homeDirectory))
         : null;
+    if (!fileLinkMeta && guestEditorLink) return <span>{children}</span>;
     if (!fileLinkMeta) {
       const faviconHost = resolveExternalWebLinkHost(href);
       const hasText = hastHasText(node);
@@ -1766,6 +1846,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
           ? null
           : { environmentId, input: issueTarget.ref };
       const isSameDocumentLink = href?.startsWith("#") ?? false;
+      // Only the browser panel leads to a guest's loopback address. Any other route ends at this
+      // device's, or the host's.
+      const guestLoopback =
+        !hostFiles &&
+        href !== undefined &&
+        !isSameDocumentLink &&
+        guestLoopbackAddress(href) !== null;
       const onClick = props.onClick;
       const onPointerEnter = props.onPointerEnter;
       const onFocus = props.onFocus;
@@ -1787,7 +1874,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
                 }
               : undefined;
       const canOpenInPreview =
-        canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId));
+        canOperatePreview && hostFiles && Boolean(threadRef && isPreviewAvailableFor(threadRef));
       const linkChildren = <MarkdownLinkContext value>{children}</MarkdownLinkContext>;
       const link = (
         <a
@@ -1795,6 +1882,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
           className={cn(props.className, pullRequestAutolink === "commit" && "font-mono")}
           data-markdown-copy={pullRequestCopy}
           data-markdown-image-link={!hasText || undefined}
+          // The image gallery shows linked images too, and paging to one is no click on it.
+          data-load-blocked={
+            (faviconHost !== null && !mayLoad(resolveProtocolRelativeMediaUrl(href!))) || undefined
+          }
           href={href}
           target={isSameDocumentLink ? undefined : "_blank"}
           rel={isSameDocumentLink ? undefined : "noopener noreferrer"}
@@ -1818,6 +1909,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
             onClick?.(event);
             if (isSameDocumentLink && href) {
               handleMarkdownFragmentClick(event, href);
+              return;
+            }
+            if (href && guestLoopback) {
+              event.preventDefault();
+              event.stopPropagation();
+              void openExternalLink(href);
               return;
             }
             if (
@@ -1888,7 +1985,11 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (
               event.button !== 1 ||
               !href ||
-              !((isElectron && isLocalEditorFileHref(href)) || loopbackWebPort(href) !== null)
+              !(
+                (isElectron && isLocalEditorFileHref(href)) ||
+                guestLoopback ||
+                loopbackWebPort(href) !== null
+              )
             )
               return;
             event.preventDefault();
@@ -2042,7 +2143,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const {
       expandMedia,
       cwd,
+      callerCwd,
       environmentId,
+      hostFiles,
       sourceControlContent,
       sourceControlMediaRepository,
       homeDirectory,
@@ -2050,6 +2153,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       mediaSizes,
       threadRef,
       workspaceMutationId,
+      mayLoad,
       renderContextReference,
       fileLinkChip,
       resolvedTheme,
@@ -2076,6 +2180,28 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const authoredSizeStyle = authoredImageSizeStyle(width, height);
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
     const mediaKind = mediaKindFromPath(classifiedSrc);
+    const directUri = imageSource._tag === "Direct" ? imageSource.uri : null;
+    const directUrl = directUri === null ? null : resolveProtocolRelativeMediaUrl(directUri);
+    // The forge's own files in its pull requests, which the server gets with the user's sign-in.
+    const hostMediaUrl =
+      !sourceControlContent ||
+      callerCwd === undefined ||
+      environmentId === null ||
+      directUrl === null ||
+      mediaKind === "audio"
+        ? null
+        : (sourceControlClients.mediaUrl(directUrl)?.fetchUrl ?? null);
+    if (directUrl !== null && hostMediaUrl === null && !mayLoad(directUrl)) {
+      return (
+        <ChatMarkdownImageFallback
+          alt={altText}
+          copyMarkdown={copyMarkdown}
+          kind={mediaKind ?? "image"}
+          // A guest's loopback address leads nowhere from here.
+          blockedUrl={guestLoopbackAddress(directUrl) === null ? directUrl : undefined}
+        />
+      );
+    }
     if (sourceControlContent && imageSource._tag === "WorkspaceFile") {
       return (
         <ChatMarkdownImageFallback
@@ -2085,7 +2211,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
         />
       );
     }
-    if (mediaKind === "audio") {
+    // The guest's media opens in the Files panel, like its other files.
+    const guestFile = !hostFiles && imageSource._tag === "WorkspaceFile";
+    if (mediaKind === "audio" && !guestFile) {
       const filePath = imageSource._tag === "WorkspaceFile" ? imageSource.path : null;
       const segment = (filePath ?? classifiedSrc.split(/[?#]/, 1)[0] ?? "").split(/[\\/]/).at(-1);
       const name =
@@ -2117,7 +2245,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
         />
       );
     }
-    if (shouldRenderMarkdownImageAsFileLink(imageSource, mediaKind)) {
+    if (guestFile || shouldRenderMarkdownImageAsFileLink(imageSource, mediaKind)) {
       const fileLinkMeta = resolveMarkdownFileLinkMeta(
         srcString,
         cwd,
@@ -2130,16 +2258,18 @@ const CHAT_MARKDOWN_COMPONENTS = {
       }
       if (fileLinkMeta) return fileLinkChip(fileLinkMeta, copyMarkdown, false, srcString);
     }
+    if (guestFile || mediaKind === "audio") {
+      return (
+        <ChatMarkdownImageFallback
+          alt={altText}
+          copyMarkdown={copyMarkdown}
+          kind={mediaKind ?? "image"}
+        />
+      );
+    }
     const kind = mediaKind ?? "image";
-    const directUri = imageSource._tag === "Direct" ? imageSource.uri : null;
-    const hostMediaUrl =
-      directUri === null
-        ? null
-        : (sourceControlClients.mediaUrl(resolveProtocolRelativeMediaUrl(directUri))?.fetchUrl ??
-          null);
     if (
-      sourceControlContent &&
-      cwd !== undefined &&
+      callerCwd !== undefined &&
       environmentId !== null &&
       directUri !== null &&
       hostMediaUrl !== null
@@ -2149,7 +2279,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           environmentId={environmentId}
           resource={{
             _tag: SOURCE_CONTROL_MEDIA_ASSET,
-            cwd,
+            cwd: callerCwd,
             url: hostMediaUrl,
             ...(sourceControlMediaRepository ? { repository: sourceControlMediaRepository } : {}),
           }}
@@ -2661,6 +2791,7 @@ function ChatMarkdown({
       canSplitStreamingBlocks ? streamingBlocks : undefined,
     );
   const searching = use(MarkdownFindContext);
+  const contentThread = use(ContentThreadContext);
   const Root = inline ? "span" : "div";
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
@@ -2723,7 +2854,13 @@ function ChatMarkdown({
       onCopy={handleCopy}
       onDoubleClick={selectInlineCode}
     >
-      <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
+      <HostFilesContext value={componentState.hostFiles}>
+        <ContentThreadContext value={props.threadRef ?? contentThread}>
+          <ChatMarkdownRendererContext value={componentState}>
+            {sources}
+          </ChatMarkdownRendererContext>
+        </ContentThreadContext>
+      </HostFilesContext>
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
       ) : null}

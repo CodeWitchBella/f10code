@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { splitThreadNames } from "@t3tools/client-runtime/thread-origin";
+import { viewedImageMarkdownSource } from "@t3tools/shared/markdownLinks";
 import { useSyncLayout } from "@legendapp/list/react";
 import { Link } from "@tanstack/react-router";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
@@ -40,13 +41,14 @@ import {
   workLogEntryIsToolLike,
 } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
-import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
+import { ChatMarkdownAssetImage, markdownDestination } from "./ChatMarkdownMedia";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { findRevealRef } from "./markdownFindContext";
 import { workGroupImageGallery } from "./markdownImageGallery";
 import { McpSignInAction } from "./McpSignInAction";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 import { McpSignInCard } from "./McpSignInCard";
+import { NetworkBlockedAllowAction } from "./NetworkBlockedAllowAction";
 import * as DateTime from "effect/DateTime";
 import {
   ChevronRightIcon,
@@ -60,6 +62,7 @@ import { Button, InlineButton } from "../ui/button";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
+import { useHostFiles } from "../../state/vmThread";
 import { useThreadTitle } from "../../state/threadTitles";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
@@ -378,8 +381,25 @@ export function ViewedImagesTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "viewed-images" }>;
 }) {
-  const { threadRef, workspaceRoot, onImageExpand } = use(TimelineRowCtx);
+  const { threadRef, workspaceRoot, markdownCwd, onImageExpand } = use(TimelineRowCtx);
+  const hostFiles = useHostFiles(threadRef);
   if (!threadRef) return null;
+  // The Files panel opens a guest's images, as it does its other files.
+  if (!hostFiles) {
+    return (
+      <div className="flex flex-wrap items-start gap-2 px-0.5">
+        {row.images.map(({ path }) => (
+          <div key={path}>
+            <ChatMarkdown
+              text={`![](${markdownDestination(viewedImageMarkdownSource(path))})`}
+              cwd={markdownCwd}
+              threadRef={threadRef}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-start gap-2 px-0.5" data-image-gallery>
       {row.images.map(({ path, pending, dimensions }) => {
@@ -409,6 +429,7 @@ export function ViewedImagesTimelineRow({
 function WorkEntryLogRow(props: WorkEntryRowProps) {
   const { workEntry, workspaceRoot, displayLabel, groupAnchorKey } = props;
   const ctx = use(TimelineRowCtx);
+  const hostFiles = useHostFiles(ctx.threadRef);
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
@@ -611,7 +632,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     : null;
   const viewedImagePath = workEntryViewedImagePath(workEntry);
   const payload = workEntry.structuredPayload;
-  const mcpSignIn =
+  const noticeAction =
     payload?.type === "system_notice" &&
     payload.mcpSignIn !== undefined &&
     payload.providerThreadId !== null ? (
@@ -621,6 +642,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         providerThreadId={payload.providerThreadId}
         server={payload.mcpSignIn.server}
         noticeAt={DateTime.toEpochMillis(payload.updatedAt)}
+      />
+    ) : payload?.type === "system_notice" && payload.networkBlocked !== undefined ? (
+      <NetworkBlockedAllowAction
+        threadRef={scopeThreadRef(ctx.activeThreadEnvironmentId, payload.threadId)}
+        blocked={payload.networkBlocked}
       />
     ) : null;
   const skill =
@@ -634,7 +660,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? (skill.args ?? null)
       : undefined;
   const viewedImage =
-    viewedImagePath && threadRef
+    viewedImagePath && threadRef && hostFiles
       ? resolveViewedImageAsset(viewedImagePath, {
           threadId: threadRef.threadId,
           workspaceRoot,
@@ -783,7 +809,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <span
               ref={commandNotice ? undefined : labelRef}
               className={cn(
-                answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
+                answerPreview || noticeAction ? "min-w-0" : "min-w-0 flex-1",
                 wrapLabel
                   ? "whitespace-pre-wrap wrap-anywhere"
                   : commandNotice
@@ -832,7 +858,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 {answerPreview}
               </span>
             ) : null}
-            {mcpSignIn}
+            {noticeAction}
           </p>
         </div>
       }

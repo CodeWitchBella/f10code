@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
+  ExecutionEnvironmentDescriptor,
   ServerInstallation,
   ServerSelfUpdateCapability,
 } from "@t3tools/contracts/environment";
@@ -35,12 +36,13 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { serverEnvironment, updateOutdatedServer } from "~/state/server";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useAppReleaseTrack } from "~/state/appReleaseTrack";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
 import { ManagedControl } from "./ManagedPolicy";
 import { manualServerUpdateCommand } from "~/versionSkew";
-import { crossesReleaseTrack } from "@t3tools/shared/cliRelease";
+import { crossesReleaseTrack, type ReleaseTrack } from "@t3tools/shared/cliRelease";
 import { Button } from "./ui/button";
 import { toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -68,20 +70,23 @@ function readUpdatesDenial(environmentId: EnvironmentId, m: M): string | undefin
   );
 }
 
-/** Hosts refuse a Stable/Nightly crossing outside a track switch, which checks the database first. */
+/** Only a track switch moves a Stable server to a Nightly build. Hosts also refuse a crossing between
+ * versions that name different tracks. */
 function refusedCrossing(
   target: {
     readonly selfUpdate: ServerSelfUpdateCapability | null;
     readonly targetVersion: string;
     readonly channel?: DesktopUpdateChannel | undefined;
   },
-  serverVersion: string | undefined,
+  server: ExecutionEnvironmentDescriptor | undefined,
+  appTrack: ReleaseTrack,
 ): boolean {
   return (
     target.channel === undefined &&
     target.selfUpdate !== null &&
-    serverVersion !== undefined &&
-    crossesReleaseTrack(serverVersion, target.targetVersion)
+    server !== undefined &&
+    ((appTrack === "nightly" && server.releaseTrack === "latest") ||
+      crossesReleaseTrack(server.serverVersion, target.targetVersion))
   );
 }
 
@@ -226,6 +231,7 @@ export function ServerUpdatesAction({
   const messages = useMessages();
   const update = useServerUpdate();
   const serverConfigs = useServerConfigs();
+  const appTrack = useAppReleaseTrack();
   const pending = useRef(false);
   const [isPending, setIsPending] = useState(false);
   const eligible = targets.filter(
@@ -234,7 +240,7 @@ export function ServerUpdatesAction({
       (target.selfUpdate !== "desktop-managed" || target.desktopAppUpdate) &&
       managedUpdatesDenial(serverConfigs.get(target.environmentId)?.managedPolicy, messages) ===
         undefined &&
-      !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment.serverVersion),
+      !refusedCrossing(target, serverConfigs.get(target.environmentId)?.environment, appTrack),
   );
   const handleUpdate = async () => {
     if (pending.current) return;
@@ -332,32 +338,26 @@ export function ServerUpdateAction({
   const gt = useGT();
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
-  const serverVersion = useServerConfigs().get(environmentId)?.environment.serverVersion;
+  const server = useServerConfigs().get(environmentId)?.environment;
+  const appTrack = useAppReleaseTrack();
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
   const update = useServerUpdate();
-  const updatesInstall =
-    installation?.kind === "npm-global" || installation?.kind === "t3-launcher";
   const { copyToClipboard } = useCopyToClipboard<{ command: string }>({
-    target: updatesInstall
-      ? {
-          target: "update command",
-          unavailableMessage: msg("Clipboard API is unavailable while copying update command."),
-          failureMessage: msg("Failed to copy update command to the clipboard."),
-        }
-      : {
-          target: "relaunch command",
-          unavailableMessage: msg("Clipboard API is unavailable while copying relaunch command."),
-          failureMessage: msg("Failed to copy relaunch command to the clipboard."),
-        },
+    target: {
+      target: "update command",
+      unavailableMessage: msg("Clipboard API is unavailable while copying update command."),
+      failureMessage: msg("Failed to copy update command to the clipboard."),
+    },
     onCopy: ({ command }) => {
       toastManager.add({
         type: "success",
-        title: updatesInstall ? gt`Update command copied` : gt`Relaunch command copied`,
-        description: updatesInstall
-          ? gt`Run \`${{ command }}\` on ${{ serverLabel }}, then restart t3 with your usual options.`
-          : gt`Stop t3 on ${{ serverLabel }}, then relaunch with \`${{ command }}\` using the same subcommand and options. This does not update an installed t3 command.`,
+        title: gt`Update command copied`,
+        description:
+          installation?.kind === "deb"
+            ? gt`Run \`${{ command }}\` on ${{ serverLabel }}. It also restarts the server.`
+            : gt`Run \`${{ command }}\` on ${{ serverLabel }}, then restart t3 with your usual options.`,
       });
     },
     onError: (error) => {
@@ -416,7 +416,7 @@ export function ServerUpdateAction({
     );
   }
 
-  if (refusedCrossing({ selfUpdate, targetVersion, channel }, serverVersion)) {
+  if (refusedCrossing({ selfUpdate, targetVersion, channel }, server, appTrack)) {
     return <CrossTrackNote />;
   }
 
@@ -424,9 +424,7 @@ export function ServerUpdateAction({
     selfUpdate === null ? manualServerUpdateCommand(targetVersion, installation) : null;
   const actionLabel =
     manualCommand !== null
-      ? updatesInstall
-        ? gt`Copy update command`
-        : gt`Copy relaunch command`
+      ? gt`Copy update command`
       : (label ?? gt({ context: "verb, updates the server" })`Update`);
   const onClick =
     manualCommand !== null

@@ -4,7 +4,6 @@ import {
   createRuntimeCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "./runtime";
@@ -24,16 +23,16 @@ export const connectPairing = createRuntimeCommand(connectionAtomRuntime, {
     ),
 });
 
-export const connectSshEnvironment = createRuntimeCommand(connectionAtomRuntime, {
-  label: "web:connection:connect-ssh",
+export const connectRtcPairing = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:connection:connect-rtc-pairing",
   scheduler: onboardingScheduler,
   concurrency: {
-    mode: "serial",
-    key: (input: { readonly target: DesktopSshEnvironmentTarget }) => JSON.stringify(input.target),
+    mode: "singleFlight",
+    key: (input: ConnectionOnboarding.RtcPairingInput) => input.pairingLink,
   },
-  execute: (input: ConnectionOnboarding.SshConnectionInput) =>
+  execute: (input: ConnectionOnboarding.RtcPairingInput) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
-      Effect.flatMap((onboarding) => onboarding.registerSsh(input)),
+      Effect.flatMap((onboarding) => onboarding.registerRtcPairing(input)),
     ),
 });
 
@@ -42,18 +41,5 @@ export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   execute: (input: { readonly host: string; readonly environmentId: EnvironmentId }) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
       Effect.flatMap((onboarding) => onboarding.reaches(input)),
-    ),
-});
-
-export const pairRouteDirectly = createRuntimeCommand(connectionAtomRuntime, {
-  label: "web:connection:pair-route-directly",
-  scheduler: onboardingScheduler,
-  concurrency: {
-    mode: "singleFlight",
-    key: (input: ConnectionOnboarding.DirectPairingInput) => input.routeId,
-  },
-  execute: (input: ConnectionOnboarding.DirectPairingInput) =>
-    ConnectionOnboarding.ConnectionOnboarding.pipe(
-      Effect.flatMap((onboarding) => onboarding.pairDirectly(input)),
     ),
 });

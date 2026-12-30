@@ -26,6 +26,7 @@ import type {
   ResponseContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
+import { threadGuestShareSummary } from "@t3tools/contracts/guestShare";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -799,22 +800,12 @@ export { readFileAsDataUrl } from "../lib/imageCompression";
 
 export { resolveSendEnvMode } from "@t3tools/shared/projectSettings";
 
+/** The fresh draft opened after a background send keeps the workspace choice. */
 export function resolveBackgroundDraftWorkspaceOptions(input: {
   envMode: DraftThreadEnvMode;
   branch: string | null;
-  startFromOrigin: boolean;
-}): {
-  envMode: DraftThreadEnvMode;
-  branch: string | null;
-  worktreePath: null;
-  startFromOrigin: boolean;
-} {
-  return {
-    envMode: input.envMode,
-    branch: input.branch,
-    worktreePath: null,
-    startFromOrigin: input.envMode === "worktree" && input.startFromOrigin,
-  };
+}) {
+  return { envMode: input.envMode, branch: input.branch, worktreePath: null };
 }
 
 export function cloneComposerImageForRetry(
@@ -1451,15 +1442,28 @@ export function makeThreadErrorSetter(input: {
   };
 }
 
-/** Why the model picker should disable a model, or null when it can be chosen. */
+/**
+ * Why the model picker should disable a model, or null when it can be chosen. `vmProviders` is
+ * set on a VM thread: only instances that can run its agent in the VM are offered.
+ */
 export function makeModelDisabledReason(
   context: Omit<
     Parameters<typeof getStartedThreadModelChangeBlockReason>[0],
     "nextModelSelection"
   > | null,
   resolve: MessageResolver = mSource,
+  vmProviders: ReadonlyArray<
+    Pick<ServerProvider, "instanceId" | "supportsVmIsolation">
+  > | null = null,
 ) {
   return (instanceId: ProviderInstanceId, model: string): string | null => {
+    if (
+      vmProviders !== null &&
+      vmProviders.find((provider) => provider.instanceId === instanceId)?.supportsVmIsolation !==
+        true
+    ) {
+      return resolve(msg("This provider can't run VM threads."));
+    }
     if (!context) return null;
     const reason = getStartedThreadModelChangeBlockReason(
       { ...context, nextModelSelection: { instanceId, model } },
@@ -1551,9 +1555,8 @@ export function planComposerTurn(input: {
   readonly sendEnvMode: DraftThreadEnvMode;
   readonly worktreePath: string | null;
   readonly activeThreadBranch: string | null;
+  /** False for a plain folder that tracks repositories: each starts from its own default branch. */
   readonly projectIsGitRepo: boolean | undefined;
-  /** For such a plain folder: the branch its repositories start from where they have it. */
-  readonly plainProjectBaseBranch?: string | undefined;
   /** The server launches a No project worktree request at its root, so it needs no base. */
   readonly isScratchProject: boolean;
   readonly resumeCompactionTokens: number | null;
@@ -1587,11 +1590,19 @@ export function planComposerTurn(input: {
       input.projectIsGitRepo === true &&
       !input.activeThreadBranch &&
       !input.isScratchProject,
+    // Without a branch the server would put the VM on the default one, and its pushes with it.
+    missingExistingBranch:
+      isFirstMessage &&
+      input.sendEnvMode === "local" &&
+      !input.worktreePath &&
+      input.projectIsGitRepo !== false &&
+      !input.activeThreadBranch &&
+      !input.isScratchProject,
     // Omit the base while repository detection is pending. `HEAD` uses each repository’s default branch.
     baseBranchForWorktree: !shouldCreateWorktree
       ? null
       : input.projectIsGitRepo === false
-        ? input.plainProjectBaseBranch || "HEAD"
+        ? "HEAD"
         : (input.activeThreadBranch ??
           (input.projectIsGitRepo === undefined && !input.isScratchProject ? undefined : null)),
     compactBeforeSend,
@@ -1711,10 +1722,12 @@ export function presentThreadShellFromProjection(
     live.runtime === null ? null : { ...live.runtime, updatedAt: DateTime.formatIso(updatedAt) };
   const pendingRuntimeRequest =
     projection.runtimeRequests.findLast((request) => request.status === "pending") ?? null;
+  const { guestShare, ...thread } = projection.thread;
   // Direct links can hydrate detail before the thread enters the shell index.
   return {
     ...presentThreadShell(environmentId, {
-      ...projection.thread,
+      ...thread,
+      ...(guestShare ? { guestShare: threadGuestShareSummary(guestShare) } : {}),
       lastVisitedAt,
       latestRunId: latestRun?.runId ?? null,
       activeRunId: runtime?.activeRunId ?? null,

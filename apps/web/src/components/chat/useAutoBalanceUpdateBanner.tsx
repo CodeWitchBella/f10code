@@ -137,7 +137,9 @@ export function useAutoBalanceUpdateBanner(
                 ) : (
                   <div className="text-muted-foreground">
                     {machine.connected
-                      ? gt`Ready to update to ${{ version: machine.targetVersion }}`
+                      ? machine.selfUpdate === "desktop-managed"
+                        ? gt`Update available`
+                        : gt`Ready to update to ${{ version: machine.targetVersion }}`
                       : gt`Reconnect this machine to update`}
                   </div>
                 )}

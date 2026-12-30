@@ -21,6 +21,7 @@ import {
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
 } from "@t3tools/client-runtime/user-message";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { Link } from "@tanstack/react-router";
 import { SideThreadsOpenContext } from "../../hooks/useSideThreadTrigger";
 import { useThreadTitle } from "../../state/threadTitles";
@@ -59,7 +60,9 @@ import { Button } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FreshSessionRow, useModelSwitchNote } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
+import { useEnvironmentHttpUnavailable } from "../../state/session";
 import { AttachmentImage } from "../media/AttachmentImage";
+import { PageMediaContext } from "../media/pageMedia";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import {
   buildAttachmentVideoAsset,
@@ -678,6 +681,7 @@ function UserTimelineRow({
     sender === null ? null : threadReferenceRef(sender, ctx.activeThreadEnvironmentId);
   const resources = selectMessageImageResources(row.message.attachments);
   const previewUrls = useAssetUrls(ctx.activeThreadEnvironmentId, resources);
+  const imagesUnavailable = useEnvironmentHttpUnavailable(ctx.activeThreadEnvironmentId);
   const [projectPreviews] = useState(createMessageAttachmentPreviewProjector);
   const previewUrlsById = new Map(
     resources.flatMap((resource, index) => {
@@ -690,14 +694,16 @@ function UserTimelineRow({
   );
   const userImages = (messageWithPreviews.attachments ?? []).filter(isImageAttachment);
   const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
-  const userVideos = userFiles.filter(isVideoAttachment);
-  const userAudio = userFiles.filter(
+  // A page that loads its own media has nothing a player can stream from, so it lists the file.
+  const playable = use(PageMediaContext) === null ? userFiles : [];
+  const userVideos = playable.filter(isVideoAttachment);
+  const userAudio = playable.filter(
     (file) =>
       voiceMessageDuration(file) !== null ||
       (file.downloadable !== false && filePreviewKind(file) === "audio"),
   );
   const otherUserFiles = userFiles.filter(
-    (file) => !isVideoAttachment(file) && !userAudio.includes(file),
+    (file) => !userVideos.includes(file) && !userAudio.includes(file),
   );
   const unknownAttachments = (row.message.attachments ?? []).filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
@@ -1052,12 +1058,13 @@ function UserTimelineRow({
             ) : (
               <div
                 className={cn(
-                  "flex min-h-[72px] items-center justify-center px-2 py-3 text-center text-2xs text-muted-foreground/70",
+                  "flex min-h-[72px] flex-col items-center justify-center gap-1 px-2 py-3 text-center text-2xs text-muted-foreground/70",
                   loneImage && "h-48 w-64 max-w-full",
                   collage && "h-full",
                 )}
               >
-                {image.name}
+                <span className="max-w-full break-words">{image.name}</span>
+                {imagesUnavailable ? <span>{m(HTTP_UNAVAILABLE_MESSAGE)}</span> : null}
               </div>
             )}
             {image.previewUrl && image.source?.kind === "snap-shot" ? (
@@ -1466,11 +1473,7 @@ function RevertUserMessageButton({
           aria-label={gt`Edit from here`}
         />
       }
-      label={
-        <>
-          <T>Edit from here</T>
-        </>
-      }
+      label={<T>Edit from here</T>}
     >
       <PencilIcon className="size-3" />
     </SharedTooltipTrigger>

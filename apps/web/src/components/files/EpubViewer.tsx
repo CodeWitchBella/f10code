@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 import { observeResize } from "~/lib/observeResize";
+import { useStopGuestLoopback } from "~/browser/guestLoopback";
 import { externalUrl } from "./office/links";
 import { useTheme } from "~/hooks/useTheme";
 import { FileSurfaceAction, FileSurfaceLoading } from "./fileSurfaceChrome";
@@ -44,6 +45,7 @@ function ReadingFrame(props: {
   readonly navigate: (location: EpubLocation) => void;
 }) {
   const gt = useGT();
+  const stopGuestLoopback = useStopGuestLoopback();
   const { resolvedTheme } = useTheme();
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -151,7 +153,8 @@ function ReadingFrame(props: {
                 const href = link.getAttribute("data-epub-external");
                 if (href !== null) {
                   const url = externalUrl(href);
-                  if (url && click.isTrusted) window.open(url, "_blank", "noopener,noreferrer");
+                  if (url && click.isTrusted && !stopGuestLoopback(url))
+                    window.open(url, "_blank", "noopener,noreferrer");
                   return;
                 }
                 const linkIndex = link.getAttribute("data-epub-index");

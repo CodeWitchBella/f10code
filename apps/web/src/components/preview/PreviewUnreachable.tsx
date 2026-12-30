@@ -9,6 +9,8 @@ interface Props {
   url: string;
   code: number;
   description: string;
+  /** Says more than the error code can. */
+  reason?: string | null;
   onReload: () => void;
   move?: { readonly label: string; readonly onMove: () => void };
 }
@@ -16,15 +18,20 @@ interface Props {
 export function PreviewFileNotShown({
   url,
   fileName,
-  downloadUrl,
+  onDownload,
   onOpen,
 }: {
   url: string;
   fileName: string;
-  downloadUrl: string | null;
+  onDownload: (() => Promise<void>) | null;
   onOpen: () => void;
 }) {
-  const host = safeHost(url) ?? url;
+  const host = safeHost(url) || url;
+  const [downloading, setDownloading] = useState(false);
+  const download = (start: () => Promise<void>) => {
+    setDownloading(true);
+    void start().finally(() => setDownloading(false));
+  };
   return (
     <div className="scrollbar-gutter-both relative flex h-full min-h-0 w-full overflow-y-auto bg-background">
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
@@ -45,8 +52,13 @@ export function PreviewFileNotShown({
           <Button type="button" variant="outline" size="sm" onClick={onOpen}>
             <T>Open in browser</T>
           </Button>
-          {downloadUrl ? (
-            <Button type="button" size="sm" render={<a href={downloadUrl} download={fileName} />}>
+          {onDownload ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={downloading}
+              onClick={() => download(onDownload)}
+            >
               <T context="verb">Download</T>
             </Button>
           ) : null}
@@ -56,12 +68,12 @@ export function PreviewFileNotShown({
   );
 }
 
-export function PreviewUnreachable({ url, code, description, onReload, move }: Props) {
+export function PreviewUnreachable({ url, code, description, reason, onReload, move }: Props) {
   const gt = useGT();
   const m = useMessages();
   const [showDetails, setShowDetails] = useState(false);
-  const host = safeHost(url) ?? url;
-  const friendly = describePreviewError(description, m);
+  const host = safeHost(url) || url;
+  const friendly = reason ?? describePreviewError(description, m);
   const errorLabel = description.length > 0 ? description : `ERR_${Math.abs(code) || "FAILED"}`;
 
   return (
@@ -71,7 +83,7 @@ export function PreviewUnreachable({ url, code, description, onReload, move }: P
         <h1 className="mb-3 text-2xl font-semibold leading-tight text-foreground">
           <T>This site can&rsquo;t be reached</T>
         </h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">
+        <p className="text-sm leading-relaxed wrap-anywhere text-muted-foreground">
           <T>
             <span className="font-semibold text-foreground">
               <Var>{host}</Var>

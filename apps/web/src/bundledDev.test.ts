@@ -25,10 +25,13 @@ it("initializes React refresh before a shared UI chunk runs in bundled dev", asy
 
   try {
     await NodeFSP.mkdir(NodePath.join(root, "src/lib"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(root, "src/guest"), { recursive: true });
     await NodeFSP.writeFile(NodePath.join(root, "package.json"), '{"type":"module"}');
     for (const file of [
       "index.html",
       "src/bootstrap.ts",
+      "src/guest/guestAddress.ts",
+      "src/guestPage.ts",
       "src/lib/bootError.ts",
       "src/lib/chunkReloadGuard.ts",
     ]) {
@@ -44,13 +47,23 @@ it("initializes React refresh before a shared UI chunk runs in bundled dev", asy
 export const startup = Promise.resolve().then(() => globalThis.onStarted(Shared()));`,
     );
 
+    await NodeFSP.writeFile(
+      NodePath.join(root, "src/guestMain.tsx"),
+      "export const startup = Promise.reject(new Error('Started the guest page.'));",
+    );
+
     server = await createServer({
       configFile: false,
       root,
       publicDir: NodeURL.fileURLToPath(new URL("../public", import.meta.url)),
       logLevel: "silent",
       resolve: {
-        alias: { react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))) },
+        alias: {
+          react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))),
+          "@t3tools/shared/distribution": NodeURL.fileURLToPath(
+            import.meta.resolve("@t3tools/shared/distribution"),
+          ),
+        },
       },
       experimental: { bundledDev: true },
       plugins: [
@@ -100,6 +113,7 @@ export const startup = Promise.resolve().then(() => globalThis.onStarted(Shared(
 const started = Promise.withResolvers();
 globalThis.window = globalThis;
 globalThis.addEventListener = () => {};
+globalThis.location = { pathname: "/" };
 globalThis.document = {
   createElement: () => ({ relList: { supports: () => true } }),
   getElementById: () => null,

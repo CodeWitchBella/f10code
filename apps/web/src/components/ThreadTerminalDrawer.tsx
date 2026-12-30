@@ -36,6 +36,8 @@ import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { TerminalProcessChangedError, type TerminalWriteInput } from "@t3tools/contracts/terminal";
+import { vmWorkspaceCwd } from "@t3tools/contracts/vm";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -100,8 +102,14 @@ import { readEnvironmentScope } from "../state/session";
 import { terminalEnvironment } from "../state/terminal";
 import { useEnvironmentScope } from "../state/session";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
+import { guestLoopbackAddress } from "../browser/guestLoopback";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
+import { useOpenLink } from "../browser/useOpenLink";
 import { isLegacyPlainWriteAbort, terminalInputWriter } from "./terminal/terminalInputWriter";
+import { vmTerminalLink, vmTerminalLinkExists } from "./terminal/vmTerminalLinks";
+import { projectEnvironment } from "../state/projects";
+import { useHostFiles, useVmThreadFolder } from "../state/vmThread";
+import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 import { useAtomCommand } from "../state/use-atom-command";
 import { preventTerminalCloseShortcut } from "../lib/terminalCloseShortcut";
 import { observeResize } from "../lib/observeResize";
@@ -416,7 +424,7 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
 }
 
 /** Rows of a selection that hold text, from `rowsText` (one line per row): blank rows dragged over add only newlines. */
-export function terminalSelectionLineRange(
+function terminalSelectionLineRange(
   startRow: number,
   rowsText: string,
 ): {
@@ -490,7 +498,7 @@ function writableSessionGeneration(
     : null;
 }
 
-export function shouldHandleTerminalExit(
+function shouldHandleTerminalExit(
   current: TerminalSessionState["status"],
   synchronized: TerminalSessionState["status"] | null,
   alreadyHandled: boolean,
@@ -528,7 +536,7 @@ interface TerminalLaunchLocation {
   readonly runtimeEnv?: Record<string, string>;
 }
 
-export function TerminalViewport(props: TerminalViewportProps) {
+function TerminalViewport(props: TerminalViewportProps) {
   const sessionKey = JSON.stringify([
     props.threadRef.environmentId,
     props.threadId,
@@ -589,8 +597,12 @@ function TerminalSessionViewport({
   const availableEditors = useAtomValue(configAtom, (config) => config?.availableEditors);
   const readHostname = useEffectEvent(() => hostname);
   const readHomeDirectory = useEffectEvent(() => homeDirectory);
+  // A VM terminal's paths are in its guest: only the guest is asked for them, and the Files panel
+  // opens them.
+  const hostFiles = useHostFiles(threadRef);
+  const vmFolder = useVmThreadFolder(threadRef);
   const linkMetadataQueries = (hoveredLink ?? []).map((text) =>
-    canOpenHostEditor && canReadFilesystem
+    hostFiles && canOpenHostEditor && canReadFilesystem
       ? getFileMetadataQueryAtom(
           environmentId,
           resolveTerminalLinkTarget(text, cwd, hostname, homeDirectory),
@@ -599,28 +611,61 @@ function TerminalSessionViewport({
         )
       : null,
   );
+  // A side chat's panel is its parent's, which reads another thread's files.
+  const opensPanel =
+    hostFiles || scopedThreadKey(rightPanelHostRef(threadRef)) === scopedThreadKey(threadRef);
+  const vmLinkQuery = (text: string) => {
+    const link = opensPanel && canReadFilesystem ? vmTerminalLink(text, vmFolder) : null;
+    return link === null
+      ? null
+      : {
+          link,
+          atom: projectEnvironment.listEntries({
+            environmentId,
+            input: {
+              cwd: vmWorkspaceCwd(threadId),
+              ...(link.directoryPath === undefined ? {} : { directoryPath: link.directoryPath }),
+            },
+          }),
+        };
+  };
+  const vmLinkQueries = hostFiles ? [] : (hoveredLink ?? []).map(vmLinkQuery);
   const canActivateTerminalLink = useEffectEvent((text: string) => {
     if (isTerminalUrl(text)) return true;
+    const index = hoveredLink?.indexOf(text) ?? -1;
+    if (index === -1) return false;
+    if (!hostFiles) {
+      // A shorter reading stands in only once every longer one is known to be no file.
+      const states = vmLinkQueries.slice(0, index + 1).map((query) => {
+        if (query === null) return false;
+        const result = appAtomRegistry.get(query.atom);
+        if (AsyncResult.isSuccess(result)) return vmTerminalLinkExists(query.link, result.value);
+        return AsyncResult.isFailure(result) ? false : null;
+      });
+      return states.pop() === true && states.every((exists) => exists === false);
+    }
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
     const exists = (query: (typeof linkMetadataQueries)[number] | undefined) => {
       const metadata = query ? AsyncResult.getOrElse(appAtomRegistry.get(query), () => null) : null;
       return metadata?.kind === "file" || metadata?.kind === "directory";
     };
-    const index = hoveredLink?.indexOf(text) ?? -1;
-    // A shorter reading stands in only once every longer one is known to be no file.
     return (
-      index !== -1 &&
       linkMetadataQueries
         .slice(0, index)
         .every(
           (query) =>
             (!query || AsyncResult.isSuccess(appAtomRegistry.get(query))) && !exists(query),
-        ) &&
-      exists(linkMetadataQueries[index])
+        ) && exists(linkMetadataQueries[index])
     );
   });
   const validateTerminalLink = useEffectEvent(async (text: string) => {
     if (isTerminalUrl(text)) return true;
+    if (!hostFiles) {
+      const query = vmLinkQuery(text);
+      if (query === null) return false;
+      const result = await executeAtomQuery(appAtomRegistry, query.atom, { reportFailure: false });
+      return result._tag === "Success" && vmTerminalLinkExists(query.link, result.value);
+    }
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !readEnvironmentScope(environmentId, AuthFilesystemReadScope)
@@ -638,6 +683,14 @@ function TerminalSessionViewport({
       result._tag === "Success" &&
       (result.value?.kind === "file" || result.value?.kind === "directory")
     );
+  });
+  const openVmTerminalLink = useEffectEvent((text: string) => {
+    if (hostFiles) return false;
+    const link = opensPanel ? vmTerminalLink(text, vmFolder) : null;
+    if (link !== null) {
+      useRightPanelStore.getState().openFile(threadRef, link.relativePath, link.line);
+    }
+    return true;
   });
   const openInPreferredEditor = useOpenInPreferredEditor(
     environmentId,
@@ -742,11 +795,21 @@ function TerminalSessionViewport({
       if (version > 0) synchronizedStatusRef.current = status;
     },
   );
-  const openInSystemBrowser = useOpenInSystemBrowser(environmentId);
-  const openLinkInSystemBrowser = useEffectEvent((url: string) => openInSystemBrowser(url));
+  const openInSystemBrowser = useOpenInSystemBrowser(environmentId, hostFiles);
+  const openLink = useOpenLink(threadRef);
+  // Only the browser panel leads to a server in the thread's VM.
+  const openLinkInSystemBrowser = useEffectEvent((url: string) =>
+    hostFiles || guestLoopbackAddress(url) === null ? openInSystemBrowser(url) : openLink(url),
+  );
   const openLinkInPreview = useEffectEvent(
     (url: string, forceBrowser: boolean, fallbackToBrowser: () => void) =>
-      openTerminalLinkInPreview({ url, threadRef, openPreview, fallbackToBrowser, forceBrowser }),
+      openTerminalLinkInPreview({
+        url,
+        threadRef,
+        openPreview,
+        fallbackToBrowser,
+        forceBrowser: forceBrowser || !hostFiles,
+      }),
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sets the terminal input's readOnly from the operate grant and consumes a pending focus request
@@ -759,14 +822,19 @@ function TerminalSessionViewport({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the imperative terminal's hovered link after filesystem metadata or editor permissions change
   useEffect(() => {
     const refresh = () => terminalRef.current?.refreshLinkActivation();
-    const unsubscribes = linkMetadataQueries.flatMap((query) =>
-      query ? [appAtomRegistry.subscribe(query, refresh, { immediate: true })] : [],
-    );
+    const unsubscribes = [
+      ...linkMetadataQueries.flatMap((query) =>
+        query ? [appAtomRegistry.subscribe(query, refresh, { immediate: true })] : [],
+      ),
+      ...vmLinkQueries.flatMap((query) =>
+        query ? [appAtomRegistry.subscribe(query.atom, refresh, { immediate: true })] : [],
+      ),
+    ];
     if (unsubscribes.length === 0) refresh();
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe();
     };
-  }, [linkMetadataQueries]);
+  }, [linkMetadataQueries, vmLinkQueries]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes visibility into the terminal surface before paint and consumes focus requests made while hidden
   useLayoutEffect(() => {
@@ -1237,6 +1305,7 @@ function TerminalSessionViewport({
       }
 
       function handleLinkActivate(text: string, event: MouseEvent): void {
+        if (!isTerminalUrl(text) && openVmTerminalLink(text)) return;
         if (
           !isTerminalUrl(text) &&
           !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)

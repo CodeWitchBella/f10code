@@ -2,8 +2,14 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { shellSnapshotSequence } from "@t3tools/client-runtime/state/shell";
+import { hostFolderCommand } from "@t3tools/shared/hostCommands";
 import { useGT, useMessages } from "gt-react";
 
+import {
+  type HostFolderRevoke,
+  hostCommandMachine,
+  openHostFolderAccess,
+} from "../components/HostFolderAccessDialog";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { releaseProjectDraftUploads } from "../lib/composerDraftUploads";
 import { readLocalApi } from "../localApi";
@@ -11,6 +17,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import type { SidebarProjectGroupMember, SidebarProjectSnapshot } from "../sidebarProjectGrouping";
 import { readThreadShells, waitForProjectRemoval } from "../state/entities";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
+import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { projectEnvironment } from "../state/projects";
 import { environmentShell } from "../state/shell";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -30,6 +37,8 @@ export function useRemoveProjectMembers() {
   const deleteProject = useOrchestrationCommand(projectEnvironment.delete, {
     reportFailure: false,
   });
+  const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
 
   return async (
     members: ReadonlyArray<SidebarProjectGroupMember>,
@@ -73,8 +82,16 @@ export function useRemoveProjectMembers() {
             member.environmentId === candidate.environmentId && member.id === candidate.id,
         ),
     );
+    // A sandboxed server still sees a removed host folder until the user revokes its grant.
+    const revokes: HostFolderRevoke[] = [];
+    const showRevokes = () => {
+      if (revokes.length > 0) openHostFolderAccess({ kind: "revoke", folders: revokes });
+    };
     for (const member of members) {
-      if (checkProjectAccess([member], gt`Failed to remove project`, resolveMessage)) return false;
+      if (checkProjectAccess([member], gt`Failed to remove project`, resolveMessage)) {
+        showRevokes();
+        return false;
+      }
       const memberThreads = projectThreads.filter(
         (thread) => thread.environmentId === member.environmentId && thread.projectId === member.id,
       );
@@ -87,7 +104,10 @@ export function useRemoveProjectMembers() {
             ...confirmedThreads(member),
           },
         }),
-        () => undefined,
+        (removed) =>
+          removed.hostFolderRevokeCommand === undefined
+            ? null
+            : hostFolderCommand(member.workspaceRoot, "revoke"),
       );
       if (result._tag === "Failure") {
         reportProjectFailure(
@@ -95,7 +115,18 @@ export function useRemoveProjectMembers() {
           result,
           resolveMessage,
         );
+        showRevokes();
         return false;
+      }
+      const environment = environments.find(
+        ({ environmentId }) => environmentId === member.environmentId,
+      );
+      if (result.value !== null && environment !== undefined) {
+        revokes.push({
+          path: member.workspaceRoot,
+          command: result.value,
+          machine: hostCommandMachine(environment, primaryEnvironmentId),
+        });
       }
       const projectRef = scopeProjectRef(member.environmentId, member.id);
       await waitForProjectRemoval(projectRef);
@@ -120,6 +151,7 @@ export function useRemoveProjectMembers() {
       }
       draftStore.clearProjectDraftThreadId(projectRef);
     }
+    showRevokes();
 
     return isWholeGroup && !hasOtherMembers;
   };

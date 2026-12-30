@@ -11,6 +11,10 @@ const pairing = vi.hoisted(() => ({
   finish: vi.fn(),
 }));
 
+// Pairing from here is direct, which F10 ships switched off; the panel rules hold for either.
+vi.mock("../../../../packages/client-runtime/src/connection/directConnectionsSwitch.ts", () => ({
+  DIRECT_CONNECTIONS: true,
+}));
 vi.mock("@effect/atom-react", () => ({
   useAtom: () => [{ phase: "idle" }, vi.fn()],
   useAtomSet: () => vi.fn(),

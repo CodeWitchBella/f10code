@@ -51,6 +51,7 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { VmAccessChange } from "@t3tools/contracts/vm";
 import {
   lazyScopedThreadKeySet,
   parseScopedProjectKey,
@@ -498,14 +499,20 @@ const PersistedDraftThreadState = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(Schema.String),
+  branchIsDefault: Schema.optionalKey(Schema.Boolean),
   worktreePath: Schema.NullOr(Schema.String),
   envMode: DraftThreadEnvModeSchema,
   startFromOrigin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   workspaceExplicit: Schema.optionalKey(Schema.Boolean),
   checkoutPullRequest: Schema.optionalKey(
-    Schema.Struct({ url: Schema.String, branch: Schema.String }),
+    Schema.Struct({
+      url: Schema.String,
+      branch: Schema.String,
+    }),
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
+  vmAccess: Schema.optionalKey(VmAccessChange),
+  includesLocalChanges: Schema.optionalKey(Schema.Boolean),
   group: Schema.optionalKey(ThreadGroup),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
@@ -604,6 +611,8 @@ export interface DraftSessionState {
   runtimeMode: RuntimeMode;
   interactionMode: ProviderInteractionMode;
   branch: string | null;
+  /** T3 Code filled in the remote's default branch; without it the branch is the user's choice. */
+  branchIsDefault?: true;
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
   startFromOrigin: boolean;
@@ -616,6 +625,10 @@ export interface DraftSessionState {
    * until the user chooses, which leaves the choice to the server's default.
    */
   worktreeRepositories?: ReadonlyArray<string>;
+  /** What the thread's access changes over its project's settings; another project's drops it. */
+  vmAccess?: VmAccessChange;
+  /** Its VM gets what the project folder has on `branch`; another branch ends it. */
+  includesLocalChanges?: true;
   /**
    * The thread group this draft joins when sent ("New thread in group"). A group draft is its
    * own draft for the project: it is never the one an ordinary New thread opens.
@@ -633,9 +646,7 @@ export interface DraftCheckoutPullRequest {
 
 /**
  * The pull request to link when this draft becomes a thread. Matching the branch at send time,
- * rather than clearing on every branch write, matters: right after a local checkout the live
- * branch sync briefly writes the stale pre-checkout branch back onto the draft before the fresh
- * git status lands.
+ * rather than clearing on every branch write, keeps the link when the user picks the branch again.
  */
 export function checkoutPullRequestUrlToLink(
   draft: Pick<DraftSessionState, "branch" | "checkoutPullRequest"> | null | undefined,
@@ -690,6 +701,7 @@ interface ComposerDraftStoreState {
     options?: {
       threadId?: ThreadId;
       branch?: string | null;
+      branchIsDefault?: boolean;
       worktreePath?: string | null;
       createdAt?: string;
       envMode?: DraftThreadEnvMode;
@@ -702,6 +714,7 @@ interface ComposerDraftStoreState {
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       /** Omitted keeps the draft's group. */
       group?: ThreadGroup | null;
+      vmAccess?: VmAccessChange;
     },
   ) => void;
   setProjectDraftThreadId: (
@@ -710,6 +723,7 @@ interface ComposerDraftStoreState {
     options?: {
       threadId?: ThreadId;
       branch?: string | null;
+      branchIsDefault?: boolean;
       worktreePath?: string | null;
       createdAt?: string;
       envMode?: DraftThreadEnvMode;
@@ -726,6 +740,7 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     options: {
       branch?: string | null;
+      branchIsDefault?: boolean;
       worktreePath?: string | null;
       projectRef?: ScopedProjectRef;
       createdAt?: string;
@@ -738,6 +753,8 @@ interface ComposerDraftStoreState {
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
+      vmAccess?: VmAccessChange | null;
+      includesLocalChanges?: boolean;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1852,6 +1869,7 @@ function createDraftThreadState(
   options?: {
     threadId?: ThreadId;
     branch?: string | null;
+    branchIsDefault?: boolean;
     worktreePath?: string | null;
     createdAt?: string;
     envMode?: DraftThreadEnvMode;
@@ -1863,6 +1881,7 @@ function createDraftThreadState(
     loadBalancedEnvironmentId?: EnvironmentId | null;
     checkoutPullRequest?: DraftCheckoutPullRequest | null;
     group?: ThreadGroup | null;
+    vmAccess?: VmAccessChange;
   },
 ): DraftThreadState {
   const projectChanged =
@@ -1893,6 +1912,11 @@ function createDraftThreadState(
     projectChanged,
   );
   const group = options?.group === undefined ? existingThread?.group : options.group;
+  const vmAccess = options?.vmAccess ?? (projectChanged ? undefined : existingThread?.vmAccess);
+  const includesLocalChanges =
+    !projectChanged &&
+    nextBranch === existingThread?.branch &&
+    existingThread.includesLocalChanges === true;
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1913,6 +1937,9 @@ function createDraftThreadState(
     interactionMode:
       options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
     branch: nextBranch,
+    ...(resolveBranchIsDefault(existingThread, nextBranch, options?.branchIsDefault)
+      ? { branchIsDefault: true as const }
+      : {}),
     worktreePath: nextWorktreePath,
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
@@ -1924,6 +1951,8 @@ function createDraftThreadState(
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
+    ...(vmAccess ? { vmAccess } : {}),
+    ...(includesLocalChanges ? { includesLocalChanges } : {}),
     ...(group ? { group } : {}),
     promotedTo: null,
   };
@@ -1936,6 +1965,16 @@ function worktreeRepositoriesEqual(
   if (left === right) return true;
   if (left === undefined || right === undefined || left.length !== right.length) return false;
   return left.every((path, index) => path === right[index]);
+}
+
+/** A branch written without saying so is the user's choice, unless it is the one already there. */
+function resolveBranchIsDefault(
+  existing: DraftThreadState | undefined,
+  branch: string | null,
+  explicit: boolean | undefined,
+): boolean {
+  if (branch === null) return false;
+  return explicit ?? (existing?.branch === branch && existing.branchIsDefault === true);
 }
 
 /** An explicit value wins; otherwise a checkout's pull request stays with its project. */
@@ -1982,12 +2021,15 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.runtimeMode === right.runtimeMode &&
     left.interactionMode === right.interactionMode &&
     left.branch === right.branch &&
+    left.branchIsDefault === right.branchIsDefault &&
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
     left.startFromOrigin === right.startFromOrigin &&
     left.workspaceExplicit === right.workspaceExplicit &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
+    left.vmAccess === right.vmAccess &&
+    left.includesLocalChanges === right.includesLocalChanges &&
     sameThreadGroup(left.group, right.group) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
@@ -2161,6 +2203,9 @@ function normalizePersistedDraftThreads(
             ? candidateDraftThread.interactionMode
             : DEFAULT_INTERACTION_MODE,
         branch: typeof branch === "string" ? branch : null,
+        ...(typeof branch === "string" && candidateDraftThread.branchIsDefault === true
+          ? { branchIsDefault: true }
+          : {}),
         worktreePath: normalizedWorktreePath,
         envMode: normalizeDraftThreadEnvMode(candidateDraftThread.envMode, normalizedWorktreePath),
         startFromOrigin,
@@ -2182,6 +2227,12 @@ function normalizePersistedDraftThreads(
                 (path): path is string => typeof path === "string",
               ),
             }
+          : {}),
+        ...(isVmAccessChange(candidateDraftThread.vmAccess)
+          ? { vmAccess: candidateDraftThread.vmAccess }
+          : {}),
+        ...(candidateDraftThread.includesLocalChanges === true
+          ? { includesLocalChanges: true }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
         promotedTo,
@@ -2257,6 +2308,7 @@ function normalizePersistedDraftThreads(
 }
 
 const isThreadGroup = Schema.is(ThreadGroup);
+const isVmAccessChange = Schema.is(VmAccessChange);
 const decodePersistedModelSelection = Schema.decodeUnknownOption(ModelSelection);
 
 /** Storage v3-v5 wrote `provider` and object-shaped options; the schema upgrades both. */
@@ -3016,6 +3068,7 @@ function toHydratedDraftThreadState(
     runtimeMode: persistedDraftThread.runtimeMode,
     interactionMode: persistedDraftThread.interactionMode,
     branch: persistedDraftThread.branch,
+    ...(persistedDraftThread.branchIsDefault ? { branchIsDefault: true } : {}),
     worktreePath: persistedDraftThread.worktreePath,
     envMode: persistedDraftThread.envMode,
     startFromOrigin: persistedDraftThread.startFromOrigin,
@@ -3035,6 +3088,8 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.worktreeRepositories
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
+    ...(persistedDraftThread.vmAccess ? { vmAccess: persistedDraftThread.vmAccess } : {}),
+    ...(persistedDraftThread.includesLocalChanges ? { includesLocalChanges: true } : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
@@ -3310,6 +3365,17 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
+            const vmAccess =
+              options.vmAccess === undefined
+                ? projectChanged
+                  ? undefined
+                  : existing.vmAccess
+                : (options.vmAccess ?? undefined);
+            const includesLocalChanges =
+              options.includesLocalChanges ??
+              (!projectChanged &&
+                nextBranch === existing.branch &&
+                existing.includesLocalChanges === true);
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3329,6 +3395,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               runtimeMode: options.runtimeMode ?? existing.runtimeMode,
               interactionMode: options.interactionMode ?? existing.interactionMode,
               branch: nextBranch,
+              ...(resolveBranchIsDefault(existing, nextBranch, options.branchIsDefault)
+                ? { branchIsDefault: true as const }
+                : {}),
               worktreePath: nextWorktreePath,
               envMode:
                 options.envMode ?? (nextWorktreePath ? "worktree" : (existing.envMode ?? "local")),
@@ -3338,6 +3407,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 : {}),
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
+              ...(vmAccess ? { vmAccess } : {}),
+              ...(includesLocalChanges ? { includesLocalChanges: true as const } : {}),
               ...(existing.group ? { group: existing.group } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
@@ -3351,6 +3422,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.runtimeMode === existing.runtimeMode &&
               nextDraftThread.interactionMode === existing.interactionMode &&
               nextDraftThread.branch === existing.branch &&
+              nextDraftThread.branchIsDefault === existing.branchIsDefault &&
               nextDraftThread.worktreePath === existing.worktreePath &&
               nextDraftThread.envMode === existing.envMode &&
               nextDraftThread.startFromOrigin === existing.startFromOrigin &&
@@ -3363,6 +3435,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextDraftThread.worktreeRepositories,
                 existing.worktreeRepositories,
               ) &&
+              nextDraftThread.vmAccess === existing.vmAccess &&
+              nextDraftThread.includesLocalChanges === existing.includesLocalChanges &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;

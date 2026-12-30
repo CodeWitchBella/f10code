@@ -45,7 +45,7 @@ const state = vi.hoisted(() => ({
       (request: {
         environmentId: EnvironmentId;
         input: DeleteProjectInput;
-      }) => Promise<AsyncResult.Success<void>>
+      }) => Promise<AsyncResult.Success<{ readonly hostFolderRevokeCommand?: string }>>
     >(),
   confirm: vi.fn<() => Promise<boolean>>(),
   releaseUploads: vi.fn(),
@@ -147,6 +147,7 @@ vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { HostFolderAccessDialogHost } from "../HostFolderAccessDialog";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
@@ -224,7 +225,7 @@ function setup() {
     );
     return AsyncResult.success(undefined);
   });
-  state.delete.mockResolvedValue(AsyncResult.success(undefined));
+  state.delete.mockResolvedValue(AsyncResult.success({}));
   state.confirm.mockResolvedValue(true);
   useComposerDraftStore.setState({ clearProjectDraftThreadId: state.clearDraft });
 }
@@ -273,6 +274,7 @@ async function mountPanel(search: Omit<SettingsScopeSearch, "project"> = {}) {
     await render(
       <RegistryContext.Provider value={appAtomRegistry}>
         <RouterProvider router={router} />
+        <HostFolderAccessDialogHost />
       </RegistryContext.Provider>,
       { router: false },
     ),
@@ -433,19 +435,45 @@ describe("project settings permissions", () => {
   it("does not navigate when removal finishes after leaving for another project", async () => {
     setup();
     state.projects = [state.projects[0]!];
-    const deletion = deferred<AsyncResult.Success<void>>();
+    const deletion = deferred<AsyncResult.Success<{}>>();
     state.delete.mockReturnValueOnce(deletion.promise);
     await using screen = await mountPanel();
 
     await userEvent.click(page.getByRole("button", { name: "Remove project" }));
     await vi.waitFor(() => expect(state.delete).toHaveBeenCalledOnce());
     await screen.router.navigate({ to: "/settings/projects", search: { project: "another" } });
-    await act(async () => deletion.resolve(AsyncResult.success(undefined)));
+    await act(async () => deletion.resolve(AsyncResult.success({})));
 
     await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
     await vi.waitFor(() =>
       expect(screen.router.state.location.search).toEqual({ project: "another" }),
     );
+  });
+
+  // A sandboxed server says a removed host folder keeps its grant; the client builds the command.
+  it.each([
+    { revokeCommand: undefined },
+    { revokeCommand: "flatpak override --user --nofilesystem=/work/primary app.f10code.F10Code" },
+  ])("shows a removed folder's revoke command: $revokeCommand", async ({ revokeCommand }) => {
+    setup();
+    state.delete.mockResolvedValue(
+      AsyncResult.success(
+        revokeCommand === undefined ? {} : { hostFolderRevokeCommand: "sh /work/primary/x" },
+      ),
+    );
+    await using screen = await mountPanel();
+    await userEvent.click(removeCheckout(screen, "/work/primary"));
+    await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
+    const heading = page.getByRole("heading", { name: "Remove access to the folder" });
+    if (revokeCommand === undefined) {
+      expect(heading.query()).toBeNull();
+      return;
+    }
+    await expect.element(heading).toBeVisible();
+    await expect.element(page.getByText(revokeCommand, { exact: false })).toBeVisible();
+    // The request outlives this mount; closing it keeps it out of the next test.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(heading).not.toBeInTheDocument();
   });
 
   it("moves a draft on the removed checkout to a remaining checkout of the group", async () => {

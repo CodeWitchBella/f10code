@@ -56,6 +56,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { AgentElapsed } from "./AgentElapsed";
 import { BackgroundThreadContext } from "./backgroundThread";
+import { readGuestAccessLoss } from "./guestShareActions";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { closeThreadFindIn } from "./threadFindStore";
 import {
@@ -238,7 +239,8 @@ export default function SideThreadPane(props: {
 
   const deleteSideChat = async () => {
     if (!canOperate || shell === null || deleting) return;
-    if (confirmThreadDelete) {
+    const guestLoss = readGuestAccessLoss("delete", [threadRef]);
+    if (confirmThreadDelete || guestLoss !== null) {
       const api = readLocalApi();
       if (!api) return;
       const confirmed = await settlePromise(() =>
@@ -246,6 +248,7 @@ export default function SideThreadPane(props: {
           [
             gt`Delete side chat "${{ title: shell.title }}"?`,
             gt`This permanently clears its conversation history.`,
+            ...(guestLoss ?? []).map((line) => m(line)),
           ].join("\n"),
           { variant: "destructive" },
         ),

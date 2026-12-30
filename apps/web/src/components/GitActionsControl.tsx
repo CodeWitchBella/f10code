@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
+import { GIT_HOOKS_NOTE } from "@t3tools/client-runtime/state/vcs";
 import { mSource, msg, T, useGT, useMessages, Var, select } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
@@ -26,7 +27,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { memo, useId, useRef, useState } from "react";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNowSecond } from "../hooks/useNowSecond";
 import { flushSync } from "react-dom";
@@ -64,7 +65,6 @@ import {
   resolveFeatureBranchUnavailableReason,
   resolveGitActionProgressPresentation,
   resolveGitActionResultToastTiming,
-  resolveLiveThreadBranchUpdate,
   getMenuActionDisabledReason,
   resolveThreadBranchMetadataPatch,
   resolveQuickAction,
@@ -101,7 +101,6 @@ import {
   useVcsPullAction,
 } from "../state/sourceControlActions";
 import { useQuietThreadProjection, useQuietThreadShell } from "~/state/entities";
-import { useProjectClone } from "~/state/projectClones";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
 import { useFilesystemReadAccess } from "~/state/filesystem";
@@ -137,7 +136,6 @@ import {
   type OfferedSourceControlProviders,
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
 import { useOpenLink } from "~/browser/useOpenLink";
@@ -537,7 +535,10 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
   );
   // A definition without a fixed host leaves it to the checkout, as creation does.
   const checkoutPublishHost = useEnvironmentQuery(
-    props.open && props.environmentId !== null && definitionPublishHost === null
+    props.open &&
+      props.environmentId !== null &&
+      publishRepositoryAction.isAllowed &&
+      definitionPublishHost === null
       ? sourceControlEnvironment.publishHost({
           environmentId: props.environmentId,
           input: { cwd: props.gitCwd, provider: publishProvider },
@@ -1168,8 +1169,15 @@ function CheckoutGitActionsControl({
     setFeatureCommitSelection(null);
     if (featureCommitSelection?.createdBranch !== commitFilesStatus.refName) {
       setExcludedFiles(new Set());
+      // What was chosen was for the branch that left; the files would all be ticked again.
+      if (isCommitDialogOpen) {
+        setIsCommitDialogOpen(false);
+        setDialogCommitMessage("");
+        setIsEditingFiles(false);
+      }
     }
   }
+  if (!showActions && isPublishDialogOpen) setIsPublishDialogOpen(false);
   const rawCommitFilesError = isCommitDialogOpen
     ? (commitFilesStatusQuery.error ?? (!hasFullCommitFiles ? gitStatusError : null) ?? null)
     : null;
@@ -1677,7 +1685,12 @@ function CheckoutGitActionsControl({
           <T>Behind upstream. Pull/rebase first.</T>
         </p>
       )}
-      {gitStatusError && <p className="px-2 py-1.5 text-xs text-destructive">{gitStatusError}</p>}
+      {gitStatusError && (
+        <p className="px-2 py-1.5 text-xs wrap-anywhere text-destructive">{gitStatusError}</p>
+      )}
+      {gitActionMenuItems.length > 0 && (
+        <p className="px-2 py-1.5 text-xs text-muted-foreground">{messages(GIT_HOOKS_NOTE)}</p>
+      )}
     </>
   );
 
@@ -2068,7 +2081,9 @@ function CheckoutGitActionsControl({
                                   className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left enabled:cursor-pointer"
                                   disabled={
                                     !isEditingFiles &&
-                                    (!canOperateThread || workingTreeRoot === null)
+                                    (!canOperateThread ||
+                                      workingTreeRoot === null ||
+                                      !availableEditors?.length)
                                   }
                                   aria-label={
                                     isEditingFiles
@@ -2145,6 +2160,7 @@ function CheckoutGitActionsControl({
                 placeholder={gt`Leave empty to auto-generate`}
                 size="sm"
               />
+              <p className="text-xs text-muted-foreground">{messages(GIT_HOOKS_NOTE)}</p>
             </div>
           </DialogPanel>
           <DialogFooter variant="bare">
@@ -2260,19 +2276,8 @@ export default function ThreadGitActionsControl({
   const changesBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, activeThreadRef),
   );
-  const sourceControlScope = { environmentId: activeEnvironmentId, cwd: gitCwd };
-  // The same subscription the control below holds, so this adds no read of its own.
-  const { data: gitStatus } = useEnvironmentQuery(
-    activeEnvironmentId !== null && gitCwd !== null
-      ? vcsEnvironment.status({ environmentId: activeEnvironmentId, input: { cwd: gitCwd } })
-      : null,
-  );
-  const isGitActionRunning = useSourceControlActionRunning(
-    sourceControlScope,
-    RUNNING_SOURCE_CONTROL_ACTIONS,
-  );
 
-  const persistThreadBranchSync = (branch: string | null, manualSelection = false) => {
+  const persistThreadBranchSync = (branch: string | null) => {
     if (!activeThreadRef) {
       return;
     }
@@ -2316,52 +2321,9 @@ export default function ThreadGitActionsControl({
 
     drafts.setDraftThreadContext(draftTarget, {
       branch,
-      environmentSelection: manualSelection
-        ? "manual"
-        : (draft.environmentSelection ?? (draft.branch ? "manual" : "auto")),
+      environmentSelection: "manual",
     });
   };
-  const persistLiveThreadBranch = useEffectEvent((branch: string | null) => {
-    persistThreadBranchSync(branch);
-  });
-
-  const isSelectingWorktreeBase =
-    !activeServerThread &&
-    activeDraftThread?.envMode === "worktree" &&
-    activeDraftThread.worktreePath === null;
-
-  // Until a clone finishes, the status names an unborn HEAD that the repository may never have.
-  const activeProjectClone = useProjectClone(
-    activeDraftThread
-      ? scopeProjectRef(activeDraftThread.environmentId, activeDraftThread.projectId)
-      : null,
-  );
-  const isProjectCloning = activeProjectClone !== null && activeProjectClone.phase !== "done";
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the draft thread branch when the live git status subscription reports a different branch
-  useEffect(() => {
-    if (isGitActionRunning || isSelectingWorktreeBase || activeServerThread || isProjectCloning) {
-      return;
-    }
-
-    const branchUpdate = resolveLiveThreadBranchUpdate({
-      threadBranch: activeDraftThread?.branch ?? null,
-      gitStatus,
-    });
-    if (!branchUpdate) {
-      return;
-    }
-
-    persistLiveThreadBranch(branchUpdate.branch);
-  }, [
-    activeServerThread,
-    activeDraftThread?.branch,
-    gitStatus,
-    isGitActionRunning,
-    isProjectCloning,
-    isSelectingWorktreeBase,
-  ]);
-
   return (
     <GitActionsControl
       {...view}
@@ -2376,7 +2338,7 @@ export default function ThreadGitActionsControl({
           isLocalDraftThread ||
           (activeEnvironmentId !== null &&
             readEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope)),
-        follow: (branch) => persistThreadBranchSync(branch, true),
+        follow: (branch) => persistThreadBranchSync(branch),
       }}
       quietUntilWork={draftId !== undefined || activeServerThreadShell?.latestRun === null}
       changesBaseRef={changesBaseRef}

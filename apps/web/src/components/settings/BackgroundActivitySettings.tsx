@@ -34,7 +34,7 @@ import {
   PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,
   resolveBackgroundActivityProfileOption,
 } from "./SettingsPanels.logic";
-import { IntervalSecondsField } from "./IntervalSecondsField";
+import { IntegerSettingField } from "./IntegerSettingField";
 import { PolicyTooltip, SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -193,7 +193,7 @@ function BackgroundActivityAdvancedDialog({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <IntervalSecondsField
+                <IntegerSettingField
                   labels={{
                     decrease: gt`Decrease Git fetch interval`,
                     input: gt`Git fetch interval in seconds`,
@@ -232,7 +232,7 @@ function BackgroundActivityAdvancedDialog({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <IntervalSecondsField
+                <IntegerSettingField
                   labels={{
                     decrease: gt`Decrease provider health interval`,
                     input: gt`Provider health interval in seconds`,
@@ -268,7 +268,7 @@ function BackgroundActivityAdvancedDialog({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <IntervalSecondsField
+                <IntegerSettingField
                   labels={{
                     decrease: gt`Decrease active host power interval`,
                     input: gt`Active host power interval in seconds`,
@@ -304,7 +304,7 @@ function BackgroundActivityAdvancedDialog({
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <IntervalSecondsField
+                <IntegerSettingField
                   labels={{
                     decrease: gt`Decrease idle host power interval`,
                     input: gt`Idle host power interval in seconds`,

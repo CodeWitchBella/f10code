@@ -71,6 +71,18 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
+  it("ends a guest link in one step, only for who may change the thread", () => {
+    const guestShareActions = ["revoke-guest-link", "remove-guest"] as const;
+    const guestIds = (canOperate: boolean) =>
+      [buildSidebarThreadMenuItems, buildThreadActionMenuItems].map((build) =>
+        build({ ...baseState, confirmsDelete: true, canOperate, guestShareActions })
+          .map((item) => item.id)
+          .filter((id) => guestShareActions.some((action) => action === id)),
+      );
+    expect(guestIds(true)).toEqual([guestShareActions, guestShareActions]);
+    expect(guestIds(false)).toEqual([[], []]);
+  });
+
   it("disables archive, moving and turning into a project while the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,
@@ -81,6 +93,16 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+    // The server refuses to stop or delete a VM its agent is working in.
+    const running = buildThreadActionMenuItems({
+      ...baseState,
+      isRunning: true,
+      vmThread: true,
+      canStopVm: true,
+      canDeleteVm: true,
+    });
+    expect(running.find((item) => item.id === "stop-vm")?.disabled).toBe(true);
+    expect(running.find((item) => item.id === "delete-vm")?.disabled).toBe(true);
   });
 });
 

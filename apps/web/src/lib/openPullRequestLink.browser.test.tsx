@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   openLink: vi.fn(),
   projects: undefined as ReadonlyArray<unknown> | undefined,
   threadShells: undefined as
-    | Readonly<Record<string, { projectId: string; worktreePath: string | null }>>
+    | Readonly<Record<string, { projectId: string; worktreePath: string | null; isolation?: "vm" }>>
     | undefined,
 }));
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => state.preview }));
@@ -42,6 +42,7 @@ import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { useOpenChangeRequestLink } from "./openPullRequestLink";
+import { openPullRequestLinkVmTests } from "./openPullRequestLink.vm.browser.testkit.tsx";
 
 const environmentId = EnvironmentId.make("local");
 const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread"));
@@ -138,3 +139,7 @@ it("opens a thread's pull request beside it when its project is a folder with no
   });
   expect(state.openLink).not.toHaveBeenCalled();
 });
+
+openPullRequestLinkVmTests({ commitUrl, setup, state, threadRef });
+
+export { commitUrl, setup, state, threadRef };

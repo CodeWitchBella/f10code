@@ -20,6 +20,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { peerLinkHealth, type PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -32,6 +33,7 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
 import {
+  linkedEnvironmentsOffAtom,
   peerLinkEnvironment,
   useLinkableMachines,
   useLinkBackOffers,
@@ -126,10 +128,13 @@ export function LinkedEnvironmentsSettings({
       refreshOnShow: true,
     },
   );
-  const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(environmentId));
+  const mayLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(environmentId));
+  const off = useAtomValue(linkedEnvironmentsOffAtom(environmentId));
+  const canLink = mayLink && !off;
   const search = searchableSetting("linked-environments");
   // A batch needs at least two other machines this app has saved.
   const otherMachines = useEnvironments().environments.length - 1;
+  if (off && (links.data?.links.length ?? 0) === 0) return null;
   return (
     <SettingsSection
       {...(isSearchTarget ? { id: search.id } : {})}
@@ -189,8 +194,8 @@ function LinkedEnvironmentRow({
   const nowMinute = useNowMinute();
   const health = peerLinkHealth(link, DateTime.makeUnsafe(nowMinute));
   const canUnlink = useAtomValue(peerLinkEnvironment.unlink.permissionAtom(environmentId));
-  const { busy, forget } = useForgetPeerLink(environmentId, link);
-  const status = peerLinkStatusText(health, gt);
+  const { off, busy, forget } = useForgetPeerLink(environmentId, link);
+  const status = off ? gt`F10 Code can't link machines yet.` : peerLinkStatusText(health, gt);
   return (
     <div className={ITEM_ROW_CLASSNAME}>
       <div className={ITEM_ROW_INNER_CLASSNAME}>
@@ -671,7 +676,7 @@ export function LinkEnvironmentDialog({
                   onChange={(event) => setPasted({ key: targetKey, code: event.target.value })}
                   placeholder={
                     machine === null
-                      ? gt`From Sharing & access there, or t3 pair`
+                      ? gt`From Sharing & access there, or ${{ command: `${CLI_COMMAND} pair` }}`
                       : gt`Paste the code`
                   }
                   disabled={busy}
@@ -760,10 +765,13 @@ export function peerLinkStatusText(health: PeerLinkHealth, gt: ReturnType<typeof
 export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSummary) {
   const gt = useGT();
   const unlink = useAtomCommand(peerLinkEnvironment.unlink, { label: UNLINK_COMMAND_LABEL });
+  const off = useAtomValue(linkedEnvironmentsOffAtom(environmentId));
   const [busy, setBusy] = useState(false);
   const forget = async () => {
     const confirmed = await (requestConfirmDialog(
-      gt`Forget ${{ label: link.label }}? Agents here stop working there, and their session on ${{ label: link.label }} ends too if it answers.`,
+      off
+        ? gt`Forget ${{ label: link.label }}? This does not end its session on ${{ label: link.label }}. Revoke "T3 Code · …" in ${{ label: link.label }}'s Sharing & access for that.`
+        : gt`Forget ${{ label: link.label }}? Agents here stop working there, and their session on ${{ label: link.label }} ends too if it answers.`,
       { variant: "destructive" },
     ) ?? Promise.resolve(false));
     if (!confirmed) return;
@@ -771,7 +779,7 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
     const result = await unlink({ environmentId, input: { environmentId: link.environmentId } });
     setBusy(false);
     if (result._tag === "Success") {
-      if (result.value.removed && result.value.endedThere !== true) {
+      if (!off && result.value.removed && result.value.endedThere !== true) {
         toastManager.add({
           type: "warning",
           title: gt`${{ label: link.label }} did not answer`,
@@ -785,5 +793,5 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
       );
     }
   };
-  return { busy, forget };
+  return { off, busy, forget };
 }

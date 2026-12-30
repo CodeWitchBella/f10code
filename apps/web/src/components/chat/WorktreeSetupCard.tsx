@@ -7,7 +7,6 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleIcon,
-  LaptopIcon,
   MinusIcon,
   TerminalIcon,
   XIcon,
@@ -29,7 +28,6 @@ interface WorktreeSetupCardProps {
   snapshot: WorktreeSetupSnapshot;
   projectRoot?: string | undefined;
   onCancel: (() => void) | null;
-  onWorkLocally: (() => void) | null;
   onOpenTerminal: (() => void) | null;
 }
 
@@ -103,15 +101,15 @@ function ShimmerOverlay({ children }: { children: ReactNode }) {
 function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver): string {
   switch (snapshot.phase) {
     case "running":
-      return resolve(msg("Setting up worktree…"));
+      return resolve(msg("Setting up VM…"));
     case "done":
       return snapshot.stages.some((stage) => stage.status === "failed")
-        ? resolve(msg("Worktree ready, setup script failed"))
-        : resolve(msg("Worktree ready"));
+        ? resolve(msg("VM ready, action failed"))
+        : resolve(msg("VM ready"));
     case "failed":
-      return resolve(msg("Worktree setup failed"));
+      return resolve(msg("VM setup failed"));
     case "cancelled":
-      return resolve(msg("Worktree setup cancelled"));
+      return resolve(msg("VM setup cancelled"));
   }
 }
 
@@ -293,7 +291,7 @@ function SetupDetails({
       {snapshot.setupScript ? (
         <>
           <dt className="text-foreground/80">
-            <T context="setup script">Setup</T>
+            <T context="project action">Action</T>
           </dt>
           <dd className="truncate font-mono">{snapshot.setupScript.command}</dd>
         </>
@@ -334,7 +332,6 @@ export function WorktreeSetupCard({
   snapshot,
   projectRoot,
   onCancel,
-  onWorkLocally,
   onOpenTerminal,
   embedded = false,
 }: WorktreeSetupCardProps & {
@@ -352,11 +349,11 @@ export function WorktreeSetupCard({
   const showHeader = !embedded && !running && snapshot.phase !== "done";
   const showTail =
     setupStage !== undefined &&
-    (setupStage.status === "failed" ||
-      (setupStage.status === "running" && setupStage.tail.length > 0));
+    setupStage.tail.length > 0 &&
+    (setupStage.status === "failed" || setupStage.status === "running");
 
   return (
-    <section aria-label={gt`Worktree setup`} data-worktree-setup-phase={snapshot.phase}>
+    <section aria-label={gt`VM setup`} data-worktree-setup-phase={snapshot.phase}>
       {showHeader ? <SetupHeaderRow snapshot={snapshot} /> : null}
       {collapsed ? (
         <CollapsedSummaryRow snapshot={snapshot} />
@@ -397,12 +394,6 @@ export function WorktreeSetupCard({
           <Button type="button" size="xs" variant="ghost-muted" onClick={onOpenTerminal}>
             <TerminalIcon aria-hidden />
             <T>Open terminal</T>
-          </Button>
-        ) : null}
-        {onWorkLocally && !checkingProject ? (
-          <Button type="button" size="xs" variant="ghost-muted" onClick={onWorkLocally}>
-            <LaptopIcon aria-hidden />
-            <T>Work locally</T>
           </Button>
         ) : null}
         {onCancel && running && !checkingProject ? (

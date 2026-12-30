@@ -1,3 +1,4 @@
+import { reviewGuidesOffReason } from "@t3tools/client-runtime/review-guide-tour";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -26,9 +27,11 @@ export function useReviewGuideWriter({
   const query = useEnvironmentQuery(
     pullRequestEnvironment.reviewGuide({ environmentId, input: reference }),
   );
-  const canWrite = useAtomValue(
+  const permitted = useAtomValue(
     pullRequestEnvironment.generateReviewGuide.permissionAtom(environmentId),
   );
+  const offReason = reviewGuidesOffReason(useMessages());
+  const canWrite = permitted && offReason === null;
   const generate = useAtomCommand(pullRequestEnvironment.generateReviewGuide, {
     reportFailure: false,
   });
@@ -64,5 +67,5 @@ export function useReviewGuideWriter({
     }
   };
 
-  return { query, data, running, canWrite, write };
+  return { query, data, running, canWrite, offReason, write };
 }

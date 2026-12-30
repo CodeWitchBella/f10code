@@ -21,20 +21,22 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, msg } from "gt-react";
-import { useRef, useState, type ReactElement } from "react";
+import { use, useRef, useState, type ReactElement } from "react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { assetEnvironment } from "../../state/assets";
 import { useEnvironmentQuery } from "../../state/query";
-import { environmentSession, readPreparedConnection } from "../../state/session";
+import { environmentSession, readHttpPreparedConnection } from "../../state/session";
+import { useHostFiles } from "../../state/vmThread";
 
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { canCopyFiles, copyFileToClipboard } from "../files/useFileCopy";
+import { copyFileToClipboard, useCanCopyFiles } from "../files/useFileCopy";
 import { downloadMedia, readMediaBlob, readMediaPng } from "./mediaContent";
+import { PageMediaContext } from "./pageMedia";
 import { focusedClipboard } from "../../threadPopoutStore";
 
 export interface MediaActionSource {
@@ -73,11 +75,19 @@ export function useMediaActions(source: MediaActionSource) {
   const fileSession = useEnvironmentQuery(
     hostEnvironmentId === null ? null : environmentSession.sessionStateAtom(hostEnvironmentId),
   );
+  const hostFiles = useHostFiles(null);
+  // A guest's path would be another file on the host; its bytes come from the URL.
+  const hostPath = hostFiles && source.reference?.kind === "file" ? source.reference.path : null;
+  const canCopyFiles = useCanCopyFiles(source.asset?.environmentId ?? null, hostPath !== null);
+  const pageMedia = use(PageMediaContext);
   const canReadMedia =
     hostEnvironmentId === null ||
-    (fileSession.error === null && fileSession.data !== null && allowsHostMedia(fileSession.data));
+    (hostFiles &&
+      fileSession.error === null &&
+      fileSession.data !== null &&
+      allowsHostMedia(fileSession.data));
   const assertCanReadMedia = () => {
-    if (!canReadHostMedia(hostEnvironmentId)) {
+    if ((hostEnvironmentId !== null && !hostFiles) || !canReadHostMedia(hostEnvironmentId)) {
       throw new Error(m(msg("This connection cannot read host files.")));
     }
   };
@@ -91,10 +101,15 @@ export function useMediaActions(source: MediaActionSource) {
       if (!source.src) {
         throw new Error(m(msg("This media is unavailable. Try reopening the preview.")));
       }
-      return source.src;
+      if (pageMedia?.loads(source.src) !== true) return source.src;
+      const { url, release } = pageMedia.acquire(source.src);
+      // Past the read of it that follows.
+      const releaseLater = () => void setTimeout(release, 60_000);
+      void url.then(releaseLater, releaseLater);
+      return url;
     }
     const { environmentId, resource } = source.asset;
-    const connection = readPreparedConnection(environmentId);
+    const connection = readHttpPreparedConnection(environmentId);
     if (!connection) throw new Error(m(msg("Reconnect to this environment and try again.")));
     const result = await createAssetUrl({ environmentId, input: { resource } });
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
@@ -136,10 +151,10 @@ export function useMediaActions(source: MediaActionSource) {
   };
   // The desktop process fetches the file, so bytes held only by this page (blob:, data:) cannot copy.
   const canCopyFile =
-    canCopyFiles() && (source.asset !== undefined || /^https?:/i.test(source.src ?? ""));
+    canCopyFiles && (source.asset !== undefined || /^https?:/i.test(source.src ?? ""));
   const copyFile = () =>
     copyFileToClipboard(m, source.asset?.environmentId ?? null, async () => ({
-      path: source.reference?.kind === "file" ? source.reference.path : null,
+      path: hostPath,
       url: await actionUrl(),
       name: mediaFileName(source),
     }));

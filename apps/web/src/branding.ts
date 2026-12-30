@@ -1,4 +1,6 @@
 import type { DesktopAppBranding } from "@t3tools/contracts/ipc";
+import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
+import { hostedWebAppUrl, PRODUCT_NAME, WEBSITE_URL } from "@t3tools/shared/distribution";
 import {
   formatAppDisplayName,
   resolveHostedAppChannelLabel,
@@ -16,10 +18,17 @@ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();
 const hostedAppChannel = import.meta.env.VITE_HOSTED_APP_CHANNEL?.trim().toLowerCase();
 
-export const HOSTED_APP_CHANNEL =
-  hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;
+/** Both hosted tracks serve the same build, so the address says which one this is. */
+export const HOSTED_APP_CHANNEL: ReleaseTrack | null =
+  hostedAppChannel !== "latest" && hostedAppChannel !== "nightly"
+    ? null
+    : typeof window !== "undefined" && window.location?.origin === hostedWebAppUrl("nightly")
+      ? "nightly"
+      : hostedAppChannel;
 export const HOSTED_APP_CHANNEL_LABEL = resolveHostedAppChannelLabel(HOSTED_APP_CHANNEL);
-export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? "T3 Code";
+/** Off until both hosted tracks exist: each is its own origin, so switching means pairing again. */
+export const HOSTED_TRACK_SWITCH: boolean = false;
+export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? PRODUCT_NAME;
 export const APP_STAGE_LABEL =
   injectedDesktopAppBranding?.stageLabel ??
   resolveWebAppStageLabel({
@@ -30,6 +39,15 @@ export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
-export const DESKTOP_DOWNLOAD_URL = "https://t3.codes/download";
-// Redirects to the App Store or Google Play to match the phone that opens it.
-export const MOBILE_APP_URL = "https://t3.codes/mobile";
+/** The track of the desktop or hosted app; undefined when a server serves this page, which knows. */
+export const APP_RELEASE_TRACK: ReleaseTrack | undefined =
+  injectedDesktopAppBranding === null
+    ? (HOSTED_APP_CHANNEL ?? undefined)
+    : injectedDesktopAppBranding.stageLabel === "Nightly"
+      ? "nightly"
+      : "latest";
+export const DESKTOP_DOWNLOAD_URL = WEBSITE_URL;
+// Off until agents in VMs can use devices. Hides the choice; the stored setting stays as it is.
+export const AGENT_DEVICE_ACCESS: boolean = false;
+/** Links the newest APK, and tells iPhones there is no app for them. */
+export const MOBILE_APP_URL = `${WEBSITE_URL}/#android`;

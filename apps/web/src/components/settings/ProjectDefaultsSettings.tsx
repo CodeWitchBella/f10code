@@ -1,5 +1,4 @@
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
-import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
@@ -19,7 +18,7 @@ import {
 } from "../../state/environments";
 import { firstManagedDenial } from "../../state/managedPolicy";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
-import { resolveEnvModeLabel, WORKTREE_SUBMODULES_LABELS } from "../BranchToolbar.logic";
+import { resolveWorkspaceLabel } from "../BranchToolbar.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { runtimeModeConfig, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { PULL_REQUEST_MERGE_METHOD_LABELS } from "../pullRequest/pullRequestDetail.logic";
@@ -45,11 +44,6 @@ import {
   useScopedSettingSource,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
-
-const WORKTREE_SUBMODULES_OPTIONS = ["recursive", "top-level", "none"] as const;
-function isWorktreeSubmodules(value: string | null): value is WorktreeSubmodules {
-  return value !== null && (WORKTREE_SUBMODULES_OPTIONS as readonly string[]).includes(value);
-}
 
 export function ProjectDefaultsSettings({ category }: { category: ProjectSettingsCategory }) {
   const searchableSetting = useSearchableSetting();
@@ -242,8 +236,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       title={gt`Workspace`}
       description={
         isProjectScope
-          ? gt`Where new threads in this project start.`
-          : gt`Where new threads start. Projects and their t3.json can override it.`
+          ? gt`What new threads in this project work on.`
+          : gt`What new threads work on. Projects and their t3.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.defaultThreadEnvMode !== null ? (
@@ -265,7 +259,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             <SelectValue>
               {(value: string | null) =>
                 value === "local" || value === "worktree"
-                  ? resolveEnvModeLabel(value, m)
+                  ? resolveWorkspaceLabel({ started: false, envMode: value }, m)
                   : unavailable
                     ? gt({ context: "setting value cannot be read" })`Unavailable`
                     : gt({ context: "values differ across targets" })`Mixed`
@@ -273,8 +267,12 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             </SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="local">{resolveEnvModeLabel("local", m)}</SelectItem>
-            <SelectItem value="worktree">{resolveEnvModeLabel("worktree", m)}</SelectItem>
+            <SelectItem value="worktree">
+              {resolveWorkspaceLabel({ started: false, envMode: "worktree" }, m)}
+            </SelectItem>
+            <SelectItem value="local">
+              {resolveWorkspaceLabel({ started: false, envMode: "local" }, m)}
+            </SelectItem>
           </SelectPopup>
         </Select>
       }
@@ -575,69 +573,5 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         </>
       )}
     </SettingsSection>
-  );
-}
-
-export function WorktreeSubmodulesRow() {
-  const searchableSetting = useSearchableSetting();
-  const { scope, target, connectedEnvironments } = useSettingsScope();
-  const gt = useGT();
-  const m = useMessages();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const mixedSubmodules = useScopedSettingsMixed(["worktreeSubmodules"]);
-  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
-  const unavailable = connectedEnvironments.length === 0;
-  const effective = target
-    ? resolveProjectSettings(target.settings, null, null, null).settings
-    : null;
-
-  return (
-    <SettingsRow
-      serverScoped
-      settingKeys={["worktreeSubmodules"]}
-      mixed={mixedSubmodules}
-      {...searchableSetting("worktree-submodules")}
-      description={
-        isProjectScope
-          ? gt`How new worktrees in this project populate git submodules.`
-          : gt`How new worktrees populate git submodules. Projects and their t3.json can override it.`
-      }
-      resetAction={
-        !isProjectScope && settings.worktreeSubmodules !== null ? (
-          <SettingResetButton
-            ariaLabel={gt`Reset worktree submodules to default`}
-            onClick={() => updateSettings({ worktreeSubmodules: null })}
-          />
-        ) : null
-      }
-      control={
-        <Select
-          value={mixedSubmodules ? null : (effective?.worktreeSubmodules ?? null)}
-          onValueChange={(value) => {
-            if (isWorktreeSubmodules(value)) updateSettings({ worktreeSubmodules: value });
-          }}
-        >
-          <SelectTrigger size="sm" aria-label={gt`Worktree submodules`}>
-            <SelectValue>
-              {(value: string | null) =>
-                isWorktreeSubmodules(value)
-                  ? m(WORKTREE_SUBMODULES_LABELS[value])
-                  : unavailable
-                    ? gt({ context: "setting value cannot be read" })`Unavailable`
-                    : gt({ context: "values differ across targets" })`Mixed`
-              }
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            {WORKTREE_SUBMODULES_OPTIONS.map((option) => (
-              <SelectItem key={option} value={option}>
-                {m(WORKTREE_SUBMODULES_LABELS[option])}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      }
-    />
   );
 }

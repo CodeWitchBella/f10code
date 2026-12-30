@@ -30,8 +30,6 @@ import {
 } from "@t3tools/client-runtime/chatgpt-accounts";
 import { isProviderSignInActive, providerNames } from "@t3tools/client-runtime/provider-sign-in";
 import { providerVersionState } from "@t3tools/client-runtime/provider-update";
-import { codexAuthHandoffUrl } from "@t3tools/shared/codexAuthHandoff";
-import { providerAuthReturnUrl } from "@t3tools/shared/providerAuthReturnUrl";
 import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
@@ -215,10 +213,6 @@ function ManagedCodexSetup({
   const importProfile = useAtomCommand(serverEnvironment.chatGptImportProfile, options);
   const clientCallback = !handoff && prefersClientCallback(local);
   const remoteWeb = clientCallback && !window.desktopBridge;
-  const returnUrl = new URL(window.location.href);
-  if (returnUrl.pathname === "/welcome") returnUrl.hash = `agents:${environmentId}`;
-  if (returnUrl.pathname === "/settings/providers")
-    returnUrl.searchParams.set("instanceId", instanceId);
   const needsManualCallback = remoteWeb;
   const callbackHelpId = useId();
   const [callbackHelpOpen, setCallbackHelpOpen] = useState(false);
@@ -611,19 +605,6 @@ function ManagedCodexSetup({
     gt`Use your ChatGPT subscription.`
   );
 
-  const handoffUrl =
-    needsManualCallback && url && auth?.flowId && providerAuthReturnUrl(returnUrl.toString())
-      ? codexAuthHandoffUrl(
-          {
-            authorizationUrl: url,
-            returnUrl: returnUrl.toString(),
-            environmentId,
-            instanceId,
-            flowId: auth.flowId,
-          },
-          import.meta.env.DEV,
-        )
-      : null;
   const callbackCompletion =
     !handoff && auth?.phase === "waiting" && url ? (
       <div className="flex w-full flex-col items-start gap-3 text-xs leading-relaxed text-muted-foreground">
@@ -672,11 +653,6 @@ function ManagedCodexSetup({
             <T>Connect</T>
           </Button>
         </form>
-        {handoffUrl ? (
-          <Button size="sm" variant="outline" render={<a href={handoffUrl} />}>
-            <T>Use T3 desktop for automatic return</T>
-          </Button>
-        ) : null}
       </div>
     ) : null;
   const callbackFallback = needsManualCallback ? (

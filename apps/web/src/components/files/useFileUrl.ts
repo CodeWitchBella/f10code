@@ -6,8 +6,9 @@ import { useGT } from "gt-react";
 import { resolveAssetUrl } from "~/assets/assetUrls";
 
 import { assetEnvironment } from "~/state/assets";
-import { readPreparedConnection, useEnvironmentScope } from "~/state/session";
+import { readHttpPreparedConnection, useEnvironmentScope } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { useHostFiles } from "~/state/vmThread";
 
 /** Mints a URL that serves a host file's bytes; null when this connection cannot read files. */
 export function useFileUrl(environmentId: EnvironmentId | null) {
@@ -17,9 +18,11 @@ export function useFileUrl(environmentId: EnvironmentId | null) {
     reportFailure: false,
     refresh: true,
   });
-  if (!canReadFiles || environmentId === null) return null;
+  // A VM thread's files are its guest's; the same path on the host is another file.
+  const hostFiles = useHostFiles(null);
+  if (!hostFiles || !canReadFiles || environmentId === null) return null;
   return async (cwd: string, path: string) => {
-    const httpBaseUrl = readPreparedConnection(environmentId)?.httpBaseUrl;
+    const httpBaseUrl = readHttpPreparedConnection(environmentId)?.httpBaseUrl;
     if (!httpBaseUrl) throw new Error(gt`Reconnect to the environment and try again.`);
     const result = await createUrl({
       environmentId,

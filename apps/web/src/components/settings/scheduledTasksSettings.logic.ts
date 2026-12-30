@@ -13,6 +13,7 @@ import {
   type ScheduledTaskSendMode,
   type ScheduledTaskUpsertSchedule,
 } from "@t3tools/contracts/scheduledTask";
+import type { VmAccessChange } from "@t3tools/contracts/vm";
 import {
   parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
@@ -24,6 +25,10 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  scheduledTaskWorkspace,
+  type ScheduledTaskWorkspaceMode,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { type M, mSource, getLocale, msg, type Msg } from "gt-react";
@@ -114,7 +119,7 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>): {
 }
 
 export type ScheduleMode = "fixed" | "once" | "interval" | "webhook";
-export type WorkspaceMode = "root" | "worktree" | "existing_worktree";
+export type WorkspaceMode = ScheduledTaskWorkspaceMode;
 
 export interface DraftState extends WebhookDedupeDraft {
   readonly editingId: string | null;
@@ -136,13 +141,14 @@ export interface DraftState extends WebhookDedupeDraft {
   readonly threadMode: ScheduledTaskThreadMode;
   readonly sendMode: ScheduledTaskSendMode;
   readonly workspaceMode: WorkspaceMode;
-  readonly baseRef: string;
-  readonly startFromOrigin: boolean;
-  readonly existingWorktreePath: string;
+  /** What the VM starts from or works on; empty for the project's default branch. */
+  readonly branch: string;
   readonly modelSelection: ModelSelection | null;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly gateScript: string;
+  /** What the task's threads may reach, over their project; undefined follows it. */
+  readonly vmAccess: VmAccessChange | undefined;
   readonly signatureEnabled: boolean;
   readonly signatureHeader: string;
   readonly signatureEncoding: "hex" | "base64";
@@ -312,11 +318,10 @@ export function scheduleFromDraft(
 }
 
 function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
+  const { mode, branch } = scheduledTaskWorkspace(strategy);
   return {
-    workspaceMode: strategy.type,
-    baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
-    startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
-    existingWorktreePath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
+    workspaceMode: mode,
+    branch,
   } satisfies Partial<DraftState>;
 }
 
@@ -350,6 +355,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     gateScript: task.gateScript ?? "",
+    vmAccess: task.vmAccess,
     ...(schedule.type === "webhook" && schedule.signature !== null
       ? {
           signatureEnabled: true,
@@ -369,15 +375,13 @@ export function taskToDraft(task: ScheduledTask): DraftState {
   };
 }
 
-/** Leaves the thread but keeps the mode. Matches MCP: new threads stay out of the shared checkout. */
+/** Leaves the thread but keeps the mode. Matches MCP: new threads work on a branch of their own. */
 export function unbindDraftFromThread(draft: DraftState): DraftState {
   if (!draft.threadId) return draft;
   return {
     ...draft,
     threadId: "",
-    ...(draft.workspaceMode === "root"
-      ? { workspaceMode: "worktree" as const, startFromOrigin: true }
-      : {}),
+    workspaceMode: "new-branch",
   };
 }
 
@@ -385,7 +389,10 @@ export function unbindDraftFromThread(draft: DraftState): DraftState {
 export function changeDraftProject(
   draft: DraftState,
   projectId: string,
-  saved: Pick<ScheduledTask, "projectId" | "threadId" | "workspaceStrategy"> | null = null,
+  saved: Pick<
+    ScheduledTask,
+    "projectId" | "threadId" | "workspaceStrategy" | "vmAccess"
+  > | null = null,
 ): DraftState {
   if (projectId === draft.projectId) return draft;
   if (saved && projectId === saved.projectId) {
@@ -394,10 +401,11 @@ export function changeDraftProject(
       ...workspaceDraft(saved.workspaceStrategy),
       projectId,
       threadId: saved.threadId ?? "",
+      vmAccess: saved.vmAccess,
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
+  return { ...unbindDraftFromThread(draft), projectId, branch: "", vmAccess: undefined };
 }
 
 /**

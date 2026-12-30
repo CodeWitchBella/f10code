@@ -20,7 +20,7 @@ import {
 } from "../../browser/browserTargetResolver";
 import { readLocalApi } from "../../localApi";
 import { cn, isMacPlatform } from "../../lib/utils";
-import { useThreadDiscoveredPorts } from "../../portDiscoveryState";
+import { useThreadDiscoveredPorts, useVmServers } from "../../portDiscoveryState";
 import { readEnvironment } from "../../state/environments";
 import {
   canForwardPorts,
@@ -35,6 +35,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { previewEnvironment } from "../../state/preview";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useIsVmThread } from "../../state/vmThread";
 import { openDiscoveredPort } from "../preview/openDiscoveredPort";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -54,8 +55,9 @@ interface ThreadServersPanelProps {
 }
 
 /**
- * Local servers the thread's terminals and agent started. Hidden while none run. Memoized: the
- * details card builds this element inside a render prop, so each server config push re-creates it.
+ * Local servers the thread's terminals and agent started, or its VM's. Hidden while none run.
+ * Memoized: the details card builds this element inside a render prop, so each server config push
+ * re-creates it.
  */
 export const ThreadServersPanel = memo(function ThreadServersPanel(props: ThreadServersPanelProps) {
   return (
@@ -69,7 +71,11 @@ export const ThreadServersPanel = memo(function ThreadServersPanel(props: Thread
 function ThreadServersList(props: ThreadServersPanelProps) {
   const m = useMessages();
   const gt = useGT();
-  const servers = useThreadDiscoveredPorts(props);
+  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
+  const vmThread = useIsVmThread(threadRef);
+  const hostServers = useThreadDiscoveredPorts(props);
+  const vmServers = useVmServers(threadRef);
+  const servers = vmThread ? vmServers : hostServers;
   const canOpen = useEnvironmentScope(props.environmentId, AuthPreviewOperateScope);
   const canStop = useAtomValue(
     previewEnvironment.stopLocalServer.permissionAtom(props.environmentId),
@@ -88,7 +94,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
   const forwardable =
     useEnvironmentScope(props.environmentId, AuthTerminalOperateScope) && canForwardEnv;
   const locality = useForwardLocality(forwardable ? props.environmentId : null);
-  const canForward = locality === "remote";
+  const canForward = !vmThread && locality === "remote";
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const stopServer = useAtomCommand(previewEnvironment.stopLocalServer, {
     label: "thread server stop",
@@ -99,7 +105,6 @@ function ThreadServersList(props: ThreadServersPanelProps) {
 
   if (servers.length === 0) return null;
   const externalClickLabel = isMacPlatform(navigator.platform) ? "⌘-click" : "Ctrl-click";
-  const threadRef = scopeThreadRef(props.environmentId, props.threadId);
   const hiddenCount = Math.max(0, servers.length - visibleCount);
 
   const reportFailure = (title: string, error: unknown) => {
@@ -114,8 +119,8 @@ function ThreadServersList(props: ThreadServersPanelProps) {
 
   const open = async (server: DiscoveredLocalServer, event: MouseEvent<HTMLElement>) => {
     if (event.button > 1) return;
-    // Like links: modified and middle clicks go to the system browser.
-    if (event.metaKey || event.ctrlKey || event.button === 1) {
+    // Like links: modified and middle clicks go to the system browser, which can't reach a VM.
+    if (!vmThread && (event.metaKey || event.ctrlKey || event.button === 1)) {
       event.preventDefault();
       // This machine's browser reaches another environment's loopback only through a forward.
       // Starting a forward runs the probe; only a confirmed local environment opens directly.
@@ -234,9 +239,11 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                               context: "a remote dev server reachable on this machine's port",
                             })`Forwarded to :${{ port: forward.localPort }}`
                           : null,
-                        server.terminal === null
-                          ? gt({ context: "who started a dev server" })`Agent`
-                          : gt({ context: "who started a dev server" })`Terminal`,
+                        vmThread
+                          ? gt({ context: "where a dev server runs" })`VM`
+                          : server.terminal === null
+                            ? gt({ context: "who started a dev server" })`Agent`
+                            : gt({ context: "who started a dev server" })`Terminal`,
                         server.processName,
                       ]
                         .filter(Boolean)
@@ -245,9 +252,13 @@ function ThreadServersList(props: ThreadServersPanelProps) {
                   </span>
                 </TooltipTrigger>
                 <TooltipPopup side="left">
-                  <T>
-                    Open in the browser panel. <Var>{externalClickLabel}</Var> for your browser.
-                  </T>
+                  {vmThread ? (
+                    <T>Open in the browser panel.</T>
+                  ) : (
+                    <T>
+                      Open in the browser panel. <Var>{externalClickLabel}</Var> for your browser.
+                    </T>
+                  )}
                 </TooltipPopup>
               </Tooltip>
               {actionCount > 0 ? (

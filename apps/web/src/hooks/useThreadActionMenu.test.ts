@@ -18,6 +18,14 @@ const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
+  /** A guest share on the thread, and what the user's own archive question is set to. */
+  guestShare: null as {
+    id: string;
+    linkOpen: boolean;
+    guestName: string;
+    expiresAt: string;
+  } | null,
+  confirmsArchive: true,
   completed: deferred<void>(),
   show: vi.fn<
     (
@@ -45,6 +53,14 @@ vi.mock("../components/ThreadGroupDialog", () => ({
   ungrouped: vi.fn(),
   useSetThreadGroups: () => vi.fn(),
 }));
+vi.mock("../components/chat/threadVm", () => ({
+  confirmAndDeleteThreadVm: async () => recordEffect("delete-vm"),
+  readCanDeleteThreadVm: () => true,
+  confirmAndStopThreadVm: async () => recordEffect("stop-vm"),
+  readCanStopThreadVm: () => true,
+  readCanOpenThreadVmInEditor: () => false,
+  openThreadVmInEditor: async () => recordEffect("open-vm-in-editor"),
+}));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
@@ -71,7 +87,9 @@ vi.mock("../state/entities", () => ({
     lineage: { relationshipToParent: null },
     runtime: null,
     latestRun: state.latestRun,
+    guestShare: state.guestShare,
   }),
+  readThreadShells: () => [],
   readProjects: () => [{ id: "project", environmentId: "secondary" }],
 }));
 vi.mock("../state/threadWorkspace", () => ({
@@ -84,7 +102,13 @@ vi.mock("../state/threadHandoff", () => ({
   readCanMoveThreads: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
-vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
+vi.mock("../state/threads", () => ({
+  threadEnvironment: {
+    updateMetadata: "metadata",
+    closeGuestShare: "close-guest",
+    closeGuestShareLink: "close-guest-link",
+  },
+}));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: () => async () => {
     recordEffect("metadata");
@@ -138,7 +162,7 @@ vi.mock("./useSettings", () => ({
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({
       confirmThreadDelete: true,
-      confirmThreadArchive: true,
+      confirmThreadArchive: state.confirmsArchive,
       timestampFormat: "12-hour",
     }),
 }));
@@ -168,6 +192,7 @@ vi.mock("./useThreadActions", () => ({
 
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { useThreadActionMenu } from "./useThreadActionMenu";
+import "./useThreadActionMenu.vm.testkit.ts";
 
 const target = {
   environmentId: EnvironmentId.make("secondary"),
@@ -187,6 +212,8 @@ beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.guestShare = null;
+  state.confirmsArchive = true;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
@@ -200,6 +227,39 @@ describe("thread menu permissions", () => {
     state.granted.delete("secondary");
     choice.resolve(action);
     await state.completed.promise;
+    expect(state.effects).toEqual([]);
+  });
+});
+
+describe("thread menu with a guest", () => {
+  const sam = { id: "sam", linkOpen: true, guestName: "Sam", expiresAt: "2099-01-01T00:00:00Z" };
+
+  it("asks before archiving throws a guest out, also with the question turned off", async () => {
+    state.granted.add("secondary");
+    state.confirmsArchive = false;
+    state.show.mockResolvedValue("archive");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.effects).toEqual(["archiveThread"]);
+
+    state.effects = [];
+    state.completed = deferred<void>();
+    state.guestShare = sam;
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.effects).toEqual(["confirm"]);
+  });
+
+  it("leaves a guest alone who came while the menu was open", async () => {
+    state.granted.add("secondary");
+    state.guestShare = sam;
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.guestShare = { ...sam, id: "bob", guestName: "Bob" };
+    choice.resolve("remove-guest");
+    await state.completed.promise;
+    // Only the notice that nothing was changed: no question about Bob, and no command.
     expect(state.effects).toEqual([]);
   });
 });
@@ -259,3 +319,5 @@ describe("thread menu snooze", () => {
     expect(state.effects).toEqual(["snoozeThread"]);
   });
 });
+
+export { createMenu, deferred, position, state };

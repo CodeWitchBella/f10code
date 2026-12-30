@@ -1,14 +1,8 @@
 /* oxlint-disable shadcn/no-arbitrary-values, shadcn/no-unknown-classes -- the start page is a slide and shares the story's palette */
 
-import {
-  RelayConnectionRegistration,
-  RelayConnectionTarget,
-} from "@t3tools/client-runtime/connection";
-import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { usageAccessPromptKey } from "@t3tools/client-runtime/state/usage-access";
 import {
-  connectableWrappedEnvironments,
   deduplicateWrappedEnvironments,
   type EnvironmentWrappedStatus,
 } from "@t3tools/client-runtime/state/wrapped";
@@ -20,8 +14,6 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { isElectron } from "~/env";
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
-import { useRelayEnvironmentDiscovery } from "~/state/environments";
-import { relayEnvironmentDiscovery } from "~/state/relay";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -174,29 +166,10 @@ function StartPage({
 }) {
   const navigate = useNavigate();
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
-  const register = useAtomCommand(environmentCatalog.register, { reportFailure: false });
-  const refresh = useAtomCommand(relayEnvironmentDiscovery.refresh, { reportFailure: false });
   const readTitles = useAtomCommand(threadTitlesRead, { reportFailure: false });
-  const relay = useRelayEnvironmentDiscovery();
   const live = useWrapped();
   const [dismissedPrompts, setDismissedPrompts] = useState<ReadonlySet<string>>(() => new Set());
-  const [connecting, setConnecting] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
 
-  const look = useEffectEvent(() => {
-    if (!relay.refreshing && !relay.offline) void refresh();
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- look for the account's machines once, on opening
-  useEffect(() => look(), []);
-
-  const connect = async ({ environmentId, label }: RelayClientEnvironmentRecord) => {
-    setConnecting((ids) => new Set([...ids, environmentId]));
-    await register(
-      new RelayConnectionRegistration({
-        target: new RelayConnectionTarget({ environmentId, label }),
-      }),
-    );
-    setConnecting((ids) => new Set([...ids].filter((id) => id !== environmentId)));
-  };
   const reconnect = () => {
     for (const { environmentId, status } of live.environments) {
       if (status !== "offline" && status !== "failed") continue;
@@ -208,9 +181,7 @@ function StartPage({
   };
 
   const machines = deduplicateWrappedEnvironments(live.environments);
-  const addable = connectableWrappedEnvironments(live.environments, relay.environments.values());
-  const isBusy =
-    live.isPending || connecting.size > 0 || (machines.length === 0 && relay.refreshing);
+  const isBusy = live.isPending;
   // Another computer can still bring enough, and there is no report while one is being read.
   const isTooFew = hasTried && live.report !== null && live.report.prompts < WRAPPED_MIN_PROMPTS;
   // A slower machine can bring its question after the first ones were answered or closed.
@@ -271,19 +242,6 @@ function StartPage({
             {machines.map((env) => (
               <Machine key={env.environmentId} env={env} />
             ))}
-            {addable.map((env) => (
-              <p key={env.environmentId} className="flex items-center gap-2 sm:justify-end">
-                {env.label}
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={connecting.has(env.environmentId)}
-                  onClick={() => void connect(env)}
-                >
-                  {connecting.has(env.environmentId) ? <T>Connecting…</T> : <T>Connect</T>}
-                </Button>
-              </p>
-            ))}
           </>
         }
         actions={
@@ -308,14 +266,6 @@ function StartPage({
             {isTooFew ? null : canRetry && !canStart && !isBusy ? (
               <Button size="lg" onClick={reconnect}>
                 <T>Reconnect</T>
-              </Button>
-            ) : machines.length === 0 && addable.length > 0 ? (
-              <Button
-                size="lg"
-                disabled={connecting.size > 0}
-                onClick={() => addable.forEach((env) => void connect(env))}
-              >
-                <T>Connect all</T>
               </Button>
             ) : (
               <>

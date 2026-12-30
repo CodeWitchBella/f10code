@@ -6,11 +6,13 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 
 import { cn } from "../../lib/utils";
 import { sourceControlIcon } from "../../sourceControlPresentation";
+import { useWebsiteIconsAllowed } from "../../state/entities";
+import { useHostFiles, useMayLoad } from "../../state/vmThread";
 
 // Inline-level and selectable: triple-click selection stops at block-level and select-none boxes.
 const MARKDOWN_LINK_FAVICON_CLASS_NAME = "inline-block size-[14px] [vertical-align:-0.125em]";
 
-const failedFaviconHosts = new Set<string>();
+const failedFaviconUrls = new Set<string>();
 
 function sourceControlHostIcon(host: string): ReactNode {
   const definition = sourceControlClients.findByPublicDomain(host);
@@ -20,14 +22,21 @@ function sourceControlHostIcon(host: string): ReactNode {
 }
 
 const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { host: string }) {
-  const [failedHost, setFailedHost] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const brandIcon = sourceControlHostIcon(host);
-  const faviconUrl = brandIcon ? null : faviconUrlForOrigin(`https://${host}`);
+  const iconsAllowed = useWebsiteIconsAllowed();
+  const hostFiles = useHostFiles(null);
+  const mayLoad = useMayLoad(null);
+  // The icon service would learn a host that a VM's agent wrote, so its thread asks the site itself.
+  const iconUrl = hostFiles
+    ? faviconUrlForOrigin(`https://${host}`)
+    : `https://${host}/favicon.ico`;
+  const faviconUrl = brandIcon || !iconsAllowed || !iconUrl || !mayLoad(iconUrl) ? null : iconUrl;
   return (
     <span className="ms-[0.25em] me-[0.2em]" aria-hidden>
       {brandIcon ? (
         brandIcon
-      ) : faviconUrl === null || failedHost === host || failedFaviconHosts.has(host) ? (
+      ) : faviconUrl === null || failedUrl === faviconUrl || failedFaviconUrls.has(faviconUrl) ? (
         <GlobeIcon className={MARKDOWN_LINK_FAVICON_CLASS_NAME} />
       ) : (
         <img
@@ -37,8 +46,8 @@ const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { host: 
           draggable={false}
           className={cn(MARKDOWN_LINK_FAVICON_CLASS_NAME, "rounded-sm")}
           onError={() => {
-            failedFaviconHosts.add(host);
-            setFailedHost(host);
+            failedFaviconUrls.add(faviconUrl);
+            setFailedUrl(faviconUrl);
           }}
         />
       )}

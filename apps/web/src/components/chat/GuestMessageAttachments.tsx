@@ -16,16 +16,16 @@ const FILE_ROW = "flex min-w-0 items-center gap-2 py-1 text-sm";
 
 /**
  * A guest message's files, drawn like a sent message's: image thumbnails, then file rows. The
- * owner opens them in the app; the guest loads them from the guest route.
+ * owner opens them in the app; the guest saves them.
  */
 export function GuestMessageAttachments(props: {
   readonly attachments: ReadonlyArray<ChatAttachment>;
   /** Where an image loads from; undefined while its URL is not ready. */
   readonly imageUrl: (attachment: ChatAttachment) => string | undefined;
   readonly onOpenImage: (attachment: ChatAttachment) => void;
-  /** A file row as a link, or a button that calls `onOpenFile`. */
-  readonly fileHref?: (attachment: ChatFileAttachment) => string;
   readonly onOpenFile?: (attachment: ChatFileAttachment) => void;
+  /** Opening a file saves it, where the app has no viewer for it. */
+  readonly savesFiles?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -81,20 +81,15 @@ export function GuestMessageAttachments(props: {
             </span>
           </>
         );
-        return props.fileHref ? (
-          <a
-            key={file.id}
-            href={props.fileHref(file)}
-            download={file.name}
-            className={cn(FILE_ROW, "hover:underline")}
-          >
-            {identity}
-          </a>
-        ) : props.onOpenFile ? (
+        return props.onOpenFile ? (
           <button
             key={file.id}
             type="button"
-            aria-label={gt`Preview ${{ name: file.name }}`}
+            aria-label={
+              props.savesFiles
+                ? gt`Download ${{ name: file.name }}`
+                : gt`Preview ${{ name: file.name }}`
+            }
             onClick={() => props.onOpenFile?.(file)}
             className={cn(FILE_ROW, "cursor-pointer hover:underline")}
           >

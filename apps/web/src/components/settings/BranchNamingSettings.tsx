@@ -40,7 +40,7 @@ export function BranchNamingSettings() {
         serverScoped
         settingKeys={["branchNamingMode"]}
         {...searchableSetting("worktree-branch-naming")}
-        description={gt`Choose how new worktree branches are named from your first message.`}
+        description={gt`Choose how a new branch is named from your first message.`}
         status={
           !modeMixed && settings.branchNamingMode === "semantic"
             ? gt`The model chooses a prefix that describes the work, such as feat/add-search, fix/login-timeout, or refactor/auth.`
@@ -65,7 +65,7 @@ export function BranchNamingSettings() {
               }
             }}
           >
-            <SelectTrigger size="sm" aria-label={gt`Worktree branch naming`}>
+            <SelectTrigger size="sm" aria-label={gt`Branch naming`}>
               <SelectValue>
                 {(value: BranchNamingMode | null) =>
                   value === null
@@ -89,7 +89,7 @@ export function BranchNamingSettings() {
           serverScoped
           settingKeys={["branchNamePrefix"]}
           title={gt`Branch prefix`}
-          description={gt`For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix.`}
+          description={gt`For example, f10 or f10/ produces f10/add-search. Leave empty for no prefix.`}
           resetAction={
             prefixMixed ||
             settings.branchNamePrefix !== DEFAULT_SERVER_SETTINGS.branchNamePrefix ? (

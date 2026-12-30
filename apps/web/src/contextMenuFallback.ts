@@ -114,6 +114,10 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
       },
     },
   ],
+  power: [
+    { tag: "path", attrs: { d: "M12 2v10" } },
+    { tag: "path", attrs: { d: "M18.4 6.6a9 9 0 1 1-12.77.04" } },
+  ],
   "refresh-cw": [
     { tag: "path", attrs: { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" } },
     { tag: "path", attrs: { d: "M21 3v5h-5" } },
@@ -138,6 +142,17 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "circle", attrs: { cx: "9", cy: "7", r: "4" } },
     { tag: "line", attrs: { x1: "19", x2: "19", y1: "8", y2: "14" } },
     { tag: "line", attrs: { x1: "22", x2: "16", y1: "11", y2: "11" } },
+  ],
+  "user-minus": [
+    { tag: "path", attrs: { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" } },
+    { tag: "circle", attrs: { cx: "9", cy: "7", r: "4" } },
+    { tag: "line", attrs: { x1: "22", x2: "16", y1: "11", y2: "11" } },
+  ],
+  unlink: [
+    { tag: "path", attrs: { d: "M9 17H7A5 5 0 0 1 7 7" } },
+    { tag: "path", attrs: { d: "M15 7h2a5 5 0 0 1 4 8" } },
+    { tag: "line", attrs: { x1: "8", x2: "12", y1: "12", y2: "12" } },
+    { tag: "line", attrs: { x1: "2", x2: "22", y1: "2", y2: "22" } },
   ],
   "monitor-up": [
     { tag: "path", attrs: { d: "m9 10 3-3 3 3" } },

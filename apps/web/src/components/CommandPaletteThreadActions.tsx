@@ -19,11 +19,14 @@ import {
   MonitorUpIcon,
   PinIcon,
   PinOffIcon,
+  PowerIcon,
   RefreshCwIcon,
   SquareArrowDownLeftIcon,
   SquareArrowOutUpRightIcon,
   TimerIcon,
   Trash2Icon,
+  UnlinkIcon,
+  UserMinusIcon,
 } from "lucide-react";
 
 import { useThreadActionMenu } from "../hooks/useThreadActionMenu";
@@ -52,11 +55,14 @@ const ICONS: Record<string, LucideIcon> = {
   "monitor-up": MonitorUpIcon,
   pin: PinIcon,
   "pin-off": PinOffIcon,
+  power: PowerIcon,
   "refresh-cw": RefreshCwIcon,
   "square-arrow-down-left": SquareArrowDownLeftIcon,
   "square-arrow-out-up-right": SquareArrowOutUpRightIcon,
   timer: TimerIcon,
   trash: Trash2Icon,
+  unlink: UnlinkIcon,
+  "user-minus": UserMinusIcon,
 };
 
 // The palette has its own rows for these, and no inline title editor for rename.
@@ -68,6 +74,9 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
+  "revoke-guest-link": ["guest", "share", "close", "stop sharing"],
+  "remove-guest": ["guest", "share", "kick", "revoke", "stop sharing"],
+  "clear-guest": ["guest", "share", "expired"],
 };
 
 /** The open thread's menu actions (settle, pin, snooze, archive...) as palette rows. */

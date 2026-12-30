@@ -10,14 +10,17 @@ import { CheckIcon, CopyIcon, PencilIcon, PlusIcon, QrCodeIcon } from "lucide-re
 import { useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
-import type { ServerClientSessionRecord, ServerPairingLinkRecord } from "~/environments/primary";
+import type {
+  AccessClientSession,
+  AccessPairingLink,
+} from "@t3tools/client-runtime/environment-access";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useNowSecond } from "~/hooks/useNowSecond";
 import { authEnvironment } from "~/state/auth";
 import { requestedGatewayPairingAtom } from "~/state/gatewayPairing";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatElapsedDurationLabel, formatExpiresInLabel } from "~/timestampFormat";
+import { formatExpiresInLabel } from "@t3tools/client-runtime/relative-time";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { Button } from "../ui/button";
 import {
@@ -52,7 +55,7 @@ const DEVICE_TYPE_LABELS: Record<"desktop" | "mobile" | "tablet" | "bot", string
   bot: msg({ context: "kind of device a signed-in client runs on" })`Bot`,
 };
 
-function deviceLabel(clientSession: ServerClientSessionRecord) {
+function deviceLabel(clientSession: AccessClientSession) {
   return clientSession.client.label ?? null;
 }
 
@@ -62,7 +65,7 @@ function RenameDeviceDialog({
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly session: ServerClientSessionRecord;
+  readonly session: AccessClientSession;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -147,7 +150,7 @@ function GatewayPairingLinkRow({
   revoking,
   onRevoke,
 }: {
-  readonly link: ServerPairingLinkRecord;
+  readonly link: AccessPairingLink;
   readonly url: string | undefined;
   readonly canRevoke: boolean;
   readonly revoking: boolean;
@@ -266,7 +269,7 @@ function GatewayDeviceRow({
   onRevoke,
   onRename,
 }: {
-  readonly session: ServerClientSessionRecord;
+  readonly session: AccessClientSession;
   readonly canWrite: boolean;
   readonly revoking: boolean;
   readonly onRevoke: () => void;
@@ -274,13 +277,12 @@ function GatewayDeviceRow({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const nowMs = useNowSecond();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const live = session.current || session.connected;
   const lastConnectedAt = session.lastConnectedAt;
   const statusTooltip = live
     ? lastConnectedAt
-      ? gt`Connected for ${{ duration: formatElapsedDurationLabel(lastConnectedAt, nowMs, m) }}`
+      ? gt`Connected since ${{ time: formatAccessTimestamp(lastConnectedAt, timestampFormat) }}`
       : gt`Connected`
     : lastConnectedAt
       ? gt`Last connected at ${{ time: formatAccessTimestamp(lastConnectedAt, timestampFormat) }}`
@@ -357,8 +359,8 @@ export function GatewayDevicesSettings({
   guests,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly pairingLinks: ReadonlyArray<ServerPairingLinkRecord>;
-  readonly clientSessions: ReadonlyArray<ServerClientSessionRecord>;
+  readonly pairingLinks: ReadonlyArray<AccessPairingLink>;
+  readonly clientSessions: ReadonlyArray<AccessClientSession>;
   readonly isLoading: boolean;
   readonly error: string | null;
   readonly canWrite: boolean;
@@ -386,7 +388,7 @@ export function GatewayDevicesSettings({
   const [createdUrls, setCreatedUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokingOthers, setRevokingOthers] = useState(false);
-  const [renaming, setRenaming] = useState<ServerClientSessionRecord | null>(null);
+  const [renaming, setRenaming] = useState<AccessClientSession | null>(null);
 
   const failed = (title: string, failure: unknown, fallback: string) =>
     toastManager.add(
@@ -397,7 +399,7 @@ export function GatewayDevicesSettings({
       }),
     );
 
-  const handleRevokeLink = async (link: ServerPairingLinkRecord) => {
+  const handleRevokeLink = async (link: AccessPairingLink) => {
     setRevokingId(link.id);
     const result = await revokePairingLink({ environmentId, input: { id: link.id } });
     setRevokingId(null);
@@ -412,7 +414,7 @@ export function GatewayDevicesSettings({
     }
   };
 
-  const handleRevokeDevice = async (session: ServerClientSessionRecord) => {
+  const handleRevokeDevice = async (session: AccessClientSession) => {
     setRevokingId(session.sessionId);
     const result = await revokeClient({ environmentId, input: { sessionId: session.sessionId } });
     setRevokingId(null);

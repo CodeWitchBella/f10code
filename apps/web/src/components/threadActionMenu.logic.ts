@@ -1,6 +1,10 @@
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import {
+  GUEST_SHARE_ACTION_LABELS,
+  type GuestShareAction,
+} from "@t3tools/client-runtime/state/guest-share";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg } from "gt-react";
 
@@ -29,8 +33,12 @@ export type ThreadActionMenuId =
   | "organize"
   | "hand-off"
   | "share-guest"
+  | GuestShareAction
   | "move-workspace"
   | "continue-elsewhere"
+  | "stop-vm"
+  | "open-vm-in-editor"
+  | "delete-vm"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -137,6 +145,8 @@ export interface ThreadActionMenuState {
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
+  /** What ends the thread's guest link or guest, now. */
+  readonly guestShareActions?: ReadonlyArray<GuestShareAction>;
   /** The thread's machine offers links, this client may move threads, and no move is under way. */
   readonly canContinueElsewhere?: boolean;
   readonly canMoveWorkspace?: boolean;
@@ -144,6 +154,12 @@ export interface ThreadActionMenuState {
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
+  /** The agent works in the thread's VM, so host-folder actions don't apply. */
+  readonly vmThread?: boolean;
+  readonly canDeleteVm?: boolean;
+  readonly canStopVm?: boolean;
+  /** Zed can open the VM over SSH from this client. */
+  readonly canOpenVmInEditor?: boolean;
 }
 
 /**
@@ -297,8 +313,9 @@ function snoozeChildren(
 function copyChildren(
   branch: string | null,
   resolve: MessageResolver,
+  vmThread = false,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  return [
+  const children: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     { id: "copy-thread-id", label: resolve(msg("Thread ID")), icon: "hash" },
     ...(branch
       ? [
@@ -317,6 +334,78 @@ function copyChildren(
       separatorBefore: !branch,
     },
   ];
+  // A VM thread's files are in its guest; the host has no path for them.
+  return vmThread ? children.filter((child) => child.id !== "copy-path") : children;
+}
+
+/** Host-folder actions stay in a VM thread's menu, disabled with the reason. */
+function hostOnlyItem(state: Pick<ThreadActionMenuState, "vmThread">, resolve: MessageResolver) {
+  return state.vmThread
+    ? { disabled: true, detail: resolve(msg("Not available in VM threads")) }
+    : {};
+}
+
+/** Open VM in Zed, Stop VM and Delete VM; the server refuses the last two while the agent works. */
+function vmMenuItems(
+  state: Pick<
+    ThreadActionMenuState,
+    "vmThread" | "canStopVm" | "canDeleteVm" | "canOpenVmInEditor" | "isRunning"
+  >,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (!state.vmThread) return [];
+  return [
+    ...(state.canOpenVmInEditor
+      ? [
+          {
+            id: "open-vm-in-editor" as const,
+            label: resolve(msg("Open VM in Zed")),
+            icon: "square-arrow-out-up-right",
+          },
+        ]
+      : []),
+    ...(state.canStopVm
+      ? [
+          {
+            id: "stop-vm" as const,
+            label: resolve(msg("Stop VM…")),
+            icon: "power",
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.canDeleteVm
+      ? [
+          {
+            id: "delete-vm" as const,
+            label: resolve(msg("Delete VM…")),
+            icon: "trash",
+            destructive: true,
+            disabled: state.isRunning,
+          },
+        ]
+      : []),
+  ];
+}
+
+const GUEST_SHARE_ACTION_ICONS: Record<GuestShareAction, string> = {
+  "revoke-guest-link": "unlink",
+  "remove-guest": "user-minus",
+  "clear-guest": "user-minus",
+};
+
+/** Revoke guest link and Remove guest, each one step away. Left out for who may not use them. */
+function guestShareItems(
+  state: Pick<ThreadActionMenuState, "canOperate" | "guestShareActions">,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (!state.canOperate) return [];
+  return (state.guestShareActions ?? []).map((action) => ({
+    id: action,
+    label: resolve(GUEST_SHARE_ACTION_LABELS[action]),
+    icon: GUEST_SHARE_ACTION_ICONS[action],
+    ...(action === "revoke-guest-link" ? {} : { destructive: true }),
+  }));
 }
 
 /** Joins groups of items with a separator before each group after the first non-empty one. */
@@ -436,6 +525,7 @@ export function buildSidebarThreadMenuItems(
             id: "move-workspace" as const,
             label: resolve(msg("Move to project…")),
             disabled: state.isRunning,
+            ...hostOnlyItem(state, resolve),
           },
         ]
       : []),
@@ -457,6 +547,7 @@ export function buildSidebarThreadMenuItems(
             label: resolve(msg("Continue on another machine…")),
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
+            ...hostOnlyItem(state, resolve),
           },
         ]
       : []),
@@ -513,9 +604,13 @@ export function buildSidebarThreadMenuItems(
       {
         id: "copy",
         label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
-        children: copyChildren(state.branch, resolve).map(({ icon: _icon, ...child }) => child),
+        children: copyChildren(state.branch, resolve, state.vmThread).map(
+          ({ icon: _icon, ...child }) => child,
+        ),
       },
     ],
+    guestShareItems(state, resolve).map(({ icon: _icon, ...item }) => item),
+    vmMenuItems(state, resolve).map(({ icon: _icon, ...item }) => item),
     [
       {
         id: "archive",
@@ -539,6 +634,8 @@ export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const hostOnly = hostOnlyItem(state, resolve);
+  const vmItems = vmMenuItems(state, resolve);
   const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     // The way back leads a popped-out thread's menu.
     ...(state.canPopout && state.isPoppedOut
@@ -630,6 +727,7 @@ export function buildThreadActionMenuItems(
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),
+    ...guestShareItems(state, resolve),
     ...(state.canMoveWorkspace
       ? [
           {
@@ -637,6 +735,7 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Move to project…")),
             icon: "folder",
             disabled: state.isRunning,
+            ...hostOnly,
           },
         ]
       : []),
@@ -648,6 +747,7 @@ export function buildThreadActionMenuItems(
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
+            ...hostOnly,
           },
         ]
       : []),
@@ -692,15 +792,17 @@ export function buildThreadActionMenuItems(
       id: "copy",
       label: resolve(msg({ context: "submenu of other things to copy" })`Copy other`),
       icon: "copy",
-      children: copyChildren(state.branch, resolve),
+      children: copyChildren(state.branch, resolve, state.vmThread),
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
+    // The server refuses both while the agent works in the VM.
+    ...vmItems.map((item, index) => ({ ...item, separatorBefore: index === 0 })),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),
       icon: "archive",
       disabled: state.isRunning,
-      separatorBefore: true,
+      separatorBefore: vmItems.length === 0,
     },
     {
       id: "delete",

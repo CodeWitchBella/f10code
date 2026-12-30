@@ -16,7 +16,12 @@ import {
   previewStreamHostSetupMessage,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { PreviewStreamHostSetup, PreviewViewportSetting } from "@t3tools/contracts/preview";
+import type {
+  PreviewStreamHostSetup,
+  PreviewStreamInstalling,
+  PreviewViewportSetting,
+} from "@t3tools/contracts/preview";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -35,6 +40,7 @@ import { type M, getMessages, msg, T, useGT, useMessages } from "gt-react";
 
 import { AgentCursorMark } from "~/components/preview/AgentBrowserCursor";
 import { CommandBlock } from "~/components/CommandBlock";
+import { BrowserDocumentFrame } from "~/components/files/BrowserDocumentFrame";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem } from "~/components/ui/menu";
@@ -43,6 +49,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
+import { startEnvironmentFileSave } from "~/lib/saveEnvironmentFile";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
 import { observeResize } from "~/lib/observeResize";
 
@@ -75,6 +82,7 @@ const MULTI_CLICK_SLOP_PX = 4;
 const WHEEL_LINE_PX = 16;
 // The server answers a new viewer with a still within seconds, so silence means Chromium is not painting.
 const NO_FRAME_TIMEOUT_MS = 10_000;
+const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
 
 const subscribeDocumentVisibility = (onStoreChange: () => void) => {
   if (typeof document === "undefined") return () => {};
@@ -174,7 +182,7 @@ async function copyPageText(text: string) {
   }
 }
 
-function offerDownload(download: PreviewStreamDownload, m: M) {
+function offerDownload(environmentId: EnvironmentId, download: PreviewStreamDownload, m: M) {
   const id = toastManager.add({
     type: "info",
     title: m(msg`Downloaded ${{ fileName: download.fileName }}`),
@@ -182,10 +190,7 @@ function offerDownload(download: PreviewStreamDownload, m: M) {
       children: m(msg({ context: "verb, saves a downloaded file" })`Save`),
       onClick: () => {
         toastManager.close(id);
-        const anchor = document.createElement("a");
-        anchor.href = download.url;
-        anchor.download = download.fileName;
-        anchor.click();
+        void startEnvironmentFileSave(environmentId, download.url, download.fileName);
       },
     },
   });
@@ -196,6 +201,8 @@ export function ServerBrowserSurface(props: {
   readonly threadId: string;
   readonly tabId: string;
   readonly visible: boolean;
+  /** Its page is a VM's, which no browser outside can open. */
+  readonly vm?: boolean;
   readonly followSize?: boolean;
   readonly controlPosition?: "top" | "bottom";
   readonly onFirstFrame?: () => void;
@@ -213,6 +220,7 @@ export function ServerBrowserSurface(props: {
     threadId,
     tabId,
     visible,
+    vm = false,
     followSize = true,
     controlPosition = "top",
     onFirstFrame,
@@ -275,7 +283,9 @@ export function ServerBrowserSurface(props: {
   );
   const access = usePreviewStreamAccess(environmentId, { retry: visible && !accessDenied });
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [unavailable, setUnavailable] = useState<string | null>(null);
+  const [installing, setInstalling] = useState<PreviewStreamInstalling | null>(null);
   const pendingMoveRef = useRef<MouseInput | null>(null);
   const pendingWheelRef = useRef<WheelInput | null>(null);
   const inputFrameRef = useRef<number | null>(null);
@@ -294,7 +304,7 @@ export function ServerBrowserSurface(props: {
   const probeRef = useRef<TouchProbe | null>(null);
   const lastProbeRef = useRef<{ x: number; y: number; editable: boolean; at: number } | null>(null);
   const downloadReady = useEffectEvent((download: PreviewStreamDownload) =>
-    offerDownload(download, resolve),
+    offerDownload(environmentId, download, resolve),
   );
   const firstFrame = useEffectEvent(() => onFirstFrame?.());
   const [framesStalled, setFramesStalled] = useState(false);
@@ -588,6 +598,7 @@ export function ServerBrowserSurface(props: {
         onControl: (next) => {
           const previous = controlRef.current;
           controlRef.current = next;
+          setInstalling(null);
           setControl(next);
           controlChanged(next);
           const instanceId = next.dialog?.dialogId ?? next.dialog?.authChallengeId;
@@ -632,8 +643,15 @@ export function ServerBrowserSurface(props: {
           controlChanged(null);
           clearInput();
         },
-        onHostSetup: setHostSetup,
-        onUnavailable: setUnavailable,
+        onHostSetup: (setup) => {
+          setInstalling(null);
+          setHostSetup(setup);
+        },
+        onUnavailable: (reason) => {
+          setInstalling(null);
+          setUnavailable(reason);
+        },
+        onInstalling: setInstalling,
         onUnauthorized: () => {
           const refusals = ++unauthorizedRef.current;
           if (refusals >= MAX_UNAUTHORIZED_REFUSALS) {
@@ -1000,12 +1018,10 @@ export function ServerBrowserSurface(props: {
       </div>
       <div className="relative min-h-0 flex-1">
         {pdfUrl ? (
-          <embed
-            src={pdfUrl}
-            type="application/pdf"
-            title={gt`PDF document`}
-            className="absolute inset-0 z-10 size-full border-0"
-          />
+          // Never an <embed>, which runs whatever document the server answers with.
+          <div className="absolute inset-0 z-10 flex flex-col bg-background">
+            <BrowserDocumentFrame pdf src={pdfUrl} title={gt`PDF document`} />
+          </div>
         ) : null}
         <canvas
           ref={canvasRef}
@@ -1088,10 +1104,14 @@ export function ServerBrowserSurface(props: {
         {visible && framesStalled && !pdfUrl && control?.dialog?.type !== "auth" ? (
           <div className="absolute inset-0 flex items-center justify-center bg-background p-4 text-center">
             <p role="alert" className="max-w-sm text-sm text-muted-foreground">
-              <T>
-                The server's browser loaded this page but is not drawing it. Try reloading, or open
-                the page in a browser on this computer.
-              </T>
+              {vm ? (
+                <T>The browser loaded this page but is not drawing it. Try reloading.</T>
+              ) : (
+                <T>
+                  The server's browser loaded this page but is not drawing it. Try reloading, or
+                  open the page in a browser on this computer.
+                </T>
+              )}
             </p>
           </div>
         ) : null}
@@ -1224,10 +1244,27 @@ export function ServerBrowserSurface(props: {
           <p role="alert" className="max-w-sm text-sm text-muted-foreground">
             {previewStreamHostSetupMessage(hostSetup, resolve)}
           </p>
-          <CommandBlock command={hostSetup.command} className="w-full max-w-md text-left" />
+          {setupCommand === null ? null : (
+            <CommandBlock command={setupCommand} wrap className="w-full max-w-md text-left" />
+          )}
           <Button variant="outline" size="sm" onClick={() => setHostSetup(null)}>
             <T>Try again</T>
           </Button>
+        </div>
+      ) : null}
+      {visible && installing !== null ? (
+        <div className="visible absolute inset-0 z-20 flex flex-col items-center justify-center gap-1 bg-background p-4 text-center text-sm text-muted-foreground">
+          <p role="status" className="max-w-sm">
+            {installing.unpacking
+              ? gt`Unpacking the browser that shows this page. The page opens by itself.`
+              : gt`Downloading the browser that shows this page. The page opens by itself.`}
+          </p>
+          {/* Outside the status, so a screen reader doesn't read out every step. */}
+          {installing.unpacking ? null : (
+            <p className="tabular-nums">
+              {gt`${{ downloaded: megabytes(installing.downloadedBytes) }} of ${{ total: megabytes(installing.totalBytes) }} MB`}
+            </p>
+          )}
         </div>
       ) : null}
       {visible && unavailable !== null ? (

@@ -469,7 +469,7 @@ describe("waitForRevertedMessage", () => {
 
   it("restores the rewound message's context and reply beside the existing draft", async () => {
     const { state, projection } = projectionAtom();
-    vi.spyOn(session, "readPreparedConnection").mockReturnValue({
+    vi.spyOn(session, "readHttpPreparedConnection").mockReturnValue({
       httpBaseUrl: "http://localhost",
     } as never);
     useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
@@ -750,6 +750,16 @@ describe("planComposerTurn", () => {
       baseBranchForWorktree: "main",
       shouldQueueBehindActiveRun: false,
     });
+  });
+
+  it("refuses a new thread on an existing branch until there is one", () => {
+    const local = { ...base, sendEnvMode: "local" as const };
+    expect(planComposerTurn(local).missingExistingBranch).toBe(false);
+    const missing = { ...local, activeThreadBranch: null };
+    expect(planComposerTurn(missing).missingExistingBranch).toBe(true);
+    expect(planComposerTurn({ ...missing, projectIsGitRepo: false }).missingExistingBranch).toBe(
+      false,
+    );
   });
 
   it("refuses a new worktree without a base branch", () => {

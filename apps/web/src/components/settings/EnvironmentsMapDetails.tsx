@@ -2,16 +2,16 @@ import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import type { PeerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { AuthMcpClientAccess } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
-import { T, useGT, useMessages, plural, part, n } from "gt-react";
+import { useGT, useMessages, plural, part, n } from "gt-react";
 import { ArrowRightIcon, ClockAlertIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { LegendList } from "@legendapp/list/react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { cn } from "~/lib/utils";
+import { needsNewPairing } from "~/rtc/rtcRepair";
 import { textDirection } from "~/textDirection";
 import type { EnvironmentPresentation } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
@@ -19,10 +19,11 @@ import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
-import { retryClerkLoad } from "../clerk/clerkLoadFailure";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
+import { AgentsUnavailableNote } from "../AgentsUnavailable";
+import { useConnectionDiagnosis } from "./ConnectionDiagnosisDetails";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import {
   type FleetEnvironmentNode,
@@ -122,8 +123,6 @@ export interface FleetDetailsProps {
   readonly graph: FleetGraph;
   readonly stacks: ReadonlyArray<FleetStack>;
   readonly environments: ReadonlyArray<EnvironmentPresentation>;
-  /** Why the account's T3 Connect machines are missing from the map, and how to ask again. */
-  readonly connectProblem: { readonly message: string; readonly retry: () => void } | null;
   readonly selection: FleetFocus | null;
   /** The machine a map search landed on inside the selected stack. */
   readonly found: string | null;
@@ -135,7 +134,6 @@ export interface FleetDetailsProps {
   readonly onToggleStack: (stackId: string) => void;
   /** The list's own row for a saved environment, or null where the list has none. */
   readonly renderSavedEnvironment: (environment: EnvironmentPresentation) => ReactNode;
-  readonly renderConnectMachine: (environmentId: EnvironmentId) => ReactNode;
   /** Pairs with a machine seen only through a link, as that machine and at its address. */
   readonly onAddEnvironment: (target: AddEnvironmentPrefill) => void;
 }
@@ -144,7 +142,7 @@ const SECTION = "px-3 py-3 sm:px-4";
 
 /** What is selected on the map, with the controls the list keeps on each row. */
 export function FleetDetails(props: FleetDetailsProps) {
-  const { graph, stacks, selection, onSelect, connectProblem } = props;
+  const { graph, stacks, selection, onSelect } = props;
   const gt = useGT();
   const panel = useRef<HTMLDivElement>(null);
   const links = graph.edges.filter(isLinkEdge);
@@ -176,19 +174,6 @@ export function FleetDetails(props: FleetDetailsProps) {
         onSelect(null);
       }}
     >
-      {connectProblem ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border/60 px-3 py-2 sm:px-4">
-          <p className="min-w-0 flex-1 text-muted-foreground">
-            <span className="font-medium text-destructive">
-              <T>Could not load T3 Connect environments</T>
-            </span>{" "}
-            {connectProblem.message}
-          </p>
-          <Button size="xs" variant="outline" onClick={connectProblem.retry}>
-            {gt`Try again`}
-          </Button>
-        </div>
-      ) : null}
       {pair ? (
         <div className={SECTION}>
           <p className="mb-3 text-muted-foreground">{gt`Two links, one each way.`}</p>
@@ -617,8 +602,11 @@ function Reconnect({ environment }: { readonly environment: EnvironmentPresentat
   const gt = useGT();
   const m = useMessages();
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
-  const { phase, signInMissing } = environment.connection;
+  const { state } = useConnectionDiagnosis(environment);
+  const { phase } = environment.connection;
   if (!environment.entry.enabled || phase === "connected" || phase === "unsupported") return null;
+  // The row above offers "Pair again…".
+  if (needsNewPairing(state)) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-muted-foreground">{savedBackendStatus(environment, m).text}</span>
@@ -626,9 +614,9 @@ function Reconnect({ environment }: { readonly environment: EnvironmentPresentat
         size="xs"
         variant="outline"
         disabled={phase === "connecting"}
-        onClick={signInMissing ? retryClerkLoad : () => void retryNow(environment.environmentId)}
+        onClick={() => void retryNow(environment.environmentId)}
       >
-        {signInMissing ? gt`Reload` : gt`Reconnect`}
+        {gt`Reconnect`}
       </Button>
     </div>
   );
@@ -640,7 +628,7 @@ function linksNote(node: FleetEnvironmentNode, gt: GT): string | null {
   }
   switch (node.outgoing) {
     case "off":
-      return gt`To link from ${{ label: node.label }}, turn on Linked environments in its Labs settings.`;
+      return null;
     case "unknown":
       return gt`This app may not read the links ${{ label: node.label }} holds.`;
     case "error":
@@ -690,7 +678,6 @@ function NodeDetails({
   onSelect,
   onLinkFrom,
   renderSavedEnvironment,
-  renderConnectMachine,
   onAddEnvironment,
 }: Omit<FleetDetailsProps, "selection" | "found" | "stacks" | "onToggleStack" | "onSelect"> & {
   readonly node: FleetNode;
@@ -732,19 +719,6 @@ function NodeDetails({
       onSelect={onSelect}
     />
   );
-  if (node.kind === "connect") {
-    return (
-      <>
-        {renderConnectMachine(node.environmentId)}
-        <div className={cn(SECTION, "space-y-3 border-t border-border/60")}>
-          <p className="max-w-2xl text-muted-foreground">
-            {gt`Add ${{ label: node.label }} to this app to connect to it.`}
-          </p>
-          {incoming.length > 0 ? linkedFrom : null}
-        </div>
-      </>
-    );
-  }
   if (node.kind === "target") {
     return (
       <div className={SECTION}>
@@ -806,6 +780,7 @@ function NodeDetails({
                   : ""}
               </>
             }
+            detail={<AgentsUnavailableNote environment={environment} />}
           />
         ) : null)}
       <div className={cn(SECTION, "space-y-3 border-t border-border/60")}>
@@ -829,7 +804,7 @@ function NodeDetails({
           labelOf={(edge) => labelOf(edge.to)}
           onSelect={onSelect}
         />
-        {linkedFrom}
+        {node.outgoing === "off" && incoming.length === 0 ? null : linkedFrom}
       </div>
     </>
   );
@@ -856,7 +831,7 @@ function LinkDetails({
   const canUnlink = useAtomValue(
     peerLinkEnvironment.unlink.permissionAtom(edge.sourceEnvironmentId),
   );
-  const { busy, forget } = useForgetPeerLink(edge.sourceEnvironmentId, link);
+  const { off, busy, forget } = useForgetPeerLink(edge.sourceEnvironmentId, link);
   const access = accessConfig[link.access];
   const when = (value: DateTime.Utc) =>
     formatAccessTimestamp(DateTime.formatIso(value), timestampFormat);
@@ -922,7 +897,7 @@ function LinkDetails({
           )}
         >
           <HealthGlyph health={health} />
-          {peerLinkStatusText(health, gt)}
+          {off ? gt`F10 Code can't link machines yet.` : peerLinkStatusText(health, gt)}
         </dd>
         <dt className={term}>{gt({ context: "label before the date a link expires" })`Expires`}</dt>
         <dd className="text-foreground">{when(link.expiresAt)}</dd>

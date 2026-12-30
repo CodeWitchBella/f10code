@@ -116,7 +116,6 @@ import {
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
@@ -163,6 +162,7 @@ import {
 import {
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
+  useAllEnvironmentShellsBootstrapped,
   useDelegatedUnderParent,
   useProjects,
   useServerConfigEnvironmentIds,
@@ -183,7 +183,23 @@ import {
   useEnvironmentsWithScope,
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  confirmAndDeleteThreadVm,
+  confirmAndStopThreadVm,
+  openThreadVmInEditor,
+  readCanOpenThreadVmInEditor,
+  readCanDeleteThreadVm,
+  readCanStopThreadVm,
+  threadVmDeletionNotes,
+} from "./chat/threadVm";
+import { readGuestShareView } from "@t3tools/client-runtime/state/guest-share";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
+import {
+  confirmThreadArchive,
+  readGuestAccessLoss,
+  runGuestShareAction,
+} from "./chat/guestShareActions";
+import { SidebarShelfGuestSign } from "./chat/GuestShareSign";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
@@ -1033,7 +1049,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const composerRef = useComposerHandleContext();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
-  const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
+  const confirmsThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -1134,6 +1150,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
+  const shellsBootstrapped = useAllEnvironmentShellsBootstrapped();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
@@ -2499,6 +2516,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const canShowEmptyState =
     showThreadList &&
     draftIds.length === 0 &&
+    // Without projects while an environment still loads, they are unknown, not missing.
+    (projects.length > 0 || shellsBootstrapped) &&
     !hasProjectFolders &&
     pinnedThreads.length + activeThreads.length + workingThreads.length + snoozedThreads.length ===
       0 &&
@@ -3268,7 +3287,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value !== "delete") return;
-      if (confirmThreadDelete) {
+      const guestLoss = readGuestAccessLoss(
+        "delete",
+        selectedThreads.map((thread) => scopeThreadRef(thread.environmentId, thread.id)),
+      );
+      if (confirmThreadDelete || guestLoss !== null) {
+        const vmNotes = await threadVmDeletionNotes(selectedThreads);
+        if (vmNotes === undefined) return;
         const confirmed = await settlePromise(() =>
           api.dialogs.confirm(
             [
@@ -3280,6 +3305,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 },
               )}`,
               gt`This permanently clears conversation history for these threads.`,
+              ...(guestLoss ?? []).map((line) => messages(line)),
+              ...vmNotes.map((note) => messages(note)),
             ].join("\n"),
             { variant: "destructive" },
           ),
@@ -3424,6 +3451,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
+        const guestShare = readGuestShareView(thread.environmentId, thread.guestShare);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
@@ -3447,11 +3475,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canShareWithGuest: appAtomRegistry.get(
                   canShareWithGuestAtom(threadRef.environmentId),
                 ),
+                guestShareActions: guestShare?.actions ?? [],
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
                   readCanMoveThreads(threadRef.environmentId),
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                vmThread: thread.isolation === "vm",
+                canDeleteVm: readCanDeleteThreadVm(threadRef.environmentId),
+                canStopVm: readCanStopThreadVm(threadRef.environmentId),
+                canOpenVmInEditor: readCanOpenThreadVmInEditor(threadRef.environmentId),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
@@ -3547,11 +3580,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "share-guest":
             openGuestShareDialog(threadRef);
             return;
+          case "revoke-guest-link":
+          case "remove-guest":
+          case "clear-guest":
+            if (guestShare) {
+              await runGuestShareAction(threadRef, guestShare.shareId, clicked.value);
+            }
+            return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");
             return;
           case "continue-elsewhere":
             openThreadHandoffDialog(threadRef);
+            return;
+          case "open-vm-in-editor":
+            await openThreadVmInEditor(threadRef);
+            break;
+          case "stop-vm":
+            await confirmAndStopThreadVm(threadRef, thread.title);
+            return;
+          case "delete-vm":
+            await confirmAndDeleteThreadVm(threadRef, thread.title);
             return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;
@@ -3590,18 +3639,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "copy-thread":
             void copyThreadReference(
-              threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), messages),
+              threadChipCopyTarget(threadRef, thread.title, undefined, messages),
             );
             return;
           case "copy-thread-id":
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
             return;
           case "archive": {
-            if (confirmThreadArchive) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(gt`Archive thread "${{ title: thread.title }}"?`),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
+            if (!(await confirmThreadArchive(threadRef, thread.title, confirmsThreadArchive))) {
+              return;
             }
             let didArchive = false;
             const result = await archiveThread(threadRef, {
@@ -3625,12 +3671,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
+            const guestLoss = readGuestAccessLoss("delete", [threadRef]);
+            if (confirmThreadDelete || guestLoss !== null) {
+              const vmNotes = await threadVmDeletionNotes([thread]);
+              if (vmNotes === undefined) return;
               const confirmed = await settlePromise(() =>
                 api.dialogs.confirm(
                   [
                     gt`Delete thread "${{ title: thread.title }}"?`,
                     gt`This permanently clears conversation history for this thread.`,
+                    ...(guestLoss ?? []).map((line) => messages(line)),
+                    ...vmNotes.map((note) => messages(note)),
                   ].join("\n"),
                   { variant: "destructive" },
                 ),
@@ -4434,6 +4485,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
+                              sign={<SidebarShelfGuestSign threads={settledThreads} />}
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "settled"}
                               toggle={{

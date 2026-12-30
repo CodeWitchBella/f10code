@@ -7,11 +7,13 @@ import type {
 } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { vmThreadFolder } from "@t3tools/contracts/vm";
 import {
   isWindowsAbsolutePath,
   normalizeProjectPathForComparison,
   resolveWorkspaceFilePath,
 } from "@t3tools/shared/path";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { msg, useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import {
@@ -37,6 +39,7 @@ import { rightPanelHostRef, useRightPanelStore } from "../../rightPanelStore";
 import { readProject, readThreadShell } from "../../state/entities";
 import { cancelDetachedImage } from "../media/cancelDetachedImage";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
+import { usePageMediaUrl } from "../media/pageMedia";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { markdownImageGallery, markdownImageItems } from "./markdownImageGallery";
@@ -181,10 +184,31 @@ function expandableMarkdownImageProps(
 
 function ChatMarkdownMediaUnavailableLabel(props: {
   readonly alt: string;
+  readonly blockedUrl?: string | undefined;
   readonly kind?: "image" | "video" | "audio" | undefined;
   readonly detail?: string | undefined;
 }) {
   const gt = useGT();
+  const insideLink = use(MarkdownLinkContext);
+  if (props.blockedUrl !== undefined) {
+    return (
+      <span data-thread-find-ignore className="[overflow-wrap:anywhere]">
+        {[props.alt, gt`This site isn't allowed in this thread`].filter(Boolean).join(" · ")}{" "}
+        {insideLink ? (
+          props.blockedUrl
+        ) : (
+          <a
+            href={props.blockedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-block max-w-full truncate align-bottom"
+          >
+            {props.blockedUrl}
+          </a>
+        )}
+      </span>
+    );
+  }
   const label =
     props.kind === "audio"
       ? gt`Audio unavailable`
@@ -205,6 +229,8 @@ export function ChatMarkdownImageFallback(props: {
   readonly kind?: "image" | "video" | "audio";
   readonly actionsSource?: MediaActionSource | undefined;
   readonly detail?: string | undefined;
+  /** The address, when only its host keeps the media from loading. */
+  readonly blockedUrl?: string | undefined;
 }) {
   const content = (
     <span
@@ -214,7 +240,12 @@ export function ChatMarkdownImageFallback(props: {
         "rounded-md border border-border/40 bg-muted/40 px-2 py-1 text-xs text-muted-foreground",
       )}
     >
-      <ChatMarkdownMediaUnavailableLabel alt={props.alt} kind={props.kind} detail={props.detail} />
+      <ChatMarkdownMediaUnavailableLabel
+        alt={props.alt}
+        kind={props.kind}
+        detail={props.detail}
+        blockedUrl={props.blockedUrl}
+      />
     </span>
   );
   return props.actionsSource ? (
@@ -257,7 +288,7 @@ export function ChatMarkdownImage(props: {
   const m = useMessages();
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const src = props.src ?? loadedSrc;
+  const src = usePageMediaUrl(props.src ?? undefined) ?? loadedSrc;
   const failed = props.sourceFailed === true || (src !== null && failedSrc === src);
   const settled = src !== null && !failed && (!props.standalone || loadedSrc !== null);
   // Cached images are complete before `onLoad` can fire.
@@ -265,7 +296,7 @@ export function ChatMarkdownImage(props: {
     if (!image) return;
     if (image.complete && image.naturalWidth > 0) setLoadedSrc(image.currentSrc || image.src);
     markdownImageItems.set(image, {
-      src,
+      src: props.src ?? src,
       name: props.alt.trim() || "image",
       actionsSource: props.actionsSource,
       ...(props.originalUrl ? { originalUrl: props.originalUrl } : {}),
@@ -413,6 +444,7 @@ type ChatMarkdownAssetResource = Extract<
 export function threadPanelRoot(ref: ScopedThreadRef): string | undefined {
   const shell = readThreadShell(ref);
   if (!shell) return undefined;
+  if (shell.isolation === "vm") return vmThreadFolder(shell);
   return (
     shell.worktreePath ??
     (shell.projectId
@@ -514,6 +546,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const resource = props.resource;
   const threadWorkspaceMutationId = use(WorkspaceMutationIdContext);
   const workspaceMutationId = props.workspaceMutationId ?? threadWorkspaceMutationId;
@@ -539,7 +572,9 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
     fallbackSrc === undefined;
   const unavailableDetail = missingFileAccess
     ? gt`This connection cannot read host files. Pair again with a new link to view it.`
-    : undefined;
+    : assetUrl._tag === "Failure" && assetUrl.reason === "http-unavailable"
+      ? m(HTTP_UNAVAILABLE_MESSAGE)
+      : undefined;
   const src =
     assetUrl._tag === "Success"
       ? assetUrl.url + (props.srcFragment ?? "")

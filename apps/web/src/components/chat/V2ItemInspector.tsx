@@ -18,11 +18,13 @@ import {
   turnItemOutputImages,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
+import { systemNoticeText } from "@t3tools/client-runtime/work-log/system-notice";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
 import { canOpenLinksInApp, resolveLinkTarget } from "../../browser/browserLinkTarget";
+import { useStopGuestLoopback } from "../../browser/guestLoopback";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -302,6 +304,7 @@ function WebSearchResultLink(props: {
   readonly children: ReactNode;
 }) {
   const openLink = useOpenLink(props.threadRef);
+  const stopGuestLoopback = useStopGuestLoopback(props.threadRef);
   // Subscribe so the synchronous _blank decision sees hydrated settings, as ChatMarkdown does.
   const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
   return (
@@ -310,7 +313,11 @@ function WebSearchResultLink(props: {
       target="_blank"
       rel="noreferrer"
       className="inline-flex items-center gap-1 font-medium text-foreground hover:underline"
+      onAuxClick={(event) => {
+        if (event.button === 1) stopGuestLoopback(props.href, event);
+      }}
       onClick={(event) => {
+        if (stopGuestLoopback(props.href, event)) return;
         if (
           resolveLinkTarget({
             url: props.href,
@@ -368,7 +375,7 @@ function ToolCallBody(
 
 export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspectorProps) {
   const gt = useGT();
-  const m = useMessages();
+  const messages = useMessages();
   const locale = useFormattingLocale();
   const formatDiffCount = new Intl.NumberFormat(locale).format;
   // Command rows stream their output, including the final output, from the server.
@@ -575,9 +582,15 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           output={outputState.output ?? (outputState.empty ? item.summary : null)}
         />
       ) : null}
-      {item.type === "system_notice" ? <StructuredValue value={item.message} /> : null}
+      {item.type === "system_notice" ? (
+        <StructuredValue
+          value={[systemNoticeText(item, messages), item.vmSetupMissing?.output]
+            .filter(Boolean)
+            .join("\n\n")}
+        />
+      ) : null}
       {item.type === "error" ? (
-        <StructuredValue value={providerErrorPresentation(item, m, locale).detail} />
+        <StructuredValue value={providerErrorPresentation(item, messages, locale).detail} />
       ) : null}
       {item.type === "todo_list" ? (
         <StructuredValue

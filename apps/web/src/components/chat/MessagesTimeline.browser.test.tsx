@@ -58,6 +58,7 @@ import {
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
 import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
+import { HostFilesContext } from "../../state/vmThread";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
@@ -883,6 +884,33 @@ describe("MessagesTimeline work rows", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     await click(toggle);
     expect(screen.container.contains(output)).toBe(false);
+  });
+
+  it("loads a tool icon from this computer for a host thread only", async () => {
+    setup();
+    const logoUrl = "http://localhost:47999/icon.png";
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        v2Item("dynamic_tool", {
+          runId: null,
+          toolName: "mcp__weather__get",
+          input: {},
+          toolIcon: { _tag: "themed-logo", logoUrl },
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+      ],
+      optimisticMessages: [],
+    });
+    for (const hostFiles of [false, true]) {
+      await using screen = await renderElement(
+        <HostFilesContext value={hostFiles}>
+          <MessagesTimeline {...baseProps()} timelineEntries={entries} />
+        </HostFilesContext>,
+      );
+      await vi.waitFor(() => expect(screen.text()).toMatch(/weather/i));
+      const icon = screen.container.querySelector(`img[src="${logoUrl}"]`);
+      expect(icon !== null, `host thread: ${hostFiles}`).toBe(hostFiles);
+    }
   });
 
   it("shows the absolute path once in an expanded missing-file error", async () => {
@@ -2109,27 +2137,29 @@ describe("MessagesTimeline attachments", () => {
     });
     const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
     await using screen = await renderElement(
-      <TimelineRowCtx
-        value={
-          {
-            threadRef: { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-1") },
-            workspaceRoot: "/repo",
-            onImageExpand,
-          } as never
-        }
-      >
-        <ViewedImagesTimelineRow
-          row={{
-            kind: "viewed-images",
-            id: "viewed",
-            createdAt: CREATED_AT,
-            images: ["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
-              path,
-              pending: false,
-            })),
-          }}
-        />
-      </TimelineRowCtx>,
+      <HostFilesContext value>
+        <TimelineRowCtx
+          value={
+            {
+              threadRef: { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-1") },
+              workspaceRoot: "/repo",
+              onImageExpand,
+            } as never
+          }
+        >
+          <ViewedImagesTimelineRow
+            row={{
+              kind: "viewed-images",
+              id: "viewed",
+              createdAt: CREATED_AT,
+              images: ["/repo/first.png", "/repo/second.png", "/repo/third.png"].map((path) => ({
+                path,
+                pending: false,
+              })),
+            }}
+          />
+        </TimelineRowCtx>
+      </HostFilesContext>,
     );
     await screen.getByRole("button", { name: "Preview second.png" }).click();
     expect(onImageExpand).toHaveBeenCalledExactlyOnceWith(
@@ -2345,6 +2375,52 @@ describe("MessagesTimeline thread find", () => {
     });
     expect(scroller.scrollTop).toBeGreaterThan(0);
   });
+  it("labels older history on a route that cannot page it and never asks for it", async () => {
+    setup();
+    const replies = Array.from({ length: 16 }, (_, index) =>
+      message(
+        `Turn ${index + 1}\n\n${"body line\n\n".repeat(4)}`,
+        { role: index % 2 === 0 ? "user" : "assistant" },
+        `rtc-top-${index}`,
+      ),
+    );
+    const onLoadEarlier = vi.fn();
+    await using screen = await renderElement(
+      <div style={{ height: 480, width: 720 }}>
+        <MessagesTimeline
+          {...baseProps()}
+          routeThreadKey="environment-local:thread-rtc-top"
+          timelineEntries={replies}
+          historyControls={{
+            hasMoreHistory: false,
+            unavailable: true,
+            loading: false,
+            error: null,
+            onLoadEarlier,
+          }}
+        />
+      </div>,
+    );
+    const scroller = await vi.waitFor(() => {
+      const node = screen.container.querySelector<HTMLElement>(".messages-timeline-scroll");
+      expect(node).not.toBeNull();
+      expect(node!.scrollTop).toBeGreaterThan(200);
+      return node!;
+    });
+    await act(() => {
+      scroller.scrollTop = 0;
+      scroller.dispatchEvent(new Event("scroll"));
+    });
+    await expect
+      .element(
+        screen.getByText(
+          "Older messages aren't available over this end-to-end encrypted connection.",
+        ),
+      )
+      .toBeVisible();
+    expect(screen.container.textContent).not.toContain("Load earlier turns");
+    expect(onLoadEarlier).not.toHaveBeenCalled();
+  });
   it("prefetches a detached history gap when scrolling down toward it", async () => {
     setup();
     const entries = Array.from({ length: 16 }, (_, index) =>
@@ -2559,91 +2635,6 @@ it("shows an approval's characters that a screen would not draw, and the beginni
     .element(page.elementLocator(cut!).getByText("Scroll each part to read all of it."))
     .toBeVisible();
   expect(cut!.textContent).not.toContain("Scroll to read");
-});
-
-it("shows T3 Code's push hooks approval as its own question and another server's as before", async () => {
-  setup();
-  const fixture = makeStreamingTimelineFixture();
-  const sentence =
-    'Push feature/greeting and run this repository\'s hook file .husky/pre-push and its configured hook checks ("pnpm run checks") (contents 7b6cd23a)?';
-  const options = [
-    { decision: "cancel" as const, label: "Cancel" },
-    { decision: "decline" as const, label: "Decline" },
-    { decision: "acceptForSession" as const, label: "Always allow this session" },
-    { decision: "accept" as const, label: "Approve" },
-  ];
-  const ownRequest = RuntimeRequestId.make("own-approval");
-  const otherRequest = RuntimeRequestId.make("other-approval");
-  const approvals: PendingApproval[] = [
-    {
-      requestId: ownRequest,
-      requestKind: "mcp-elicitation",
-      createdAt: fixture.time(6),
-      detail: sentence,
-      pushHooks: {
-        branch: "feature/greeting",
-        files: [".husky/pre-push"],
-        commands: [{ name: "checks", command: "pnpm run checks" }],
-      },
-      options,
-      responseCapability: "live",
-    },
-    {
-      requestId: otherRequest,
-      requestKind: "mcp-elicitation",
-      createdAt: fixture.time(6),
-      detail: "Deploy web to production?",
-      appName: "t3-code",
-      options,
-      responseCapability: "live",
-    },
-  ];
-  const onRespondToApproval = vi.fn(async () => {});
-  await using screen = await renderElement(
-    <MessagesTimeline
-      {...baseProps()}
-      timelineEntries={[]}
-      pendingApprovals={approvals}
-      canOperateThread
-      onRespondToApproval={onRespondToApproval}
-    />,
-  );
-
-  const own = screen.getByRole("group", { name: "Push hooks approval" });
-  await expect.element(own).toBeVisible();
-  await expect
-    .element(own.getByText("Run this repository's push hooks?", { exact: true }))
-    .toBeVisible();
-  // The sentence another client would show, the digest and a server name are not on the card.
-  expect(own.element().textContent).not.toMatch(/contents|7b6cd23a|t3-code|Push feature/);
-  const details = own.element().querySelector('[data-approval-detail="push-hooks"]')!;
-  expect(
-    [...details.querySelectorAll("dt")].map((term, index) => [
-      term.textContent,
-      details.querySelectorAll("dd")[index]!.textContent,
-    ]),
-  ).toEqual([
-    ["Branch", "feature/greeting"],
-    ["Hook file", ".husky/pre-push"],
-    ["Configured hook", "checkspnpm run checks"],
-  ]);
-  expect([...details.querySelectorAll("code")].map((code) => code.textContent)).toEqual([
-    "feature/greeting",
-    ".husky/pre-push",
-    "pnpm run checks",
-  ]);
-  await own.getByRole("button", { name: "Approve", exact: true }).click();
-  expect(onRespondToApproval).toHaveBeenLastCalledWith(ownRequest, "accept");
-
-  // Any other server keeps the whole message in code style and its name beneath.
-  const other = screen.getByRole("group", { name: "App access approval" });
-  await expect
-    .element(other.getByLabelText("App access request", { exact: true }))
-    .toHaveTextContent("Deploy web to production?");
-  await expect.element(other.getByText("t3-code", { exact: true })).toBeVisible();
-  expect(other.element().querySelector('[data-approval-detail="push-hooks"]')).toBeNull();
-  await other.getByRole("button", { name: "Decline", exact: true }).click();
-  expect(onRespondToApproval).toHaveBeenLastCalledWith(otherRequest, "decline");
 });
 
 it("keeps concurrent approvals actionable outside collapsed work and restores settled rows", async () => {

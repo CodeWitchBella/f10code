@@ -10,6 +10,7 @@ import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.
 import { useClosedViewStore } from "../closedViewStore";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
+import { readGuestAccessLoss } from "../components/chat/guestShareActions";
 import { useMessages } from "gt-react";
 
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -82,6 +83,8 @@ export function useRightPanelSurfaceClose(input: {
       readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
     ) {
       const sideChatRef = scopeThreadRef(ref.environmentId, surface.threadId);
+      // Closing a tab asks nothing, so it must not end a guest's access either.
+      if (readGuestAccessLoss("delete", [sideChatRef]) !== null) return;
       // The server keeps a side chat with a run or message. Reopen cannot tell one it deleted from
       // an idle subagent the shell leaves out, so forget the tab once the server has removed it.
       void deleteThread({

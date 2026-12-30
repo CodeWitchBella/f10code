@@ -23,6 +23,7 @@ import {
   TIMELINE_SELECTION_DRAG_LOCK_CLASS,
 } from "~/lib/timelineSelectionDragLock";
 import { deriveActiveWorkStartedAt, derivePhase } from "~/session-logic";
+import { HostFilesContext } from "~/state/vmThread";
 import type { ChatFileAttachment } from "~/types";
 
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -104,7 +105,8 @@ export function ReadOnlyThreadTimeline(props: {
   });
   const scrollToEnd = useStableCallback(() => follow.scrollToEnd(true));
   return (
-    <>
+    // No environment answers for the thread here, so its links and media go by the projection.
+    <HostFilesContext value={projection.thread.isolation !== "vm"}>
       <div
         className="relative min-h-0 flex-1"
         onPointerDownCapture={(event) => {
@@ -157,6 +159,6 @@ export function ReadOnlyThreadTimeline(props: {
       <div ref={composerSlotRef} className={cn("contents", TIMELINE_SELECTION_DRAG_LOCK_CLASS)}>
         {props.children({ scrollToEnd })}
       </div>
-    </>
+    </HostFilesContext>
   );
 }

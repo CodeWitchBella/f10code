@@ -1,6 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { DesktopPreviewColorScheme } from "@t3tools/contracts/ipc";
 import type { PreviewViewportSetting } from "@t3tools/contracts/preview";
+import { previewStartUrl } from "@t3tools/shared/preview";
 import { useShallow } from "zustand/react/shallow";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -89,7 +90,9 @@ export function HostedBrowserWebview(props: {
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
   const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
-  const [initialSrc] = useState(() => initialUrl ?? "about:blank");
+  // The desktop opens nothing else first, and a webview it refuses stays dead.
+  const startUrl = previewStartUrl(initialUrl) ?? "about:blank";
+  const [initialSrc] = useState(startUrl);
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const webviewRef = useRef<ElectronWebview | null>(null);
@@ -157,7 +160,13 @@ export function HostedBrowserWebview(props: {
   const shown = active || pictureInPicture;
   const reportedShown = useEffectEvent(() => serverDriven && shown);
   const remountCrashedWebview = useEffectEvent(() => {
-    setRecoverySrc(lostUrlRef.current ?? initialUrl ?? initialSrc);
+    setRecoverySrc(
+      lostUrlRef.current === null
+        ? initialUrl === null
+          ? initialSrc
+          : startUrl
+        : (previewStartUrl(lostUrlRef.current) ?? "about:blank"),
+    );
     setWebviewGeneration((generation) => generation + 1);
   });
 

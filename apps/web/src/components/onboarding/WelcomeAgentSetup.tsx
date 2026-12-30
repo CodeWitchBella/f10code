@@ -93,11 +93,14 @@ export function AgentRowLayout({
   detail,
   trailing,
   compact = false,
+  muted = false,
 }: {
   readonly provider: ServerProvider;
   readonly detail: ReactNode;
   readonly trailing: ReactNode;
   readonly compact?: boolean;
+  // An agent this computer cannot run.
+  readonly muted?: boolean;
 }) {
   const name = agentName(provider);
   return (
@@ -106,11 +109,17 @@ export function AgentRowLayout({
         <ProviderInstanceIcon
           driverKind={provider.driver}
           displayName={name}
-          iconClassName={compact ? "size-4" : "size-[18px]"}
+          iconClassName={cn(compact ? "size-4" : "size-[18px]", muted && "opacity-50 grayscale")}
         />
       </RowIcon>
       <div className="min-w-0 flex-1">
-        <span className={cn("block truncate text-sm text-foreground", !compact && "font-medium")}>
+        <span
+          className={cn(
+            "block truncate text-sm",
+            muted ? "text-muted-foreground" : "text-foreground",
+            !compact && "font-medium",
+          )}
+        >
           {name}
         </span>
         {detail ? (
@@ -150,14 +159,12 @@ export function useWelcomeSetup({
   setupModeLocked,
   turnOn,
   finished,
-  onCancel,
 }: {
   readonly environmentId: EnvironmentId;
   readonly setupModeLocked: (provider: ServerProvider) => boolean;
   readonly turnOn: (provider: ServerProvider) => Promise<boolean>;
   // Whether the agent's setup is done, which drops it from the queue.
   readonly finished: (instanceId: ProviderInstanceId) => boolean;
-  readonly onCancel: (instanceId: ProviderInstanceId) => void;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -447,6 +454,8 @@ export function useWelcomeSetup({
   /** Restarts the sign-in with another method, such as an API key instead of the browser. */
   const switchMethod = async (provider: ServerProvider, methodId: string) => {
     const instanceId = provider.instanceId;
+    // Stopping a sign-in this page did not start must not let the row start the default one.
+    signInBegunRef.current.add(instanceId);
     // A sign-in that still runs would only be returned by a new start.
     if (!(await stopRunningSignIn(instanceId))) return;
     setMethods((current) => new Map(current).set(instanceId, methodId));
@@ -471,16 +480,6 @@ export function useWelcomeSetup({
       );
     });
     void cancelRunningSignIn(instanceId);
-    onCancel(instanceId);
-  };
-
-  /**
-   * Hands the sign-in to a terminal: stops the one in the app, and it does not start again by
-   * itself. Resolves true once nothing runs in the app, so the terminal does not start a second login.
-   */
-  const stopSignIn = (instanceId: ProviderInstanceId) => {
-    signInBegunRef.current.add(instanceId);
-    return stopRunningSignIn(instanceId);
   };
 
   return {
@@ -499,7 +498,6 @@ export function useWelcomeSetup({
       void startSignIn(provider, methods.get(provider.instanceId)),
     switchMethod: (provider: ServerProvider, methodId: string) =>
       void switchMethod(provider, methodId),
-    stopSignIn,
   };
 }
 
@@ -528,10 +526,8 @@ export function SetupAgentRow({
   waiting,
   primary,
   canSetUp,
-  terminalAvailable,
   platform,
   setup,
-  onOpenTerminal,
   settingsLink,
 }: {
   readonly environmentId: EnvironmentId;
@@ -545,11 +541,8 @@ export function SetupAgentRow({
   // The first agent to set up gets the filled Set up button.
   readonly primary: boolean;
   readonly canSetUp: boolean;
-  // Whether this agent has a terminal command to fall back on.
-  readonly terminalAvailable: boolean;
   readonly platform: Platform;
   readonly setup: WelcomeSetup;
-  readonly onOpenTerminal: () => void;
   readonly settingsLink: (label: string) => ReactNode;
 }) {
   const gt = useGT();
@@ -580,9 +573,7 @@ export function SetupAgentRow({
   if (!open) {
     const installing = isInstallRunning(install);
     const installedLine =
-      phase === "signIn" || phase === "terminalSignIn"
-        ? gt`Installed · up next`
-        : gt({ context: "agent setup status" })`Up next`;
+      phase === "signIn" ? gt`Installed · up next` : gt({ context: "agent setup status" })`Up next`;
     const detail =
       state === "ready" ? (
         provider.auth.label
@@ -636,10 +627,8 @@ export function SetupAgentRow({
       authError={auth === null ? authQuery.error : null}
       onRetryAuth={authQuery.refresh}
       canSetUp={canSetUp}
-      terminalAvailable={terminalAvailable}
       platform={platform}
       setup={setup}
-      onOpenTerminal={onOpenTerminal}
     />
   );
 }
@@ -661,10 +650,8 @@ function OpenAgentSetup({
   authError,
   onRetryAuth,
   canSetUp,
-  terminalAvailable,
   platform,
   setup,
-  onOpenTerminal,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
@@ -675,10 +662,8 @@ function OpenAgentSetup({
   readonly authError: string | null;
   readonly onRetryAuth: () => void;
   readonly canSetUp: boolean;
-  readonly terminalAvailable: boolean;
   readonly platform: Platform;
   readonly setup: WelcomeSetup;
-  readonly onOpenTerminal: () => void;
 }) {
   const gt = useGT();
   const instanceId = provider.instanceId;
@@ -746,10 +731,8 @@ function OpenAgentSetup({
               marks={marks}
               onMark={(mark) => setMarks((currentMarks) => ({ ...currentMarks, [mark]: true }))}
               canSetUp={canSetUp}
-              terminalAvailable={terminalAvailable}
               platform={platform}
               setup={setup}
-              onOpenTerminal={onOpenTerminal}
             />
           </StepItem>
         ))}
@@ -830,10 +813,8 @@ function StepBody({
   marks,
   onMark,
   canSetUp,
-  terminalAvailable,
   platform,
   setup,
-  onOpenTerminal,
 }: {
   readonly step: AgentSetupStep;
   readonly status: StepStatus;
@@ -848,10 +829,8 @@ function StepBody({
   readonly marks: AgentSetupMarks;
   readonly onMark: (mark: keyof AgentSetupMarks) => void;
   readonly canSetUp: boolean;
-  readonly terminalAvailable: boolean;
   readonly platform: Platform;
   readonly setup: WelcomeSetup;
-  readonly onOpenTerminal: () => void;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -916,13 +895,7 @@ function StepBody({
       auth={auth}
       activeMethod={setup.methods.get(instanceId) ?? null}
       disabled={disabled}
-      terminalAvailable={terminalAvailable}
       onPickMethod={(methodId) => setup.switchMethod(provider, methodId)}
-      onUseTerminal={() => {
-        void setup.stopSignIn(instanceId).then((stopped) => {
-          if (stopped) onOpenTerminal();
-        });
-      }}
     />
   ) : null;
   // A method switch whose old sign-in did not stop reports here.
@@ -941,8 +914,7 @@ function StepBody({
     ) : null;
 
   switch (step.kind) {
-    case "install":
-    case "terminalInstall": {
+    case "install": {
       if (done) {
         return (
           <StepTitle done>
@@ -954,21 +926,6 @@ function StepBody({
       }
       const title = <StepTitle done={false}>{gt`Install ${{ agent: name }}`}</StepTitle>;
       if (!current) return title;
-      if (step.kind === "terminalInstall") {
-        return (
-          <>
-            {title}
-            <StepText>
-              <T>This server cannot install it for you. Install it in a terminal here.</T>
-            </StepText>
-            <StepActions>
-              <Button size="xs" disabled={!terminalAvailable} onClick={onOpenTerminal}>
-                <T>Open terminal</T>
-              </Button>
-            </StepActions>
-          </>
-        );
-      }
       const running = isInstallRunning(install);
       const startError = setup.installErrors.get(instanceId) ?? null;
       const failed = startError !== null || install?.phase === "failed";
@@ -1024,23 +981,6 @@ function StepBody({
               <CommandBlock command={command} />
             </div>
           ) : null}
-        </>
-      );
-    }
-    case "terminalSignIn": {
-      const title = <StepTitle done={done}>{gt`Sign in to ${{ agent: name }}`}</StepTitle>;
-      if (!current) return title;
-      return (
-        <>
-          {title}
-          <StepText>
-            <T>Sign in from a terminal here. This page updates when you are done.</T>
-          </StepText>
-          <StepActions>
-            <Button size="xs" disabled={!terminalAvailable} onClick={onOpenTerminal}>
-              <T>Open terminal</T>
-            </Button>
-          </StepActions>
         </>
       );
     }
@@ -1258,6 +1198,7 @@ function StepBody({
           {title}
           <ProviderAuthCredentialsForm
             key={step.interactionId}
+            description={auth?.methods?.find(({ id }) => id === step.interactionId)?.description}
             fields={step.fields}
             disabled={disabled}
             submitLabel={gt`Finish`}
@@ -1414,30 +1355,26 @@ function CodeForm({
 }
 
 /**
- * The quiet way out of the current sign-in: the server's other methods, such as an API key, and
- * a terminal. Picking a method restarts the sign-in with it.
+ * The quiet way out of the current sign-in: the server's other methods, such as an API key.
+ * Picking a method restarts the sign-in with it.
  */
 function OtherWaysToSignIn({
   auth,
   activeMethod,
   disabled,
-  terminalAvailable,
   onPickMethod,
-  onUseTerminal,
 }: {
   readonly auth: ProviderAuthState | null;
   // The method the user picked; the server's first method until then.
   readonly activeMethod: string | null;
   readonly disabled: boolean;
-  readonly terminalAvailable: boolean;
   readonly onPickMethod: (methodId: string) => void;
-  readonly onUseTerminal: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const methods = auth?.methods ?? [];
   const active = activeMethod ?? methods[0]?.id ?? null;
   const others = methods.filter((method) => method.id !== active);
-  if (others.length === 0 && !terminalAvailable) return null;
+  if (others.length === 0) return null;
   if (!open) {
     return (
       <InlineButton tone="muted" aria-expanded={false} onClick={() => setOpen(true)}>
@@ -1461,11 +1398,6 @@ function OtherWaysToSignIn({
           {method.name}
         </Button>
       ))}
-      {terminalAvailable ? (
-        <Button size="xs" variant="outline" disabled={disabled} onClick={onUseTerminal}>
-          <T>Use a terminal</T>
-        </Button>
-      ) : null}
     </span>
   );
 }

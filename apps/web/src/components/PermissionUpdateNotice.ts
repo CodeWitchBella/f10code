@@ -1,3 +1,4 @@
+import { onlyRtcRoutes } from "@t3tools/client-runtime/connection";
 import { sessionHasLegacyPermissions } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -5,6 +6,7 @@ import { msg } from "gt-react";
 import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
+import { environmentCatalog } from "../connection/catalog";
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import type { MessageResolver } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -17,12 +19,23 @@ interface LegacyPermissionEnvironment {
   readonly label: string;
 }
 
+/** Encrypted routes came after the scope split, so a narrow grant on one is chosen, not legacy. */
+const issuedBeforeScopesAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const entry = get(environmentCatalog.catalogValueAtom).entries.get(environmentId);
+    return entry === undefined || !onlyRtcRoutes(entry);
+  }).pipe(Atom.withLabel(`web-permission-issued-before-scopes:${environmentId}`)),
+);
+
 /** Environments whose settled session still carries pre-scope permissions. */
 const legacyPermissionEnvironmentsAtom = Atom.make((get) =>
   get(environmentSummaries.identitiesAtom).filter(({ environmentId }) => {
     const session = get(environmentSession.sessionStateAtom(environmentId));
     return (
-      session._tag === "Success" && !session.waiting && sessionHasLegacyPermissions(session.value)
+      session._tag === "Success" &&
+      !session.waiting &&
+      sessionHasLegacyPermissions(session.value) &&
+      get(issuedBeforeScopesAtom(environmentId))
     );
   }),
 ).pipe(Atom.withLabel("web-legacy-permission-environments"));
@@ -30,6 +43,7 @@ const legacyPermissionEnvironmentsAtom = Atom.make((get) =>
 /** Environments not yet known to have scoped permissions; any other shown notice is withdrawn. */
 const unscopedEnvironmentIdsAtom = Atom.make((get) =>
   get(environmentSummaries.environmentIdsAtom).filter((environmentId) => {
+    if (!get(issuedBeforeScopesAtom(environmentId))) return false;
     const session = get(environmentSession.sessionStateAtom(environmentId));
     return (
       session._tag !== "Success" || session.waiting || sessionHasLegacyPermissions(session.value)

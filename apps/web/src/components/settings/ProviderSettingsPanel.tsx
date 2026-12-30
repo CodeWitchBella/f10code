@@ -97,7 +97,6 @@ import {
   serverEnvironment,
 } from "../../state/server";
 import { useEnvironmentSessionState } from "../../state/session";
-import { useProjects } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import { ProviderUpdatesAction } from "../ProviderUpdatesAction";
@@ -117,7 +116,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
-import { IntervalSecondsField } from "./IntervalSecondsField";
+import { IntegerSettingField } from "./IntegerSettingField";
 import { ProviderInstanceDetail } from "./ProviderInstanceDetail";
 import { ProviderInstanceRow } from "./ProviderInstanceRow";
 import { useSecretSources } from "./SecretSourceInput";
@@ -871,7 +870,7 @@ export function EnvironmentProviderSettings({
                 !canWriteSettings && "opacity-50 select-none",
               )}
             >
-              <IntervalSecondsField
+              <IntegerSettingField
                 labels={{
                   decrease: gt`Decrease provider health check interval`,
                   input: gt`Provider health check interval in seconds`,
@@ -993,12 +992,7 @@ function ProviderInstanceEntry({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const allProjects = useProjects();
   const secretSources = useSecretSources(environmentId);
-  const acpProjects =
-    liveProvider?.driver === "acpRegistry"
-      ? allProjects.filter((project) => project.environmentId === environmentId)
-      : undefined;
   const [storedSaves, setSaves] = useState(() => trackProviderInstance(explicitInstance));
   const saves = observeProviderInstance(storedSaves, explicitInstance);
   if (saves !== storedSaves) setSaves(saves);
@@ -1151,7 +1145,6 @@ function ProviderInstanceEntry({
           />
         ) : null
       }
-      acpProjects={acpProjects}
       hiddenModels={hiddenModels}
       favoriteModels={favoriteModels}
       modelOrder={modelOrder}

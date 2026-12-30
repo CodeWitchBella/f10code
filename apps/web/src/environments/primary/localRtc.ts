@@ -1,4 +1,4 @@
-import { appendClientConnectionParams } from "@t3tools/client-runtime/authorization";
+import { appendClientAnalyticsParams } from "@t3tools/client-runtime/authorization";
 import {
   appendOrchestrationProtocol,
   ConnectionBlockedError,
@@ -180,7 +180,7 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
   );
   const metadata = currentClientMetadata();
   const socketUrl = new URL("wss://rtc.invalid/ws");
-  appendClientConnectionParams(socketUrl, metadata);
+  yield* appendClientAnalyticsParams(socketUrl, metadata);
   const paired = yield* pairLocal({
     link: result.link,
     signaling: makeLocalSignaling(primary.bridge),

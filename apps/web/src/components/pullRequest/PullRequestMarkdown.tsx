@@ -13,6 +13,7 @@ import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { cn } from "~/lib/utils";
 import { PULL_REQUESTS_PANEL_REF } from "~/rightPanelStore";
+import { useMayLoad } from "~/state/vmThread";
 
 import ChatMarkdown from "../ChatMarkdown";
 import { markdownImageSource } from "../chat/ChatMarkdownMedia";
@@ -111,6 +112,7 @@ function PullRequestBodySegmentView({
   const gt = useGT();
   const context = useContext(PullRequestMarkdownContext);
   const listPanelRef = useContext(PullRequestMarkdownPanelContext);
+  const mayLoad = useMayLoad(threadRef);
   const repository = context?.repository ?? undefined;
   if (segment.kind === "table") {
     return (
@@ -213,6 +215,15 @@ function PullRequestBodySegmentView({
         url={segment.url}
         fetchUrl={hostMedia.fetchUrl}
         repository={repository}
+        label={segment.label}
+      />
+    );
+  }
+  if (!mayLoad(segment.url)) {
+    return (
+      <PullRequestAttachmentLink
+        attachmentUrl={segment.url}
+        sourceControlHostLabel={undefined}
         label={segment.label}
       />
     );

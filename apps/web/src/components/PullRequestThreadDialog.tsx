@@ -27,7 +27,7 @@ import { sourceControlClients } from "@t3tools/client-runtime/source-control-cli
 import { useEnvironmentQuery } from "~/state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { vcsEnvironment } from "~/state/vcs";
-import { offHeadPullRequestCheckoutToast } from "./pullRequest/pullRequestCheckoutToast";
+import { pullRequestCheckoutWarningToast } from "./pullRequest/pullRequestCheckoutToast";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -49,11 +49,7 @@ interface PullRequestThreadDialogProps {
   cwd: string | null;
   initialReference: string | null;
   onOpenChange: (open: boolean) => void;
-  onPrepared: (input: {
-    branch: string;
-    worktreePath: string | null;
-    pullRequestUrl: string;
-  }) => Promise<void> | void;
+  onPrepared: (input: { branch: string; pullRequestUrl: string }) => Promise<void> | void;
 }
 
 function pullRequestStatusTone(state: string | undefined): string {
@@ -83,7 +79,6 @@ export function PullRequestThreadDialog({
   const referenceInputRef = useRef<HTMLInputElement>(null);
   const [reference, setReference] = useState(initialReference ?? "");
   const [referenceDirty, setReferenceDirty] = useState(false);
-  const [preparingMode, setPreparingMode] = useState<"local" | "worktree" | null>(null);
   const [checkoutError, setCheckoutError] = useState<{ target: string; message: string } | null>(
     null,
   );
@@ -147,14 +142,9 @@ export function PullRequestThreadDialog({
       pullRequestResolution.isFetching);
   const statusTone = pullRequestStatusTone(resolvedPullRequest?.state);
 
-  const handleConfirm = async (mode: "local" | "worktree") => {
+  const handleConfirm = async () => {
     if (!preparePullRequestThreadAction.isAllowed) return;
-    if (
-      mode === "worktree" &&
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
-    ) {
-      return;
-    }
+    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
     if (!parsedReference) {
       setReferenceDirty(true);
       return;
@@ -163,13 +153,10 @@ export function PullRequestThreadDialog({
       return;
     }
     setCheckoutError(null);
-    setPreparingMode(mode);
     const result = await preparePullRequestThreadAction.run({
       reference: parsedReference,
-      mode,
-      ...(mode === "worktree" ? { threadId } : {}),
+      threadId,
     });
-    setPreparingMode(null);
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -191,12 +178,10 @@ export function PullRequestThreadDialog({
     }
     await onPrepared({
       branch: result.value.branch,
-      worktreePath: result.value.worktreePath,
       pullRequestUrl: result.value.pullRequest.url,
     });
-    if (!result.value.isOnPullRequestHead) {
-      toastManager.add(offHeadPullRequestCheckoutToast(terminology, m));
-    }
+    const warning = pullRequestCheckoutWarningToast(result.value, terminology, m);
+    if (warning !== null) toastManager.add(warning);
     onOpenChange(false);
   };
 
@@ -263,7 +248,7 @@ export function PullRequestThreadDialog({
                 cr: "change request",
                 other: "pull request",
               },
-            )}, then create the draft thread in the main repo or in a dedicated worktree.`}
+            )}, then start a VM on its branch.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -295,7 +280,7 @@ export function PullRequestThreadDialog({
                 }
                 event.preventDefault();
                 if (!isResolving && !preparePullRequestThreadAction.isPending) {
-                  void handleConfirm("worktree");
+                  void handleConfirm();
                 }
               }}
             />
@@ -363,24 +348,7 @@ export function PullRequestThreadDialog({
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            onClick={() => handleConfirm("local")}
-            disabled={
-              !preparePullRequestThreadAction.isAllowed ||
-              !cwd ||
-              !resolvedPullRequest ||
-              isResolving ||
-              preparePullRequestThreadAction.isPending
-            }
-          >
-            {preparingMode === "local"
-              ? gt`Preparing local...`
-              : gt({ context: "checkout in the main repo" })`Local`}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => handleConfirm("worktree")}
+            onClick={() => handleConfirm()}
             disabled={
               !preparePullRequestThreadAction.isAllowed ||
               !canOperateThread ||
@@ -390,9 +358,7 @@ export function PullRequestThreadDialog({
               preparePullRequestThreadAction.isPending
             }
           >
-            {preparingMode === "worktree"
-              ? gt`Preparing worktree...`
-              : gt({ context: "checkout in a new git worktree" })`Worktree`}
+            {preparePullRequestThreadAction.isPending ? gt`Preparing branch...` : gt`New thread`}
           </Button>
         </DialogFooter>
       </DialogPopup>

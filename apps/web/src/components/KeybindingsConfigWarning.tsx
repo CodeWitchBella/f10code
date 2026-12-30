@@ -26,6 +26,8 @@ export function KeybindingsConfigWarning({
   const canOpenEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors);
 
+  if (availableEditors.length === 0) return message;
+
   return (
     <>
       {message}
@@ -33,7 +35,7 @@ export function KeybindingsConfigWarning({
         <Button
           size="xs"
           variant="outline"
-          disabled={!canOpenEditor || !configPath || availableEditors.length === 0}
+          disabled={!canOpenEditor || !configPath}
           onClick={async () => {
             if (!configPath) return;
             const result = await openInEditor(configPath);

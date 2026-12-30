@@ -13,7 +13,9 @@ vi.mock("~/state/entities", () => ({
 vi.mock("~/state/session", () => ({
   usePreparedConnection: () => ({ _tag: "None" }),
   readPreparedConnection: () =>
-    metadata.httpBaseUrl ? { httpBaseUrl: metadata.httpBaseUrl } : null,
+    metadata.httpBaseUrl
+      ? { httpBaseUrl: metadata.httpBaseUrl, target: { _tag: "BearerConnectionTarget" } }
+      : null,
 }));
 
 import { useComposerDraftStore } from "./composerDraftStore";

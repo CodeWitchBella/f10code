@@ -1,12 +1,12 @@
+import { GUEST_LINK_REFUSAL } from "@t3tools/client-runtime/connection";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
-
 import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
-import type { AuthClientMetadata, ServerAuthPolicy } from "@t3tools/contracts/auth";
+import type { ServerAuthPolicy } from "@t3tools/contracts/auth";
 import type {
   DesktopBridge,
   DesktopServerExposureState,
@@ -16,6 +16,8 @@ import type {
 } from "@t3tools/contracts/ipc";
 import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import type { ServerDirectEndpoint } from "@t3tools/contracts/server";
+import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import { DIRECT_PAIRING_REFUSAL, hostedNtfyRefusal } from "../../hostedApp";
 import {
   getDesktopUpdateDownloadedVersion,
   resolveDesktopUpdateButtonAction,
@@ -184,11 +186,16 @@ export function parseManualDesktopSshTarget(
   };
 }
 
+/**
+ * Null for an end-to-end encrypted (RTC) link, valid or not: its code must never reach the host
+ * it names (the web app's server), so it pairs only through `parseRemotePairingFields`'s RTC case.
+ */
 export function parsePairingUrlFields(
   input: string,
 ): { readonly host: string; readonly pairingCode: string } | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
+  if (parseRtcPairingLink(trimmed)._tag !== "NotRtc") return null;
 
   try {
     const urlLikeInput =
@@ -215,18 +222,36 @@ export function parsePairingUrlFields(
   }
 }
 
+export const INVALID_RTC_PAIRING_LINK = msg(
+  "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
+);
+
+/** Why an encrypted link that isn't a pairing link can't add an environment. */
+export const rtcPairingLinkRefusal = (link: { readonly _tag: "Invalid" | "Guest" }) =>
+  link._tag === "Guest" ? GUEST_LINK_REFUSAL : INVALID_RTC_PAIRING_LINK;
+
+export type RemotePairingFields =
+  | { readonly kind: "bearer"; readonly host: string; readonly pairingCode: string }
+  /** The whole link, fragment included: the code, key hash and mailbox all live there. */
+  | { readonly kind: "rtc"; readonly pairingLink: string };
+
 export function parseRemotePairingFields(
   input: {
     readonly host: string;
     readonly pairingCode: string;
   },
   resolve: MessageResolver = mSource,
-): {
-  readonly host: string;
-  readonly pairingCode: string;
-} {
+): RemotePairingFields {
+  const rtc = parseRtcPairingLink(input.host.trim());
+  if (rtc._tag === "Valid") {
+    const refusal = hostedNtfyRefusal(rtc.fragment.nt);
+    if (refusal !== null) throw new Error(resolve(refusal));
+    return { kind: "rtc", pairingLink: input.host.trim() };
+  }
+  if (rtc._tag !== "NotRtc") throw new Error(resolve(rtcPairingLinkRefusal(rtc)));
+  if (DIRECT_PAIRING_REFUSAL !== null) throw new Error(resolve(DIRECT_PAIRING_REFUSAL));
   const parsedPairingUrl = parsePairingUrlFields(input.host);
-  if (parsedPairingUrl) return parsedPairingUrl;
+  if (parsedPairingUrl) return { kind: "bearer", ...parsedPairingUrl };
 
   const host = input.host.trim();
   const pairingCode = input.pairingCode.trim();
@@ -236,7 +261,7 @@ export function parseRemotePairingFields(
   if (!pairingCode) {
     throw new Error(resolve(msg("Enter a pairing code.")));
   }
-  return { host, pairingCode };
+  return { kind: "bearer", host, pairingCode };
 }
 
 export function formatDesktopSshConnectionError(
@@ -247,7 +272,7 @@ export function formatDesktopSshConnectionError(
   const rawMessage =
     error instanceof Error ? (thrownErrorMessage(error, resolve) ?? error.message) : fallback;
   const withoutIpcPrefix = rawMessage.replace(
-    /^Error invoking remote method 'desktop:ensure-ssh-environment':\s*/u,
+    /^Error invoking remote method 'desktop:pair-ssh-environment':\s*/u,
     "",
   );
   const withoutTaggedErrorPrefix = withoutIpcPrefix.replace(/^Ssh[A-Za-z]+Error:\s*/u, "");
@@ -263,17 +288,17 @@ export function isServerNetworkAccessible(input: {
   return input.authPolicy === "loopback-browser" && (input.directEndpoints?.length ?? 0) > 0;
 }
 
-/** How a T3 Connect device describes itself. It can say anything, so the code is what to trust. */
-export function describeConnectDeviceClient(
-  {
-    client,
-  }: {
-    readonly client?: AuthClientMetadata | undefined;
-  },
-  resolve: MessageResolver = mSource,
-): string {
-  const bits = [client?.label, client?.os, client?.browser, client?.ipAddress].filter(
-    (value): value is string => typeof value === "string" && value.length > 0,
-  );
-  return bits.length > 0 ? [...new Set(bits)].join(" · ") : resolve(msg("Unknown device"));
+/** What Sharing & access shows for an environment behind its gateway; nothing when it isn't. */
+export function gatewayAccessSections(input: {
+  readonly gateway: boolean;
+  readonly connected: boolean;
+  readonly canReadAccess: boolean;
+}) {
+  const { gateway, connected, canReadAccess } = input;
+  return {
+    waitingNote: gateway && !connected,
+    noAccessNote: gateway && connected && !canReadAccess,
+    remoteAccess: gateway && connected && canReadAccess,
+    devices: gateway && canReadAccess,
+  };
 }

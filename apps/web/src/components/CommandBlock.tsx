@@ -10,10 +10,13 @@ export function CommandBlock({
   command,
   className,
   prominent = false,
+  wrap = false,
 }: {
   readonly command: string;
   readonly className?: string;
   readonly prominent?: boolean;
+  /** Shows all of a long command, such as one naming a path the user should check. */
+  readonly wrap?: boolean;
 }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
@@ -32,7 +35,12 @@ export function CommandBlock({
         className,
       )}
     >
-      <span className="min-w-0 truncate" dir="ltr">
+      <span
+        className={
+          wrap ? "min-w-0 text-wrap wrap-anywhere whitespace-pre-wrap" : "min-w-0 truncate"
+        }
+        dir="ltr"
+      >
         <span className="mr-2 text-muted-foreground">$</span>
         {command}
       </span>

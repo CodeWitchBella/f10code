@@ -13,7 +13,7 @@ import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import { Spinner } from "~/components/ui/spinner";
 import { type MarkdownFileLinkMeta, normalizeMarkdownLinkHrefKey } from "~/markdown-links";
 import { serverEnvironment } from "~/state/server";
-import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
+import { FileMarkdownPreview, fileMarkdownBaseDir, fileMarkdownRoot } from "./FileMarkdownPreview";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { countLineBreaks } from "./fullFileText";
 import { findMarkdownFragment, type MarkdownPiece } from "./markdownPieces";
@@ -260,9 +260,10 @@ export function ChunkedMarkdown(props: {
   if (awaitingSaved) return spinner;
 
   // Mirrors what renderItem shows for the piece; links resolve as FileMarkdownPreview's do.
+  const linkRoot = fileMarkdownRoot(props.cwd);
   const linkBase: MarkdownLinkBase = {
-    cwd: props.cwd,
-    dir: fileMarkdownBaseDir(props.cwd, props.relativePath),
+    cwd: linkRoot,
+    dir: fileMarkdownBaseDir(linkRoot, props.relativePath),
     homeDirectory,
     windowsDrivePaths,
   };

@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { databaseReclaimMinutes, type DatabaseStorageStatus } from "@t3tools/contracts/settings";
+import { databaseRepairCommand } from "@t3tools/shared/hostCommands";
 import { useMessages, msg, T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
@@ -48,22 +49,28 @@ export function DatabaseStorageNotice({
       failureMessage: msg("Failed to copy command to the clipboard."),
     },
   });
-  if (recommendations.length === 0) return null;
+  const visible = recommendations
+    .map((recommendation) => ({
+      ...recommendation,
+      command: databaseRepairCommand(recommendation.status.baseDir),
+    }))
+    .filter((recommendation) => recommendation.reclaimable || recommendation.command !== null);
+  if (visible.length === 0) return null;
   return (
     <SettingsSection id="storage-database" title={gt`Database`}>
       <SettingsRow
         title={gt`Reclaim freed database space`}
         description={
-          recommendations.every((recommendation) => recommendation.reclaimable)
+          visible.every((recommendation) => recommendation.reclaimable)
             ? gt`These databases still hold space freed by history cleanup.`
             : gt`These databases still hold space freed by history cleanup. If a machine shows a command, run it there. It restarts the background service. Quit the desktop app first if it hosts the environment.`
         }
       />
-      {recommendations.map(({ environmentId, status, reclaimable }) => {
+      {visible.map(({ environmentId, status, reclaimable, command }) => {
         const label =
           environments.find((environment) => environment.environmentId === environmentId)?.label ??
           environmentId;
-        return reclaimable ? (
+        return reclaimable || command === null ? (
           <ReclaimRow
             key={environmentId}
             environmentId={environmentId}
@@ -74,12 +81,12 @@ export function DatabaseStorageNotice({
           <SettingsRow
             key={environmentId}
             title={gt`${{ amount: formatGiB(status.reclaimableBytes) }} on ${{ environment: label }}`}
-            description={<code className="select-text break-all">{status.compactCommand}</code>}
+            description={<code className="select-text break-all">{command}</code>}
             control={
               <Button
                 variant="outline"
                 size="xs"
-                onClick={() => copyToClipboard(status.compactCommand, undefined)}
+                onClick={() => copyToClipboard(command, undefined)}
               >
                 <T>Copy command</T>
               </Button>

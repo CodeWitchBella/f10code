@@ -1,6 +1,4 @@
-/** The page a guest link opens. It shows one shared thread to a browser with no T3 session. */
-export const GUEST_PAGE_PATH = "/guest";
-
+/** On the page a guest link opens, which shows one shared thread and starts none of the app. */
 export function isGuestPage(): boolean {
-  return window.location.pathname === GUEST_PAGE_PATH;
+  return /^\/guest\/?$/.test(window.location.pathname);
 }

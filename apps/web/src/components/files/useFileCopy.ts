@@ -4,14 +4,26 @@ import type { DesktopCopyFileInput } from "@t3tools/contracts/ipc";
 import { fileBasename, resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import { type M, msg, useMessages } from "gt-react";
 
+import { useIsClientHostEnvironment } from "~/state/clientHostEnvironment";
 import { readHostEnvironmentId } from "~/state/primaryEnvironment";
+import { useEnvironmentRtcLimited } from "~/state/session";
 
 import { toastManager } from "../ui/toast";
 import { useFileUrl } from "./useFileUrl";
 
 /** Only the desktop app can put a file itself on the OS clipboard; a browser tab cannot. */
-export function canCopyFiles(): boolean {
+function canCopyFiles(): boolean {
   return typeof window !== "undefined" && typeof window.desktopBridge?.copyFile === "function";
+}
+
+/**
+ * Whether the desktop app can copy a file of `environmentId`. Its main process fetches the file
+ * outside the Service Worker that carries RTC, so over RTC only a path on this computer works.
+ */
+export function useCanCopyFiles(environmentId: EnvironmentId | null, hasHostPath: boolean) {
+  const isRtcLimited = useEnvironmentRtcLimited(environmentId);
+  const isHost = useIsClientHostEnvironment(environmentId);
+  return canCopyFiles() && (!isRtcLimited || (isHost && hasHostPath));
 }
 
 // Resolving a slow remote file must not overwrite a copy the user made after it.
@@ -85,7 +97,8 @@ export async function copyFileToClipboard(
 export function useFileCopy(environmentId: EnvironmentId | null) {
   const m = useMessages();
   const fileUrl = useFileUrl(environmentId);
-  if (fileUrl === null || !canCopyFiles()) return null;
+  const canCopy = useCanCopyFiles(environmentId, true);
+  if (fileUrl === null || !canCopy) return null;
   return (cwd: string, filePath: string | Promise<string>) =>
     void copyFileToClipboard(m, environmentId, async () => {
       const requested = await filePath;

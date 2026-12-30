@@ -23,7 +23,7 @@ import { environmentPresentations } from "~/state/presentation";
 import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { formatExpiresInLabel } from "~/timestampFormat";
+import { formatExpiresInLabel } from "@t3tools/client-runtime/relative-time";
 import { confirmGuestShareAction } from "../chat/guestShareActions";
 import { guestSharingPausedAtom } from "../chat/guestShareAvailability";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";

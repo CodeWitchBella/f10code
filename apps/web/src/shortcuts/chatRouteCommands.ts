@@ -1,3 +1,4 @@
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -5,7 +6,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { msg, mSource, type M } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { isPreviewAvailableFor } from "../browser/previewRuntime";
+import { isPreviewAvailableFor, UNSTARTED_THREAD_BROWSER_REASON } from "../browser/previewRuntime";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
@@ -39,7 +40,8 @@ import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { readPagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { readEnvironmentScope } from "../state/session";
+import { readEnvironmentHttpUnavailable, readEnvironmentScope } from "../state/session";
+import { isUnstartedThread } from "../state/vmThread";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
@@ -203,15 +205,35 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       "preview.toggle": (event) => {
         claim(event);
         const threadRef = readRouteThreadRef();
+        if (threadRef && readEnvironmentHttpUnavailable(threadRef.environmentId)) {
+          toastManager.add(
+            stackedThreadToast({ type: "info", title: m(HTTP_UNAVAILABLE_MESSAGE) }),
+          );
+          return;
+        }
         if (!threadRef || (!canOperatePreview(threadRef.environmentId) && !readPreviewOpen())) {
           return;
         }
-        if (!isPreviewAvailableFor(threadRef.environmentId)) {
+        if (!isPreviewAvailableFor(threadRef)) {
           toastManager.add(
             stackedThreadToast({
               type: "info",
-              title: m(msg("Preview is desktop-only")),
-              description: m(msg("Open T3 Code in the desktop app to use the in-app preview.")),
+              ...(readThreadShell(threadRef)?.isolation === "vm"
+                ? {
+                    title: m(
+                      msg(
+                        "The server this thread runs on can't open a VM's servers in the browser panel.",
+                      ),
+                    ),
+                  }
+                : isUnstartedThread(readThreadShell(threadRef))
+                  ? { title: m(UNSTARTED_THREAD_BROWSER_REASON) }
+                  : {
+                      title: m(msg("Preview is desktop-only")),
+                      description: m(
+                        msg("Open T3 Code in the desktop app to use the in-app preview."),
+                      ),
+                    }),
             }),
           );
           return;

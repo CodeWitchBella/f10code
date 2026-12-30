@@ -6,7 +6,7 @@ import {
 } from "@t3tools/shared/htmlRender";
 import { useGT } from "gt-react";
 import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { textDirection } from "~/textDirection";
@@ -16,12 +16,17 @@ import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 
 export function HtmlRenderDialog(props: {
+  readonly pageId: string;
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
   readonly onCite?: ((text: string) => boolean) | undefined;
   readonly src: string;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;
   readonly onComplete?: () => void;
+  /** Changes when the page has to load again. */
+  readonly generation?: number | undefined;
+  /** What the page was refused. */
+  readonly notice?: ReactNode;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -67,8 +72,9 @@ export function HtmlRenderDialog(props: {
             <div ref={measureBox}>
               <div className="relative" style={{ zoom, height }}>
                 <HtmlRenderDocument
-                  key={props.src}
-                  frameRef={previewRef}
+                  key={`${props.generation}:${props.src}`}
+                  pageId={props.pageId}
+                  hostRef={previewRef}
                   src={props.src}
                   title={title}
                   threadRef={props.threadRef}
@@ -84,6 +90,7 @@ export function HtmlRenderDialog(props: {
               </div>
             </div>
           </div>
+          {props.notice}
           <div className="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-white/80">
             <span className="truncate" dir={textDirection(title)}>
               {title}

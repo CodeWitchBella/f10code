@@ -7,6 +7,12 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
+import { readGuestShareView } from "@t3tools/client-runtime/state/guest-share";
+import {
+  confirmThreadArchive,
+  readGuestAccessLoss,
+  runGuestShareAction,
+} from "../components/chat/guestShareActions";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
   type AtomCommandResult,
@@ -41,6 +47,15 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
+import {
+  confirmAndDeleteThreadVm,
+  confirmAndStopThreadVm,
+  openThreadVmInEditor,
+  readCanOpenThreadVmInEditor,
+  readCanDeleteThreadVm,
+  readCanStopThreadVm,
+  threadVmDeletionNotes,
+} from "../components/chat/threadVm";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
@@ -53,7 +68,6 @@ import {
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import {
   deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKey,
@@ -111,7 +125,7 @@ export function useThreadActionMenu(input: {
   });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
-  const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
+  const confirmsThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const threadPopoutWindowsEnabled = useClientSettings((s) => s.threadPopoutWindowsEnabled);
   const { copyToClipboard: copyPathToClipboard } = useCopyToClipboard<{ path: string }>({
@@ -148,6 +162,7 @@ export function useThreadActionMenu(input: {
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
+    const guestShare = readGuestShareView(threadRef.environmentId, thread.guestShare);
     const items = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
@@ -170,11 +185,16 @@ export function useThreadActionMenu(input: {
         supports,
         snoozePresets,
         canShareWithGuest,
+        guestShareActions: guestShare?.actions ?? [],
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
+        vmThread: thread.isolation === "vm",
+        canDeleteVm: readCanDeleteThreadVm(threadRef.environmentId),
+        canStopVm: readCanStopThreadVm(threadRef.environmentId),
+        canOpenVmInEditor: readCanOpenThreadVmInEditor(threadRef.environmentId),
       },
       m,
     );
@@ -275,9 +295,8 @@ export function useThreadActionMenu(input: {
           const result = await settlePromise(() =>
             handleNewThread(scopeProjectRef(threadRef.environmentId, thread.projectId), {
               branch: thread.branch,
-              worktreePath: thread.worktreePath,
-              envMode: thread.worktreePath ? "worktree" : "local",
-              startFromOrigin: false,
+              worktreePath: null,
+              envMode: "local",
             }),
           );
           if (result._tag === "Failure") {
@@ -338,8 +357,22 @@ export function useThreadActionMenu(input: {
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
           return;
+        case "open-vm-in-editor":
+          await openThreadVmInEditor(threadRef);
+          break;
+        case "stop-vm":
+          await confirmAndStopThreadVm(threadRef, thread.title);
+          return;
+        case "delete-vm":
+          await confirmAndDeleteThreadVm(threadRef, thread.title);
+          return;
         case "share-guest":
           openGuestShareDialog(threadRef);
+          return;
+        case "revoke-guest-link":
+        case "remove-guest":
+        case "clear-guest":
+          if (guestShare) await runGuestShareAction(threadRef, guestShare.shareId, action);
           return;
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);
@@ -386,20 +419,13 @@ export function useThreadActionMenu(input: {
           }
           return;
         case "copy-thread":
-          void copyThreadReference(
-            threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), m),
-          );
+          void copyThreadReference(threadChipCopyTarget(threadRef, thread.title, undefined, m));
           return;
         case "copy-thread-id":
           copyThreadIdToClipboard(thread.id, { threadId: thread.id });
           return;
         case "archive": {
-          if (confirmThreadArchive) {
-            const confirmed = await settlePromise(() =>
-              api.dialogs.confirm(m(msg`Archive thread "${{ title: thread.title }}"?`)),
-            );
-            if (confirmed._tag === "Failure" || !confirmed.value) return;
-          }
+          if (!(await confirmThreadArchive(threadRef, thread.title, confirmsThreadArchive))) return;
           let didArchive = false;
           const result = await archiveThread(threadRef, {
             onArchived: () => {
@@ -418,12 +444,17 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "delete": {
-          if (confirmThreadDelete) {
+          const guestLoss = readGuestAccessLoss("delete", [threadRef]);
+          if (confirmThreadDelete || guestLoss !== null) {
+            const vmNotes = await threadVmDeletionNotes([thread]);
+            if (vmNotes === undefined) return;
             const confirmed = await settlePromise(() =>
               api.dialogs.confirm(
                 [
                   m(msg`Delete thread "${{ title: thread.title }}"?`),
                   m(msg("This permanently clears conversation history for this thread.")),
+                  ...(guestLoss ?? []).map((line) => m(line)),
+                  ...vmNotes.map((note) => m(note)),
                 ].join("\n"),
                 { variant: "destructive" },
               ),

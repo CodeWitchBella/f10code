@@ -33,7 +33,7 @@ import {
   type AddProjectRemoteSourceReadiness,
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { connectionStatusText } from "@t3tools/client-runtime/connection";
+import { connectionStatusText, isGatewayTarget } from "@t3tools/client-runtime/connection";
 import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
@@ -47,6 +47,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
@@ -58,6 +60,7 @@ import { type DesktopWslState, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/con
 import type { Project } from "@t3tools/contracts/project";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { vmThreadFolder } from "@t3tools/contracts/vm";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -68,6 +71,7 @@ import {
   ChartNoAxesColumnIcon,
   GiftIcon,
   CheckIcon,
+  KeyRoundIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
@@ -83,7 +87,6 @@ import {
   MonitorIcon,
   PinIcon,
   PinOffIcon,
-  PlugIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -111,10 +114,16 @@ import { useStore } from "zustand";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
+import { APP_BASE_NAME } from "../branding";
+import {
+  hostCommandMachine,
+  hostFolderOverrideOf,
+  openHostFolderAccess,
+} from "./HostFolderAccessDialog";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
+import { useActiveProjectTarget } from "../hooks/useActiveProjectTarget";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
@@ -136,6 +145,7 @@ import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { requestGatewayPairing } from "~/state/gatewayPairing";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -293,7 +303,6 @@ import { ProjectFilePicker } from "./files/ProjectFilePicker";
 import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
-import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
@@ -492,6 +501,7 @@ function OpenCommandPaletteDialog(props: {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
+  const hasFiles = useActiveProjectTarget() !== "vm-thread";
   const { environments } = useEnvironments();
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const [workspaceFolder] = useState(() =>
@@ -626,7 +636,13 @@ function OpenCommandPaletteDialog(props: {
     panelRef: referencePanelRef,
     fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
     workspaceRoot:
-      activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
+      activeCopyThreadOrDraft === null
+        ? null
+        : // Only an old host thread's files are on the host. A thread that hasn't started has no
+          // files yet, and gets them in a VM.
+          activeThread && activeThread.isolation !== "vm" && activeThread.latestRun !== null
+          ? (activeThread.worktreePath ?? activeCopyProject?.workspaceRoot ?? null)
+          : vmThreadFolder(activeThread ?? {}),
     thread:
       pathname === "/pull-requests" || pathname === "/issues" || !activeThread
         ? null
@@ -651,7 +667,6 @@ function OpenCommandPaletteDialog(props: {
             threadRef: scopeThreadRef(activeThread.environmentId, activeThread.id),
             title: activeThread.title,
           },
-          hostedAppUrl: configuredHostedAppUrl(),
         },
         messages,
       )
@@ -662,7 +677,8 @@ function OpenCommandPaletteDialog(props: {
   );
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
-    activeThread: activeThread ?? null,
+    // A VM thread's servers run in its guest, out of the host's reach.
+    activeThread: activeThread?.isolation === "vm" ? null : (activeThread ?? null),
     query: deferredQuery,
   });
   const currentView = viewStack.at(-1)?.view ?? null;
@@ -907,6 +923,8 @@ function OpenCommandPaletteDialog(props: {
     environments.find((environment) => environment.environmentId === browseEnvironmentId) ?? null;
   const browseEnvironmentIsDesktopLocal =
     browseEnvironment !== null && isDesktopLocalConnectionTarget(browseEnvironment.entry.target);
+  // A sandboxed server neither creates a missing host folder nor reads a picked one.
+  const browseSandboxed = browseEnvironment?.serverConfig?.sandboxMode === true;
   // pickFolder routes desktop-local environments by pool id, not catalog environmentId.
   const browseDesktopInstanceId = (() => {
     if (!browseEnvironmentIsDesktopLocal || browseEnvironment === null) {
@@ -1289,7 +1307,15 @@ function OpenCommandPaletteDialog(props: {
     environmentId: EnvironmentId,
     pendingItemValue: string,
   ): Promise<void> => {
-    const initialQuery = getAddProjectInitialQueryForEnvironment(environmentId);
+    const config = environments.find(
+      (candidate) => candidate.environmentId === environmentId,
+    )?.serverConfig;
+    // A sandboxed server's default is its private projects folder; a host folder is the point here.
+    const initialQuery =
+      config?.sandboxMode === true &&
+      config.settings.addProjectBaseDirectory === config.newProjectsRoot
+        ? "~/"
+        : getAddProjectInitialQueryForEnvironment(environmentId);
     const initialBrowsePath = getBrowseDirectoryPath(initialQuery);
     const browseCwd = getBrowseCwdForEnvironment(environmentId);
     const view: CommandPaletteView = {
@@ -1358,20 +1384,27 @@ function OpenCommandPaletteDialog(props: {
     readinessBySource: AddProjectRemoteSourceReadiness,
   ): CommandPaletteView["groups"] => {
     const localFolderItemValue = `action:add-project:${environmentId}:local`;
-    const sourceItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [
-      {
-        kind: "action",
-        value: localFolderItemValue,
-        searchTerms: ["local", "folder", "directory", "browse"],
-        title: gt`Local folder`,
-        description: gt`Browse a folder on disk`,
-        icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
-        keepOpen: true,
-        run: async () => {
-          await startAddProjectBrowse(environmentId, localFolderItemValue);
-        },
+    const sandboxed =
+      environments.find((candidate) => candidate.environmentId === environmentId)?.serverConfig
+        ?.sandboxMode === true;
+    const folderItem: CommandPaletteActionItem = {
+      kind: "action",
+      value: localFolderItemValue,
+      searchTerms: ["local", "folder", "directory", "browse", "host"],
+      title: sandboxed ? gt`Host folder` : gt`Local folder`,
+      description: sandboxed
+        ? gt`Enter a folder's path to give ${{ app: APP_BASE_NAME }} access to it`
+        : gt`Browse a folder on disk`,
+      icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      run: async () => {
+        await startAddProjectBrowse(environmentId, localFolderItemValue);
       },
-    ];
+    };
+    // A sandboxed server sees a host folder only after the user grants it, so cloning leads.
+    const sourceItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = sandboxed
+      ? []
+      : [folderItem];
 
     if (newProjectsRootFor(environmentId) !== null) {
       sourceItems.unshift({
@@ -1455,6 +1488,13 @@ function OpenCommandPaletteDialog(props: {
           startAddProjectClone(environmentId, source);
         },
       });
+    }
+    if (sandboxed) {
+      const newProject = sourceItems.findIndex(
+        (item) => item.value === `action:add-project:${environmentId}:new`,
+      );
+      if (newProject !== -1) sourceItems.push(...sourceItems.splice(newProject, 1));
+      sourceItems.push(folderItem);
     }
 
     return [{ value: `sources:${environmentId}`, label: gt`Sources`, items: sourceItems }];
@@ -1935,31 +1975,33 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(...currentThreadActionItems);
 
-  actionItems.push({
-    kind: "action",
-    value: "action:open-file-picker",
-    searchTerms: ["go to file", "open file", "file picker", "find file", "quick open"],
-    title: gt`Go to file`,
-    icon: <FileSearchIcon className={ITEM_ICON_CLASS} />,
-    keepOpen: true,
-    shortcutCommand: "filePicker.toggle",
-    run: async () => {
-      openChildSearch("files", { query, linkedThreadSearch });
-    },
-  });
+  if (hasFiles) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-file-picker",
+      searchTerms: ["go to file", "open file", "file picker", "find file", "quick open"],
+      title: gt`Go to file`,
+      icon: <FileSearchIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      shortcutCommand: "filePicker.toggle",
+      run: async () => {
+        openChildSearch("files", { query, linkedThreadSearch });
+      },
+    });
 
-  actionItems.push({
-    kind: "action",
-    value: "action:search-project-contents",
-    searchTerms: ["search project", "find in files", "grep", "content search", "text search"],
-    title: gt`Search project contents`,
-    icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
-    keepOpen: true,
-    shortcutCommand: "projectSearch.toggle",
-    run: async () => {
-      openChildSearch("content", { query, linkedThreadSearch });
-    },
-  });
+    actionItems.push({
+      kind: "action",
+      value: "action:search-project-contents",
+      searchTerms: ["search project", "find in files", "grep", "content search", "text search"],
+      title: gt`Search project contents`,
+      icon: <TextSearchIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      shortcutCommand: "projectSearch.toggle",
+      run: async () => {
+        openChildSearch("content", { query, linkedThreadSearch });
+      },
+    });
+  }
 
   if (newProjectEnvironmentOptions.length > 0) {
     actionItems.push({
@@ -2088,34 +2130,6 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  actionItems.push({
-    kind: "action",
-    value: "action:use-in-another-app",
-    searchTerms: [
-      "mcp",
-      "connector",
-      "another app",
-      "poke",
-      "claude",
-      "chatgpt",
-      "grok",
-      "muse",
-      "instinct",
-      "openclaw",
-      "hermes",
-    ],
-    title: gt`Use T3 Code in another app (MCP)`,
-    icon: <PlugIcon className={ITEM_ICON_CLASS} />,
-    run: async () => {
-      openUseInAnotherApp(
-        currentProjectEnvironmentId ??
-          (paletteRouteTarget?.kind === "server"
-            ? paletteRouteTarget.threadRef.environmentId
-            : null),
-      );
-    },
-  });
-
   if (workflowsReachable) {
     actionItems.push({
       kind: "action",
@@ -2127,6 +2141,46 @@ function OpenCommandPaletteDialog(props: {
         await navigate({ to: "/workflows" });
       },
     });
+  }
+
+  // Environments reached through their gateway, which pairs and manages devices over f10-auth.
+  const gatewayEnvironments = environments.filter(
+    (environment) =>
+      isGatewayTarget(environment.entry.target) && environment.connection.phase === "connected",
+  );
+  const severalGateways = gatewayEnvironments.length > 1;
+  for (const environment of gatewayEnvironments) {
+    const { environmentId } = environment;
+    const description = severalGateways ? environment.label : undefined;
+    if (readEnvironmentScope(environmentId, AuthAccessWriteScope)) {
+      actionItems.push({
+        kind: "action",
+        value: `action:access-pair-device:${environmentId}`,
+        searchTerms: ["pair", "device", "pairing link", "qr", "invite", "access", "phone"],
+        title: gt`Pair a device…`,
+        ...(description === undefined ? {} : { description }),
+        icon: <KeyRoundIcon className={ITEM_ICON_CLASS} />,
+        ...(severalGateways ? {} : { shortcutCommand: "access.pairDevice" as const }),
+        run: async () => {
+          requestGatewayPairing(environmentId);
+          await navigate({ to: "/settings/access", search: { machine: environmentId } });
+        },
+      });
+    }
+    if (readEnvironmentScope(environmentId, AuthAccessReadScope)) {
+      actionItems.push({
+        kind: "action",
+        value: `action:access-manage-devices:${environmentId}`,
+        searchTerms: ["devices", "revoke", "rename", "sharing", "access", "paired", "clients"],
+        title: gt`Manage devices`,
+        ...(description === undefined ? {} : { description }),
+        icon: <KeyRoundIcon className={ITEM_ICON_CLASS} />,
+        ...(severalGateways ? {} : { shortcutCommand: "access.manageDevices" as const }),
+        run: async () => {
+          await navigate({ to: "/settings/access", search: { machine: environmentId } });
+        },
+      });
+    }
   }
 
   actionItems.push({
@@ -2538,6 +2592,15 @@ function OpenCommandPaletteDialog(props: {
     if (createResult._tag === "Failure") {
       if (!isAtomCommandInterrupted(createResult)) {
         const error = squashAtomCommandFailure(createResult);
+        const override = hostFolderOverrideOf(error);
+        if (override !== null && environment !== undefined) {
+          openHostFolderAccess({
+            kind: "grant",
+            override,
+            machine: hostCommandMachine(environment, primaryEnvironmentId),
+          });
+          return;
+        }
         toastManager.add(
           stackedThreadToast({
             type: "error",
@@ -2867,11 +2930,24 @@ function OpenCommandPaletteDialog(props: {
     setIsRemoteProjectCloning(false);
     if (startResult._tag === "Failure") {
       if (!isAtomCommandInterrupted(startResult)) {
+        const error = squashAtomCommandFailure(startResult);
+        const override = hostFolderOverrideOf(error);
+        const environment = environments.find(
+          (candidate) => candidate.environmentId === addProjectCloneFlow.environmentId,
+        );
+        if (override !== null && environment !== undefined) {
+          openHostFolderAccess({
+            kind: "grant",
+            override,
+            machine: hostCommandMachine(environment, primaryEnvironmentId),
+          });
+          return;
+        }
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: gt`Clone failed`,
-            description: errorMessage(squashAtomCommandFailure(startResult), messages),
+            description: errorMessage(error, messages),
           }),
         );
       }
@@ -3176,7 +3252,7 @@ function OpenCommandPaletteDialog(props: {
         ? willCreateProjectPath
           ? gt`Create & Clone`
           : gt`Clone`
-        : willCreateProjectPath
+        : willCreateProjectPath && !browseSandboxed
           ? gt`Create & Add`
           : gt`Add`;
   const addShortcutLabel = hasHighlightedBrowseItem ? `${submitModifierLabel} Enter` : "Enter";
@@ -3211,6 +3287,7 @@ function OpenCommandPaletteDialog(props: {
   const canOpenProjectFromFileManager =
     isBrowsing &&
     browseEnvironmentId !== null &&
+    !browseSandboxed &&
     (workspaceFolder === null
       ? browseEnvironmentId === primaryEnvironmentId ||
         (browseEnvironmentIsDesktopLocal && browseDesktopInstanceId !== null)
@@ -3820,7 +3897,9 @@ function OpenCommandPaletteDialog(props: {
                 ? { emptyStateMessage: gt`Relative paths require an active project.` }
                 : willCreateProjectPath
                   ? {
-                      emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
+                      emptyStateMessage: browseSandboxed
+                        ? gt`Press Enter to add this folder. It must already exist: create it first if it doesn't.`
+                        : gt`Press Enter to create this folder and add it as a project.`,
                     }
                   : isThreadSearchPending
                     ? { emptyStateMessage: gt`Searching thread messages…` }

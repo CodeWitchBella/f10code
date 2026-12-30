@@ -1,9 +1,9 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
 import { isLoopbackHost } from "@t3tools/shared/preview";
 
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
-import { useDiscoveredPortsState } from "~/portDiscoveryState";
+import { useDiscoveredPortsState, useVmServers } from "~/portDiscoveryState";
 
 export interface PreviewableServer extends DiscoveredLocalServer {
   source: "scanner" | "configured";
@@ -12,19 +12,26 @@ export interface PreviewableServer extends DiscoveredLocalServer {
 }
 
 interface UseDiscoveredLocalServersInput {
-  environmentId: EnvironmentId;
+  threadRef: ScopedThreadRef;
+  /** List what runs in the thread's VM, not on its host. */
+  vm: boolean;
   configuredUrls?: ReadonlyArray<string> | undefined;
 }
 
 export function useDiscoveredLocalServers(
   input: UseDiscoveredLocalServersInput,
 ): ReadonlyArray<PreviewableServer> {
-  const scannerState = useDiscoveredPortsState(input.environmentId, input.configuredUrls);
+  const { environmentId } = input.threadRef;
+  const vmServers = useVmServers(input.threadRef);
+  const scannerState = useDiscoveredPortsState(
+    input.vm ? null : environmentId,
+    input.configuredUrls,
+  );
 
   return mergeServers({
-    scanner: scannerState.servers.map((server) => ({
+    scanner: (input.vm ? vmServers : scannerState.servers).map((server) => ({
       ...server,
-      url: resolveDiscoveredServerUrl(input.environmentId, server.url),
+      url: input.vm ? server.url : resolveDiscoveredServerUrl(environmentId, server.url),
       requestedUrl: server.url,
     })),
     configuredUrls: input.configuredUrls ?? [],

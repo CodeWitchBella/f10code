@@ -14,7 +14,9 @@ import {
 } from "@t3tools/client-runtime/work-log/presentation";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import { useAssetUrls } from "~/assets/assetUrls";
+import { useHostFiles } from "~/state/vmThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { observeResize } from "~/lib/observeResize";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
@@ -145,15 +147,17 @@ function useWorkGroupViewedImages(
   const { threadRef, workspaceRoot, activeThreadEnvironmentId } = use(TimelineRowCtx);
   const gt = useGT();
   const fallbackName = gt({ context: "fallback name of an image without alt text" })`image`;
-  const viewed = threadRef
-    ? workEntriesViewedImagePaths(groupedEntries).flatMap((path) => {
-        const asset = resolveViewedImageAsset(path, {
-          threadId: threadRef.threadId,
-          workspaceRoot,
-        });
-        return asset ? [{ path, asset }] : [];
-      })
-    : [];
+  const hostFiles = useHostFiles(threadRef);
+  const viewed =
+    threadRef && hostFiles
+      ? workEntriesViewedImagePaths(groupedEntries).flatMap((path) => {
+          const asset = resolveViewedImageAsset(path, {
+            threadId: threadRef.threadId,
+            workspaceRoot,
+          });
+          return asset ? [{ path, asset }] : [];
+        })
+      : [];
   const environmentId = threadRef?.environmentId ?? activeThreadEnvironmentId;
   const urls = useAssetUrls(
     environmentId,
@@ -406,7 +410,7 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   const compacting = row.compacting === true || isCompacting;
   const shimmer = isPreparingWorktree || compacting;
   const label = isPreparingWorktree ? (
-    <T>Setting up worktree…</T>
+    <T>Setting up VM…</T>
   ) : compacting ? (
     <CompactingLabel createdAt={row.createdAt} />
   ) : row.createdAt ? (
@@ -455,7 +459,7 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
   const terminalId = snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;
-  const scriptName = snapshot.setupScript?.name ?? gt`Setup script`;
+  const scriptName = snapshot.setupScript?.name ?? gt({ context: "project action" })`Action`;
   return (
     <Popover>
       <PopoverTrigger
@@ -464,13 +468,13 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
             variant="ghost-muted"
             size="micro"
             className="ml-auto min-w-0 shrink-0"
-            aria-label={gt`Background setup is still running: ${{ scriptName }}. Show setup progress.`}
+            aria-label={gt`${{ scriptName }} is still running. Show progress.`}
           />
         }
       >
         <Spinner className="size-3 shrink-0" />
         <span className="truncate">
-          <T>Background setup</T>
+          <T>Action still running</T>
         </span>
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="end" width="lg" padding="compact">
@@ -478,7 +482,6 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
           snapshot={snapshot}
           embedded
           onCancel={null}
-          onWorkLocally={null}
           onOpenTerminal={onOpenTerminal}
         />
       </PopoverPopup>
@@ -512,6 +515,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     isPreparingWorktree,
     liveAnswerPreview,
     providerStartingLabel,
+    providerStartingProgress,
     providerStarting,
   } = use(TimelineRowActivityCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
@@ -522,7 +526,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     row.label ??
     liveAnswerPreview ??
     gt`Thinking`;
-  const activity = (
+  const activityRow = (
     <LiveActivityRow
       label={label}
       dir={textDirection(label)}
@@ -540,6 +544,15 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       shimmer={live}
     />
   );
+  const activity =
+    providerStartingLabel === null || providerStartingProgress === null ? (
+      activityRow
+    ) : (
+      <span className="flex min-w-0 max-w-full items-center gap-3">
+        {activityRow}
+        <StartingProgress label={m(providerStartingLabel)} percent={providerStartingProgress} />
+      </span>
+    );
   const { groupId } = row;
   if (groupId === undefined) return activity;
   return (
@@ -551,6 +564,30 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     >
       {activity}
     </button>
+  );
+}
+
+function StartingProgress({ label, percent }: { label: string; percent: number }) {
+  const percentFormat = new Intl.NumberFormat(useFormattingLocale(), { style: "percent" });
+  return (
+    <span className="flex shrink-0 items-center gap-2">
+      <span
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="block h-1 w-24 overflow-hidden rounded-full bg-foreground/10 sm:w-40 forced-colors:border"
+      >
+        <span
+          className="block h-full bg-primary transition-[width] duration-200 forced-colors:bg-[Highlight]"
+          style={{ width: `${percent}%` }}
+        />
+      </span>
+      <span aria-hidden className="text-xs text-muted-foreground tabular-nums">
+        {percentFormat.format(percent / 100)}
+      </span>
+    </span>
   );
 }
 

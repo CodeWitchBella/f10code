@@ -13,6 +13,7 @@ vi.mock(import("~/state/session"), async (original) => ({
 }));
 
 import {
+  editorRequestForScript,
   EMPTY_PROJECT_SCRIPT_INPUT,
   ProjectScriptEditorDialog,
   type ProjectScriptEditorRequest,
@@ -22,13 +23,17 @@ const onSubmit = vi.fn<Parameters<typeof ProjectScriptEditorDialog>[0]["onSubmit
 const onClose = vi.fn();
 const onDelete = vi.fn();
 
-const open = (screen: Screen, nextRequest: ProjectScriptEditorRequest) =>
+const open = (
+  screen: Screen,
+  nextRequest: ProjectScriptEditorRequest,
+  scripts: ProjectScript[] = [],
+) =>
   screen.rerender(
     <StrictMode>
       <ProjectScriptEditorDialog
         environmentId={EnvironmentId.make("test")}
         request={nextRequest}
-        scripts={[]}
+        scripts={scripts}
         onSubmit={onSubmit}
         onClose={onClose}
         onDelete={onDelete}
@@ -150,6 +155,39 @@ describe("project action editor delete", () => {
     (page.getByRole("button", { name: "Delete", exact: true }).element() as HTMLElement).click();
 
     await expect.element(page.getByText('Delete action "Test"?')).toBeVisible();
+  });
+});
+
+describe("project action editor options for running by itself", () => {
+  it("shows the stored values and saves a change", async () => {
+    setup();
+    await using screen = await render(null);
+    const stored = { runOnWorktreeCreate: true, waitForSetup: true, runOnSettle: false };
+    const action: ProjectScript = {
+      id: "test",
+      name: "Test",
+      command: "bun test",
+      icon: "test",
+      runOnWorktreeCreate: true,
+      async: false,
+      runOnSettle: true,
+    };
+    await open(screen, editorRequestForScript(action, []), [action]);
+
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await expect.element(page.getByText("Stop this action when the thread settles")).toBeVisible();
+    const onCreation = page.getByRole("switch", { name: "Run when a new thread's VM is ready" });
+    await expect.element(onCreation).toBeChecked();
+    await expect
+      .element(page.getByRole("switch", { name: "Wait for it to finish before the agent starts" }))
+      .toBeChecked();
+    const onSettle = page.getByRole("switch", {
+      name: "Run in the thread's VM when the thread settles",
+    });
+    (onSettle.element() as HTMLElement).click();
+    (page.getByRole("button", { name: "Save changes" }).element() as HTMLElement).click();
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]?.[1]).toMatchObject(stored);
   });
 });
 
