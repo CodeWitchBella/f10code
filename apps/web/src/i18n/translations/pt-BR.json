@@ -13,7 +13,7 @@
   "246f4ced8ab2303e": "Buscar o branch base",
   "3086508951da85a5": "Fazer checkout dos arquivos",
   "fcf990eb937638a9": "Inicializar submódulos",
-  "42b05b340a956216": "Executar script de setup",
+  "332dc1b1b24d38fb": "Executar a ação de criação",
   "aeeabf2cdf4cabc9": "Iniciar agente",
   "c3190af064a382a4": "Parado pelo usuário",
   "0d152217ba893473": "Parado pelo provedor",
@@ -5689,8 +5689,8 @@
   "ade9e61c4ba82bd0": "Projeto",
   "c58b93a7d1fc5b54": "Issue",
   "bbb46141e6b2842e": "ID ou link",
-  "b6696b946a92478c": [["name"], " (setup, ao concluir)"],
-  "28876a1af0f91aaf": [["name"], " (setup)"],
+  "4c314917ecf5454a": [["name"], " (ao criar, ao concluir)"],
+  "fec7b22fc93b2a34": [["name"], " (ao criar)"],
   "88cabe9d3d76aa3c": [["name"], " (ao concluir)"],
   "1d532ae8b2574e59": [
     "Este prompt tem mais de ",
@@ -8434,9 +8434,10 @@
   "ac049cf1be6726fc": "Comando",
   "7de9d2f24736adbc": "URL de pré-visualização (opcional)",
   "70b6c86afbdf0aad": "Abre esta URL na pré-visualização do app quando a ação é executada.",
-  "77653142b03d1f67": "Executar automaticamente ao criar um worktree",
+  "de260c7fa6e139d8": "Executar quando a VM de uma nova thread estiver pronta",
   "14b0d0551eb4b4dc": "Aguardar o término antes de o agente começar",
-  "7f8696ec0b38b0db": "Executar no worktree da thread quando ela for concluída",
+  "410d3891063c023b": "Executar na VM da thread quando ela for concluída",
+  "1b096824d2dd45be": "Elas são executadas na VM, com o acesso à rede do projeto. Para instalar ferramentas para todas as threads, use Configuração inicial em Threads em VM.",
   "0396d0a4da08cc4f": "Parar esta ação quando a thread for concluída",
   "186de0880630db0b": "Abrir a pré-visualização automaticamente quando a ação for executada",
   "f02cb349294e714e": "Excluir",
@@ -10943,12 +10944,8 @@
       }
     ]
   ],
-  "f4863adc6ba72b82": "Script de configuração",
-  "573cc24c455d486e": [
-    "A configuração em segundo plano ainda está em execução: ",
-    ["scriptName"],
-    ". Mostrar o progresso."
-  ],
+  "9449a0c184b523c2": "Ação",
+  "04c44528146d5614": [["scriptName"], " ainda está em execução. Mostrar o progresso."],
   "eb06160a98c4dd18": [
     "Trabalhando há ",
     {
@@ -10957,7 +10954,7 @@
     }
   ],
   "90e4f528f3f30fc2": "Trabalhando...",
-  "6f4b0e797341e214": "Configuração em segundo plano",
+  "d2bd82e27b752942": "Ação ainda em execução",
   "e81927b01b8b505c": [
     "Compactando há ",
     {
@@ -11121,7 +11118,7 @@
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Caminho",
-  "dc60a55261658ce6": "Configuração",
+  "640cdfdc5258c6fb": "Ação",
   "23b8c1f7de1c0d65": "Abrir terminal",
   "ca5397d714dca11e": [["name"], ", imagem com zoom"],
   "a94e7cc3467cdfec": "Clique para aumentar o zoom ou voltar ao ajuste. Faça pinça ou Ctrl+rolagem para dar zoom e role ou arraste para mover. Use Enter para alternar o zoom, mais ou menos para dar zoom e 0 para ajustar.",
@@ -17223,8 +17220,8 @@
       "v": "v"
     }
   ],
-  "1a63f2163cf122a4": "setup",
   "cb07d6a2663a0d1d": "Nenhuma ação configurada.",
+  "d5b76b19c8d10f6c": "ao criar",
   "b6153d9339da71e2": "ao concluir",
   "bb6cd3da051f9de8": "pré-visualização · só desktop",
   "53504c3ce6a2d7d3": "Ações padrão",
@@ -24596,7 +24593,7 @@
   "a5ebe20db4c83648": "Preparando o branch...",
   "dbad511482857842": "Configurando a VM…",
   "e2bf0ea5ebdca8fc": "Configurando a VM…",
-  "ed620f59f6d88f1d": "VM pronta, falha no script de configuração",
+  "0bd2600ade769e60": "VM pronta, falha na ação",
   "da4eb9c9b0db9e1b": "VM pronta",
   "2586d1b295cc3bb1": "Falha ao configurar a VM",
   "679855b640a936b2": "Configuração da VM cancelada",

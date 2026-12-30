@@ -85,8 +85,14 @@ describe("resolveWorktreeSetupSnapshot", () => {
       phase: "done",
       endedAt,
     });
-    expect(resolveWorktreeSetupAnchorIndex(feed, settled("2026-01-01T00:02:00.000Z"))).toBe(3);
-    expect(resolveWorktreeSetupAnchorIndex(feed, settled("2026-01-01T00:00:30.000Z"))).toBe(0);
-    expect(resolveWorktreeSetupAnchorIndex(feed, null)).toBe(0);
+    expect(resolveWorktreeSetupAnchorIndex(feed, settled("2026-01-01T00:02:00.000Z"), true)).toBe(
+      3,
+    );
+    expect(resolveWorktreeSetupAnchorIndex(feed, settled("2026-01-01T00:00:30.000Z"), true)).toBe(
+      0,
+    );
+    expect(resolveWorktreeSetupAnchorIndex(feed, null, false)).toBe(0);
+    const again = { ...running, startedAt: "2026-01-01T00:01:05.000Z" };
+    expect(resolveWorktreeSetupAnchorIndex(feed, again, false)).toBe(2);
   });
 });

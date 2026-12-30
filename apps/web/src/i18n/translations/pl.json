@@ -13,7 +13,7 @@
   "246f4ced8ab2303e": "Pobieranie gałęzi bazowej",
   "3086508951da85a5": "Checkout plików",
   "fcf990eb937638a9": "Inicjowanie submodułów",
-  "42b05b340a956216": "Uruchamianie skryptu konfiguracji",
+  "332dc1b1b24d38fb": "Uruchom akcję po utworzeniu",
   "aeeabf2cdf4cabc9": "Uruchamianie agenta",
   "c3190af064a382a4": "Zatrzymane przez użytkownika",
   "0d152217ba893473": "Zatrzymane przez dostawcę",
@@ -6400,8 +6400,8 @@
   "ade9e61c4ba82bd0": "Projekt",
   "c58b93a7d1fc5b54": "Zgłoszenie",
   "bbb46141e6b2842e": "ID lub link",
-  "b6696b946a92478c": [["name"], " (konfiguracja, po zakończeniu)"],
-  "28876a1af0f91aaf": [["name"], " (konfiguracja)"],
+  "4c314917ecf5454a": [["name"], " (po utworzeniu, po zakończeniu)"],
+  "fec7b22fc93b2a34": [["name"], " (po utworzeniu)"],
   "88cabe9d3d76aa3c": [["name"], " (po zakończeniu)"],
   "1d532ae8b2574e59": [
     "Ten prompt jest dłuższy niż ",
@@ -9339,9 +9339,10 @@
   "ac049cf1be6726fc": "Polecenie",
   "7de9d2f24736adbc": "Adres URL podglądu (opcjonalnie)",
   "70b6c86afbdf0aad": "Otwiera ten adres URL w podglądzie w aplikacji, gdy to działanie jest uruchamiane.",
-  "77653142b03d1f67": "Uruchamiaj automatycznie po utworzeniu worktree",
+  "de260c7fa6e139d8": "Uruchom, gdy VM nowego wątku będzie gotowa",
   "14b0d0551eb4b4dc": "Czekaj na zakończenie przed startem agenta",
-  "7f8696ec0b38b0db": "Uruchom w worktree wątku, gdy wątek zostanie dokończony",
+  "410d3891063c023b": "Uruchom w VM wątku, gdy wątek zostanie dokończony",
+  "1b096824d2dd45be": "Działają w VM, z dostępem sieciowym projektu. Aby zainstalować narzędzia dla każdego wątku, użyj opcji Konfiguracja w sekcji Wątki VM.",
   "0396d0a4da08cc4f": "Zatrzymaj to działanie, gdy wątek zostanie dokończony",
   "186de0880630db0b": "Otwieraj podgląd automatycznie, gdy to działanie się uruchamia",
   "f02cb349294e714e": "Usuń",
@@ -11944,12 +11945,8 @@
       }
     ]
   ],
-  "f4863adc6ba72b82": "Skrypt konfiguracji",
-  "573cc24c455d486e": [
-    "Konfiguracja w tle nadal działa: ",
-    ["scriptName"],
-    ". Pokaż postęp konfiguracji."
-  ],
+  "9449a0c184b523c2": "Akcja",
+  "04c44528146d5614": [["scriptName"], " nadal działa. Pokaż postęp."],
   "eb06160a98c4dd18": [
     "Działa od ",
     {
@@ -11958,7 +11955,7 @@
     }
   ],
   "90e4f528f3f30fc2": "Działa...",
-  "6f4b0e797341e214": "Konfiguracja w tle",
+  "d2bd82e27b752942": "Akcja nadal działa",
   "e81927b01b8b505c": [
     "Kompaktuje od ",
     {
@@ -12122,7 +12119,7 @@
   "8747248ce40d33be": "Gałąź",
   "6769d95831ddd2d2": "Baza",
   "8a26eab2f53bfc4e": "Ścieżka",
-  "dc60a55261658ce6": "Konfiguracja",
+  "640cdfdc5258c6fb": "Akcja",
   "23b8c1f7de1c0d65": "Otwórz terminal",
   "ca5397d714dca11e": [["name"], ", obraz z możliwością powiększenia"],
   "a94e7cc3467cdfec": "Kliknij, aby powiększyć lub wrócić do dopasowania. Uszczypnij lub Ctrl+przewijaj, aby powiększać; przewijaj lub przeciągaj, aby przesuwać. Użyj Enter, aby przełączyć powiększenie, plus lub minus, aby powiększyć, i 0, aby dopasować.",
@@ -18632,8 +18629,8 @@
       "v": "v"
     }
   ],
-  "1a63f2163cf122a4": "setup",
   "cb07d6a2663a0d1d": "Brak skonfigurowanych akcji.",
+  "d5b76b19c8d10f6c": "po utworzeniu",
   "b6153d9339da71e2": "po zakończeniu",
   "bb6cd3da051f9de8": "podgląd · tylko na pulpicie",
   "53504c3ce6a2d7d3": "Domyślne akcje",
@@ -26271,7 +26268,7 @@
   "a5ebe20db4c83648": "Przygotowywanie gałęzi...",
   "dbad511482857842": "Konfigurowanie VM…",
   "e2bf0ea5ebdca8fc": "Konfigurowanie VM…",
-  "ed620f59f6d88f1d": "VM gotowa, skrypt konfiguracji nie powiódł się",
+  "0bd2600ade769e60": "VM gotowa, akcja nie powiodła się",
   "da4eb9c9b0db9e1b": "VM gotowa",
   "2586d1b295cc3bb1": "Konfiguracja VM nie powiodła się",
   "679855b640a936b2": "Konfiguracja VM anulowana",

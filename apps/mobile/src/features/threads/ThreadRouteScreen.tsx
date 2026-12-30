@@ -4,7 +4,10 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorktreeSetup } from "./use-worktree-setup";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  mayHaveWorktreeSetup,
+  worktreeSetupAgentStarted,
+} from "@t3tools/client-runtime/worktree-setup";
 import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
@@ -1310,7 +1313,7 @@ function ThreadRouteContent(
       selectedThread?.runtime?.status === "preparing" ||
       (selectedThreadCreation?.message.creation?.workspaceMode === "worktree" &&
         selectedThreadCreation.outcome == null),
-    hasWorktree: selectedThread?.worktreePath != null,
+    mayHaveSetup: mayHaveWorktreeSetup(selectedThread),
     retryablePreparation:
       selectedThreadDetail !== null &&
       workspacePreparationRetryRunIds(selectedThreadDetail.runs, selectedThreadDetail.turnItems)

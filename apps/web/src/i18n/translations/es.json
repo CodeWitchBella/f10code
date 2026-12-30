@@ -13,7 +13,7 @@
   "246f4ced8ab2303e": "Obtener la rama base",
   "3086508951da85a5": "Hacer checkout de archivos",
   "fcf990eb937638a9": "Inicializar submódulos",
-  "42b05b340a956216": "Ejecutar script de configuración",
+  "332dc1b1b24d38fb": "Ejecutar la acción de creación",
   "aeeabf2cdf4cabc9": "Iniciar agente",
   "c3190af064a382a4": "Detenido por el usuario",
   "0d152217ba893473": "Detenido por el proveedor",
@@ -5687,8 +5687,8 @@
   "ade9e61c4ba82bd0": "Proyecto",
   "c58b93a7d1fc5b54": "Issue",
   "bbb46141e6b2842e": "ID o enlace",
-  "b6696b946a92478c": [["name"], " (configuración, al resolver)"],
-  "28876a1af0f91aaf": [["name"], " (configuración)"],
+  "4c314917ecf5454a": [["name"], " (al crear, al resolver)"],
+  "fec7b22fc93b2a34": [["name"], " (al crear)"],
   "88cabe9d3d76aa3c": [["name"], " (al resolver)"],
   "1d532ae8b2574e59": [
     "Este prompt tiene más de ",
@@ -8405,9 +8405,10 @@
   "ac049cf1be6726fc": "Comando",
   "7de9d2f24736adbc": "URL de vista previa (opcional)",
   "70b6c86afbdf0aad": "Abre esta URL en la vista previa de la app cuando se ejecute esta acción.",
-  "77653142b03d1f67": "Ejecutar automáticamente al crear el worktree",
+  "de260c7fa6e139d8": "Ejecutar cuando la VM de un hilo nuevo esté lista",
   "14b0d0551eb4b4dc": "Esperar a que termine antes de que empiece el agente",
-  "7f8696ec0b38b0db": "Ejecutar en el worktree del hilo cuando el hilo se resuelva",
+  "410d3891063c023b": "Ejecutar en la VM del hilo cuando el hilo se resuelva",
+  "1b096824d2dd45be": "Se ejecutan en la VM, con el acceso a la red del proyecto. Para instalar herramientas en todos los hilos, usa Configuración inicial en Hilos en VM.",
   "0396d0a4da08cc4f": "Detener esta acción cuando el hilo se resuelva",
   "186de0880630db0b": "Abrir la vista previa automáticamente cuando se ejecute esta acción",
   "f02cb349294e714e": "Eliminar",
@@ -10906,12 +10907,8 @@
       }
     ]
   ],
-  "f4863adc6ba72b82": "Script de configuración",
-  "573cc24c455d486e": [
-    "La configuración en segundo plano aún se está ejecutando: ",
-    ["scriptName"],
-    ". Mostrar el progreso."
-  ],
+  "9449a0c184b523c2": "Acción",
+  "04c44528146d5614": [["scriptName"], " sigue en ejecución. Mostrar el progreso."],
   "eb06160a98c4dd18": [
     "Trabajando durante ",
     {
@@ -10920,7 +10917,7 @@
     }
   ],
   "90e4f528f3f30fc2": "Trabajando...",
-  "6f4b0e797341e214": "Configuración en segundo plano",
+  "d2bd82e27b752942": "La acción sigue en ejecución",
   "e81927b01b8b505c": [
     "Compactando durante ",
     {
@@ -11084,7 +11081,7 @@
   "8747248ce40d33be": "Rama",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Ruta",
-  "dc60a55261658ce6": "Configuración",
+  "640cdfdc5258c6fb": "Acción",
   "23b8c1f7de1c0d65": "Abrir terminal",
   "ca5397d714dca11e": [["name"], ", imagen ampliable"],
   "a94e7cc3467cdfec": "Haz clic para acercar o volver a ajustar. Pellizca o usa Ctrl+desplazamiento para hacer zoom; desplázate o arrastra para moverte. Usa Enter para alternar el zoom, más o menos para hacer zoom y 0 para ajustar.",
@@ -17183,8 +17180,8 @@
       "v": "v"
     }
   ],
-  "1a63f2163cf122a4": "configuración",
   "cb07d6a2663a0d1d": "No hay acciones configuradas.",
+  "d5b76b19c8d10f6c": "al crear",
   "b6153d9339da71e2": "al resolver",
   "bb6cd3da051f9de8": "vista previa · solo escritorio",
   "53504c3ce6a2d7d3": "Acciones predeterminadas",
@@ -24578,7 +24575,7 @@
   "a5ebe20db4c83648": "Preparando la rama...",
   "dbad511482857842": "Configurando la VM…",
   "e2bf0ea5ebdca8fc": "Configurando la VM…",
-  "ed620f59f6d88f1d": "VM lista, falló el script de configuración",
+  "0bd2600ade769e60": "VM lista, falló la acción",
   "da4eb9c9b0db9e1b": "VM lista",
   "2586d1b295cc3bb1": "Falló la configuración de la VM",
   "679855b640a936b2": "Se canceló la configuración de la VM",

@@ -13,7 +13,7 @@
   "246f4ced8ab2303e": "Basis-Branch fetchen",
   "3086508951da85a5": "Dateien auschecken",
   "fcf990eb937638a9": "Submodule initialisieren",
-  "42b05b340a956216": "Setup-Skript ausführen",
+  "332dc1b1b24d38fb": "Aktion beim Erstellen ausführen",
   "aeeabf2cdf4cabc9": "Agent starten",
   "c3190af064a382a4": "Vom Benutzer gestoppt",
   "0d152217ba893473": "Vom Anbieter gestoppt",
@@ -5724,8 +5724,8 @@
   "ade9e61c4ba82bd0": "Projekt",
   "c58b93a7d1fc5b54": "Issue",
   "bbb46141e6b2842e": "ID oder Link",
-  "b6696b946a92478c": [["name"], " (Setup, beim Erledigen)"],
-  "28876a1af0f91aaf": [["name"], " (Setup)"],
+  "4c314917ecf5454a": [["name"], " (beim Erstellen, beim Erledigen)"],
+  "fec7b22fc93b2a34": [["name"], " (beim Erstellen)"],
   "88cabe9d3d76aa3c": [["name"], " (beim Erledigen)"],
   "1d532ae8b2574e59": [
     "Dieser Prompt ist länger als ",
@@ -8425,9 +8425,10 @@
   "ac049cf1be6726fc": "Befehl",
   "7de9d2f24736adbc": "Vorschau-URL (optional)",
   "70b6c86afbdf0aad": "Diese URL in der App-Vorschau öffnen, wenn diese Aktion läuft.",
-  "77653142b03d1f67": "Beim Erstellen eines Worktrees automatisch ausführen",
+  "de260c7fa6e139d8": "Ausführen, wenn die VM eines neuen Threads bereit ist",
   "14b0d0551eb4b4dc": "Auf den Abschluss warten, bevor der Agent startet",
-  "7f8696ec0b38b0db": "Im Worktree des Threads ausführen, wenn der Thread erledigt wird",
+  "410d3891063c023b": "In der VM des Threads ausführen, wenn der Thread erledigt wird",
+  "1b096824d2dd45be": "Diese laufen in der VM, mit dem Netzwerkzugriff des Projekts. Um Werkzeuge für jeden Thread zu installieren, nutze „Einrichtung“ unter „VM-Threads“.",
   "0396d0a4da08cc4f": "Diese Aktion stoppen, wenn der Thread erledigt wird",
   "186de0880630db0b": "Vorschau automatisch öffnen, wenn diese Aktion läuft",
   "f02cb349294e714e": "Löschen",
@@ -11002,12 +11003,8 @@
       }
     ]
   ],
-  "f4863adc6ba72b82": "Setup-Skript",
-  "573cc24c455d486e": [
-    "Die Einrichtung im Hintergrund läuft noch: ",
-    ["scriptName"],
-    ". Fortschritt anzeigen."
-  ],
+  "9449a0c184b523c2": "Aktion",
+  "04c44528146d5614": [["scriptName"], " läuft noch. Fortschritt anzeigen."],
   "eb06160a98c4dd18": [
     "Arbeitet seit ",
     {
@@ -11016,7 +11013,7 @@
     }
   ],
   "90e4f528f3f30fc2": "Arbeitet...",
-  "6f4b0e797341e214": "Einrichtung im Hintergrund",
+  "d2bd82e27b752942": "Aktion läuft noch",
   "e81927b01b8b505c": [
     "Komprimiert seit ",
     {
@@ -11180,7 +11177,7 @@
   "8747248ce40d33be": "Branch",
   "6769d95831ddd2d2": "Basis",
   "8a26eab2f53bfc4e": "Pfad",
-  "dc60a55261658ce6": "Setup",
+  "640cdfdc5258c6fb": "Aktion",
   "23b8c1f7de1c0d65": "Terminal öffnen",
   "ca5397d714dca11e": [["name"], ", zoombares Bild"],
   "a94e7cc3467cdfec": "Klicke zum Vergrößern oder zum Einpassen. Zum Zoomen zusammenziehen oder Ctrl+Scrollen, zum Verschieben scrollen oder ziehen. Enter schaltet den Zoom um, Plus oder Minus zoomt, 0 passt ein.",
@@ -17230,8 +17227,8 @@
     },
     " senden"
   ],
-  "1a63f2163cf122a4": "Setup",
   "cb07d6a2663a0d1d": "Keine Aktionen konfiguriert.",
+  "d5b76b19c8d10f6c": "beim Erstellen",
   "b6153d9339da71e2": "beim Erledigen",
   "bb6cd3da051f9de8": "Vorschau · nur Desktop",
   "53504c3ce6a2d7d3": "Standardaktionen",
@@ -24601,7 +24598,7 @@
   "a5ebe20db4c83648": "Branch wird vorbereitet...",
   "dbad511482857842": "VM wird eingerichtet…",
   "e2bf0ea5ebdca8fc": "VM wird eingerichtet…",
-  "ed620f59f6d88f1d": "VM bereit, Setup-Skript fehlgeschlagen",
+  "0bd2600ade769e60": "VM bereit, Aktion fehlgeschlagen",
   "da4eb9c9b0db9e1b": "VM bereit",
   "2586d1b295cc3bb1": "VM-Einrichtung fehlgeschlagen",
   "679855b640a936b2": "VM-Einrichtung abgebrochen",

@@ -157,11 +157,11 @@ describe("project action editor delete", () => {
   });
 });
 
-describe("project action editor without the options that VM threads never use", () => {
-  it("keeps their stored values on save", async () => {
+describe("project action editor options for running by itself", () => {
+  it("shows the stored values and saves a change", async () => {
     setup();
     await using screen = await render(null);
-    const stored = { runOnWorktreeCreate: true, waitForSetup: true, runOnSettle: true };
+    const stored = { runOnWorktreeCreate: true, waitForSetup: true, runOnSettle: false };
     const action: ProjectScript = {
       id: "test",
       name: "Test",
@@ -175,9 +175,15 @@ describe("project action editor without the options that VM threads never use", 
 
     await expect.element(page.getByRole("dialog")).toBeVisible();
     await expect.element(page.getByText("Stop this action when the thread settles")).toBeVisible();
+    const onCreation = page.getByRole("switch", { name: "Run when a new thread's VM is ready" });
+    await expect.element(onCreation).toBeChecked();
     await expect
-      .element(page.getByText("Run automatically on worktree creation"))
-      .not.toBeInTheDocument();
+      .element(page.getByRole("switch", { name: "Wait for it to finish before the agent starts" }))
+      .toBeChecked();
+    const onSettle = page.getByRole("switch", {
+      name: "Run in the thread's VM when the thread settles",
+    });
+    (onSettle.element() as HTMLElement).click();
     (page.getByRole("button", { name: "Save changes" }).element() as HTMLElement).click();
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
     expect(onSubmit.mock.calls[0]?.[1]).toMatchObject(stored);

@@ -29,7 +29,7 @@ const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
   "Fetch base branch": msg("Fetch base branch"),
   "Check out files": msg("Check out files"),
   "Init submodules": msg("Init submodules"),
-  "Run setup script": msg("Run setup script"),
+  "Run action on creation": msg("Run action on creation"),
   "Start agent": msg("Start agent"),
 };
 

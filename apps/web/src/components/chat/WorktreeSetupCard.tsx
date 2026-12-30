@@ -102,7 +102,7 @@ function headerLabel(snapshot: WorktreeSetupSnapshot, resolve: MessageResolver):
       return resolve(msg("Setting up VM…"));
     case "done":
       return snapshot.stages.some((stage) => stage.status === "failed")
-        ? resolve(msg("VM ready, setup script failed"))
+        ? resolve(msg("VM ready, action failed"))
         : resolve(msg("VM ready"));
     case "failed":
       return resolve(msg("VM setup failed"));
@@ -286,7 +286,7 @@ function SetupDetails({
       {snapshot.setupScript ? (
         <>
           <dt className="text-foreground/80">
-            <T context="setup script">Setup</T>
+            <T context="project action">Action</T>
           </dt>
           <dd className="truncate font-mono">{snapshot.setupScript.command}</dd>
         </>
@@ -344,8 +344,8 @@ export function WorktreeSetupCard({
   const showHeader = !embedded && !running && snapshot.phase !== "done";
   const showTail =
     setupStage !== undefined &&
-    (setupStage.status === "failed" ||
-      (setupStage.status === "running" && setupStage.tail.length > 0));
+    setupStage.tail.length > 0 &&
+    (setupStage.status === "failed" || setupStage.status === "running");
 
   return (
     <section aria-label={gt`VM setup`} data-worktree-setup-phase={snapshot.phase}>

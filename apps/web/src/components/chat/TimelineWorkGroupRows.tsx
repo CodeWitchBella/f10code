@@ -454,7 +454,7 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
   const terminalId = snapshot.setupScript?.terminalId ?? null;
   const openTerminal = ctx.onOpenWorktreeSetupTerminal;
   const onOpenTerminal = openTerminal && terminalId ? () => openTerminal(terminalId) : null;
-  const scriptName = snapshot.setupScript?.name ?? gt`Setup script`;
+  const scriptName = snapshot.setupScript?.name ?? gt({ context: "project action" })`Action`;
   return (
     <Popover>
       <PopoverTrigger
@@ -463,13 +463,13 @@ function BackgroundWorktreeSetupChip({ snapshot }: { snapshot: WorktreeSetupSnap
             variant="ghost-muted"
             size="micro"
             className="ml-auto min-w-0 shrink-0"
-            aria-label={gt`Background setup is still running: ${{ scriptName }}. Show setup progress.`}
+            aria-label={gt`${{ scriptName }} is still running. Show progress.`}
           />
         }
       >
         <Spinner className="size-3 shrink-0" />
         <span className="truncate">
-          <T>Background setup</T>
+          <T>Action still running</T>
         </span>
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="end" width="lg" padding="compact">

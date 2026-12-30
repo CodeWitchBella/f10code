@@ -7,7 +7,6 @@ import {
 import {
   type EnvironmentId,
   type ThreadId,
-  WORKTREE_SETUP_STAGE_ORDER,
   type WorktreeSetupSnapshot,
   type WorktreeSetupStage,
 } from "@t3tools/contracts";
@@ -44,7 +43,7 @@ export function useWorktreeSetup(input: {
   readonly environmentId: EnvironmentId | null;
   readonly threadId: ThreadId | null;
   readonly preparing: boolean;
-  readonly hasWorktree: boolean;
+  readonly mayHaveSetup: boolean;
   readonly retryablePreparation: boolean;
   readonly runs: Parameters<typeof resolveVisibleWorktreeSetup>[0]["runs"];
   readonly userMessages: Parameters<typeof resolveVisibleWorktreeSetup>[0]["userMessages"];
@@ -62,7 +61,7 @@ export function useWorktreeSetup(input: {
       (input.preparing ||
         live?.phase === "running" ||
         input.retryablePreparation ||
-        (!live && input.hasWorktree))
+        (!live && input.mayHaveSetup))
       ? vcsEnvironment.worktreeSetup({
           environmentId: input.environmentId,
           input: { threadId: input.threadId },
@@ -112,7 +111,7 @@ const stageLabels = {
   fetch: msg("Fetch base branch"),
   checkout: msg("Check out files"),
   submodules: msg("Init submodules"),
-  "setup-script": msg("Run setup script"),
+  "setup-script": msg("Run action on creation"),
   agent: msg("Start agent"),
 } as const satisfies Record<WorktreeSetupStage["id"], string>;
 
@@ -224,7 +223,7 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps) {
       : snapshot.phase === "failed"
         ? m(msg("VM setup failed"))
         : failed
-          ? m(msg("Setup script failed"))
+          ? m(msg("VM ready, action failed"))
           : m(msg("VM ready"));
 
   return (
@@ -310,7 +309,7 @@ export function WorktreeSetupFoldChip(props: WorktreeSetupCardProps) {
         layout={{ flexShrink: 1 }}
         iosRenderer="label"
       >
-        {m(msg("Background setup"))}
+        {m(msg("Action still running"))}
       </Text>
     </Pressable>
   );
@@ -325,7 +324,7 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
       ? m(msg("VM setup failed"))
       : snapshot.phase === "cancelled"
         ? m(msg("VM setup cancelled"))
-        : m(msg("VM ready, setup script failed"));
+        : m(msg("VM ready, action failed"));
 
   return (
     <Pressable
@@ -358,18 +357,6 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps) {
   );
 }
 
-const PREPARING_STAGES: ReadonlyArray<WorktreeSetupStage> = WORKTREE_SETUP_STAGE_ORDER.filter(
-  (id) => id !== "agent",
-).map((id) => ({
-  id,
-  status: "pending",
-  startedAt: null,
-  endedAt: null,
-  percent: null,
-  detail: null,
-  tail: [],
-}));
-
 /** Holds the card's place until the server publishes the first setup snapshot. */
 export function WorktreePreparingHeader() {
   const theme = useTheme();
@@ -388,11 +375,6 @@ export function WorktreePreparingHeader() {
         <SetupLabel label={m(msg("Setting up VM…"))} color={theme.muted} running />
       </View>
       <View layout={{ height: 1 }} style={{ background: theme.border }} />
-      <View layout={{ paddingTop: 4, paddingBottom: 8 }}>
-        {PREPARING_STAGES.map((stage) => (
-          <StageRow key={stage.id} stage={stage} scriptName={null} setupEndedAt={null} compact />
-        ))}
-      </View>
     </View>
   );
 }
@@ -421,7 +403,7 @@ function SetupDetailsSheet(props: WorktreeSetupCardProps & { readonly onClose: (
               setupEndedAt={snapshot.endedAt}
             />
             {stage.id === "setup-script" &&
-            (stage.status === "running" || stage.status === "failed" || stage.tail.length > 0) ? (
+            (stage.status === "running" || stage.tail.length > 0) ? (
               <OutputTail lines={stage.tail} failed={stage.status === "failed"} />
             ) : null}
           </View>

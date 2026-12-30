@@ -3338,7 +3338,7 @@ it("keeps the working header in place across worktree setup handoff", () => {
       streaming: false,
     },
   } as const;
-  const settledSetupRows = (endedAt: string) =>
+  const settledSetupRows = (endedAt: string, setup?: Partial<WorktreeSetupSnapshot>) =>
     deriveMessagesTimelineRows({
       timelineEntries: [userEntry, assistantEntry, followUpEntry, followUpReply],
       latestRun: {
@@ -3355,6 +3355,7 @@ it("keeps the working header in place across worktree setup handoff", () => {
         phase: "done",
         endedAt,
         stages: [{ ...stage("setup-script", "done"), status: "failed" }, stage("agent", "done")],
+        ...setup,
       },
     }).flatMap((row): string[] =>
       row.kind === "message" ? [row.message.id] : row.kind === "worktree-setup" ? [row.kind] : [],
@@ -3371,6 +3372,14 @@ it("keeps the working header in place across worktree setup handoff", () => {
     "worktree-setup",
     "assistant-1",
     "user-2",
+    "assistant-2",
+  ]);
+  const failedAgain = { phase: "failed", startedAt: "2026-01-01T00:01:05Z", stages: [] } as const;
+  expect(settledSetupRows("2026-01-01T00:01:10Z", failedAgain)).toEqual([
+    "user-1",
+    "assistant-1",
+    "user-2",
+    "worktree-setup",
     "assistant-2",
   ]);
 });

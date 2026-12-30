@@ -41,6 +41,7 @@ import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   threadErrorText,
 } from "@t3tools/client-runtime/state/threads";
+import { mayHaveWorktreeSetup } from "@t3tools/client-runtime/worktree-setup";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import {
   buildThreadFeed,
@@ -1411,7 +1412,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           projection={projection}
           guestShare={guestShare}
           shellPreparing={shell?.runtime?.status === "preparing"}
-          hasWorktree={shell?.worktreePath != null}
+          mayHaveSetup={mayHaveWorktreeSetup(shell)}
           syncingMessages={syncingMessages}
           latestRun={latestRun}
           runlessWorkStartedAt={runlessWorkStartedAt}
@@ -1508,7 +1509,7 @@ interface ThreadTimelinePaneProps {
   readonly projection: ThreadStructure | null;
   readonly guestShare: ReturnType<typeof useThreadGuestShare>;
   readonly shellPreparing: boolean;
-  readonly hasWorktree: boolean;
+  readonly mayHaveSetup: boolean;
   readonly syncingMessages: boolean;
   readonly latestRun: ThreadFeedLatestRun | null;
   readonly runlessWorkStartedAt: string | null;
@@ -1533,7 +1534,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     projection,
     guestShare,
     shellPreparing,
-    hasWorktree,
+    mayHaveSetup,
     syncingMessages,
     latestRun,
     runlessWorkStartedAt,
@@ -1659,7 +1660,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     environmentId,
     threadId,
     preparing: latestRun?.status === "preparing" || shellPreparing,
-    hasWorktree,
+    mayHaveSetup,
     retryablePreparation,
     runs: projection?.runs ?? [],
     userMessages,
@@ -1747,9 +1748,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       : undefined;
     const setupAnchorIndex = resolveWorktreeSetupAnchorIndex(
       presented,
-      worktreeSetupProps !== null && worktreeSetupHandedOff(worktreeSetupProps)
-        ? worktreeSetupProps.snapshot
-        : null,
+      worktreeSetupProps?.snapshot ?? null,
+      worktreeSetupProps !== null && worktreeSetupHandedOff(worktreeSetupProps),
     );
 
     const toRow = (entry: ThreadFeedEntry): ListItem<Rows> => {

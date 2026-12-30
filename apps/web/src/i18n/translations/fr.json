@@ -13,7 +13,7 @@
   "246f4ced8ab2303e": "Récupérer la branche de base",
   "3086508951da85a5": "Extraire les fichiers",
   "fcf990eb937638a9": "Initialiser les sous-modules",
-  "42b05b340a956216": "Exécuter le script de configuration",
+  "332dc1b1b24d38fb": "Exécuter l’action de création",
   "aeeabf2cdf4cabc9": "Démarrer l’agent",
   "c3190af064a382a4": "Arrêté par l'utilisateur",
   "0d152217ba893473": "Arrêté par le fournisseur",
@@ -5696,8 +5696,8 @@
   "ade9e61c4ba82bd0": "Projet",
   "c58b93a7d1fc5b54": "Ticket",
   "bbb46141e6b2842e": "ID ou lien",
-  "b6696b946a92478c": [["name"], " (configuration, à la clôture)"],
-  "28876a1af0f91aaf": [["name"], " (configuration)"],
+  "4c314917ecf5454a": [["name"], " (à la création, à la clôture)"],
+  "fec7b22fc93b2a34": [["name"], " (à la création)"],
   "88cabe9d3d76aa3c": [["name"], " (à la clôture)"],
   "1d532ae8b2574e59": [
     "Ce prompt dépasse ",
@@ -8426,9 +8426,10 @@
   "ac049cf1be6726fc": "Commande",
   "7de9d2f24736adbc": "URL d’aperçu (facultatif)",
   "70b6c86afbdf0aad": "Ouvrir cette URL dans l’aperçu intégré quand cette action s’exécute.",
-  "77653142b03d1f67": "Exécuter automatiquement à la création d’un worktree",
+  "de260c7fa6e139d8": "Exécuter quand la VM d’un nouveau fil est prête",
   "14b0d0551eb4b4dc": "Attendre la fin avant que l’agent démarre",
-  "7f8696ec0b38b0db": "Exécuter dans le worktree du fil quand le fil est clos",
+  "410d3891063c023b": "Exécuter dans la VM du fil quand le fil est clos",
+  "1b096824d2dd45be": "Elles s’exécutent dans la VM, avec l’accès réseau du projet. Pour installer des outils pour tous les fils, utilisez Installation sous Fils en VM.",
   "0396d0a4da08cc4f": "Arrêter cette action quand le fil est clos",
   "186de0880630db0b": "Ouvrir l’aperçu automatiquement quand cette action s’exécute",
   "f02cb349294e714e": "Supprimer",
@@ -10957,12 +10958,8 @@
       }
     ]
   ],
-  "f4863adc6ba72b82": "Script de configuration",
-  "573cc24c455d486e": [
-    "La configuration en arrière-plan est toujours en cours : ",
-    ["scriptName"],
-    ". Afficher la progression."
-  ],
+  "9449a0c184b523c2": "Action",
+  "04c44528146d5614": [["scriptName"], " est toujours en cours. Afficher la progression."],
   "eb06160a98c4dd18": [
     "Travaille depuis ",
     {
@@ -10971,7 +10968,7 @@
     }
   ],
   "90e4f528f3f30fc2": "Travail en cours...",
-  "6f4b0e797341e214": "Configuration en arrière-plan",
+  "d2bd82e27b752942": "Action toujours en cours",
   "e81927b01b8b505c": [
     "Compactage depuis ",
     {
@@ -11135,7 +11132,7 @@
   "8747248ce40d33be": "Branche",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Chemin",
-  "dc60a55261658ce6": "Configuration",
+  "640cdfdc5258c6fb": "Action",
   "23b8c1f7de1c0d65": "Ouvrir le terminal",
   "ca5397d714dca11e": [["name"], ", image zoomable"],
   "a94e7cc3467cdfec": "Cliquez pour zoomer ou revenir à l’ajustement. Pincez ou utilisez Ctrl+molette pour zoomer, faites défiler ou glissez pour vous déplacer. Utilisez Enter pour basculer le zoom, plus ou moins pour zoomer, et 0 pour ajuster.",
@@ -17256,8 +17253,8 @@
       "v": "v"
     }
   ],
-  "1a63f2163cf122a4": "setup",
   "cb07d6a2663a0d1d": "Aucune action configurée.",
+  "d5b76b19c8d10f6c": "à la création",
   "b6153d9339da71e2": "à la clôture",
   "bb6cd3da051f9de8": "aperçu · bureau uniquement",
   "53504c3ce6a2d7d3": "Actions par défaut",
@@ -24675,7 +24672,7 @@
   "a5ebe20db4c83648": "Préparation de la branche...",
   "dbad511482857842": "Configuration de la VM…",
   "e2bf0ea5ebdca8fc": "Configuration de la VM…",
-  "ed620f59f6d88f1d": "VM prête, échec du script de configuration",
+  "0bd2600ade769e60": "VM prête, échec de l’action",
   "da4eb9c9b0db9e1b": "VM prête",
   "2586d1b295cc3bb1": "Échec de la configuration de la VM",
   "679855b640a936b2": "Configuration de la VM annulée",

@@ -2,6 +2,7 @@ import type { ThreadId, WorktreeSetupSnapshot } from "@t3tools/contracts";
 import {
   holdWorktreeSetupSnapshot,
   worktreeSetupSettledTurn,
+  worktreeSetupStartedTurn,
   type HeldWorktreeSetup,
 } from "@t3tools/client-runtime/worktree-setup";
 import type { ThreadFeedRow } from "./pending-thread-feed";
@@ -41,25 +42,23 @@ export function worktreeSetupCardMode(
 }
 
 /**
- * The feed row the setup card renders below: the first prompt, or, as on web, the end of the
- * follow-up turn a handed-off setup settled in. -1 when the feed has no prompt yet.
+ * The feed row the setup card renders below: the prompt it started for, or, as on web, the end of
+ * the follow-up turn a handed-off setup settled in. -1 when the feed has no prompt yet.
  */
 export function resolveWorktreeSetupAnchorIndex(
   feed: ReadonlyArray<ThreadFeedRow>,
-  handedOffSnapshot: WorktreeSetupSnapshot | null,
+  snapshot: WorktreeSetupSnapshot | null,
+  handedOff: boolean,
 ): number {
   const userEntries = feed.flatMap((entry, index) =>
     entry.type === "message" && entry.message.role === "user"
       ? [{ index, sentAt: entry.message.createdAt }]
       : [],
   );
-  const lateTurn = handedOffSnapshot
-    ? worktreeSetupSettledTurn(
-        handedOffSnapshot,
-        userEntries.map((entry) => entry.sentAt),
-      )
-    : -1;
+  const sentAt = userEntries.map((entry) => entry.sentAt);
+  const lateTurn = snapshot && handedOff ? worktreeSetupSettledTurn(snapshot, sentAt) : -1;
+  const startedTurn = snapshot ? worktreeSetupStartedTurn(snapshot, sentAt) : 0;
   return lateTurn > 0
     ? (userEntries[lateTurn + 1]?.index ?? feed.length) - 1
-    : (userEntries[0]?.index ?? -1);
+    : (userEntries[startedTurn]?.index ?? -1);
 }

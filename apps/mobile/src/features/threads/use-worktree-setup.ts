@@ -12,7 +12,7 @@ export function useWorktreeSetup(input: {
   environmentId: EnvironmentId | null;
   threadId: ThreadId | null;
   preparing: boolean;
-  hasWorktree: boolean;
+  mayHaveSetup: boolean;
   retryablePreparation: boolean;
   runs: Parameters<typeof resolveVisibleWorktreeSetup>[0]["runs"];
   userMessages: Parameters<typeof resolveVisibleWorktreeSetup>[0]["userMessages"];
@@ -27,7 +27,7 @@ export function useWorktreeSetup(input: {
       (input.preparing ||
         live?.phase === "running" ||
         input.retryablePreparation ||
-        (!live && input.hasWorktree))
+        (!live && input.mayHaveSetup))
       ? vcsEnvironment.worktreeSetup({
           environmentId: input.environmentId,
           input: { threadId: input.threadId },

@@ -13,7 +13,7 @@
   "246f4ced8ab2303e": "Hämta basgren",
   "3086508951da85a5": "Checka ut filer",
   "fcf990eb937638a9": "Initiera submoduler",
-  "42b05b340a956216": "Kör konfigurationsskript",
+  "332dc1b1b24d38fb": "Kör åtgärden vid start",
   "aeeabf2cdf4cabc9": "Starta agent",
   "c3190af064a382a4": "Stoppad av användaren",
   "0d152217ba893473": "Stoppad av leverantören",
@@ -5654,8 +5654,8 @@
   "ade9e61c4ba82bd0": "Projekt",
   "c58b93a7d1fc5b54": "Ärende",
   "bbb46141e6b2842e": "ID eller länk",
-  "b6696b946a92478c": [["name"], " (installation, när klar)"],
-  "28876a1af0f91aaf": [["name"], " (installation)"],
+  "4c314917ecf5454a": [["name"], " (vid start, när klar)"],
+  "fec7b22fc93b2a34": [["name"], " (vid start)"],
   "88cabe9d3d76aa3c": [["name"], " (när klar)"],
   "1d532ae8b2574e59": [
     "Den här prompten är längre än ",
@@ -8355,9 +8355,10 @@
   "ac049cf1be6726fc": "Kommando",
   "7de9d2f24736adbc": "Förhandsvisnings-URL (valfritt)",
   "70b6c86afbdf0aad": "Öppna den här URL:en i appens förhandsvisning när åtgärden körs.",
-  "77653142b03d1f67": "Kör automatiskt när en worktree skapas",
+  "de260c7fa6e139d8": "Kör när en ny tråds VM är redo",
   "14b0d0551eb4b4dc": "Vänta tills den är klar innan agenten startar",
-  "7f8696ec0b38b0db": "Kör i trådens worktree när tråden blir klar",
+  "410d3891063c023b": "Kör i trådens VM när tråden blir klar",
+  "1b096824d2dd45be": "De körs i VM:en, med projektets nätverksåtkomst. Om du vill installera verktyg för alla trådar använder du Installation under VM-trådar.",
   "0396d0a4da08cc4f": "Stoppa den här åtgärden när tråden blir klar",
   "186de0880630db0b": "Öppna förhandsvisningen automatiskt när åtgärden körs",
   "f02cb349294e714e": "Ta bort",
@@ -10871,12 +10872,8 @@
       }
     ]
   ],
-  "f4863adc6ba72b82": "Konfigurationsskript",
-  "573cc24c455d486e": [
-    "Konfigurationen i bakgrunden körs fortfarande: ",
-    ["scriptName"],
-    ". Visa förloppet."
-  ],
+  "9449a0c184b523c2": "Åtgärd",
+  "04c44528146d5614": [["scriptName"], " körs fortfarande. Visa förloppet."],
   "eb06160a98c4dd18": [
     "Har arbetat i ",
     {
@@ -10885,7 +10882,7 @@
     }
   ],
   "90e4f528f3f30fc2": "Arbetar...",
-  "6f4b0e797341e214": "Konfiguration i bakgrunden",
+  "d2bd82e27b752942": "Åtgärden körs fortfarande",
   "e81927b01b8b505c": [
     "Har komprimerat i ",
     {
@@ -11049,7 +11046,7 @@
   "8747248ce40d33be": "Gren",
   "6769d95831ddd2d2": "Bas",
   "8a26eab2f53bfc4e": "Sökväg",
-  "dc60a55261658ce6": "Konfiguration",
+  "640cdfdc5258c6fb": "Åtgärd",
   "23b8c1f7de1c0d65": "Öppna terminal",
   "ca5397d714dca11e": [["name"], ", zoombar bild"],
   "a94e7cc3467cdfec": "Klicka för att zooma in eller återgå till anpassad storlek. Nyp eller Ctrl+rulla för att zooma, rulla eller dra för att panorera. Använd Enter för att växla zoom, plus eller minus för att zooma och 0 för att anpassa.",
@@ -17095,8 +17092,8 @@
       "v": "v"
     }
   ],
-  "1a63f2163cf122a4": "konfiguration",
   "cb07d6a2663a0d1d": "Inga åtgärder konfigurerade.",
+  "d5b76b19c8d10f6c": "vid start",
   "b6153d9339da71e2": "vid klar",
   "bb6cd3da051f9de8": "förhandsvisning · endast skrivbord",
   "53504c3ce6a2d7d3": "Standardåtgärder",
@@ -24413,7 +24410,7 @@
   "a5ebe20db4c83648": "Förbereder branchen...",
   "dbad511482857842": "Konfigurerar VM…",
   "e2bf0ea5ebdca8fc": "Konfigurerar VM…",
-  "ed620f59f6d88f1d": "VM:en är redo, konfigurationsskriptet misslyckades",
+  "0bd2600ade769e60": "VM:en är redo, åtgärden misslyckades",
   "da4eb9c9b0db9e1b": "VM:en är redo",
   "2586d1b295cc3bb1": "Konfigurationen av VM:en misslyckades",
   "679855b640a936b2": "Konfigurationen av VM:en avbröts",

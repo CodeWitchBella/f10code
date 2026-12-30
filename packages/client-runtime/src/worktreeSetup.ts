@@ -1,4 +1,8 @@
-import type { OrchestrationV2Run, WorktreeSetupSnapshot } from "@t3tools/contracts";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2ThreadShell,
+  WorktreeSetupSnapshot,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 type SetupRun = Pick<OrchestrationV2Run, "startedAt" | "status" | "userMessageId" | "requestedAt">;
@@ -44,12 +48,31 @@ export function worktreeSetupSettledTurn(
   );
 }
 
+/** The turn whose message the setup started for: a new VM disk is set up in whichever turn made it. */
+export function worktreeSetupStartedTurn(
+  snapshot: WorktreeSetupSnapshot,
+  userMessagesSentAt: ReadonlyArray<string>,
+): number {
+  const startedAt = Date.parse(snapshot.startedAt);
+  return Math.max(
+    0,
+    userMessagesSentAt.findLastIndex((sentAt) => Date.parse(sentAt) <= startedAt),
+  );
+}
+
 function worktreeSetupSettledAfter(
   snapshot: WorktreeSetupSnapshot,
   sentAt: string | number,
 ): boolean {
   const sent = typeof sentAt === "number" ? sentAt : Date.parse(sentAt);
   return snapshot.endedAt !== null && Date.parse(snapshot.endedAt) > sent;
+}
+
+/** Whether the server can have setup progress for the thread: of its worktree, or of its VM. */
+export function mayHaveWorktreeSetup(
+  thread: Pick<OrchestrationV2ThreadShell, "worktreePath" | "isolation"> | null | undefined,
+): boolean {
+  return thread != null && (thread.worktreePath !== null || thread.isolation === "vm");
 }
 
 export function worktreeSetupAgentStarted(snapshot: WorktreeSetupSnapshot): boolean {

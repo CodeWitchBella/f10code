@@ -1,5 +1,4 @@
 import type { ProjectScript, ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import { THREADS_RUN_PROJECT_SCRIPTS } from "@t3tools/shared/projectScripts";
 import { T, useGT } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -39,12 +38,12 @@ export function ProjectActionsList({
             <span dir={textDirection(script.name)} className="min-w-0 truncate">
               {script.name}
             </span>
-            {THREADS_RUN_PROJECT_SCRIPTS && script.runOnWorktreeCreate ? (
+            {script.runOnWorktreeCreate ? (
               <span className="shrink-0 rounded-sm border border-border/60 px-1.5 py-px text-2xs font-normal text-muted-foreground">
-                {gt({ context: "badge, action runs when a worktree is created" })`setup`}
+                <T>on creation</T>
               </span>
             ) : null}
-            {THREADS_RUN_PROJECT_SCRIPTS && script.runOnSettle ? (
+            {script.runOnSettle ? (
               <span className="shrink-0 rounded-sm border border-border/60 px-1.5 py-px text-2xs font-normal text-muted-foreground">
                 <T>on settle</T>
               </span>
