@@ -47,10 +47,6 @@ if (JSON.parse(settingsText).disableAllHooks !== true) {
 if (process.env.T3_FAKE_CLAUDE_SETTINGS_LOG) {
   NodeFS.writeFileSync(process.env.T3_FAKE_CLAUDE_SETTINGS_LOG, settingsText);
 }
-const cwdMustNotBe = process.env.T3_FAKE_CLAUDE_CWD_MUST_NOT_BE;
-if (cwdMustNotBe && NodeFS.realpathSync(process.cwd()) === NodeFS.realpathSync(cwdMustNotBe)) {
-  fail("text generation ran in the project directory", 11);
-}
 
 let stdinContent = "";
 if (!process.stdin.isTTY) {
@@ -108,5 +104,9 @@ if (stderrText) {
   process.stderr.write(stderrText + "\n");
 }
 
-process.stdout.write(process.env.T3_FAKE_CLAUDE_OUTPUT ?? "");
+const firstRunMarker = process.env.T3_FAKE_CLAUDE_FIRST_RUN_MARKER;
+const firstOutput = process.env.T3_FAKE_CLAUDE_FIRST_OUTPUT;
+const isFirstRun = firstOutput && !NodeFS.existsSync(firstRunMarker);
+if (isFirstRun) NodeFS.writeFileSync(firstRunMarker, "");
+process.stdout.write((isFirstRun ? firstOutput : process.env.T3_FAKE_CLAUDE_OUTPUT) ?? "");
 process.exitCode = Number(process.env.T3_FAKE_CLAUDE_EXIT_CODE ?? 0);

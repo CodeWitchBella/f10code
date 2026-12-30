@@ -12,8 +12,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeNet from "node:net";
@@ -27,11 +25,8 @@ import {
   isWildcardHost,
 } from "@t3tools/shared/hostClassification";
 
-import * as ManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
-import * as PrivateNetworkListener from "./PrivateNetworkListener.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
-import { isLinuxVirtualMachine } from "./ServerEnvironmentMachine.ts";
 import {
   isLoopbackHost,
   isPrivateNetworkAddress,
@@ -193,23 +188,11 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const networkInterfaces = yield* HostProcess.NetworkInterfaces;
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
-  const listener = yield* PrivateNetworkListener.PrivateNetworkListener;
-  const endpointRuntime = yield* ManagedEndpointRuntime.CloudManagedEndpointRuntime;
-  // Only a listener nobody asked for checks once whether it runs in a cloud. Not every provider
-  // serves metadata, so one that T3 Connect opens stays off the LAN of any virtual machine; `--lan`
-  // opens it at home.
-  const isVirtualMachine =
-    config.loopbackByDefault && platform === "linux"
-      ? isLinuxVirtualMachine().pipe(Effect.provideService(FileSystem.FileSystem, fileSystem))
-      : Effect.succeed(false);
-  const onCloudVm =
-    config.privateNetworkOnly || config.loopbackByDefault
-      ? yield* Effect.cached(
-          isVirtualMachine.pipe(
-            Effect.flatMap((virtual) => (virtual ? Effect.succeed(true) : probeCloudMetadata())),
-          ),
-        )
-      : Effect.succeed(false);
+  // Only the service default listens on every interface without being asked,
+  // so only it checks once whether it runs in a cloud.
+  const onCloudVm = config.privateNetworkOnly
+    ? yield* Effect.cached(probeCloudMetadata())
+    : Effect.succeed(false);
   // Starts now so the first client does not wait for its timeout.
   if (config.privateNetworkOnly) yield* Effect.forkDetach(onCloudVm);
 
@@ -219,57 +202,29 @@ export const make = Effect.gen(function* () {
     readonly seq: number;
     readonly endpoints: ReadonlyArray<ServerDirectEndpoint>;
   } | null = null;
-  const resolveBound = Effect.fn("DirectEndpoints.resolveBound")(function* (
-    host: string | undefined,
-  ) {
-    const isCloudVm = isLoopbackHost(host) ? false : yield* onCloudVm;
+  const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
+    const isCloudVm = yield* onCloudVm;
     const captureSeq = ++boundCaptureSeq;
     const interfaces = networkInterfaces();
     const isolatedBridges =
-      platform === "linux" && isWildcardHost(host)
+      platform === "linux" && isWildcardHost(config.host)
         ? yield* readIsolatedLinuxBridges(Object.keys(interfaces)).pipe(
             Effect.provideService(FileSystem.FileSystem, fileSystem),
           )
         : undefined;
     const bound = resolveBoundEndpoints({
       platform,
-      host,
+      host: config.host,
       port: config.port,
       interfaces,
       onCloudVm: isCloudVm,
       ...(isolatedBridges === undefined ? {} : { isolatedBridges }),
     });
     // Order by interface capture time so a slower bridge check cannot regress a newer sample.
-    return latestBoundCapture !== null && captureSeq < latestBoundCapture.seq
-      ? latestBoundCapture.endpoints
-      : (latestBoundCapture = { seq: captureSeq, endpoints: bound }).endpoints;
-  });
-
-  // The tunnel already publishes this whole server behind the same sign-in, so a device on a
-  // shared network may skip it. Each read follows the machine's current addresses.
-  let tunnelWanted = false;
-  const connectLock = yield* Semaphore.make(1);
-  const resolveConnectOnly = Effect.gen(function* () {
-    const endpoints = tunnelWanted ? yield* resolveBound("0.0.0.0") : [];
-    const listening = yield* listener.listen(
-      endpoints.map((endpoint) => new URL(endpoint.httpBaseUrl).hostname),
-    );
-    return endpoints.filter((endpoint) => listening.has(new URL(endpoint.httpBaseUrl).hostname));
-  }).pipe(connectLock.withPermits(1));
-  if (config.loopbackByDefault) {
-    yield* endpointRuntime.tunnelWanted.pipe(
-      Stream.runForEach((wanted) => {
-        tunnelWanted = wanted;
-        return resolveConnectOnly;
-      }),
-      Effect.forkScoped,
-    );
-  }
-
-  const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
-    const endpoints = yield* config.loopbackByDefault
-      ? resolveConnectOnly
-      : resolveBound(config.host);
+    const endpoints =
+      latestBoundCapture !== null && captureSeq < latestBoundCapture.seq
+        ? latestBoundCapture.endpoints
+        : (latestBoundCapture = { seq: captureSeq, endpoints: bound }).endpoints;
     const servedUrl = yield* Ref.get(servedEndpoint);
     return Option.isSome(servedUrl)
       ? [...endpoints, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]

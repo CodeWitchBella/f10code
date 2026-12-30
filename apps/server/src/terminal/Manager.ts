@@ -89,6 +89,7 @@ import {
 } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
@@ -98,6 +99,8 @@ import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import type { VmError } from "@t3tools/vm-firecracker/runtime";
+import type { VmThreadPrepareError } from "../vm/VmThreadWorkspace.ts";
 
 export {
   TerminalCwdError,
@@ -198,6 +201,30 @@ class TerminalProcessSignalError extends Schema.TaggedError<TerminalProcessSigna
 export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
 >("t3/terminal/TerminalCwdRecovery", { defaultValue: () => (error) => Effect.fail(error) }) {}
+
+class TerminalHostShellRefusedError extends Schema.TaggedError<TerminalHostShellRefusedError>()(
+  "TerminalHostShellRefusedError",
+  {},
+) {
+  override get message(): string {
+    return "F10 Code opens terminals only in VM threads.";
+  }
+}
+
+/**
+ * Opens a session's PTY somewhere other than a host shell (a VM thread's guest). The host cwd,
+ * shell, environment and process table then play no part in it.
+ */
+export class TerminalPtyOverride extends Context.Reference<
+  | ((size: {
+      readonly cols: number;
+      readonly rows: number;
+    }) => Effect.Effect<
+      { readonly process: PtyAdapter.PtyProcess; readonly shell: string },
+      VmError | VmThreadPrepareError
+    >)
+  | undefined
+>("t3/terminal/TerminalPtyOverride", { defaultValue: () => undefined }) {}
 
 export class TerminalManager extends Context.Service<
   TerminalManager,
@@ -384,6 +411,8 @@ interface TerminalSessionState {
   runtimeUnsetEnv: ReadonlyArray<string>;
   stopOnSettle: boolean;
   startupError: string | null;
+  /** False when the PTY runs elsewhere, so host process inspection says nothing about its work. */
+  hostProcess: boolean;
 }
 
 interface TerminalGrid {
@@ -2035,7 +2064,8 @@ function toSessionKey(threadId: string, terminalId: string): string {
 
 function shouldExcludeTerminalEnvKey(key: string): boolean {
   const normalizedKey = key.toUpperCase();
-  if (normalizedKey.startsWith("T3CODE_")) {
+  // F10_* too: a nested server must never believe f10-gateway started it.
+  if (normalizedKey.startsWith("T3CODE_") || normalizedKey.startsWith("F10_")) {
     return true;
   }
   if (normalizedKey.startsWith("VITE_")) {
@@ -2332,6 +2362,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const baseEnv = options.env ?? process.env;
   const shellResolver = options.shellResolver ?? (() => defaultShellResolver(platform, baseEnv));
   const processRunner = yield* ProcessRunner.ProcessRunner;
+  const hostThreads = yield* HostThreads;
   const resolveLaunchInputEnvironment = Effect.fn("terminal.resolveLaunchInputEnvironment")(
     function* <Input extends TerminalOpenInput | TerminalAttachInput>(
       input: Input,
@@ -2425,7 +2456,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     options.canonicalInput ??
     ((process: PtyAdapter.PtyProcess) =>
       process.device === undefined
-        ? Effect.undefined
+        ? (process.canonicalInput ?? Effect.undefined)
         : processRunner
             .run({
               command: "stty",
@@ -3623,9 +3654,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       "terminal.cwd": input.cwd,
     });
 
+    const ptyOverride = yield* TerminalPtyOverride;
     const startingAt = yield* nowIso;
     yield* modifyManagerState((state) => {
       session.status = "starting";
+      session.hostProcess = ptyOverride === undefined;
       session.startupError = null;
       session.shell = null;
       session.cwd = input.cwd;
@@ -3646,63 +3679,70 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     let ptyProcess: PtyAdapter.PtyProcess | null = null;
     let startedShell: string | null = null;
 
+    const spawnHostShell = Effect.gen(function* () {
+      if (!hostThreads) return yield* new TerminalHostShellRefusedError();
+      const shellCandidates = yield* resolveShellCandidates(
+        shellResolver,
+        platform,
+        baseEnv,
+        session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+      ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), withShellPreparationTimeout);
+      const terminalEnv = createTerminalSpawnEnv(
+        baseEnv,
+        session.runtimeEnv,
+        session.runtimeUnsetEnv,
+        platform,
+        yield* HostProcess.HomeDirectory,
+        session.threadId,
+        options.browserCommand,
+      );
+      // Append managed install directories so agent commands resolve without shadowing user/system tools.
+      if (
+        options.managedBinaryCacheDir !== undefined &&
+        options.managedBinaryToolsDir !== undefined
+      ) {
+        const managedDirectories = yield* acpRegistryManagedBinaryDirectories({
+          cacheDir: options.managedBinaryCacheDir,
+          toolsDir: options.managedBinaryToolsDir,
+          platform,
+          architecture,
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          withShellPreparationTimeout,
+          Effect.catchTags({ TimeoutError: () => Effect.succeed([]) }),
+        );
+        if (managedDirectories.length > 0) {
+          const delimiter = platform === "win32" ? ";" : ":";
+          const pathKey =
+            platform === "win32"
+              ? (Object.keys(terminalEnv).find((candidate) => candidate.toLowerCase() === "path") ??
+                "PATH")
+              : "PATH";
+          const merged = mergePathEntries(
+            terminalEnv[pathKey],
+            managedDirectories.join(delimiter),
+            platform,
+          );
+          if (merged !== undefined) {
+            terminalEnv[pathKey] = merged;
+          }
+        }
+      }
+      return yield* trySpawn(shellCandidates, terminalEnv, session);
+    });
+
     const startResult = yield* Effect.result(
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            const shellCandidates = yield* resolveShellCandidates(
-              shellResolver,
-              platform,
-              baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              withShellPreparationTimeout,
-            );
-            const terminalEnv = createTerminalSpawnEnv(
-              baseEnv,
-              session.runtimeEnv,
-              session.runtimeUnsetEnv,
-              platform,
-              yield* HostProcess.HomeDirectory,
-              session.threadId,
-              options.browserCommand,
-            );
-            // Append managed install directories so agent commands resolve without shadowing user/system tools.
-            if (
-              options.managedBinaryCacheDir !== undefined &&
-              options.managedBinaryToolsDir !== undefined
-            ) {
-              const managedDirectories = yield* acpRegistryManagedBinaryDirectories({
-                cacheDir: options.managedBinaryCacheDir,
-                toolsDir: options.managedBinaryToolsDir,
-                platform,
-                architecture,
-              }).pipe(
-                Effect.provideService(FileSystem.FileSystem, fileSystem),
-                Effect.provideService(Path.Path, path),
-                withShellPreparationTimeout,
-                Effect.catchTags({ TimeoutError: () => Effect.succeed([]) }),
-              );
-              if (managedDirectories.length > 0) {
-                const delimiter = platform === "win32" ? ";" : ":";
-                const pathKey =
-                  platform === "win32"
-                    ? (Object.keys(terminalEnv).find(
-                        (candidate) => candidate.toLowerCase() === "path",
-                      ) ?? "PATH")
-                    : "PATH";
-                const merged = mergePathEntries(
-                  terminalEnv[pathKey],
-                  managedDirectories.join(delimiter),
-                  platform,
-                );
-                if (merged !== undefined) {
-                  terminalEnv[pathKey] = merged;
-                }
-              }
-            }
-            const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
+            const spawnResult =
+              ptyOverride === undefined
+                ? yield* spawnHostShell
+                : yield* Effect.map(ptyOverride({ cols: input.cols, rows: input.rows }), (pty) => ({
+                    ...pty,
+                    shellLabel: pty.shell,
+                  }));
             ptyProcess = spawnResult.process;
             startedShell = spawnResult.shellLabel;
 
@@ -3878,7 +3918,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const runningSessions = [...state.sessions.values()]
       .filter(
         (session): session is TerminalSessionState & { pid: number } =>
-          session.status === "running" && Number.isInteger(session.pid),
+          session.status === "running" && Number.isInteger(session.pid) && session.hostProcess,
       )
       .map((session) => ({
         session,
@@ -4075,7 +4115,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     requestedInput: TerminalOpenInput & LaunchEnvironmentUnset,
   ) {
     const terminalId = requestedInput.terminalId;
-    yield* assertValidCwd(requestedInput.cwd);
+    // A guest shell's cwd is a guest path.
+    if ((yield* TerminalPtyOverride) === undefined) yield* assertValidCwd(requestedInput.cwd);
 
     const sessionKey = toSessionKey(requestedInput.threadId, terminalId);
     const input = withSharedGrid(sessionKey, requestedInput);
@@ -4145,6 +4186,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
+        hostProcess: true,
       };
 
       const createdSession = session;
@@ -4239,14 +4281,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const openLocked = (
     input: TerminalOpenInput & LaunchEnvironmentUnset,
     supportsSnapshotSequenceState?: boolean,
-  ) =>
-    withTerminalLease(
-      path.resolve(input.worktreePath ?? input.cwd),
-      openWithWorkspaceLease(input).pipe(
-        Effect.scoped,
-        Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
-      ),
+  ) => {
+    const opened = openWithWorkspaceLease(input).pipe(
+      Effect.scoped,
+      Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
     );
+    // A guest shell holds no host workspace, and every VM thread's is at the same guest path.
+    return Effect.flatMap(TerminalPtyOverride, (override) =>
+      override === undefined
+        ? withTerminalLease(path.resolve(input.worktreePath ?? input.cwd), opened)
+        : opened,
+    );
+  };
 
   const open: TerminalManager["Service"]["open"] = (input, options) =>
     withThreadLock(
@@ -5091,6 +5137,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           (session): session is TerminalSessionState & { pid: number } =>
             session.status === "running" &&
             Number.isInteger(session.pid) &&
+            (session.hostProcess || session.process?.hasRunningSubprocess !== undefined) &&
             (input.terminalId === undefined || session.terminalId === input.terminalId) &&
             (input.expectedPid === undefined || session.pid === input.expectedPid),
         );
@@ -5099,17 +5146,25 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           running.map((session) => [session.terminalId, terminalActivityMark(session)]),
         );
         // Inspect now so commands started after the last poll still protect their terminals.
-        const { inspector: inspectorResult } = yield* acquireSubprocessInspector(
-          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
-        );
-        const inspector = yield* Effect.fromResult(inspectorResult);
+        const inspectHost = running.some((session) => session.hostProcess)
+          ? yield* acquireSubprocessInspector(
+              platform === "win32"
+                ? CLOSE_IDLE_QUERY_TIMEOUT.win32
+                : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+            ).pipe(Effect.flatMap(({ inspector }) => Effect.fromResult(inspector)))
+          : undefined;
+        const isBusy = (session: (typeof running)[number]) =>
+          session.hostProcess && inspectHost !== undefined
+            ? inspectHost(session.pid, session.shell).pipe(
+                Effect.map((result) => result.hasRunningSubprocess),
+              )
+            : (session.process?.hasRunningSubprocess ?? Effect.succeed(true));
         yield* Effect.forEach(
           running,
           (session) =>
-            inspector(session.pid, session.shell).pipe(
-              Effect.flatMap((result) =>
-                result.hasRunningSubprocess ||
-                terminalActivityMark(session) !== marks.get(session.terminalId)
+            isBusy(session).pipe(
+              Effect.flatMap((busy) =>
+                busy || terminalActivityMark(session) !== marks.get(session.terminalId)
                   ? Effect.void
                   : closeSession(input.threadId, session.terminalId, false),
               ),
@@ -5147,9 +5202,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     readonly threadId: string;
   }) {
     // Settling closes stopOnSettle sessions, so their work must not hold settlement back.
-    const running = (yield* sessionsForThread(input.threadId)).filter(
+    const sessions = (yield* sessionsForThread(input.threadId)).filter(
+      (session) => session.status === "running" && !session.stopOnSettle,
+    );
+    const guestChecks = sessions.flatMap((session) =>
+      session.hostProcess || session.process?.hasRunningSubprocess === undefined
+        ? []
+        : [session.process.hasRunningSubprocess],
+    );
+    if (Option.isSome(yield* Effect.findFirst(guestChecks, (busy) => busy))) return true;
+    const running = sessions.filter(
       (session): session is TerminalSessionState & { pid: number } =>
-        session.status === "running" && Number.isInteger(session.pid) && !session.stopOnSettle,
+        Number.isInteger(session.pid) && session.hostProcess,
     );
     if (running.length === 0) return false;
     const { inspector } = yield* acquireSubprocessInspector(

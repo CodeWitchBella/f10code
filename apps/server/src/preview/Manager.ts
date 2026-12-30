@@ -12,6 +12,7 @@ import {
   PreviewInvalidUrlError,
   FILL_PREVIEW_VIEWPORT,
   PreviewSessionLookupError,
+  PreviewUnavailableError,
   PreviewControlRequiredError,
 } from "@t3tools/contracts/preview";
 import {
@@ -28,6 +29,9 @@ import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
+
+import { HostThreads } from "../hostThreads.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
 export class PreviewManager extends Context.Service<
   PreviewManager,
@@ -123,6 +127,8 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
+  const threads = yield* ProjectionStore.ProjectionStoreV2;
+  const hostThreads = yield* HostThreads;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
@@ -175,7 +181,32 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
     function* (input) {
+      const shell = yield* threads
+        .getThreadShell(input.threadId)
+        .pipe(
+          Effect.mapError((cause) => new PreviewUnavailableError({ reason: "unreadable", cause })),
+        );
+      const vm = shell?.isolation === "vm";
+      // It becomes a VM thread with its first message, and would keep a tab of this computer.
+      if (
+        !vm &&
+        !hostThreads &&
+        (shell?.latestRunId ?? null) === null &&
+        !shell?.visibleItemCount
+      ) {
+        return yield* new PreviewUnavailableError({ reason: "unstarted" });
+      }
       const runtime = input.runtime;
+      // A VM thread's localhost is in its VM, which only the server's browser for that VM reaches.
+      if (vm) {
+        const reason =
+          input.automationOwner !== undefined
+            ? "agent"
+            : runtime !== "server"
+              ? "client"
+              : undefined;
+        if (reason !== undefined) return yield* new PreviewUnavailableError({ reason });
+      }
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
       const updatedAt = yield* currentIsoTimestamp;
@@ -188,7 +219,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         canGoBack: false,
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
-        ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+        ...(vm ? { vm: true, headless: true } : {}),
+        ...(vm || input.profileId === undefined ? {} : { profileId: input.profileId }),
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),

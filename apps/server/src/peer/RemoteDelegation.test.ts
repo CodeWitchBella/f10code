@@ -75,7 +75,11 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
+import { MACHINE_LINKING_REFUSED, MachineLinking } from "../machineLinking.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as VmBranches from "../vm/VmBranches.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
@@ -715,8 +719,19 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
   );
   const layerBoxLaunches = Layer.effect(
     ThreadLaunch.ThreadLaunchService,
-    Effect.map(ThreadLaunch.ThreadLaunchService, (real) =>
-      ThreadLaunch.ThreadLaunchService.of({
+    Effect.gen(function* () {
+      const real = yield* ThreadLaunch.ThreadLaunchService;
+      // The launch service reads projects from its own store, not the list below.
+      if (workspaceRoot !== undefined) {
+        const stored = yield* ProjectService.ProjectService;
+        yield* stored.create({
+          commandId: CommandId.make("command:box-project"),
+          projectId: boxProject,
+          title: "app",
+          workspaceRoot,
+        });
+      }
+      return ThreadLaunch.ThreadLaunchService.of({
         ...real,
         launch: (input) =>
           Ref.get(thread.runless).pipe(
@@ -756,8 +771,8 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
               ),
             ),
           ),
-      }),
-    ),
+      });
+    }),
   );
   const boxClaudeAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
     instanceId: boxClaude.instanceId,
@@ -775,6 +790,14 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
     Layer.provide(FetchHttpClient.layer),
   );
   const layerBoxSupport = McpToolkitSupport.layerMcpToolkitSupport.pipe(
+    // Finds the project's default branch, which a worktree starts from.
+    Layer.provide(
+      VmBranches.layer.pipe(
+        Layer.provide(GitVcsDriver.layer),
+        Layer.provide(VcsProcess.layer),
+        Layer.provide(NodeServices.layer),
+      ),
+    ),
     Layer.provide(layerBoxPeerLinks),
     Layer.provide(layerBoxEnv),
     Layer.provide(FetchHttpClient.layer),
@@ -2807,3 +2830,70 @@ it.effect("delegations stay in the peer project root unless worktree isolation i
     }),
   ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, NodeServices.layer))),
 );
+
+it.effect("tasks still running there end here once a build without machine linking starts", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const thread = yield* makeBoxThread;
+      const b = yield* serveBox(thread);
+      const offers = yield* SubscriptionRef.make<
+        ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+      >([]);
+      const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
+      const kept = yield* Layer.mergeAll(
+        SqlitePersistence.layerMemory,
+        ServerSecretStore.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-links-kept-" })),
+        ),
+      ).pipe(Layer.provide(NodeCrypto.layer), Layer.provide(NodeServices.layer), Layer.build);
+      const layerLinks = (linking: boolean) =>
+        layerLinkingEnvironment(
+          laptop,
+          Layer.succeedContext(kept),
+          Layer.succeedContext(kept),
+          Layer.merge(ServerSettings.layerTest(), Layer.succeed(MachineLinking, linking)),
+        ).pipe(Layer.build);
+      // One task still runs there; another was cancelled while the box was away, so its stop is owed.
+      const [running, cancelled] = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const before = yield* makeLaptop(database, offers, yield* layerLinks(true));
+          yield* linkTo(before.links, b, "full-access");
+          yield* seedParent(before);
+          const cancelled = yield* delegateToBox(before);
+          const second = yield* before.call("delegate_task", {
+            task: "Another one.",
+            target: { environmentId: box.environmentId },
+            clientRequestId: "still-running",
+          });
+          yield* Ref.set(b.descriptor, descriptorOf("environment-elsewhere", "Elsewhere"));
+          yield* before.call("task_cancel", { taskId: cancelled.taskId });
+          return [second.structuredContent as { taskId: NodeId }, cancelled] as const;
+        }),
+      );
+      yield* Ref.set(b.descriptor, box);
+      yield* Ref.set(b.probes, 0);
+      yield* Ref.set(b.bearers, []);
+      yield* SubscriptionRef.set(offers, []);
+
+      const after = yield* makeLaptop(database, offers, yield* layerLinks(false));
+      yield* after.remote.start();
+      expect(yield* taskResult(after, running.taskId)).toMatchObject({
+        status: "failed",
+        result: MACHINE_LINKING_REFUSED,
+      });
+      yield* SubscriptionRef.changes(offers).pipe(
+        Stream.filter((seen) => seen.some((offer) => offer.threadId === parentThreadId)),
+        Stream.runHead,
+      );
+      yield* stoppedThere(after, cancelled.taskId, null);
+      expect(yield* taskResult(after, cancelled.taskId)).toMatchObject({ status: "cancelled" });
+      expect(yield* after.projections.getOpenRemoteDelegatedTasks).toEqual([]);
+      const cancel = yield* after.call("task_cancel", { taskId: running.taskId });
+      expect(cancel.structuredContent).toEqual({ taskId: running.taskId, status: "failed" });
+      expect([yield* Ref.get(b.probes), yield* Ref.get(b.bearers)]).toEqual([0, []]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+import "./RemoteDelegation.vm.testkit.ts";
+export { box, makeBoxThread, serveBox, makeLaptop, seedParent };

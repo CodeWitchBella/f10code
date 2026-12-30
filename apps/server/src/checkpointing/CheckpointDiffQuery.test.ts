@@ -47,6 +47,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { vmCheckpointCwd } from "../vm/VmCheckpointStore.ts";
 import * as CheckpointDiffQuery from "./CheckpointDiffQuery.ts";
 import * as CheckpointStore from "./CheckpointStore.ts";
 import { CheckpointRefUnavailableError, CheckpointTurnRangeUnavailableError } from "./Errors.ts";
@@ -62,6 +63,7 @@ const decodeTurnDiffResult = Schema.decodeEffect(OrchestrationGetTurnDiffResult)
 
 interface SeedCheckpointThreadInput {
   readonly threadId?: ThreadId;
+  readonly isolation?: "vm";
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly scopes: ReadonlyArray<OrchestrationV2CheckpointScope>;
   readonly checkpoints: ReadonlyArray<OrchestrationV2Checkpoint>;
@@ -71,7 +73,12 @@ const seedCheckpointThread = (input: SeedCheckpointThreadInput) =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const tid = input.threadId ?? threadId;
-    yield* projections.apply(threadCreatedEvent(`seed:${tid}:thread`, makeThread(tid, NOW)));
+    yield* projections.apply(
+      threadCreatedEvent(
+        `seed:${tid}:thread`,
+        makeThread(tid, NOW, input.isolation === undefined ? {} : { isolation: input.isolation }),
+      ),
+    );
     for (const [index, run] of input.runs.entries()) {
       yield* projections.apply(runEvent(`seed:${tid}:run:${index}`, "run.updated", run));
     }
@@ -905,3 +912,42 @@ it.effect("resolves full-thread and multi-turn diffs after initializing Git mid-
     ),
   );
 });
+
+it.effect(
+  "looks for a VM thread's checkpoints in its guest, never in the host's repository",
+  () => {
+    const firstRef = CheckpointRef.make("refs/t3/test/ordinal/1");
+    const cwds: Array<string> = [];
+    return Effect.gen(function* () {
+      yield* seedCheckpointThread({
+        isolation: "vm",
+        runs: defaultSeed().runs,
+        scopes: [makeCheckpointScope(threadId, firstScopeId, NOW, { runId: secondRunId })],
+        checkpoints: [
+          makeCheckpoint(threadId, firstScopeId, 1, NOW, {
+            runId: firstRunId,
+            appRunOrdinal: 1,
+            status: "missing",
+            ref: firstRef,
+          }),
+          makeCheckpoint(threadId, firstScopeId, 2, NOW, {
+            runId: secondRunId,
+            appRunOrdinal: 2,
+            ref: secondRef,
+          }),
+        ],
+      });
+      const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+      yield* query.getTurnDiff({ threadId, fromTurnCount: 1, toTurnCount: 2 });
+      assert.deepEqual([...new Set(cwds)], [vmCheckpointCwd(threadId)]);
+      assert.lengthOf(cwds, 2);
+    }).pipe(
+      Effect.provide(
+        queryLayer({
+          hasCheckpointRef: ({ cwd }) => Effect.sync(() => cwds.push(cwd)).pipe(Effect.as(true)),
+          diffCheckpoints: ({ cwd }) => Effect.sync(() => cwds.push(cwd)).pipe(Effect.as("diff")),
+        }),
+      ),
+    );
+  },
+);

@@ -1,5 +1,6 @@
 // Agent steps in a linked environment: the same three operations, as that environment's T3 tools.
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isVmWorkspaceStrategy } from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
@@ -35,7 +36,7 @@ import {
 // only ceiling on what it starts there is the access the link was paired with.
 const LIMITS = { runtimeMode: "full-access", interactionMode: "default" } as const;
 
-// T3 Connect's edge drops a request that is idle for about 100 s, and t3_thread_wait caps at 45 s.
+// Proxies such as Cloudflare drop a request idle for about 100 s, and t3_thread_wait caps at 45 s.
 const WAIT_PIECE = Duration.seconds(45);
 
 /** The link is gone or the thread is: asking again cannot help. */
@@ -196,6 +197,13 @@ export const make = Effect.gen(function* () {
     if (links.disabled !== undefined) {
       return yield* new WorkflowAgentError({ reason: links.disabled });
     }
+    // A linked environment that predates VM threads would drop the isolation and use its host.
+    if (isVmWorkspaceStrategy(input.launch?.workspace)) {
+      return yield* new WorkflowAgentError({
+        reason:
+          "VM threads start in this environment only. Leave out `environment` to run this step here.",
+      });
+    }
     const outputSchema =
       input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };
     if (input.thread !== undefined) {
@@ -231,9 +239,7 @@ export const make = Effect.gen(function* () {
         ...(input.launch?.interactionMode === undefined
           ? {}
           : { interactionMode: input.launch.interactionMode }),
-        ...(input.launch?.workspace === undefined
-          ? {}
-          : { workspaceStrategy: input.launch.workspace }),
+        workspaceStrategy: input.launch?.workspace ?? { type: "worktree" },
         message: input.prompt,
         ...outputSchema,
         clientRequestId: requestId,

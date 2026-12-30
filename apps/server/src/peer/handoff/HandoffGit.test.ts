@@ -34,7 +34,8 @@ const sh = (cwd: string, args: ReadonlyArray<string>) =>
         operation: "HandoffGit.test",
         command: "git",
         cwd,
-        args,
+        // A user's submodule.recurse=true would push the submodules too.
+        args: ["-c", "push.recurseSubmodules=no", ...args],
         env: {
           ...process.env,
           GIT_AUTHOR_NAME: "Test",

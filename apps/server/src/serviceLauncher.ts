@@ -33,6 +33,7 @@ import {
   serviceTaskIsDisabled,
   serviceUnitBaseDirOf,
   serviceUnitLogPathOf,
+  serviceUnitRunsGateway,
   SERVICE_ENV_FILE,
   SERVICE_LAUNCHER_LOCK_FILE,
   SERVICE_SERVING_LOCK_FILE,
@@ -59,6 +60,8 @@ const UPDATE_SELECTION_BUDGET_MS = UPDATE_REPLY_TIMEOUT_MS - 5_000;
  */
 const PREPARED_TIMEOUT_MS = 30 * 60_000;
 const TERMINATE_GRACE_MS = 5_000;
+/** For a server saving its VMs (15 s at most); below the gateway's SAVE_GRACE, so it never goes first. */
+const SAVE_GRACE_MS = 18_000;
 // Keep SQLite startup and journaling from turning a full filesystem into a restart loop.
 const MIN_SERVICE_START_FREE_BYTES = 64 * 1024 ** 2;
 const DISK_SPACE_RETRY_MS = 30_000;
@@ -95,6 +98,21 @@ const runtimeSpawnArguments = (paths: ReturnType<typeof runtimePaths>) => ({
   command: paths.entryPath,
   args: ["serve"],
 });
+
+const GATEWAY_FD_ENV = "F10_GATEWAY_FD";
+/**
+ * A link carries one Node (f10-gateway resets on its HELLO, and leftover bytes of a stream would
+ * desync the next reader), so after its child ends the launcher exits with this instead of
+ * starting the next one; the gateway starts it again at once on a fresh link, and it picks up
+ * from the durable service state. Mirrors `RELINK_EXIT_CODE` in the gateway's `service.rs`.
+ */
+const GATEWAY_RELINK_EXIT_CODE = 76;
+
+/** The link f10-gateway gave this launcher, if any; fd 3 is the child's IPC channel. */
+function gatewayLinkFd(env: NodeJS.ProcessEnv): number | undefined {
+  const fd = Number(env[GATEWAY_FD_ENV]);
+  return Number.isInteger(fd) && fd > 3 && fd < 64 ? fd : undefined;
+}
 
 function isRegularFile(fd: number): boolean {
   try {
@@ -276,6 +294,8 @@ const SERVICE_UNIT_LAUNCHER_COPY =
  * may have repointed it to a later version while this commit was in flight.
  */
 function repointServiceUnit(contents: string, version: string): string {
+  // The gateway owns a unit that starts it; remote updates move only the server child.
+  if (serviceUnitRunsGateway(contents)) return contents;
   for (const program of SERVICE_UNIT_PROGRAMS) {
     const match = program.exec(contents);
     if (match === null) continue;
@@ -1376,16 +1396,25 @@ async function terminateChild(
   overIpc: boolean,
 ): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
+  const startedAt = performance.now();
+  const kill = () => child.kill("SIGKILL");
+  let force = setTimeout(kill, TERMINATE_GRACE_MS);
+  const onMessage = (value: unknown) => {
+    if (decodeServiceLauncherChildMessage(value)?.type !== "saving") return;
+    clearTimeout(force);
+    force = setTimeout(kill, SAVE_GRACE_MS - (performance.now() - startedAt));
+  };
+  child.on("message", onMessage);
   if (overIpc) {
     await sendMessage(child, { type: "stop" }).catch(() => child.kill(signal));
   } else {
     child.kill(signal);
   }
-  const force = setTimeout(() => child.kill("SIGKILL"), TERMINATE_GRACE_MS);
   try {
     await waitForExit(child);
   } finally {
     clearTimeout(force);
+    child.off("message", onMessage);
   }
 }
 
@@ -1553,6 +1582,9 @@ export class Launcher {
   readonly #lockPath: string | undefined;
   #servingLock: { readonly close: () => void } | undefined;
   readonly #stopChildOverIpc: boolean;
+  readonly #gatewayFd: number | undefined;
+  #linkUsed = false;
+  #relinked = false;
 
   constructor(
     baseDir: string,
@@ -1572,6 +1604,8 @@ export class Launcher {
       readonly lockPath?: string;
       /** Windows `kill()` is TerminateProcess, which skips the server's shutdown finalizers. */
       readonly stopChildOverIpc?: boolean;
+      /** The gateway link, passed to every server child (trial or active) at the same fd. */
+      readonly gatewayFd?: number | undefined;
     } = {},
   ) {
     this.#baseDir = baseDir;
@@ -1587,6 +1621,7 @@ export class Launcher {
     this.#lockPath = options.lockPath;
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
     this.#stopChildOverIpc = options.stopChildOverIpc ?? process.platform === "win32";
+    this.#gatewayFd = options.gatewayFd;
     this.#statePath = NodePath.join(baseDir, "runtime", SERVICE_STATE_FILE);
     this.#state = state;
   }
@@ -1885,8 +1920,22 @@ export class Launcher {
     }
   }
 
+  /** The launcher stopped for a fresh gateway link; exit with GATEWAY_RELINK_EXIT_CODE. */
+  get relinked(): boolean {
+    return this.#relinked;
+  }
+
   async #startChild(version: string, role: ChildRole, update?: ServiceUpdateRecord): Promise<void> {
     if (this.#stopping) return;
+    if (this.#gatewayFd !== undefined && this.#linkUsed) {
+      // The selection that names this child is already durable.
+      this.#relinked = true;
+      this.#stopping = true;
+      this.#clearTimer();
+      this.#done = true;
+      this.#completion.resolve();
+      return;
+    }
     if (
       await this.#deferForDiskSpace(() =>
         role === "trial" && update?.status === "pending"
@@ -1909,12 +1958,24 @@ export class Launcher {
     const spawnArguments = runtimeSpawnArguments(paths);
     const appendStdout = this.#output === undefined && isRegularFile(1);
     const appendStderr = this.#output === undefined && isRegularFile(2);
+    const stdio: Array<NodeChildProcess.IOType | "ipc" | number> =
+      this.#output === undefined
+        ? ["inherit", appendStdout ? "pipe" : "inherit", appendStderr ? "pipe" : "inherit", "ipc"]
+        : ["ignore", this.#output, this.#output, "ipc"];
+    const { [GATEWAY_FD_ENV]: _, ...environment } = this.#environment;
+    const link = this.#gatewayFd;
+    if (link !== undefined) {
+      while (stdio.length < link) stdio.push("ignore");
+      stdio[link] = link;
+      this.#linkUsed = true;
+    }
     const child = NodeChildProcess.spawn(spawnArguments.command, spawnArguments.args, {
-      env: { ...this.#environment, [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context) },
-      stdio:
-        this.#output === undefined
-          ? ["inherit", appendStdout ? "pipe" : "inherit", appendStderr ? "pipe" : "inherit", "ipc"]
-          : ["ignore", this.#output, this.#output, "ipc"],
+      env: {
+        ...environment,
+        ...(link === undefined ? {} : { [GATEWAY_FD_ENV]: String(link) }),
+        [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context),
+      },
+      stdio,
     });
     this.#onChildSpawn?.(child);
     if (child.stdout !== null) appendOutput(child.stdout, 1);
@@ -1965,7 +2026,8 @@ export class Launcher {
     message: ServiceLauncherChildMessage,
     receivedAt: number,
   ): Promise<void> {
-    if (this.#child !== child || this.#stopping) return;
+    // "saving" only matters to terminateChild.
+    if (this.#child !== child || this.#stopping || message.type === "saving") return;
     if (message.type === "request-update") {
       await this.#handleUpdateRequest(child, message, receivedAt);
       return;
@@ -2377,6 +2439,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
       ...(serviceUnit === undefined ? {} : { serviceUnit }),
       ...(output === undefined ? {} : { output }),
       ...(windows ? { lockPath: serviceLauncherLockPath(baseDir) } : {}),
+      gatewayFd: gatewayLinkFd(process.env),
     });
     // Ending a scheduled task kills its console host without a signal; the console read fails instead.
     const watchConsole = windows && process.stdin.isTTY === true;
@@ -2388,6 +2451,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
     }
     try {
       await launcher.run();
+      if (launcher.relinked) process.exitCode = GATEWAY_RELINK_EXIT_CODE;
     } finally {
       if (watchConsole) {
         process.stdin.off("close", onConsoleLost);

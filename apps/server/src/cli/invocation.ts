@@ -5,6 +5,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import type { ServerInstallation } from "@t3tools/contracts/environment";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 
@@ -14,6 +15,7 @@ import {
   readPosixLauncherTarget,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
+import { runningFromDeb } from "../gateway/gatewayEntry.ts";
 
 const PINNED_RUNTIME_ENTRY = /^(.*)\/runtime\/versions\/[^/]+\/t3$/;
 const MAX_SYMLINK_HOPS = 40;
@@ -108,6 +110,7 @@ export const resolveServerInstallation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
+  if (yield* runningFromDeb) return { kind: "deb" } satisfies ServerInstallation;
   const entry = yield* fs.realPath(yield* resolveEntryPath);
   const runtime = PINNED_RUNTIME_ENTRY.exec(entry);
   if (runtime) {
@@ -210,7 +213,6 @@ const resolveInstallLauncher = Effect.gen(function* () {
 export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand")(function* (
   subcommand: string,
   args: ReadonlyArray<string> = [],
-  systemPathOnly = false,
 ) {
   const platform = yield* HostProcess.Platform;
   const withArgs = (prefix: string) =>
@@ -218,7 +220,7 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
     [prefix.trimEnd(), ...args.map((arg) => hostShellWord(platform, arg))].join(" ");
   const command = yield* resolveCliCommand(subcommand);
   if (command !== `t3 ${subcommand}`) return { command: withArgs(command), launcher: false };
-  const onPath = yield* resolveCommandPath("t3");
+  const onPath = yield* resolveCommandPath(CLI_COMMAND);
   if (onPath !== null) {
     const path = yield* Path.Path;
     const shim = (yield* HostProcess.Environment).T3CODE_CLI_PATH?.trim();
@@ -250,10 +252,7 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
         platform !== "win32" &&
         searchPath.length > 0 &&
         searchPath.split(":").some((entry) => !path.isAbsolute(entry));
-      const outsideSystemPath =
-        systemPathOnly && !ROOT_PATH_DIRECTORIES.includes(path.dirname(onPath));
-      if (!cwdDependent && !outsideSystemPath)
-        return { command: withArgs(command), launcher: false };
+      if (!cwdDependent) return { command: withArgs(command), launcher: false };
       const quoted = hostShellWord(platform, path.resolve(onPath));
       return { command: withArgs(`${quoted} ${subcommand}`), launcher: false };
     }
@@ -276,30 +275,3 @@ export const resolveHostCliHint = (
     ...Option.match(baseDir, { onNone: () => [], onSome: (dir) => ["--base-dir", dir] }),
     ...args,
   ]).pipe(Effect.map(({ command }) => command));
-
-/**
- * `sudo` resets PATH on most distributions, which drops a user-installed Node
- * (nvm, fnm, a tarball) and with it `npx` or a global `t3`, so the command
- * carries PATH through unless Node is on root's PATH too. An absolute launcher
- * needs neither.
- */
-export const resolveRootCliCommand = Effect.fn("invocation.resolveRootCliCommand")(function* (
-  subcommand: string,
-  args: ReadonlyArray<string> = [],
-) {
-  const executablePath = yield* HostProcess.ExecutablePath;
-  const systemNode = ROOT_PATH_DIRECTORIES.some((directory) =>
-    executablePath.startsWith(`${directory}/`),
-  );
-  const { command, launcher } = yield* resolveHostCliCommand(subcommand, args, systemNode);
-  return launcher || systemNode ? `sudo ${command}` : `sudo env "PATH=$PATH" ${command}`;
-});
-
-const ROOT_PATH_DIRECTORIES = [
-  "/usr/local/sbin",
-  "/usr/local/bin",
-  "/usr/sbin",
-  "/usr/bin",
-  "/sbin",
-  "/bin",
-];

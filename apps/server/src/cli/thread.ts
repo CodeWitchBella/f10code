@@ -48,9 +48,12 @@ import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts
 import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts";
 import { expandHomePath } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { fetchViaSocket } from "../gateway/hostCliSocket.ts";
+import { isServerOwnershipHeld } from "../serverOwnership.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import * as RunningServer from "./runningServer.ts";
 
 /**
  * Short enough that a run which stops to ask the user something is noticed
@@ -294,7 +297,14 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
   if (Option.isNone(runtimeState)) {
     return yield* new ThreadServerNotRunningError({ baseDir: config.baseDir });
   }
-  const origin = runtimeState.value.origin;
+  const { origin, socketPath, pid } = runtimeState.value;
+  if (RunningServer.isUnreachable(runtimeState.value)) {
+    // The pid may belong to another program by now; only the lock proves a server.
+    return yield* isServerOwnershipHeld(config.serverRuntimeStatePath)
+      ? RunningServer.noSocketError(pid)
+      : new ThreadServerNotRunningError({ baseDir: config.baseDir });
+  }
+  const address = RunningServer.serverAddress(runtimeState.value);
   // Loads the database code, which help and a stopped server never need.
   const EnvironmentAuth = yield* Effect.promise(() => import("../auth/EnvironmentAuth.ts"));
   return yield* Effect.gen(function* () {
@@ -316,8 +326,11 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
       endpoint: new URL("/mcp", origin).href,
       authorization: `Bearer ${issued.token}`,
       clientName: "t3-thread-cli",
-    }).pipe(Effect.mapError((cause) => new ThreadServerUnreachableError({ origin, cause })));
-    return yield* run(makeThreadTools(session, origin));
+      ...(socketPath === undefined ? {} : { fetchImplementation: fetchViaSocket(socketPath) }),
+    }).pipe(
+      Effect.mapError((cause) => new ThreadServerUnreachableError({ origin: address, cause })),
+    );
+    return yield* run(makeThreadTools(session, address));
   }).pipe(
     Effect.scoped,
     Effect.provideService(References.MinimumLogLevel, minimumLogLevel),
@@ -1163,7 +1176,7 @@ const threadStartCommand = Command.make("start", {
   option: modelOptionFlag,
   worktree: Flag.String("worktree").pipe(
     Flag.withDescription(
-      "Run in a new git worktree based on this branch, tag, or commit, instead of the project folder.",
+      "Start the VM on a new branch based on this branch, tag, or commit, instead of the project's default.",
     ),
     Flag.optional,
   ),

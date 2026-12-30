@@ -39,6 +39,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
+import * as HostThreadArchive from "./orchestration-v2/HostThreadArchive.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
@@ -46,6 +47,7 @@ import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ProjectService from "./project/ProjectService.ts";
+import { projectFileThreadEnvMode } from "./project/projectFileThreadEnvMode.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import { VcsAutomaticFetchInterval } from "./vcs/VcsAutomaticFetchInterval.ts";
@@ -53,13 +55,11 @@ import { remoteRefreshFailureDelay } from "./vcs/VcsStatusBroadcaster.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
-import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { forkParked, forkParkedFiber } from "./serverActivation.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as HealthTelemetry from "./telemetry/HealthTelemetry.ts";
-import { getServerOwners } from "./telemetry/Identify.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { headlessServeOutput, resolveLocalOrigin } from "./startupAccess.ts";
@@ -187,7 +187,6 @@ const recordStartupHeartbeat = Effect.gen(function* () {
     projectCount,
     ...(tier === "full" ? yield* fullStartupProperties : {}),
   });
-  yield* analytics.recordOwners(yield* getServerOwners, "server");
 });
 
 const fullStartupProperties = Effect.gen(function* () {
@@ -381,22 +380,30 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
     if (existingThreadId === null) {
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const settings = yield* serverSettings.getSettings;
+      const projectSettings = resolveProjectSettings(settings, project.id, project).settings;
+      const envMode =
+        projectSettings.defaultThreadEnvMode ??
+        (yield* projectFileThreadEnvMode(project.workspaceRoot));
+      const commandId = CommandId.make(yield* randomUUID);
       const launched = yield* threadLaunch
-        .launch({
-          commandId: CommandId.make(yield* randomUUID),
+        .resolveClientWorkspaceStrategy({
           projectId: project.id,
-          title: "New thread",
-          modelSelection:
-            resolveProjectSettings(settings, project.id, project).settings.defaultModelSelection ??
-            threadModelSelection,
-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-          runtimeMode: resolveProjectSettings(settings, project.id, project).settings
-            .defaultRuntimeMode,
-          workspaceStrategy: { type: "root" },
-          createdBy: "system",
-          creationSource: "server",
+          workspaceStrategy: { type: envMode === "worktree" ? "worktree" : "root" },
         })
         .pipe(
+          Effect.flatMap((workspaceStrategy) =>
+            threadLaunch.launch({
+              commandId,
+              projectId: project.id,
+              title: "New thread",
+              modelSelection: projectSettings.defaultModelSelection ?? threadModelSelection,
+              interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+              runtimeMode: projectSettings.defaultRuntimeMode,
+              workspaceStrategy,
+              createdBy: "system",
+              creationSource: "server",
+            }),
+          ),
           // The bootstrap thread is optional; its launch must not prevent opening the app.
           Effect.catchTags({
             ThreadManagementProviderInstanceDisabledError: (error) =>
@@ -410,6 +417,13 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
                 operation: error.operation,
               }).pipe(Effect.as(undefined)),
           }),
+          // VM-only servers refuse launches they can't place (no VMs yet, no Git): still start.
+          Effect.catch((error) =>
+            Effect.logWarning("Skipped bootstrap thread", {
+              projectId: project.id,
+              reason: error._tag,
+            }).pipe(Effect.as(undefined)),
+          ),
         );
       bootstrapProjectId = project.id;
       bootstrapThreadId = launched?.threadId;
@@ -481,28 +495,6 @@ interface StartupOptions {
   readonly abort?: (error: ServerRuntimeStartupError) => Effect.Effect<void>;
 }
 
-const startEffectWorkerWithRelay = Effect.fn("ServerRuntimeStartup.startEffectWorkerWithRelay")(
-  function* <WorkerContext, RelayContext>(input: {
-    readonly runWorker: Effect.Effect<void, never, WorkerContext>;
-    readonly startRelay: Effect.Effect<void, never, RelayContext>;
-    readonly workerFiberRef: Ref.Ref<Fiber.Fiber<void, never> | null>;
-  }) {
-    const workerFiber = yield* forkParkedFiber(input.runWorker);
-    yield* Ref.set(input.workerFiberRef, workerFiber);
-    yield* input.startRelay.pipe(
-      Effect.onError(() =>
-        Ref.getAndSet(input.workerFiberRef, null).pipe(
-          Effect.flatMap((ownedWorkerFiber) =>
-            ownedWorkerFiber === null
-              ? Effect.void
-              : Fiber.interrupt(ownedWorkerFiber).pipe(Effect.asVoid),
-          ),
-        ),
-      ),
-    );
-  },
-);
-
 const runOrderedV2StartupPhases = Effect.fn("serverRuntimeStartup.runOrderedV2StartupPhases")(
   function* <
     Import,
@@ -511,23 +503,28 @@ const runOrderedV2StartupPhases = Effect.fn("serverRuntimeStartup.runOrderedV2St
     ImportError,
     RecoveryError,
     DelegationError,
+    ArchiveError,
     WorkerError,
     BootstrapError,
     ImportContext,
     RecoveryContext,
     DelegationContext,
+    ArchiveContext,
     WorkerContext,
     BootstrapContext,
   >(input: {
     readonly importLegacyShells: Effect.Effect<Import, ImportError, ImportContext>;
     readonly recover: Effect.Effect<Recovery, RecoveryError, RecoveryContext>;
     readonly recoverDelegatedTasks: Effect.Effect<void, DelegationError, DelegationContext>;
+    readonly archiveHostThreads: Effect.Effect<void, ArchiveError, ArchiveContext>;
     readonly startEffectWorker: Effect.Effect<void, WorkerError, WorkerContext>;
     readonly autoBootstrap: Effect.Effect<Bootstrap, BootstrapError, BootstrapContext>;
   }) {
     yield* input.importLegacyShells;
     const recovery = yield* input.recover;
     yield* input.recoverDelegatedTasks;
+    // Ahead of the worker, so no effect a host thread left behind runs first.
+    yield* input.archiveHostThreads;
     yield* input.startEffectWorker;
     const bootstrap = yield* input.autoBootstrap;
     return { recovery, bootstrap } as const;
@@ -543,7 +540,6 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const devices = yield* DeviceService.DeviceService;
-  const agentAwarenessRelay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
   const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
@@ -654,6 +650,22 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         "orchestration-v2.delegated-tasks.recover",
         orchestrator.recoverDelegatedTasks,
       ),
+      archiveHostThreads: runStartupPhase(
+        "orchestration-v2.host-threads.archive",
+        HostThreadArchive.archiveHostThreads().pipe(
+          Effect.provideService(SecureRandom.SecureRandom, random),
+          Effect.tap((summary) =>
+            summary.archived + summary.left === 0
+              ? Effect.void
+              : Effect.logInfo("Archived threads that ran outside a VM", summary),
+          ),
+          // Nothing can run in one either way, so the server still starts.
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not archive threads that ran outside a VM", { cause }),
+          ),
+          Effect.asVoid,
+        ),
+      ),
       // Recovery can rebind a thread to the folder it was launched with, and the worker starts turns.
       startEffectWorker: runStartupPhase(
         "projects.relocate-scratch",
@@ -662,11 +674,9 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         Effect.andThen(
           runStartupPhase(
             "orchestration-v2.effect-worker.start",
-            startEffectWorkerWithRelay({
-              runWorker: EffectWorker.runDaemon,
-              startRelay: agentAwarenessRelay.start(),
-              workerFiberRef: effectWorkerFiber,
-            }),
+            forkParkedFiber(EffectWorker.runDaemon).pipe(
+              Effect.flatMap((workerFiber) => Ref.set(effectWorkerFiber, workerFiber)),
+            ),
           ),
         ),
       ),
@@ -748,7 +758,13 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           }),
           Effect.ignoreCause({ log: true }),
         );
-        if (serverConfig.startupPresentation === "headless") {
+        if (serverConfig.gatewayFd !== undefined && ServerConfig.packaged) {
+          // Only f10-gateway pairs devices; nothing outside reaches this server's own listener.
+          yield* runStartupPhase(
+            "headless.output",
+            Console.log("F10 is ready. Run `f10 pair` on this machine to connect a device.\n"),
+          );
+        } else if (serverConfig.startupPresentation === "headless") {
           yield* Effect.logDebug("startup phase: headless access info");
           const output = yield* headlessServeOutput({
             serviceManaged: launcher.managed,

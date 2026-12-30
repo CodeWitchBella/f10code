@@ -35,6 +35,7 @@ import * as ServerConfig from "../config.ts";
 import * as PullRequestReviewGuides from "../persistence/PullRequestReviewGuides.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { HostThreads, REVIEW_GUIDES_REFUSED } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -87,6 +88,7 @@ const make = Effect.gen(function* () {
   const guides = yield* PullRequestReviewGuides.PullRequestReviewGuideRepository;
   const projects = yield* ProjectService.ProjectService;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const hostThreads = yield* HostThreads;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -179,7 +181,7 @@ const make = Effect.gen(function* () {
       return yield* new PullRequestOperationError({
         operation: "generateReviewGuide",
         detail:
-          "The worktree location must be an absolute folder on this machine, not a drive root. Change it in Settings → Worktrees.",
+          "The worktree location must be an absolute folder on this machine, not a drive root. Change `worktreesDirectory` in settings.json.",
       });
     }
     // Identity names can be stale; the identity keeps a remote's URL before or after insteadOf.
@@ -344,7 +346,7 @@ const make = Effect.gen(function* () {
         (cause) =>
           new PullRequestOperationError({
             operation: "generateReviewGuide",
-            detail: `Could not use the worktree location ${checkoutParent}. Check that its drive is available and writable, or change it in Settings → Worktrees.`,
+            detail: `Could not use the worktree location ${checkoutParent}. Check that its drive is available and writable, or change \`worktreesDirectory\` in settings.json.`,
             cause,
           }),
       ),
@@ -489,7 +491,6 @@ const make = Effect.gen(function* () {
             generated: textGeneration.generateReviewGuide({
               ...reviewGuideInputFromPullRequest(detail, activity, checkout.baseCommit),
               cwd: checkout.path,
-              projectCwd: workspaceRoot,
               modelSelection,
               projectId: input.projectId,
               instructions: projectSettings.reviewGuideInstructions,
@@ -526,6 +527,12 @@ const make = Effect.gen(function* () {
   const generate: PullRequestReviewGuideService["Service"]["generate"] = Effect.fn(
     "PullRequestReviewGuideService.generate",
   )(function* (input) {
+    if (!hostThreads) {
+      return yield* new PullRequestOperationError({
+        operation: "generateReviewGuide",
+        detail: REVIEW_GUIDES_REFUSED,
+      });
+    }
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(
         (cause) =>

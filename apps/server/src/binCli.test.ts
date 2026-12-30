@@ -27,8 +27,8 @@ it.effect("root help stubs describe each subcommand like the subcommand itself",
           description,
           shortDescription,
         }));
-    const stubs = describe(yield* makeCli({ args: [], cloudEnabled: true }));
-    const loaded = describe(yield* makeCli({ cloudEnabled: true }));
+    const stubs = describe(yield* makeCli({ args: [] }));
+    const loaded = describe(yield* makeCli());
     assert.deepStrictEqual(stubs, loaded);
   }),
 );
@@ -48,12 +48,12 @@ it.effect("makeCli eagerly loads real subcommands for --wizard=true", () =>
   }),
 );
 
-it.effect("runCliWith renders full subcommand help for `t3 --help true service`", () =>
+it.effect("runCliWith renders full subcommand help for `f10 --help true service`", () =>
   Effect.gen(function* () {
     yield* runCliWith(["--help", "true", "service"], { version: "0.0.0" });
     const output = (yield* TestConsole.logLines).map(String).join("\n");
 
-    assert.include(output, "t3 service");
+    assert.include(output, "f10 service");
     assert.include(output, "install");
     assert.include(output, "status");
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),

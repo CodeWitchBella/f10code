@@ -32,7 +32,6 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as Ndjson from "effect/encoding/Ndjson";
 
 import { eventVersion as messageVersion } from "./NativeTelemetryClient.ts";
 import * as ServerConfig from "../config.ts";
@@ -192,6 +191,8 @@ export class DesktopTelemetryReceiver extends Context.Service<
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     /** Tells the desktop parent that the server accepts requests, so it can skip readiness polling. */
     readonly announceServerReady: Effect.Effect<void, DesktopTelemetryControlError>;
+    /** The desktop holds or releases the sleep inhibitor for a server that can't hold its own. */
+    readonly setKeepAwake: (held: boolean) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly requestDesktopUpdate: (
       requestId: string,
       target?: DesktopUpdateTarget,
@@ -284,6 +285,7 @@ export function makeApplyDesktopShellEnvironmentSnapshot(
   });
 }
 
+const parseLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const decodeMessage = Schema.decodeUnknownEffect(DesktopHostTelemetryMessage);
 const encodeControlMessage = Schema.encodeEffect(
   Schema.fromJsonString(DesktopTelemetryControlMessage),
@@ -396,6 +398,13 @@ export const writeAllToFileDescriptor = Effect.fn(
     offset += written;
   }
 });
+
+/**
+ * Before a server's first message to the desktop: a server killed mid-line on the same pipe would
+ * otherwise take that message with it. The desktop skips empty lines.
+ */
+export const endCutLine = (fd: number) =>
+  writeAllToFileDescriptor(fd, Buffer.from("\n")).pipe(Effect.ignore({ log: "Warn" }));
 
 function requireDesktopTelemetryWriteProgress(
   fd: number,
@@ -541,6 +550,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     );
   };
   if (config.desktopTelemetryControlFd !== undefined) {
+    yield* endCutLine(config.desktopTelemetryControlFd);
     const settingsChanges = yield* serverSettings.subscribeChanges;
     const settings = yield* serverSettings.getSettings;
     yield* sendHostPowerIntervals(settings).pipe(
@@ -550,6 +560,15 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
         }),
       ),
     );
+    const sendNonEssentialConnections = (allowed: boolean) =>
+      sendControlMessage({ version: 1, type: "setNonEssentialConnections", allowed }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to tell the desktop about non-essential connections", {
+            cause: String(cause),
+          }),
+        ),
+      );
+    yield* sendNonEssentialConnections(settings.allowNonEssentialConnections);
     yield* settingsChanges.pipe(
       Stream.runForEach((settings) =>
         sendHostPowerIntervals(settings).pipe(
@@ -558,6 +577,7 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
               cause: String(cause),
             }),
           ),
+          Effect.andThen(sendNonEssentialConnections(settings.allowNonEssentialConnections)),
         ),
       ),
       Effect.forkScoped,
@@ -584,7 +604,12 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
         closeOnDone: true,
         onError: (cause) => new DesktopTelemetryStreamFailed({ fd, cause }),
       }).pipe(
-        Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
+        // A server that died mid-line leaves its rest to the next one on this pipe.
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.map((line) => parseLine(line)),
+        Stream.filter(Option.isSome),
+        Stream.map((parsed) => parsed.value),
         Stream.mapEffect(
           (
             value,
@@ -760,6 +785,9 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     announceServerReady: sendControlMessage({ version: 1, type: "serverReady" }).pipe(
       Effect.withSpan("DesktopTelemetryReceiver.announceServerReady"),
     ),
+    setKeepAwake: Effect.fn("DesktopTelemetryReceiver.setKeepAwake")(function (held) {
+      return sendControlMessage({ version: 1, type: "setKeepAwake", held });
+    }),
     requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(
       function (requestId, target) {
         return sendControlMessage({
@@ -838,6 +866,9 @@ export const layerTest = (
         return Effect.void;
       }),
       announceServerReady: Effect.void,
+      setKeepAwake: Effect.fn("DesktopTelemetryReceiver.setKeepAwake")(function () {
+        return Effect.void;
+      }),
       requestDesktopUpdate: Effect.fn("DesktopTelemetryReceiver.requestDesktopUpdate")(function () {
         return Effect.void;
       }),

@@ -33,6 +33,7 @@ import {
 } from "./Errors.ts";
 import * as CheckpointStore from "./CheckpointStore.ts";
 import { collapseBinaryFormatPatches } from "../vcs/binaryFormatDiff.ts";
+import { vmCheckpointCwd } from "../vm/VmCheckpointStore.ts";
 import { isGitImport, parseTurnDiffFilesFromNumstat, type TurnDiffFileSummary } from "./Diffs.ts";
 
 // Windows limits a command line to 32,767 characters. Leave room for the rest of git's arguments.
@@ -421,9 +422,11 @@ export const make = Effect.gen(function* () {
       });
       if (toCheckpoint.status === "missing") return yield* withRepositories("");
 
+      // A VM thread's checkpoints are in its guest.
+      const cwd = projection.isolation === "vm" ? vmCheckpointCwd(input.threadId) : toScope.cwd;
       const hasRef = (checkpointRef: CheckpointRef) =>
         checkpointStore
-          .hasCheckpointRef({ cwd: toScope.cwd, checkpointRef })
+          .hasCheckpointRef({ cwd, checkpointRef })
           .pipe(Effect.orElseSucceed(() => false));
       const isSingleTurn = input.fromTurnCount > 0 && input.toTurnCount === input.fromTurnCount + 1;
 
@@ -472,7 +475,7 @@ export const make = Effect.gen(function* () {
         ) &&
         // A failed lookup must not drop the baseline: that would return a partial diff.
         !(yield* checkpointStore.hasCheckpointRef({
-          cwd: toScope.cwd,
+          cwd,
           checkpointRef: fromCheckpointRef,
         }));
       if (missingBaseline) fromCheckpointRef = undefined;
@@ -510,7 +513,7 @@ export const make = Effect.gen(function* () {
       const excludePaths = nested?.get(toScope.id);
       const diff = yield* patchBetween(
         {
-          cwd: toScope.cwd,
+          cwd,
           fromCheckpointRef,
           toCheckpointRef: toCheckpoint.ref,
           fallbackFromToHead: false,

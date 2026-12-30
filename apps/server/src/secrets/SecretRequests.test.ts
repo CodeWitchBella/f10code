@@ -19,7 +19,12 @@ import {
 import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
+import type {
+  SecretRequestAnswerInput,
+  SecretRequestError,
+} from "@t3tools/contracts/secretRequest";
 import { SecretProviderKind } from "@t3tools/contracts/settings";
+import { VmId, type VmRequestedCredential } from "@t3tools/contracts/vm";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { defineSecretProviderDriver } from "@t3tools/secret-provider-core/server/driver";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
@@ -32,21 +37,26 @@ import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as LegacyV1ThreadImporter from "../orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as VmCredentials from "../vm/VmCredentials.ts";
+import { VmGivenCredentials, layer as layerVmGivenCredentials } from "../vm/VmGivenCredentials.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 
 const now = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z");
@@ -75,7 +85,12 @@ const FAKE_KIND = SecretProviderKind.make("fake");
 const vault = SecretProviderId.make("vault");
 /** Reads `fake://` references from `values` while unlocked, as a password manager would. */
 const fakeVault = () => {
-  const state = { unlocked: true, values: new Map([["fake://github/token", "ghp_from_vault"]]) };
+  const state = {
+    unlocked: true,
+    /** Happens while the provider reads. */
+    meanwhile: Effect.void as Effect.Effect<void>,
+    values: new Map([["fake://github/token", "ghp_from_vault"]]),
+  };
   const secretDriver = defineSecretProviderDriver({
     kind: FAKE_KIND,
     definition: defineSecretProvider({
@@ -87,8 +102,10 @@ const fakeVault = () => {
       invalidReferenceMessage: "Use fake://item.",
     }),
     read: (_config, references) =>
-      Effect.sync(() =>
-        references.map((reference) => (state.unlocked ? state.values.get(reference) : undefined)),
+      Effect.suspend(() => state.meanwhile).pipe(
+        Effect.map(() =>
+          references.map((reference) => (state.unlocked ? state.values.get(reference) : undefined)),
+        ),
       ),
   });
   return {
@@ -115,7 +132,15 @@ const readStoredEntries = (fs: FileSystem.FileSystem, path: Path.Path, secretsDi
 
 const withService = <A, E>(
   body: (input: {
-    readonly service: SecretRequests.SecretRequests["Service"];
+    readonly service: Omit<SecretRequests.SecretRequests["Service"], "answer"> & {
+      readonly answer: (
+        input: SecretRequestAnswerInput,
+        managesProviders?: boolean,
+      ) => Effect.Effect<void, SecretRequestError>;
+    };
+    /** Every row of every table, as text. */
+    readonly database: Effect.Effect<string>;
+    readonly deleteThread: Effect.Effect<void>;
     readonly storedValues: Effect.Effect<ReadonlyArray<string>>;
     readonly storedNames: Effect.Effect<ReadonlyArray<string>>;
     readonly dispatched: Array<OrchestrationV2ServerCommand>;
@@ -132,6 +157,8 @@ const withService = <A, E>(
     readonly runStatus?: "running" | "completed";
     readonly failedRecords?: number;
     readonly resolver?: Layer.Layer<SecretResolver.SecretResolver>;
+    readonly hostThreads?: boolean;
+    readonly vmCredential?: VmRequestedCredential;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -151,7 +178,9 @@ const withService = <A, E>(
     );
 
     const layerDb = SqlitePersistence.layerMemory;
-    const layerSettings = ServerSettings.layerTest();
+    const layerSettings = ServerSettings.layerTest({
+      vmNetworkAllowlist: ["api.example.com"],
+    });
     const layerProjection = ProjectionStore.layer.pipe(
       Layer.provide(NodeCrypto.layerDigest),
       Layer.provide(layerDb),
@@ -204,8 +233,16 @@ const withService = <A, E>(
       layerCore,
       layerProjection,
       layerThreads,
+      Layer.succeed(HostThreads, options.hostThreads ?? true),
     );
-    const layerAll = SecretRequests.layer.pipe(Layer.provideMerge(layerDeps));
+    const layerAll = SecretRequests.layer.pipe(
+      Layer.provideMerge(VmCredentials.layer),
+      Layer.provideMerge(layerVmGivenCredentials),
+      Layer.provideMerge(
+        Layer.mergeAll(layerSettings, ProjectStore.layer.pipe(Layer.provide(layerDb)), layerDeps),
+      ),
+      Layer.provideMerge(layerDb),
+    );
 
     return yield* Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -241,6 +278,7 @@ const withService = <A, E>(
           settledAt: null,
           lastVisitedAt: null,
           deletedAt: null,
+          ...(options.vmCredential === undefined ? {} : { isolation: "vm" as const }),
         },
       });
       yield* projections.apply({
@@ -394,11 +432,24 @@ const withService = <A, E>(
           url: "https://github.com/settings/tokens",
           ...(options.delivery === undefined ? {} : { delivery: options.delivery }),
           ...(options.fields === undefined ? {} : { fields: options.fields }),
+          ...(options.vmCredential === undefined ? {} : { vmCredential: options.vmCredential }),
           secretStatus: "pending",
         },
       });
 
-      const service = yield* SecretRequests.SecretRequests;
+      const requests = yield* SecretRequests.SecretRequests;
+      const service = {
+        ...requests,
+        answer: (input: SecretRequestAnswerInput, managesProviders = false) =>
+          requests.answer(input, { managesProviders }),
+      };
+      const sql = yield* SqlClient.SqlClient;
+      const database = Effect.gen(function* () {
+        const tables = yield* sql<{ name: string }>`
+          SELECT name FROM sqlite_master WHERE type = 'table'`;
+        const rows = yield* Effect.forEach(tables, ({ name }) => sql`SELECT * FROM ${sql(name)}`);
+        return JSON.stringify(rows);
+      }).pipe(Effect.orDie);
       const storedValues = readStoredEntries(fs, path, secretsDir).pipe(
         Effect.map((entries) => entries.map(([, value]) => value)),
         Effect.orDie,
@@ -407,7 +458,27 @@ const withService = <A, E>(
         Effect.map((entries) => entries.map(([name]) => name)),
         Effect.orDie,
       );
-      return yield* body({ service, storedValues, storedNames, dispatched });
+      const deleteThread = projections.findThread(requestThreadId).pipe(
+        Effect.flatMap((thread) =>
+          projections.apply({
+            id: EventId.make("deleted:thread"),
+            type: "thread.deleted",
+            threadId: requestThreadId,
+            occurredAt: now,
+            payload: { ...thread!, deletedAt: now },
+          }),
+        ),
+        Effect.asVoid,
+        Effect.orDie,
+      );
+      return yield* body({
+        service,
+        storedValues,
+        storedNames,
+        dispatched,
+        database,
+        deleteThread,
+      });
     }).pipe(Effect.provide(layerAll));
   }).pipe(Effect.provide(NodeServices.layer));
 
@@ -639,6 +710,80 @@ it.effect("refuses an answer once the agent that asked has stopped", () =>
   ),
 );
 
+it.effect("a VM's answer becomes its credential for one host, and nothing else gets it", () => {
+  const vmCredential = {
+    host: "api.example.com",
+    scheme: "basic",
+    reason: "To read the invoices.",
+  } as const;
+  const vmId = VmId.make(threadId);
+  const values = { user: "robot", password: "hunter2-value" };
+  return withService(
+    ({ service, storedNames, dispatched, database }) =>
+      Effect.gen(function* () {
+        const given = yield* VmGivenCredentials;
+        const save = { threadId, turnItemId, answer: { type: "save", values } } as const;
+        // Only who manages providers may answer, also with a no.
+        for (const answer of [save.answer, { type: "decline" } as const]) {
+          const refused = yield* service.answer({ ...save, answer }).pipe(Effect.flip);
+          assert.equal(refused.reason, "not_permitted");
+        }
+        assert.deepEqual(yield* given.list(vmId), []);
+        assert.equal(dispatched.length, 0);
+
+        // The first try can't be recorded, so the VM must not keep what it was given.
+        assert.equal((yield* service.answer(save, true).pipe(Effect.flip)).reason, "record_failed");
+        assert.deepEqual(yield* given.list(vmId), []);
+
+        yield* service.answer(save, true);
+        assert.deepEqual(yield* given.list(vmId), [
+          {
+            host: "api.example.com",
+            credential: { scheme: "basic", name: "robot", value: "hunter2-value" },
+          },
+        ]);
+        const record = firstSecretRecord(dispatched);
+        assert.include(record, { secretStatus: "saved" });
+        assert.deepEqual(record.vmCredential, vmCredential);
+        assert.notInclude(JSON.stringify(dispatched), "hunter2");
+        assert.notInclude(yield* database, "hunter2");
+        assert.include(yield* database, "To read the invoices.");
+        assert.isTrue(Option.isNone(yield* service.savedRef({ threadId, turnItemId })));
+        assert.isTrue((yield* storedNames).every((name) => name.startsWith("vm-given-")));
+        const again = yield* service.answer(save, true).pipe(Effect.flip);
+        assert.equal(again.reason, "already_answered");
+      }),
+    {
+      vmCredential,
+      failedRecords: 1,
+      fields: [
+        { name: "user", label: "User name" },
+        { name: "password", label: "Password or token" },
+      ],
+    },
+  );
+});
+
+it.effect("a slow answer gives nothing to a VM whose thread was deleted meanwhile", () => {
+  const { state, layer } = fakeVault();
+  return withService(
+    ({ service, storedNames, deleteThread }) =>
+      Effect.gen(function* () {
+        state.meanwhile = deleteThread;
+        const reference = { provider: vault, reference: "fake://github/token" };
+        const late = yield* service
+          .answer({ threadId, turnItemId, answer: { type: "reference", reference } }, true)
+          .pipe(Effect.flip);
+        assert.equal(late.reason, "agent_stopped");
+        assert.deepEqual(yield* storedNames, []);
+      }),
+    {
+      resolver: layer,
+      vmCredential: { host: "api.example.com", scheme: "bearer", reason: "To read." },
+    },
+  );
+});
+
 const SECRET_FILE_TTL_MS = 24 * 60 * 60 * 1000;
 
 it.effect("a file request moves its value to an owner-only file, once", () =>
@@ -753,6 +898,27 @@ it.effect("a secret the card promised to keep from the agent is never written to
       assert.isTrue((yield* storedValues).some((value) => value.includes("ghp_secret")));
     }),
   ),
+);
+
+it.effect("keeps no pasted secret in a file when agents run only in VMs", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "secret-files-test-" });
+    const refused = yield* withService(
+      ({ service }) =>
+        service
+          .savePasted({
+            threadId,
+            requestNamespace: "composer",
+            requestKey: "key-1",
+            value: "ghp_secret",
+          })
+          .pipe(Effect.flip),
+      { directory, hostThreads: false },
+    );
+    assert.equal(refused.reason, "store_failed");
+    assert.isFalse(yield* fs.exists(`${directory}/files`));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a pasted secret goes straight to an owner-only file, with no card", () =>

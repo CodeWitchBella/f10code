@@ -15,6 +15,8 @@ import {
   type VcsCreateWorktreeResult,
   type VcsListRefsInput,
   type VcsListRefsResult,
+  type VcsVmLocalChangesInput,
+  type VcsVmLocalChangesResult,
   type GitManagerServiceError,
   type GitPreparePullRequestThreadInput,
   type GitPreparePullRequestThreadResult,
@@ -31,8 +33,10 @@ import {
 import type { VcsError } from "@t3tools/contracts/vcs";
 
 import * as GitManager from "./GitManager.ts";
+import { hostGitRefusal } from "../process/HostGitSpawner.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VmBranches from "../vm/VmBranches.ts";
 import { withGitActionLease, withGitCheckoutLease } from "../workspace/workspaceLease.ts";
 
 export interface GitWorkflowCheckoutOptions {
@@ -103,6 +107,9 @@ export class GitWorkflowService extends Context.Service<
     readonly listRefs: (
       input: VcsListRefsInput,
     ) => Effect.Effect<VcsListRefsResult, GitCommandError>;
+    readonly vmLocalChanges: (
+      input: VcsVmLocalChangesInput,
+    ) => Effect.Effect<VcsVmLocalChangesResult, GitCommandError>;
     readonly createWorktree: (
       input: VcsCreateWorktreeInput,
       options?: GitVcsDriver.CreateWorktreeOptions,
@@ -235,6 +242,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
 ) {
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const vmBranches = yield* VmBranches.VmBranches;
   const fileSystem = yield* FileSystem.FileSystem;
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
@@ -257,6 +265,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               cause,
               "Failed to resolve the VCS driver for this Git workflow.",
             ),
+            ...hostGitRefusal(cause),
             cause,
           }),
       ),
@@ -279,6 +288,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               cause,
               "Failed to resolve the VCS driver for this Git command.",
             ),
+            ...hostGitRefusal(cause),
             cause,
           }),
       ),
@@ -300,6 +310,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               operation,
               cwd,
               detail: "Failed to detect a VCS repository for this Git workflow.",
+              ...hostGitRefusal(cause),
               cause,
             }),
         ),
@@ -322,6 +333,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             command: "vcs-route",
             cwd,
             detail: "Failed to detect a VCS repository for this Git command.",
+            ...hostGitRefusal(cause),
             cause,
           }),
       ),
@@ -350,6 +362,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
               operation: "GitWorkflowService.repositoryRoot",
               cwd,
               detail: "Failed to detect a VCS repository for this Git workflow.",
+              ...hostGitRefusal(cause),
               cause,
             }),
         ),
@@ -534,8 +547,17 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
     listRefs: Effect.fn("GitWorkflowService.listRefs")(function (input) {
       return detectGitRepositoryForCommand("GitWorkflowService.listRefs", input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
-          isGitRepository ? git.listRefs(input) : Effect.succeed(nonRepositoryListRefs()),
+          !isGitRepository
+            ? Effect.succeed(nonRepositoryListRefs())
+            : input.refKind === "vm"
+              ? vmBranches.list(input)
+              : git.listRefs(input),
         ),
+      );
+    }),
+    vmLocalChanges: Effect.fn("GitWorkflowService.vmLocalChanges")(function ({ cwd }) {
+      return ensureGitCommand("GitWorkflowService.vmLocalChanges", cwd).pipe(
+        Effect.andThen(vmBranches.localChanges(cwd)),
       );
     }),
     createWorktree: Effect.fn("GitWorkflowService.createWorktree")(function (input, options) {

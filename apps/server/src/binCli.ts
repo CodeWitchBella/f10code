@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Cause from "effect/Cause";
@@ -9,7 +10,6 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as References from "effect/References";
 import * as Runtime from "effect/Runtime";
-import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 import * as CliError from "effect/cli/CliError";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -20,7 +20,6 @@ import type { appCommand } from "./cli/app.ts";
 import type { authCommand } from "./cli/auth.ts";
 import type { browserCommand } from "./cli/browser.ts";
 import type { claudeHistoryCommand } from "./cli/claudeHistory.ts";
-import type { mcpCommand } from "./cli/connect.ts";
 import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
@@ -37,14 +36,13 @@ import type { sshHelperCommand } from "./cli/sshHelper.ts";
 import type { themeCommand } from "./cli/theme.ts";
 import type { threadCommand } from "./cli/thread.ts";
 import type { traceCommand } from "./cli/trace.ts";
-import type { triageCommand } from "./cli/triage.ts";
 import type { uninstallCommand } from "./cli/uninstall.ts";
-import type { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
+import type { statusCommand, upCommand } from "./cli/up.ts";
 import type { updateCommand } from "./cli/update.ts";
 import type { usageCommand } from "./cli/usage.ts";
 import type { workflowCommand } from "./cli/workflow.ts";
+import { GATEWAY_BUILD } from "./gateway/gatewayBuild.ts";
 import { isServerRunning } from "./cli/serverStop.ts";
-import { hasCloudPublicConfig } from "./cloud/hasCloudPublicConfig.ts";
 import {
   extendConnectionAttemptTimeout,
   keepOutboundFetchOnHttp1,
@@ -58,34 +56,10 @@ const layerCliRuntime = Layer.mergeAll(
   FetchHttpClient.layer,
 );
 
-const connectPublicConfigMissingMessage =
-  "T3 Connect commands are unavailable: this build is missing T3 Connect public configuration.";
-
-class ConnectPublicConfigMissingError extends CliError.UserError {
-  override get message() {
-    return connectPublicConfigMissingMessage;
-  }
-}
-
-const connectUnavailableCommand = Command.make("connect", {
-  command: Argument.String("command").pipe(Argument.variadic),
-}).pipe(
-  Command.withDescription("T3 Connect is unavailable in builds without public configuration."),
-  Command.unlisted,
-  Command.withHandler(() =>
-    Effect.fail(
-      new CliError.ShowHelp({
-        commandPath: ["t3", "connect"],
-        errors: [new ConnectPublicConfigMissingError({ cause: connectPublicConfigMissingMessage })],
-      }),
-    ),
-  ),
-);
-
 const helpCommand = Command.make("help").pipe(
   Command.withDescription("Show command help."),
   Command.withHandler(() =>
-    Effect.fail(new CliError.ShowHelp({ commandPath: ["t3"], errors: [] })),
+    Effect.fail(new CliError.ShowHelp({ commandPath: [CLI_COMMAND], errors: [] })),
   ),
 );
 
@@ -128,7 +102,6 @@ type LoadedCliSubcommand =
   | typeof pairCommand
   | typeof authCommand
   | typeof environmentCommand
-  | typeof mcpCommand
   | typeof browserCommand
   | typeof projectCommand
   | typeof threadCommand
@@ -149,10 +122,7 @@ type LoadedCliSubcommand =
   | typeof themeCommand
   | typeof traceCommand
   | typeof doctorCommand
-  | typeof policyCommand
-  | typeof triageCommand
-  | typeof connectCommand
-  | typeof connectUnavailableCommand;
+  | typeof policyCommand;
 
 type CliSubcommand = LoadedCliSubcommand | ReturnType<typeof makeSubcommandStub>;
 
@@ -164,9 +134,7 @@ interface LazySubcommandDescriptor {
   readonly load: () => Promise<LoadedCliSubcommand>;
 }
 
-function makeSubcommandEntries(
-  cloudEnabled: boolean,
-): ReadonlyArray<CliSubcommand | LazySubcommandDescriptor> {
+function makeSubcommandEntries(): ReadonlyArray<CliSubcommand | LazySubcommandDescriptor> {
   return [
     helpCommand,
     {
@@ -212,13 +180,8 @@ function makeSubcommandEntries(
     {
       name: "environment",
       description:
-        "Name this environment, or link other T3 Code environments so agents here can work there.",
+        "Name this environment, or list and forget the environments linked to it earlier.",
       load: () => import("./cli/environment.ts").then((m) => m.environmentCommand),
-    },
-    {
-      name: "mcp",
-      description: "Connect outside agents to this environment over MCP.",
-      load: () => import("./cli/connect.ts").then((m) => m.mcpCommand),
     },
     {
       name: "browser",
@@ -253,9 +216,12 @@ function makeSubcommandEntries(
     },
     {
       name: "up",
-      shortDescription: "Set up remote access and the T3 Code background service.",
-      description:
-        "Set up remote access and the T3 Code background service. Access flags skip the question, and routes not named keep their settings. Without a terminal, a needed restart runs without asking and stops running agent turns.",
+      shortDescription: GATEWAY_BUILD
+        ? "Set up the T3 Code background service."
+        : "Set up remote access and the T3 Code background service.",
+      description: GATEWAY_BUILD
+        ? "Set up the T3 Code background service. Connect other devices with `t3 pair`. Without a terminal, a needed restart runs without asking and stops running agent turns."
+        : "Set up remote access and the T3 Code background service. An access flag skips the question. Without a terminal, a needed restart runs without asking and stops running agent turns.",
       load: () => import("./cli/up.ts").then((m) => m.upCommand),
     },
     {
@@ -282,7 +248,7 @@ function makeSubcommandEntries(
     {
       name: "uninstall",
       description:
-        "Remove t3 from this machine: the background service, the launcher, and every downloaded version. Your projects and threads are kept.",
+        "Remove F10 Code from this machine: the background service, the launcher, and every downloaded version. Your projects and threads are kept.",
       load: () => import("./cli/uninstall.ts").then((m) => m.uninstallCommand),
     },
     serviceLauncherCommand,
@@ -327,20 +293,6 @@ function makeSubcommandEntries(
       description: "Inspect the administrator's managed policy.",
       load: () => import("./cli/policy.ts").then((m) => m.policyCommand),
     },
-    {
-      name: "triage",
-      description:
-        "Investigate a T3 Code problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
-      load: () => import("./cli/triage.ts").then((m) => m.triageCommand),
-    },
-    cloudEnabled
-      ? {
-          name: "connect",
-          description:
-            "Set up T3 Connect for this machine. Same as `t3 up --connect`. With --for, ask a signed-in device to add it instead of signing in here.",
-          load: () => import("./cli/up.ts").then((m) => m.connectCommand),
-        }
-      : connectUnavailableCommand,
   ];
 }
 
@@ -358,14 +310,8 @@ function subcommandsToLoad(args: ReadonlyArray<string>): "all" | ReadonlySet<str
     : new Set(args);
 }
 
-async function buildCli({
-  cloudEnabled = hasCloudPublicConfig,
-  args,
-}: {
-  readonly cloudEnabled?: boolean;
-  readonly args?: ReadonlyArray<string>;
-} = {}) {
-  const entries = makeSubcommandEntries(cloudEnabled);
+async function buildCli({ args }: { readonly args?: ReadonlyArray<string> } = {}) {
+  const entries = makeSubcommandEntries();
   const selection = args === undefined ? "all" : subcommandsToLoad(args);
 
   const subcommands: ReadonlyArray<CliSubcommand> = await Promise.all(
@@ -383,7 +329,7 @@ async function buildCli({
     }),
   );
 
-  return Command.make("t3", { ...sharedServerCommandFlags }).pipe(
+  return Command.make(CLI_COMMAND, { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
       "Run T3 Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
     ),
@@ -396,19 +342,11 @@ async function buildCli({
   );
 }
 
-export const makeCli = (options?: {
-  readonly cloudEnabled?: boolean;
-  readonly args?: ReadonlyArray<string>;
-}) => Effect.promise(() => buildCli(options));
+export const makeCli = (options?: { readonly args?: ReadonlyArray<string> }) =>
+  Effect.promise(() => buildCli(options));
 
-export const runCliWith = (
-  args: ReadonlyArray<string>,
-  options?: { readonly version?: string; readonly cloudEnabled?: boolean },
-) =>
-  makeCli({
-    args,
-    ...(options?.cloudEnabled === undefined ? {} : { cloudEnabled: options.cloudEnabled }),
-  }).pipe(
+export const runCliWith = (args: ReadonlyArray<string>, options?: { readonly version?: string }) =>
+  makeCli({ args }).pipe(
     Effect.flatMap((command) =>
       Command.runWith(command, { version: options?.version ?? packageJson.version })(args),
     ),

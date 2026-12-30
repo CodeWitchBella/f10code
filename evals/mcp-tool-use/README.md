@@ -32,6 +32,8 @@ Cases are JSON lines in `cases/`, one file per area. The case schema in `run.ts`
 - `setup.priorTurns[].toolCalls[].resultFile`: load a repository-relative file as the tool result instead of copying its contents into the case. An empty `prompt` resumes a top-level thread after its last prior tool result without adding a user message. Side-chat and subagent setups require a nonempty prompt.
 - `expect`: the checks, such as `calls`, `callsMustNot`, `maxCalls`, `order`, `shellMust`, `textMust`, `finalTextMust` (the last text, once the turn ended), and `linked`. A call's `args` match partially: `~text` is a case-insensitive substring, `re:` a case-sensitive regex, `"<=N"` / `">=N"` bound a number, `null` matches a missing key, and keys may be dotted paths. For `calls` and `callsMustNot`, `argsAnyOf` accepts any one of its partial argument objects, in addition to `args`. Only `calls` supports `success: true`, which requires a recorded successful result. `distinctCalls` supports only `tool` and `args`. Device cases also use `device` to check every child brief, forbid raw UI commands, bound failed device actions per user turn, and require artifact paths in completed final answers. Secrets cases use `secret` (see [Secrets cases](#secrets-cases)).
 
+F10 Code ships without machine linking: `setup.world.machineLinking: false` hides its tools, as the server does. The upstream cases that link, hand off or act on another machine keep those tools, but T3's text now says linking is off, so they are expected to fail until it is back.
+
 Check that the case builds with `--dry-run --case <id>`. Then run it on the text before your fix, where it must fail, and on the text after, where it must pass.
 
 ## Pull request diff cases
@@ -162,6 +164,10 @@ pnpm mcp-tool-use --cases mcp-tool-use/cases/threads-vs-tasks.ndjson --samples 3
 ```
 
 These cases measure routing decisions with simulated tools, not delivered child work. The original PR's paid baseline found Sonnet starting a background native Agent for `tt-background-agent`; the routing fix is stacked separately in #27139. Historical model results and the unresolved top-level reviewer re-check wording are recorded in #27138.
+
+## VM thread cases
+
+`cases/vm-threads.ndjson` covers delegation from a thread in a VM. `setup.vm` gives the agent T3's text for one, only the tools a VM thread may call, and their VM forms. The cases for host threads that recommend a worktree or another machine (`worktree-add-for-parallel-pr-delegates`, `tt-background-worker-pr-is-delegate`, `remote-delegate-worktree-no-ssh`) keep the host's text; three cases here are their VM counterparts. Three more are about `isolation:'vm'`: when a child is worth a VM of its own, what it starts from, and where its work is. The `vm-credential-*` cases are about `request_secret`, which in a VM asks for a credential T3 Code adds to requests to one host: the agent never gets a value. The `vm-checks-*` cases are about waiting for a pull request's checks with the VM form of `watch_pull_request`. Run them after a change to `T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS` or to the VM forms of the tools. They have no results yet.
 
 ## Blocked question cases
 

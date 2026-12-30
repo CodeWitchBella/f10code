@@ -24,6 +24,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -154,6 +155,8 @@ const makeHarness = Effect.fn(function* (options: {
         Layer.succeedContext(nodeContext),
         ProcessRunner.layer.pipe(Layer.provide(Layer.succeedContext(nodeContext))),
         Layer.succeed(SpawnExecutableResolution, (command) => command),
+        // These open host shells; F10 never does.
+        Layer.succeed(HostThreads, true),
       ),
     ),
   );

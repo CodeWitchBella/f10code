@@ -7,7 +7,6 @@ import {
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
-import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import {
   type PeerLink,
   type PeerLinkCreateInput,
@@ -44,6 +43,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { MachineLinking, machineLinkingDenial } from "../machineLinking.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerNameLookup from "./PeerNameLookup.ts";
 
@@ -107,7 +107,7 @@ export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
 export class PeerLinks extends Context.Service<
   PeerLinks,
   {
-    /** Why links are off here, when a managed policy switches them off; links stay unlinkable. */
+    /** Why links are off here, by the build or a managed policy; they can still be unlinked. */
     readonly disabled?: string | undefined;
     readonly link: (input: PeerLinkCreateInput) => Effect.Effect<PeerLink, PeerLinkError>;
     /**
@@ -259,7 +259,8 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const isOwnLoopback = yield* LoopbackHost;
-  const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  const linkingOn = yield* MachineLinking;
+  const disabled = yield* machineLinkingDenial(serverSettings.managedPolicy);
 
   /** A fresh name for one link's token; the row records it. */
   const newSecretName = random.randomBytes(16).pipe(
@@ -718,6 +719,8 @@ const make = Effect.gen(function* () {
   const revokeAtPeer = Effect.fn("PeerLinks.revokeAtPeer")(
     function* (environmentId: EnvironmentId, urlsJson: string, token: string) {
       const urls = yield* decodeUrls(urlsJson);
+      // With linking off in this build, a link causes no traffic, not even to end it.
+      if (!linkingOn) return false;
       // A race over no addresses never settles.
       if (urls.length === 0) return false;
       yield* Effect.raceAll(

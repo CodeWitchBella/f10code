@@ -37,11 +37,10 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectEvent } from "./eventProjection.ts";
-import { getServerOwners, getTelemetryIdentity, type TelemetryOwner } from "./Identify.ts";
+import { getTelemetryIdentity, type TelemetryOwner } from "./Identify.ts";
 
 type SendingTier = Exclude<TelemetryTier, "off">;
 
@@ -114,9 +113,8 @@ function retryDelayMs(failures: number, random: number): number {
 }
 
 const TelemetryEnvConfig = Config.all({
-  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(
-    Config.withDefault("https://ingest.t3.codes"),
-  ),
+  // No default: upstream's would send this fork's usage to T3 Code's analytics.
+  ingestHost: Config.String("T3CODE_TELEMETRY_HOST").pipe(Config.withDefault("")),
   flushBatchSize: Config.Number("T3CODE_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
   maxBufferedEvents: Config.Number("T3CODE_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
     Config.withDefault(1_000),
@@ -235,6 +233,14 @@ export const make = Effect.gen(function* () {
   });
   const resolveStatus = (configuredTier: TelemetryTier | undefined): ServerTelemetryStatus => {
     const status = resolveTelemetryStatus({ env: hostEnvironment, configuredTier, deniedByPolicy });
+    if (telemetryConfig.ingestHost === "" && status.effectiveTier !== "off") {
+      return {
+        effectiveTier: "off",
+        configuredTier: status.configuredTier,
+        lockedBy: "environment",
+        lockDetail: "T3CODE_TELEMETRY_HOST",
+      };
+    }
     // A cached PATH does not establish consent from the current login shell.
     return hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1" &&
       status.effectiveTier !== "off"
@@ -625,16 +631,9 @@ export const make = Effect.gen(function* () {
       (entry) => Effect.sync(() => watched.delete(entry)),
     ).pipe(Effect.andThen(recordOwners(owners, observedBy)));
 
-  // When collection resumes, nothing is replayed from memory. The linked account is read again,
-  // and clients that are still connected count as observed now.
-  const secrets = yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore);
+  // When collection resumes, nothing is replayed from memory: clients that are still connected
+  // count as observed now.
   observeOwnersAgain = Effect.gen(function* () {
-    if (Option.isSome(secrets)) {
-      const owners = yield* getServerOwners.pipe(
-        Effect.provideService(ServerSecretStore.ServerSecretStore, secrets.value),
-      );
-      yield* recordOwners(owners, "server");
-    }
     for (const { owners, observedBy } of watched) yield* recordOwners(owners, observedBy);
   });
 

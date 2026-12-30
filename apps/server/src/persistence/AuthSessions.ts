@@ -42,6 +42,7 @@ export const AuthSessionRecord = Schema.Struct({
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
+  transport: Schema.optionalKey(Schema.Literal("rtc")),
 });
 export type AuthSessionRecord = typeof AuthSessionRecord.Type;
 
@@ -165,6 +166,7 @@ const AuthSessionDbRow = Schema.Struct({
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
+  transport: Schema.NullOr(Schema.Literal("rtc")),
 });
 
 const AuthSessionRawDbRow = Schema.Struct({
@@ -183,6 +185,7 @@ const AuthSessionRawDbRow = Schema.Struct({
   lastConnectedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
   proofKeyThumbprint: Schema.Unknown,
+  transport: Schema.Unknown,
 });
 
 const decodeAuthSessionDbRow = Schema.decodeUnknownEffect(AuthSessionDbRow);
@@ -206,6 +209,7 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     lastConnectedAt: row.lastConnectedAt,
     revokedAt: row.revokedAt,
     proofKeyThumbprint: row.proofKeyThumbprint,
+    ...(row.transport === null ? {} : { transport: row.transport }),
   };
 }
 
@@ -271,6 +275,10 @@ export const make = Effect.gen(function* () {
   const createSessionRow = insertSessionRow(false);
   const createSessionRowIfAbsent = insertSessionRow(true);
 
+  const rtcTransport = sql`CASE WHEN EXISTS (
+    SELECT 1 FROM f10_rtc_devices WHERE f10_rtc_devices.session_id = auth_sessions.session_id
+  ) THEN 'rtc' END`;
+
   const getSessionRowById = SqlSchema.findOneOption({
     Request: GetAuthSessionByIdInput,
     Result: AuthSessionRawDbRow,
@@ -291,7 +299,8 @@ export const make = Effect.gen(function* () {
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
           revoked_at AS "revokedAt",
-          proof_key_thumbprint AS "proofKeyThumbprint"
+          proof_key_thumbprint AS "proofKeyThumbprint",
+          ${rtcTransport} AS "transport"
         FROM auth_sessions
         WHERE session_id = ${sessionId}
       `,
@@ -336,10 +345,15 @@ export const make = Effect.gen(function* () {
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
           revoked_at AS "revokedAt",
-          proof_key_thumbprint AS "proofKeyThumbprint"
+          proof_key_thumbprint AS "proofKeyThumbprint",
+          NULL AS "transport"
         FROM auth_sessions
         WHERE revoked_at IS NULL
           AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
+          -- Paired over Node's RTC before f10-gateway: nothing resumes these any more.
+          AND NOT EXISTS (
+            SELECT 1 FROM f10_rtc_devices WHERE f10_rtc_devices.session_id = auth_sessions.session_id
+          )
         ORDER BY issued_at DESC, session_id DESC
       `,
   });

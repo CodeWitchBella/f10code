@@ -21,9 +21,13 @@ export const PersistedServerRuntimeState = Schema.Struct({
   ownerId: Schema.optional(Schema.String),
   host: Schema.optional(Schema.String),
   privateNetworkOnly: Schema.optional(Schema.Boolean),
+  // 0: the server has no TCP port. Written rather than left out, because CLIs before that change
+  // require it and would take such a server for a stopped one; they reach it over `socketPath`.
   port: Schema.Int,
   origin: Schema.String,
   connectTunnel: Schema.optional(RuntimeConnectTunnel),
+  // Under f10-gateway host commands dial this socket instead of the origin.
+  socketPath: Schema.optional(Schema.String),
   // Dev is single-origin: browsers must pair through this URL, not `origin`.
   devUrl: Schema.optional(Schema.String),
   startedAt: Schema.String,
@@ -59,6 +63,12 @@ const decodePersistedServerRuntimeState = Schema.decodeUnknownEffect(
   Schema.fromJsonString(PersistedServerRuntimeState),
 );
 
+/**
+ * Stands in for the origin of a server without a port, as the Host of requests over its socket.
+ * Never a loopback name, which hostname checks could trust or a client could dial.
+ */
+export const NO_PORT_ORIGIN = "http://f10-server.invalid";
+
 const runtimeOriginForConfig = (
   config: Pick<ServerConfig.ServerConfig["Service"], "host">,
   port: number,
@@ -73,7 +83,10 @@ export const makePersistedServerRuntimeState = (input: {
     ServerConfig.ServerConfig["Service"],
     "host" | "privateNetworkOnly" | "devUrl"
   >;
-  readonly port: number;
+  /** Undefined when the server listens on no TCP port. */
+  readonly port: number | undefined;
+  /** The host CLI socket, only once it listens. */
+  readonly socketPath?: string | undefined;
   readonly serviceManaged?: boolean;
   readonly managedPolicy?: PersistedServerRuntimeState["managedPolicy"];
 }): Effect.Effect<PersistedServerRuntimeState> =>
@@ -82,8 +95,10 @@ export const makePersistedServerRuntimeState = (input: {
     pid: process.pid,
     ...(input.config.host ? { host: input.config.host } : {}),
     ...(input.config.privateNetworkOnly ? { privateNetworkOnly: true } : {}),
-    port: input.port,
-    origin: runtimeOriginForConfig(input.config, input.port),
+    port: input.port ?? 0,
+    origin:
+      input.port === undefined ? NO_PORT_ORIGIN : runtimeOriginForConfig(input.config, input.port),
+    ...(input.socketPath ? { socketPath: input.socketPath } : {}),
     ...(input.config.devUrl ? { devUrl: input.config.devUrl.toString() } : {}),
     startedAt: DateTime.formatIso(now),
     ...(input.serviceManaged ? { serviceManaged: true } : {}),

@@ -33,6 +33,7 @@ import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
+  mcpAppContentSecurityPolicy,
   MCP_APP_MAX_HTML_BYTES,
 } from "@t3tools/shared/mcpApp";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -42,7 +43,12 @@ import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
-import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
+import { HTML_PAGE_GUARD_SCRIPT } from "@t3tools/shared/htmlPageGuard";
+import {
+  FILE_PREVIEW_SCROLL_SCRIPT,
+  HTML_LINK_SCRIPT,
+  htmlNoNetworkPolicy,
+} from "@t3tools/shared/htmlRender";
 
 import { openMediaFile } from "./assets/MediaFile.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -67,7 +73,7 @@ describe("MCP app asset responses", () => {
         const file = path.join(directory, "app.html");
         const html = injectMcpAppCsp(
           "<html><head><script>vendor()</script></head><body>☃</body></html>",
-          undefined,
+          { connectDomains: ["https://api.test"] },
         );
         yield* fs.writeFileString(file, html);
         const proof = "document-proof";
@@ -84,7 +90,7 @@ describe("MCP app asset responses", () => {
           const expected = injectMcpAppDocumentBootstrap(
             injectMcpAppCookieBootstrap(injectMcpAppThemeBootstrap(html)),
             proof,
-          );
+          ).replace("<!doctype html>", () => `<!doctype html>${HTML_PAGE_GUARD_SCRIPT}`);
           expect(response.status).toBe(200);
           expect(response.headers.get("content-length")).toBe(
             String(new TextEncoder().encode(expected).byteLength),
@@ -94,7 +100,10 @@ describe("MCP app asset responses", () => {
           expect(response.headers.get("cache-control")).toBe("private, no-store");
           expect(response.headers.get("referrer-policy")).toBe("no-referrer");
           expect(response.headers.get("content-security-policy")).toBe(
-            "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+            `sandbox allow-scripts allow-forms allow-popups allow-downloads; ${mcpAppContentSecurityPolicy({ connectDomains: ["https://api.test"] })}`,
+          );
+          expect(response.headers.get("connection-allowlist")).toBe(
+            '("https://api.test/*");redirects=allow',
           );
           expect(yield* Effect.promise(() => response.text())).toBe(
             method === "HEAD" ? "" : expected,
@@ -111,14 +120,17 @@ describe("MCP app asset responses", () => {
               ...(download ? { renderIntent: "mcp-app" as const } : {}),
             }),
           );
-          expect(yield* Effect.promise(() => response.text())).toBe(html);
+          expect(response.headers.has("connection-allowlist")).toBe(false);
+          expect(yield* Effect.promise(() => response.text())).toBe(
+            download ? html : html + HTML_LINK_SCRIPT,
+          );
         }
       }).pipe(Effect.provide(layerFileResponse)),
   );
 });
 
 describe("workspace page preview responses", () => {
-  it.effect("append the scroll script only to inline HTML previews", () =>
+  it.effect("append their scripts only to inline HTML previews", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -137,20 +149,33 @@ describe("workspace page preview responses", () => {
       const response = HttpServerResponse.toWeb(
         yield* assetFileResponse({ path: page, renderIntent: "file-preview" }, "bytes=0-1"),
       );
-      const expected = html + FILE_PREVIEW_SCROLL_SCRIPT;
+      const expected = html + FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT;
       expect(response.status).toBe(200);
       expect(response.headers.get("content-length")).toBe(
         String(new TextEncoder().encode(expected).byteLength),
       );
       expect(yield* Effect.promise(() => response.text())).toBe(expected);
       expect(yield* read({ path: page, renderIntent: "file-preview", download: true })).toBe(html);
-      expect(yield* read({ path: page })).toBe(html);
+      expect(yield* read({ path: page })).toBe(html + HTML_LINK_SCRIPT);
+      // Without it first, a framed page can reach the network.
+      const guarded = html.replace("<html>", () => `${HTML_PAGE_GUARD_SCRIPT}<html>`);
+      expect(yield* read({ path: page, framed: true })).toBe(guarded + HTML_LINK_SCRIPT);
+      expect(yield* read({ path: page, framed: true, renderIntent: "file-preview" })).toBe(
+        guarded + FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT,
+      );
+      yield* fs.writeFileString(page, "<!--><script>1</script><!doctype html>");
+      expect(yield* read({ path: page, framed: true })).toBe(
+        `${HTML_PAGE_GUARD_SCRIPT}<!--><script>1</script><!doctype html>${HTML_LINK_SCRIPT}`,
+      );
       expect(yield* read({ path: style, renderIntent: "file-preview" })).toBe("body{}");
 
+      yield* fs.writeFileString(page, html);
       const render = { path: page, htmlRenderScript: "<script>1</script>" };
       const rendered = HttpServerResponse.toWeb(yield* assetFileResponse(render));
       const ifNoneMatch = rendered.headers.get("etag")!;
-      expect(yield* Effect.promise(() => rendered.text())).toBe(html + render.htmlRenderScript);
+      expect(yield* Effect.promise(() => rendered.text())).toBe(
+        html + HTML_LINK_SCRIPT + render.htmlRenderScript,
+      );
       const revalidate = (asset: Parameters<typeof assetFileResponse>[0]) =>
         assetFileResponse(asset, undefined, undefined, "GET", false, { ifNoneMatch });
       expect((yield* revalidate(render)).status).toBe(304);
@@ -728,6 +753,7 @@ it.layer(
         expect(response.headers["cache-control"]).toBe("no-cache");
         expect(response.headers["content-security-policy"]).toBe("frame-ancestors 'none'");
         expect(response.headers["x-frame-options"]).toBe("DENY");
+        expect(response.headers["x-dns-prefetch-control"]).toBe("off");
         expect(response.headers["etag"]).toBeUndefined();
         expect(response.headers["last-modified"]).toBeUndefined();
       }
@@ -1023,7 +1049,7 @@ describe("asset conditional requests", () => {
         const firstModified = DateTime.toDateUtc(DateTime.makeUnsafe("2026-02-01T00:00:00.000Z"));
         const expectedEtag = (html: string, script = FILE_PREVIEW_SCROLL_SCRIPT) =>
           digest
-            .digestHex(Digest.sha256, new TextEncoder().encode(html + script))
+            .digestHex(Digest.sha256, new TextEncoder().encode(html + script + HTML_LINK_SCRIPT))
             .pipe(Effect.map((hash) => `W/"fp-${hash.slice(0, 32)}"`));
 
         yield* fs.writeFileString(page, "<h1>v1</h1>");
@@ -1040,7 +1066,7 @@ describe("asset conditional requests", () => {
         expect(etagV1).toBe(yield* expectedEtag("<h1>v1</h1>"));
         expect(etagV1).not.toBe(yield* expectedEtag("<h1>v1</h1>", ""));
         expect(yield* Effect.promise(() => initial.text())).toBe(
-          "<h1>v1</h1>" + FILE_PREVIEW_SCROLL_SCRIPT,
+          "<h1>v1</h1>" + FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT,
         );
 
         const head = HttpServerResponse.toWeb(
@@ -1054,7 +1080,10 @@ describe("asset conditional requests", () => {
         expect(head.status).toBe(200);
         expect(head.headers.get("etag")).toBe(etagV1);
         expect(head.headers.get("content-length")).toBe(
-          String(new TextEncoder().encode("<h1>v1</h1>" + FILE_PREVIEW_SCROLL_SCRIPT).byteLength),
+          String(
+            new TextEncoder().encode("<h1>v1</h1>" + FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT)
+              .byteLength,
+          ),
         );
         expect(yield* Effect.promise(() => head.text())).toBe("");
 
@@ -1116,7 +1145,7 @@ describe("asset conditional requests", () => {
         expect(scriptChanged.status).toBe(200);
         expect(scriptChanged.headers.get("etag")).toBe(etagV1);
         expect(yield* Effect.promise(() => scriptChanged.text())).toBe(
-          "<h1>v1</h1>" + FILE_PREVIEW_SCROLL_SCRIPT,
+          "<h1>v1</h1>" + FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT,
         );
 
         // Same-length replacement with an unchanged mtime must still invalidate the ETag.
@@ -1141,7 +1170,7 @@ describe("asset conditional requests", () => {
         expect(etagV2).toBe(yield* expectedEtag("<h1>v2</h1>"));
         expect(etagV2).not.toBe(etagV1);
         expect(yield* Effect.promise(() => updated.text())).toBe(
-          "<h1>v2</h1>" + FILE_PREVIEW_SCROLL_SCRIPT,
+          "<h1>v2</h1>" + FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT,
         );
 
         const unchangedV2 = HttpServerResponse.toWeb(
@@ -1624,6 +1653,10 @@ describe("assetResponseHeaders", () => {
         "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       );
     }
+    expect(assetResponseHeaders("/attachments/page", { mimeType: "text/xsl" })).toHaveProperty(
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    );
     expect(assetResponseHeaders("/workspace/photo.png")).not.toHaveProperty(
       "Content-Security-Policy",
     );
@@ -1633,7 +1666,8 @@ describe("assetResponseHeaders", () => {
     for (const name of ["page.html", "page.HTM", "page.shtml"]) {
       expect(assetResponseHeaders(`/workspace/${name}`)).toMatchObject({
         "Content-Type": "text/html; charset=utf-8",
-        "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+        "Content-Security-Policy": `sandbox allow-scripts allow-forms allow-popups allow-downloads; ${htmlNoNetworkPolicy()}`,
+        "X-DNS-Prefetch-Control": "off",
       });
     }
     expect(assetResponseHeaders("/workspace/page.xhtml")).toMatchObject({
@@ -1659,7 +1693,7 @@ describe("assetResponseHeaders", () => {
       assetResponseHeaders("/attachments/upload.bin", { mimeType: "text/html" }),
     ).toMatchObject({
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+      "Content-Security-Policy": expect.stringContaining("default-src 'none'"),
     });
   });
 

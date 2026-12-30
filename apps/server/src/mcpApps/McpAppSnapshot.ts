@@ -7,6 +7,7 @@ import {
   readMcpAppCsp,
   readMcpAppPermissions,
   type McpAppReference,
+  withoutDeviceLoopback,
 } from "@t3tools/shared/mcpApp";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -52,6 +53,8 @@ export const snapshotMcpApp = Effect.fn("McpAppSnapshot.snapshot")(function* (in
   readonly tool: string;
   readonly resourceUri: string;
   readonly contents: ReadonlyArray<unknown>;
+  /** The app comes from a VM thread's guest. */
+  readonly vm?: boolean;
 }) {
   if (!input.resourceUri.startsWith(MCP_APP_RESOURCE_SCHEME)) return undefined;
   const document = readMcpAppDocument(input.contents, input.resourceUri);
@@ -75,7 +78,8 @@ export const snapshotMcpApp = Effect.fn("McpAppSnapshot.snapshot")(function* (in
   if (attachmentId === null || filePath === null) return undefined;
   const html = document.html;
   const ui = Predicate.isObject(document.meta) ? document.meta : {};
-  const csp = readMcpAppCsp(ui.csp);
+  const declared = readMcpAppCsp(ui.csp);
+  const csp = input.vm === true ? withoutDeviceLoopback(declared) : declared;
   const fileSystem = yield* FileSystem.FileSystem;
   // Failed or interrupted writes remove documents that thread deletion cannot yet find.
   yield* fileSystem

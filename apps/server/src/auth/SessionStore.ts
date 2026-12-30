@@ -1,5 +1,4 @@
 import {
-  AuthAdministrativeClientScopes,
   AuthStandardClientScopes,
   AuthEnvironmentScopes,
   AuthWebSocketTicketUse,
@@ -24,6 +23,9 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as GatewayGuests from "../gateway/GatewayGuests.ts";
+import * as GatewaySessions from "../gateway/GatewaySessions.ts";
+import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import type {
   ServerAuthInternalError,
@@ -474,6 +476,15 @@ export class SessionStore extends Context.Service<
       sessionId: AuthSessionId,
       proofKeyThumbprint?: string,
     ) => Effect.Effect<void, SessionCredentialVerificationError>;
+    /** A live socket's session as stored now: renewal moves its expiry, revocation removes it. */
+    readonly currentGrant: (sessionId: AuthSessionId) => Effect.Effect<
+      Option.Option<{
+        readonly method: ServerAuthSessionMethod;
+        readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+        readonly expiresAt: DateTime.DateTime;
+      }>,
+      SessionCredentialVerificationError
+    >;
     readonly revoke: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<boolean, SessionCredentialInternalError>;
@@ -565,6 +576,7 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
+  const gatewaySessions = yield* GatewaySessions.GatewaySessions;
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -589,7 +601,7 @@ const make = Effect.gen(function* () {
       .createIfAbsent({
         sessionId: devAuth.sessionId,
         subject: "reusable-dev-token",
-        scopes: AuthAdministrativeClientScopes,
+        scopes: AuthStandardClientScopes,
         method: "browser-session-cookie",
         client: {
           label: "Reusable dev token",
@@ -621,10 +633,20 @@ const make = Effect.gen(function* () {
       sessionId,
     }).pipe(Effect.asVoid);
 
+  // F10 has no T3 Connect: its sessions stay unknown even if the startup sweep could not revoke them.
+  const getSessionRow = (input: AuthSessions.GetAuthSessionByIdInput) =>
+    authSessions
+      .getById(input)
+      .pipe(
+        Effect.map(
+          Option.filter((row) => row.subject !== AuthPairingLinks.RETIRED_CONNECT_SUBJECT),
+        ),
+      );
+
   const loadActiveSession = Effect.fn("SessionStore.loadActiveSession")(function* (
     sessionId: AuthSessionId,
   ) {
-    const row = yield* authSessions.getById({ sessionId });
+    const row = yield* getSessionRow({ sessionId });
     if (Option.isNone(row) || row.value.revokedAt !== null) {
       return Option.none<AuthClientSession>();
     }
@@ -649,11 +671,15 @@ const make = Effect.gen(function* () {
         ...(row.value.proofKeyThumbprint
           ? { proofKeyThumbprint: row.value.proofKeyThumbprint }
           : {}),
+        ...(row.value.transport === undefined ? {} : { transport: row.value.transport }),
       }),
     );
   });
 
+  // The gateway tracks its devices' presence; Node's rows and access stream don't list them.
   const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
+    gatewaySessions.owns(sessionId) ? Effect.void : markRowConnected(sessionId);
+  const markRowConnected = (sessionId: AuthSessionId) =>
     Ref.modify(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const wasDisconnected = !next.has(sessionId);
@@ -688,6 +714,8 @@ const make = Effect.gen(function* () {
     );
 
   const markDisconnected: SessionStore["Service"]["markDisconnected"] = (sessionId) =>
+    gatewaySessions.owns(sessionId) ? Effect.void : markRowDisconnected(sessionId);
+  const markRowDisconnected = (sessionId: AuthSessionId) =>
     Ref.update(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const remaining = (next.get(sessionId) ?? 0) - 1;
@@ -834,14 +862,12 @@ const make = Effect.gen(function* () {
   const verify: SessionStore["Service"]["verify"] = Effect.fn("SessionStore.verify")(
     function* (token) {
       if (devAuth?.matches(token)) {
-        const row = yield* authSessions
-          .getById({ sessionId: devAuth.sessionId })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new SessionCredentialVerificationError({ sessionId: devAuth.sessionId, cause }),
-            ),
-          );
+        const row = yield* getSessionRow({ sessionId: devAuth.sessionId }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new SessionCredentialVerificationError({ sessionId: devAuth.sessionId, cause }),
+          ),
+        );
         if (Option.isNone(row)) {
           return yield* new UnknownSessionTokenError({ sessionId: devAuth.sessionId });
         }
@@ -894,13 +920,11 @@ const make = Effect.gen(function* () {
       // reissued, so the session row holds its deadline, not the token.
       const rowHoldsDeadline = claims.plk === 1;
 
-      const row = yield* authSessions
-        .getById({ sessionId: claims.sid })
-        .pipe(
-          Effect.mapError(
-            (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
-          ),
-        );
+      const row = yield* getSessionRow({ sessionId: claims.sid }).pipe(
+        Effect.mapError(
+          (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
+        ),
+      );
       if (Option.isNone(row)) {
         return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
       }
@@ -943,6 +967,11 @@ const make = Effect.gen(function* () {
   const verifyActive: SessionStore["Service"]["verifyActive"] = Effect.fn(
     "SessionStore.verifyActive",
   )(function* (sessionId) {
+    // The gateway keeps its devices' sessions; they have no row here.
+    if (gatewaySessions.owns(sessionId)) {
+      if (Option.isSome(yield* gatewaySessions.currentGrant(sessionId))) return;
+      return yield* new UnknownSessionTokenError({ sessionId });
+    }
     const row = yield* authSessions
       .getById({ sessionId })
       .pipe(
@@ -978,7 +1007,7 @@ const make = Effect.gen(function* () {
         onlyIfExpiresBy: DateTime.subtract(expiresAt, { milliseconds: Duration.toMillis(step) }),
       });
       if (!extended) {
-        const row = yield* authSessions.getById({ sessionId });
+        const row = yield* getSessionRow({ sessionId });
         return Option.filter(
           Option.map(row, (current) => current.expiresAt),
           (current) =>
@@ -1013,13 +1042,11 @@ const make = Effect.gen(function* () {
       if (claims.rnw !== 1 || claims.jkt !== input.proofKeyThumbprint) {
         return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
       }
-      const row = yield* authSessions
-        .getById({ sessionId: claims.sid })
-        .pipe(
-          Effect.mapError(
-            (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
-          ),
-        );
+      const row = yield* getSessionRow({ sessionId: claims.sid }).pipe(
+        Effect.mapError(
+          (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
+        ),
+      );
       if (Option.isNone(row)) {
         return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
       }
@@ -1150,13 +1177,11 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const row = yield* authSessions
-      .getById({ sessionId: claims.sid })
-      .pipe(
-        Effect.mapError(
-          (cause) => new WebSocketTokenVerificationError({ sessionId: claims.sid, cause }),
-        ),
-      );
+    const row = yield* getSessionRow({ sessionId: claims.sid }).pipe(
+      Effect.mapError(
+        (cause) => new WebSocketTokenVerificationError({ sessionId: claims.sid, cause }),
+      ),
+    );
     if (Option.isNone(row)) {
       return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
     }
@@ -1208,6 +1233,7 @@ const make = Effect.gen(function* () {
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
           ...(row.proofKeyThumbprint ? { proofKeyThumbprint: row.proofKeyThumbprint } : {}),
+          ...(row.transport === undefined ? {} : { transport: row.transport }),
         }),
       );
     },
@@ -1290,22 +1316,43 @@ const make = Effect.gen(function* () {
     return revokedSessionIds.length;
   });
 
+  const currentGrant: SessionStore["Service"]["currentGrant"] = Effect.fn(
+    "SessionStore.currentGrant",
+  )(function* (sessionId) {
+    if (gatewaySessions.owns(sessionId)) return yield* gatewaySessions.currentGrant(sessionId);
+    const row = yield* getSessionRow({ sessionId }).pipe(
+      Effect.mapError((cause) => new SessionCredentialVerificationError({ sessionId, cause })),
+    );
+    const now = yield* DateTime.now;
+    if (
+      Option.isNone(row) ||
+      row.value.revokedAt !== null ||
+      row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds
+    ) {
+      return Option.none();
+    }
+    return Option.some({
+      method: row.value.method,
+      scopes: row.value.scopes,
+      expiresAt: row.value.expiresAt,
+    });
+  });
+
   const awaitInvalidation = Effect.fn(function* (
     sessionId: AuthSessionId,
     proofKeyThumbprint?: string,
   ) {
+    if (gatewaySessions.owns(sessionId)) return yield* gatewaySessions.awaitInvalidation(sessionId);
     return yield* Effect.scoped(
       Effect.gen(function* () {
         // Subscribe before reading: revocation can race with the WebSocket upgrade.
         const subscription = yield* PubSub.subscribe(changesPubSub);
         const readRow = (id: AuthSessionId) =>
-          authSessions
-            .getById({ sessionId: id })
-            .pipe(
-              Effect.mapError(
-                (cause) => new SessionCredentialVerificationError({ sessionId: id, cause }),
-              ),
-            );
+          getSessionRow({ sessionId: id }).pipe(
+            Effect.mapError(
+              (cause) => new SessionCredentialVerificationError({ sessionId: id, cause }),
+            ),
+          );
         const original = yield* readRow(sessionId);
         if (Option.isNone(original)) return;
         // Media tickets carry no proof key, so their streams follow the session's own.
@@ -1383,6 +1430,7 @@ const make = Effect.gen(function* () {
     verifyWebSocketToken,
     listActive,
     awaitInvalidation,
+    currentGrant,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
     },
@@ -1395,4 +1443,7 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(SessionStore, make).pipe(Layer.provideMerge(AuthSessions.layer));
+export const layer = Layer.effect(SessionStore, make).pipe(
+  Layer.provideMerge(AuthSessions.layer),
+  Layer.provideMerge(Layer.merge(GatewaySessions.layer, GatewayGuests.layer)),
+);

@@ -11,8 +11,6 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   EnvironmentAuthorizationError,
@@ -31,6 +29,7 @@ import {
 import { ProjectMutation } from "@t3tools/contracts/project";
 import { ProviderInstanceMutation } from "@t3tools/contracts/providerInstance";
 import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import type { ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import { SecretRequestAnswerInput, SecretStorePastedInput } from "@t3tools/contracts/secretRequest";
 import {
   ServerSettingsPatch,
@@ -108,6 +107,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetDatabaseStorage]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetSettings]: AuthOrchestrationReadScope,
   [WS_METHODS.toolsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.threadsGetVmAccess]: AuthOrchestrationReadScope,
   // Other agents' configs can name private URLs and commands; only someone who manages agents sees them.
   [WS_METHODS.toolsAgentMcpServers]: AuthProvidersManageScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
@@ -162,8 +162,6 @@ export const RPC_REQUIRED_SCOPES = {
   // Delivery logs hold request bodies, so they need the same scope as the URL.
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: AuthOrchestrationOperateScope,
-  [WS_METHODS.cloudGetRelayClientStatus]: AuthRelayReadScope,
-  [WS_METHODS.cloudInstallRelayClient]: AuthRelayWriteScope,
   [WS_METHODS.pullRequestsList]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsListStats]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsFilterOptions]: AuthOrchestrationReadScope,
@@ -199,7 +197,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.pullRequestsReviewerCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsLabelCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.sourceControlLookupRepository]: AuthOrchestrationReadScope,
-  [WS_METHODS.sourceControlPublishHost]: AuthOrchestrationReadScope,
   [WS_METHODS.sourceControlAppAccess]: AuthOrchestrationReadScope,
   [WS_METHODS.sourceControlStarred]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeProjectClones]: AuthOrchestrationReadScope,
@@ -234,11 +231,13 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeVcsBranch]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsRefreshBranch]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeWorktreeSetup]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeVmState]: AuthOrchestrationReadScope,
   [WS_METHODS.worktreeSetupCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.subscribeResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.vcsRefreshStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.gitResolvePullRequest]: AuthOrchestrationReadScope,
   [WS_METHODS.vcsListRefs]: AuthOrchestrationReadScope,
+  [WS_METHODS.vcsVmLocalChanges]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetBranchCommits]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetDiffPreview]: AuthFilesystemReadScope,
   [WS_METHODS.reviewGetDiffFileContents]: AuthFilesystemReadScope,
@@ -276,9 +275,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeServerConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,
-} as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
+  // Any session may read its own grants: it answers only for the caller, as /api/auth/session does.
+  [WS_METHODS.authGetSession]: null,
+} as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope | null>>;
 
-export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {
+export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope | null {
   if (!Object.hasOwn(RPC_REQUIRED_SCOPES, method)) {
     throw new Error(`RPC method ${method} has no declared authorization scope.`);
   }
@@ -342,6 +343,29 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   }
 };
 
+/**
+ * Choosing what a VM thread may reach takes what changing its settings does, wherever it is
+ * chosen. MCP switches count since they turn on servers that run on the host. A
+ * `thread.tool-overrides.set` replaces them whether it changes them or not, which only
+ * ThreadMessageIntake.dispatchCommand can tell.
+ */
+const choosesVmAccess = (method: string, payload: unknown): boolean => {
+  if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
+    return (payload as OrchestrationV2ThreadLaunchInput).vmAccess !== undefined;
+  }
+  if (method === WS_METHODS.scheduledTasksUpsert) {
+    return (payload as ScheduledTaskUpsertInput).vmAccess !== undefined;
+  }
+  if (method !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand) return false;
+  const command = payload as OrchestrationV2Command;
+  return command.type === "thread.create" && command.toolOverrides?.mcpServers !== undefined;
+};
+
+/** What it brings into the VM, whoever works in the thread can read there. */
+const bringsHostFiles = (method: string, payload: unknown): boolean =>
+  method === ORCHESTRATION_V2_WS_METHODS.launchThread &&
+  (payload as OrchestrationV2ThreadLaunchInput).localChanges !== undefined;
+
 const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
@@ -358,6 +382,7 @@ const requiredScopesForRpcCall = (
       resource._tag === "workspace-file" ||
       resource._tag === "media-file" ||
       resource._tag === "draft-workspace-file" ||
+      resource._tag === "vm-workspace-file" ||
       (resource._tag === "native-app-icon" && resource.app._tag === "app-path")
         ? AuthFilesystemReadScope
         : AuthOrchestrationReadScope,
@@ -388,10 +413,15 @@ const requiredScopesForRpcCall = (
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));
   }
   const guarded = clientRpcRequiredScopes(method, payload);
-  const scopes = guarded.length > 0 ? guarded : [requiredScopeForRpcMethod(method)];
-  return sendsProviderSignOutPrompt(method, payload)
-    ? [...scopes, AuthProvidersManageScope]
-    : scopes;
+  const declared = requiredScopeForRpcMethod(method);
+  const scopes = guarded.length > 0 ? guarded : declared === null ? [] : [declared];
+  return [
+    ...scopes,
+    ...(sendsProviderSignOutPrompt(method, payload) || choosesVmAccess(method, payload)
+      ? [AuthProvidersManageScope]
+      : []),
+    ...(bringsHostFiles(method, payload) ? [AuthFilesystemReadScope] : []),
+  ];
 };
 
 /**

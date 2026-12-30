@@ -24,6 +24,8 @@ import { isWithinRoot } from "./KnownWorkspaces.ts";
 import { withWorkspaceLease } from "./workspaceLease.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import { TerminalCwdRecovery } from "../terminal/Manager.ts";
+import { vmThreadPlace, vmThreadPty, VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
 export class WorktreeRecreateError extends Schema.TaggedError<WorktreeRecreateError>()(
   "WorktreeRecreateError",
@@ -65,6 +67,7 @@ interface WorktreeThread {
   readonly worktreePath: string | null;
   readonly branch: string | null;
   readonly linkOrigin?: OrchestrationV2LinkOrigin | undefined;
+  readonly isolation?: "vm" | undefined;
 }
 
 // Only folders holding nothing but leftovers are cleared, never user files.
@@ -609,6 +612,8 @@ export const makePrepareTerminalLaunch = Effect.fn(
 ) {
   const path = yield* Path.Path;
   const worktreeRestore = yield* ThreadWorktreeRestore;
+  const vmWorkspace = yield* VmThreadWorkspace;
+  const vmRuntime = yield* VmRuntime;
   return Effect.fn("restoreMissingWorktree.prepareTerminalLaunch")(function* <
     Input extends {
       readonly threadId: string;
@@ -619,13 +624,37 @@ export const makePrepareTerminalLaunch = Effect.fn(
     const thread = yield* getThreadShell(ThreadId.make(input.threadId)).pipe(
       Effect.orElseSucceed(() => null),
     );
+    if (thread?.isolation === "vm") {
+      const place = vmThreadPlace(thread);
+      return {
+        input: {
+          ...input,
+          ...(input.cwd === undefined ? {} : { cwd: place.folder }),
+          worktreePath: null,
+          env: undefined,
+          providerInstanceId: undefined,
+        },
+        recover: TerminalCwdRecovery.defaultValue(),
+        pty: vmThreadPty(
+          place,
+          vmWorkspace.prepare(place).pipe(
+            // The terminal is where the user can commit what keeps the branch from being checked
+            // out, or save files from a broken checkout.
+            Effect.catchTags({
+              VmThreadUncommittedError: () => vmRuntime.ensure(place.vmId),
+              VmThreadCheckoutError: () => vmRuntime.ensure(place.vmId),
+            }),
+          ),
+        ),
+      };
+    }
     const worktreePath = thread?.worktreePath ?? null;
     if (
       thread === null ||
       worktreePath === null ||
       !isWithinRoot(path, path.resolve(input.cwd ?? worktreePath), worktreePath)
     ) {
-      return { input, recover: TerminalCwdRecovery.defaultValue() };
+      return { input, recover: TerminalCwdRecovery.defaultValue(), pty: undefined };
     }
     const recover = (error: TerminalCwdNotFoundError) =>
       worktreeRestore.restoreLeased(thread).pipe(
@@ -638,6 +667,6 @@ export const makePrepareTerminalLaunch = Effect.fn(
         ),
       );
     // The lease must cover the worktree root, even when the terminal opens in a subdirectory.
-    return { input: { ...input, worktreePath }, recover };
+    return { input: { ...input, worktreePath }, recover, pty: undefined };
   });
 });

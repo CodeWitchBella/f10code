@@ -5,6 +5,7 @@
   "settings": {
     "addProjectBaseDirectory": { "value": "", "locked": true },
     "agentFeedback": { "value": { "mode": "off" }, "locked": true },
+    "allowNonEssentialConnections": { "value": false, "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
     "automaticGitFetchInterval": { "value": 30000, "locked": true },
@@ -74,7 +75,6 @@
     "providerModelPreferences": { "value": null, "locked": true },
     "pullRequestMergeMethod": { "value": "squash", "locked": true },
     "removeAgentCreditsOnMerge": { "value": false, "locked": true },
-    "requireConnectDeviceApproval": { "value": true, "locked": true },
     "responseStreamingMode": { "value": "paragraph", "locked": true },
     "reviewGuideInstructions": { "value": "", "locked": true },
     "reviewGuideModelSelection": { "value": null, "locked": true },
@@ -142,6 +142,19 @@
       "locked": true
     },
     "usagePriceOverrides": { "value": {}, "locked": true },
+    "vm": { "value": {}, "locked": true },
+    "vmForgeAccess": { "value": "off", "locked": true },
+    "vmNetworkAllowlist": {
+      "value": ["github.com", { "host": "registry.npmjs.org", "registry": "npm", "audit": false }],
+      "locked": true
+    },
+    "vmNetworkCredentials": { "value": {}, "locked": true },
+    "vmReadableProjects": { "value": [], "locked": true },
+    "vmRunningTasks": { "value": 4, "locked": true },
+    "vmSetup": { "value": { "copy": [], "run": "" }, "locked": true },
+    "vmTaskDepth": { "value": 2, "locked": true },
+    "vmTaskStartsPerHour": { "value": 30, "locked": true },
+    "vmTaskVms": { "value": 2, "locked": true },
     "workflowSkippedRunsKept": { "value": 500, "locked": true },
     "workflowsEnabled": { "value": false, "locked": true },
     "worktreeCleanup": { "value": { "mode": "off" }, "locked": true },

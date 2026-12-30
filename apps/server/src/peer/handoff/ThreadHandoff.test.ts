@@ -38,6 +38,7 @@ import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
+import { HostThreads } from "../../hostThreads.ts";
 import * as ServerHttp from "../../http.ts";
 import * as McpHttpServer from "../../mcp/McpHttpServer.ts";
 import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore.ts";
@@ -57,6 +58,7 @@ import * as McpToolkitSupport from "../../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { MachineLinking } from "../../machineLinking.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
@@ -303,9 +305,16 @@ const makeLaptop = (
   taskFolder?: TaskFolder,
   // Runs after each settle reads a thread's turns, before it acts on them.
   afterSettleReadsTurns?: Effect.Effect<void>,
+  hostThreads = true,
+  machineLinking = true,
 ) =>
   Effect.gen(function* () {
-    const linking = yield* layerLinkingEnvironment(laptop).pipe(Layer.build);
+    const linking = yield* layerLinkingEnvironment(
+      laptop,
+      undefined,
+      undefined,
+      Layer.merge(ServerSettings.layerTest(), Layer.succeed(MachineLinking, machineLinking)),
+    ).pipe(Layer.build);
     const path = yield* Path.Path;
     const core = yield* layerOrchestration("laptop", laptopRepo, captured, holdTurn).pipe(
       Layer.provideMerge(
@@ -410,6 +419,7 @@ const makeLaptop = (
             ),
           );
     const layerHere = ThreadHandoff.layer.pipe(
+      Layer.provide(Layer.succeed(HostThreads, hostThreads)),
       Layer.provideMerge(forwarding),
       Layer.provide(handoffGit),
       Layer.provide(layerTaskFolders),
@@ -1319,6 +1329,50 @@ it.live("a move a restart left on an archived thread settles once it is unarchiv
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("a move whose import reply was lost ends in a build without machine linking", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { laptopRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const a = yield* makeLaptop(
+        laptopRepo,
+        turns,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+        false,
+      );
+      yield* seedThread(a, laptopRepo);
+      yield* a.orchestrator.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("command:handoff:fenced"),
+        threadId,
+        expected: null,
+        handoff: {
+          state: "departing",
+          handoffId: "fenced-move",
+          environmentId: box.environmentId,
+          label: "Box",
+          confirmingImport: true,
+        },
+      });
+      yield* a.handoff.start_();
+      const { thread } = yield* until(
+        a.orchestrator,
+        threadId,
+        ({ thread }) => thread.handoff?.state === "failed",
+      );
+      expect(thread.handoff).toMatchObject({
+        lastError: expect.stringContaining("Box may have a copy of this thread"),
+      });
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("a stalled upload does not block another thread's accepted move", () =>
   Effect.gen(function* () {
     const nativeFetch = yield* FetchHttpClient.Fetch;
@@ -1856,3 +1910,6 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );
+
+import "./ThreadHandoff.vm.testkit.ts";
+export { box, modelSelection, makeRepos, layerTestHost, serveBox, makeLaptop, threadId };

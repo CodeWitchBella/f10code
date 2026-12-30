@@ -5,21 +5,32 @@ import * as Mime from "effect/http/Mime";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
-import { isDevProxiedPath } from "@t3tools/shared/devProxy";
+import {
+  connectionAllowlistHeaders,
+  isAppReservedPath,
+  isDevProxiedPath,
+} from "@t3tools/shared/devProxy";
 import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
   injectMcpAppThemeBootstrap,
+  mcpAppConnectionAllowlist,
+  mcpAppContentSecurityPolicy,
   MCP_APP_MAX_HTML_BYTES,
+  readStoredMcpAppCsp,
 } from "@t3tools/shared/mcpApp";
+import { guardHtmlPage, HTML_PAGE_GUARD_SCRIPT } from "@t3tools/shared/htmlPageGuard";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
+  HTML_LINK_SCRIPT,
+  htmlNoNetworkPolicy,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
   HTML_RENDER_SELECTION_PARAM,
   HTML_RENDER_SELECTION_SCRIPT,
 } from "@t3tools/shared/htmlRender";
-import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
+import { pageNetworkHeaders, vmMcpAppCsp } from "@t3tools/shared/pageNetwork";
+import { hostPreviewMimeTypeFromExtension, isEpubReaderPath } from "@t3tools/shared/filePreview";
 import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import {
   DESKTOP_READINESS_CHALLENGE_MAX_LENGTH,
@@ -61,7 +72,9 @@ import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 
 import * as ServerConfig from "./config.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
+import { vmAppAllowlist, vmPageAllowlist } from "./assets/vmPageNetwork.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
+import { vmFileResponse } from "./assets/vmFileResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
 import {
   ATTACHMENT_UPLOAD_ROUTE_PREFIX,
@@ -71,7 +84,6 @@ import {
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { isDirectRouteRequest } from "./auth/utils.ts";
-import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
 import {
   annotateEnvironmentRequest,
   failEnvironmentScopeRequired,
@@ -86,8 +98,14 @@ import {
   DESKTOP_RENDERER_ORIGINS,
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
-import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
+import {
+  httpByteRange,
+  matchesConditionalHeaders,
+  matchesIfNoneMatch,
+  weakFileEtag,
+} from "./httpConditional.ts";
 import { allowLongUpload } from "./httpResponseErrorGuard.ts";
+import { RtcChannelRequest } from "./rtc/RtcChannelRequest.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
@@ -95,10 +113,14 @@ const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
 const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 // Opaque origin blocks cookies, storage and API access while allowing scripts.
 // Agent HTML can open without a click, so disallow blocking modals.
-const HTML_CONTENT_SECURITY_POLICY =
-  "sandbox allow-scripts allow-forms allow-popups allow-downloads";
+const HTML_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-downloads";
+/**
+ * Ends the token in the address of a page an app shows itself. Browsers name a frame's requests
+ * (`Sec-Fetch-Dest`) only over HTTPS and on localhost, and a page can't leave its token's path.
+ */
+const FRAMED_TOKEN_SUFFIX = ".framed";
 
-const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$)/i;
+const XML_DOCUMENT_MIME_TYPE_PATTERN = /(?:\/xml(?:$|-)|\+xml$|^text\/xsl$)/i;
 // Proxies may strip disposition; force document-capable downloads to octet-stream.
 const DOWNLOAD_MIME_TYPE_PATTERN = /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/;
 const isSafeDownloadMimeType = (mimeType: string): boolean =>
@@ -140,6 +162,12 @@ export function assetResponseHeaders(
     readonly download?: boolean;
     readonly fileName?: string;
     readonly mimeType?: string;
+    readonly renderIntent?: "mcp-app" | "file-preview";
+    /** The CSP source of a project page's own files. */
+    readonly ownFiles?: string | undefined;
+    readonly framed?: boolean;
+    /** Only for a VM thread's `html_render` page or MCP app: the hosts it may reach. */
+    readonly vmAllowlist?: ReadonlyArray<string> | undefined;
   },
 ): Record<string, string> {
   const base = { "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" };
@@ -156,10 +184,36 @@ export function assetResponseHeaders(
   }
   const mimeType = inlineAssetMimeType(filePath, options?.mimeType);
   if (mimeType === "text/html") {
+    const { vmAllowlist } = options ?? {};
+    // Both headers or neither: the content policy alone leaves WebRTC and name lookups open.
+    const network =
+      vmAllowlist !== undefined && options?.framed ? pageNetworkHeaders(vmAllowlist) : null;
+    if (vmAllowlist !== undefined) {
+      // A stored copy would keep hosts that have left the allowlist.
+      base["Cache-Control"] = "private, no-store";
+    }
+    if (network !== null) {
+      return {
+        ...base,
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": `${HTML_SANDBOX}; ${network.contentPolicy}`,
+        "X-DNS-Prefetch-Control": "off",
+        "Connection-Allowlist": network.connectionAllowlist,
+      };
+    }
     return {
       ...base,
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": HTML_CONTENT_SECURITY_POLICY,
+      // An MCP app carries the policy its server declared.
+      ...(options?.renderIntent === "mcp-app"
+        ? { "Content-Security-Policy": HTML_SANDBOX, "X-DNS-Prefetch-Control": "off" }
+        : {
+            "Content-Security-Policy": `${HTML_SANDBOX}; ${htmlNoNetworkPolicy(options?.ownFiles)}`,
+            "X-DNS-Prefetch-Control": "off",
+            // The apps' frames and the phone apps' own views get these; a page of its own needs its
+            // links to open other sites.
+            ...(options?.framed ? connectionAllowlistHeaders(mimeType) : {}),
+          }),
     };
   }
   return {
@@ -167,30 +221,12 @@ export function assetResponseHeaders(
     "Content-Type": mimeType,
     // XML types render as documents, so they get the same policy as SVG.
     ...(XML_DOCUMENT_MIME_TYPE_PATTERN.test(mimeType)
-      ? { "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY }
+      ? {
+          "Content-Security-Policy": SVG_CONTENT_SECURITY_POLICY,
+          "X-DNS-Prefetch-Control": "off",
+          ...(options?.framed ? connectionAllowlistHeaders(mimeType) : {}),
+        }
       : {}),
-  };
-}
-
-function assetByteRange(header: string, size: bigint) {
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
-  if (!match || (!match[1] && !match[2])) return null;
-  const first = match[1] ? BigInt(match[1]) : null;
-  const last = match[2] ? BigInt(match[2]) : null;
-  if (first !== null && last !== null && last < first) return null;
-  if (size === 0n || (first !== null && first >= size) || (first === null && last === 0n)) {
-    return { _tag: "Unsatisfiable" as const };
-  }
-  const start = first ?? (last! >= size ? 0n : size - last!);
-  const end = first === null || last === null || last >= size ? size - 1n : last;
-  if (!Number.isSafeInteger(Number(start)) || !Number.isSafeInteger(Number(end))) {
-    return { _tag: "Unsatisfiable" as const };
-  }
-  return {
-    _tag: "Range" as const,
-    offset: start,
-    bytesToRead: end - start + 1n,
-    contentRange: `bytes ${start}-${end}/${size}`,
   };
 }
 
@@ -250,7 +286,7 @@ const filePreviewHashedResponse = Effect.fn("filePreviewHashedResponse")(functio
     headers["Accept-Ranges"] = "bytes";
   }
   if (options?.rangeHeader) {
-    const range = assetByteRange(options.rangeHeader, BigInt(body.byteLength));
+    const range = httpByteRange(options.rangeHeader, BigInt(body.byteLength));
     if (range?._tag === "Unsatisfiable") {
       return HttpServerResponse.empty({
         status: 416,
@@ -282,6 +318,9 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly renderIntent?: "mcp-app" | "file-preview";
     readonly mcpAppDocumentProof?: string;
     readonly htmlRenderScript?: string;
+    readonly ownFiles?: string | undefined;
+    readonly framed?: boolean;
+    readonly vmAllowlist?: ReadonlyArray<string> | undefined;
   },
   rangeHeader?: string,
   ifRangeHeader?: string,
@@ -307,27 +346,37 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     if (bytes === null) {
       return HttpServerResponse.text("MCP app is too large to preview.", { status: 413 });
     }
-    const html = Function.pipe(
-      new TextDecoder().decode(bytes),
-      injectMcpAppThemeBootstrap,
-      injectMcpAppCookieBootstrap,
-    );
+    const stored = new TextDecoder().decode(bytes);
+    const declared = readStoredMcpAppCsp(stored);
+    const { vmAllowlist } = asset;
+    const csp = vmAllowlist === undefined ? declared : vmMcpAppCsp(declared, vmAllowlist);
+    // Also as a header: older pages can hold the policy tag where browsers ignore it.
+    headers["Content-Security-Policy"] = `${HTML_SANDBOX}; ${mcpAppContentSecurityPolicy(csp)}`;
+    headers["Connection-Allowlist"] = mcpAppConnectionAllowlist(csp, {
+      noRedirects: vmAllowlist !== undefined,
+    });
+    const html = Function.pipe(stored, injectMcpAppThemeBootstrap, injectMcpAppCookieBootstrap);
     // Never return the proof in a readable cross-origin fetch or cache it for one.
     const proof = asset.mcpAppDocumentProof;
     if (proof !== undefined) headers["Cache-Control"] = "private, no-store";
     headers["Referrer-Policy"] = "no-referrer";
-    const body = new TextEncoder().encode(
-      proof === undefined || isFrameNavigation ? injectMcpAppDocumentBootstrap(html, proof) : html,
+    const body = guardHtmlPage(
+      new TextEncoder().encode(
+        proof === undefined || isFrameNavigation
+          ? injectMcpAppDocumentBootstrap(html, proof)
+          : html,
+      ),
     );
     return bytesOrHeadResponse(body, headers, method);
   }
   const isFilePreviewHtml =
     isFilePreview && !asset.download && headers["Content-Type"] === "text/html; charset=utf-8";
   if (isFilePreviewHtml) {
-    const bytes = yield* readMcpAppHtml(asset.path);
+    const file = yield* readMcpAppHtml(asset.path);
     // A page too large to buffer falls through and is served as is, without scroll restoration.
-    if (bytes !== null) {
-      const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT);
+    if (file !== null) {
+      const bytes = asset.framed ? guardHtmlPage(file) : file;
+      const script = new TextEncoder().encode(FILE_PREVIEW_SCROLL_SCRIPT + HTML_LINK_SCRIPT);
       const body = new Uint8Array(bytes.byteLength + script.byteLength);
       body.set(bytes);
       body.set(script, bytes.byteLength);
@@ -340,19 +389,24 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     }
   }
   if (
-    asset.htmlRenderScript &&
+    asset.renderIntent !== "mcp-app" &&
     !asset.download &&
     headers["Content-Type"] === "text/html; charset=utf-8"
   ) {
     const fs = yield* FileSystem.FileSystem;
     const info = yield* fs.stat(asset.path);
     const modifiedAt = Option.getOrUndefined(info.mtime);
-    if (modifiedAt !== undefined) {
-      // The page is the file plus the script, so a T3 update that changes the script must miss.
-      const scriptHash = Hash.string(asset.htmlRenderScript).toString(16);
+    const script = HTML_LINK_SCRIPT + (asset.htmlRenderScript ?? "");
+    // An edit can keep a workspace file's size and time, so a preview too large to hash has no ETag.
+    if (modifiedAt !== undefined && !isFilePreview) {
+      // The page is the file plus the scripts, so a T3 update that changes one must miss, and so
+      // must a page kept from before it was framed.
+      const scriptHash = Hash.string(
+        (asset.framed ? HTML_PAGE_GUARD_SCRIPT : "") + script,
+      ).toString(16);
       headers.ETag = weakFileEtag(info.size, modifiedAt.getTime(), `${scriptHash}-`);
     }
-    if (matchesIfNoneMatch(conditionalHeaders?.ifNoneMatch, headers.ETag)) {
+    if (!isFilePreview && matchesIfNoneMatch(conditionalHeaders?.ifNoneMatch, headers.ETag)) {
       return HttpServerResponse.empty({
         status: 304,
         headers: { ...headers, Vary: "Accept-Encoding" },
@@ -361,10 +415,16 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     if (method === "HEAD") {
       return HttpServerResponse.stream(Stream.empty, { status: 200, headers });
     }
+    let guarded = !asset.framed;
     return HttpServerResponse.stream(
-      fs
-        .stream(asset.path)
-        .pipe(Stream.concat(Stream.make(new TextEncoder().encode(asset.htmlRenderScript)))),
+      fs.stream(asset.path).pipe(
+        Stream.map((chunk) => {
+          if (guarded) return chunk;
+          guarded = true;
+          return guardHtmlPage(chunk);
+        }),
+        Stream.concat(Stream.make(new TextEncoder().encode(script))),
+      ),
       { headers },
     );
   }
@@ -430,7 +490,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     if (method === "GET" && rangeHeader && ifRangeHeader === undefined) {
       const fs = yield* FileSystem.FileSystem;
       const info = mediaInfo ?? fileInfo ?? (yield* fs.stat(asset.path));
-      const range = assetByteRange(rangeHeader, info.size);
+      const range = httpByteRange(rangeHeader, info.size);
       if (range?._tag === "Unsatisfiable") {
         return HttpServerResponse.empty({
           status: 416,
@@ -733,7 +793,7 @@ export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
       Effect.fn("environment.metadata.descriptor")(function* (args) {
         yield* annotateEnvironmentRequest(args.endpoint.identifier);
         return yield* serverEnvironment.getDescriptor;
-      }, traceRelayRequest),
+      }),
     );
   }),
 );
@@ -851,6 +911,23 @@ export const withRootRequestSpans = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
     ),
   );
 
+/**
+ * The CSP source that covers one asset token's files and nothing else on this server. Over RTC the
+ * client serves each page from an origin of its own. CSP can't name an IPv6 address, so a page
+ * opened by one gets no files.
+ */
+const ownFilesSource = (
+  request: HttpServerRequest.HttpServerRequest,
+  token: string,
+  overRtc: boolean,
+) => {
+  if (overRtc) return "'self'";
+  const host = (request.headers["x-forwarded-host"] ?? request.headers.host)?.split(",")[0]?.trim();
+  return host !== undefined && /^[a-z0-9._-]+(?::\d+)?$/i.test(host) && /^[\w.-]+$/.test(token)
+    ? `${host}${ASSET_ROUTE_PREFIX}/${token}/`
+    : undefined;
+};
+
 export const layerAssetRoute = HttpRouter.add(
   "GET",
   `${ASSET_ROUTE_PREFIX}/*`,
@@ -867,10 +944,8 @@ export const layerAssetRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
-    const asset = yield* resolveAsset(
-      suffix.slice(0, separatorIndex),
-      suffix.slice(separatorIndex + 1),
-    );
+    const token = suffix.slice(0, separatorIndex);
+    const asset = yield* resolveAsset(token, suffix.slice(separatorIndex + 1));
     if (!asset) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
@@ -914,6 +989,9 @@ export const layerAssetRoute = HttpRouter.add(
         ),
       );
     }
+    if (asset.kind === "vm-file") {
+      return yield* vmFileResponse(asset, request);
+    }
     return yield* assetFileResponse(
       {
         ...asset,
@@ -924,6 +1002,18 @@ export const layerAssetRoute = HttpRouter.add(
           (url.value.searchParams.has(HTML_RENDER_SELECTION_PARAM)
             ? HTML_RENDER_SELECTION_SCRIPT
             : ""),
+        framed:
+          token.endsWith(FRAMED_TOKEN_SUFFIX) || request.headers["sec-fetch-dest"] === "iframe",
+        ownFiles:
+          "renderIntent" in asset && asset.renderIntent === "file-preview"
+            ? ownFilesSource(request, token, (yield* RtcChannelRequest) !== undefined)
+            : undefined,
+        vmAllowlist:
+          "pageAttachmentId" in asset && asset.pageAttachmentId !== undefined
+            ? yield* vmPageAllowlist(asset.pageAttachmentId)
+            : "appAttachmentId" in asset && asset.appAttachmentId !== undefined
+              ? yield* vmAppAllowlist(asset.appAttachmentId)
+              : undefined,
       },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],
@@ -973,8 +1063,10 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
     }
 
     const large = claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES;
-    // A relay or tunnel has its own body limit, and the bytes travel on this request.
-    if (large && !isDirectRouteRequest(request)) {
+    // A relay or tunnel has its own body limit, and the bytes travel on this request. An RTC
+    // channel is end to end with no such limit, so it takes the direct one.
+    const channel = yield* RtcChannelRequest;
+    if (large && channel === undefined && !isDirectRouteRequest(request)) {
       return HttpServerResponse.text("This connection accepts files up to 50 MB.", {
         status: 413,
       });
@@ -988,7 +1080,10 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       claims,
       Stream.fromPull(
         Effect.suspend(() => {
-          if (large) allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+          // The channel times out a stalled body itself.
+          if (large && channel === undefined) {
+            allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+          }
           return Stream.toPull(request.stream);
         }).pipe(Effect.provideService(Scope.Scope, scope)),
       ),
@@ -1065,8 +1160,11 @@ const streamStaticFile = (file: FileSystem.File, size: bigint) =>
   );
 
 // The app can approve agents and start threads in one click, so no other site may frame it.
-const SPA_FRAME_HEADERS = {
+// Over plain HTTP, Firefox looks up the host of every link on a page, and the name in a link that a
+// VM thread's agent wrote can carry what it read.
+const SPA_HEADERS = {
   "Content-Security-Policy": "frame-ancestors 'none'",
+  "X-DNS-Prefetch-Control": "off",
   "X-Frame-Options": "DENY",
 };
 
@@ -1083,6 +1181,17 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 
     if (Option.isNone(url)) {
       return HttpServerResponse.text("Bad Request", { status: 400 });
+    }
+
+    // The app's Service Worker serves these; an uncontrolled load must not get the SPA. A channel
+    // request lands here only when its allowlisted path matched no route: of the app, only the
+    // EPUB reader's files are served there, never the SPA fallback.
+    const channel = (yield* RtcChannelRequest) !== undefined;
+    if (
+      isAppReservedPath(url.value.pathname) ||
+      (channel && !isEpubReaderPath(url.value.pathname))
+    ) {
+      return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
     const config = yield* ServerConfig.ServerConfig;
@@ -1146,6 +1255,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     let opened = yield* openStaticFile(filePath);
+    if (!opened && channel) return HttpServerResponse.text("Not Found", { status: 404 });
     if (!opened) {
       filePath = path.resolve(staticRoot, "index.html");
       opened = yield* openStaticFile(filePath);
@@ -1179,7 +1289,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     };
     const headers: Record<string, string> = {
       "Cache-Control": cacheControl,
-      ...(isHtml ? SPA_FRAME_HEADERS : {}),
+      ...(isHtml ? SPA_HEADERS : {}),
       ...validators(fileInfo),
     };
     const etag = headers.ETag;
@@ -1232,7 +1342,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
         HttpServerResponse.uint8Array(bytes, {
           headers: {
             "Cache-Control": cacheControl,
-            ...(isHtml ? SPA_FRAME_HEADERS : {}),
+            ...(isHtml ? SPA_HEADERS : {}),
             ...fallbackValidators,
           },
           contentType,

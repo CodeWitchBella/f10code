@@ -57,7 +57,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -65,7 +65,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as ServerConfig from "../config.ts";
 import { availableBranchName, branchNameFromHeadRef } from "../vcs/gitRefs.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { filterBranchesForListQuery, paginateBranches } from "../vcs/GitVcsDriverCore.ts";
+import { pageRefSegments } from "../vcs/GitVcsDriverCore.ts";
 import { makeLocalChanges, problemOf, VmLocalChangesError } from "./VmLocalChanges.ts";
 
 const HEADS = "refs/heads/";
@@ -230,7 +230,7 @@ export class VmBranches extends Context.Reference<{
     readonly cwd: string;
     readonly shown: OrchestrationV2LaunchLocalChanges;
     readonly existing: boolean;
-  }) => Effect.Effect<void, GitCommandError | PlatformError | VmLocalChangesError>;
+  }) => Effect.Effect<void, GitCommandError | PlatformError.PlatformError | VmLocalChangesError>;
   /** Takes back `captureFolder`, for a launch that failed or is tried again without the changes. */
   readonly dropFolder: (input: {
     readonly vmId: VmId;
@@ -794,18 +794,24 @@ const make = Effect.gen(function* (): Effect.fn.Return<
             ? yield* localDefaultBranch(cwd, repository)
             : undefined;
       const rank = (ref: VcsRef) => (ref.name === query ? 0 : ref.isDefault ? 1 : 2);
-      const refs = filterBranchesForListQuery(
-        Array.from(branches, ([name, commit]) => ({ name, age: age.get(commit) ?? age.size }))
-          .toSorted((left, right) => left.age - right.age)
-          .map(({ name }) => ({
-            name,
-            current: false,
-            isDefault: name === defaultBranch,
-            worktreePath: null,
-          })),
+      const refs = Array.from(branches, ([name, commit]) => ({
+        name,
+        age: age.get(commit) ?? age.size,
+      }))
+        .toSorted((left, right) => left.age - right.age)
+        .map(({ name }) => ({
+          name,
+          current: false,
+          isDefault: name === defaultBranch,
+          worktreePath: null,
+        }))
+        .toSorted((left, right) => rank(left) - rank(right));
+      const page = pageRefSegments({
+        segments: [refs],
         query,
-      ).toSorted((left, right) => rank(left) - rank(right));
-      const page = paginateBranches({ refs, cursor: input.cursor, limit: input.limit });
+        cursor: input.cursor,
+        limit: input.limit,
+      });
       let queryMissing = false;
       if (input.fetch === true && query !== undefined && !branches.has(query)) {
         // The list leaves out what was pushed since the last fetch, or while no fetch got through.

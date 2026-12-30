@@ -33,6 +33,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { sourceControlHostSecretName } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as ServerConfig from "./config.ts";
+import { SandboxMode } from "./sandboxMode.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
@@ -262,6 +263,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     ),
   );
 
+  it.effect("a sandboxed server clones into its projects folder unless the user chose one", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const projectsFolder = `${config.baseDir}/projects`;
+        assert.equal((yield* service.getSettings).addProjectBaseDirectory, projectsFolder);
+        const updated = yield* service.updateSettings({ ghqCloneLayout: true });
+        assert.equal(updated.addProjectBaseDirectory, projectsFolder);
+        const saved = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.equal(saved.addProjectBaseDirectory, "");
+        const chosen = yield* service.updateSettings({ addProjectBaseDirectory: "~/code" });
+        assert.equal(chosen.addProjectBaseDirectory, "~/code");
+      }),
+    ).pipe(
+      Effect.provide(layerServerSettings().pipe(Layer.provide(Layer.succeed(SandboxMode, true)))),
+    ),
+  );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
@@ -1283,11 +1305,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           serverUrl: "http://127.0.0.1:4096/",
           hubUrl: "https://hub.test//",
           baseUrl: "https://router.test/v1/",
+          ntfyUrl: "https://ntfy.test/",
         },
         {
           serverUrl: "HTTP://127.0.0.1:4096",
           hubUrl: "https://HUB.test:443",
           baseUrl: "https://Router.test/v1//",
+          ntfyUrl: "https://NTFY.test:443",
         },
       ];
       const otherAddress = [
@@ -1295,21 +1319,25 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           serverUrl: "http://127.0.0.1:4097",
           hubUrl: "https://hub.test:8443",
           baseUrl: "https://router.test:8443/v1",
+          ntfyUrl: "https://ntfy.test:8443",
         },
         {
           serverUrl: "https://127.0.0.1:4096",
           hubUrl: "http://hub.test",
           baseUrl: "http://router.test/v1",
+          ntfyUrl: "http://ntfy.test",
         },
         {
           serverUrl: "http://127.0.0.1:4096/api",
           hubUrl: "https://hub.test/api/",
           baseUrl: "https://router.test/V1",
+          ntfyUrl: "https://ntfy.test/v1",
         },
         {
           serverUrl: "http://127.0.0.1:4096/?team=a",
           hubUrl: "https://hub.test?team=a",
           baseUrl: "https://router.test/v1/v1/",
+          ntfyUrl: "https://ntfy.test?team=a",
         },
       ];
       for (const [addresses, expected] of [
@@ -1541,6 +1569,60 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("keeps a project's VM network credential in the secret store", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const project = ProjectId.make("project-pypi");
+      const withCredential = (credential: { value: string; valueRedacted?: boolean }) => ({
+        projectSettingsOverrides: {
+          [project]: {
+            vmNetworkCredentials: {
+              "pypi.example.com": { scheme: "basic" as const, name: "__token__", ...credential },
+            },
+          },
+        },
+      });
+      const credentialOf = (settings: ServerSettings) =>
+        settings.projectSettingsOverrides[project]?.vmNetworkCredentials?.["pypi.example.com"];
+
+      const saved = yield* serverSettings.updateSettings(withCredential({ value: "pypi-secret" }));
+      assert.equal(credentialOf(saved)?.value, "pypi-secret");
+      assert.notInclude(yield* fileSystem.readFileString(serverConfig.settingsPath), "pypi-secret");
+      const forClient = ServerSettingsModule.redactServerSettingsForClient(saved, {
+        secretReferences: true,
+      });
+      assert.deepEqual(credentialOf(forClient), {
+        scheme: "basic",
+        name: "__token__",
+        value: "",
+        valueRedacted: true,
+      });
+
+      // Sending the redacted credential back keeps the secret.
+      yield* serverSettings.updateSettings(withCredential(credentialOf(forClient)!));
+      assert.equal(credentialOf(yield* serverSettings.getSettings)?.value, "pypi-secret");
+
+      // A project that takes over the environment's credentials gets their secrets too.
+      const host = "npm.example.com";
+      yield* serverSettings.updateSettings({
+        vmNetworkCredentials: { [host]: { scheme: "bearer", value: "npm-secret" } },
+      });
+      const taken = yield* serverSettings.updateSettings({
+        projectSettingsOverrides: {
+          [project]: {
+            vmNetworkCredentials: {
+              [host]: { scheme: "bearer", value: "", valueRedacted: true },
+            },
+          },
+        },
+      });
+      const own = taken.projectSettingsOverrides[project]?.vmNetworkCredentials;
+      assert.equal(own?.[host]?.value, "npm-secret");
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect("moves an MCP secret when its server or variable is renamed", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
@@ -1692,6 +1774,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               args: ["-y", "docs-mcp"],
               env: { DOCS_TOKEN: "${DOCS_TOKEN}" },
               disabled: true,
+              vmThreads: true,
             },
           },
           projectSettingsOverrides: {
@@ -1727,6 +1810,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           },
           docs: {
             enabled: false,
+            vmThreads: true,
             transport: {
               type: "stdio",
               command: "npx",
@@ -1888,6 +1972,45 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }),
   );
 
+  it.effect(
+    "sets and removes one secret variable without touching an instance's other secrets",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const driver = ProviderDriverKind.make("claudeAgent");
+        const instanceId = ProviderInstanceId.make("claudeAgent");
+        const variable = { instanceId, driver, name: "CLAUDE_CODE_OAUTH_TOKEN" };
+        const environment = () =>
+          service.getSettings.pipe(
+            Effect.map((settings) =>
+              settings.providerInstances[instanceId]?.environment?.map(({ name, value }) => [
+                name,
+                value,
+              ]),
+            ),
+          );
+        // The built-in default instance has no saved entry until something is saved on it.
+        yield* service.updateProviderInstanceSecretVariable({ ...variable, value: "token-one" });
+        assert.deepEqual(yield* environment(), [["CLAUDE_CODE_OAUTH_TOKEN", "token-one"]]);
+        yield* service.updateProviderInstanceSecretVariable({
+          ...variable,
+          name: "OTHER",
+          value: "other-secret",
+        });
+        yield* service.updateProviderInstanceSecretVariable({ ...variable, value: "token-two" });
+        assert.deepEqual(yield* environment(), [
+          ["OTHER", "other-secret"],
+          ["CLAUDE_CODE_OAUTH_TOKEN", "token-two"],
+        ]);
+        const disk = yield* fs.readFileString(config.settingsPath);
+        assert.notInclude(disk, "token-two");
+        yield* service.updateProviderInstanceSecretVariable({ ...variable, value: null });
+        assert.deepEqual(yield* environment(), [["OTHER", "other-secret"]]);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("folds legacy project overrides into projectSettingsOverrides once", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
@@ -1993,12 +2116,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.isFalse(settings.projectSettingsFolded);
       assert.isFalse(settings.continueThreadsAfterServerUpdate);
       assert.equal(settings.usageHistoryRetentionDays, "unlimited");
-      assert.isTrue(settings.requireConnectDeviceApproval);
       assert.isFalse(settings.enablePreviewTunnel);
       assert.isFalse(settings.enableAgentBrowserAccess);
       assert.isFalse(settings.promptSuggestionsEnabled);
       assert.equal(settings.defaultRuntimeMode, "approval-required");
       assert.deepEqual(settings.projectSettingsOverrides, {});
+      assert.isTrue(Option.isNone(yield* serverSettings.getTrustedSettings));
 
       assert.equal(yield* fileSystem.readFileString(serverConfig.settingsPath), broken);
     }).pipe(Effect.provide(layerServerSettings())),

@@ -183,6 +183,7 @@ const baseDependencies = Layer.mergeAll(
     Layer.provide(ProviderInstallationGate.layer),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(serverSettingsLayer),
+    Layer.provide(serverConfigLayer),
     Layer.provide(nodeLayer),
   ),
 );

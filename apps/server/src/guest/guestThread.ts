@@ -114,6 +114,7 @@ const ITEM_FIELDS: {
     summary: true,
     detail: true,
     detailTruncated: true,
+    threads: false,
   },
   user_message: {
     createdBy: true,
@@ -150,6 +151,7 @@ const ITEM_FIELDS: {
     questions: true,
     questionAnswer: true,
     responseMode: true,
+    answeredBy: false,
   },
   file_change: {
     fileName: true,
@@ -167,6 +169,8 @@ const ITEM_FIELDS: {
     output: true,
     outputOmitted: true,
     outputIndicatesFailure: true,
+    // The path is the owner's; that there is more output stays shown.
+    savedOutputPath: nothing,
     exitCode: true,
     monitor: true,
     completionWake: true,
@@ -189,7 +193,7 @@ const ITEM_FIELDS: {
     filesTotal: true,
     filesOmitted: true,
   },
-  run_interrupt_request: { message: true, unresponsiveAt: true },
+  run_interrupt_request: { message: true, unresponsiveAt: true, stoppedBy: false },
   run_interrupt_result: { message: true },
   system_notice: {
     message: true,
@@ -279,9 +283,11 @@ const ITEM_FIELDS: {
   dynamic_tool: {
     toolName: true,
     viewedImagePath: true,
+    viewedImageDimensions: true,
     input: true,
     output: true,
     outputOmitted: true,
+    outputExpired: true,
   },
 };
 
@@ -344,6 +350,7 @@ const guestThread = only<OrchestrationV2AppThread>({
   historyOrigin: false,
   linkOrigin: false,
   delegatedFrom: false,
+  launchedFrom: false,
   workflowRun: false,
   handoff: false,
   movedSubagentBranches: false,
@@ -489,6 +496,7 @@ const guestSubagent = only<OrchestrationV2Subagent>({
   result: true,
   // Only the parent's agent can use it.
   resultFiles: false,
+  remoteResultRunId: false,
   startedAt: true,
   completedAt: true,
   updatedAt: true,
@@ -580,6 +588,7 @@ const guestMessage = only<OrchestrationV2ConversationMessage>({
   scheduledTaskId: true,
   followsThreadSelection: false,
   senderThreadId: true,
+  askingProviderThreadId: true,
   linkedSender: true,
   idleCompaction: true,
   workflowScript: true,

@@ -16,6 +16,7 @@ import {
 import {
   type PeerLinkThreadReadError,
   PEER_LINK_THREAD_HISTORY_ROUTE,
+  PEER_LINK_THREAD_ITEM_ROUTE,
   PEER_LINK_THREAD_STREAM_ROUTE,
 } from "@t3tools/contracts/peerLink";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -90,6 +91,7 @@ const createdEvent = threadCreatedEvent("event:created", boxProjection.thread);
 const serveBox = <E = never, R = never>(options?: {
   readonly turnItems?: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly routes?: Layer.Layer<never, E, R>;
+  readonly linking?: boolean;
 }) =>
   Effect.gen(function* () {
     const closed = yield* Deferred.make<void>();
@@ -152,6 +154,7 @@ const serveBox = <E = never, R = never>(options?: {
       options?.routes === undefined
         ? LinkThreadHttp.layer
         : Layer.merge(LinkThreadHttp.layer, options.routes),
+      options?.linking,
     ).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -276,6 +279,33 @@ it.effect("serves a thread only to a link's own session", () =>
       expect(yield* statusOf({ authorization: linkBearer, origin: "https://app.t3.codes" })).toBe(
         403,
       );
+    }),
+  ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
+);
+
+it.effect("a build without machine linking serves no thread to a link made earlier", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox({ linking: false });
+      const link = yield* b.auth.issueMcpClientSession({
+        label: "T3 Code · Laptop",
+        access: "full-access",
+        peerLink: true,
+        client: { deviceType: "bot" },
+      });
+      for (const route of [
+        PEER_LINK_THREAD_STREAM_ROUTE,
+        PEER_LINK_THREAD_HISTORY_ROUTE,
+        PEER_LINK_THREAD_ITEM_ROUTE,
+      ]) {
+        const response = yield* HttpClient.execute(
+          HttpClientRequest.get(`${b.url}${route}?thread=${encodeURIComponent(boxThread)}`).pipe(
+            HttpClientRequest.bearerToken(link.token),
+          ),
+        );
+        expect(response.status).toBe(403);
+        expect(yield* response.json).toEqual({ error: "linked_environments_off" });
+      }
     }),
   ).pipe(Effect.provide(Layer.merge(NodeHttpServer.layerTest, FetchHttpClient.layer))),
 );

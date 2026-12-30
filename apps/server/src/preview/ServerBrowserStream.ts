@@ -4,6 +4,7 @@ import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   PreviewStreamHostSetup,
+  type PreviewStreamInstalling,
 } from "@t3tools/contracts/preview";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -26,7 +27,9 @@ import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { makePreviewFrameWindow } from "./PreviewFrameWindow.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
+import * as VmBrowsers from "./VmBrowsers.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { RtcChannelRequest, upgradeTransport } from "../rtc/RtcChannelRequest.ts";
 
 const PREVIEW_STREAM_ROUTE_PREFIX = "/api/preview-stream";
 const TAB_GONE_CODE = 4404;
@@ -106,6 +109,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
   const paused = params.get("paused") === "true";
   const threadId = params.get("threadId") ?? "";
   const tabId = params.get("tabId") ?? "";
+  const client = params.get("client");
   if (threadId.length === 0 || tabId.length === 0) {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
@@ -121,6 +125,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           maxHeight: intParam(params, "maxHeight", 800, MAX_FRAME_HEIGHT),
           quality: intParam(params, "quality", DEFAULT_QUALITY, 100),
           ...(paused ? { paused: true } : {}),
+          ...(client ? { clientKey: `${session.sessionId}:${client}` } : {}),
         })
         .pipe(
           Effect.map((viewer) => ({ _tag: "attached" as const, viewer })),
@@ -130,16 +135,21 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
               const setup = hostSetup(error.cause);
               if (setup !== undefined) return Effect.succeed({ _tag: "hostSetup" as const, setup });
               return isBrowserUnavailable(error.cause)
-                ? Effect.succeed({ _tag: "unavailable" as const, message: error.cause.message })
+                ? Effect.succeed({
+                    _tag: "unavailable" as const,
+                    message: error.cause.message,
+                    installing: installing(error.cause),
+                  })
                 : Effect.fail(error);
             },
           }),
         );
-      const incoming = NodeHttpServerRequest.toIncomingMessage(request);
-      // JPEGs are already compressed. Disabling deflate also keeps all
-      // pending writes in the socket buffer we bound below, not a zlib queue.
-      delete incoming.headers["sec-websocket-extensions"];
-      const transport = incoming.socket;
+      if ((yield* RtcChannelRequest) === undefined) {
+        // JPEGs are already compressed. Disabling deflate also keeps all
+        // pending writes in the socket buffer we bound below, not a zlib queue.
+        delete NodeHttpServerRequest.toIncomingMessage(request).headers["sec-websocket-extensions"];
+      }
+      const transport = yield* upgradeTransport(request);
       const socket = yield* request.upgrade;
       const reader = yield* socket.reader;
       const writer = yield* socket.writer;
@@ -153,12 +163,21 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       if (attached._tag === "hostSetup") {
         yield* writer.write(encodeJson({ type: "hostSetup", ...attached.setup }));
         yield* writer.write(
-          new Socket.CloseEvent(PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE, closeReason(attached.setup)),
+          new Socket.CloseEvent(
+            PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
+            encodeHostSetup(attached.setup),
+          ),
         );
         return HttpServerResponse.empty();
       }
       if (attached._tag === "unavailable") {
-        yield* writer.write(encodeJson({ type: "unavailable", message: attached.message }));
+        yield* writer.write(
+          encodeJson({
+            type: "unavailable",
+            message: attached.message,
+            ...(attached.installing === undefined ? {} : { installing: attached.installing }),
+          }),
+        );
         yield* writer.write(
           new Socket.CloseEvent(
             PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
@@ -188,7 +207,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           for (const data of messages) {
             bytes += (typeof data === "string" ? Buffer.byteLength(data) : data.byteLength) + 14;
           }
-          if (transport.writableLength + bytes > MAX_SOCKET_BUFFER_BYTES) {
+          if (transport.buffered() + bytes > MAX_SOCKET_BUFFER_BYTES) {
             return disconnectSlowViewer;
           }
           return writer.writeAll(messages);
@@ -318,28 +337,34 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
 
 const hostSetup = (cause: unknown): PreviewStreamHostSetup | undefined =>
   isSandboxError(cause)
-    ? { need: "sandbox", command: cause.setupCommand }
+    ? { need: "sandbox" }
     : isLibrariesError(cause)
-      ? { need: "libraries", command: cause.setupCommand }
+      ? {
+          need: "libraries",
+          ...(cause.packages === undefined ? {} : { packages: cause.packages }),
+        }
       : undefined;
 const isSandboxError = Schema.is(PreviewBrowserHost.PreviewBrowserSandboxError);
 const isLibrariesError = Schema.is(PreviewBrowserHost.PreviewBrowserLibrariesError);
+const installing = (cause: unknown): PreviewStreamInstalling | undefined =>
+  isInstallingError(cause)
+    ? {
+        downloadedBytes: cause.downloadedBytes,
+        totalBytes: cause.totalBytes,
+        unpacking: cause.unpacking,
+      }
+    : undefined;
+const isInstallingError = Schema.is(PreviewBrowser.PreviewBrowserInstallingError);
 const isBrowserUnavailable = Schema.is(
   Schema.Union([
     PreviewBrowser.PreviewBrowserInstallError,
     PreviewBrowser.PreviewBrowserInstallingError,
     PreviewBrowser.PreviewBrowserUnsupportedError,
+    VmBrowsers.VmBrowserError,
   ]),
 );
 const encodeHostSetup = Schema.encodeSync(Schema.fromJsonString(PreviewStreamHostSetup));
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-// ws throws on a close reason over 123 bytes; the full command goes ahead as a message.
-const closeReason = (setup: PreviewStreamHostSetup) => {
-  const reason = encodeHostSetup(setup);
-  return Buffer.byteLength(reason) <= 123
-    ? reason
-    : encodeHostSetup({ need: setup.need, command: "sudo npx t3 browser setup" });
-};
 
 // The request span already covers this download route.
 const serveDownload = Effect.fnUntraced(function* (

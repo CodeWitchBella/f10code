@@ -67,6 +67,11 @@ export class PullRequestWatchService extends Context.Service<
       readonly target: PullRequestTarget;
       readonly watching: boolean;
       readonly until?: PullRequestWatchUntil | undefined;
+      /**
+       * From a caller that has just read the open pull request, and names it as its watch must be
+       * stored: no other read decides what is news, and no link under an older name is taken.
+       */
+      readonly justRead?: { readonly checksPending: boolean } | undefined;
     }) => Effect.Effect<
       ResolvedTarget & {
         readonly watching: boolean;
@@ -122,8 +127,9 @@ const make = Effect.gen(function* () {
     readonly target: PullRequestTarget;
     readonly watching: boolean;
     readonly until?: PullRequestWatchUntil | undefined;
+    readonly justRead?: { readonly checksPending: boolean } | undefined;
   }) {
-    const { watching } = input;
+    const { watching, justRead } = input;
     const call = yield* Effect.acquireRelease(
       Effect.sync(() => {
         inFlight.add(++lastCall);
@@ -158,6 +164,7 @@ const make = Effect.gen(function* () {
     const before =
       visibleLinks.find((link) => threadPullRequestKeysEqual(link, target)) ??
       visibleLinks.find((link) => {
+        if (justRead !== undefined) return false;
         const named = sourceControlDefinitions.parseChangeRequestUrl(link.url)?.link;
         return named !== undefined && threadPullRequestKeysEqual(named, target);
       });
@@ -180,11 +187,12 @@ const make = Effect.gen(function* () {
       state,
     });
     // A closed snapshot still gets a read below, since the PR may have reopened.
-    if (watching && before?.snapshot?.state === "merged") return alreadyEnded("merged");
+    if (watching && justRead === undefined && before?.snapshot?.state === "merged")
+      return alreadyEnded("merged");
     // A pending rollup has no failure yet, so any failure the first read finds is news.
-    let checksPendingAtStart: boolean | undefined;
+    let checksPendingAtStart = justRead?.checksPending;
     let checksStateAtStart: PullRequestChecksState | undefined;
-    if (watching && !wasWatching) {
+    if (watching && !wasWatching && justRead === undefined) {
       const read = yield* pullRequests
         .summary(
           {

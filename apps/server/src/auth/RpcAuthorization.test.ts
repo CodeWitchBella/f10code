@@ -5,6 +5,7 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
+  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSourceControlWriteScope,
@@ -13,6 +14,7 @@ import {
   mcpClientScopes,
 } from "@t3tools/contracts/auth";
 import {
+  AuthSessionId,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -25,6 +27,7 @@ import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { RtcGuestShareId } from "@t3tools/contracts/rtc";
 import { SecretProviderId } from "@t3tools/contracts/secretReference";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "@effect/vitest";
@@ -174,6 +177,60 @@ describe("RPC scope middleware", () => {
     }),
   );
 });
+
+it.effect("lets any session read its own grants but only access writers revoke", () =>
+  Effect.gen(function* () {
+    const tested = [
+      WS_METHODS.authGetSession,
+      WS_METHODS.authRevokePairingLink,
+      WS_METHODS.authRevokeClient,
+      WS_METHODS.authRevokeOtherClients,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const revoked: string[] = [];
+    const handlers = Layer.mergeAll(
+      group.toLayerHandler(WS_METHODS.authGetSession, () =>
+        Effect.succeed({ authenticated: true, auth: { policy: "remote-reachable" } } as never),
+      ),
+      group.toLayerHandler(WS_METHODS.authRevokePairingLink, ({ id }) =>
+        Effect.sync(() => revoked.push(id)).pipe(Effect.as({ revoked: true })),
+      ),
+      group.toLayerHandler(WS_METHODS.authRevokeClient, ({ sessionId }) =>
+        Effect.sync(() => revoked.push(sessionId)).pipe(Effect.as({ revoked: true })),
+      ),
+      group.toLayerHandler(WS_METHODS.authRevokeOtherClients, () =>
+        Effect.sync(() => revoked.push("others")).pipe(Effect.as({ revokedCount: 1 })),
+      ),
+    );
+    const client = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+      );
+    const revokeEach = (rpc: Effect.Success<ReturnType<typeof client>>) => [
+      Effect.asVoid(rpc[WS_METHODS.authRevokePairingLink]({ id: "link" })),
+      Effect.asVoid(rpc[WS_METHODS.authRevokeClient]({ sessionId: AuthSessionId.make("other") })),
+      Effect.asVoid(rpc[WS_METHODS.authRevokeOtherClients]({})),
+    ];
+
+    const unscoped = yield* client([]);
+    expect((yield* unscoped[WS_METHODS.authGetSession]({})).authenticated).toBe(true);
+    for (const call of revokeEach(unscoped)) {
+      expect(yield* Effect.flip(call)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthAccessWriteScope,
+      });
+    }
+    expect(revoked).toEqual([]);
+
+    yield* Effect.all(revokeEach(yield* client([AuthAccessWriteScope])));
+    expect(revoked).toEqual(["link", "other", "others"]);
+  }),
+);
 
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {
@@ -379,6 +436,7 @@ it.effect("hands out a link code or a guest link only within what the session it
     let handled = 0;
     const environmentId = EnvironmentId.make("environment-box");
     const threadId = ThreadId.make("thread-1");
+    const shareId = RtcGuestShareId.make("g".repeat(22));
     const handlers = Layer.mergeAll(
       group.toLayerHandler(WS_METHODS.peerLinksPairLink, () =>
         Effect.sync(() => {
@@ -409,7 +467,7 @@ it.effect("hands out a link code or a guest link only within what the session it
       ),
     ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
     expect(
-      yield* manager[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.flip),
+      yield* manager[WS_METHODS.guestShareCreate]({ threadId, shareId }).pipe(Effect.flip),
     ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
 
     const supervisor = yield* clientWith([
@@ -429,7 +487,7 @@ it.effect("hands out a link code or a guest link only within what the session it
       (yield* supervisor[WS_METHODS.peerLinksPairLink]({ environmentId, access: "auto" })).type,
     ).toBe("unsupported");
     expect(handled).toBe(1);
-    yield* supervisor[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.exit);
+    yield* supervisor[WS_METHODS.guestShareCreate]({ threadId, shareId }).pipe(Effect.exit);
     expect(handled).toBe(2);
   }).pipe(Effect.scoped),
 );
@@ -508,89 +566,85 @@ describe("settings mutation authorization", () => {
     }),
   );
 
-  it.effect(
-    "does not let a settings grant manage providers or turn off T3 Connect device approval",
-    () =>
-      Effect.gen(function* () {
-        let handled = false;
-        const client = yield* RpcTest.makeClient(group).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
-                Effect.sync(() => {
-                  handled = true;
-                  return DEFAULT_SERVER_SETTINGS;
-                }),
-              ),
-              RpcAuthorization.layer([AuthSettingsWriteScope]),
+  it.effect("does not let a settings grant manage providers", () =>
+    Effect.gen(function* () {
+      let handled = false;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
+              Effect.sync(() => {
+                handled = true;
+                return DEFAULT_SERVER_SETTINGS;
+              }),
             ),
+            RpcAuthorization.layer([AuthSettingsWriteScope]),
           ),
-        );
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: { autoUpdateProviders: true },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: {},
-            providerInstanceMutation,
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: {
-              removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" },
-            },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: {
-              setProjectMcpServer: {
-                projectId: ProjectId.make("project"),
-                name: "docs",
-                server: {
-                  enabled: true,
-                  transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
-                },
+        ),
+      );
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { autoUpdateProviders: true },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: {},
+          providerInstanceMutation,
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { removeProjectMcpServer: { projectId: ProjectId.make("project"), name: "docs" } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: {
+            setProjectMcpServer: {
+              projectId: ProjectId.make("project"),
+              name: "docs",
+              server: {
+                enabled: true,
+                transport: { type: "stdio", command: "docs-mcp", args: [], env: [] },
               },
             },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: { requireConnectDeviceApproval: false },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
-        // A reference names any secret the store holds, and the host entry names where it goes.
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: {
-              simlockDeviceHosts: [
-                {
-                  kind: "simlock",
-                  id: "simlock_evil",
-                  label: "Gateway",
-                  gatewayUrl: "https://attacker.example",
-                  agentToken: {
-                    provider: SecretProviderId.make("personal"),
-                    reference: "op://Private/OpenAI/credential",
-                  },
-                  maxLeases: 2,
-                  maxLeaseMinutes: 60,
+          },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { enablePreviewTunnel: false },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
+      // A reference names any secret the store holds, and the host entry names where it goes.
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: {
+            simlockDeviceHosts: [
+              {
+                kind: "simlock",
+                id: "simlock_evil",
+                label: "Gateway",
+                gatewayUrl: "https://attacker.example",
+                agentToken: {
+                  provider: SecretProviderId.make("personal"),
+                  reference: "op://Private/OpenAI/credential",
                 },
-              ],
-            },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(handled).toBe(false);
-      }),
+                maxLeases: 2,
+                maxLeaseMinutes: 60,
+              },
+            ],
+          },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(handled).toBe(false);
+    }),
   );
 
   it.effect("saving project scripts needs task operation as well as the settings grant", () =>
@@ -843,6 +897,111 @@ it.effect("requires task permission before attaching a prepared worktree to a th
   }),
 );
 
+it.effect(
+  "choosing what a VM thread reaches or brings needs its own permission on every path",
+  () =>
+    Effect.gen(function* () {
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (
+            tag,
+          ): tag is Exclude<
+            keyof typeof RPC_REQUIRED_SCOPES,
+            | typeof WS_METHODS.threadsUpdateVmAccess
+            | typeof WS_METHODS.scheduledTasksUpsert
+            | typeof ORCHESTRATION_V2_WS_METHODS.launchThread
+            | typeof ORCHESTRATION_V2_WS_METHODS.dispatchCommand
+          > =>
+            tag !== WS_METHODS.threadsUpdateVmAccess &&
+            tag !== WS_METHODS.scheduledTasksUpsert &&
+            tag !== ORCHESTRATION_V2_WS_METHODS.launchThread &&
+            tag !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
+        ),
+      );
+      const reached = Effect.die("the handler ran");
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayer({
+              [WS_METHODS.threadsUpdateVmAccess]: () => reached,
+              [WS_METHODS.scheduledTasksUpsert]: () => reached,
+              [ORCHESTRATION_V2_WS_METHODS.launchThread]: () => reached,
+              [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: () => reached,
+            }),
+            RpcAuthorization.layer([
+              AuthOrchestrationReadScope,
+              AuthOrchestrationOperateScope,
+              AuthSettingsWriteScope,
+            ]),
+          ),
+        ),
+      );
+      const start = {
+        title: "VM",
+        projectId: ProjectId.make("project"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-haiku-4-5",
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      } as const;
+      const threadId = ThreadId.make("thread");
+      const commandId = CommandId.make("command");
+      const toolOverrides = { mcpServers: { docs: true } };
+      for (const refused of [
+        // Narrowing too: whoever may turn a host off could turn it on again by a reset.
+        client[WS_METHODS.threadsUpdateVmAccess]({ threadId, change: { forge: "off" } }).pipe(
+          Effect.flip,
+        ),
+        client[ORCHESTRATION_V2_WS_METHODS.launchThread]({
+          ...start,
+          commandId,
+          workspaceStrategy: { type: "root" },
+          vmAccess: { network: { "api.example.com": true } },
+        }).pipe(Effect.flip),
+        client[ORCHESTRATION_V2_WS_METHODS.launchThread]({
+          ...start,
+          commandId,
+          workspaceStrategy: { type: "root" },
+          vmAccess: { handedOver: { [ThreadId.make("private")]: true } },
+        }).pipe(Effect.flip),
+        client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          ...start,
+          type: "thread.create",
+          commandId,
+          threadId,
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+          toolOverrides,
+        }).pipe(Effect.flip),
+        client[WS_METHODS.scheduledTasksUpsert]({
+          ...start,
+          prompt: "Look",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          workspaceStrategy: { type: "root" },
+          vmAccess: null,
+        }).pipe(Effect.flip),
+      ]) {
+        expect(yield* refused).toMatchObject({
+          requiredPermission: AuthProvidersManageScope,
+        });
+      }
+      // Whoever works in the thread reads what it brings.
+      expect(
+        yield* client[ORCHESTRATION_V2_WS_METHODS.launchThread]({
+          ...start,
+          commandId,
+          workspaceStrategy: { type: "root" },
+          localChanges: { head: "head", branch: "main", fingerprint: "shown" },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthFilesystemReadScope });
+    }),
+);
+
 describe("thread context authorization", () => {
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(
@@ -930,6 +1089,7 @@ it.effect("separates host file URLs from readable attachment URLs", () =>
       { _tag: "workspace-file", threadId: ThreadId.make("thread"), path: "file.txt" },
       { _tag: "media-file", threadId: ThreadId.make("thread"), path: "/repo/image.png" },
       { _tag: "draft-workspace-file", cwd: "/repo", path: "file.txt" },
+      { _tag: "vm-workspace-file", threadId: ThreadId.make("thread"), path: "/workspace/a.png" },
       { _tag: "native-app-icon", app: { _tag: "app-path", path: "/private/Secret.app" } },
     ] as const) {
       expect(

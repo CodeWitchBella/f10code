@@ -12,6 +12,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import { refreshPathFromLoginShell } from "../os-jank.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import {
   detailFromCause,
@@ -81,7 +82,7 @@ export const make = Effect.gen(function* () {
   // Discovery re-reads the login shell so a tool installed since launch
   // resolves here and in every later spawn. Thread views, the palette and
   // mobile also run discovery, so one interactive shell serves a short window.
-  const refreshPath = yield* refreshPathFromLoginShell().pipe(
+  const refreshPath = yield* refreshPathFromLoginShell({ sandboxMode: yield* SandboxMode }).pipe(
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     Effect.cachedWithTTL(Duration.seconds(10)),
   );

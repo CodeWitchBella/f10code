@@ -1,14 +1,15 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Bridges Playwright's WebSocket transport to the desktop's fds.
-/** Playwright needs a CDP WebSocket; the secret loopback endpoint relays desktop debugger frames over bootstrap fds. */
+/** Hands Playwright an in-process CDP transport that relays desktop debugger frames over bootstrap fds. */
 import * as NodeStream from "@effect/platform-node/NodeStream";
-import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import {
   DesktopBrowserCommand,
   DesktopBrowserEvent,
   type DesktopBrowserCommand as DesktopBrowserCommandType,
+  type DesktopBrowserEvent as DesktopBrowserEventType,
 } from "@t3tools/contracts/desktopBrowser";
 import type { PreviewAutomationLoadError } from "@t3tools/contracts/previewAutomation";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,14 +20,39 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as Ndjson from "effect/encoding/Ndjson";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- An id for each request, made without a failure to handle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeNet from "node:net";
+import type { ConnectOverCDPTransport } from "playwright-core";
 
 import * as ServerConfig from "../config.ts";
-import { writeAllToFileDescriptor } from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
+import {
+  endCutLine,
+  writeAllToFileDescriptor,
+} from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 
-const decodeEvent = Schema.decodeUnknownEffect(DesktopBrowserEvent);
+const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(DesktopBrowserEvent));
+const decodeFrame = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.ObjectKeyword));
+type PageCommand = Extract<DesktopBrowserCommandType, { type: "drawPage" | "measurePage" }>;
+type VmBrowserCommand = Extract<DesktopBrowserCommandType, { type: "startVmBrowser" }>;
+type Answer = Extract<DesktopBrowserEventType, { requestId: string }>;
+type Drawn = Extract<Answer, { type: "pageDrawn" }>;
+type Measured = Extract<Answer, { type: "pageMeasured" }>;
+export type VmBrowserAnswer = Extract<
+  Answer,
+  { type: "vmBrowserStarted" | "vmBrowserFailed" | "vmBrowserInstalling" }
+>;
+type Asked<Command> = Omit<Command, "type" | "requestId">;
+
+/** Above the desktop's own limit (AgentPages.ts), whose answer says more. */
+const PAGE_ANSWER_TIMEOUT = "30 seconds";
+/** Above the desktop's own limits on waiting for an install and for the browser's start. */
+const VM_BROWSER_ANSWER_TIMEOUT = "90 seconds";
+
+export class DesktopPageError extends Schema.TaggedError<DesktopPageError>()("DesktopPageError", {
+  reason: Schema.String,
+}) {}
+
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(DesktopBrowserCommand));
 
 export interface DesktopTabKey {
@@ -35,6 +61,17 @@ export interface DesktopTabKey {
 }
 
 const keyOf = ({ threadId, tabId }: DesktopTabKey) => `${threadId}\u0000${tabId}`;
+
+// Playwright expects one message per macrotask, as its own transports deliver them, so promise
+// callbacks settle in between.
+const deliver = (connection: ConnectOverCDPTransport, message: string) =>
+  Effect.callback<void>((resume) => {
+    const immediate = setImmediate(() => resume(Effect.void));
+    return Effect.sync(() => clearImmediate(immediate));
+  }).pipe(
+    Effect.andThen(decodeFrame(message)),
+    Effect.flatMap((frame) => Effect.sync(() => connection.onmessage?.(frame))),
+  );
 
 export class DesktopBrowserChannel extends Context.Service<
   DesktopBrowserChannel,
@@ -53,7 +90,10 @@ export class DesktopBrowserChannel extends Context.Service<
     readonly awaitShown: (key: DesktopTabKey, timeout: Duration.Input) => Effect.Effect<boolean>;
     /** A load failure the desktop saw, possibly before the server connected to the tab. */
     readonly loadFailure: (key: DesktopTabKey) => PreviewAutomationLoadError | undefined;
-    readonly endpoint: (key: DesktopTabKey) => Effect.Effect<string, never, Scope.Scope>;
+    /** Serves one Playwright connection; a second would see the first's sessions. */
+    readonly transport: (
+      key: DesktopTabKey,
+    ) => Effect.Effect<ConnectOverCDPTransport, never, Scope.Scope>;
     readonly pointer: (
       key: DesktopTabKey,
       pointer: { readonly phase: "move" | "click"; readonly x: number; readonly y: number },
@@ -64,6 +104,17 @@ export class DesktopBrowserChannel extends Context.Service<
     ) => Effect.Effect<void>;
     /** Never fails. A failed write means a broken channel; the next backend starts with no turns. */
     readonly turn: (threadId: string, active: boolean) => Effect.Effect<void>;
+    /** Draws an agent's HTML page in the desktop app's own sandboxed Chromium. */
+    readonly drawPage: (
+      page: Asked<Extract<PageCommand, { type: "drawPage" }>>,
+    ) => Effect.Effect<Omit<Drawn, "type" | "requestId">, DesktopPageError>;
+    readonly measurePage: (
+      page: Asked<Extract<PageCommand, { type: "measurePage" }>>,
+    ) => Effect.Effect<Pick<Measured, "heights" | "text">, DesktopPageError>;
+    /** Asks the desktop for a sandboxed browser, which connects to `cdpPort` before it answers. */
+    readonly startVmBrowser: (
+      browser: Omit<VmBrowserCommand, "type">,
+    ) => Effect.Effect<VmBrowserAnswer, DesktopPageError>;
   }
 >()("t3/preview/DesktopBrowserChannel") {}
 
@@ -79,12 +130,15 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
   const shownReports = yield* PubSub.unbounded<string>();
   const loadFailures = new Map<string, PreviewAutomationLoadError>();
   const inbound = new Map<string, Queue.Queue<string>>();
+  const asked = new Map<string, Deferred.Deferred<Answer, DesktopPageError>>();
   const writeLock = yield* Semaphore.make(1);
 
   const command = (message: DesktopBrowserCommandType) =>
     writeLock.withPermits(1)(
       encodeCommand(message).pipe(
-        Effect.flatMap((line) => writeLine(`${line}\n`)),
+        // The kernel finishes an interrupted write anyway, so freeing the lock early would let
+        // the next tab's command land inside this one.
+        Effect.flatMap((line) => Effect.uninterruptible(writeLine(`${line}\n`))),
         Effect.catchCause((cause) =>
           Effect.logWarning("desktop browser command failed", { cause }),
         ),
@@ -92,11 +146,20 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     );
 
   yield* input.pipe(
-    Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
-    Stream.mapEffect((value) => decodeEvent(value).pipe(Effect.option)),
+    // By line, since a server that died mid-line leaves its rest to the next one on this pipe.
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.mapEffect((line) => decodeEvent(line).pipe(Effect.option)),
     Stream.runForEach((decoded) => {
       if (Option.isNone(decoded)) return Effect.void;
       const event = decoded.value;
+      if ("requestId" in event) {
+        const waiting = asked.get(event.requestId);
+        if (!waiting) return Effect.void;
+        return event.type === "pageFailed"
+          ? Deferred.fail(waiting, new DesktopPageError({ reason: event.reason }))
+          : Deferred.succeed(waiting, event);
+      }
       const key = { threadId: event.threadId, tabId: event.tabId };
       const id = keyOf(key);
       switch (event.type) {
@@ -144,16 +207,34 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     Effect.forkScoped,
   );
 
-  const endpoint = Effect.fn("DesktopBrowserChannel.endpoint")(function* (key: DesktopTabKey) {
+  const ask = Effect.fnUntraced(function* (
+    question: PageCommand | VmBrowserCommand,
+    duration: Duration.Input,
+  ) {
+    const { requestId } = question;
+    const answer = yield* Deferred.make<Answer, DesktopPageError>();
+    asked.set(requestId, answer);
+    return yield* command(question).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.timeoutOrElse({
+        duration,
+        orElse: () =>
+          Effect.fail(new DesktopPageError({ reason: "the desktop app did not answer" })),
+      }),
+      Effect.ensuring(Effect.sync(() => asked.delete(requestId))),
+    );
+  });
+  const askForPage = (page: PageCommand) =>
+    ask(page, PAGE_ANSWER_TIMEOUT).pipe(
+      Effect.onError(() => command({ type: "cancelPage", requestId: page.requestId })),
+    );
+  const wrongAnswer = new DesktopPageError({ reason: "the desktop app gave another answer" });
+
+  const transport = Effect.fn("DesktopBrowserChannel.transport")(function* (key: DesktopTabKey) {
     const id = keyOf(key);
-    const secret = NodeCrypto.randomBytes(24).toString("base64url");
-    const server = yield* NodeSocketServer.makeWebSocket({
-      host: "127.0.0.1",
-      port: 0,
-      path: `/${secret}`,
-    }).pipe(Effect.orDie);
-    const queue = yield* Queue.unbounded<string>();
-    inbound.set(id, queue);
+    const fromDesktop = yield* Queue.unbounded<string>();
+    const toDesktop = yield* Queue.unbounded<string>();
+    inbound.set(id, fromDesktop);
     // A detach before this registration shut down no queue, so check again.
     if (!attachedTabs.has(id)) {
       inbound.delete(id);
@@ -161,49 +242,43 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     }
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
-        if (inbound.get(id) === queue) inbound.delete(id);
-        yield* Queue.shutdown(queue);
+        if (inbound.get(id) === fromDesktop) inbound.delete(id);
+        yield* Queue.shutdown(fromDesktop);
+        yield* Queue.shutdown(toDesktop);
         yield* command({ type: "release", ...key });
       }),
     );
-    // The relay serves one Playwright connection; a second would see the first's sessions.
-    let connected = false;
-    yield* server
-      .run((socket) =>
-        Effect.gen(function* () {
-          if (connected) return;
-          connected = true;
-          const writer = yield* socket.writer;
-          const reader = yield* socket.reader;
-          // A detach shuts the queue down. Ending here closes the socket, so Playwright's
-          // pending commands fail instead of waiting forever for the tab to answer.
-          const toPlaywright = Stream.fromQueue(queue).pipe(
-            Stream.runForEach((message) => writer.write(message)),
-            Effect.exit,
-          );
-          const decoder = new TextDecoder();
-          const toDesktop = reader.pull.pipe(
-            Effect.flatMap((frames) =>
-              Effect.forEach(
-                frames,
-                (frame) =>
-                  command({
-                    type: "cdp",
-                    ...key,
-                    message: typeof frame === "string" ? frame : decoder.decode(frame),
-                  }),
-                { discard: true },
-              ),
-            ),
-            Effect.forever,
-          );
-          return yield* Effect.raceFirst(toPlaywright, toDesktop);
-        }).pipe(Effect.scoped, Effect.ignore),
-      )
-      .pipe(Effect.forkScoped);
-    const address = server.address;
-    if (address._tag !== "InetAddressV4") return yield* Effect.die("Unexpected relay address.");
-    return `ws://127.0.0.1:${address.port}/${secret}`;
+    // Set when the tab detached before Playwright listened for the close.
+    let closeUnreported = false;
+    const connection: ConnectOverCDPTransport = {
+      send: (message) => {
+        if (closeUnreported) setImmediate(() => connection.onclose?.());
+        else Queue.offerUnsafe(toDesktop, JSON.stringify(message));
+      },
+      close: () => void Queue.shutdownUnsafe(fromDesktop),
+    };
+    yield* Stream.fromQueue(toDesktop).pipe(
+      Stream.runForEach((message) => command({ type: "cdp", ...key, message })),
+      Effect.forkScoped,
+    );
+    yield* Stream.fromQueue(fromDesktop).pipe(
+      Stream.runForEach((message) => deliver(connection, message)),
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : Effect.logWarning("desktop browser connection failed", { cause }),
+      ),
+      // A detach shuts the queue down. Playwright's pending commands then fail instead of
+      // waiting forever for the tab to answer.
+      Effect.ensuring(
+        Effect.sync(() => {
+          closeUnreported = connection.onclose === undefined;
+          connection.onclose?.();
+        }),
+      ),
+      Effect.forkScoped,
+    );
+    return connection;
   });
 
   const isShown = (key: DesktopTabKey, ifUnknown = true) => shownTabs.get(keyOf(key)) ?? ifUnknown;
@@ -254,7 +329,7 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
       );
     }),
     loadFailure: (key) => loadFailures.get(keyOf(key)),
-    endpoint,
+    transport,
     turn: Effect.fn("DesktopBrowserChannel.turn")(function (threadId, active) {
       return command({ type: "turn", threadId, active });
     }),
@@ -264,8 +339,34 @@ export const makeFromInput = Effect.fn("DesktopBrowserChannel.makeFromInput")(fu
     viewerSize: Effect.fn("DesktopBrowserChannel.viewerSize")(function (key, size) {
       return command({ type: "viewerSize", ...key, size });
     }),
+    drawPage: Effect.fn("DesktopBrowserChannel.drawPage")(function* (page) {
+      const requestId = NodeCrypto.randomUUID();
+      const answer = yield* askForPage({ type: "drawPage", requestId, ...page });
+      if (answer.type !== "pageDrawn") return yield* wrongAnswer;
+      const { png, contentHeight, capturedHeight, consoleMessages } = answer;
+      return { png, contentHeight, capturedHeight, consoleMessages };
+    }),
+    measurePage: Effect.fn("DesktopBrowserChannel.measurePage")(function* (page) {
+      const requestId = NodeCrypto.randomUUID();
+      const answer = yield* askForPage({ type: "measurePage", requestId, ...page });
+      if (answer.type !== "pageMeasured") return yield* wrongAnswer;
+      return { heights: answer.heights, text: answer.text };
+    }),
+    startVmBrowser: Effect.fn("DesktopBrowserChannel.startVmBrowser")(function* (browser) {
+      const answer = yield* ask({ type: "startVmBrowser", ...browser }, VM_BROWSER_ANSWER_TIMEOUT);
+      switch (answer.type) {
+        case "vmBrowserStarted":
+        case "vmBrowserFailed":
+        case "vmBrowserInstalling":
+          return answer;
+        default:
+          return yield* wrongAnswer;
+      }
+    }),
   });
 });
+
+const NO_DESKTOP = "no desktop app is attached to this server";
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -283,7 +384,7 @@ const make = Effect.gen(function* () {
       isAttached: Effect.fn("DesktopBrowserChannel.isAttached")(function () {
         return Effect.succeed(false);
       }),
-      endpoint: Effect.fn("DesktopBrowserChannel.endpoint")(function () {
+      transport: Effect.fn("DesktopBrowserChannel.transport")(function () {
         return Effect.die("No desktop app is attached to this server.");
       }),
       turn: Effect.fn("DesktopBrowserChannel.turn")(function () {
@@ -301,6 +402,15 @@ const make = Effect.gen(function* () {
         return Effect.succeed(false);
       }),
       loadFailure: () => undefined,
+      drawPage: Effect.fn("DesktopBrowserChannel.drawPage")(function () {
+        return Effect.fail(new DesktopPageError({ reason: NO_DESKTOP }));
+      }),
+      measurePage: Effect.fn("DesktopBrowserChannel.measurePage")(function () {
+        return Effect.fail(new DesktopPageError({ reason: NO_DESKTOP }));
+      }),
+      startVmBrowser: Effect.fn("DesktopBrowserChannel.startVmBrowser")(function () {
+        return Effect.fail(new DesktopPageError({ reason: NO_DESKTOP }));
+      }),
     });
   }
 
@@ -309,6 +419,7 @@ const make = Effect.gen(function* () {
     Effect.sync(() => new NodeNet.Socket({ fd: inputFd, readable: true, writable: false })),
     (stream) => Effect.sync(() => stream.destroy()),
   );
+  yield* endCutLine(controlFd);
   return yield* makeFromInput(
     NodeStream.fromReadable<Uint8Array, Error>({
       evaluate: () => readable,

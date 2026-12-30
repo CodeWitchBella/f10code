@@ -42,6 +42,7 @@ import {
   type SpeechModel,
 } from "./model.ts";
 import { listNativeSpeechGpuDevices, loadNativeSpeechModel } from "./native.ts";
+import { modelDownloadSource } from "./modelDownload.ts";
 import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
@@ -602,6 +603,7 @@ const make = Effect.gen(function* () {
         Effect.all([store.isReady(definition), store.linkedFrom(definition)]).pipe(
           Effect.map(([ready, linkedFrom]): EnvironmentSpeechModel => {
             const operation = downloading?.modelId === definition.id ? downloading : undefined;
+            const downloadSource = modelDownloadSource([definition]);
             return {
               id: definition.id,
               name: definition.name,
@@ -625,6 +627,7 @@ const make = Effect.gen(function* () {
                   : "downloadable",
               ...(operation ? { downloaded: operation.downloaded } : {}),
               ...(ready && linkedFrom ? { linkedFrom } : {}),
+              ...(!ready && downloadSource ? { downloadSource } : {}),
             };
           }),
         ),

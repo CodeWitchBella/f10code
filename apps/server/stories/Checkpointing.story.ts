@@ -190,6 +190,11 @@ describe("Spec: Checkpoint Rollback & Conversation Rewind", () => {
         assert.isNotNull(run?.checkpointId ?? null);
         const checkpoint = p.checkpoints.find((cp) => cp.id === run?.checkpointId);
         assert.equal(checkpoint?.status, "missing");
+        assert.isTrue(
+          p.turnItems.some(
+            (item) => item.type === "checkpoint" && item.checkpointId === checkpoint?.id,
+          ),
+        );
       }),
     );
   });

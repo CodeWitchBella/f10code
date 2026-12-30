@@ -15,6 +15,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as TestConsole from "effect/testing/TestConsole";
 
 import { runCliWith } from "../binCli.ts";
+import { MACHINE_LINKING_REFUSED, MachineLinking } from "../machineLinking.ts";
 import { descriptorOf, servePeer } from "../peer/PeerLinks.testkit.ts";
 
 const layerCliRuntime = Layer.mergeAll(
@@ -24,7 +25,9 @@ const layerCliRuntime = Layer.mergeAll(
   FetchHttpClient.layer,
 );
 
-const runCli = (args: ReadonlyArray<string>) => runCliWith(args, { version: "0.0.0" });
+const runCliAsBuilt = (args: ReadonlyArray<string>) => runCliWith(args, { version: "0.0.0" });
+const runCli = (args: ReadonlyArray<string>) =>
+  runCliAsBuilt(args).pipe(Effect.provideService(MachineLinking, true));
 
 /** The batch reports printed so far; the logger writes to the same console. */
 const reports = TestConsole.logLines.pipe(
@@ -141,4 +144,19 @@ it.effect("links a file of environments, reports each line, and fails when one d
       expect(redacted).not.toMatch(/alice|hunter2|s3cret/);
     }),
   ).pipe(Effect.provide(Layer.mergeAll(layerCliRuntime, TestConsole.layer))),
+);
+
+it.effect("links nothing in the build as shipped, before reading any pairing code", () =>
+  runCliAsBuilt(["environment", "link", "--from", "/no/such/file"]).pipe(
+    Effect.flip,
+    Effect.tap((refused) =>
+      Effect.sync(() =>
+        expect(refused).toMatchObject({
+          _tag: "EnvironmentLinkUsageError",
+          detail: MACHINE_LINKING_REFUSED,
+        }),
+      ),
+    ),
+    Effect.provide(Layer.mergeAll(layerCliRuntime, TestConsole.layer)),
+  ),
 );

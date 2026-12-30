@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -24,6 +25,9 @@ import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as HttpServer from "effect/http/HttpServer";
+import * as NetAddress from "effect/net/NetAddress";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import packageJson from "../../package.json" with { type: "json" };
 import { ServiceLauncherHostProcess } from "../cloud/serviceLauncherClient.ts";
@@ -31,6 +35,7 @@ import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_LAUNCHER_PROTOCOL,
 } from "../cloud/serviceProtocol.ts";
+import * as ServerConfig from "../config.ts";
 import { deriveServerPaths } from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { acquireServerOwnership } from "../serverOwnership.ts";
@@ -276,6 +281,44 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect.each([
+    { mode: "host", env: { T3CODE_TAILSCALE_SERVE: "1" }, enabled: true },
+    {
+      mode: "sandbox",
+      env: { T3CODE_TAILSCALE_SERVE: "1", T3CODE_SANDBOX_MODE: "1" },
+      enabled: false,
+    },
+  ])("in $mode mode, Tailscale Serve is enabled: $enabled", ({ env, enabled }) =>
+    Effect.gen(function* () {
+      const baseDir = yield* FileSystem.FileSystem.pipe(
+        Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3-cli-tailscale-" })),
+      );
+      const resolved = yield* resolveServerConfig(
+        {
+          mode: Option.some("web" as const),
+          port: Option.some(8788),
+          host: Option.none<string>(),
+          baseDir: Option.some(baseDir),
+          cwd: Option.none<string>(),
+          devUrl: Option.none<URL>(),
+          noBrowser: Option.none<boolean>(),
+          bootstrapFd: Option.none<number>(),
+          autoBootstrapProjectFromCwd: Option.none<boolean>(),
+          logWebSocketEvents: Option.none<boolean>(),
+          tailscaleServeEnabled: Option.none<boolean>(),
+          tailscaleServePort: Option.none<number>(),
+          lan: Option.none<boolean>(),
+        },
+        Option.none(),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(ConfigProvider.layer(ConfigProvider.fromEnv({ env })), NetService.layer),
+        ),
+      );
+      expect(resolved.tailscaleServeEnabled).toBe(enabled);
+    }),
+  );
+
   it.effect("applies flag then env precedence over bootstrap envelope values", () =>
     Effect.gen(function* () {
       const { join } = yield* Path.Path;
@@ -442,7 +485,6 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         baseDir,
         ...derivedPaths,
         host: undefined,
-        loopbackByDefault: true,
         staticDir: resolved.staticDir,
         devUrl: undefined,
         noBrowser: true,
@@ -565,6 +607,71 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect(
+    "under f10-gateway, listens on loopback only and hides the link's fd from children",
+    () =>
+      Effect.gen(function* () {
+        const baseDir = yield* FileSystem.FileSystem.pipe(
+          Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3-cli-gateway-host-" })),
+        );
+        // oxlint-disable-next-line effecttsgo/process-env-in-effect -- What children would inherit.
+        process.env.F10_GATEWAY_FD = "8";
+        const config = yield* resolveServerConfig(
+          {
+            ...minimalWebFlags(baseDir),
+            port: Option.some(4123),
+            host: Option.some("0.0.0.0"),
+            tailscaleServeEnabled: Option.some(true),
+          },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.merge(
+              NetService.layer,
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: { F10_GATEWAY_FD: "8" } })),
+            ),
+          ),
+        );
+
+        expect(config.gatewayFd).toBe(8);
+        // oxlint-disable-next-line effecttsgo/process-env-in-effect -- What children would inherit.
+        expect(process.env.F10_GATEWAY_FD).toBeUndefined();
+        // Every consumer (runtime origin, Codex, advertised endpoints) sees the real listener.
+        expect(config.host).toBe("127.0.0.1");
+        expect(config.privateNetworkOnly).toBeUndefined();
+        expect(config.tailscaleServeEnabled).toBe(false);
+        // A dev build keeps the port Vite's proxy uses; packaged builds take an ephemeral one.
+        expect(config.port).toBe(4123);
+      }),
+  );
+
+  it.effect("gives the layers built on a port-0 listener the port it bound", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      expect(config.port).toBeGreaterThan(0);
+      const { address } = yield* HttpServer.HttpServer;
+      assert(NetAddress.isInetAddress(address));
+      expect(config.port).toBe(address.port);
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerBound.pipe(
+          Layer.provideMerge(
+            NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
+          ),
+          Layer.provideMerge(
+            Layer.effect(
+              ServerConfig.ServerConfig,
+              Effect.map(ServerConfig.ServerConfig, (config) => ({ ...config, port: 0 })),
+            ).pipe(
+              Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-bound-port-" })),
+            ),
+          ),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    ),
+  );
+
   it.effect("uses the automatic port selector only when no port is configured", () =>
     Effect.gen(function* () {
       const baseDir = yield* FileSystem.FileSystem.pipe(
@@ -677,6 +784,35 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       }),
   );
 
+  it.effect("refuses to start when the startup configuration it was promised never arrives", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-config-no-bootstrap-" });
+      const home = NodePath.join(dir, "home");
+      yield* fs.writeFileString(NodePath.join(dir, "empty"), "");
+      const fd = yield* Effect.acquireRelease(
+        Effect.sync(() => NodeFS.openSync(NodePath.join(dir, "empty"), "r")),
+        (fd) => Effect.sync(() => NodeFS.closeSync(fd)),
+      );
+      for (const bootstrapFd of [fd, 987_654]) {
+        const error = yield* resolveServerConfig(
+          { ...minimalWebFlags(home), mode: Option.none(), bootstrapFd: Option.some(bootstrapFd) },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.merge(
+              NetService.layer,
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            ),
+          ),
+          Effect.flip,
+        );
+        expect(error._tag).toBe("BootstrapEnvelopeMissingError");
+      }
+      expect(yield* fs.exists(home)).toBe(false);
+    }),
+  );
+
   it.effect("listens on private networks per T3CODE_LAN, else under the service launcher", () =>
     Effect.gen(function* () {
       const { join } = yield* Path.Path;
@@ -686,10 +822,9 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         readonly env?: Record<string, string>;
       }) =>
         resolveServerConfig(minimalWebFlags(baseDir), Option.none()).pipe(
-          Effect.map(({ host, privateNetworkOnly, loopbackByDefault }) => ({
+          Effect.map(({ host, privateNetworkOnly }) => ({
             host,
             privateNetworkOnly,
-            loopbackByDefault,
           })),
           Effect.provide(
             Layer.mergeAll(
@@ -715,30 +850,25 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       expect(yield* resolveHost({ connected: true })).toEqual({
         host: "0.0.0.0",
         privateNetworkOnly: true,
-        loopbackByDefault: undefined,
       });
       // `service.env` reaches the server as its environment.
       expect(yield* resolveHost({ connected: true, env: { T3CODE_HOST: "127.0.0.1" } })).toEqual({
         host: "127.0.0.1",
         privateNetworkOnly: undefined,
-        loopbackByDefault: undefined,
       });
       expect(yield* resolveHost({ connected: true, env: { T3CODE_LAN: "false" } })).toEqual({
         host: undefined,
         privateNetworkOnly: undefined,
-        loopbackByDefault: true,
       });
       expect(yield* resolveHost({ connected: false, env: { T3CODE_LAN: "true" } })).toEqual({
         host: "0.0.0.0",
         privateNetworkOnly: true,
-        loopbackByDefault: undefined,
       });
       // Without the launcher's IPC channel the context was inherited, e.g. by
       // `t3 serve` started from an agent inside the service.
       expect(yield* resolveHost({ connected: false })).toEqual({
         host: undefined,
         privateNetworkOnly: undefined,
-        loopbackByDefault: true,
       });
     }),
   );

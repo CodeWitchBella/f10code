@@ -19,6 +19,8 @@ import {
 } from "../cloud/serviceProtocol.ts";
 import { databaseLiveBytes } from "../persistence/databaseMigrationHead.ts";
 import { migrationPrefetchBytes } from "../persistence/Migrations.ts";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
+import { gatewayRequired } from "../gateway/gatewayEntry.ts";
 import { AGENT_THREAD_ENV } from "../preview/PortScanner.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { hostShellWord } from "./invocation.ts";
@@ -47,8 +49,8 @@ export const trialUnderLauncher = Effect.fn("cli.service_preflight.trial")(funct
   const baseDir = path.dirname(path.dirname(databasePath));
   const home = `--base-dir ${hostShellWord(platform, baseDir)}`;
   return {
-    updateCommand: `t3 update ${packageJson.version} --yes ${home}`,
-    restartCommand: `t3 service restart ${home}`,
+    updateCommand: `${CLI_COMMAND} update ${packageJson.version} --yes ${home}`,
+    restartCommand: `${CLI_COMMAND} service restart ${home}`,
     runningLauncherVersion: running,
     // A server whose launcher cannot be told may not run under the service at all.
     nextLauncherVersion: running
@@ -67,15 +69,21 @@ export const trialUnderLauncher = Effect.fn("cli.service_preflight.trial")(funct
 export const servicePreflightCommand = Command.make("__service-preflight", {
   databasePath: Flag.String("database-path"),
   launcherProtocol: Flag.Int("launcher-protocol"),
+  /** The service starts f10-gateway; older servers never pass it. */
+  underGateway: Flag.Boolean("under-gateway").pipe(Flag.withDefault(false)),
 }).pipe(
   Command.unlisted,
-  Command.withHandler(({ databasePath, launcherProtocol }) =>
-    trialUnderLauncher(databasePath, launcherProtocol).pipe(
-      Effect.flatMap((trial) =>
-        Console.log(JSON.stringify(runServicePreflight({ databasePath, launcherProtocol, trial }))),
-      ),
-      Effect.asVoid,
-    ),
+  Command.withHandler(({ databasePath, launcherProtocol, underGateway }) =>
+    Effect.gen(function* () {
+      const result = runServicePreflight({
+        databasePath,
+        launcherProtocol,
+        trial: yield* trialUnderLauncher(databasePath, launcherProtocol),
+        needsGateway: (yield* gatewayRequired) && !underGateway,
+      });
+      // oxlint-disable-next-line effecttsgo/global-json-in-effect -- A fixed, schema-shaped record.
+      yield* Console.log(JSON.stringify(result));
+    }),
   ),
 );
 

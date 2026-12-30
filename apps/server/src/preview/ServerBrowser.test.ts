@@ -16,6 +16,7 @@ import type {
   PreviewAutomationStatus,
 } from "@t3tools/contracts/previewAutomation";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -33,12 +34,17 @@ import * as TestClock from "effect/testing/TestClock";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { beforeEach, expect, vi } from "vite-plus/test";
 
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
+import { HostThreads } from "../hostThreads.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
+import * as VmBrowsers from "./VmBrowsers.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
@@ -65,11 +71,11 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
     async scratchPage() {
       return encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
     },
-    async connectDesktopPage(endpoint: string) {
+    async connectDesktopPage() {
       const context = makeContext(undefined, desktopPageUrl);
       context.page.viewportSize.mockReturnValue(null);
       const browser = { close: vi.fn(async () => {}) };
-      desktopConnections.push({ endpoint, context, browser });
+      desktopConnections.push({ context, browser });
       return { browser: browser as unknown as Browser, page: context.page as unknown as Page };
     },
     async clearProfile() {},
@@ -401,7 +407,6 @@ const shownDesktopTabs = new (class extends Set<string> {
 })();
 const releasedDesktopTabs: Array<string> = [];
 const desktopConnections: Array<{
-  endpoint: string;
   context: ReturnType<typeof makeContext>;
   browser: { close: ReturnType<typeof vi.fn> };
 }> = [];
@@ -422,9 +427,18 @@ const asSession = (providerSessionId: string) => ({
   ...scope,
   thread: { ...testThread, providerSessionId },
 });
+let vmTab: VmBrowsers.VmBrowserTab | null = null;
 const dependencies = Layer.mergeAll(
   Broker.layer,
-  Manager.layer,
+  Manager.layer.pipe(
+    Layer.provide(Layer.succeed(HostThreads, true)),
+    Layer.provideMerge(
+      ProjectionStore.layer.pipe(
+        Layer.provide(SqlitePersistence.layerMemory),
+        Layer.provide(NodeCrypto.layer),
+      ),
+    ),
+  ),
   Layer.succeed(ServerEnvironment.ServerEnvironment, {
     getEnvironmentId: Effect.succeed(scope.environmentId),
     getDescriptor: Effect.die("unused descriptor"),
@@ -470,8 +484,8 @@ const dependencies = Layer.mergeAll(
             return Effect.sync(() => desktopDetaches.off("shown", onShown));
           }).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.succeed(false) })),
     loadFailure: () => undefined,
-    endpoint: (key) =>
-      Effect.acquireRelease(Effect.succeed(`ws://desktop/${key.tabId}`), () =>
+    transport: (key) =>
+      Effect.acquireRelease(Effect.succeed({ send: () => {}, close: () => {} }), () =>
         Effect.sync(() => {
           releasedDesktopTabs.push(key.tabId);
           desktopDetaches.emit("release", key.tabId);
@@ -481,8 +495,15 @@ const dependencies = Layer.mergeAll(
     pointer: () => Effect.void,
     viewerSize: () => Effect.void,
     turn: () => Effect.void,
+    drawPage: () => Effect.never,
+    measurePage: () => Effect.never,
+    startVmBrowser: () => Effect.never,
   }),
   PreviewAgentActivity.layer,
+  Layer.succeed(VmBrowsers.VmBrowsers, {
+    openTab: () =>
+      Effect.suspend(() => (vmTab ? Effect.succeed(vmTab) : Effect.die("Not a VM's tab."))),
+  }),
   fakeContextsLayer,
 ).pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-server-browser-" })),
@@ -539,6 +560,7 @@ const openDesktopViewer = Effect.gen(function* () {
 
 beforeEach(() => {
   contexts.length = 0;
+  vmTab = null;
   encoderPageOverride = undefined;
   realContextOverride = undefined;
   contextRequests.length = 0;
@@ -1831,6 +1853,31 @@ it.effect("a new frame cap restarts the screencast for the same viewer, which ke
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect("only a reconnect of the same client takes control from its lost connection", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* ready;
+      const attach = (clientKey?: string) =>
+        browser
+          .attachViewer({ ...viewerInput(tabId, true), ...(clientKey ? { clientKey } : {}) })
+          .pipe(Effect.tap((viewer) => viewer.input({ type: "takeControl" })));
+      const controller = (viewer: ServerBrowser.ServerBrowserViewer) =>
+        Queue.clear(viewer.output).pipe(
+          Effect.map((items) => items.findLast((item) => item._tag === "control")?.controller),
+        );
+      const lost = yield* attach("phone");
+      expect(yield* controller(lost)).toBe("you");
+
+      expect(yield* controller(yield* attach("laptop"))).toBe("another-viewer");
+      expect(yield* controller(yield* attach())).toBe("another-viewer");
+      expect(yield* controller(lost)).toBe("you");
+
+      expect(yield* controller(yield* attach("phone"))).toBe("you");
+      expect(yield* controller(lost)).toBe("another-viewer");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "pausing a controlling viewer releases held keys and mouse buttons in order while keeping control",
   () =>
@@ -2416,7 +2463,16 @@ it.effect.each([
           expect(yield* Queue.size(resumes)).toBe(0);
           return;
         }
-        yield* Scope.close(viewerScope, Exit.void);
+        // A viewer of a hung page still leaves, or the server could not stop and save its VMs.
+        const detaching = yield* Queue.unbounded<void>();
+        session.detach.mockImplementation(() => {
+          Queue.offerUnsafe(detaching, undefined);
+          return lateAnswer ? Promise.resolve() : stalled.promise.then(() => {});
+        });
+        const leaving = yield* Scope.close(viewerScope, Exit.void).pipe(Effect.forkScoped);
+        if (kind === "viewer") yield* Queue.take(detaching);
+        yield* Effect.promise(() => vi.advanceTimersByTimeAsync(2_000));
+        yield* Fiber.join(leaving);
         expect((yield* snapshot).accessibilityTree).toEqual(expect.any(String));
         expect(captures()).toBe(lateAnswer ? 3 : 2);
       }),
@@ -2741,6 +2797,49 @@ it.effect("closing a tab with an unsaved-changes guard still closes it", () =>
       expect(page.beforeUnloadDialog!.accept).toHaveBeenCalledTimes(1);
       expect(page.isClosed()).toBe(true);
       expect(page.unloadEvents).toEqual(["beforeunload", "pagehide", "visibilitychange"]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect.each([
+  { page: "closes once forced", stuck: false },
+  { page: "never closes", stuck: true },
+])("closing a VM's slow tab ends its browser only if the page $page", ({ stuck }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("vm-thread");
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const thread = makeThread(threadId, yield* DateTime.now, { isolation: "vm" });
+      yield* projections.apply(threadCreatedEvent("event:vm-thread", thread));
+      const context = makeContext();
+      const { page } = context;
+      page.beforeUnload = "listen";
+      page.unloadGate = Promise.withResolvers<void>();
+      const ended = vi.fn();
+      vmTab = {
+        context: { ...context, once: vi.fn() } as unknown as BrowserContext,
+        newPage: context.newPage,
+        setVisible: () => Effect.void,
+        release: Effect.void,
+        end: Effect.sync(ended),
+      };
+      const browser = yield* ServerBrowser.ServerBrowser;
+      const manager = yield* Manager.PreviewManager;
+      const { tabId } = yield* manager.open({ threadId, runtime: "server" });
+      yield* browser.attachViewer({ ...viewerInput(tabId, true), threadId });
+      if (stuck) {
+        const close = page.close.getMockImplementation()!;
+        page.close.mockImplementation((options) =>
+          options?.runBeforeUnload ? close(options) : new Promise<void>(() => {}),
+        );
+      }
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      yield* manager.close({ threadId, tabId });
+      yield* Effect.promise(() => vi.waitFor(() => expect(page.close).toHaveBeenCalled()));
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(page.isClosed()).toBe(!stuck);
+      expect(ended).toHaveBeenCalledTimes(stuck ? 1 : 0);
     }),
   ).pipe(Effect.provide(layer)),
 );

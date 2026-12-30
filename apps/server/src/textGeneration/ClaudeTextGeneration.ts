@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Function from "effect/Function";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -10,9 +11,13 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { TextGenerationError } from "@t3tools/contracts/git";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ClaudeSettings } from "@t3tools/contracts/settings";
+import { threadVmId } from "@t3tools/contracts/vm";
+import { VM_GUEST_HOME } from "@t3tools/vm-firecracker/runtime";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { truncate } from "@t3tools/shared/String";
 import { deepMerge } from "@t3tools/shared/Struct";
 
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
@@ -36,15 +41,20 @@ import {
   scopeClaudeModelCatalog,
 } from "../provider/ClaudeModelCatalog.ts";
 import {
+  CLAUDE_HOST_SETTING_SOURCES,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
+import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
+import { readClaudeHostLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import {
-  readClaudeLaunchArgSettings,
-  readClaudeUserSettings,
-} from "../provider/Drivers/ClaudeSkills.ts";
+  CLAUDE_VM_BINARY,
+  claudeVmEnvironment,
+  type ClaudeVmGuestAuth,
+} from "../orchestration-v2/Adapters/ClaudeVm.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
@@ -79,6 +89,12 @@ function investigationSettings(
       : [];
   });
   return deny.length > 0 ? { ...settings, permissions: { deny: [...new Set(deny)] } } : settings;
+}
+
+/** A VM thread's text runs in its guest, which reads none of the host's Claude config. */
+export interface ClaudeVmTextTarget {
+  readonly thread: Pick<OrchestrationV2AppThread, "id" | "vmId">;
+  readonly guestAuth: Effect.Effect<ClaudeVmGuestAuth>;
 }
 
 const NO_SESSION_PERSISTENCE = "--no-session-persistence";
@@ -129,6 +145,21 @@ function claudeErrorResult(stdout: string): string | undefined {
     .findLast((result) => result.length > 0);
 }
 
+const ClaudeTextAnswer = Schema.Struct({
+  type: Schema.Literal("result"),
+  subtype: Schema.Literal("success"),
+  result: Schema.String,
+  structured_output: Schema.optionalKey(Schema.Never),
+});
+const isClaudeTextAnswer = Schema.is(ClaudeTextAnswer);
+
+// The CLI asks once more when the model skips the schema, then exits 0 with only its text.
+function claudeTextAnswer(stdout: string): string | undefined {
+  const output = Option.getOrUndefined(decodeJsonOption(stdout));
+  const result: unknown = Array.isArray(output) ? output.at(-1) : output;
+  return isClaudeTextAnswer(result) ? result.result.trim() : undefined;
+}
+
 export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(function* (
   claudeSettings: ClaudeSettings,
   environment?: NodeJS.ProcessEnv,
@@ -142,6 +173,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
+  const vmWorkspace = yield* VmThreadWorkspace;
   const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
   const scopedModelCatalog = modelCatalog.pipe(
     Effect.map((catalog) => scopeClaudeModelCatalog(catalog, claudeSettings.customModels)),
@@ -210,31 +242,30 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     return blocks;
   });
 
-  const runClaudeJson = Effect.fn("runClaudeJson")(function* <S extends Schema.Top>({
-    operation,
-    cwd,
-    prompt,
-    outputSchema: outputSchemaJson,
-    modelSelection,
-    investigate,
-    attachments,
-  }: TextGenerationOperations.Request<S>): Effect.fn.Return<
-    S["Type"],
-    TextGenerationError,
-    S["DecodingServices"] | Scope.Scope
-  > {
-    // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
-    const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
-    const workingDirectory =
-      operation === "generateThreadTitle"
-        ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
-            Effect.as(titleDirectory),
-            Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to create title directory"),
-            ),
-          )
-        : cwd;
-    const catalog = yield* routeModelCatalog(yield* scopedModelCatalog, workingDirectory);
+  const runClaudeJson = Effect.fn("runClaudeJson")(function* <S extends Schema.Top>(
+    {
+      operation,
+      cwd,
+      prompt,
+      outputSchema: outputSchemaJson,
+      modelSelection,
+      investigate,
+      attachments,
+      responseTimeout,
+    }: TextGenerationOperations.Request<S>,
+    vm: ClaudeVmTextTarget | undefined,
+  ): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"] | Scope.Scope> {
+    if (vm !== undefined && investigate) {
+      return yield* TextGenerationOperations.investigationUnsupported(
+        operation,
+        "Claude in a VM thread",
+      );
+    }
+    const workingDirectory = vm !== undefined ? VM_GUEST_HOME : cwd;
+    const catalog =
+      vm === undefined
+        ? yield* routeModelCatalog(yield* scopedModelCatalog, workingDirectory)
+        : yield* scopedModelCatalog;
     const resolvedModelSelection = {
       ...modelSelection,
       model: resolveClaudeModelSlug(catalog, modelSelection.model),
@@ -271,17 +302,18 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         : undefined;
     const fastMode =
       fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
-    const launchArgSettings = yield* readClaudeLaunchArgSettings({
-      settings: claudeSettings,
-      // The investigated checkout holds the change under review, not the user's files.
-      cwd: investigate?.projectCwd ?? cwd,
-      fileSystem,
-      path,
-    }).pipe(
-      Effect.mapError(
-        (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
-      ),
-    );
+    const launchArgSettings =
+      vm === undefined
+        ? yield* readClaudeHostLaunchArgSettings({
+            settings: claudeSettings,
+            fileSystem,
+            path,
+          }).pipe(
+            Effect.mapError(
+              (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
+            ),
+          )
+        : undefined;
     const settings = {
       ...(investigate
         ? investigationSettings(
@@ -329,47 +361,74 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           )}\n`
         : undefined;
 
+    const vmError = (cause: { readonly message: string }) =>
+      new TextGenerationError({ operation, detail: cause.message, cause });
+    // Booting can include building the project's setup image; the CLI's timeout is for its answer.
+    const guest =
+      vm === undefined
+        ? undefined
+        : {
+            handle: yield* vmWorkspace.boot(threadVmId(vm.thread)).pipe(Effect.mapError(vmError)),
+            env: claudeVmEnvironment(
+              {},
+              {
+                threadId: vm.thread.id,
+                vmId: threadVmId(vm.thread),
+                guestAuth: yield* vm.guestAuth,
+              },
+            ),
+          };
     const runClaudeCommand = Effect.fn("runClaudeJson.runClaudeCommand")(function* (
       noSessionPersistence: boolean,
       withImages: boolean,
     ) {
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
-      const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
-      const spawnCommand = yield* resolveSpawnCommand(
-        claudeSettings.binaryPath || "claude",
-        [
-          "-p",
-          ...(streamJson
-            ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-            : ["--output-format", "json"]),
-          "--json-schema",
-          jsonSchemaStr,
-          "--model",
-          apiModelId,
-          ...(cliEffort ? ["--effort", cliEffort] : []),
-          "--settings",
-          settingsArgument,
-          ...(investigate
-            ? [
-                "--tools",
-                CLAUDE_INVESTIGATION_TOOLS,
-                "--allowedTools",
-                CLAUDE_INVESTIGATION_ALLOWED,
-                "--disallowedTools",
-                CLAUDE_INVESTIGATION_DENIED,
-              ]
-            : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
-          "--disable-slash-commands",
-          ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
-          // managed-mcp.json already isolates servers and makes Claude reject this flag.
-          ...(managedMcpConfig ? [] : ["--strict-mcp-config"]),
-          "--permission-mode",
-          "dontAsk",
-        ],
-        { env: claudeEnvironment },
-      );
+      const managedMcpConfig = vm === undefined && (yield* hasClaudeManagedMcpConfig());
+      const args = [
+        "-p",
+        ...(streamJson
+          ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+          : ["--output-format", "json"]),
+        "--json-schema",
+        jsonSchemaStr,
+        "--model",
+        apiModelId,
+        ...(cliEffort ? ["--effort", cliEffort] : []),
+        "--settings",
+        settingsArgument,
+        ...(investigate
+          ? [
+              "--tools",
+              CLAUDE_INVESTIGATION_TOOLS,
+              "--allowedTools",
+              CLAUDE_INVESTIGATION_ALLOWED,
+              "--disallowedTools",
+              CLAUDE_INVESTIGATION_DENIED,
+            ]
+          : ["--tools", ""]),
+        ...(vm === undefined
+          ? ["--setting-sources", investigate ? "" : CLAUDE_HOST_SETTING_SOURCES.join(",")]
+          : []),
+        "--disable-slash-commands",
+        ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
+        // managed-mcp.json already isolates servers and makes Claude reject this flag.
+        ...(managedMcpConfig ? [] : ["--strict-mcp-config"]),
+        "--permission-mode",
+        "dontAsk",
+      ];
+      // stream-json prints one message per line and ends with the result message.
+      const lastLine = (stdout: string) =>
+        streamJson ? (stdout.trim().split("\n").at(-1) ?? "") : stdout;
+      if (guest !== undefined) {
+        const result = yield* guest.handle
+          .exec({ command: [CLAUDE_VM_BINARY, ...args], env: guest.env, cwd: VM_GUEST_HOME, stdin })
+          .pipe(Effect.mapError(vmError));
+        return { ...result, stdout: lastLine(result.stdout) };
+      }
+      const spawnCommand = yield* resolveSpawnCommand(claudeSettings.binaryPath || "claude", args, {
+        env: claudeEnvironment,
+      });
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         env: claudeEnvironment,
         cwd: workingDirectory,
@@ -401,12 +460,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         { concurrency: "unbounded" },
       );
 
-      // stream-json prints one message per line and ends with the result message.
-      return {
-        stdout: streamJson ? (stdout.trim().split("\n").at(-1) ?? "") : stdout,
-        stderr,
-        exitCode,
-      };
+      return { stdout: lastLine(stdout), stderr, exitCode };
     });
 
     const runClaudeAttempt = (withImages: boolean) =>
@@ -418,7 +472,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         ),
       );
 
-    const rawStdout = yield* runClaudeAttempt(true).pipe(
+    const runClaude = runClaudeAttempt(true).pipe(
       // Text-only models (custom models behind Anthropic-compatible endpoints) reject image blocks.
       Effect.filterOrElse(
         (result) => result.exitCode === 0 || imageStdin === undefined,
@@ -434,8 +488,26 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             ),
           ),
       ),
+    );
+
+    const rawStdout = yield* runClaude.pipe(
+      // An investigation can take minutes, so only the short texts get a second run.
+      Effect.filterOrElse(
+        ({ stdout, exitCode }) =>
+          investigate !== undefined || exitCode !== 0 || claudeTextAnswer(stdout) === undefined,
+        () => runClaude,
+      ),
       Effect.flatMap(({ stdout, stderr, exitCode }) => {
-        if (exitCode === 0) return Effect.succeed(stdout);
+        if (exitCode === 0) {
+          const text = claudeTextAnswer(stdout);
+          if (text === undefined) return Effect.succeed(stdout);
+          return Effect.fail(
+            new TextGenerationError({
+              operation,
+              detail: `Claude answered in text instead of the requested format: ${truncate(text, 200)}`,
+            }),
+          );
+        }
         const stderrDetail = stderr.trim();
         const stdoutDetail = stdout.trim();
         const detail =
@@ -452,6 +524,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         );
       }),
       Effect.scoped,
+      // The VM is up by now; a response timeout covers only the answer, as on the host.
+      vm === undefined
+        ? Function.identity
+        : TextGenerationOperations.timeoutResponse({ operation, responseTimeout }),
       Effect.timeoutOption(investigate?.timeoutMs ?? CLAUDE_TIMEOUT_MS),
       Effect.flatMap(
         Option.match({
@@ -495,10 +571,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
   });
 
-  return TextGenerationOperations.fromRunner(
-    "ClaudeTextGeneration",
-    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
-      Effect.scoped(runClaudeJson(request)),
-    { enforcesOutputSchema: true },
-  );
+  const textGeneration = (vm: ClaudeVmTextTarget | undefined) =>
+    TextGenerationOperations.fromRunner(
+      "ClaudeTextGeneration",
+      <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
+        Effect.scoped(runClaudeJson(request, vm)),
+      // The VM runner times the answer itself, after the VM boots.
+      { enforcesOutputSchema: true, timesResponse: vm !== undefined },
+    );
+  return {
+    ...textGeneration(undefined),
+    forVmThread: (vm: ClaudeVmTextTarget) => textGeneration(vm),
+  };
 });

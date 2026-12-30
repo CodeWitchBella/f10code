@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestConsole from "effect/testing/TestConsole";
 import * as Command from "effect/cli/Command";
+import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 
@@ -60,7 +61,7 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
         BootService.renderBootServiceUnit({
           program: ["/home/me/.t3/runtime/versions/1.0.0/t3", "__service-launcher"],
           baseDir: "/home/me/.t3",
-          logPath: "/home/me/.t3/userdata/logs/boot-service.log",
+          logs: "/home/me/.t3/userdata/logs/boot-service.log",
           unitPath,
         }),
       );
@@ -115,12 +116,17 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
           yield* fs.writeFileString(executable, "", { mode: 0o755 });
         }
         const binDir = path.join(home, ".local/bin");
-        const launcher = path.join(binDir, "t3");
+        const launcher = path.join(binDir, CLI_COMMAND);
+        const upstreamNamed = path.join(binDir, "t3");
+        const gatewayDir = path.join(baseDir, "gateway");
         yield* fs.makeDirectory(binDir, { recursive: true });
-        yield* fs.symlink(installed, launcher);
-        const alias = path.join(home, "alias-bin/t3");
+        for (const link of [launcher, upstreamNamed]) yield* fs.symlink(installed, link);
+        const alias = path.join(home, "alias-bin", CLI_COMMAND);
         yield* fs.makeDirectory(path.dirname(alias), { recursive: true });
         yield* fs.symlink(launcher, alias);
+        yield* fs.makeDirectory(path.join(gatewayDir, "bin"), { recursive: true });
+        yield* fs.writeFileString(path.join(gatewayDir, "bin", "f10-gateway"), "");
+        yield* fs.writeFileString(path.join(gatewayDir, "devices"), "paired");
         const bootServiceLayer = BootService.layer({
           baseDir,
           logsDir: path.join(baseDir, "userdata", "logs"),
@@ -153,9 +159,11 @@ it.layer(layerTest)("t3 uninstall command", (it) => {
 
         assert.isFalse(yield* fs.exists(path.join(baseDir, "runtime")));
         assert.isFalse(yield* fs.exists(path.join(baseDir, "userdata")));
-        for (const link of [launcher, alias]) {
+        for (const link of [launcher, upstreamNamed, alias]) {
           assert.isFalse(yield* fs.readLink(link).pipe(Effect.isSuccess), link);
         }
+        // The gateway's program goes; its keys and paired devices stay.
+        assert.deepStrictEqual(yield* fs.readDirectory(gatewayDir), ["devices"]);
       }),
   );
 });
@@ -190,7 +198,7 @@ it.layer(NodeServices.layer)("t3 uninstall launcher", (it) => {
       assert.isUndefined(yield* findOwnedLauncher({ launchedAs: undefined, versionsDir }));
       // A script launcher execs by absolute path, so argv0 names the executable.
       const scriptDir = path.join(root, "script-bin");
-      const script = path.join(scriptDir, "t3");
+      const script = path.join(scriptDir, CLI_COMMAND);
       yield* fs.makeDirectory(scriptDir);
       yield* fs.writeFileString(script, posixLauncherScript(exe), { mode: 0o755 });
       assert.equal(
@@ -204,7 +212,7 @@ it.layer(NodeServices.layer)("t3 uninstall launcher", (it) => {
 
       // On Windows, only the shim exactly as written is ours; a user's wrapper stays.
       const shimDir = path.join(root, "win-bin");
-      const shim = path.join(shimDir, "t3.cmd");
+      const shim = path.join(shimDir, `${CLI_COMMAND}.cmd`);
       yield* fs.makeDirectory(shimDir);
       const windowsOwner = (contents: string) =>
         fs

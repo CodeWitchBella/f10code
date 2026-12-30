@@ -18,7 +18,7 @@ import {
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { PROJECT_FAVICON_FALLBACK_MARKER } from "@t3tools/shared/projectFavicon";
-import { MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
+import { injectMcpAppCsp, MCP_APP_MAX_HTML_BYTES } from "@t3tools/shared/mcpApp";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,11 +28,13 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import * as Headers from "effect/http/Headers";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import { createAttachmentId, createHtmlRenderAttachmentId } from "../attachmentStore.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -40,15 +42,25 @@ import * as ServerConfig from "../config.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  createAssetUrl,
+  issueAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -59,9 +71,13 @@ import { fakeSourceControlDriverInstance } from "@t3tools/source-control-testing
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HttpClient from "effect/http/HttpClient";
+import * as VmAccess from "../vm/VmAccess.ts";
+import { askedHostsEnd, vmAssetBlockedHosts } from "./vmPageNetwork.ts";
+import * as VmWorkspaceFiles from "../vm/VmWorkspaceFiles.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { sourceControlMediaResponse } from "./sourceControlMediaResponse.ts";
+import { vmFileResponse } from "./vmFileResponse.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const decodeCreateUrlInput = Schema.decodeEffect(AssetCreateUrlInput);
@@ -191,6 +207,7 @@ const layerOrchestrator = Layer.effectDiscard(
     });
   }),
 ).pipe(
+  Layer.merge(VmAccess.layer),
   Layer.provideMerge(
     ProviderReplayHarness.layerWithRegistry(
       { name: "asset-access" },
@@ -198,6 +215,7 @@ const layerOrchestrator = Layer.effectDiscard(
       { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
     ),
   ),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -225,6 +243,12 @@ const layerTest = Layer.mergeAll(
   ),
   WorkspacePreviewRevisions.layer,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+type RouteServices =
+  | Orchestrator.OrchestratorV2
+  | ProjectionStore.ProjectionStoreV2
+  | ServerSettings.ServerSettingsService
+  | VmAccess.VmAccess;
 
 it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) => {
   describe("readMcpAppHtml", () => {
@@ -1520,6 +1544,53 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       ).toEqual({ kind: "file", path: attachmentPath });
     }).pipe(Effect.provide(layerTest)),
   );
+  it.effect.each([
+    { canReadFiles: true, outside: "icon.svg", inside: "brand/logo.svg" },
+    { canReadFiles: false, outside: "favicon.svg", inside: "brand/logo.svg" },
+  ])(
+    "shows a project icon from outside the project only to a session that may read files: $canReadFiles",
+    ({ canReadFiles, outside, inside }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const base = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-asset-icon-" }),
+        );
+        const root = path.join(base, "project");
+        yield* fileSystem.makeDirectory(path.join(root, "brand"), { recursive: true });
+        for (const file of ["icon.svg", "project/favicon.svg", "project/brand/logo.svg"]) {
+          yield* fileSystem.writeFileString(path.join(base, file), "<svg/>");
+        }
+        const projects = yield* ProjectService.ProjectService;
+        const projectId = ProjectId.make(`project:asset-icon:${canReadFiles}`);
+        yield* projects.create({
+          commandId: CommandId.make(`${projectId}:create`),
+          projectId,
+          title: "Icon",
+          workspaceRoot: root,
+        });
+        const shown = Effect.fnUntraced(function* (faviconPath: string) {
+          yield* projects.update({
+            commandId: CommandId.make(`${projectId}:${faviconPath}`),
+            projectId,
+            faviconPath,
+          });
+          const { sourcePath } = yield* createAssetUrl(
+            { resource: { _tag: "project-favicon", cwd: root } },
+            { canReadFiles },
+          );
+          return path.basename(sourcePath ?? "");
+        });
+        expect(yield* shown(path.join(base, "icon.svg"))).toBe(outside);
+        expect(yield* shown(path.join(root, inside))).toBe(path.basename(inside));
+        expect(yield* shown(inside)).toBe(path.basename(inside));
+      }).pipe(
+        Effect.provide(
+          Layer.merge(makeMcpTestBaseLayer({ prefix: "t3-asset-icon-server-" }), layerTest),
+        ),
+      ),
+  );
+
   it.effect("issues project favicon capabilities with a signed fallback", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1990,10 +2061,8 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
   it.effect("serves byte-backed assets with weak ETag, HEAD metadata, and 304 Not Modified", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const shared = yield* Layer.build(
-          Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
-        );
+        const services = yield* Effect.context<RouteServices>();
+        const shared = yield* Layer.build(Layer.merge(layerTest, Layer.succeedContext(services)));
         const issued = yield* issueAssetUrl({
           resource: {
             _tag: "tool-output-image",
@@ -2041,10 +2110,8 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const orchestrator = yield* Orchestrator.OrchestratorV2;
-          const shared = yield* Layer.build(
-            Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
-          );
+          const services = yield* Effect.context<RouteServices>();
+          const shared = yield* Layer.build(Layer.merge(layerTest, Layer.succeedContext(services)));
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
           const workspaceRoot = yield* fs.makeTempDirectoryScoped({
@@ -2075,7 +2142,52 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           );
           yield* Effect.addFinalizer(() => Effect.promise(dispose));
 
-          const cssUrl = new URL("report.css", `http://localhost${issued.relativeUrl}`).toString();
+          // Written out: a page may load its own token's files, and nothing else on this server.
+          const framedUrl = `http://localhost${issued.relativeUrl}`.replace(
+            /(\/api\/assets\/[^/]+)/,
+            "$1.framed",
+          );
+          const framed = yield* Effect.promise(() =>
+            handler(new Request(framedUrl, { headers: { host: "192.168.1.20:3773" } })),
+          );
+          const own = `blob: data: 192.168.1.20:3773${new URL(".", framedUrl).pathname}`;
+          expect(framed.headers.get("content-security-policy")).toBe(
+            [
+              "sandbox allow-scripts allow-forms allow-popups allow-downloads; default-src 'none'",
+              `script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${own}`,
+              `style-src 'unsafe-inline' ${own}`,
+              `img-src ${own}`,
+              `font-src ${own}`,
+              `media-src ${own}`,
+              `connect-src ${own}`,
+              `worker-src ${own}`,
+              `frame-src ${own}`,
+              "form-action 'none'",
+            ].join("; "),
+          );
+          // An SVG without scripts can still look up names. On a download the header crashes Electron.
+          yield* fs.writeFileString(path.join(workspaceRoot, "own.svg"), "<svg/>");
+          yield* fs.writeFileString(path.join(workspaceRoot, "own.woff2"), "font");
+          const offline = "(response-origin)";
+          for (const [file, status, header, init] of [
+            ["report.html", 200, offline, {}],
+            ["own.svg", 200, offline, {}],
+            ["own.svg", 200, offline, { method: "HEAD" }],
+            ["own.svg", 206, offline, { headers: { range: "bytes=0-1" } }],
+            ["own.svg", 304, offline, { headers: { "if-none-match": "*" } }],
+            ["own.woff2", 200, null, {}],
+          ] as const) {
+            const answer = yield* Effect.promise(() =>
+              handler(new Request(new URL(file, framedUrl), init)),
+            );
+            expect([file, answer.status, answer.headers.get("connection-allowlist")]).toEqual([
+              file,
+              status,
+              header,
+            ]);
+          }
+
+          const cssUrl = new URL("report.css", framedUrl).toString();
           const initial = yield* Effect.promise(() => handler(new Request(cssUrl)));
           expect(initial.status).toBe(200);
           expect(initial.headers.get("content-type")).toBe("text/css");
@@ -2113,5 +2225,337 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
           expect(yield* Effect.promise(() => updatedByMtime.text())).toBe("body{color:tan}");
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("serves a VM thread's file from its guest only, typed by its name", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      // The host has a file at the same path as the guest.
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-asset-" });
+      const shot = `${directory}/shot.png`;
+      yield* fileSystem.writeFileString(shot, "host secret");
+      const guestFiles = new Map([
+        [shot, { bytes: new TextEncoder().encode("<script>guest</script>"), size: 22 }],
+        ["/workspace/huge.pdf", { bytes: new Uint8Array(), size: 50 * 1024 * 1024 + 1 }],
+        ["/workspace/huge.mp4", { bytes: new Uint8Array(), size: 1e12 }],
+      ]);
+      let running = true;
+      let full = false;
+      let onRead = (_offset: number): Effect.Effect<unknown> => Effect.void;
+      const refused = new VmWorkspaceFiles.VmWorkspaceFileError({
+        failure: "operation_failed",
+        message: "refused",
+      });
+      const threadId = ThreadId.make("thread-vm-asset");
+      const provideGuest = Effect.provideService(VmWorkspaceFiles.VmWorkspaceFiles, {
+        ...VmWorkspaceFiles.VmWorkspaceFiles.defaultValue(),
+        holdOpenFile: () => (full ? Effect.fail(refused) : Effect.void),
+        readFileRange: Effect.fnUntraced(function* (_threadId, { path, offset, length, revision }) {
+          yield* onRead(offset);
+          const file = guestFiles.get(path);
+          if (!running || file === undefined || (revision ?? "r1") !== "r1") return yield* refused;
+          const bytes = file.bytes.slice(offset, offset + length);
+          return { bytes, size: file.size, revision: "r1" };
+        }),
+      });
+      const issue = (path: string) =>
+        issueAssetUrl({ resource: { _tag: "vm-workspace-file", threadId, path } }).pipe(
+          provideGuest,
+        );
+      const load = (relativeUrl: string, headers: Record<string, string> = {}, method = "GET") =>
+        Effect.gen(function* () {
+          const [token = "", name = ""] = relativeUrl
+            .slice(`${ASSET_ROUTE_PREFIX}/`.length)
+            .split("/");
+          const asset = yield* resolveAsset(token, name);
+          if (asset?.kind !== "vm-file") return yield* Effect.die("Expected a VM file.");
+          return HttpServerResponse.toWeb(
+            yield* vmFileResponse(asset, {
+              method: method as "GET",
+              headers: Headers.fromInput(headers),
+            }),
+            { context: yield* Effect.context<never>() },
+          );
+        }).pipe(provideGuest);
+
+      const { relativeUrl } = yield* issue(shot);
+      const whole = yield* load(relativeUrl);
+      expect(whole.headers.get("content-type")).toBe("image/png");
+      expect(whole.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(whole.headers.get("cache-control")).toBe("private, no-store");
+      expect(yield* Effect.promise(() => whole.text())).toBe("<script>guest</script>");
+      const part = yield* load(relativeUrl, { range: "bytes=8-12" });
+      expect([part.status, part.headers.get("content-range")]).toEqual([206, "bytes 8-12/22"]);
+      expect(yield* Effect.promise(() => part.text())).toBe("guest");
+
+      const range = (value: string) => load(relativeUrl, { range: `bytes=${value}` });
+      const suffix = yield* range("-9");
+      expect(suffix.headers.get("content-range")).toBe("bytes 13-21/22");
+      expect(yield* Effect.promise(() => suffix.text())).toBe("</script>");
+      const past = yield* range("22-");
+      expect([past.status, past.headers.get("content-range")]).toEqual([416, "bytes */22"]);
+      const head = yield* load(relativeUrl, {}, "HEAD");
+      expect([head.status, head.headers.get("content-length")]).toEqual([200, "22"]);
+      expect(yield* Effect.promise(() => head.text())).toBe("");
+
+      // Read a chunk at a time, and cut off, never topped up, once a chunk can't be had.
+      const mebibyte = 1024 * 1024;
+      const long = new Uint8Array(2.5 * mebibyte).map((_, index) => index % 251);
+      guestFiles.set("/workspace/long.mp4", { bytes: long, size: long.length });
+      guestFiles.set("/workspace/empty.png", { bytes: new Uint8Array(), size: 0 });
+      const empty = yield* load((yield* issue("/workspace/empty.png")).relativeUrl);
+      expect([empty.status, empty.headers.get("content-length")]).toEqual([200, "0"]);
+      expect(yield* Effect.promise(() => empty.text())).toBe("");
+      const longUrl = (yield* issue("/workspace/long.mp4")).relativeUrl;
+      const offsets: number[] = [];
+      onRead = (offset) => Effect.sync(() => offsets.push(offset));
+      const body = yield* load(longUrl);
+      expect(new Uint8Array(yield* Effect.promise(() => body.arrayBuffer()))).toEqual(long);
+      expect(offsets).toEqual([0, mebibyte, 2 * mebibyte]);
+      for (const stopsMidway of [
+        Effect.sync(() => (running = false)),
+        Effect.sync(() => guestFiles.set("/workspace/long.mp4", { bytes: long, size: 1 })),
+        TestClock.adjust("1 hour"),
+      ]) {
+        const longUrl = (yield* issue("/workspace/long.mp4")).relativeUrl;
+        onRead = (offset) => (offset === mebibyte ? stopsMidway : Effect.void);
+        const cut = yield* load(longUrl);
+        expect(cut.status).toBe(200);
+        expect(
+          yield* Effect.promise(() =>
+            cut.arrayBuffer().then(
+              () => "whole",
+              () => "cut",
+            ),
+          ),
+        ).toBe("cut");
+        running = true;
+        guestFiles.set("/workspace/long.mp4", { bytes: long, size: long.length });
+      }
+      onRead = () => Effect.void;
+      const { relativeUrl: laterUrl } = yield* issue(shot);
+      full = true;
+      expect((yield* load(laterUrl)).status).toBe(503);
+      full = false;
+
+      // A stopped VM: never the host's file.
+      running = false;
+      const stopped = yield* load(laterUrl);
+      expect(stopped.status).toBe(404);
+      expect(yield* Effect.promise(() => stopped.text())).not.toContain("secret");
+      expect(yield* Effect.flip(issue(shot))).toMatchObject({
+        _tag: "AssetWorkspaceAssetInspectionError",
+      });
+      running = true;
+
+      for (const name of ["page.html", "logo.svg", "notes.md", "png"]) {
+        expect(yield* Effect.flip(issue(`/workspace/${name}`)), name).toMatchObject({
+          _tag: "AssetPreviewTypeValidationError",
+        });
+      }
+      expect(yield* Effect.flip(issue("/workspace/huge.pdf"))).toMatchObject({
+        _tag: "AssetTooLargeError",
+      });
+      const video = yield* issue("/workspace/huge.mp4");
+      expect(video.fileRevision).toBe("r1");
+      // The guest takes back the size it gave: no response waits for bytes that never come.
+      guestFiles.set("/workspace/huge.mp4", { bytes: new Uint8Array(), size: 0 });
+      expect((yield* load(video.relativeUrl, { range: "bytes=9-" })).status).toBe(404);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("opens only a VM thread's html_render page, and only to its allowlist of now", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const services = yield* Effect.context<RouteServices>();
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectId = ProjectId.make("project:vm-pages");
+        const vmThread = ThreadId.make("vm:Pages/1");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("asset-access:create-vm-thread"),
+          threadId: vmThread,
+          projectId,
+          title: "VM pages",
+          modelSelection: { instanceId: codexInstanceId, model: "gpt-5.1-codex" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          isolation: "vm",
+          createdBy: "user",
+          creationSource: "web",
+        });
+        const allow = (vmNetworkAllowlist: ReadonlyArray<string>) =>
+          settings.updateSettings({
+            vmNetworkAllowlist: ["global.example"],
+            projectSettingsOverrides: { [projectId]: { vmNetworkAllowlist } },
+          });
+
+        const shared = yield* Layer.build(Layer.merge(layerTest, Layer.succeedContext(services)));
+        const page = (
+          attachmentId: string,
+          html = "<p>ok</p>",
+          intent: { readonly renderIntent?: "mcp-app" } = {},
+        ) =>
+          Effect.gen(function* () {
+            const config = yield* ServerConfig.ServerConfig;
+            const fs = yield* FileSystem.FileSystem;
+            const path = yield* Path.Path;
+            yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+            yield* fs.writeFileString(
+              path.join(config.attachmentsDir, `${attachmentId}.html`),
+              html,
+            );
+            const issued = yield* issueAssetUrl({
+              resource: { _tag: "attachment", attachmentId, disposition: "inline", ...intent },
+            });
+            return `http://localhost${issued.relativeUrl}`;
+          }).pipe(Effect.provide(shared));
+        const blockedHosts = (attachmentId: string, renderIntent?: "mcp-app") =>
+          vmAssetBlockedHosts({
+            _tag: "attachment",
+            attachmentId,
+            disposition: "inline",
+            ...(renderIntent === undefined ? {} : { renderIntent }),
+          }).pipe(Effect.provide(shared));
+        const load = (url: string, store: Partial<ProjectionStore.ProjectionStoreV2Shape> = {}) =>
+          Effect.gen(function* () {
+            const { handler, dispose } = HttpRouter.toWebHandler(
+              layerAssetRoute.pipe(
+                Layer.provideMerge(
+                  Layer.succeed(ProjectionStore.ProjectionStoreV2, { ...projections, ...store }),
+                ),
+                Layer.provideMerge(Layer.succeedContext(shared)),
+              ),
+              { disableLogger: true },
+            );
+            yield* Effect.addFinalizer(() => Effect.promise(dispose));
+            const { headers } = yield* Effect.promise(() => handler(new Request(url)));
+            return {
+              allowlist: headers.get("connection-allowlist"),
+              policy: headers.get("content-security-policy") ?? "",
+              cache: headers.get("cache-control"),
+            };
+          });
+        const framed = (url: string) => url.replace(/(\/api\/assets\/[^/]+)/, "$1.framed");
+
+        const render = yield* page(createHtmlRenderAttachmentId(vmThread)!);
+        yield* allow(["api.example.com", "*.example.org"]);
+        const open = yield* load(framed(render));
+        expect(open.allowlist).toBe(
+          '(response-origin "https://api.example.com/*" "https://{:sub.}+example.org/*")',
+        );
+        expect(open.policy).toMatch(
+          /^sandbox allow-scripts allow-forms allow-popups allow-downloads; /,
+        );
+        expect(open.policy).toContain("https://api.example.com wss://api.example.com");
+        expect(open.policy).toContain("frame-src blob: data:;");
+        expect(open.policy).not.toContain("global.example");
+        expect(open.cache).toBe("private, no-store");
+
+        const offline = {
+          allowlist: "(response-origin)",
+          policy: expect.not.stringMatching(/:\/\//),
+        };
+        // The same thread's pages that are no renders, and other threads' renders.
+        for (const id of [
+          createAttachmentId(vmThread, "html")!,
+          createHtmlRenderAttachmentId(screenshotItem.threadId)!,
+          createHtmlRenderAttachmentId("no-such-thread")!,
+        ]) {
+          expect(yield* load(framed(yield* page(id))), id).toMatchObject(offline);
+        }
+        // Opened in a tab of its own.
+        expect((yield* load(render)).policy).not.toContain("example.com");
+        const unreadable = Effect.fail(
+          new ProjectionStore.ProjectionStoreReadError({ threadId: vmThread, cause: "broken" }),
+        );
+        expect(
+          yield* load(framed(render), { findAttachmentThread: () => unreadable }),
+        ).toMatchObject(offline);
+
+        // An MCP app gets what it declared of the thread's allowlist.
+        const domains = [
+          "https://api.example.com",
+          "https://*.sub.example.org",
+          "https://example.org",
+          "https://evil.example",
+          "http://api.example.com",
+          "https://api.example.com:8443",
+        ];
+        const appOf = (threadId: ThreadId) =>
+          page(
+            createAttachmentId(threadId, "html")!,
+            injectMcpAppCsp("<!doctype html>app", {
+              connectDomains: [...domains, "wss://api.example.com"],
+              resourceDomains: domains,
+              frameDomains: domains,
+            }),
+            { renderIntent: "mcp-app" },
+          ).pipe(Effect.flatMap((url) => load(framed(url))));
+        const vmApp = yield* appOf(vmThread);
+        expect(vmApp.allowlist).toBe('("https://api.example.com/*" "https://*.sub.example.org/*")');
+        expect(vmApp.policy).toContain(
+          "connect-src https://api.example.com https://*.sub.example.org wss://api.example.com;",
+        );
+        expect(vmApp.policy).toContain("frame-src blob:;");
+        expect(vmApp.policy).not.toMatch(/evil|http:|8443/);
+        expect((yield* appOf(screenshotItem.threadId)).policy).toContain("https://evil.example");
+        expect((yield* appOf(ThreadId.make("no-such-thread"))).allowlist).toBe("()");
+
+        yield* allow(["api.example.net"]);
+        expect((yield* load(framed(render))).allowlist).toBe(
+          '(response-origin "https://api.example.net/*")',
+        );
+        // The thread's own change over the project's list.
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("asset-access:change-access"),
+          threadId: vmThread,
+          change: { network: { "api.example.net": false, "own.example.com": true } },
+        });
+        expect((yield* load(framed(render))).allowlist).toBe(
+          '(response-origin "https://own.example.com/*")',
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.vm-access.update",
+          commandId: CommandId.make("asset-access:reset-access"),
+          threadId: vmThread,
+          change: { reset: true },
+        });
+        yield* allow([]);
+        expect(yield* load(framed(render))).toMatchObject(offline);
+
+        // Only the server's own record at the end counts, and only against the access of now.
+        const asked = createHtmlRenderAttachmentId(vmThread)!;
+        const app = createAttachmentId(vmThread, "html")!;
+        yield* page(
+          asked,
+          `<p>ok</p>${askedHostsEnd(["forged.example.com"])}${askedHostsEnd(["www.example.com", "gone.example.net"])}`,
+        );
+        yield* page(
+          app,
+          injectMcpAppCsp("<!doctype html>app", { connectDomains: ["https://npm.example.com"] }),
+        );
+        expect(yield* blockedHosts(asked)).toEqual([]);
+        yield* settings.updateSettings({
+          projectSettingsOverrides: {
+            [projectId]: {
+              vmNetworkAllowlist: ["*.example.com", { host: "npm.example.com" }],
+            },
+          },
+        });
+        expect(yield* load(framed(render))).toMatchObject(offline);
+        expect(yield* blockedHosts(asked)).toEqual([
+          { hostname: "www.example.com", allow: ["www.example.com"] },
+        ]);
+        expect(yield* blockedHosts(app, "mcp-app")).toEqual([
+          { hostname: "npm.example.com", allow: ["npm.example.com"] },
+        ]);
+      }),
+    ),
   );
 });

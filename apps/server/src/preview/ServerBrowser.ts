@@ -65,6 +65,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -84,7 +85,7 @@ import type { CDPSession, Download, FileChooser, Frame, Page } from "playwright-
 
 import { PENDING_ATTACHMENT_THREAD_SEGMENT } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
-import { resolveRootCliCommand } from "../cli/invocation.ts";
+import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
@@ -100,6 +101,8 @@ import {
   ServerBrowserContexts,
 } from "./ServerBrowserContexts.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
+import * as VmBrowsers from "./VmBrowsers.ts";
+import { copyText } from "./vmBrowserTransport.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 import { rawAsset } from "../rawAsset.ts";
 
@@ -146,6 +149,12 @@ const HOST_RECONNECT_DELAY = "1 second";
 const DESKTOP_ATTACH_TIMEOUT = "10 seconds";
 // A viewer still is best-effort; a capture Chromium never answers must not hold the capture lock.
 const VIEWER_STILL_TIMEOUT_MS = 2_000;
+const SCREENCAST_START_TRIES = 10;
+const SCREENCAST_START_RETRY_MS = 50;
+/** How often a viewer hears how far the browser's install is; agents wait it out instead. */
+const VIEWER_INSTALL_WAIT = "2 seconds";
+/** A viewer tries again well within this, over a slow connection too. Older failures say little. */
+const MISSED_FAILURE_MAX_AGE_MS = 30_000;
 const VIEWER_OUTPUT_LIMIT = 64;
 const RECORDING_SCREENCAST = { format: "jpeg", quality: 90, everyNthFrame: 1 } as const;
 const RECORDING_BINARY_EXPORT_MIN_BYTES = 8 * 1024 * 1024;
@@ -182,6 +191,15 @@ const DESKTOP_MISSED_WARNING =
 const sleepUntil = (deadline: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - Date.now())));
 
+const settledWithin = async (work: Promise<unknown>, limitMs: number) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limitMs);
+  });
+  await Promise.race([work.catch(Function.constVoid), limit]);
+  clearTimeout(timer);
+};
+
 const EDITABLE_AT_POINT_SCRIPT = rawAsset("preview/editableAtPoint.raw.js");
 // Larger selects keep the real press: their options would not fit the 8 MB viewer socket bound.
 const SELECT_MENU_OPTION_LIMIT = 10_000;
@@ -213,6 +231,7 @@ export class ServerBrowserTabNotFoundError extends Schema.TaggedError<ServerBrow
 }
 
 const isTabNotFound = Schema.is(ServerBrowserTabNotFoundError);
+const isInstallingError = Schema.is(PreviewBrowser.PreviewBrowserInstallingError);
 const isHostSetupError = Schema.is(
   Schema.Union([
     PreviewBrowserHost.PreviewBrowserSandboxError,
@@ -324,6 +343,8 @@ export class ServerBrowser extends Context.Service<
       readonly quality: number;
       readonly canOperate: boolean;
       readonly paused?: boolean;
+      /** The same for each connection of one client, so a reconnect gets its control back. */
+      readonly clientKey?: string;
     }) => Effect.Effect<
       ServerBrowserViewer,
       ServerBrowserTabNotFoundError | ServerBrowserLaunchError,
@@ -369,6 +390,7 @@ interface SentFrame {
 
 interface ViewerState {
   readonly id: string;
+  readonly clientKey: string | null;
   readonly canOperate: boolean;
   readonly pressedKeys: Map<string, { key: string; code: string }>;
   readonly pressedButtons: Map<"left" | "middle" | "right", { x: number; y: number }>;
@@ -458,6 +480,8 @@ interface ServerTab {
   readonly isolatedContext: boolean;
 
   readonly desktop: { readonly close: () => Promise<void> } | null;
+  /** Its place in the browser of the thread's VM, whose page and guest are both untrusted. */
+  readonly vm: VmBrowsers.VmBrowserTab | null;
   /** A desktop app was connected but did not take the tab, so it runs without the user's profile. */
   readonly desktopMissed: boolean;
   readonly profileId: string | undefined;
@@ -509,6 +533,8 @@ interface ServerTab {
   /** The reported title a watch in the main document's isolated world waits to change from. */
   titleWatch: { readonly contextId: number; readonly title: string } | null;
   lastReport: PreviewReportStatusInput | null;
+  /** The latest status a VM's tab holds back, or null while it could hold one. */
+  nextReport: PreviewNavStatus | null | undefined;
 
   abortedNavigation: {
     readonly url: string;
@@ -547,6 +573,10 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
   "waitFor",
 ]);
 
+/** A page of a VM can call `window.open` many times for one click. */
+const VM_POPUP_INTERVAL_MS = 1_000;
+const VM_REPORT_INTERVAL_MS = 200;
+
 const AGENT_TAB_LIMIT = 8;
 const SERVER_TAB_LIMIT = 32;
 const AGENT_TAB_IDLE_MS = 30 * 60 * 1000;
@@ -557,6 +587,10 @@ const UNWATCHED_PAINT_MS = 2 * 60 * 1000;
 const DOWNLOAD_LIMIT = 20;
 const ABORTED_NAVIGATION_DOWNLOAD_WAIT_MS = 5_000;
 const PAGE_CLOSE_GRACE_MS = 5_000;
+/** For each of the two tries at closing a VM's page, before its browser ends instead. */
+const VM_PAGE_CLOSE_GRACE_MS = 2_000;
+/** A page that hangs answers nothing, and a viewer that leaves holds up the server's exit. */
+const VIEWER_CLEANUP_LIMIT_MS = 1_000;
 const DOWNLOAD_MAX_BYTES = 1024 * 1024 * 1024;
 
 const tabKey = (threadId: string, tabId: string) => `${threadId}\u0000${tabId}`;
@@ -633,16 +667,18 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+  const vmBrowsers = yield* VmBrowsers.VmBrowsers;
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   const runSyncExit = Effect.runSyncExitWith(yield* Effect.context<never>());
-  const launchServices = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>();
-  // sudo resets the environment, so the command has to name this server's home.
-  const setupCommand = yield* resolveRootCliCommand(PreviewBrowserHost.SETUP_SUBCOMMAND, [
-    "--base-dir",
-    config.baseDir,
-  ]);
+  const launchServices = yield* Effect.context<
+    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+  >();
+  const { command: setupCommand } = yield* resolveHostCliCommand(
+    PreviewBrowserHost.SETUP_SUBCOMMAND,
+    ["--base-dir", config.baseDir],
+  );
   const agentScope = yield* AgentScope;
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
 
@@ -653,6 +689,8 @@ const make = Effect.gen(function* () {
   >();
 
   const closedPendingTabs = new Set<string>();
+  /** Failed openings no viewer has heard of: it may have failed between two of a viewer's tries. */
+  const missedFailures = new Map<string, { readonly cause: unknown; readonly at: number }>();
   const adoptedPages = new Map<
     string,
     { readonly page: Page; readonly openerTabId: string; readonly desktopMissed: boolean }
@@ -761,7 +799,9 @@ const make = Effect.gen(function* () {
 
   const updateFileChooserInterception = (tab: ServerTab) => {
     // Only agents and streamed controllers can answer intercepted uploads; native desktop views use the OS picker.
-    const intercept = !tab.desktop || tab.agentOperating || tab.control.controller !== null;
+    // A VM's page takes no files: with nobody to answer, headless Chrome opens no picker.
+    const intercept =
+      tab.vm === null && (!tab.desktop || tab.agentOperating || tab.control.controller !== null);
     if (intercept === tab.fileChooserIntercepted) return;
     tab.fileChooserIntercepted = intercept;
     if (intercept) tab.page.on("filechooser", tab.onFileChooser);
@@ -866,6 +906,23 @@ const make = Effect.gen(function* () {
     !(history.currentIndex === 1 && history.entries[0]?.url === "about:blank");
 
   const report = (tab: ServerTab, navStatus: PreviewNavStatus) => {
+    if (!tab.vm) return sendReport(tab, navStatus);
+    // A page can change its title or go somewhere hundreds of times a second, and every client
+    // would hold each report until it has read it.
+    if (tab.nextReport !== undefined) {
+      tab.nextReport = navStatus;
+      return;
+    }
+    tab.nextReport = null;
+    sendReport(tab, navStatus);
+    setTimeout(() => {
+      const next = tab.nextReport;
+      tab.nextReport = undefined;
+      if (next && !tab.closing) report(tab, next);
+    }, VM_REPORT_INTERVAL_MS);
+  };
+
+  const sendReport = (tab: ServerTab, navStatus: PreviewNavStatus) => {
     const generation = tab.navigationGeneration;
     const loadError = tab.loadError;
     void tab.cdp
@@ -902,7 +959,7 @@ const make = Effect.gen(function* () {
     // A navigation that starts and fails during the title read leaves the URL unchanged.
     const generation = tab.navigationGeneration;
     const loadError = tab.loadError;
-    const title = truncatePreviewTitle(await tab.page.title().catch(() => ""));
+    const title = truncatePreviewTitle(copyText(await tab.page.title().catch(() => "")));
     if (
       tab.navigationGeneration !== generation ||
       tab.loadError !== loadError ||
@@ -968,11 +1025,13 @@ const make = Effect.gen(function* () {
             environmentId,
             connectionId,
             focused: true,
-            liveTabs: [...tabs.values()].map((tab) => ({
-              threadId: tab.threadId,
-              tabId: tab.tabId,
-              visible: tab.viewers.size > 0,
-            })),
+            liveTabs: [...tabs.values()]
+              .filter((tab) => tab.vm === null)
+              .map((tab) => ({
+                threadId: tab.threadId,
+                tabId: tab.tabId,
+                visible: tab.viewers.size > 0,
+              })),
           }),
         ),
       ),
@@ -1193,7 +1252,7 @@ const make = Effect.gen(function* () {
     void tab.control.close().catch(Function.constVoid);
     if (tab.desktop) void tab.desktop.close().catch(Function.constVoid);
     else {
-      const page = tab.page;
+      const { page, vm } = tab;
       // `runBeforeUnload` returns before the page closes, so closing an isolated context
       // must wait for it. A pending dialog would block `beforeunload` from running at all.
       const closed = page.isClosed()
@@ -1201,8 +1260,14 @@ const make = Effect.gen(function* () {
         : new Promise<void>((resolve) => page.once("close", () => resolve()));
       // A renderer that never finishes unloading would outlive its tab, so force it closed.
       const forceClose = setTimeout(
-        () => void page.close().catch(Function.constVoid),
-        PAGE_CLOSE_GRACE_MS,
+        () => {
+          void page.close().catch(Function.constVoid);
+          if (!vm) return;
+          void settledWithin(closed, VM_PAGE_CLOSE_GRACE_MS).then(() =>
+            page.isClosed() ? undefined : runPromise(vm.end),
+          );
+        },
+        vm ? VM_PAGE_CLOSE_GRACE_MS : PAGE_CLOSE_GRACE_MS,
       );
       void closed.then(() => clearTimeout(forceClose));
       void page
@@ -1212,6 +1277,7 @@ const make = Effect.gen(function* () {
         .catch(Function.constVoid);
       if (tab.isolatedContext)
         void closed.then(() => page.context().close()).catch(Function.constVoid);
+      if (vm) void closed.then(() => runPromise(vm.release));
     }
     void tab.recording?.encoder.close().catch(Function.constVoid);
     void NodeFSP.rm(downloadDir(tab), { recursive: true, force: true }).catch(Function.constVoid);
@@ -1222,7 +1288,7 @@ const make = Effect.gen(function* () {
   };
 
   const desktopRenders = (snapshot: PreviewSessionSnapshot) =>
-    desktopChannel.available && !snapshot.headless
+    desktopChannel.available && !snapshot.headless && !snapshot.vm
       ? runPromise(
           Effect.gen(function* () {
             const key = { threadId: snapshot.threadId, tabId: snapshot.tabId };
@@ -1241,12 +1307,12 @@ const make = Effect.gen(function* () {
   const connectDesktop = async (snapshot: PreviewSessionSnapshot) => {
     const scope = await runPromise(Scope.make());
     try {
-      const endpoint = await runPromise(
+      const transport = await runPromise(
         desktopChannel
-          .endpoint({ threadId: snapshot.threadId, tabId: snapshot.tabId })
+          .transport({ threadId: snapshot.threadId, tabId: snapshot.tabId })
           .pipe(Scope.provide(scope)),
       );
-      const connected = await contexts.connectDesktopPage(endpoint);
+      const connected = await contexts.connectDesktopPage(transport);
       return {
         page: connected.page,
         close: async () => {
@@ -1286,6 +1352,10 @@ const make = Effect.gen(function* () {
         ? await connectDesktop(snapshot)
         : null;
     if (desktop) opened.push(desktop.close);
+    const vm = snapshot.vm
+      ? await runPromise(vmBrowsers.openTab(ThreadId.make(snapshot.threadId)))
+      : null;
+    if (vm) opened.push(() => runPromise(vm.release));
     // Attaching over CDP emulates a light scheme; a tab on System follows the desktop's.
     if (desktop) await desktop.page.emulateMedia({ colorScheme: null });
     // Otherwise a desktop that attaches late, or has no channel to draw it, shows its own page.
@@ -1299,9 +1369,11 @@ const make = Effect.gen(function* () {
     const isolatedContext =
       adopted === undefined &&
       desktop === null &&
+      vm === null &&
       ((snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
         snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
     const context =
+      vm?.context ??
       adopted?.page.context() ??
       desktop?.page.context() ??
       (await contexts.contextFor(
@@ -1310,9 +1382,10 @@ const make = Effect.gen(function* () {
       ));
     if (isolatedContext) opened.push(() => context.close());
     if (adopted?.page.isClosed()) throw new Error("The popup closed before it opened.");
-    const page = adopted?.page ?? desktop?.page ?? (await context.newPage());
+    const page = adopted?.page ?? desktop?.page ?? (await (vm ? vm.newPage() : context.newPage()));
     if (!desktop) opened.push(() => page.close());
-    if (!desktop) await contextsProvider.grantPreviewPermissions(context, page);
+    // A VM's pages get neither the clipboard nor this machine's loopback.
+    if (!desktop && !vm) await contextsProvider.grantPreviewPermissions(context, page);
     const cdp = await context.newCDPSession(page);
     // Tried on Linux only. A page that does not draw again after a stop is lost to everyone.
     const setPainting = desktop || host.platform !== "linux" ? undefined : await pagePainting(page);
@@ -1349,7 +1422,9 @@ const make = Effect.gen(function* () {
       },
       isolatedContext,
       desktop: desktop === null ? null : { close: desktop.close },
-      desktopMissed: adopted?.desktopMissed ?? (desktopChannel.available && desktop === null),
+      vm,
+      desktopMissed:
+        adopted?.desktopMissed ?? (desktopChannel.available && desktop === null && vm === null),
       profileId: snapshot.profileId,
       openerTabId: adopted?.openerTabId,
       downloads: [],
@@ -1390,6 +1465,7 @@ const make = Effect.gen(function* () {
       stoppedGeneration: null,
       titleWatch: null,
       lastReport: null,
+      nextReport: undefined,
       abortedNavigation: null,
       captureLock: Promise.resolve(),
       capturing: 0,
@@ -1403,12 +1479,24 @@ const make = Effect.gen(function* () {
       cdp.on("Fetch.authRequired", (event) =>
         requestAuth(tab, event.requestId, event.authChallenge),
       );
-    // Desktop tabs keep the desktop shell's own handling of HTTP auth.
-    await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
+    // Desktop tabs keep the desktop shell's own handling of HTTP auth. A path that is a T3 asset on
+    // the server's own origin means nothing on a VM's.
+    if (!vm) await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
     // The desktop's page is already a normal browser. A popup's first request
     // precedes this override, so its Sec-CH-UA brands still name HeadlessChrome.
     if (!desktop) await contextsProvider.presentAsChrome(cdp, host);
-    if (!desktop) await recordCopies(cdp);
+    if (vm) {
+      await cdp.send("Page.enable");
+      let openedAt = 0;
+      // Its browser opens no windows, so what the user clicked becomes a tab without an opener.
+      cdp.on("Page.windowOpen", ({ url, userGesture }) => {
+        const now = Date.now();
+        if (!userGesture || tab.closing || now - openedAt < VM_POPUP_INTERVAL_MS) return;
+        openedAt = now;
+        return openVmPopup(tab, url);
+      });
+      context.once("close", () => dropTab(tab, true));
+    } else if (!desktop) await recordCopies(cdp);
     cdp.on("Runtime.bindingCalled", ({ name, executionContextId }) => {
       if (name === TITLE_BINDING) return titleChanged(tab, executionContextId);
     });
@@ -1506,7 +1594,13 @@ const make = Effect.gen(function* () {
     });
     // frameNavigated is cross-document only; a select's handle dies with its document.
     cdp.on("Page.frameNavigated", ({ frame }) => {
-      if (!frame.parentId) for (const viewer of tab.viewers) withdrawSelectMenu(viewer);
+      if (frame.parentId) return;
+      for (const viewer of tab.viewers) {
+        withdrawSelectMenu(viewer);
+        // Chromium loses a screencast that started just before it swapped the page's process, and a
+        // page that then draws only once would never reach the viewer.
+        void viewer.resume();
+      }
     });
     page.on("framenavigated", (frame) => {
       const open = tab.fileChooser;
@@ -1517,20 +1611,22 @@ const make = Effect.gen(function* () {
       }
       // Same-document navigations (SPA routes) fire no load event.
       if (frame === page.mainFrame() && !tab.loading) void reportLoaded(tab);
-      if (!desktop) void recordFrameCopies(tab, frame);
+      if (!desktop && !vm) void recordFrameCopies(tab, frame);
     });
     // An adopted popup's frames may have loaded before the tab listened.
     if (adopted) for (const frame of page.frames()) void recordFrameCopies(tab, frame);
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
-      pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(request.url()),
-        method: request.method(),
-        status: null,
-        failed: true,
-        errorText,
-        timestamp: new Date().toISOString(),
-      });
+      // Only an agent reads these, and none sees a VM's page.
+      if (!vm)
+        pushBounded(tab.networkEntries, {
+          url: ServerBrowserPage.withoutDataPayload(request.url()),
+          method: request.method(),
+          status: null,
+          failed: true,
+          errorText,
+          timestamp: new Date().toISOString(),
+        });
       if (!isMainNavigation(request)) return;
       // Newer navigations own status; untracked initial popup requests yield to any tracked navigation.
       const generation = navigationGenerations.get(request) ?? 0;
@@ -1562,6 +1658,7 @@ const make = Effect.gen(function* () {
       report(tab, { _tag: "LoadFailed", url, title: "", code, description });
     });
     page.on("response", (response) => {
+      if (vm) return;
       pushBounded(tab.networkEntries, {
         url: ServerBrowserPage.withoutDataPayload(response.url()),
         method: response.request().method(),
@@ -1603,7 +1700,7 @@ const make = Effect.gen(function* () {
       };
       broadcastControl(tab);
     });
-    page.on("download", (download) => void saveDownload(tab, download));
+    if (!vm) page.on("download", (download) => void saveDownload(tab, download));
     updateFileChooserInterception(tab);
     // Popups become tabs and keep `window.opener`, so sign-in popups can report back.
     page.on("popup", (popup) => void adoptPopup(tab, popup));
@@ -1986,14 +2083,34 @@ const make = Effect.gen(function* () {
     );
   };
 
+  const openVmPopup = async (opener: ServerTab, url: string) => {
+    if (!/^https?:/iu.test(url)) return;
+    const controller = [...opener.viewers].find(
+      (viewer) => viewer.id === opener.control.controller,
+    );
+    await runPromise(
+      openTab({
+        threadId: opener.threadId,
+        url,
+        runtime: "server",
+        colorScheme: opener.colorScheme,
+        openerTabId: opener.tabId,
+      }),
+    ).then((tab) => controller?.push({ _tag: "popup", tabId: tab.tabId }), Function.constVoid);
+  };
+
   const ensureTab = (snapshot: PreviewSessionSnapshot): Promise<ServerTab> => {
     const key = tabKey(snapshot.threadId, snapshot.tabId);
     const pending = pendingTabs.get(key);
     if (pending?.promise) return pending.promise;
     const existing = tabs.get(key);
     if (existing) return Promise.resolve(existing);
+    missedFailures.delete(key);
     const opening = createTab(snapshot)
       .catch((cause: unknown) => {
+        // Not a failure, and a viewer asks again every few seconds.
+        if (isInstallingError(cause)) throw cause;
+        if (!closedPendingTabs.has(key)) missedFailures.set(key, { cause, at: Date.now() });
         runFork(
           Effect.logWarning(
             isHostSetupError(cause) ? cause.message : "server preview tab failed to start",
@@ -2998,6 +3115,13 @@ const make = Effect.gen(function* () {
     deadlineMs: number,
   ): Promise<unknown> => {
     const input = request.input;
+    // A VM thread's tabs are the user's alone; its agent has no preview tools to begin with.
+    if ([...tabs.values()].some((tab) => tab.vm !== null && tab.threadId === request.threadId)) {
+      throw new ServerBrowserPage.ServerBrowserOperationError({
+        tag: "PreviewAutomationTabNotFoundError",
+        message: "Agents can't use the browser tabs of a VM thread.",
+      });
+    }
     switch (request.operation) {
       case "status":
         return statusWithTitle(
@@ -3459,18 +3583,30 @@ const make = Effect.gen(function* () {
       Effect.ignore,
     );
 
-  const mirrorManagerEvent = (event: PreviewEvent) =>
+  const mirrorManagerEvent = (event: PreviewEvent): Effect.Effect<void> =>
     Effect.promise(async () => {
       if (event.type === "opened" && event.snapshot.runtime === "server") {
         const key = tabKey(event.snapshot.threadId, event.snapshot.tabId);
-        if (event.snapshot.automationOwner === undefined || pendingTabs.has(key) || tabs.has(key))
-          await ensureTab(event.snapshot).catch(Function.constVoid);
+        if (event.snapshot.automationOwner === undefined || pendingTabs.has(key) || tabs.has(key)) {
+          const opening = ensureTab(event.snapshot).catch(Function.constVoid);
+          // Every thread's events come through here, and a VM can be slow to give its tab.
+          if (!event.snapshot.vm) await opening;
+        }
         return;
       }
       const key = tabKey(event.threadId, event.tabId);
       const tab = tabs.get(key);
-      if (event.type === "closed" && !tab && pendingTabs.has(key)) closedPendingTabs.add(key);
-      if (!tab) return;
+      const opening = pendingTabs.get(key);
+      if (event.type === "closed") missedFailures.delete(key);
+      if (event.type === "closed" && !tab && opening) closedPendingTabs.add(key);
+      if (!tab) {
+        if (event.type === "resized" && event.snapshot.vm)
+          void opening?.promise?.then(
+            () => runPromise(mirrorManagerEvent(event)),
+            Function.constVoid,
+          );
+        return;
+      }
       if (event.type === "closed") {
         closedSessions.add(key);
         dropTab(tab, false);
@@ -3481,7 +3617,7 @@ const make = Effect.gen(function* () {
         const setting = event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT;
         // Desktop tabs record the setting at once, so status need not wait behind an agent action.
         if (tab.desktop) tab.setting = setting;
-        await tab.control
+        const applying = tab.control
           .system(async () => {
             const applied = tab.desktop ? tab.desktopSetting : tab.setting;
             if (!viewportSettingsEqual(setting, applied)) await applySetting(tab, setting);
@@ -3498,6 +3634,7 @@ const make = Effect.gen(function* () {
           .catch((cause: unknown) =>
             runFork(Effect.logWarning("server preview could not apply a tab setting", { cause })),
           );
+        if (!tab.vm) await applying;
       }
     });
 
@@ -3657,7 +3794,9 @@ const make = Effect.gen(function* () {
         }
         const command = editingCommand(key, modifiers);
         const copying =
-          !tab.desktop && (command?.commands[0] === "copy" || command?.commands[0] === "cut");
+          !tab.desktop &&
+          !tab.vm &&
+          (command?.commands[0] === "copy" || command?.commands[0] === "cut");
 
         // Copy keys get disjoint millisecond windows so each frame's copy belongs to one key.
         if (copying)
@@ -3798,10 +3937,41 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const settleVmVisibility = (tab: ServerTab) =>
+    Effect.suspend(() =>
+      tab.vm === null
+        ? Effect.void
+        : tab.vm.setVisible([...tab.viewers].some((viewer) => !viewer.paused)),
+    );
+
+  const failWhileInstalling = previewBrowser.installing.pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (cause) => Effect.fail(new ServerBrowserLaunchError({ cause })),
+      }),
+    ),
+    Effect.delay(VIEWER_INSTALL_WAIT),
+    Effect.forever,
+  );
+
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
     "ServerBrowser.attachViewer",
   )(function* (input) {
-    const tab = yield* findTab(input.threadId, input.tabId);
+    const key = tabKey(input.threadId, input.tabId);
+    const missed = missedFailures.get(key);
+    missedFailures.delete(key);
+    // Opening again could fail between two tries again, and the viewer would never hear why.
+    if (missed && (yield* Clock.currentTimeMillis) - missed.at < MISSED_FAILURE_MAX_AGE_MS) {
+      return yield* new ServerBrowserLaunchError({ cause: missed.cause });
+    }
+    // The tab goes on opening for the viewer's next try.
+    const tab = yield* Effect.raceFirst(
+      findTab(input.threadId, input.tabId).pipe(
+        Effect.tapError(() => Effect.sync(() => missedFailures.delete(key))),
+      ),
+      failWhileInstalling,
+    );
     const output = yield* Queue.make<ServerBrowserViewerOutput>({
       capacity: VIEWER_OUTPUT_LIMIT,
       strategy: "dropping",
@@ -3813,11 +3983,13 @@ const make = Effect.gen(function* () {
       }),
       (session) =>
         Effect.promise(() =>
-          session
-            .send("Page.stopScreencast")
-            .catch(Function.constVoid)
-            .then(() => session.detach())
-            .catch(Function.constVoid),
+          settledWithin(
+            session
+              .send("Page.stopScreencast")
+              .catch(Function.constVoid)
+              .then(() => session.detach()),
+            VIEWER_CLEANUP_LIMIT_MS,
+          ),
         ),
     );
     const quality = Math.min(100, Math.max(1, Math.round(input.quality)));
@@ -3856,14 +4028,23 @@ const make = Effect.gen(function* () {
         if (tab.capturing > 0 || streamPaused || viewerClosed) return;
         await session.send("Page.stopScreencast").catch(Function.constVoid);
         if (tab.capturing > 0 || streamPaused || viewerClosed) return;
-        await session
-          .send("Page.startScreencast", {
-            format: "jpeg",
-            quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
-            maxWidth: Math.max(1, Math.round(maxWidth * screencastScale)),
-            maxHeight: Math.max(1, Math.round(maxHeight * screencastScale)),
-          })
-          .catch(Function.constVoid);
+        const started = () =>
+          session
+            .send("Page.startScreencast", {
+              format: "jpeg",
+              quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
+              maxWidth: Math.max(1, Math.round(maxWidth * screencastScale)),
+              maxHeight: Math.max(1, Math.round(maxHeight * screencastScale)),
+            })
+            .then(
+              () => true,
+              () => false,
+            );
+        // Chromium refuses it for a moment while a navigation swaps the page's process.
+        for (let tries = 1; !(await started()) && tries < SCREENCAST_START_TRIES; tries += 1) {
+          await sleepUntil(Date.now() + SCREENCAST_START_RETRY_MS);
+          if (tab.capturing > 0 || streamPaused || viewerClosed) return;
+        }
       });
       return screencastParams;
     };
@@ -3970,6 +4151,7 @@ const make = Effect.gen(function* () {
     };
     const viewer: ViewerState = {
       id: NodeCrypto.randomUUID(),
+      clientKey: input.clientKey ?? null,
       canOperate: input.canOperate,
       pressedKeys: new Map(),
       pressedButtons: new Map(),
@@ -4042,21 +4224,45 @@ const make = Effect.gen(function* () {
         syncPainting(tab);
         if (!viewer.paused) tab.onViewerActive?.();
         reportLiveTabs();
-      }),
+      }).pipe(Effect.andThen(settleVmVisibility(tab))),
       () =>
         Effect.promise(async () => {
           tab.viewers.delete(viewer);
-          await tab.control.disconnect(viewer.id, async () => {
-            await releaseViewerInput(viewer, session);
-            viewer.requestedSize = null;
-          });
+          await settledWithin(
+            tab.control.disconnect(viewer.id, async () => {
+              await releaseViewerInput(viewer, session);
+              viewer.requestedSize = null;
+            }),
+            VIEWER_CLEANUP_LIMIT_MS,
+          );
           syncPainting(tab);
           if (tab.desktop && !tab.closing) await applySetting(tab, tab.setting);
           broadcastControl(tab);
           reportLiveTabs();
-        }),
+        }).pipe(Effect.andThen(settleVmVisibility(tab))),
     );
-    if (input.canOperate && tab.control.agentId === null && tab.control.controller === null) {
+    // A client that lost its network returns before the server gives up on its old connection.
+    const lost = [...tab.viewers].find(
+      (other) =>
+        other !== viewer &&
+        other.id === tab.control.controller &&
+        other.clientKey !== null &&
+        other.clientKey === viewer.clientKey,
+    );
+    if (input.canOperate && lost !== undefined) {
+      const releasing = tab.control.disconnect(lost.id, async () => {
+        await releaseViewerInput(lost, session);
+        lost.requestedSize = null;
+      });
+      const taking = tab.control.take(viewer.id);
+      yield* Effect.promise(() =>
+        settledWithin(Promise.all([releasing, taking]), VIEWER_CLEANUP_LIMIT_MS),
+      );
+    } else if (
+      input.canOperate &&
+      tab.control.agentId === null &&
+      tab.control.controller === null
+    ) {
       yield* Effect.promise(() => tab.control.take(viewer.id));
     }
     broadcastControl(tab);
@@ -4151,6 +4357,7 @@ const make = Effect.gen(function* () {
             recentFrames.length = 0;
             screencastScale = 1;
             lastFrameData = null;
+            await runPromise(settleVmVisibility(tab));
             const stopping = viewer.pause();
             const releasing =
               tab.control.controller === viewer.id
@@ -4163,6 +4370,7 @@ const make = Effect.gen(function* () {
           }
           lastFrameData = null;
           const generationBeforeStart = liveFrameGeneration;
+          await runPromise(settleVmVisibility(tab));
           await startScreencast(1);
           if (
             !viewerClosed &&
@@ -4296,7 +4504,7 @@ const make = Effect.gen(function* () {
     (yield* PreviewBrowserHost.sandboxBlocked)
   ) {
     yield* Effect.logWarning(
-      `This host blocks the sandbox T3's browser runs in, so browser tabs and HTML previews will not start. Run \`${setupCommand}\` once to allow it.`,
+      `This host blocks the sandbox T3's browser runs in, so browser tabs and HTML previews will not start. Run \`${setupCommand}\` for the command that allows it.`,
     );
   }
 

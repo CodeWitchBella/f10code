@@ -4,7 +4,6 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthRelayConfigureScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
   type AuthEnvironmentScope,
@@ -26,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Toolkit from "effect/ai/Toolkit";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as GatewaySessions from "../gateway/GatewaySessions.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -49,10 +49,12 @@ const box = descriptorOf("environment-box", "Box", {
 });
 const NoTools = Toolkit.make();
 
-const serveBox = (descriptor: ExecutionEnvironmentDescriptor = box) =>
+const serveBox = (descriptor: ExecutionEnvironmentDescriptor = box, linking = true) =>
   servePeer(
     descriptor,
     McpHttpServer.toolkitRegistration(NoTools, McpToolAccess.toLayer(NoTools, {})),
+    undefined,
+    linking,
   );
 
 /** The laptop: its links, its own clients, and what answers a client asking to pair with a link. */
@@ -63,6 +65,12 @@ const makeLaptop = Effect.gen(function* () {
   const pairing = yield* PeerClientPairing.layer.pipe(
     Layer.provide(Layer.succeedContext(linking)),
     Layer.provide(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
+    Layer.provide(
+      Layer.succeed(
+        GatewaySessions.GatewaySessions,
+        Context.get(authContext, GatewaySessions.GatewaySessions),
+      ),
+    ),
     Layer.provide(FetchHttpClient.layer),
     Layer.build,
   );
@@ -109,12 +117,12 @@ it.effect(
         const b = yield* serveBox();
         const a = yield* makeLaptop;
         yield* linkTo(a.links, b, "full-access");
-        // Holds less than a pairing code grants, and one scope no pairing code grants.
-        const held = [
+        // Holds less than a pairing code grants, and a retired scope no pairing code grants.
+        const held: ReadonlyArray<AuthEnvironmentScope> = [
           AuthOrchestrationReadScope,
           AuthOrchestrationOperateScope,
           AuthAccessWriteScope,
-          AuthRelayConfigureScope,
+          "review:write",
         ];
         const phone = yield* a.client(held);
 
@@ -181,6 +189,22 @@ it.effect.each(["auto"] as const)(
         expect(yield* b.auth.listPairingLinks()).toEqual([]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect("a build without machine linking pairs no client for a link made earlier", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveBox(box, false);
+      const link = yield* b.auth.issueMcpClientSession({
+        label: "T3 Code · Laptop",
+        access: "full-access",
+        peerLink: true,
+        client: { deviceType: "bot" },
+      });
+      expect(yield* askBox(b, link.token)).toBe(403);
+      expect(yield* b.auth.listPairingLinks()).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("only a full-access link's own session reaches the box's pairing route", () =>

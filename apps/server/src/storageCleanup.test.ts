@@ -41,6 +41,7 @@ import {
 import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "./config.ts";
+import { HostThreads } from "./hostThreads.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
@@ -390,6 +391,7 @@ const cleanupFixture = (
     let sessionLive = true;
     let onLiveCheck: Effect.Effect<void> = Effect.void;
     let scheduledThreadIds: string[] = [];
+    let scheduledTasksEnabled = true;
     let branchPullRequests: Record<string, GitManager.GitBranchPullRequest> = {};
     let duringPullRequestLookup: (cwd: string) => Effect.Effect<unknown> = () => Effect.void;
     let statusCommands = 0;
@@ -515,7 +517,7 @@ const cleanupFixture = (
       Effect.provideService(
         SqlClient.SqlClient,
         sqlOverride ??
-          (((strings: TemplateStringsArray) =>
+          (((strings: TemplateStringsArray, ...values: ReadonlyArray<unknown>) =>
             Effect.sync(() =>
               strings.join("").includes("retained_checkpoint_threads")
                 ? []
@@ -548,7 +550,10 @@ const cleanupFixture = (
                           ...storedWorktreePaths,
                         ].map((worktreePath) => ({ worktreePath }))
                       : strings.join("").includes("scheduled_tasks")
-                        ? scheduledThreadIds.map((threadId) => ({ threadId }))
+                        ? // The query's only value says whether a turned-off task counts too.
+                          (scheduledTasksEnabled || values[0] === 1 ? scheduledThreadIds : []).map(
+                            (threadId) => ({ threadId }),
+                          )
                         : [],
             )) as unknown as SqlClient.SqlClient),
       ),
@@ -650,8 +655,9 @@ const cleanupFixture = (
       setOnLiveCheck: (hook: Effect.Effect<void>) => {
         onLiveCheck = hook;
       },
-      setScheduledThreadIds: (next: string[]) => {
+      setScheduledThreadIds: (next: string[], enabled = true) => {
         scheduledThreadIds = next;
+        scheduledTasksEnabled = enabled;
       },
       setDeletedThreads: (next: OrchestrationV2ThreadShell[]) => {
         deletedThreads = next;
@@ -3113,6 +3119,12 @@ describe("storage cleanup reports and local file policies", () => {
       scheduled: true,
       reason: "Thread has a scheduled task",
     },
+    {
+      name: "a scheduled task the server turned off, because its thread is not in a VM",
+      policy: "tracked-changes",
+      scheduled: "turned-off",
+      reason: "Thread has a scheduled task",
+    },
   ] as const)(
     "keeps an idle No project thread's scratch folder with $name",
     ({
@@ -3123,7 +3135,7 @@ describe("storage cleanup reports and local file policies", () => {
     }: {
       readonly policy?: WorktreeKeepWhen;
       readonly repository?: string;
-      readonly scheduled?: boolean;
+      readonly scheduled?: true | "turned-off";
       readonly reason: string;
     }) =>
       runCleanupTest(
@@ -3144,7 +3156,7 @@ describe("storage cleanup reports and local file policies", () => {
           fixture.setProjectRoots([scratchRoot]);
           fixture.setStoredWorktreePaths([]);
           if (policy !== undefined) fixture.setPolicy(policy);
-          if (scheduled) fixture.setScheduledThreadIds(["thread-1"]);
+          if (scheduled) fixture.setScheduledThreadIds(["thread-1"], scheduled === true);
           fixture.setThreads([
             shell({ worktreePath: folder, settledAt: at(-20 * DAY_MS), status: "completed" }),
           ]);
@@ -3156,7 +3168,7 @@ describe("storage cleanup reports and local file policies", () => {
             { path: folder, outcome: "kept", reason },
           ]);
           expect(yield* fixture.fs.exists(`${folder}/notes.md`)).toBe(true);
-        }),
+        }).pipe(Effect.provideService(HostThreads, scheduled !== "turned-off")),
       ),
   );
   it.effect("keeps a thread's worktree folder that lost its .git link", () =>
@@ -3629,6 +3641,8 @@ describe("storage cleanup reports and local file policies", () => {
     ["unmerged", "kept", "Has commits beyond the project branch"],
     ["detached", "kept", "Project branch is unavailable"],
     ["merged-only", "kept", "No remote is configured for merged-worktree cleanup"],
+    // Its server archived the thread itself, so the archive doesn't say the user finished it.
+    ["vm-only", "kept", "Not merged"],
   ] as const)("cleans archived local-only worktrees: %s", ([state, outcome, reason]) =>
     runCleanupTest(
       Effect.gen(function* () {
@@ -3655,7 +3669,7 @@ describe("storage cleanup reports and local file policies", () => {
         expect(
           (yield* command(repo, ["show-ref", "--verify", "refs/heads/feature"])).stdout,
         ).not.toBe("");
-      }),
+      }).pipe(Effect.provideService(HostThreads, state !== "vm-only")),
     ),
   );
   it.effect.each(["thread", "subagent"] as const)(

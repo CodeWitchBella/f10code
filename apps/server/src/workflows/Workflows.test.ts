@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
+import { decodeHookId } from "../scheduledTasks/webhookPath.ts";
 import { daily, every, Tick, webhook, WebhookRequest } from "./triggers.ts";
 import { issues, pullRequests } from "./forgeApi.ts";
 import { cancel, runs, signalAll, start, withdraw } from "./stepServices.ts";
@@ -3141,10 +3142,10 @@ it.effect("a request to a hook starts a run, its retry is the same run, and a ba
         const workflows = yield* Workflows.Workflows;
         const [hook] = yield* workflows.hooks;
         assert.equal(hook?.workflow, "inbound");
-        const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+        const [segment, token] = hook!.path.split("/").slice(-2);
         const deliver = (body: string, delivery: string, withToken = token!) =>
           workflows.deliver({
-            hookId: hookId!,
+            hookId: decodeHookId(segment!)!,
             token: withToken,
             request: request(body, delivery),
           });
@@ -3161,7 +3162,7 @@ it.effect("a request to a hook starts a run, its retry is the same run, and a ba
 
         const send = (headers: Record<string, string>, body: string) =>
           workflows.deliver({
-            hookId: hookId!,
+            hookId: decodeHookId(segment!)!,
             token: token!,
             request: { method: "POST", headers, query: "", body },
           });
@@ -3192,10 +3193,10 @@ it.effect("a hook starts sixty runs a minute; a retry of one it started still an
       Effect.gen(function* () {
         const workflows = yield* Workflows.Workflows;
         const [hook] = yield* workflows.hooks;
-        const [hookId, token] = hook!.path.split("/").slice(-2).map(decodeURIComponent);
+        const [segment, token] = hook!.path.split("/").slice(-2);
         const deliver = (delivery: string) =>
           workflows.deliver({
-            hookId: hookId!,
+            hookId: decodeHookId(segment!)!,
             token: token!,
             request: { method: "POST", headers: { "x-delivery": delivery }, query: "", body: "hi" },
           });

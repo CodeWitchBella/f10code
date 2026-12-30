@@ -106,6 +106,7 @@ export const listAuthoredPaths = Effect.fn("authoredPaths.list")(function* (
         "--name-only",
         "-z",
         "--no-renames",
+        "--ignore-submodules=none",
         "--no-ext-diff",
       ],
       ...(stdin === undefined ? {} : { stdin }),

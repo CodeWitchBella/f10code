@@ -8,7 +8,6 @@ import {
   type ServerSelfUpdateResult,
 } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -22,21 +21,23 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 
-import {
-  CLI_RELEASE_BASE_URL_ENV,
-  cliReleaseChannelOf,
-  crossesReleaseTrack,
-} from "@t3tools/shared/cliRelease";
+import { cliReleaseChannelOf, crossesReleaseTrack } from "@t3tools/shared/cliRelease";
+import { compareSemverVersions } from "@t3tools/shared/semver";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { resolveMirrorVersion, resolveNewestVersion } from "../cli/update.ts";
+import { resolveMirrorVersion, releasedChannelOf, releaseFeed } from "../cli/update.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
+import { runningFromDeb } from "../gateway/gatewayEntry.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
-import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
+import {
+  managedUpdateMirror,
+  managedUpdateRefusal,
+  updateReleaseBaseUrl,
+} from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
@@ -46,14 +47,16 @@ import {
   PinnedRuntimePreflightBlockedError,
   prunePinnedRuntimes,
 } from "./pinnedRuntime.ts";
-import { readAlwaysOn } from "./alwaysOn.ts";
-import { bootServiceProgramOf, bootServiceUnitPath } from "./bootService.ts";
+import { readAlwaysOn, saveUptime } from "./alwaysOn.ts";
+import { bootServiceUnitPath } from "./bootService.ts";
+import { installedReleaseTrack, saveReleaseTrack } from "./releaseTrack.ts";
 import { runStagedServicePreflight } from "./servicePreflight.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import {
   compareExactServiceVersions,
   decodeServiceUnit,
   isExactServiceVersion,
+  serviceUnitLauncherOf,
 } from "./serviceProtocol.ts";
 
 const isPreflightBlocked = Schema.is(PinnedRuntimePreflightBlockedError);
@@ -109,7 +112,7 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
     unitPath === undefined
       ? Option.none<string>()
       : yield* fs.readFile(unitPath).pipe(Effect.map(decodeServiceUnit), Effect.option);
-  const program = Option.flatMapNullishOr(unit, bootServiceProgramOf);
+  const program = Option.flatMapNullishOr(unit, serviceUnitLauncherOf);
   // The unit may name it through another spelling of a symlinked T3 home.
   const references = Option.isNone(program)
     ? []
@@ -132,8 +135,8 @@ export const pruneRuntimes = Effect.fn("cloud.server_self_update.prune")(functio
 });
 
 /** The client checks this when planning; the host checks again because its database may have
- * moved on since (another client updated it). Stable and Nightly each build their own commits,
- * so crossing tracks needs the target release to know every migration this database holds. */
+ * moved on since (another client updated it). An older release, which leaving Nightly can mean,
+ * needs to know every migration this database holds. */
 export function trackSwitchBlockReason(input: {
   readonly serverVersion: string;
   readonly targetVersion: string;
@@ -141,7 +144,11 @@ export function trackSwitchBlockReason(input: {
   /** Read only for a crossing; undefined when the database cannot be read. */
   readonly databaseMigration: () => number | undefined;
 }): string | null {
-  if (!crossesReleaseTrack(input.serverVersion, input.targetVersion)) return null;
+  if (
+    !crossesReleaseTrack(input.serverVersion, input.targetVersion) &&
+    compareSemverVersions(input.targetVersion, input.serverVersion) >= 0
+  )
+    return null;
   const databaseMigration = input.databaseMigration();
   if (input.targetDatabaseMigration === undefined || databaseMigration === undefined) {
     return `Cannot confirm this database works with t3@${input.targetVersion}. Switch tracks from Settings → About → Update track, which checks it first.`;
@@ -162,12 +169,12 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const platform = yield* HostProcess.Platform;
   const arch = yield* HostProcess.Architecture;
   const httpClient = yield* HttpClient.HttpClient;
+  const environment = yield* HostProcess.Environment;
   const mirror = managedUpdateMirror(policy.document);
-  const releaseBaseUrl =
-    mirror?.feedUrl ??
-    Option.getOrUndefined(yield* Config.String(CLI_RELEASE_BASE_URL_ENV).pipe(Config.option));
+  const releaseBaseUrl = yield* updateReleaseBaseUrl(policy.document);
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const installing = yield* Ref.make(false);
+  const fromDeb = yield* runningFromDeb;
 
   yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
     Effect.forkScoped,
@@ -188,13 +195,28 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
       databaseMigration: () => databaseMigrationHead(serverConfig.dbPath),
     });
 
-  const update: ServerSelfUpdate["Service"]["update"] = Effect.fn(
-    "cloud.server_self_update.update",
-  )(function* (input, reportProgress = () => Effect.void, onHandoffAccepted = () => Effect.void) {
-    const policyRefusal = managedUpdateRefusal(
-      policy.document,
-      capability === "boot-service" ? cliReleaseChannelOf(input.targetVersion.trim()) : undefined,
-    );
+  const update = Effect.fn("cloud.server_self_update.update")(function* (
+    input: ServerSelfUpdateInput,
+    reportProgress: (
+      stage: ServerSelfUpdateProgressStage,
+    ) => Effect.Effect<void, ServerSelfUpdateError> = () => Effect.void,
+    onHandoffAccepted: () => Effect.Effect<void> = () => Effect.void,
+    unasked = false,
+  ) {
+    const targetChannel =
+      capability !== "boot-service"
+        ? undefined
+        : input.channel === "nightly"
+          ? "nightly"
+          : yield* releasedChannelOf(
+              input.targetVersion.trim(),
+              mirror ?? releaseFeed(environment),
+              policy.document,
+            ).pipe(
+              Effect.provideService(HttpClient.HttpClient, httpClient),
+              Effect.mapError((error) => failWith(error.message, error)),
+            );
+    const policyRefusal = managedUpdateRefusal(policy.document, targetChannel);
     if (policyRefusal !== undefined) {
       return yield* failWith(policyRefusal);
     }
@@ -213,6 +235,11 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }
     // The target must accept the launcher that will run it, which can be older than this server.
     const launcherProtocol = launcher.protocol;
+    if (fromDeb) {
+      return yield* failWith(
+        "This server was installed with apt, so apt updates it on its machine, not this app.",
+      );
+    }
     if (capability === null || launcherProtocol === undefined) {
       return yield* failWith(
         "Remote updates require the T3 Code background service. Run `t3 service install` on the server machine.",
@@ -245,6 +272,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         arch,
         releaseBaseUrl,
         requirePublishedRelease: mirror !== undefined,
+        // Under f10-gateway nobody but the user makes this server run code from the feed.
+        downloadOnly: unasked && serverConfig.gatewayFd !== undefined,
         validate: (runtime) =>
           runStagedServicePreflight({
             runner,
@@ -252,6 +281,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
             targetVersion,
             databasePath: serverConfig.dbPath,
             launcherProtocol,
+            underGateway: serverConfig.gatewayFd !== undefined,
           }),
       }).pipe(
         Effect.mapError((error) => {
@@ -281,6 +311,13 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         return { targetVersion, method: "boot-service" as const };
       }
       yield* reportProgress("installing");
+      if (input.channel !== undefined) {
+        yield* saveReleaseTrack(serverConfig.baseDir, input.channel).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError((error) => failWith("Could not save the update track.", error)),
+        );
+      }
       const updateId = yield* Effect.uninterruptible(
         launcher.requestUpdate({ targetVersion, dbPath: serverConfig.dbPath }).pipe(
           Effect.mapError((error) =>
@@ -311,13 +348,17 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
   });
 
-  const channel = cliReleaseChannelOf(packageJson.version);
+  const followedChannel = installedReleaseTrack(serverConfig.baseDir).pipe(
+    Effect.map((track) => (track === "nightly" ? ("nightly" as const) : ("stable" as const))),
+    Effect.provideService(FileSystem.FileSystem, fs),
+    Effect.provideService(Path.Path, path),
+  );
   if (
     capability === "boot-service" &&
+    !fromDeb &&
     launcher.protocol !== undefined &&
     serverConfig.devUrl === undefined &&
-    channel !== "preview" &&
-    managedUpdateRefusal(policy.document, channel) === undefined
+    cliReleaseChannelOf(packageJson.version) !== "preview"
   ) {
     let staged: string | undefined;
     // A refused runtime is deleted, so staging it again would download it every hour.
@@ -325,16 +366,20 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     const stageLatest = Effect.fn("cloud.server_self_update.stage_latest")(function* () {
       if ((yield* readAlwaysOn(secrets)) !== true) return;
       if (yield* Ref.get(installing)) return;
-      const targetVersion = yield* mirror === undefined
-        ? resolveNewestVersion(channel)
-        : resolveMirrorVersion(mirror, channel);
+      // Read each time: `f10 update --channel` can change it without a restart.
+      const channel = yield* followedChannel;
+      if (managedUpdateRefusal(policy.document, channel) !== undefined) return;
+      const targetVersion = yield* resolveMirrorVersion(
+        mirror ?? releaseFeed(environment),
+        channel,
+      );
       if (
         !isExactServiceVersion(targetVersion) ||
         targetVersion === refused ||
         compareExactServiceVersions(targetVersion, staged ?? packageJson.version) <= 0
       )
         return;
-      yield* update({ targetVersion, stageOnly: true }).pipe(
+      yield* update({ targetVersion, stageOnly: true }, undefined, undefined, true).pipe(
         Effect.tapError((error) =>
           Effect.sync(() => {
             if (isPreflightBlocked(error.cause)) refused = targetVersion;
@@ -348,6 +393,8 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: true, staged });
       }
     });
+    // Upstream records uptime in T3 Connect's reachability check, which the fork doesn't have.
+    yield* forkParked(saveUptime(secrets).pipe(Effect.repeat(Schedule.spaced("5 minutes"))));
     yield* forkParked(
       stageLatest().pipe(
         Effect.catch((error) =>

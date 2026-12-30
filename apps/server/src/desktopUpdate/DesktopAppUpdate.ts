@@ -133,9 +133,11 @@ export const make = Effect.fn("desktopUpdate.desktopAppUpdate.make")(function* (
         yield* Ref.set(inFlight, false);
         return { targetVersion: report.state.currentVersion, method: "desktop-app" as const };
       }
-      return yield* failWith(
-        `The T3 Code desktop app on this machine is already up to date on ${report.state.currentVersion}.`,
-      );
+      const newestVersion = report.state.currentVersion;
+      return yield* new ServerSelfUpdateError({
+        reason: `There is no newer version for that machine yet. It runs ${newestVersion}.`,
+        newestVersion,
+      });
     }
     const reason = report.reason ?? report.state.message ?? "The desktop app update failed.";
     const mismatch = report.state.trackMismatch;

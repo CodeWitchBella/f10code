@@ -35,10 +35,17 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeStaleWhileRevalidate } from "../environment/staleWhileRevalidate.ts";
+import * as HostGitSpawner from "./HostGitSpawner.ts";
 import * as WindowsShellOpen from "./windowsShellOpen.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import { WindowsVerbatimSpawn } from "./windowsVerbatimSpawn.ts";
+import {
+  isPortalReachable,
+  launchEditorThroughPortal,
+  PORTAL_EDITOR_IDS,
+} from "./portalLauncher.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 export {
   ExternalLauncherError,
   ExternalLauncherBrowserSpawnError,
@@ -1124,6 +1131,46 @@ const revealWindowsItem = Effect.fn("externalLauncher.revealWindowsItem")(functi
   );
 });
 
+// On Windows a full path starts with a drive or a share.
+const isFullPath = (platform: NodeJS.Platform, target: string) =>
+  platform === "win32" ? /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(target) : target.startsWith("/");
+
+/** Every launch goes through here first: editors and file managers open only existing full paths. */
+const resolveEditorInput = Effect.fn("externalLauncher.resolveEditorInput")(function* (
+  input: LaunchEditorInput,
+): Effect.fn.Return<
+  LaunchEditorInput,
+  ExternalLauncherError,
+  FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner
+> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const platform = yield* HostProcess.Platform;
+  // Clients send `~/` host paths as written, and launches run without a shell to expand them.
+  const home = yield* HostProcess.HomeDirectory;
+  const findExisting = Effect.fnUntraced(function* (target: string, parsePosition: boolean) {
+    if (!isFullPath(platform, target)) return undefined;
+    const positioned = parsePosition ? parseTargetPathAndPosition(target) : Option.none();
+    for (const path of [target, ...Option.toArray(positioned).map(({ path }) => path)]) {
+      if (yield* fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false))) return path;
+    }
+    return undefined;
+  });
+  const { projectRoot: writtenRoot, ...rest } = input;
+  const written = expandHomePath(input.cwd, home);
+  const target = input.editor === "file-manager" ? yield* toHostDrivePath(written) : written;
+  const existing = yield* findExisting(target, input.position === undefined);
+  if (existing === undefined) {
+    return yield* new ExternalLauncherRevealTargetMissingError({ editor: input.editor, target });
+  }
+  // File managers take no position, so they get the path without its `:12`.
+  const cwd = input.editor === "file-manager" ? existing : target;
+  // The project only adds context to the file, so the file opens without one that is gone.
+  const projectRoot = writtenRoot === undefined ? undefined : expandHomePath(writtenRoot, home);
+  return projectRoot !== undefined && (yield* findExisting(projectRoot, false)) !== undefined
+    ? { ...rest, cwd, projectRoot }
+    : { ...rest, cwd };
+});
+
 const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
   input: LaunchEditorInput,
   folderHandlers: Effect.Effect<WindowsFolderHandlers>,
@@ -1131,12 +1178,7 @@ const launchEditor = Effect.fn("externalLauncher.launchEditor")(function* (
   revealInDesktopApp: (path: string) => Effect.Effect<boolean>,
   openFolder: WindowsShellOpen.WindowsFolderOpener,
 ) {
-  // Clients send `~/` host paths as written, and launches run without a shell to expand them.
-  const home = yield* HostProcess.HomeDirectory;
-  const cwd = expandHomePath(input.cwd, home);
-  const projectRoot =
-    input.projectRoot === undefined ? undefined : expandHomePath(input.projectRoot, home);
-  const launch = yield* resolveEditorLaunch({ ...input, cwd, projectRoot });
+  const launch = yield* resolveEditorLaunch(input);
   if (input.editor === "file-manager" && input.reveal === true) {
     const platform = yield* HostProcess.Platform;
     if (
@@ -1232,39 +1274,42 @@ const readGraphicalSessionEnv = Effect.fn("externalLauncher.readGraphicalSession
   Effect.orElseSucceed((): NodeJS.ProcessEnv => ({})),
 );
 
-const launchProcess = Effect.fn("externalLauncher.launchProcess")(function* (
-  launch: ProcessLaunch,
-  onError: (cause: unknown) => ExternalLauncherError,
-): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  // Inherited ELECTRON_RUN_AS_NODE would make Electron apps opened by this launcher run as Node and exit.
-  const { ELECTRON_RUN_AS_NODE: _runAsNode, ...env } = yield* HostProcess.Environment;
-  const command = ChildProcess.make(launch.command, launch.args, {
-    ...launch.options,
-    env: { ...stripAppImageRuntimeEnv(env), ...launch.options.env },
-    extendEnv: false,
-  });
+const launchProcess = Effect.fn("externalLauncher.launchProcess")(
+  function* (
+    launch: ProcessLaunch,
+    onError: (cause: unknown) => ExternalLauncherError,
+  ): Effect.fn.Return<void, ExternalLauncherError, ChildProcessSpawner.ChildProcessSpawner> {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    // Inherited ELECTRON_RUN_AS_NODE would make Electron apps opened by this launcher run as Node and exit.
+    const { ELECTRON_RUN_AS_NODE: _runAsNode, ...env } = yield* HostProcess.Environment;
+    const command = ChildProcess.make(launch.command, launch.args, {
+      ...launch.options,
+      env: { ...stripAppImageRuntimeEnv(env), ...launch.options.env },
+      extendEnv: false,
+    });
 
-  if (launch.waitForExit) {
-    const exitCode = yield* spawner.exitCode(command).pipe(
+    if (launch.waitForExit) {
+      const exitCode = yield* spawner.exitCode(command).pipe(
+        Effect.mapError(onError),
+        Effect.catchDefect((cause) => Effect.fail(onError(cause))),
+      );
+      if (exitCode !== 0) {
+        return yield* onError(new Error(`${launch.command} exited with status ${exitCode}`));
+      }
+      return;
+    }
+
+    yield* spawner.spawn(command).pipe(
+      Effect.flatMap((handle) => handle.unref),
+      Effect.asVoid,
+      Effect.scoped,
       Effect.mapError(onError),
+      // Node throws a missing command's ENOTDIR (PATH ending in a file) synchronously, as a defect.
       Effect.catchDefect((cause) => Effect.fail(onError(cause))),
     );
-    if (exitCode !== 0) {
-      return yield* onError(new Error(`${launch.command} exited with status ${exitCode}`));
-    }
-    return;
-  }
-
-  yield* spawner.spawn(command).pipe(
-    Effect.flatMap((handle) => handle.unref),
-    Effect.asVoid,
-    Effect.scoped,
-    Effect.mapError(onError),
-    // Node throws a missing command's ENOTDIR (PATH ending in a file) synchronously, as a defect.
-    Effect.catchDefect((cause) => Effect.fail(onError(cause))),
-  );
-});
+  },
+  Effect.provideService(HostGitSpawner.UserProgram, true),
+);
 
 const isSpawnNotFound = (error: ExternalLauncherError) =>
   error._tag === "ExternalLauncherBrowserSpawnError" &&
@@ -1344,6 +1389,7 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const sandboxMode = yield* SandboxMode;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1404,7 +1450,7 @@ export const make = Effect.gen(function* () {
     )).open;
 
   // Forwarders retain the underlying launcher and discovery spans.
-  return ExternalLauncher.of({
+  const launcher = ExternalLauncher.of({
     resolveAvailableEditors: Effect.fnUntraced(function* () {
       return yield* cachedAvailableEditors.read;
     }),
@@ -1426,16 +1472,61 @@ export const make = Effect.gen(function* () {
     launchEditor: Effect.fnUntraced(
       function* (input) {
         return yield* provideCommandResolutionServices(
-          launchEditor(
-            input,
-            cachedWindowsFolderHandlers,
-            cachedWindowsServiceSession,
-            revealInDesktopApp,
-            openFolder,
+          Effect.flatMap(resolveEditorInput(input), (resolved) =>
+            launchEditor(
+              resolved,
+              cachedWindowsFolderHandlers,
+              cachedWindowsServiceSession,
+              revealInDesktopApp,
+              openFolder,
+            ),
           ),
         );
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    ),
+  });
+  if (!sandboxMode) return launcher;
+
+  // The sandbox can't see host editors, so it offers every editor the portal can open, and none
+  // while it can't reach the portal.
+  const portalReachable = yield* makeStaleWhileRevalidate(
+    isPortalReachable.pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+    EDITOR_DISCOVERY_CACHE_TTL,
+  );
+  const portalEditors = Effect.fnUntraced(function* (reachable: Effect.Effect<boolean>) {
+    return (yield* reachable) ? PORTAL_EDITOR_IDS : [];
+  });
+  const portalRevealKind = Effect.fnUntraced(function* (reachable: Effect.Effect<boolean>) {
+    return (yield* reachable) ? ("files" as const) : undefined;
+  });
+  return ExternalLauncher.of({
+    ...launcher,
+    resolveAvailableEditors: Effect.fnUntraced(function* () {
+      return yield* portalEditors(portalReachable.read);
+    }),
+    resolveSettledAvailableEditors: Effect.fnUntraced(function* () {
+      return yield* portalEditors(portalReachable.settled);
+    }),
+    resolveFileManagerRevealKind: Effect.fnUntraced(function* () {
+      return yield* portalRevealKind(portalReachable.read);
+    }),
+    resolveSettledFileManagerRevealKind: Effect.fnUntraced(function* () {
+      return yield* portalRevealKind(portalReachable.settled);
+    }),
+    launchEditor: Effect.fnUntraced(
+      function* (input) {
+        const resolved = yield* resolveEditorInput(input);
+        if (!(yield* portalReachable.settled)) {
+          return yield* new ExternalLauncherUnsupportedEditorError({
+            editor: input.editor,
+            portalUnreachable: true,
+          });
+        }
+        return yield* launchEditorThroughPortal(resolved);
+      },
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
     ),
   });
 });

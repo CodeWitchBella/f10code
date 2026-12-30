@@ -5,7 +5,14 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { Browser, BrowserContext, BrowserType, CDPSession, Page } from "playwright-core";
+import type {
+  Browser,
+  BrowserContext,
+  BrowserType,
+  CDPSession,
+  Page,
+  ConnectOverCDPTransport,
+} from "playwright-core";
 
 import { rawAsset } from "../rawAsset.ts";
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
@@ -15,7 +22,7 @@ const requirePlaywright = NodeModule.createRequire(import.meta.url);
 const loadPlaywright = () =>
   requirePlaywright("playwright-core") as typeof import("playwright-core");
 
-const BADGE_STUB = `if (typeof WorkerNavigator === "function") for (const name of ["setAppBadge", "clearAppBadge"]) WorkerNavigator.prototype[name] = () => Promise.resolve();`;
+export const BADGE_STUB = `if (typeof WorkerNavigator === "function") for (const name of ["setAppBadge", "clearAppBadge"]) WorkerNavigator.prototype[name] = () => Promise.resolve();`;
 const PASSKEYS_SCRIPT = rawAsset("preview/passkeys.raw.js");
 
 interface CdpSession {
@@ -231,6 +238,16 @@ export const pagePainting = async (page: Page) => {
   };
 };
 
+/** The one context of a browser that keeps nothing, for pages that may not save a file either. */
+export const connectBrowser = async (transport: ConnectOverCDPTransport) => {
+  const browser = await loadPlaywright().chromium.connectOverCDP(transport, { timeout: 30_000 });
+  return browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 2,
+    acceptDownloads: false,
+  });
+};
+
 export class ServerBrowserContexts {
   private readonly options: Options;
   private readonly contexts = new Map<string, Promise<BrowserContext>>();
@@ -410,10 +427,11 @@ export class ServerBrowserContexts {
     }
   }
 
-  async connectDesktopPage(endpoint: string) {
+  async connectDesktopPage(transport: ConnectOverCDPTransport) {
     const { chromium } = loadPlaywright();
-    // Only a same-machine desktop backend gets the browser channel, so uploads can pass file paths.
-    const browser = await chromium.connectOverCDP(endpoint, { isLocal: true, timeout: 15_000 });
+    // Playwright treats a transport as local, so uploads can pass file paths. That holds here:
+    // only a same-machine desktop backend gets the browser channel.
+    const browser = await chromium.connectOverCDP(transport, { timeout: 15_000 });
     const page = browser.contexts().flatMap((context) => context.pages())[0];
     if (!page) {
       await browser.close().catch(Function.constVoid);

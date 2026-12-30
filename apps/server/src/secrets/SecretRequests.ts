@@ -1,7 +1,7 @@
 // Answers stay in the secret store behind one-use refs; orchestration records only request status.
 // Consuming tools keep values out of transcripts, projections, clients and model context.
-// A `file` request instead moves its value to an owner-only file for the agent's own shell.
-// A secret the user pasted in chat goes straight to such a file, with no card.
+// A `file` request, or a secret pasted in chat, instead goes to an owner-only file for the agent's
+// own shell. A VM's gets neither: its answer goes to `VmCredentials`, for the VM's proxy.
 import {
   CommandId,
   SecretRef,
@@ -30,8 +30,10 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { VmCredentials } from "../vm/VmCredentials.ts";
 
 const SECRET_REF_PREFIX = "secret-ref:";
 const storeName = (ref: SecretRef) => `secret-request-${ref.slice(SECRET_REF_PREFIX.length)}`;
@@ -76,7 +78,11 @@ function answerValues(
 export class SecretRequests extends Context.Service<
   SecretRequests,
   {
-    readonly answer: (input: SecretRequestAnswerInput) => Effect.Effect<void, SecretRequestError>;
+    readonly answer: (
+      input: SecretRequestAnswerInput,
+      /** Whether who answers may change what VMs get, which answering a VM's request does. */
+      by: { readonly managesProviders: boolean },
+    ) => Effect.Effect<void, SecretRequestError>;
     readonly savedRef: (input: {
       readonly threadId: ThreadId;
       readonly turnItemId: string;
@@ -111,6 +117,8 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const resolver = yield* SecretResolver.SecretResolver;
+  const hostThreads = yield* HostThreads;
+  const vmCredentials = yield* VmCredentials;
   // Beside the store's own files so the same owner-only directory and cleanup rules apply.
   const filesDir = store.directory === undefined ? undefined : path.join(store.directory, "files");
 
@@ -156,16 +164,11 @@ const make = Effect.gen(function* () {
     return value;
   });
 
-  // One answer at a time: fields are stored one by one, so two racing answers could otherwise
-  // each keep some of their values on one card.
-  const answerLock = yield* Semaphore.make(1);
-  const answer: SecretRequests["Service"]["answer"] = Effect.fn("SecretRequests.answer")(function* (
-    input,
+  /** The card, while it waits for this answer and its agent works. */
+  const pendingCard = Effect.fn("SecretRequests.pendingCard")(function* (
+    input: SecretRequestAnswerInput,
+    by: { readonly managesProviders: boolean },
   ) {
-    yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.thread_id": input.threadId,
-      "secret_request.answer": input.answer.type,
-    });
     const records = yield* threadManagement
       .getThreadRecords(input.threadId, ["runs", "turnItems"], {
         turnItemTypes: ["secret_request"],
@@ -176,13 +179,36 @@ const make = Effect.gen(function* () {
     if (item?.type !== "secret_request" || item.runId === null || item.nodeId === null) {
       return yield* new SecretRequestError({ reason: "not_found" });
     }
+    if (item.vmCredential !== undefined && !by.managesProviders) {
+      return yield* new SecretRequestError({ reason: "not_permitted" });
+    }
     if (item.secretStatus !== "pending") {
       return yield* new SecretRequestError({ reason: "already_answered" });
     }
     const run = records.runs.find((candidate) => candidate.id === item.runId);
-    if (run === undefined || ThreadManagementService.isTerminalRunStatus(run.status)) {
+    if (
+      run === undefined ||
+      ThreadManagementService.isTerminalRunStatus(run.status) ||
+      records.thread.deletedAt !== null
+    ) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
+    return { item, records, runId: item.runId, nodeId: item.nodeId };
+  });
+
+  // One answer at a time: fields are stored one by one, so two racing answers could otherwise
+  // each keep some of their values on one card.
+  const answerLock = yield* Semaphore.make(1);
+  const answer: SecretRequests["Service"]["answer"] = Effect.fn("SecretRequests.answer")(function* (
+    input,
+    by,
+  ) {
+    yield* Effect.annotateCurrentSpan({
+      "orchestration_v2.thread_id": input.threadId,
+      "secret_request.answer": input.answer.type,
+    });
+    const { item, records, runId, nodeId } = yield* pendingCard(input, by);
+    const { vmCredential: asked } = item;
     // Overwrite before recording under answerLock so retries replace stale values from failed attempts.
     const values =
       input.answer.type === "decline"
@@ -198,73 +224,104 @@ const make = Effect.gen(function* () {
           (error) => new SecretRequestError({ reason: "store_failed", cause: error }),
         ),
       );
-    if (values === undefined) {
-      yield* Effect.forEach(fieldNames(item), removeField);
-    } else {
-      const savedAt = yield* Clock.currentTimeMillis;
-      const answeredFields = new Set(values.map(([field]) => field));
-      const omittedFields = fieldNames(item).filter((field) => !answeredFields.has(field));
-      // Cleared when interrupted too, or a retry would keep these values beside its own.
-      yield* Effect.gen(function* () {
-        yield* Effect.forEach(values, ([field, value]) =>
-          Effect.gen(function* () {
-            const encoded = yield* encodeStored({
-              projectId: records.thread.projectId,
-              value,
-              savedAt,
-            }).pipe(Effect.orDie);
-            yield* store
-              .set(
-                storeName(yield* refFor(input.threadId, item.id, field)),
-                new TextEncoder().encode(encoded),
-              )
-              .pipe(
-                Effect.mapError(
-                  (error) => new SecretRequestError({ reason: "store_failed", cause: error }),
-                ),
-              );
-          }),
+    // Reading a reference can take as long as its provider takes to unlock.
+    if (input.answer.type === "reference") yield* pendingCard(input, by);
+    const settle = Effect.gen(function* () {
+      const removeSaved =
+        asked === undefined
+          ? removeAnswered(input.threadId, item)
+          : vmCredentials.takeBack(input.threadId, asked.host);
+      if (values !== undefined && asked !== undefined) {
+        yield* vmCredentials.give({ threadId: input.threadId, asked, values });
+        // The thread may have gone just before, its VM's credentials with it. Checked before the
+        // card says that the VM has this one.
+        yield* pendingCard(input, by).pipe(Effect.onError(() => removeSaved));
+      } else if (values !== undefined) {
+        const savedAt = yield* Clock.currentTimeMillis;
+        const answeredFields = new Set(values.map(([field]) => field));
+        const omittedFields = fieldNames(item).filter((field) => !answeredFields.has(field));
+        // Cleared when interrupted too, or a retry would keep these values beside its own.
+        yield* Effect.gen(function* () {
+          yield* Effect.forEach(values, ([field, value]) =>
+            Effect.gen(function* () {
+              const encoded = yield* encodeStored({
+                projectId: records.thread.projectId,
+                value,
+                savedAt,
+              }).pipe(Effect.orDie);
+              yield* store
+                .set(
+                  storeName(yield* refFor(input.threadId, item.id, field)),
+                  new TextEncoder().encode(encoded),
+                )
+                .pipe(
+                  Effect.mapError(
+                    (error) => new SecretRequestError({ reason: "store_failed", cause: error }),
+                  ),
+                );
+            }),
+          );
+          yield* Effect.forEach(omittedFields, removeField);
+        }).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
+      } else if (asked === undefined) {
+        yield* Effect.forEach(fieldNames(item), removeField);
+      }
+      // Not left to whoever asked: the guest can hang up before it hears of this.
+      if (values === undefined && asked !== undefined) {
+        yield* vmCredentials.declined(input.threadId, asked.host);
+      }
+      const secretStatus = values === undefined ? "declined" : "saved";
+      const { storedEvents } = yield* threadManagement
+        .dispatch({
+          type: "secret_request.record",
+          commandId: CommandId.make(`secret-request:${item.id}:${secretStatus}`),
+          threadId: input.threadId,
+          runId,
+          nodeId,
+          turnItemId: item.id,
+          label: item.label,
+          reason: item.reason,
+          ...(item.url === undefined ? {} : { url: item.url }),
+          ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
+          ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
+          ...(item.fields === undefined ? {} : { fields: item.fields }),
+          ...(asked === undefined ? {} : { vmCredential: asked }),
+          secretStatus,
+        })
+        .pipe(
+          Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
+          // Clear failed saves so the pending card can be answered again.
+          Effect.onError(() => (values !== undefined ? removeSaved : Effect.void)),
         );
-        yield* Effect.forEach(omittedFields, removeField);
-      }).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
-    }
-    const secretStatus = values === undefined ? "declined" : "saved";
-    yield* threadManagement
-      .dispatch({
-        type: "secret_request.record",
-        commandId: CommandId.make(`secret-request:${item.id}:${secretStatus}`),
-        threadId: input.threadId,
-        runId: item.runId,
-        nodeId: item.nodeId,
-        turnItemId: item.id,
-        label: item.label,
-        reason: item.reason,
-        ...(item.url === undefined ? {} : { url: item.url }),
-        ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
-        ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
-        ...(item.fields === undefined ? {} : { fields: item.fields }),
-        secretStatus,
-      })
-      .pipe(
-        Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
-        // Clear failed saves so the pending card can be answered again.
-        Effect.tapError(() =>
-          values !== undefined ? removeAnswered(input.threadId, item) : Effect.void,
-        ),
-      );
-    if (values === undefined) return;
-    // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
-    const recorded = yield* threadManagement
-      .getThreadRecords(input.threadId, ["turnItems"], {
-        turnItemTypes: ["secret_request"],
-        messageRoles: [],
-      })
-      .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })));
-    const card = recorded.turnItems.find((candidate) => candidate.id === item.id);
-    if (card?.type === "secret_request" && card.secretStatus !== "saved") {
-      yield* removeAnswered(input.threadId, item);
-      return yield* new SecretRequestError({ reason: "agent_stopped" });
-    }
+      if (values === undefined) return;
+      // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
+      if (asked !== undefined) {
+        const given = storedEvents.some(
+          ({ event }) =>
+            event.type === "turn-item.updated" &&
+            event.payload.type === "secret_request" &&
+            event.payload.secretStatus === "saved",
+        );
+        if (given) return;
+        yield* removeSaved;
+        return yield* new SecretRequestError({ reason: "agent_stopped" });
+      }
+      const recorded = yield* threadManagement
+        .getThreadRecords(input.threadId, ["turnItems"], {
+          turnItemTypes: ["secret_request"],
+          messageRoles: [],
+        })
+        .pipe(
+          Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
+        );
+      const card = recorded.turnItems.find((candidate) => candidate.id === item.id);
+      if (card?.type === "secret_request" && card.secretStatus !== "saved") {
+        yield* removeSaved;
+        return yield* new SecretRequestError({ reason: "agent_stopped" });
+      }
+    });
+    // A VM's proxy uses the credential from the moment it is given, so the card must follow.
+    yield* asked === undefined ? settle : Effect.uninterruptible(settle);
   }, answerLock.withPermits(1));
 
   const savedRef: SecretRequests["Service"]["savedRef"] = Effect.fn("SecretRequests.savedRef")(
@@ -409,6 +466,10 @@ const make = Effect.gen(function* () {
   const savePasted: SecretRequests["Service"]["savePasted"] = Effect.fn(
     "SecretRequests.savePasted",
   )(function* (input) {
+    // The file is on the host, where only a host thread's agent can read it.
+    if (!hostThreads) {
+      return yield* new SecretRequestError({ reason: "store_failed", cause: HOST_THREADS_REFUSED });
+    }
     if (filesDir === undefined) return yield* new SecretRequestError({ reason: "store_failed" });
     const ref = yield* refFor(
       input.threadId,

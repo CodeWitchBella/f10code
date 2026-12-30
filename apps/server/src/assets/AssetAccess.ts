@@ -1,4 +1,5 @@
 import {
+  type AssetCreateUrlInput,
   type AssetResource,
   AssetAttachmentNotFoundError,
   AssetSourceControlMediaUrlValidationError,
@@ -7,9 +8,11 @@ import {
   AssetProjectFaviconNotFoundError,
   AssetProjectFaviconResolutionError,
   AssetSigningKeyLoadError,
+  AssetTooLargeError,
   AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceContextNotFoundError,
+  AssetWorkspaceContextResolutionError,
   AssetWorkspacePathValidationError,
   AssetWorkspaceResolutionError,
   AssetWorkspaceRootNormalizationError,
@@ -23,6 +26,7 @@ import {
   isWorkspaceAudioPreviewPath,
   isWorkspacePreviewEntryPath,
   isWorkspaceVideoPreviewPath,
+  vmFilePreviewMimeType,
   WORKSPACE_BROWSER_PREVIEW_EXTENSIONS,
 } from "@t3tools/shared/filePreview";
 import { readImageDimensions, type ImageDimensions } from "@t3tools/shared/imageDimensions";
@@ -50,9 +54,14 @@ import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../atta
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
+import * as VmWorkspaceFiles from "../vm/VmWorkspaceFiles.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
@@ -68,6 +77,7 @@ import {
   realPathWithoutNativeResolver,
   type OpenMediaFile,
 } from "./MediaFile.ts";
+import { vmAssetBlockedHosts } from "./vmPageNetwork.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -78,6 +88,8 @@ const PROJECT_FAVICON_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const HTML_ATTACHMENT_TOKEN_BUCKET_MS = 30 * 60 * 1000;
 const PROJECT_FAVICON_VERSION_PREFIX = "v";
 const PROJECT_FAVICON_ICNS_MIN_SIZE = 96;
+/** Images and PDFs are loaded whole by the client; video and audio are read in ranges. */
+const VM_FILE_MAX_BYTES = 50 * 1024 * 1024;
 const INLINE_VIDEO_MIME_TYPE_PATTERN = /^video\/[\w!#$&^.+-]+$/i;
 // Use server-assigned attachment extensions, never client MIME types.
 const INLINE_PREVIEW_MIME_TYPES: Record<string, string> = {
@@ -154,6 +166,16 @@ const AssetClaimsSchema = Schema.Union([
     inode: Schema.String,
     expiresAt: Schema.Number,
   }),
+  // Its path is a guest's, and only `VmWorkspaceFiles` may read it.
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("vm-workspace-file"),
+    threadId: ThreadId,
+    guestPath: Schema.String,
+    size: Schema.Number,
+    revision: Schema.String,
+    expiresAt: Schema.Number,
+  }),
   Schema.Struct({
     version: Schema.Literal(1),
     kind: Schema.Literal("attachment"),
@@ -224,11 +246,24 @@ export type ResolvedAsset =
       readonly file?: OpenMediaFile;
       readonly renderIntent?: "mcp-app" | "file-preview";
       readonly mcpAppDocumentProof?: string;
+      /** For an HTML attachment shown as a page of its own. */
+      readonly pageAttachmentId?: string;
+      /** For an attachment shown as an MCP app. */
+      readonly appAttachmentId?: string;
     }
   | {
       readonly kind: "bytes";
       readonly bytes: Uint8Array;
       readonly mimeType: string;
+    }
+  | {
+      readonly kind: "vm-file";
+      readonly threadId: ThreadId;
+      readonly guestPath: string;
+      readonly size: number;
+      readonly revision: string;
+      readonly mimeType: string;
+      readonly expiresAt: number;
     }
   | {
       readonly kind: "source-control-media";
@@ -253,6 +288,8 @@ function decodeRelativePath(value: string): string | null {
     return null;
   }
 }
+
+const guestFileName = (guestPath: string) => guestPath.slice(guestPath.lastIndexOf("/") + 1);
 
 export const readMcpAppHtml = Effect.fn("AssetAccess.readMcpAppHtml")(function* (filePath: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -738,6 +775,40 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       fileRevision = finalized.fileRevision;
       break;
     }
+    case "vm-workspace-file": {
+      const { threadId, path: guestPath } = input.resource;
+      const mimeType = vmFilePreviewMimeType(guestPath);
+      if (mimeType === null) {
+        return yield* new AssetPreviewTypeValidationError({ resource: input.resource });
+      }
+      const vmFiles = yield* VmWorkspaceFiles.VmWorkspaceFiles;
+      const { size, revision } = yield* vmFiles
+        .readFileRange(threadId, { path: guestPath, offset: 0, length: 0 })
+        .pipe(
+          Effect.mapError(
+            (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
+          ),
+        );
+      if (size > VM_FILE_MAX_BYTES && !/^(?:video|audio)\//.test(mimeType)) {
+        return yield* new AssetTooLargeError({
+          resource: input.resource,
+          sizeBytes: size,
+          maxBytes: VM_FILE_MAX_BYTES,
+        });
+      }
+      claims = {
+        version: 1,
+        kind: "vm-workspace-file",
+        threadId,
+        guestPath,
+        size,
+        revision,
+        expiresAt,
+      };
+      fileName = guestFileName(guestPath);
+      fileRevision = revision;
+      break;
+    }
     case "attachment": {
       const config = yield* ServerConfig.ServerConfig;
       const attachmentPath = resolveAttachmentPathById({
@@ -1006,10 +1077,120 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
+export const createAssetUrl = Effect.fn("AssetAccess.createAssetUrl")(function* (
+  input: AssetCreateUrlInput,
+  session: { readonly canReadFiles: boolean },
+) {
+  const projectStore = yield* ProjectStore.ProjectStoreV2;
+  const projectService = yield* ProjectService.ProjectService;
+  const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
+  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const path = yield* Path.Path;
+  if (input.resource._tag === "attachment") {
+    const issued = yield* issueAssetUrl({ resource: input.resource });
+    const blockedHosts = yield* vmAssetBlockedHosts(input.resource);
+    return { ...issued, ...(blockedHosts.length === 0 ? {} : { blockedHosts }) };
+  }
+  if (
+    input.resource._tag === "native-app-icon" ||
+    input.resource._tag === "environment-theme-background" ||
+    input.resource._tag === "tool-output-image" ||
+    input.resource._tag === "vm-workspace-file" ||
+    input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET
+  ) {
+    return yield* issueAssetUrl({ resource: input.resource });
+  }
+  // A network path is served only from the thread's project, looked up below.
+  if (
+    input.resource._tag === "media-file" &&
+    path.isAbsolute(input.resource.path) &&
+    !isNetworkPath(input.resource.path)
+  ) {
+    // A VM thread's paths name files in its guest; the host's file at that path is not one.
+    const isolation = yield* threadManagement.getThreadRecords(input.resource.threadId, []).pipe(
+      Effect.map((records) => records.thread.isolation),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (isolation === "vm") {
+      return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
+    }
+    return yield* issueAssetUrl({ resource: input.resource });
+  }
+  if (input.resource._tag === "draft-workspace-file") {
+    return yield* issueAssetUrl({
+      resource: input.resource,
+      workspaceRoot: input.resource.cwd,
+    });
+  }
+  if (input.resource._tag === "project-favicon") {
+    const project = yield* projectStore.findActiveByWorkspaceRoot(input.resource.cwd).pipe(
+      Effect.mapError(
+        (cause) =>
+          new AssetWorkspaceContextResolutionError({
+            resource: input.resource,
+            cause,
+          }),
+      ),
+    );
+    if (Option.isNone(project)) {
+      return yield* new AssetWorkspaceContextNotFoundError({
+        resource: input.resource,
+      });
+    }
+    // Clone projects precede their files; clients retry asset URLs after clone completion.
+    const clone = yield* projectCloneTracker.get(project.value.projectId);
+    let projectFaviconPath = project.value.faviconPath;
+    if (projectFaviconPath && path.isAbsolute(projectFaviconPath) && !session.canReadFiles) {
+      // Icons outside the project need `filesystem:read`; other sessions get the project's own.
+      const relative = path.relative(project.value.workspaceRoot, projectFaviconPath);
+      projectFaviconPath =
+        relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
+          ? null
+          : relative;
+    }
+    return yield* issueAssetUrl({
+      resource: input.resource,
+      ...(projectFaviconPath ? { projectFaviconPath } : {}),
+      ...(clone !== null && clone.destinationPath === project.value.workspaceRoot
+        ? { projectCheckout: clone.phase === "done" ? "cloned" : "pending" }
+        : {}),
+    });
+  }
+  const thread = yield* threadManagement.getThreadRecords(input.resource.threadId, []).pipe(
+    Effect.mapError(
+      (cause) =>
+        new AssetWorkspaceContextResolutionError({
+          resource: input.resource,
+          cause,
+        }),
+    ),
+  );
+  const project = yield* projectService.getById(thread.thread.projectId).pipe(
+    Effect.mapError(
+      (cause) =>
+        new AssetWorkspaceContextResolutionError({
+          resource: input.resource,
+          cause,
+        }),
+    ),
+  );
+  // A VM thread's files are in its VM; the project root would serve the host's.
+  if (Option.isNone(project) || thread.thread.isolation === "vm") {
+    return yield* new AssetWorkspaceContextNotFoundError({
+      resource: input.resource,
+    });
+  }
+  return yield* issueAssetUrl({
+    resource: input.resource,
+    workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
+  });
+});
+
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
 ) {
+  // A third part marks an address the app frames (FRAMED_TOKEN_SUFFIX in http.ts).
   const [encodedPayload, signature] = token.split(".");
   if (!encodedPayload || !signature) return null;
 
@@ -1054,7 +1235,11 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ...(claims.download ? { download: true } : {}),
       ...(claims.fileName !== undefined ? { fileName: claims.fileName } : {}),
       ...(claims.mimeType !== undefined ? { mimeType: claims.mimeType } : {}),
-      ...(claims.renderIntent === "mcp-app" ? { renderIntent: "mcp-app" as const } : {}),
+      ...(claims.renderIntent === "mcp-app"
+        ? { renderIntent: "mcp-app" as const, appAttachmentId: claims.attachmentId }
+        : claims.mimeType === "text/html" && !claims.download
+          ? { pageAttachmentId: claims.attachmentId }
+          : {}),
       ...(Option.isSome(mcpAppDocumentProof)
         ? { mcpAppDocumentProof: mcpAppDocumentProof.value }
         : {}),
@@ -1128,6 +1313,20 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
 
   const decodedPath = decodeRelativePath(relativePath);
   if (decodedPath === null) return null;
+  if (claims.kind === "vm-workspace-file") {
+    const mimeType = vmFilePreviewMimeType(claims.guestPath);
+    if (decodedPath !== guestFileName(claims.guestPath) || mimeType === null) return null;
+    const { threadId, guestPath, size, revision, expiresAt } = claims;
+    return {
+      kind: "vm-file",
+      threadId,
+      guestPath,
+      size,
+      revision,
+      mimeType,
+      expiresAt,
+    } satisfies ResolvedAsset;
+  }
   const path = yield* Path.Path;
   if (claims.kind === "media-file-exact") {
     if (decodedPath !== path.basename(claims.filePath)) return null;

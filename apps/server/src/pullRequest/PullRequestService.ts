@@ -291,7 +291,7 @@ export class PullRequestService extends Context.Service<
     readonly checks: (
       input: PullRequestRef,
     ) => Effect.Effect<PullRequestChecks | null, PullRequestError>;
-    /** A dedicated checks read can stand in for host events while CI runs. */
+    /** A dedicated checks read can stand in for host events, where there are none, while CI runs. */
     readonly pollsChecks: (kind: SourceControlProviderKind) => boolean;
     readonly watchFingerprint: (
       input: PullRequestRef,
@@ -853,6 +853,13 @@ function withRateLimitBackoff(
     replyToThread: interactive("replyToThread", api.replyToThread),
     setReaction: interactive("setReaction", api.setReaction),
     setThreadResolution: interactive("setThreadResolution", api.setThreadResolution),
+    ...(api.repositoryAt === undefined ? {} : { repositoryAt: api.repositoryAt }),
+    ...(api.findChangeRequestByHead === undefined
+      ? {}
+      : { findChangeRequestByHead: wrap("findChangeRequestByHead", api.findChangeRequestByHead) }),
+    ...(api.openChangeRequest === undefined
+      ? {}
+      : { openChangeRequest: interactive("openChangeRequest", api.openChangeRequest) }),
   };
   // Optional provider methods must be forwarded too; returning the interface alone permits omissions.
   return wrapped satisfies PullRequestProviderApi &
@@ -5384,12 +5391,7 @@ const make = Effect.gen(function* () {
     pollsChecks: (kind) =>
       registry
         .loaded()
-        .some(
-          (api) =>
-            api.kind === kind &&
-            api.changeRequestEvents === undefined &&
-            api.getChangeRequestChecks !== undefined,
-        ),
+        .some((api) => api.kind === kind && api.getChangeRequestChecks !== undefined),
     watchFingerprint: credentialCached((input) =>
       Cache.get(watchFingerprintCache, refCacheKey(input)),
     ),

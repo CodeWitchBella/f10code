@@ -1,3 +1,5 @@
+import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
+
 import { deviceToolMaintenanceScript } from "./deviceToolMaintenance.ts";
 import { AGENT_DEVICE_VERSION, DEVICE_HUB_VERSION } from "./DeviceToolchain.ts";
 import { rawAsset } from "../rawAsset.ts";
@@ -22,15 +24,13 @@ if [ -n "$JAVA_HOME" ]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 const sshDeviceSource = rawAsset("device/sshDevice.raw.cjs");
 
 /** Runs on the host and returns host-local paths. */
-export const remoteDeviceScript = (
-  owner: string,
-  mode: "probe" | "start" | "agent-start" | "stop-agent" | "stop",
-) =>
+export const remoteDeviceScript = (owner: string, mode: "probe" | "start" | "stop") =>
   `
 const owner = ${JSON.stringify(owner)};
 const mode = ${JSON.stringify(mode)};
 const hubVersion = ${JSON.stringify(DEVICE_HUB_VERSION)};
 const agentVersion = ${JSON.stringify(AGENT_DEVICE_VERSION)};
+const homeDirectory = ${JSON.stringify(HOME_DIRECTORY_NAME)};
 ` +
   deviceToolMaintenanceScript +
   sshDeviceSource;
