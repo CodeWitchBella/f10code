@@ -62,8 +62,11 @@ jobs:
             rclone copyto --ignore-times --header-upload "$cache" \
               --header-upload "Content-Type: text/html; charset=utf-8" "$page.html" "r2:f10code/$page"
           done
+          # What a .f10code.yaml names as its schema, so its address must stay.
+          rclone copyto --ignore-times --header-upload "$cache" \
+            --header-upload "Content-Type: application/json" schema/f10code.json r2:f10code/schema/f10code.json
           rclone copyto --ignore-times --header-upload "$cache" index.html r2:f10code/index.html
-          for path in "" legal differences isolation remote img/*; do
+          for path in "" legal differences isolation remote schema/f10code.json img/*; do
             curl -fsSI --retry 3 -o /dev/null "https://f10code.app/$path"
           done
 

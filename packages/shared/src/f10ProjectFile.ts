@@ -118,6 +118,30 @@ export const parseF10ProjectFile = (text: string): Result.Result<F10ProjectFile,
     }),
   );
 
+/** The JSON Schema that editors use. `vm-fork/site` publishes it at `F10_PROJECT_FILE_SCHEMA_URL`. */
+export function buildF10ProjectFileJsonSchema(): Record<string, unknown> {
+  const { schema, definitions } = Schema.toJsonSchemaDocument(F10ProjectFile, {
+    onExcessProperty: "error",
+  });
+  return {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: F10_PROJECT_FILE_SCHEMA_URL,
+    ...schema,
+    ...(Object.keys(definitions).length === 0 ? {} : { $defs: definitions }),
+  };
+}
+
+// The parser gives back what a file can hold: `yaml` writes a line that ends in spaces or a
+// carriage return as one long quoted string.
+const writable = ({ copy, run }: F10ProjectVmSetup): F10ProjectVmSetup => ({
+  ...(copy === undefined || copy.length === 0 ? {} : { copy }),
+  run: `${run.replace(/[^\S\n]+$/gmu, "").trim()}\n`,
+});
+
+/** A setup as it stands in the file. */
+export const f10VmSetupSection = (vmSetup: F10ProjectVmSetup): string =>
+  stringify({ vmSetup: writable(vmSetup) }, { lineWidth: 0 });
+
 /**
  * `text` with `vmSetup` as its section and everything else as it was, byte for byte; comments
  * inside the old section go. Refuses a file it can't read or can't change that way. For a new file,
@@ -135,13 +159,7 @@ export const replaceF10VmSetup = (
       return yield* Result.fail("The file's keys must be on lines of their own.");
     }
     const eol = text.includes("\r\n") ? "\r\n" : "\n";
-    // The parser gives back what a file can hold: `yaml` writes a line that ends in spaces or a
-    // carriage return as one long quoted string.
-    const wanted = {
-      ...(vmSetup.copy === undefined || vmSetup.copy.length === 0 ? {} : { copy: vmSetup.copy }),
-      run: `${vmSetup.run.replace(/[^\S\n]+$/gmu, "").trim()}\n`,
-    };
-    const section = stringify({ vmSetup: wanted }, { lineWidth: 0 }).replaceAll("\n", eol);
+    const section = f10VmSetupSection(vmSetup).replaceAll("\n", eol);
     const old = pairAt(document, ["vmSetup"]) as Pair | undefined;
     let next: string;
     if (old === undefined) {
@@ -168,6 +186,7 @@ export const replaceF10VmSetup = (
       next = `${text.slice(0, start)}${section}${text.slice(end)}`;
     }
     const after = Result.getOrUndefined(parseF10ProjectFile(next));
+    const wanted = writable(vmSetup);
     const expected = { ...before, vmSetup: { ...wanted, run: wanted.run.trim() } };
     return Equal.equals(after, expected)
       ? next

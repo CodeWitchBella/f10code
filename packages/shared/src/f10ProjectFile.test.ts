@@ -2,7 +2,11 @@ import { describe, expect, it } from "@effect/vitest";
 import { F10_PROJECT_FILE_MAX_SIZE } from "@t3tools/contracts";
 import * as Result from "effect/Result";
 
-import { parseF10ProjectFile, replaceF10VmSetup } from "./f10ProjectFile.ts";
+import {
+  buildF10ProjectFileJsonSchema,
+  parseF10ProjectFile,
+  replaceF10VmSetup,
+} from "./f10ProjectFile.ts";
 
 const problem = (text: string) => Result.getOrUndefined(Result.flip(parseF10ProjectFile(text)));
 
@@ -59,5 +63,12 @@ describe(".f10code.yaml", () => {
     for (const unsafe of ["{$schema: a}\n", "$schema: a\n...\n", "other: 1\n", "- a\n"]) {
       expect(Result.isFailure(replaceF10VmSetup(unsafe, vmSetup))).toBe(true);
     }
+  });
+
+  // After a change to the schema, run this file with `-u` last to write it.
+  it("is described by the JSON Schema that f10code.app publishes", async () => {
+    await expect(
+      `${JSON.stringify(buildF10ProjectFileJsonSchema(), null, 2)}\n`,
+    ).toMatchFileSnapshot("../../../vm-fork/site/schema/f10code.json");
   });
 });
