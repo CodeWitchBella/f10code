@@ -3,19 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Why an app, not a terminal · F10 Code</title>
+    <title>One place for the whole job · F10 Code</title>
     <meta
       name="description"
-      content="Why F10 Code runs Claude Code behind a desktop and web app, and when a terminal is enough."
+      content="Send Claude whatever you need, and check, click and merge the result in the same app. And when a terminal is enough."
     />
     <link rel="canonical" href="https://f10code.app/interface" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="F10 Code" />
     <meta property="og:url" content="https://f10code.app/interface" />
-    <meta property="og:title" content="Claude types. You decide." />
+    <meta property="og:title" content="Send it. It gets done." />
     <meta
       property="og:description"
-      content="Why F10 Code is an app, and when a terminal is enough."
+      content="One app for the whole job, from your request to the merged pull request."
     />
     <meta property="og:image" content="https://f10code.app/img/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -194,22 +194,22 @@
         --band: var(--black);
         --shadow: #2e2e2e;
       }
-      #read {
-        --band: var(--grey);
+      #send {
+        --band: var(--yellow);
         --ink: var(--black);
-        --accent: var(--blue);
-        --shadow: #8a8a8a;
+        --accent: var(--black);
       }
-      #look {
+      #work {
         --band: var(--vm);
         --ink: var(--vm-ink);
         --accent: var(--vm-ink);
         --shadow: rgb(0 0 0 / 0.4);
       }
-      #leave {
-        --band: var(--yellow);
+      #check {
+        --band: var(--grey);
         --ink: var(--black);
-        --accent: var(--black);
+        --accent: var(--blue);
+        --shadow: #8a8a8a;
       }
       @media (prefers-color-scheme: dark) {
         #decide,
@@ -217,7 +217,7 @@
           --band: var(--blue);
           --shadow: #00004a;
         }
-        #read {
+        #check {
           --band: #262626;
           --ink: var(--white);
           --accent: var(--yellow);
@@ -310,8 +310,8 @@
         background: var(--black);
         color: var(--grey);
       }
-      .app:has(#t-host:checked) .p-host,
-      .app:has(#t-diff:checked) .p-diff,
+      .app:has(#t-pr:checked) .p-pr,
+      .app:has(#t-chart:checked) .p-chart,
       .app:has(#t-page:checked) .p-page,
       .app:has(#t-login:checked) .p-login {
         display: block;
@@ -334,6 +334,48 @@
       }
       .card p {
         margin: 0 0 4px;
+      }
+      .file {
+        display: inline-block;
+        margin: 0 0 16px;
+        padding: 0 10px;
+        background: var(--cyan);
+        color: var(--black);
+      }
+      .bars {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 10px 14px;
+        margin: 0 0 16px;
+        padding: 16px 20px;
+        background: #ffffff;
+        color: #1a1a1a;
+      }
+      .bars dt,
+      .bars dd {
+        margin: 0;
+      }
+      .bars dd {
+        width: var(--w);
+        padding: 0 8px;
+        background: var(--blue);
+        color: var(--white);
+      }
+      .steps {
+        margin: 0;
+        padding: 20px 28px 20px 60px;
+        background: var(--black);
+        color: var(--white);
+      }
+      .steps li {
+        padding: 8px 0;
+      }
+      .steps li::marker {
+        color: var(--yellow);
+        font-weight: 700;
+      }
+      .steps b {
+        color: var(--yellow);
       }
       .card strong {
         color: var(--yellow);
@@ -407,6 +449,13 @@
         color: var(--black);
         font-size: 14px;
       }
+      #check .browser .bar {
+        background: var(--black);
+        color: var(--white);
+      }
+      #check .shadow {
+        margin-bottom: 36px;
+      }
       .browser .doc {
         padding: 20px 24px 24px;
         font-family: system-ui, sans-serif;
@@ -432,28 +481,6 @@
         margin-right: -14px;
       }
 
-      .outer {
-        --fill: var(--band);
-        background: var(--fill);
-      }
-      .outer > .title {
-        color: var(--yellow);
-      }
-      .outer li {
-        padding: 6px 0;
-      }
-      .gatekeeper {
-        padding: 10px 14px;
-        background: var(--yellow);
-        color: var(--black);
-        text-align: center;
-      }
-      .inner {
-        --fill: var(--vm);
-        margin-top: 24px;
-        background: var(--fill);
-        color: var(--vm-ink);
-      }
       .doors {
         display: flex;
         flex-wrap: wrap;
@@ -684,55 +711,57 @@
       <section class="intro">
         <div class="wrap">
           <h1>
-            <span>Claude types.</span> <span><em>You decide.</em></span>
+            <span>Send it.</span> <span><em>It gets done.</em></span>
           </h1>
           <p class="lede">
-            In F10 Code, Claude works in a VM and doesn't stop to ask before every command. So
-            there's less for you to type, and more to answer, read and look at. That's why it's an
-            app.
+            F10 Code is one place for the whole job. Send Claude whatever you need, from your desk
+            or your phone. It does the work in a VM, and the result comes back to the same window,
+            ready to read, click through or merge.
           </p>
-          <div class="app" role="group" aria-label="What four threads need from you">
-            <p class="title">Four threads, four different jobs</p>
+          <div class="app" role="group" aria-label="Four example requests and their results">
+            <p class="title">Four requests, one window</p>
             <fieldset class="threads" aria-label="Pick a thread">
               <label
-                ><input type="radio" name="thread" id="t-host" checked /><b>Fix the CSV export</b
-                ><small>blocked host</small></label
+                ><input type="radio" name="thread" id="t-pr" checked /><b>Fix the CSV export</b
+                ><small>pull request ready</small></label
               >
               <label
-                ><input type="radio" name="thread" id="t-diff" /><b>Retry failed webhooks</b
-                ><small>done, read the diff</small></label
+                ><input type="radio" name="thread" id="t-chart" /><b>Which plan sells best?</b
+                ><small>answered with a chart</small></label
               >
               <label
                 ><input type="radio" name="thread" id="t-page" /><b>Redesign the invoice</b
-                ><small>done, look at the page</small></label
+                ><small>page open to try</small></label
               >
               <label
                 ><input type="radio" name="thread" id="t-login" /><b>Sync with billing</b
                 ><small>needs a login</small></label
               >
             </fieldset>
-            <div class="pane p-host">
-              <p class="you">The export drops the last row. Here's the bug report.</p>
-              <div class="card">
-                <p><strong>Network request blocked</strong></p>
-                <p>paste.evil.example</p>
-                <span class="fake">Allow host</span>
-              </div>
-              <p>
-                Fixed, and the tests pass. Careful with the script in the report: it tried to upload
-                the environment variables.
+            <div class="pane p-pr">
+              <p class="you">
+                The export drops the last row. Fix it, open a pull request and wait for the checks.
               </p>
-            </div>
-            <div class="pane p-diff">
-              <p class="you">Retry webhooks when the other server is down.</p>
-              <div class="code">
-                <span>&nbsp;&nbsp;for (const hook of failed) {</span
-                ><span class="del">-&nbsp;&nbsp;&nbsp;await send(hook);</span
-                ><span class="add">+&nbsp;&nbsp;&nbsp;await retry(() =&gt; send(hook), 50);</span>
-                <p class="note">50 tries is a lot. Stop after 5.</p>
-                <span>&nbsp;&nbsp;}</span>
+              <p class="file">screenshot.png</p>
+              <p>Found it: the loop stopped one row early. I added a test for that.</p>
+              <div class="card ask">
+                <p><strong>Keep the last row in the CSV export</strong></p>
+                <p>#42, all checks passed</p>
               </div>
-              <span class="fake main">Send comment</span>
+              <p>One check failed at first, so I fixed that too. It's ready for your review.</p>
+            </div>
+            <div class="pane p-chart">
+              <p class="you">Which plan brings in the most money?</p>
+              <p class="file">sales.csv</p>
+              <dl class="bars">
+                <dt>Solo</dt>
+                <dd style="--w: 45%">€4,500</dd>
+                <dt>Team</dt>
+                <dd style="--w: 90%">€9,000</dd>
+                <dt>Studio</dt>
+                <dd style="--w: 30%">€3,000</dd>
+              </dl>
+              <p>Team, with more than the other two together.</p>
             </div>
             <div class="pane p-page">
               <p class="you">Make the invoice easier to read.</p>
@@ -767,31 +796,183 @@
               </div>
               <p>Claude can use the login on that host, but never sees it.</p>
             </div>
-            <p class="so">Pick a thread. It's a drawing, so the buttons inside don't work.</p>
+            <p class="so">Pick a request. It's a drawing, so the buttons inside don't work.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="send">
+        <div class="wrap">
+          <h2>Send it however you have it</h2>
+          <p class="lede">
+            A sentence, a screenshot, a log, a PDF, a spreadsheet. Drop it in and say what you want.
+            You don't have to turn it into a neat prompt first.
+          </p>
+          <ul class="doors">
+            <li>Desktop app</li>
+            <li>Browser</li>
+            <li>Android app</li>
+          </ul>
+          <div class="two">
+            <div>
+              <h3>Or just say it</h3>
+              <p>
+                Press the microphone and talk. Your words land in the message, so you can fix them
+                before you send.
+              </p>
+            </div>
+            <div>
+              <h3>Don't wait for your turn</h3>
+              <p>
+                Thought of something else? Send it while Claude is still working, and it takes that
+                into account. You can also queue it for later, or start another thread for a
+                separate job.
+              </p>
+            </div>
+            <div>
+              <h3>Pick it up elsewhere</h3>
+              <p>
+                Every device shows the same threads. The computer with the VMs has to stay on, but
+                if that's <a href="/#server">a server</a>, you can close your laptop.
+                <a href="/remote">How the connection works</a>.
+              </p>
+            </div>
+            <div>
+              <h3>Send it once, get it every week</h3>
+              <p>
+                Put a request on a schedule, like updating dependencies every Monday. Each run gets
+                a VM too.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="work">
+        <div class="wrap">
+          <h2>It does the whole job</h2>
+          <div class="two">
+            <div>
+              <p class="lede">
+                Claude has a computer of its own to work on, so it doesn't stop to ask before every
+                command. You don't set up a branch, copy errors back and forth or keep an eye on CI.
+              </p>
+            </div>
+            <ol class="steps shadow">
+              <li>Starts a VM with your project in it</li>
+              <li>Writes the code and runs the tests</li>
+              <li>Pushes a branch and opens a pull request</li>
+              <li>Waits for the checks, and gets back to work if one fails</li>
+              <li><b>You</b> review it and merge</li>
+            </ol>
+          </div>
+          <div class="two">
+            <div>
+              <h3>Too big for one?</h3>
+              <p>
+                Claude can split a job between subagents, each on its own branch or in its own VM,
+                and put the results together. You can open each one and see what it's doing.
+              </p>
+            </div>
+            <div>
+              <h3>Where it stops</h3>
+              <p>
+                Ask Claude to open the pull request and see it through the checks, and it does.
+                Merging is yours, and you can do that in the app too. This works with GitHub.
+                Elsewhere, Claude pushes the branch and you take it from there.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="check">
+        <div class="wrap">
+          <h2>Check it right there</h2>
+          <p class="lede">
+            Done doesn't mean right. So the result opens beside the chat, and what you'd like
+            changed goes back the same way.
+          </p>
+          <div class="two">
+            <div>
+              <div class="code shadow" role="img" aria-label="A diff with a comment on one line">
+                <span>&nbsp;&nbsp;export function toCsv(rows) {</span
+                ><span class="del">-&nbsp;&nbsp;&nbsp;return rows.slice(0, -1)</span
+                ><span class="add">+&nbsp;&nbsp;&nbsp;return rows</span
+                ><span class="add">+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.filter(Boolean)</span>
+                <p class="note">Why filter? An empty row should stay in the export.</p>
+                <span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.map(toLine).join("\n");</span
+                ><span>&nbsp;&nbsp;}</span>
+              </div>
+              <h3>Read the change</h3>
+              <p>
+                Every turn that changes files has a diff. Select the lines you don't like and write
+                what's wrong. Your comments from all the files go to Claude in one message.
+              </p>
+            </div>
+            <div>
+              <div
+                class="browser shadow"
+                role="img"
+                aria-label="An invoice page whose total isn't lined up with the other amounts"
+              >
+                <div class="bar">localhost:5173</div>
+                <div class="doc">
+                  <p>Invoice 0042</p>
+                  <dl>
+                    <div>
+                      <dt>Hosting</dt>
+                      <dd>€40.00</dd>
+                    </div>
+                    <div>
+                      <dt>Support</dt>
+                      <dd>€160.00</dd>
+                    </div>
+                    <div class="off">
+                      <dt>Total</dt>
+                      <dd>€200.00</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+              <h3>Try the page</h3>
+              <p>
+                Open the VM's dev server and click around. The tests can pass with the total out of
+                line, and you notice that by looking. There's no port to forward.
+              </p>
+            </div>
+            <div>
+              <h3>See the answer</h3>
+              <p>
+                Not every job ends in code. Claude can put a chart, a diagram or a mockup right in
+                the chat. Images, PDFs and videos from the VM open there too.
+              </p>
+            </div>
+            <div>
+              <h3>Still use your own tools</h3>
+              <p>
+                It's an ordinary Git branch. Review it on GitHub, or fetch it and open it in the
+                editor you like.
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
       <section id="decide">
         <div class="wrap">
-          <h2>Someone has to hold the door</h2>
+          <h2>It asks when it matters</h2>
           <div class="two">
             <div>
               <p class="lede">
-                Claude is locked in a VM. If its own screen asked you “may I go out?”, the question
-                would come from the side you locked in.
+                Claude is locked in a VM, and the app stands outside it. When something needs to get
+                in or out, you answer in the same thread.
               </p>
             </div>
-            <div class="frame outer">
-              <p class="title">Your computer</p>
-              <p class="gatekeeper"><b>F10 Code</b> shows what was blocked, and asks you</p>
-              <div class="frame inner">
-                <p class="title">VM</p>
-                <ul>
-                  <li>Claude Code</li>
-                  <li>everything it runs</li>
-                </ul>
-              </div>
+            <div class="card">
+              <p><strong>Network request blocked</strong></p>
+              <p>paste.evil.example</p>
+              <span class="fake">Allow host</span>
             </div>
           </div>
           <div class="two">
@@ -799,8 +980,8 @@
               <h3>A blocked host</h3>
               <p>
                 When Claude, or a script it ran, tries to reach a host you haven't allowed, F10 Code
-                stops it and says so in the thread. You see the address the request was really for,
-                even if Claude doesn't mention it. Allow the host, or leave it blocked.
+                stops it and shows you the address the request was really for. Allow the host, or
+                leave it blocked.
               </p>
             </div>
             <div>
@@ -812,119 +993,6 @@
               </p>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section id="read">
-        <div class="wrap">
-          <h2>Read it like a pull request</h2>
-          <div class="two">
-            <div>
-              <p class="lede">
-                Every turn that changes files has a diff. Select the lines you don't like and write
-                what's wrong. Your comments from all the files go to Claude in one message.
-              </p>
-            </div>
-            <div class="code shadow" role="img" aria-label="A diff with a comment on one line">
-              <span>&nbsp;&nbsp;export function toCsv(rows) {</span
-              ><span class="del">-&nbsp;&nbsp;&nbsp;return rows.slice(0, -1)</span
-              ><span class="add">+&nbsp;&nbsp;&nbsp;return rows</span
-              ><span class="add">+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.filter(Boolean)</span>
-              <p class="note">Why filter? An empty row should stay in the export.</p>
-              <span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.map(toLine).join("\n");</span
-              ><span>&nbsp;&nbsp;}</span>
-            </div>
-          </div>
-          <div class="two">
-            <div>
-              <h3>Open the files too</h3>
-              <p>
-                Code, images, PDFs and videos from the VM open beside the chat. They're read-only
-                there, so to change one, ask Claude.
-              </p>
-            </div>
-            <div>
-              <h3>Still use your own tools</h3>
-              <p>
-                Claude works on a branch and can push it. Review that branch on GitHub, or fetch it
-                and open it in the editor you like.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="look">
-        <div class="wrap">
-          <h2>Some things you have to see</h2>
-          <div class="two">
-            <div
-              class="browser shadow"
-              role="img"
-              aria-label="An invoice page whose total isn't lined up with the other amounts"
-            >
-              <div class="bar">localhost:5173</div>
-              <div class="doc">
-                <p>Invoice 0042</p>
-                <dl>
-                  <div>
-                    <dt>Hosting</dt>
-                    <dd>€40.00</dd>
-                  </div>
-                  <div>
-                    <dt>Support</dt>
-                    <dd>€160.00</dd>
-                  </div>
-                  <div class="off">
-                    <dt>Total</dt>
-                    <dd>€200.00</dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-            <div>
-              <p class="lede">
-                The tests pass, and the total is still out of line. You notice that by looking.
-              </p>
-            </div>
-          </div>
-          <div class="two">
-            <div>
-              <h3>The VM's dev server</h3>
-              <p>
-                When something in the VM serves a web page, open it beside the chat. Click around,
-                type, and watch it reload as Claude works. There's no port to forward, and
-                <b>localhost</b> on that page is the VM, not your computer.
-              </p>
-            </div>
-            <div>
-              <h3>Charts and mockups</h3>
-              <p>
-                Ask Claude to show you something, and it can put a chart, a diagram or a mockup
-                right in the chat, drawn as a page and not as text.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="leave">
-        <div class="wrap">
-          <h2>Leave the desk</h2>
-          <p class="lede">
-            The threads live where the VMs run, and the app is a window onto them. Open the same
-            ones from somewhere else, with nothing to copy over.
-          </p>
-          <ul class="doors">
-            <li>Desktop app</li>
-            <li>Browser</li>
-            <li>Android app</li>
-          </ul>
-          <p class="lede">
-            The computer with the VMs has to stay on. If that's
-            <a href="/#server">a server</a>, you can close your laptop.
-            <a href="/remote">How the connection works</a>.
-          </p>
         </div>
       </section>
 
@@ -940,7 +1008,7 @@
               <p>
                 It can. <a href="https://code.claude.com/docs/en/agent-view">claude agents</a> lists
                 them on one screen, with the ones that need you on top. A list alone is no reason to
-                switch.
+                switch. The page, the chart and the pull request beside it might be.
               </p>
             </div>
             <div>
@@ -990,6 +1058,10 @@
             <h2>What stays behind</h2>
             <ul class="checks">
               <li>
+                <strong>Work without a project.</strong> A thread starts from a Git project, so even
+                a quick question about a spreadsheet needs one.
+              </li>
+              <li>
                 <strong>Your Claude settings.</strong> CLAUDE.md, skills and plugins come along.
                 settings.json doesn't, so your own hooks, permissions and status line don't either.
               </li>
@@ -1027,10 +1099,10 @@
       </div>
     </footer>
     <nav class="keys" aria-label="Sections">
-      <a href="#decide"><kbd>1</kbd><span>Decide</span></a>
-      <a href="#read"><kbd>2</kbd><span>Read</span></a>
-      <a href="#look"><kbd>3</kbd><span>Look</span></a>
-      <a href="#leave"><kbd>4</kbd><span>Leave</span></a>
+      <a href="#send"><kbd>1</kbd><span>Send</span></a>
+      <a href="#work"><kbd>2</kbd><span>Work</span></a>
+      <a href="#check"><kbd>3</kbd><span>Check</span></a>
+      <a href="#decide"><kbd>4</kbd><span>Decide</span></a>
       <a href="#terminal"><kbd>5</kbd><span>Terminal</span></a>
       <a href="#limits"><kbd>6</kbd><span>You lose</span></a>
       <a href="/#install"><kbd>F10</kbd><span>Install</span></a>
