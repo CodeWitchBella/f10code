@@ -49,7 +49,9 @@ const MAX_COPIED_MIB = 100;
 // A branch chooses the patterns, and Git's matcher backtracks.
 const READ_TIMEOUT = Duration.seconds(30);
 const MAX_READ_OUTPUT = 32 * 1024 * 1024;
-// The whole tree of a commit, about 600,000 files. `diff-tree` holds every match in memory before it
+// Of all the patterns together: it only adds a hint to a failed setup's output.
+const UNMATCHED_TIMEOUT = Duration.seconds(10);
+// The whole tree of a commit, over 400,000 files. `diff-tree` holds every match in memory before it
 // prints one, and a few KiB of trees that repeat each other name more files than fit there.
 const MAX_TREE_OUTPUT = 64 * 1024 * 1024;
 // Git's exit code for an option it doesn't know.
@@ -478,7 +480,8 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
         bytes: MAX_TREE_OUTPUT,
         error: new ProjectLayerError({
           step: "setup",
-          reason: "The branch has too many files for a setup that copies some of them",
+          reason:
+            "The branch has too many files for a setup that copies some of them. One that copies none still works",
         }),
       },
     });
@@ -678,6 +681,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
         ({ setupProblem }) => setupProblem === "script-failed" || setupProblem === "timed-out",
         (error) =>
           unmatchedPatterns(repository, staging, tools, patterns).pipe(
+            Effect.timeout(UNMATCHED_TIMEOUT),
             Effect.orElseSucceed(() => ""),
             Effect.flatMap((unmatched) =>
               Effect.fail(
