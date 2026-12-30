@@ -2151,7 +2151,7 @@ fn node_without_hello_is_restarted() {
     gw.logged("(no_hello)", 1);
 }
 
-/// Ignored: needs podman and the local ntfy image (`docker.io/binwiederhier/ntfy:v2.39.0`) and a
+/// Ignored: needs podman and the local ntfy image (`docker.io/binwiederhier/ntfy:v2.41.0`) and a
 /// LAN address. Never contacts a public ntfy or STUN server.
 #[test]
 #[ignore]
@@ -2203,7 +2203,7 @@ mod ntfy {
         String::from_utf8(out.stdout).unwrap()
     }
 
-    /// ntfy 2.39.0 with the spec's ACLs: anyone writes `f10-in-*` and reads `f10-reply-*`; the
+    /// ntfy 2.41.0 with the spec's ACLs: anyone writes `f10-in-*` and reads `f10-reply-*`; the
     /// environment's token reads its prefix and writes replies. State under the test's tmp dir.
     fn ntfy_up(dir: &Path, prefix: &str) -> (Container, u16, String) {
         let port = free_port();
@@ -2230,7 +2230,7 @@ mod ntfy {
             &format!("{}:/etc/ntfy:Z", etc.display()),
             "-v",
             &format!("{}:/var/lib/ntfy:Z", lib.display()),
-            "docker.io/binwiederhier/ntfy:v2.39.0",
+            "docker.io/binwiederhier/ntfy:v2.41.0",
             "serve",
         ])
         .trim()

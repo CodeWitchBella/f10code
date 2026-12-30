@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local RTC for a running dev gateway: ntfy 2.39.0 in podman on loopback, a STUN server on a
+# Local RTC for a running dev gateway: ntfy 2.41.0 in podman on loopback, a STUN server on a
 # non-loopback address (the gateway refuses loopback STUN), and the gateway's settings pointed at
 # them. Never the F10-hosted ntfy or STUN. Runs in the foreground; stopping it stops both.
 set -euo pipefail
@@ -45,7 +45,7 @@ container="$(podman run -d --rm --cidfile "$run/container" -p 127.0.0.1::80 \
   -v "$run/ntfy:/var/lib/ntfy:Z" \
   -e NTFY_AUTH_FILE=/var/lib/ntfy/user.db -e NTFY_AUTH_DEFAULT_ACCESS=deny-all \
   -e NTFY_CACHE_DURATION=1m -e NTFY_ENABLE_LOGIN=false -e NTFY_ENABLE_SIGNUP=false \
-  docker.io/binwiederhier/ntfy:v2.39.0 serve)"
+  docker.io/binwiederhier/ntfy:v2.41.0 serve)"
 ntfy_url="http://$(podman port "$container" 80/tcp | head -n 1)"
 for _ in $(seq 1 50); do
   curl -fsS "$ntfy_url/v1/health" >/dev/null 2>&1 && break

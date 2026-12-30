@@ -19,5 +19,5 @@ STUN_PORT=$((PORT_BASE+10))   # honest local STUN; +11..+19 are for hostile STUN
 WEB_PORT=$((PORT_BASE+20))    # browser suite: web host, and the attacker's site on the next port
 # A *dev* gateway build (`run --dev`); a mutation run points this at its own build.
 F10_GATEWAY_BIN=${F10_GATEWAY_BIN:-$REPO/packages/host-files/gateway/result/bin/f10-gateway}
-NTFY_IMAGE=docker.io/binwiederhier/ntfy:v2.39.0@sha256:0d9454429e6ae94723076da75068319e9ad6a9a0d1a4cf73004ba9f21a48e16d
+NTFY_IMAGE=docker.io/binwiederhier/ntfy:v2.41.0@sha256:08ef0c00ff7d0d6b2bbd706944fdd3e0da30f317905426ffbc76c3d73d33cb90
 export NTFY_IMAGE REPO HARNESS PORT_BASE RUN STUN_HOST NTFY_PORT PROXY_PORT PORT_A PORT_B STUN_PORT WEB_PORT F10_GATEWAY_BIN

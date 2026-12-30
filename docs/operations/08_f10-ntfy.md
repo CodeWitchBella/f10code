@@ -8,7 +8,7 @@ A device's connection request stays for a minute or two, in memory only, so an e
 
 ## Configuration
 
-ntfy 2.39.0 (the version F10's gateway tests run against), behind nginx:
+ntfy 2.39.0 behind nginx:
 
 ```yaml
 base-url: "https://ntfy.f10code.app"
