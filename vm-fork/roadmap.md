@@ -5,12 +5,6 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 ## Next, in order
 
-**Threads that start ready**, agreed on 2026-12-30:
-
-1. **A project's setup can fill package caches.** The VM setup no longer sees the repository, only the files the
-   project names, such as lockfiles, and is made again when one of them changes. It suggests commands
-   for pnpm, Cargo and uv that fill the cache and install nothing into the checkout.
-
 Left from **Ready to announce, part 2**: the `mcp-tool-use` evals for what a preview tells the agent about
 download-only hosts. They need an API key.
 

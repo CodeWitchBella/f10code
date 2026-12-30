@@ -55,29 +55,72 @@ A development server run from a checkout (`vp run dev`) never downloads the imag
 
 Claude isn't part of the image. A VM thread runs the Claude version its Claude instance has on your machine, so updating Claude for the instance updates it in VM threads too. If that version wasn't tested with your version of T3 Code, is older than 2.1.89 (the first version Anthropic signs), or can't be downloaded, the VM runs the version T3 Code was built with instead. T3 Code downloads each version from Anthropic once, checks that Anthropic signed it, keeps it in `vm/claude` (about 180 MB per version), and removes versions no Claude instance uses any more. A VM that's running keeps its version until it next starts. If a version's download isn't signed by Anthropic, or doesn't match what Anthropic signed, VMs that would run it don't start, and say why.
 
-The image comes with Node.js, Python 3.15, [uv](https://docs.astral.sh/uv/) and Git. Every VM runs T3 Code's image; you can't swap in your own, but a project can add the toolchains it needs to it with a [setup](#project-setup). In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. On a checkout, Podman keeps the `node` base image the Containerfile names to speed up `vp run vm:image`; remove it with `podman rmi` to reclaim about 250 MB.
+The image comes with Node.js, Python 3.15, [uv](https://docs.astral.sh/uv/) and Git. Every VM runs T3 Code's image; you can't swap in your own, but a project can add tools and package caches to it with a [setup](#project-setup). In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. On a checkout, Podman keeps the `node` base image the Containerfile names to speed up `vp run vm:image`; remove it with `podman rmi` to reclaim about 250 MB.
 
 ## Project setup
 
-A project's setup installs what its VM threads need, such as compilers, language runtimes and system packages. It runs once over T3 Code's image, and the project's VM threads start with its result. Two sources run, in this order, both as root inside a VM of their own, never on your machine:
+A project's setup installs the tools its VM threads need, such as compilers, language runtimes and system packages, and fills package caches, so threads don't download the same packages again. It runs once over T3 Code's image, as root inside a VM of its own, never on your machine, and the project's VM threads start with its result.
 
-1. `.f10/vm-setup.sh` in the repository, as committed on the branch the thread starts from: the base of a new branch, or the existing branch itself. It runs with `bash` in `/workspace`, which holds that commit's files, or the default branch's when the script is the same there.
-2. **Settings → Projects → (project) → VM threads → Setup**: shell commands stored in the server's settings, never in the repository. Changing them needs provider management permission.
+It doesn't change a thread's checkout. To install a project's dependencies there, or to build it, use an [action that runs on creation](#actions-that-run-by-themselves): with a filled cache, `pnpm install` in it downloads nothing.
 
-```sh
-apt-get update
-apt-get install -y build-essential python3-dev
+A setup has files to copy and commands to run, and can come from two places. If both are there, the repository's runs first:
+
+1. The `vmSetup` section of `.f10code.yaml` at the root of the repository, for everyone who works on it.
+2. **Settings → Projects → (project) → VM threads → Setup**, kept in the server's settings, for your server only. Changing it needs provider management permission.
+
+### Start from a suggestion
+
+If the project's folder has a `pnpm-lock.yaml`, `Cargo.lock` or `uv.lock`, **Setup** suggests files and commands for it. **Add here** puts them in the fields, where you can change them. **Write to .f10code.yaml…** shows the change to the file in your project folder and then writes it. If the commands need hosts that aren't on the project's [network allowlist](#network-allowlist), the suggestion lists them, and **Allow these hosts** adds them.
+
+The suggestions name versions, such as pnpm's. Update them when the project moves to another one.
+
+Suggestions and writing the file are there while the settings show a single project whose folder is the root of its repository.
+
+### `.f10code.yaml`
+
+```yaml
+# yaml-language-server: $schema=https://f10code.app/schema/f10code.json
+vmSetup:
+  copy:
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - "**/*.patch"
+  run: |
+    npm install -g pnpm@10.20.0
+    pnpm config set --global store-dir /home/agent/.local/share/pnpm/store
+    pnpm fetch --ignore-scripts
 ```
 
-- The setup reaches the network like a VM thread, through the project's [network allowlist](#network-allowlist) and [credentials](#network-credentials), but not Claude, the project's repository, or T3 Code's tools. `apt-get` installs over HTTPS from `snapshot.debian.org` as of the image's build (`deb.debian.org` for an image built with `vp run vm:image`), so put that host on the allowlist.
-- What it changes anywhere in the VM's file system (`/usr`, `/opt`, `/etc`, …) stays, read-only, in the project's VM threads. Files it puts in `/home/agent` become each new VM thread's starting home folder. Changes in `/workspace` and `/tmp` are dropped, and programs it leaves running are stopped when it ends. The agent runs as the user `agent`, so install where every user finds it, such as `/usr/local/bin`.
-- While it runs, the VM thread's status says so. For a new VM, a setup that fails, or still runs after 30 minutes, fails the start, which shows the end of its output. Fix it, push the fix if it's in `.f10/vm-setup.sh`, and send again. Stopping or deleting the VM waits until the setup ends.
-- Threads whose branch has the same `.f10/vm-setup.sh` as the remote's default branch share one result. It's made again for the next new VM thread after a change to that script, to **Setup**, or to the network allowlist or credentials (a renewed token included), and once a week. Changes to other files the script reads don't count: change the script too.
-- A branch with a different `.f10/vm-setup.sh` gets a setup of its own, so its changes never reach threads on other branches. Expect it to run again for new threads once the branch has new commits.
-- Existing VM threads keep the setup they were made with until **Delete VM**, except after an update that changes T3 Code's image: their VMs then start with the setup run again over the new image. If that fails, the VM starts without it, so you can still get to your work. The thread says so, and the next start tries again.
-- A project with neither runs no setup.
+A thread uses the file from the commit it starts from: the tip of a new branch's base, or of the existing branch. So commit and push it, and start a new thread. The copy in your project folder doesn't count until then. To have an agent commit it, start a VM thread with your uncommitted changes included. A thread can't start from a commit whose `.f10code.yaml` has an error, and says what is wrong.
 
-The agent can push to the default branch unless your remote protects it from you, since pushes use your login, and a changed script there runs for the project's next VM threads. It runs in a VM either way, but review changes to it like any other code you run.
+Move your own setup into the file by writing it there from **Setup**. Once new threads start from a commit with it, clear the fields, or the commands run twice.
+
+### What the commands get
+
+- **Files.** The commands start in `/workspace`, which has only the files you name, from the thread's starting commit: no other files, and no Git history. Name a file by its path from the repository's root, or several with a pattern: `**/Cargo.toml` in any folder, `packages/**` for all of a folder. In the YAML file, put quotes around a pattern that starts with `*`. Without commands the files do nothing, and a file the commit doesn't have is left out.
+- **A lockfile in a subfolder** gets no suggestion. Copy `native/Cargo.lock`, for example, and start its commands with `cd native`.
+- **Network.** They reach it like a VM thread, through the project's [network allowlist](#network-allowlist) and [credentials](#network-credentials), but not Claude, the project's repository, or T3 Code's tools. `apt-get` installs over HTTPS from `snapshot.debian.org` as of the image's build (`deb.debian.org` for an image built with `vp run vm:image`), so put that host on the allowlist.
+- **What stays.** Changes anywhere in the VM's file system (`/usr`, `/opt`, `/etc`, …) stay, read-only, in the project's VM threads. Each thread's home folder starts with the files in `/home/agent`, which is `HOME` for the commands too, and can change them for itself. Changes in `/workspace` and `/tmp` are dropped, and programs left running are stopped at the end. The agent runs as the user `agent`, so install tools where every user finds them, such as `/usr/local/bin`.
+
+A command that fails stops the setup. For a new VM, a setup that fails, or still runs after 30 minutes, fails the start, which shows the end of its output. Fix it, push the fix if it's in `.f10code.yaml`, and send again. While a setup runs, the thread's status says so, and stopping or deleting the VM waits until it ends. A fetch command fails on a branch without its lockfile; `if [ -f pnpm-lock.yaml ]; then pnpm fetch --ignore-scripts; fi` skips it there.
+
+### When it runs again
+
+Threads share one result while the setup is the same, whichever branch they start from. The next new VM thread makes it again after a change to the commands, to the content of a copied file, to the network allowlist or credentials (a renewed token included), and once a week. So copy only what the commands read: with a lockfile, each update of a dependency makes the setup run again. Changes to other files don't count.
+
+Existing VM threads keep the setup they were made with until **Delete VM**, except after an update that changes T3 Code's image: their VMs then start with the setup run again over the new image. If that fails, the VM starts without it, so you can still get to your work. The thread says so, and the next start tries again. The home folder keeps the caches it was made with.
+
+A project with no setup in either place runs none.
+
+### What a shared cache saves
+
+Threads share the cache on your disk, so it takes its space once, and nothing in it is downloaded again. Installing still puts the packages into each checkout: a large `pnpm install` copies as many files as before, takes about as long as it would with the packages downloaded already, and `node_modules` takes its full size in every thread. uv may still download a package's build tools.
+
+### Who decides what runs
+
+Whoever can push a branch decides the setup of new VMs that start from it, and an agent in a VM can push. It runs in a VM either way, but review changes to `.f10code.yaml` like any other code you run.
+
+A branch can also make the result that threads on other branches use, but only when the commands, the copied files and the network access are the same. What the commands download isn't compared. Use locked installs, and exact versions where you can.
 
 ## Actions that run by themselves
 
@@ -86,7 +129,7 @@ A [project action](./t3-json.md#project-actions-scripts) can prepare each thread
 - **Run when a new thread's VM is ready** runs it in `/workspace` when the VM has the thread's branch, for example to install dependencies or build. The agent starts right away, or after the action with **Wait for it to finish before the agent starts**.
 - **Run in the thread's VM when the thread settles** runs it each time, for example to stop a service or upload a report.
 
-Use **Setup** for tools: it runs once for the project, as root. An action runs in every new VM, as the user `agent`. A `t3.json` written for T3 Code may already have such actions: they run in the VM here, so a tool they call has to be installed there.
+Use [**Setup**](#project-setup) for tools and package caches: it runs once for the project, as root, and never sees the checkout. An action runs in every new VM, as the user `agent`, in the checkout. A `t3.json` written for T3 Code may already have such actions: they run in the VM here, so a tool they call has to be installed there.
 
 - The action on creation runs once per VM. Stopping, hibernating or restarting doesn't bring it back; after **Delete VM**, the next message runs it again in the new VM. Threads that work in the same checkout don't run it again, and one with a worktree of its own there runs neither kind.
 - The conversation shows its progress and last lines, with **Open terminal** for the rest and **Cancel** while the agent waits for it.

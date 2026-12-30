@@ -2036,7 +2036,9 @@
               <p>
                 Your setup script runs in a VM of its own. A branch that changes the script gets its
                 own setup, so other branches don't get the change. The default branch is the
-                exception: its script sets up most later VMs, so review changes to it.
+                exception: its script sets up most later VMs, so review changes to it. Nightly
+                already differs: a setup there sees only the files it names, and branches with the
+                same commands, files and access share one.
               </p>
             </div>
           </div>

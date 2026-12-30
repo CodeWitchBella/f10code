@@ -2,6 +2,8 @@
 
 Check a `t3.json` file into your repository root to share project actions (setup, dev, test, and cleanup scripts), the default workspace, icons, and multi-repo settings with everyone opening the repo in T3 Code.
 
+What VM threads need installed goes in another file, `.f10code.yaml`: see [Project setup](./vm-threads.md#project-setup).
+
 ## Inheritance order
 
 Settings that `t3.json` can declare resolve in this order (first non-inherited value wins):
