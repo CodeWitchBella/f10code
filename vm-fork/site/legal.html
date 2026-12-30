@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Legal · F10 Code</title>
-    <meta name="description" content="Privacy and terms for F10 Code." />
+    <meta name="description" content="Privacy policy and terms for F10 Code and its Android app." />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#0000aa" />
@@ -179,6 +179,9 @@
       #terms {
         --band: var(--black);
         --shadow: #2e2e2e;
+      }
+      #android {
+        --shadow: #00004a;
       }
       .last {
         --band: var(--blue);
@@ -581,7 +584,7 @@
                 F10 Code runs on your hardware. It has no accounts and no telemetry, and we can't
                 see your code, prompts or threads.
               </p>
-              <p class="date">Last updated 29 December 2026</p>
+              <p class="date">Last updated 30 December 2026</p>
             </div>
             <div class="bench">
               <svg
@@ -646,7 +649,7 @@
       </section>
       <section id="privacy">
         <div class="wrap">
-          <h2>Privacy</h2>
+          <h2>Privacy policy</h2>
           <p>
             We try hard not to collect anything, and where we can, we build F10 Code so that we
             couldn't if we wanted to. There is no account to create and no telemetry. Your threads,
@@ -746,6 +749,75 @@
             safe from abuse, which is our legitimate interest under the GDPR. We don't sell it,
             build profiles from it or train AI on it.
           </p>
+        </div>
+      </section>
+      <section id="android">
+        <div class="wrap">
+          <h2>The Android app</h2>
+          <p>
+            The F10 Code app for Android controls agents on your own computers and connects to them
+            directly. Everything above applies to it too. It has no ads, we added no analytics to
+            it, and it doesn't send us crash reports.
+          </p>
+          <ul class="rows">
+            <li>
+              <div class="cell">
+                <svg class="px" width="50" height="80" aria-hidden="true">
+                  <use href="#p-phone" />
+                </svg>
+              </div>
+              <div>
+                <strong>What it keeps.</strong> Your settings, drafts, connections and copies of
+                recent threads stay in the app's private storage on the phone. Connection keys are
+                encrypted, and none of these are included in Android's backups. Removing a computer
+                from the app deletes what the app kept from it, and uninstalling the app deletes the
+                rest. Your threads stay on your computer until you delete them there.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="70" aria-hidden="true">
+                  <use href="#p-app" />
+                </svg>
+              </div>
+              <div>
+                <strong>What it asks for.</strong> The camera, to scan pairing codes and to take
+                photos and videos you attach. The microphone, for dictation, voice recordings and
+                the sound in those videos. It uses them only when you start one of these, and you
+                can refuse either. It sees only the photos and files you pick or share with it, and
+                never asks for your location or contacts.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="75" aria-hidden="true">
+                  <use href="#p-server" />
+                </svg>
+              </div>
+              <div>
+                <strong>What it sends to your computers.</strong> What you write, attach and record,
+                and the phone's model, Android version and app version, so you can recognize it in
+                your list of devices. Dictation is turned into text on the phone, unless you choose
+                one of your computers or a cloud service in the app's settings.
+              </div>
+            </li>
+            <li>
+              <div class="cell">
+                <svg class="px" width="80" height="65" aria-hidden="true">
+                  <use href="#p-cloud" />
+                </svg>
+              </div>
+              <div>
+                <strong>What Google gets.</strong> Scanning codes and on-device dictation use
+                Google's ML Kit. The pictures and sound stay on the phone, but ML Kit
+                <a href="https://developers.google.com/ml-kit/android-data-disclosure"
+                  >sends Google usage and diagnostic data</a
+                >, such as the phone's model, the app's version, errors and an ID for the
+                installation. If you install the app from Google Play, Google also shows us
+                statistics about installs and crashes, without telling us who you are.
+              </div>
+            </li>
+          </ul>
         </div>
       </section>
       <section class="fine">
@@ -892,9 +964,10 @@
     </footer>
     <nav class="keys" aria-label="Sections">
       <a href="#privacy"><kbd>1</kbd><span>Privacy</span></a
-      ><a href="#terms"><kbd>2</kbd><span>Terms</span></a
-      ><a href="#trademarks"><kbd>3</kbd><span>Trademarks</span></a
-      ><a href="#changes"><kbd>4</kbd><span>Changes</span></a>
+      ><a href="#android"><kbd>2</kbd><span>Android app</span></a
+      ><a href="#terms"><kbd>3</kbd><span>Terms</span></a
+      ><a href="#trademarks"><kbd>4</kbd><span>Trademarks</span></a
+      ><a href="#changes"><kbd>5</kbd><span>Changes</span></a>
     </nav>
     <script>
       addEventListener("keydown", (event) => {
