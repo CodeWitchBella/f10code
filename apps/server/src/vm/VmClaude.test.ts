@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { VmId } from "@t3tools/contracts/vm";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -141,7 +142,8 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         };
         const claude = yield* VmClaude.make;
         yield* claude.bind({
-          driverFor: () => Effect.succeed(null),
+          driverFor: (vmId) =>
+            Effect.succeed(vmId === "noProvider" ? null : ProviderDriverKind.make("claudeAgent")),
           versionFor: (threadId) => Effect.succeed(hostVersions[threadId] ?? null),
           versions: Stream.empty,
           userConfigDirFor: () => Effect.succeed(null),
@@ -165,6 +167,9 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
           const error = yield* Effect.flip(claude.driveFor(VmId.make(thread)));
           assert.equal(error._tag === "VmClaudeUntrustedError" && error.reason, reason);
         }
+        // Another agent's drive would also cost a sleeping VM its memory.
+        const refused = yield* Effect.flip(claude.driveFor(VmId.make("noProvider")));
+        assert.equal(refused._tag, "VmAgentUnknownError");
         assert.deepStrictEqual(requests, [
           `${CLAUDE_RELEASES}/9.9.1/manifest.json`,
           `${CLAUDE_RELEASES}/9.9.1/manifest.json.sig`,
@@ -194,7 +199,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         const booting = yield* Ref.make<ReadonlyArray<string>>([]);
         const claude = yield* VmClaude.make;
         yield* claude.bind({
-          driverFor: () => Effect.succeed(null),
+          driverFor: () => Effect.succeed(ProviderDriverKind.make("claudeAgent")),
           versionFor: () => Effect.succeed("9.9.0"),
           // The second part is pulled once the first change was prepared.
           versions: Stream.concat(
@@ -250,7 +255,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
             Effect.provide(ServerSettings.layerTest({ vm: { syncUserConfig } })),
           );
           yield* claude.bind({
-            driverFor: () => Effect.succeed(null),
+            driverFor: () => Effect.succeed(ProviderDriverKind.make("claudeAgent")),
             versionFor: () => Effect.succeed(null),
             versions: Stream.empty,
             userConfigDirFor: () => Effect.succeed(configDir),
@@ -272,7 +277,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         const prepared = yield* Deferred.make<void>();
         const claude = yield* VmClaude.make;
         yield* claude.bind({
-          driverFor: () => Effect.succeed(null),
+          driverFor: () => Effect.succeed(ProviderDriverKind.make("claudeAgent")),
           versionFor: () => Effect.succeed(null),
           versions: Stream.concat(
             Stream.make({ versions: ["9.9.1"], complete: true }),

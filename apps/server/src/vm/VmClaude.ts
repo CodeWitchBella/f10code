@@ -4,8 +4,9 @@
  * boot that needs it, or when a provider update changes the version on a server that runs VMs. A VM
  * of Codex's threads gets Codex's drive in its place, always this server's own pin.
  */
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import type { VmId } from "@t3tools/contracts/vm";
+import { VmId } from "@t3tools/contracts/vm";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
@@ -80,12 +81,27 @@ export class VmClaudeUntrustedError extends Schema.TaggedError<VmClaudeUntrusted
 
 export class VmCodexUnavailableError extends Schema.TaggedError<VmCodexUnavailableError>()(
   "VmCodexUnavailableError",
-  { version: Schema.String, untrusted: Schema.Boolean, cause: Schema.Defect() },
+  { version: Schema.String, step: Schema.String, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return this.untrusted
-      ? `Codex ${this.version} from github.com doesn't match the checksum T3 Code has for it, so T3 Code won't run it in this VM. Try again later.`
-      : `T3 Code could not get Codex ${this.version} for this VM. Check that this server can reach github.com, then try again.`;
+    switch (this.step) {
+      case "checksum":
+        return `Codex ${this.version} from github.com doesn't match the checksum T3 Code has for it, so T3 Code won't run it in this VM. Try again later.`;
+      case "download":
+        return `T3 Code could not get Codex ${this.version} for this VM. Check that this server can reach github.com, then try again.`;
+      default:
+        return `T3 Code could not prepare Codex ${this.version} for this VM. Check that the disk of the T3 Code host has space left, then try again.`;
+    }
+  }
+}
+
+/** Any guess would boot the VM without its agent, and over a sleeping one's memory. */
+export class VmAgentUnknownError extends Schema.TaggedError<VmAgentUnknownError>()(
+  "VmAgentUnknownError",
+  { vmId: VmId },
+) {
+  override get message(): string {
+    return "T3 Code could not tell which provider this thread uses, so it did not start the thread's VM. Nothing in the VM was changed. Check that the thread's provider is still in Settings, then try again.";
   }
 }
 
@@ -97,7 +113,7 @@ export interface VmClaudeVersions {
 
 /** What the provider layers above the VMs tell them. */
 export interface VmClaudeProviders {
-  /** Whose agent the VM's threads run, when known. */
+  /** Whose agent the VM's threads run. Null refuses the VM's start. */
   readonly driverFor: (vmId: VmId) => Effect.Effect<ProviderDriverKind | null>;
   /** The Claude version that the provider instance of the VM's threads runs on the host, when known. */
   readonly versionFor: (vmId: VmId) => Effect.Effect<string | null>;
@@ -115,7 +131,10 @@ export class VmClaude extends Context.Service<
       vmId: VmId,
     ) => Effect.Effect<
       string,
-      VmClaudeUnavailableError | VmClaudeUntrustedError | VmCodexUnavailableError
+      | VmClaudeUnavailableError
+      | VmClaudeUntrustedError
+      | VmCodexUnavailableError
+      | VmAgentUnknownError
     >;
     /** The user config drive a VM boots with, if any; waits until `bind`. */
     readonly userConfigFor: (vmId: VmId) => Effect.Effect<string | undefined>;
@@ -197,7 +216,7 @@ export const make = Effect.gen(function* () {
       (cause) =>
         new VmCodexUnavailableError({
           version: GUEST_CODEX.version,
-          untrusted: cause.step === "checksum",
+          step: cause.step,
           cause,
         }),
     ),
@@ -231,7 +250,9 @@ export const make = Effect.gen(function* () {
   return VmClaude.of({
     driveFor: Effect.fn("VmClaude.driveFor")(function* (vmId: VmId) {
       const providers = yield* Deferred.await(bound);
-      if ((yield* providers.driverFor(vmId)) === CODEX_DRIVER) return yield* codexDrive;
+      const driver = yield* providers.driverFor(vmId);
+      if (driver === null) return yield* new VmAgentUnknownError({ vmId });
+      if (driver === CODEX_DRIVER) return yield* codexDrive;
       const version = yield* providers.versionFor(vmId);
       if (version === null) return yield* driveForVersion(null);
       // Again once it is there, since making it can take minutes.
@@ -313,6 +334,7 @@ export const layerBind = Layer.effectDiscard(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const settings = yield* ServerSettings.ServerSettingsService;
     const claudeVersions = Effect.gen(function* () {
       const versions = new Set<string>();
       let complete = true;
@@ -328,19 +350,53 @@ export const layerBind = Layer.effectDiscard(
       }
       return { versions: [...versions].toSorted(), complete };
     });
-    const instanceFor = Effect.fnUntraced(
+    const threadOf = Effect.fnUntraced(
       function* (vmId: VmId) {
         const [thread] = yield* vmMembers(vmId);
-        return thread === undefined
+        // The one it is named for keeps its record once it is deleted.
+        return thread ?? (yield* projections.findThread(ThreadId.make(vmId)));
+      },
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+    );
+    const instanceFor = Effect.fnUntraced(
+      function* (vmId: VmId) {
+        const thread = yield* threadOf(vmId);
+        return thread === null
           ? undefined
           : yield* instances.getInstance(thread.providerInstanceId);
       },
-      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
       Effect.orElseSucceed(() => undefined),
     );
+    // An instance is not live while its secrets are read, its settings are broken or it was removed.
+    const driverFor = Effect.fn("VmClaude.driverFor")(
+      function* (vmId: VmId) {
+        const thread = yield* threadOf(vmId);
+        if (thread === null) return null;
+        const instanceId = thread.providerInstanceId;
+        const live = yield* instances.getInstance(instanceId);
+        if (live !== undefined) return live.driverKind;
+        const saved = yield* settings.getSettings.pipe(
+          Effect.map(({ providerInstances }) => providerInstances[instanceId]?.driver),
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (saved !== undefined) return saved;
+        const { providerThreads } = yield* projections.getThreadProviderContext(
+          thread.id,
+          instanceId,
+        );
+        return (
+          providerThreads.find((candidate) => candidate.providerInstanceId === instanceId)
+            ?.driver ?? null
+        );
+      },
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not read which provider a VM's thread uses", cause).pipe(
+          Effect.as(null),
+        ),
+      ),
+    );
     yield* (yield* VmClaude).bind({
-      driverFor: (vmId) =>
-        Effect.map(instanceFor(vmId), (instance) => instance?.driverKind ?? null),
+      driverFor,
       versionFor: Effect.fn("VmClaude.versionFor")(function* (vmId: VmId) {
         const instance = yield* instanceFor(vmId);
         if (instance?.driverKind !== CLAUDE_DRIVER) return null;
