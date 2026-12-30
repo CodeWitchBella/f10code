@@ -20,6 +20,8 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as ElectronSpellCheck from "../electron/ElectronSpellCheck.ts";
+import * as PortalKeepAwake from "../electron/PortalKeepAwake.ts";
 import * as DesktopLowPowerMode from "./DesktopLowPowerMode.ts";
 import * as DesktopTelemetryPublisher from "./DesktopTelemetryPublisher.ts";
 import * as DesktopRendererHistory from "./DesktopRendererHistory.ts";
@@ -53,6 +55,7 @@ function layerElectronApp(
       onMetricsRead();
       return metrics;
     }),
+    setAsDefaultProtocolClient: () => Effect.succeed(true),
     setDockIcon: () => Effect.void,
     appendCommandLineSwitch: () => Effect.void,
     removeCommandLineSwitch: () => Effect.void,
@@ -75,6 +78,8 @@ describe("DesktopTelemetryPublisher", () => {
               read: Effect.suspend(() => read),
             }),
             Layer.mock(ElectronShell.ElectronShell, {}),
+            Layer.mock(ElectronSpellCheck.ElectronSpellCheck, {}),
+            Layer.mock(PortalKeepAwake.PortalKeepAwake, {}),
             Layer.mock(DesktopShellEnvironment.DesktopShellEnvironment, { updates: Stream.empty }),
             Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor, {
               isOnBatteryPower: Effect.succeed(false),
@@ -155,6 +160,8 @@ describe("DesktopTelemetryPublisher", () => {
                 read: Effect.succeed("unknown" as const),
               }),
               Layer.mock(ElectronShell.ElectronShell, {}),
+              Layer.mock(ElectronSpellCheck.ElectronSpellCheck, {}),
+              Layer.mock(PortalKeepAwake.PortalKeepAwake, {}),
               Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
                 installIntoProcess: Effect.succeed(true),
                 awaitDiscovery: Effect.succeed(true),

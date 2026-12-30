@@ -16,7 +16,10 @@ import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { makeAgentPages } from "./AgentPages.ts";
 import { createCdpRelayConnection, type CdpRelayConnection } from "./CdpRelay.ts";
+import { isLocalPageUrl, mayDebugPage } from "./cdpPolicy.ts";
 import {
   type FrameDetachWatch,
   type PointerRoute,
@@ -24,6 +27,8 @@ import {
   routeMouseToFrame,
   sendPageCommand,
 } from "./GuestInput.ts";
+import { createServerFiles, type ServerFiles } from "./serverFiles.ts";
+import { makeVmPreviewBrowsers, type VmPreviewBrowsers } from "./VmPreviewBrowsers.ts";
 
 const encodeEvent = Schema.encodeSync(Schema.fromJsonString(DesktopBrowserEvent));
 const decodeCommand = Schema.decodeUnknownOption(Schema.fromJsonString(DesktopBrowserCommand));
@@ -65,6 +70,11 @@ const PAINT_NUDGE_IN_FLIGHT = 2;
 const FIRST_PAGE_TIMEOUT = "5 seconds";
 const DOWNLOAD_COPY_TIMEOUT = "30 seconds";
 const ERR_ABORTED = -3;
+
+class DownloadNotDeliveredError extends Schema.TaggedError<DownloadNotDeliveredError>()(
+  "DownloadNotDeliveredError",
+  { cause: Schema.Defect() },
+) {}
 
 export interface DesktopBrowserTabKey {
   readonly threadId: string;
@@ -164,7 +174,9 @@ interface AttachedTab {
   }>;
   downloadDirectory: string | null;
   pendingDownloadGuid: string | null;
-  readonly downloadCompletions: Map<string, (() => void) | null>;
+  readonly downloadCompletions: Map<string, ((delivered: boolean) => void) | null>;
+  /** Copies of uploaded files, which the page can read until it is gone. */
+  readonly stagedUploads: Array<string>;
   agentInputAt: number;
   /** When the agent last drove the page with no person's input through a viewer since. */
   agentLedAt: number;
@@ -276,7 +288,11 @@ export class DesktopBrowserHost extends Context.Service<
   }
 >()("@t3tools/desktop/preview/DesktopBrowserHost") {}
 
-export const make = Effect.gen(function* () {
+/** Both are null where the server has main's own rights. */
+export const make = Effect.fn("DesktopBrowserHost.make")(function* (
+  serverFiles: ServerFiles | null,
+  vmBrowsers: VmPreviewBrowsers | null = null,
+) {
   const outbox = yield* PubSub.unbounded<DesktopBrowserEventType>();
   const pointers = yield* PubSub.sliding<{
     readonly key: DesktopBrowserTabKey;
@@ -314,6 +330,8 @@ export const make = Effect.gen(function* () {
         : []),
     ];
   };
+
+  const agentPages = yield* makeAgentPages(emit);
 
   const nextScreenshot = (tab: AttachedTab) => {
     tab.screenshotTurn = null;
@@ -683,6 +701,19 @@ export const make = Effect.gen(function* () {
       if (method === "Input.dispatchMouseEvent" || method === "Input.dispatchTouchEvent")
         checkInput();
       else beforeDispatch();
+      if (method === "DOM.setFileInputFiles" && serverFiles !== null) {
+        const files = params["files"];
+        if (!Array.isArray(files) || !files.every((file) => typeof file === "string")) {
+          throw new Error("DOM.setFileInputFiles takes a list of paths.");
+        }
+        const staged = await serverFiles.stageUploads(files);
+        if (tabs.get(keyOf(tab.key)) !== tab) {
+          await serverFiles.remove(staged.folder);
+          throw new Error("The preview tab closed.");
+        }
+        tab.stagedUploads.push(staged.folder);
+        params = { ...params, files: staged.paths };
+      }
       if (sessionId === undefined) {
         const blocked = tab.leave?.state === "blocked" ? tab.leave : null;
         if (blocked && method === "Page.handleJavaScriptDialog") {
@@ -872,20 +903,44 @@ export const make = Effect.gen(function* () {
     );
     const guid = tab?.pendingDownloadGuid;
     if (!tab?.downloadDirectory || !guid) return false;
-    item.setSavePath(NodePath.join(tab.downloadDirectory, guid));
+    const directory = tab.downloadDirectory;
+    const savePath = serverFiles?.downloadPath() ?? NodePath.join(directory, guid);
+    item.setSavePath(savePath);
     tab.pendingDownloadGuid = null;
-    if (copy) {
+    if (copy || serverFiles) {
       tab.downloadCompletions.set(guid, null);
+      let delivered = true;
       const release = () => {
         const forward = tab.downloadCompletions.get(guid);
         tab.downloadCompletions.delete(guid);
-        forward?.();
+        forward?.(delivered);
       };
+      const deliver = serverFiles
+        ? Effect.tryPromise({
+            try: () => serverFiles.deliver(savePath, directory, guid),
+            catch: (cause) => new DownloadNotDeliveredError({ cause }),
+          }).pipe(
+            Effect.catch((cause) => {
+              delivered = false;
+              return Effect.logWarning("preview download not handed to the server", { cause });
+            }),
+          )
+        : Effect.void;
+      const cleanUp = serverFiles
+        ? Effect.promise(() => serverFiles.remove(savePath).catch(() => undefined))
+        : Effect.void;
       item.once("done", (_event, state) => {
-        if (state !== "completed") return release();
+        if (state !== "completed") {
+          runFork(cleanUp);
+          return release();
+        }
         runFork(
           Effect.gen(function* () {
-            const copying = yield* Effect.forkDetach(copy(item.getSavePath(), item.getFilename()));
+            yield* deliver;
+            if (!copy) return yield* cleanUp;
+            const copying = yield* Effect.forkDetach(
+              copy(savePath, item.getFilename()).pipe(Effect.ensuring(cleanUp)),
+            );
             const copied = yield* Effect.timeoutOption(Fiber.await(copying), DOWNLOAD_COPY_TIMEOUT);
             if (Option.isNone(copied)) {
               yield* Effect.logWarning("preview download copy still pending after 30 seconds");
@@ -906,6 +961,7 @@ export const make = Effect.gen(function* () {
     tab.stopWaiting?.();
     tab.relay = null;
     tab.downloadCompletions.clear();
+    for (const folder of tab.stagedUploads) void serverFiles?.remove(folder).catch(() => undefined);
     tab.debuggee.debugger.off("message", tab.onMessage);
     tab.debuggee.webContents.off("before-mouse-event", tab.onLocalInput);
     tab.debuggee.webContents.off("before-input-event", tab.onLocalInput);
@@ -924,10 +980,25 @@ export const make = Effect.gen(function* () {
     if (announced) emit({ type: "detached", ...key });
   };
 
+  /**
+   * For a page the server may not read, which none of the known ways lead to. Electron's own debugger
+   * goes too: the scripts the server had it run in every new page would run in this one. The server
+   * has the tab back once DevTools closes or the webview is made again, on a page it may read.
+   */
+  const cutOff = (tab: AttachedTab) => {
+    runFork(
+      Effect.logWarning("took a preview tab from the server, which may not read its page", tab.key),
+    );
+    detach(tab.key);
+    const { webContents, debugger: debuggee } = tab.debuggee;
+    if (!webContents.isDestroyed() && debuggee.isAttached()) debuggee.detach();
+  };
+
   const attach = (key: DesktopBrowserTabKey, debuggee: DesktopBrowserTabDebugger) => {
     const id = keyOf(key);
     if (tabs.get(id)?.debuggee.webContents === debuggee.webContents) return;
     detach(key);
+    if (!mayDebugPage(debuggee.webContents)) return;
     const tab: AttachedTab = {
       key,
       debuggee,
@@ -938,6 +1009,7 @@ export const make = Effect.gen(function* () {
       downloadDirectory: null,
       pendingDownloadGuid: null,
       downloadCompletions: new Map(),
+      stagedUploads: [],
       agentInputAt: Number.NEGATIVE_INFINITY,
       agentLedAt: Number.NEGATIVE_INFINITY,
       agentOwnsPage: false,
@@ -970,7 +1042,13 @@ export const make = Effect.gen(function* () {
           const relay = tab.relay;
           // Playwright can delete the shared file as soon as it sees completion.
           if (state === "completed" && relay && guid && tab.downloadCompletions.has(guid)) {
-            tab.downloadCompletions.set(guid, () => relay.event(method, params, sessionId));
+            tab.downloadCompletions.set(guid, (delivered) =>
+              relay.event(
+                method,
+                delivered ? params : { ...(params as object), state: "canceled" },
+                sessionId,
+              ),
+            );
             return;
           }
         }
@@ -1004,6 +1082,7 @@ export const make = Effect.gen(function* () {
           tab.leave.state = "blocked";
       },
       onNavigationStarted: (event) => {
+        if (event.isMainFrame && isLocalPageUrl(event.url)) return cutOff(tab);
         if (!event.isMainFrame) return;
         if (!event.isSameDocument) tab.navigation++;
         if (tab.leave === null) return;
@@ -1016,6 +1095,7 @@ export const make = Effect.gen(function* () {
       // A screenshot pending when the page loads a new document, a reload included, can
       // stay unanswered. A crashed page lands here once it reloads, well after its renderer died.
       onNewDocument: () => {
+        if (!mayDebugPage(debuggee.webContents)) return cutOff(tab);
         // Before the next screenshot starts, so its own holds survive.
         tab.capturing.clear();
         dropFocusHolds(tab);
@@ -1119,8 +1199,22 @@ export const make = Effect.gen(function* () {
         else endAgentTurn(command.value.threadId);
         return;
       }
+      if (command.value.type === "drawPage" || command.value.type === "measurePage") {
+        agentPages.start(command.value);
+        return;
+      }
+      if (command.value.type === "cancelPage") {
+        agentPages.cancel(command.value.requestId);
+        return;
+      }
+      if (command.value.type === "startVmBrowser") {
+        vmBrowsers?.start(command.value, emit);
+        return;
+      }
       const tab = tabs.get(keyOf(command.value));
       if (!tab) return;
+      const { webContents } = tab.debuggee;
+      if (!webContents.isDestroyed() && !mayDebugPage(webContents)) return cutOff(tab);
       if (command.value.type === "pointer") {
         const { threadId, tabId, phase, x, y } = command.value;
         runFork(PubSub.publish(pointers, { key: { threadId, tabId }, phase, x, y }));
@@ -1160,6 +1254,7 @@ export const make = Effect.gen(function* () {
   const announceAll = Effect.suspend(() => {
     // A new backend: the old one's turns ended without telling us.
     agentTurns.clear();
+    agentPages.cancelAll();
     return Effect.forEach(
       [...tabs.values()],
       (tab) => {
@@ -1185,10 +1280,11 @@ export const make = Effect.gen(function* () {
       }),
     ).pipe(
       Stream.map((event) => lineEncoder.encode(`${encodeEvent(event)}\n`)),
-      // The backend that asked for these sizes has gone.
+      // The backend that asked for these sizes and browsers has gone.
       Stream.ensuring(
         Effect.sync(() => {
           for (const tab of tabs.values()) setViewerSize(tab, null);
+          vmBrowsers?.endAll();
         }),
       ),
     ),
@@ -1207,4 +1303,31 @@ export const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(DesktopBrowserHost, make);
+export const layer = Layer.effect(
+  DesktopBrowserHost,
+  Effect.gen(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    if (!environment.serverInFlatpakSandbox) return yield* make(null);
+    const { path, homeDirectory, appDataDirectory: config, baseDir } = environment;
+    const app = path.dirname(config);
+    const inApp = (...dirs: ReadonlyArray<string>) => dirs.map((dir) => path.join(app, dir));
+    return yield* make(
+      createServerFiles({
+        stagingDirectory: path.join(environment.mainPrivateDir, "preview-files"),
+        // As the gateway's fence has it (nix/f10-rtc-native/gateway/src/fence/flatpak.rs).
+        privateDirectories: [
+          app,
+          ...inApp("config", "config/f10code", "data", "cache", ".ld.so", "gateway"),
+          path.join(homeDirectory, ".ssh"),
+        ],
+        sharedDirectories: [
+          baseDir,
+          ...inApp("config/claude", "data/claude", "cache/claude"),
+          "/tmp",
+          "/var/tmp",
+        ],
+      }),
+      yield* makeVmPreviewBrowsers(environment.mainPrivateDir),
+    );
+  }),
+);

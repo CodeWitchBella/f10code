@@ -47,7 +47,6 @@ const watchedDirectories = [
   },
   { directory: "../server/dist", files: new Set(["bin.mjs"]) },
 ];
-const forcedShutdownTimeoutMs = 1_500;
 const restartDebounceMs = 120;
 // An app that exits on its own this soon after starting (a crash, or a copy that lost the
 // single-instance lock to a window still running) is retried with backoff, then left stopped
@@ -63,6 +62,8 @@ const childTreeGracePeriodMs = 1_200;
 const remoteDebuggingPort = process.env.T3CODE_DESKTOP_REMOTE_DEBUGGING_PORT?.trim();
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone dev script has no Effect runtime.
 const hostPlatform = NodeOS.platform();
+// On Linux the app may wait for its gateway to save VMs, for up to 24 s.
+const forcedShutdownTimeoutMs = hostPlatform === "linux" ? 25_000 : 1_500;
 const parentPid = process.ppid;
 const parentWatchIntervalMs = 1_000;
 

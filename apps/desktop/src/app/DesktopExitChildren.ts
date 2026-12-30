@@ -3,6 +3,8 @@ import * as NodeFS from "node:fs";
 
 // Matches the backend's quit budget: SIGTERM, 5 s grace, SIGKILL, 1 s wait.
 const TERMINATE_GRACE_MS = 5_000;
+// Matches GATEWAY_TERMINATE_GRACE: f10-gateway may be waiting for Node to save VMs.
+const GATEWAY_GRACE_MS = 22_000;
 const KILL_WAIT_MS = 1_000;
 
 const readProc = (path: string): string | undefined => {
@@ -36,6 +38,8 @@ const isZygote = (pid: number): boolean =>
     .split(" ")
     .includes("--type=zygote");
 
+const isGateway = (pid: number): boolean => readProc(`/proc/${pid}/comm`)?.trim() === "f10-gateway";
+
 // A zombie has already released its memory mappings.
 const isRunning = (pid: number): boolean => {
   const stat = readProc(`/proc/${pid}/stat`);
@@ -63,15 +67,26 @@ const waitUntilStopped = (pids: ReadonlyArray<number>, maxMs: number): ReadonlyA
 };
 
 /**
- * Stops the main process's children while it is still alive. On an AppImage the image unmounts
- * as soon as main exits, so children left running then die with SIGBUS. Linux only (/proc).
- * Returns the pids that needed SIGKILL.
+ * Stops the children while main holds an AppImage mounted; without it they die with SIGBUS. Linux
+ * only. A repeated SIGTERM makes the gateway give up saving VMs, so only a `forced` quit sends it;
+ * SIGHUP just asks it to stop. Returns the pids that needed SIGKILL.
  */
-export const stopChildProcessesBeforeExit = (pid: number): ReadonlyArray<number> => {
+export const stopChildProcessesBeforeExit = (
+  pid: number,
+  options: { readonly forced: boolean },
+): ReadonlyArray<number> => {
+  const startedAt = performance.now();
   const children = childPids(pid);
-  signal(children, "SIGTERM");
-  const survivors = waitUntilStopped(children, TERMINATE_GRACE_MS);
-  signal(survivors, "SIGKILL");
+  const gateways = children.filter(isGateway);
+  const others = children.filter((child) => !gateways.includes(child));
+  signal(others, "SIGTERM");
+  signal(gateways, options.forced ? "SIGTERM" : "SIGHUP");
+  const stuck = waitUntilStopped(others, TERMINATE_GRACE_MS);
+  signal(stuck, "SIGKILL");
+  const waited = performance.now() - startedAt;
+  const stuckGateways = waitUntilStopped(gateways, GATEWAY_GRACE_MS - waited);
+  signal(stuckGateways, "SIGKILL");
+  const survivors = [...stuck, ...stuckGateways];
   waitUntilStopped(survivors, KILL_WAIT_MS);
   return survivors;
 };

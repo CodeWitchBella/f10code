@@ -33,6 +33,7 @@ vi.mock("electron", () => ({
   },
 }));
 
+import { isGnomeCaptureSession } from "./linuxCaptureSession.ts";
 import { captureLinuxWindow, getLinuxCaptureSupport } from "./LinuxSnapShot.ts";
 
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
@@ -161,11 +162,18 @@ beforeEach(async () => {
   vi.stubEnv("XDG_CURRENT_DESKTOP", "GNOME");
 });
 
-it("uses native KWin only in an unsandboxed KDE session", async () => {
-  vi.stubEnv("XDG_CURRENT_DESKTOP", "KDE");
-  expect((await getLinuxCaptureSupport(appId)).linuxBackend).toBe("kde");
+it.each([
+  ["KDE", "kde"],
+  ["GNOME", "gnome-extension"],
+] as const)("uses the native %s backend only outside a Flatpak", async (desktop, native) => {
+  vi.stubEnv("XDG_CURRENT_DESKTOP", desktop);
+  bus.portalVersion = 2;
+  bus.extensionVersion = 2;
+  expect((await getLinuxCaptureSupport(appId)).linuxBackend).toBe(native);
   vi.stubEnv("FLATPAK_ID", "com.example.App");
-  expect((await getLinuxCaptureSupport(appId)).linuxBackend).not.toBe("kde");
+  expect((await getLinuxCaptureSupport(appId)).linuxBackend).not.toBe(native);
+  // Also gates installing and reading the GNOME extension (DesktopSnapShot's hasGnomeSetup).
+  expect(isGnomeCaptureSession(process.env)).toBe(false);
 });
 afterEach(async () => {
   vi.useRealTimers();

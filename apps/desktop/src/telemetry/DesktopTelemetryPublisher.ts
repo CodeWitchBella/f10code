@@ -24,6 +24,8 @@ import * as Stream from "effect/Stream";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as ElectronSpellCheck from "../electron/ElectronSpellCheck.ts";
+import * as PortalKeepAwake from "../electron/PortalKeepAwake.ts";
 import * as DesktopLowPowerMode from "./DesktopLowPowerMode.ts";
 import * as DesktopRendererHistory from "./DesktopRendererHistory.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
@@ -155,6 +157,8 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const lowPowerMode = yield* DesktopLowPowerMode.DesktopLowPowerMode;
   const shell = yield* ElectronShell.ElectronShell;
+  const spellCheck = yield* ElectronSpellCheck.ElectronSpellCheck;
+  const keepAwake = yield* PortalKeepAwake.PortalKeepAwake;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
   const shellEnvironment = yield* DesktopShellEnvironment.DesktopShellEnvironment;
   yield* electronApp.whenReady;
@@ -384,6 +388,10 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
         return Queue.offer(updateCancellationQueue, message).pipe(Effect.asVoid);
       case "revealItemInFolder":
         return shell.showItemInFolder(message.path);
+      case "setKeepAwake":
+        return keepAwake.set(message.held);
+      case "setNonEssentialConnections":
+        return spellCheck.setDownloadsAllowed(message.allowed);
       case "serverReady":
         return Effect.void;
     }
@@ -402,6 +410,7 @@ export const make = Effect.fn("desktop.telemetryPublisher.make")(function* () {
           ? Effect.void
           : Queue.offer(sampleTriggers, undefined).pipe(Effect.asVoid),
       ),
+      Effect.andThen(keepAwake.set(false)),
     );
 
   const snapshots = Stream.unwrap(

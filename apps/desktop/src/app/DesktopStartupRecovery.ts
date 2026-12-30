@@ -1,4 +1,5 @@
 import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import { SOURCE_REPOSITORY } from "@t3tools/shared/distribution";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -22,7 +23,8 @@ import * as DesktopState from "./DesktopState.ts";
 import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
 import recoveryTemplate from "./startupRecovery.html?raw";
 
-const RELEASES_URL = "https://github.com/pingdotgg/t3code/releases";
+// Releases are tags only; the fork publishes no GitHub releases.
+const RELEASES_URL = `https://github.com/${SOURCE_REPOSITORY}/tags`;
 // Buttons are plain links to this host; will-navigate cancels them and runs the action.
 const ACTION_ORIGIN = "https://startup-recovery.invalid";
 

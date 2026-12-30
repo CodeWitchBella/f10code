@@ -3,11 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./appIdentity": "./src/appIdentity.ts",
     "./auth": "./src/auth.ts",
     "./command": "./src/command.ts",
     "./config": "./src/config.ts",
     "./errors": "./src/errors.ts",
-    "./tunnel": "./src/tunnel.ts"
+    "./hostKey": "./src/hostKey.ts",
+    "./pairing": "./src/pairing.ts",
+    "./remoteNodeEnv": "./src/remoteNodeEnv.ts"
   },
   "scripts": {
     "test": "vp test run --config ../../vite.config.ts --dir ."

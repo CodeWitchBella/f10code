@@ -43,6 +43,7 @@ import { manageTailscaleServe } from "@t3tools/tailscale";
 
 import { m } from "../i18n/messages.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
+import * as DesktopGateway from "../gateway/DesktopGateway.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
@@ -56,12 +57,11 @@ const DEFAULT_BACKEND_READINESS_INTERVAL = Duration.millis(100);
 const DEFAULT_BACKEND_READINESS_REQUEST_TIMEOUT = Duration.seconds(1);
 // Match the service launcher's grace period so backends can stop provider sessions.
 const DEFAULT_BACKEND_TERMINATE_GRACE = Duration.seconds(5);
+// f10-gateway kills a stuck Node itself: after 5 s, or 20 s (its SAVE_GRACE) while VMs are saved.
+const GATEWAY_TERMINATE_GRACE = Duration.seconds(22);
 // Allow SIGKILL and the spawner exit wait after the SIGTERM grace so quit cannot
 // orphan a backend whose shutdown hangs.
-export const BACKEND_QUIT_STOP_TIMEOUT = Duration.sum(
-  DEFAULT_BACKEND_TERMINATE_GRACE,
-  Duration.seconds(2),
-);
+export const BACKEND_QUIT_STOP_TIMEOUT = Duration.sum(GATEWAY_TERMINATE_GRACE, Duration.seconds(2));
 const DEFAULT_BACKEND_OUTPUT_DRAIN_TIMEOUT = Duration.seconds(5);
 const BACKEND_READINESS_PATH = "/.well-known/t3/environment";
 // Three restarts without readiness is about 2 s of backoff: past a blip, early enough to help.
@@ -111,6 +111,8 @@ export interface DesktopBackendStartConfig extends BackendProcessContext {
     readonly tailscaleServePort: number;
   };
   readonly runningDistro?: string;
+  /** Set when an f10-gateway wraps the backend: its parent socket, a duplex fd it reads. */
+  readonly gatewayParentFd?: number;
   readonly wslRuntimeId?: string;
   readonly wslT3Home?: string | null;
 }
@@ -119,6 +121,8 @@ export interface PreflightFailure {
   readonly reason: string;
   readonly fatal: boolean;
   readonly retryLimit?: number;
+  /** Only a restart of the app can fix it: show `reason` and stop retrying. */
+  readonly restartApp?: boolean;
 }
 
 interface BackendProcessExit {
@@ -230,6 +234,9 @@ interface RunBackendProcessOptions extends DesktopBackendStartConfig {
   readonly desktopTelemetryStream: Stream.Stream<Uint8Array>;
   readonly desktopBrowserStream?: Stream.Stream<Uint8Array>;
   readonly onDesktopBrowserCommand?: (line: string) => Effect.Effect<void>;
+  readonly onGatewayParent?: (
+    socket: DesktopGateway.GatewayParentSocket,
+  ) => Effect.Effect<void, never, Scope.Scope>;
   readonly onDesktopTelemetryControl?: (
     message: DesktopTelemetryControlMessageValue,
   ) => Effect.Effect<void>;
@@ -563,6 +570,9 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     if (options.bootstrap.desktopBrowserControlFd !== undefined) {
       additionalFds[`fd${options.bootstrap.desktopBrowserControlFd}`] = { type: "output" };
     }
+    if (options.gatewayParentFd !== undefined) {
+      additionalFds[`fd${options.gatewayParentFd}`] = { type: "duplex" };
+    }
   }
   const command = ChildProcess.make(options.executablePath, options.args, {
     cwd: options.cwd,
@@ -572,7 +582,10 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     stdout: options.captureOutput ? "pipe" : "inherit",
     stderr: options.captureOutput ? "pipe" : "inherit",
     killSignal: "SIGTERM",
-    forceKillAfter: DEFAULT_BACKEND_TERMINATE_GRACE,
+    forceKillAfter:
+      options.gatewayParentFd === undefined
+        ? DEFAULT_BACKEND_TERMINATE_GRACE
+        : GATEWAY_TERMINATE_GRACE,
     // wsl.exe drops extra file descriptors; deliver its bootstrap via stdin.
     ...(options.bootstrapDelivery === "fd3" ? { additionalFds } : {}),
   });
@@ -590,13 +603,21 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     ),
   );
   // The child has a deadline for reading fd 3. Keep recovery bookkeeping off its startup path.
-  const tracking = options.trackProcess
-    ? yield* options.trackProcess(handle.pid).pipe(Effect.forkScoped)
-    : undefined;
+  // A gateway needs none: it stops by itself when the desktop is gone (PR_SET_PDEATHSIG).
+  const tracking =
+    options.trackProcess && options.gatewayParentFd === undefined
+      ? yield* options.trackProcess(handle.pid).pipe(Effect.forkScoped)
+      : undefined;
   const outputFibers: Array<Fiber.Fiber<void, never>> = [];
   const serverReady = yield* Deferred.make<void>();
 
   yield* options.onStarted?.(handle.pid) ?? Effect.void;
+  if (options.gatewayParentFd !== undefined && options.onGatewayParent !== undefined) {
+    yield* options.onGatewayParent({
+      write: handle.getInputFd(options.gatewayParentFd),
+      read: handle.getOutputFd(options.gatewayParentFd),
+    });
+  }
   if (options.bootstrap.desktopTelemetryControlFd !== undefined) {
     const controlFd = options.bootstrap.desktopTelemetryControlFd;
     const handleControl = options.onDesktopTelemetryControl ?? (() => Effect.void);
@@ -630,7 +651,7 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
           version: 1,
           type: "setDiagnosticsDemand",
           enabled: false,
-        }),
+        }).pipe(Effect.andThen(handleControl({ version: 1, type: "setKeepAwake", held: false }))),
       ),
       Effect.forkScoped,
     );
@@ -849,6 +870,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const httpClient = yield* HttpClient.HttpClient;
   const net = yield* NetService.NetService;
+  const gatewayParent = yield* Effect.serviceOption(DesktopGateway.DesktopGatewayParent);
   const state = yield* SubscriptionRef.make(initialState);
   const mutex = yield* Semaphore.make(1);
   const outputTail = yield* Ref.make("");
@@ -863,6 +885,58 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
 
   const { logWarning: logInstanceWarning, logError: logInstanceError } =
     DesktopObservability.makeComponentLogger(`desktop-backend-instance:${spec.id}`);
+
+  // The gateway stays up while Node dies before its HELLO, so no exit or readiness timeout would
+  // persist the output or show the failure. One report per episode: a gateway run outlives
+  // several Node lives, and only a status without the warning ends the episode: the gateway keeps
+  // it until a Node run lasts, so a Node that says HELLO and then dies stays one episode.
+  let crashLoopReportedRun: number | null = null;
+  let gatewayNodeReady = false;
+  // What main sends once per server (hello, shell environment, open tabs) went to the Node that
+  // stopped, so each Node the gateway starts gets it again.
+  const gatewayNodes = yield* SubscriptionRef.make(0);
+  const perNode = (config: DesktopBackendStartConfig, stream: Stream.Stream<Uint8Array>) =>
+    config.gatewayParentFd === undefined
+      ? stream
+      : SubscriptionRef.changes(gatewayNodes).pipe(Stream.switchMap(() => stream));
+  const reportGatewayCrashLoop = Effect.fn("desktop.backendInstance.reportGatewayCrashLoop")(
+    function* () {
+      yield* logInstanceError("the gateway reports that the server keeps crashing");
+      yield* backendOutputLog.persistFailureSnapshot({ details: "gateway: node_crash_loop" });
+      yield* reportStartupFailure(
+        m(msg("The server keeps crashing before it can serve (f10-gateway: node_crash_loop).")),
+      );
+    },
+  );
+  // Runs inline in the gateway's frame reader, so the disk write is forked off it.
+  const onGatewayStatus = Effect.fn("desktop.backendInstance.onGatewayStatus")(function* (
+    runId: number,
+    runScope: Scope.Scope,
+    status: DesktopGateway.GatewayStatus,
+  ) {
+    // The gateway holds the control pipe open while it restarts Node, so the pipe doesn't say this.
+    // What the stopped Node said no longer counts, and only the next one can say it again.
+    const nodeStopped = gatewayNodeReady && !status.nodeReady;
+    if (!gatewayNodeReady && status.nodeReady) {
+      yield* SubscriptionRef.update(gatewayNodes, (count) => count + 1);
+    }
+    gatewayNodeReady = status.nodeReady;
+    if (nodeStopped) {
+      yield* desktopTelemetryPublisher.removeControlSource(spec.id);
+      yield* desktopTelemetryPublisher.handleControlForSource(spec.id, {
+        version: 1,
+        type: "setNonEssentialConnections",
+        allowed: false,
+      });
+    }
+    if (!status.warnings.includes("node_crash_loop")) {
+      if (crashLoopReportedRun === runId) crashLoopReportedRun = null;
+      return;
+    }
+    if (!DesktopGateway.isNodeCrashLooping(status) || crashLoopReportedRun === runId) return;
+    crashLoopReportedRun = runId;
+    yield* Effect.forkIn(reportGatewayCrashLoop(), runScope);
+  });
 
   const updateActiveRun = (runId: number, f: (run: ActiveBackendRun) => ActiveBackendRun) =>
     SubscriptionRef.update(state, withActiveRun(runId, f));
@@ -1131,9 +1205,17 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           const program = runBackendProcess({
             ...config.value,
             ...(spec.trackProcess === undefined ? {} : { trackProcess: spec.trackProcess }),
-            desktopTelemetryStream: desktopTelemetryPublisher.encoded,
-            desktopBrowserStream: desktopBrowserHost.events,
+            desktopTelemetryStream: perNode(config.value, desktopTelemetryPublisher.encoded),
+            desktopBrowserStream: perNode(config.value, desktopBrowserHost.events),
             onDesktopBrowserCommand: desktopBrowserHost.handleCommandLine,
+            ...(Option.isSome(gatewayParent)
+              ? {
+                  onGatewayParent: (socket) =>
+                    gatewayParent.value.attach(socket, (status) =>
+                      onGatewayStatus(runId, runScope, status),
+                    ),
+                }
+              : {}),
             onDesktopTelemetryControl: (message) =>
               desktopTelemetryPublisher.handleControlForSource(spec.id, message),
             onStarted: Effect.fn("desktop.backendInstance.onStarted")(function* (pid) {
@@ -1204,6 +1286,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
             }),
             onReadinessFailure: Effect.fn("desktop.backendInstance.onReadinessFailure")(
               function* (error) {
+                // Already reported with its precise reason and output.
+                if (crashLoopReportedRun === runId) return;
                 if (
                   (yield* Ref.get(migrationProgress)) !== null ||
                   isRunningDatabaseMigrations(yield* Ref.get(outputTail))

@@ -160,6 +160,8 @@ describe("DesktopRemoteUpdates", () => {
       cached: "1.2.4-nightly.20261002.2",
       published: "1.2.5-nightly.20261003.3",
     },
+    // This app's feed can lag behind the client, as the Flatpak's does.
+    { current: "1.2.3-f10.1", cached: "1.2.3-f10.2", published: "1.2.3-f10.3" },
   ])(
     "refreshes $cached behind a 1.2.5 fleet target without switching tracks",
     ({ current, cached, published }) => {
@@ -382,6 +384,12 @@ describe("DesktopRemoteUpdates", () => {
           ]),
           [["ready-to-install", newer]],
         );
+
+        // The client went away. A plain update must not install the switch's build.
+        yield* TestClock.adjust(Duration.minutes(6));
+        yield* Queue.offer(requests, { ...request("req-plain"), targetVersion: "1.2.4" });
+        yield* settle;
+        assert.equal(terminalReports(reports)[1]?.outcome, "failed");
       }),
     );
   });
@@ -670,7 +678,7 @@ describe("DesktopRemoteUpdates", () => {
 
     return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
       Effect.gen(function* () {
-        yield* Queue.offer(requests, request("req-2"));
+        yield* Queue.offer(requests, { ...request("req-2"), targetVersion: "1.2.4" });
         yield* settle;
         harness.emit("update-not-available");
         yield* settle;

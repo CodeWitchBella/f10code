@@ -23,12 +23,29 @@ const { handleMock, netFetchMock, unhandleMock } = vi.hoisted(() => ({
   unhandleMock: vi.fn(),
 }));
 
+const { registerSchemesMock } = vi.hoisted(() => ({ registerSchemesMock: vi.fn() }));
+
 vi.mock("electron", () => ({
+  MessageChannelMain: class {
+    readonly port1 = { on: vi.fn(), start: () => {}, postMessage: () => {}, close: () => {} };
+    readonly port2 = {
+      postMessage: (data: unknown) => {
+        for (const [name, listener] of this.port1.on.mock.calls) {
+          if (name === "message") listener({ data });
+        }
+      },
+    };
+  },
   net: { fetch: netFetchMock },
-  protocol: { handle: handleMock, unhandle: unhandleMock },
+  protocol: {
+    handle: handleMock,
+    unhandle: unhandleMock,
+    registerSchemesAsPrivileged: registerSchemesMock,
+  },
 }));
 
 import * as ElectronProtocol from "./ElectronProtocol.ts";
+import { forwardRenderFrameRequest } from "./ElectronRenderProtocol.ts";
 import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
@@ -58,12 +75,96 @@ describe("ElectronProtocol", () => {
     unhandleMock.mockReset();
   });
 
+  it.effect("registers no scheme with corsEnabled", () =>
+    Effect.gen(function* () {
+      yield* Layer.build(ElectronProtocol.layerSchemePrivileges);
+      const schemes = registerSchemesMock.mock.calls.flatMap(([entries]) => entries);
+      assert.isAbove(schemes.length, 0);
+      // Electron 44 skips CORS on corsEnabled protocol.handle schemes: any page could read them.
+      for (const { scheme, privileges } of schemes) {
+        assert.notOk(privileges.corsEnabled, scheme);
+      }
+      assert.deepEqual(
+        schemes
+          .filter((entry) => entry.privileges.allowServiceWorkers)
+          .map((entry) => entry.scheme),
+        ["f10code", "f10code-dev"],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("render frames take GET and HEAD only, and need the app window", () =>
+    Effect.gen(function* () {
+      const postMessage = vi.fn();
+      const window = { isDestroyed: () => false, postMessage } as unknown as Electron.WebContents;
+      for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+        const request = new Request("f10render://0123/doc.html", { method });
+        const response = yield* Effect.promise(() => forwardRenderFrameRequest(request, window));
+        assert.equal(response.status, 405, method);
+      }
+      assert.equal(postMessage.mock.calls.length, 0);
+      const orphan = yield* Effect.promise(() =>
+        forwardRenderFrameRequest(new Request("f10render://0123/doc.html"), undefined),
+      );
+      assert.equal(orphan.status, 503);
+    }),
+  );
+
+  it.effect("opens a render frame only to the hosts of a page the window calls a VM thread's", () =>
+    Effect.gen(function* () {
+      const offline = "(response-origin)";
+      const hosts = '(response-origin "https://api.example.com/*" "https://{:sub.}+example.org/*")';
+      for (const [vmPage, sent, allowlist] of [
+        [true, hosts, hosts],
+        [undefined, hosts, offline],
+        [false, hosts, offline],
+        ["yes", hosts, offline],
+        [true, offline, offline],
+        [true, null, offline],
+        [true, "(response-origin *)", offline],
+        [true, '(response-origin "https://*/*")', offline],
+        [true, '(response-origin "http://api.example.com/*")', offline],
+        [true, '(response-origin "https://127.0.0.1/*")', offline],
+        [true, '(response-origin "https://router.local/*")', offline],
+        [true, `${hosts.slice(0, -1)});redirects=allow`, offline],
+        [true, `${offline}, ${hosts}`, offline],
+      ] as const) {
+        const window = {
+          isDestroyed: () => false,
+          postMessage: (_channel: string, _message: unknown, [port]: [Electron.MessagePortMain]) =>
+            port.postMessage({
+              type: "head",
+              status: 200,
+              headers: [
+                ["content-type", "text/html"],
+                ["content-security-policy", "default-src *"],
+                ...(sent === null ? [] : [["connection-allowlist", sent]]),
+              ],
+              vmPage,
+            }),
+        } as unknown as Electron.WebContents;
+        const { headers } = yield* Effect.promise(() =>
+          forwardRenderFrameRequest(new Request("f10render://0123/page.html"), window),
+        );
+        const label = `${vmPage} ${sent}`;
+        assert.equal(headers.get("connection-allowlist"), allowlist, label);
+        // Its own policy, whatever the server's says: an allowed host's page may not be framed.
+        assert.equal(
+          headers.get("content-security-policy")!.includes("frame-src blob: data:;"),
+          allowlist === hosts,
+          label,
+        );
+      }
+    }),
+  );
+
   it.effect("serves the bundled client from disk without a backend", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const directory = yield* fileSystem.makeTempDirectoryScoped();
       yield* fileSystem.writeFileString(`${directory}/index.html`, "<html>app</html>");
       yield* fileSystem.writeFileString(`${directory}/app.js`, "export default 1;");
+      yield* fileSystem.writeFileString(`${directory}/f10-sw.js`, "self.x = 1;");
       let handler: ((request: Request) => Promise<Response>) | undefined;
       handleMock.mockImplementation((_scheme, nextHandler) => {
         handler = nextHandler;
@@ -73,7 +174,6 @@ describe("ElectronProtocol", () => {
         scheme: "t3code",
         custom: () => undefined,
         assetDirectory: directory,
-        clerkFrontendApiHostname: undefined,
       });
       const request = (pathname: string, init?: RequestInit) =>
         Effect.promise(() => handler!(new Request(`t3code://app${pathname}`, init)));
@@ -90,6 +190,12 @@ describe("ElectronProtocol", () => {
       assert.equal(yield* Effect.promise(() => script.text()), "export default 1;");
       assert.include(script.headers.get("content-type") ?? "", "javascript");
 
+      const worker = yield* request("/f10-sw.js");
+      assert.equal(worker.headers.get("cache-control"), "no-cache");
+      // The Service Worker's prefix never falls back to index.html.
+      for (const path of ["/__f10/env/e1/api/assets/x", "/__f10"]) {
+        assert.equal((yield* request(path, { headers: { accept: "text/html" } })).status, 404);
+      }
       assert.equal((yield* request("/missing.js")).status, 404);
       assert.equal((yield* request("/%2e%2e%2fsecret.txt")).status, 404);
       assert.equal((yield* request("/%invalid")).status, 400);
@@ -130,7 +236,6 @@ describe("ElectronProtocol", () => {
           scheme: "t3code",
           assetDirectory: directory,
           custom: frontend.current,
-          clerkFrontendApiHostname: undefined,
         });
         const document = () =>
           Effect.promise(() =>
@@ -173,7 +278,6 @@ describe("ElectronProtocol", () => {
           scheme: "t3code",
           custom: frontend.current,
           assetDirectory: directory,
-          clerkFrontendApiHostname: undefined,
         });
         const request = (path: string) =>
           Effect.promise(() => handler!(new Request(`t3code://app${path}`)));
@@ -287,15 +391,15 @@ describe("ElectronProtocol", () => {
             scheme: "t3code-dev",
             custom: () => undefined,
             targetOrigin: new URL("http://127.0.0.1:3773/"),
-            clerkFrontendApiHostname: "clerk.t3.codes",
           });
           assert.isDefined(handler);
 
           const response = yield* Effect.promise(() =>
             handler!(
-              new Request("t3code-dev://app/api/health?verbose=1", {
+              new Request("t3code-dev://app/src/main.tsx?v=1", {
                 headers: {
-                  accept: "application/json",
+                  accept: "text/javascript",
+                  cookie: "session=1",
                   origin: "t3code-dev://app",
                   referer: "t3code-dev://app/",
                   "sec-fetch-site": "same-origin",
@@ -306,7 +410,7 @@ describe("ElectronProtocol", () => {
           assert.equal(yield* Effect.promise(() => response.text()), "ok");
           assert.include(
             response.headers.get("content-security-policy") ?? "",
-            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://clerk.t3.codes https://challenges.cloudflare.com",
+            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';",
           );
           assert.include(
             response.headers.get("content-security-policy") ?? "",
@@ -320,6 +424,19 @@ describe("ElectronProtocol", () => {
             response.headers.get("content-security-policy") ?? "",
             "font-src 'self' t3code-dev: data:",
           );
+          for (const [path, method] of [
+            ["/api/health", "GET"],
+            ["/oauth/token", "GET"],
+            ["/.well-known/x", "GET"],
+            ["/ws", "GET"],
+            ["/mcp", "GET"],
+            ["/src/main.tsx", "POST"],
+          ] as const) {
+            const refused = yield* Effect.promise(() =>
+              handler!(new Request(`t3code-dev://app${path}`, { method })),
+            );
+            assert.equal(refused.status, 404, `${method} ${path}`);
+          }
         }),
       );
 
@@ -327,9 +444,12 @@ describe("ElectronProtocol", () => {
         handleMock.mock.calls.map((call) => call[0]),
         ["t3code-dev"],
       );
-      assert.equal(netFetchMock.mock.calls[0]?.[0], "http://127.0.0.1:3773/api/health?verbose=1");
+      assert.equal(netFetchMock.mock.calls.length, 1);
+      assert.equal(netFetchMock.mock.calls[0]?.[0], "http://127.0.0.1:3773/src/main.tsx?v=1");
+      assert.equal(netFetchMock.mock.calls[0]?.[1]?.credentials, "omit");
       const forwardedHeaders = new Headers(netFetchMock.mock.calls[0]?.[1]?.headers);
-      assert.equal(forwardedHeaders.get("accept"), "application/json");
+      assert.equal(forwardedHeaders.get("accept"), "text/javascript");
+      assert.isNull(forwardedHeaders.get("cookie"));
       assert.isNull(forwardedHeaders.get("origin"));
       assert.isNull(forwardedHeaders.get("referer"));
       assert.isNull(forwardedHeaders.get("sec-fetch-site"));

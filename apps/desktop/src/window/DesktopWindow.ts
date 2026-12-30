@@ -1,5 +1,9 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
+import {
+  grantsMainWindowPermission,
+  grantsMainWindowPermissionCheck,
+} from "./mainWindowPermissions.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -16,9 +20,9 @@ import { msg } from "gt-i18n";
 import type { DesktopSnapShotEvent } from "@t3tools/contracts/ipc";
 import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { previewStartUrl } from "@t3tools/shared/preview";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
-import * as DesktopClerk from "../app/DesktopClerk.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
@@ -58,8 +62,8 @@ import { linuxTrayHostAvailable } from "./LinuxTrayHost.ts";
 import { watchMacKeyHold } from "./MacKeyHold.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
+import { installConnectionAllowlistCrashGuard } from "../electron/ConnectionAllowlistCrash.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
-import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 import { renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
@@ -629,6 +633,9 @@ export const make = Effect.gen(function* () {
         // Guest fullscreen propagates to the embedder; both must opt out to keep it inside the webview.
         // The app's own fullscreen elements reach OS fullscreen through syncHtmlFullscreen.
         disableHtmlFullscreenWindowResize: true,
+        // On by default from Chromium 158: a framed page can't take focus, and with it what the
+        // user types. The app trusts a page's clicks only with this (web's pageLink.ts).
+        enableBlinkFeatures: "BlockingFocusWithoutUserActivation",
       },
     });
     if (yield* Ref.get(desktopState.quitting)) {
@@ -730,13 +737,17 @@ export const make = Effect.gen(function* () {
       void trackHostComposition(window.webContents).catch(() => {});
     });
     window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+      // The renderer takes the address from a server, which may be compromised.
+      const startUrl = previewStartUrl(params.src);
       if (
+        startUrl === null ||
         typeof params.partition !== "string" ||
         !previewManager.isBrowserPartition(params.partition)
       ) {
         event.preventDefault();
         return;
       }
+      params.src = startUrl;
       // The guest always runs the app's own preload, whatever the element asked for.
       webPreferences.preload = environment.previewPickPreloadPath;
       webPreferences.sandbox = true;
@@ -917,21 +928,13 @@ export const make = Effect.gen(function* () {
         },
       };
     });
-    // Chromium asks this before handing a navigation to an OS protocol handler, and grants it
-    // when nothing answers. External links are opened through ElectronShell only.
     window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
-      callback(permission !== "openExternal"),
+      callback(grantsMainWindowPermission(permission)),
     );
-    // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
-    if (environment.platform !== "darwin") {
-      const session = window.webContents.session;
-      const spellCheckerLanguages = resolveSpellCheckerLanguages(
-        session.getSpellCheckerLanguages(),
-        yield* electronApp.preferredSystemLanguages,
-        session.availableSpellCheckerLanguages,
-      );
-      if (spellCheckerLanguages) session.setSpellCheckerLanguages(spellCheckerLanguages);
-    }
+    window.webContents.session.setPermissionCheckHandler(
+      (_contents, permission, _origin, details) =>
+        grantsMainWindowPermissionCheck(permission, details.isMainFrame),
+    );
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
@@ -1342,12 +1345,12 @@ export const make = Effect.gen(function* () {
     // Desktop IPC only answers the main window, so register it before its renderer can call in.
     yield* electronWindow.setMain(window);
     remoteRequestHeaderOwner = window;
+    installConnectionAllowlistCrashGuard(window.webContents.session);
     const detachRemoteRequestHeaders = installMainWindowRemoteRequestHeaderPolicy(
       window.webContents.session,
       {
         desktopOrigin: getDesktopOrigin(environment.isDevelopment),
         mainWebContentsId: window.webContents.id,
-        clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
         devServerOrigin: Option.getOrUndefined(
           Option.map(environment.devServerUrl, (url) => url.origin),
         ),

@@ -58,13 +58,17 @@ describe("updateMachine", () => {
         availableVersion: "1.1.0",
         downloadPercent: 43,
       },
-      "checksum mismatch",
+      "needs a new permission",
+      "new-permissions",
     );
 
     expect(state.status).toBe("available");
     expect(state.availableVersion).toBe("1.1.0");
     expect(state.errorContext).toBe("download");
     expect(state.canRetry).toBe(true);
+    expect(state.manualUpdate).toBe("new-permissions");
+    const installedOutside = reduceDesktopUpdateStateOnDownloadComplete(state, "1.1.0");
+    expect(installedOutside.manualUpdate).toBeUndefined();
   });
 
   it("transitions to downloaded and then preserves install retry state", () => {

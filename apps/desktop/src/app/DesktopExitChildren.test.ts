@@ -1,9 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Spawns a real process tree for /proc.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
 
-import { stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
+import { stopChildProcessesBeforeExit, stopZygotesBeforeExit } from "./DesktopExitChildren.ts";
 
 const isRunning = (pid: number) => {
   try {
@@ -32,6 +34,31 @@ describe.runIf(NodeFS.existsSync("/proc/self/task"))("stopChildProcessesBeforeEx
     } finally {
       zygote.kill("SIGKILL");
       utility.kill("SIGKILL");
+    }
+  });
+
+  it.each([
+    { forced: false, signal: "HUP" },
+    { forced: true, signal: "TERM" },
+  ])("asks the gateway to stop with SIG$signal when forced is $forced", async (quit) => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-exit-children-"));
+    const gateway = NodePath.join(dir, "f10-gateway");
+    const got = NodePath.join(dir, "got");
+    NodeFS.writeFileSync(
+      gateway,
+      `#!/bin/sh\nfor s in HUP TERM; do trap "echo $s > '${got}'; exit" $s; done\necho ready\nwhile :; do sleep 0.05; done\n`,
+      { mode: 0o755 },
+    );
+    const desktop = NodeChildProcess.spawn("sh", ["-c", `"${gateway}" & wait`], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    try {
+      await new Promise((resolve) => desktop.stdout.once("data", resolve));
+      assert.deepEqual(stopChildProcessesBeforeExit(desktop.pid!, quit), []);
+      assert.equal(NodeFS.readFileSync(got, "utf8").trim(), quit.signal);
+    } finally {
+      desktop.kill("SIGKILL");
+      NodeFS.rmSync(dir, { recursive: true });
     }
   });
 });

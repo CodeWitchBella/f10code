@@ -28,7 +28,8 @@ const failWith = (reason: CopyFileError["reason"]) => (cause: unknown) =>
   new CopyFileError({ reason, cause });
 
 const copiesDirectory = Effect.map(DesktopEnvironment.DesktopEnvironment, (environment) =>
-  environment.path.join(environment.stateDir, "copied-files"),
+  // Not stateDir: the Flatpak's fenced server writes there and could plant a link.
+  environment.path.join(environment.mainPrivateDir, "copied-files"),
 );
 
 const listCopies = Effect.gen(function* () {

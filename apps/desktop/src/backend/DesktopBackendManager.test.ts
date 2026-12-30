@@ -37,6 +37,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
+import * as DesktopGateway from "../gateway/DesktopGateway.ts";
 import { resolveTailscaleAdvertisedEndpoints } from "./tailscaleEndpointProvider.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
@@ -203,7 +204,7 @@ function makeTestInstance(input: MakeInstanceInput) {
       updateCancellations: Stream.empty,
       ...input.desktopTelemetryPublisher,
     }),
-    DesktopBrowserHost.layer,
+    Layer.effect(DesktopBrowserHost.DesktopBrowserHost, DesktopBrowserHost.make(null)),
     DesktopWslEnvironment.layerTest(
       input.pruneRuntimes === undefined ? {} : { pruneRuntimes: input.pruneRuntimes },
     ),
@@ -399,6 +400,100 @@ describe("DesktopBackendManager", () => {
         telemetryJson,
         '{"version":1,"type":"desktopTelemetryHello","electronPid":123}\n',
       );
+    }),
+  );
+
+  it.effect("greets each server the gateway starts, and drops what the stopped one asked for", () =>
+    Effect.gen(function* () {
+      const statuses = yield* Queue.unbounded<Uint8Array>();
+      const received = yield* Queue.unbounded<string>();
+      const dropped = yield* Queue.unbounded<string>();
+      const nodeReady = (ready: boolean) =>
+        Queue.offer(
+          statuses,
+          DesktopGateway.encodeParentFrame({
+            ev: "status",
+            nodeReady: ready,
+            remote: "off",
+            fence: "none",
+            warnings: [],
+          }),
+        );
+      const instance = yield* makeTestInstance({
+        config: { ...baseConfig, gatewayParentFd: DesktopGateway.GATEWAY_PARENT_FD },
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              const telemetry =
+                command._tag === "StandardCommand" ? command.options.additionalFds?.fd4 : undefined;
+              if (typeof telemetry === "object" && telemetry.type === "input" && telemetry.stream) {
+                yield* telemetry.stream.pipe(
+                  Stream.decodeText(),
+                  Stream.runForEach((text) => Queue.offer(received, text)),
+                  Effect.orDie,
+                  Effect.forkScoped,
+                );
+              }
+              return makeProcess({
+                exitCode: Effect.never,
+                getOutputFd: (fd) =>
+                  fd === DesktopGateway.GATEWAY_PARENT_FD
+                    ? Stream.fromQueue(statuses)
+                    : readyControlChannel(fd),
+              });
+            }),
+          ),
+        ),
+        // Like the real one, it says hello once and then stays open.
+        desktopTelemetryStream: Stream.concat(
+          Stream.encodeText(Stream.make("hello")),
+          Stream.never,
+        ),
+        desktopTelemetryPublisher: {
+          removeControlSource: (source) => Queue.offer(dropped, source).pipe(Effect.asVoid),
+        },
+      }).pipe(Effect.provide(DesktopGateway.layer));
+      yield* instance.start;
+      assert.equal(yield* Queue.take(received), "hello");
+      // The first server may have died before it was ready, so its successor's HELLO counts too.
+      yield* nodeReady(true);
+      assert.equal(yield* Queue.take(received), "hello");
+      yield* nodeReady(false);
+      assert.equal(yield* Queue.take(dropped), DesktopBackendManager.PRIMARY_INSTANCE_ID);
+      yield* nodeReady(true);
+      assert.equal(yield* Queue.take(received), "hello");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("waits longer for a gateway than the gateway waits for its server to save VMs", () =>
+    Effect.gen(function* () {
+      let command: ChildProcess.Command | undefined;
+      yield* DesktopBackendManager.runBackendProcess({
+        ...baseConfig,
+        gatewayParentFd: 9,
+        desktopTelemetryStream: Stream.empty,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make((spawned) => {
+                command = spawned;
+                return Effect.succeed(makeProcess());
+              }),
+            ),
+            layerHealthyHttpClient,
+            Layer.mock(NetService.NetService, {}),
+          ),
+        ),
+      );
+      assert.isTrue(command !== undefined && ChildProcess.isStandardCommand(command));
+      if (command === undefined || !ChildProcess.isStandardCommand(command)) return;
+      const grace = Duration.fromInputUnsafe(command.options.forceKillAfter ?? 0);
+      // SAVE_GRACE in the gateway's supervisor.rs.
+      assert.isAbove(Duration.toSeconds(grace), 20);
+      assert.isTrue(Duration.isGreaterThan(DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT, grace));
     }),
   );
 
@@ -1072,7 +1167,7 @@ describe("DesktopBackendManager", () => {
               yield* Scope.addFinalizer(
                 scope,
                 Deferred.succeed(teardownStarted, undefined).pipe(
-                  Effect.andThen(Effect.sleep(Duration.seconds(10))),
+                  Effect.andThen(Effect.sleep(Duration.seconds(30))),
                   Effect.andThen(Deferred.succeed(teardownFinished, undefined)),
                   Effect.asVoid,
                 ),
@@ -1098,7 +1193,7 @@ describe("DesktopBackendManager", () => {
 
       yield* Deferred.await(teardownStarted);
       // Past the quit deadline, quit must still wait for the backend to exit.
-      yield* TestClock.adjust(Duration.seconds(9));
+      yield* TestClock.adjust(Duration.seconds(29));
       assert.isFalse(yield* Deferred.isDone(quitDone));
 
       yield* TestClock.adjust(Duration.seconds(1));

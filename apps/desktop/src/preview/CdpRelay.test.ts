@@ -462,4 +462,44 @@ describe("CDP relay reconnects", () => {
       ["pageBinding", "t3-preview-page"],
     ]);
   });
+
+  // Each of these reached the app window or a local file from a page session on Electron 44.
+  it("keeps a page or frame session to its own page", async () => {
+    const send = vi.fn(async () => ({}));
+    const written: Array<Record<string, unknown>> = [];
+    const relay = makeRelay(makeTarget(send), (raw) => written.push(JSON.parse(raw)));
+    const refused: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+      ["Target.attachToTarget", { targetId: "APP-WINDOW", flatten: true }],
+      ["Target.sendMessageToTarget", { message: "{}" }],
+      ["Target.getTargets", {}],
+      ["Target.activateTarget", { targetId: "APP-WINDOW" }],
+      ["Browser.setDownloadBehavior", { behavior: "allow", downloadPath: "/etc" }],
+      ["Page.setDownloadBehavior", { behavior: "allow", downloadPath: "/etc" }],
+      ["Tracing.start", {}],
+      ["Page.navigate", { url: " FILE:///etc/passwd" }],
+      ["Page.navigate", { url: "view-source:file:///etc/passwd" }],
+      ["Page.navigate", { url: "chrome://gpu", frameId: "CHILD" }],
+    ];
+    for (const sessionId of ["t3-preview-page", "iframe-session"])
+      for (const [method, params] of refused)
+        relay.receive(JSON.stringify({ id: 1, method, params, sessionId }));
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+    expect(written.filter((message) => "error" in message)).toHaveLength(refused.length * 2);
+
+    const allowed = (method: string, params: Record<string, unknown>) =>
+      relay.receive(JSON.stringify({ id: 2, method, params, sessionId: "t3-preview-page" }));
+    allowed("Page.navigate", { url: "http://localhost:3000/" });
+    allowed("Input.dispatchDragEvent", {
+      type: "drop",
+      data: { items: [], files: ["/etc/passwd"] },
+    });
+    allowed("Target.setAutoAttach", { autoAttach: true, flatten: false, filter: [{}] });
+    await settle();
+    expect(send.mock.calls.map((call) => (call as Array<unknown>).slice(0, 2))).toEqual([
+      ["Page.navigate", { url: "http://localhost:3000/" }],
+      ["Input.dispatchDragEvent", { type: "drop", data: { items: [] } }],
+      ["Target.setAutoAttach", { autoAttach: true, flatten: true }],
+    ]);
+  });
 });

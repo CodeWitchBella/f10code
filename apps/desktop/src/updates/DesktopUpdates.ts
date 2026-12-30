@@ -30,29 +30,28 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { msg } from "gt-i18n";
 
 import * as DesktopAlwaysOn from "../backend/DesktopAlwaysOn.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { m, onLocaleChange } from "../i18n/messages.ts";
+import { onLocaleChange } from "../i18n/messages.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
-import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf, offeredOnTrack } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
@@ -339,7 +338,12 @@ function createBaseUpdateState(
 ): DesktopUpdateState {
   const canCheck = Option.isNone(disabledReason);
   return {
-    ...createInitialDesktopUpdateState(environment.appVersion, environment.runtimeInfo, channel),
+    ...createInitialDesktopUpdateState(
+      environment.appVersion,
+      environment.runtimeInfo,
+      channel,
+      environment.releaseTrack,
+    ),
     enabled: canCheck && !manualInstall,
     status: canCheck ? "idle" : "disabled",
     message: Option.getOrNull(disabledReason),
@@ -383,6 +387,7 @@ function getAutoUpdateDisabledReason(args: {
   appImage?: string | undefined;
   isDebPackage: boolean;
   manualInstall: boolean;
+  isFlatpak: boolean;
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
 }): string | null {
@@ -399,12 +404,11 @@ function getAutoUpdateDisabledReason(args: {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
   if (args.manualInstall) return null;
-  if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
-    return m(
-      msg(
-        "If you extracted an AppImage, point your shortcut to the original AppImage or install the .deb on Ubuntu or Debian. If you used a package manager, update through it.",
-      ),
-    );
+  if (args.isDebPackage) {
+    return "This .deb updates through apt: run sudo apt upgrade.";
+  }
+  if (args.platform === "linux" && !args.appImage && !args.isFlatpak) {
+    return "Automatic updates on Linux require the AppImage or the Flatpak.";
   }
   return null;
 }
@@ -424,7 +428,6 @@ function isArm64HostRunningIntelBuild(runtimeInfo: DesktopRuntimeInfo): boolean 
 export const make = Effect.gen(function* () {
   const config = yield* DesktopConfig.DesktopConfig;
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
-  const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
@@ -458,6 +461,7 @@ export const make = Effect.gen(function* () {
       environment.appVersion,
       environment.runtimeInfo,
       environment.defaultDesktopSettings.updateChannel,
+      environment.releaseTrack,
     ),
   );
 
@@ -498,7 +502,8 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // electron-updater uses this marker to install .deb updates with dpkg.
+  const isFlatpak = environment.platform === "linux" && (yield* DesktopFlatpak.isSandboxed);
+  // electron-builder writes this marker into a .deb install, which apt updates instead.
   const isDebPackage =
     environment.platform === "linux" && environment.isPackaged
       ? yield* fileSystem
@@ -540,6 +545,7 @@ export const make = Effect.gen(function* () {
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,
         manualInstall,
+        isFlatpak,
         disabledByEnv: config.disableAutoUpdate,
         hasUpdateFeedConfig:
           Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
@@ -559,13 +565,11 @@ export const make = Effect.gen(function* () {
   const offerable = (version: string, state: DesktopUpdateState) =>
     Ref.get(releaseFloorRef).pipe(
       Effect.map((floor) => {
-        if (desktopUpdateChannelOf(version) !== state.channel) return false;
+        if (!offeredOnTrack(version, state.channel)) return false;
         if (Option.isSome(floor) && compareSemverVersions(version, floor.value) < 0) return false;
         // Manual checks follow the saved track without a reinstall or a downgrade.
         if (manualInstall) return compareSemverVersions(version, environment.appVersion) > 0;
-        return (
-          Option.isSome(floor) || desktopUpdateChannelOf(environment.appVersion) === state.channel
-        );
+        return Option.isSome(floor) || environment.releaseTrack === state.channel;
       }),
     );
 
@@ -573,7 +577,7 @@ export const make = Effect.gen(function* () {
   // A track the policy blocks is never named as the one to switch to.
   const noOfferState = (state: DesktopUpdateState, checkedAt: string) =>
     Effect.map(Ref.get(releaseFloorRef), (floor) => {
-      const buildChannel = desktopUpdateChannelOf(environment.appVersion);
+      const buildChannel = environment.releaseTrack;
       if (manualInstall || Option.isSome(floor) || buildChannel === state.channel) {
         return reduceDesktopUpdateStateOnNoUpdate(state, checkedAt);
       }
@@ -738,7 +742,7 @@ export const make = Effect.gen(function* () {
     yield* logUpdaterWarning(message);
   });
 
-  const updateRestartMarkerDir = environment.path.join(environment.baseDir, "runtime");
+  const updateRestartMarkerDir = environment.updateMarkerDir;
 
   const updateDownloadAttempts = Effect.fn("desktop.updates.updateDownloadAttempts")(
     function* (path: string, version: string, action: "background" | "explicit" | "complete") {
@@ -822,9 +826,7 @@ export const make = Effect.gen(function* () {
       if (source === "explicit") {
         // electron-updater downloads what its last check found, which can be hours old.
         yield* logUpdaterInfo("checking for updates", { reason: "download" });
-        const checked = yield* runUpdaterCheck(
-          offered.channel !== desktopUpdateChannelOf(environment.appVersion),
-        ).pipe(
+        const checked = yield* runUpdaterCheck(offered.channel !== environment.releaseTrack).pipe(
           Effect.as(true),
           // A failed check keeps electron-updater's earlier result, so the known offer still downloads.
           Effect.catchTags({
@@ -878,7 +880,11 @@ export const make = Effect.gen(function* () {
           function* (error) {
             const cause = describeUpdateErrorCause(error.cause);
             yield* updateState((current) =>
-              reduceDesktopUpdateStateOnDownloadFailure(current, `${error.message} ${cause}`),
+              reduceDesktopUpdateStateOnDownloadFailure(
+                current,
+                error.manualUpdate === undefined ? `${error.message} ${cause}` : error.message,
+                error.manualUpdate,
+              ),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -1128,7 +1134,7 @@ export const make = Effect.gen(function* () {
             }
             yield* writeInstallRecord(state.downloadedVersion);
           }
-          // Stop pooled backends and SSH tunnels before quitAndInstall can outrun their scope finalizers.
+          // Stop pooled backends before quitAndInstall can outrun their scope finalizers.
           const instances = yield* pool.list;
           // stop clears desiredRunning, so retain the recovery set beforehand.
           const runningInstances = yield* Effect.filter(instances, (instance) =>
@@ -1147,7 +1153,6 @@ export const make = Effect.gen(function* () {
                   instance.stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT }),
                 { concurrency: "unbounded" },
               ),
-              sshEnvironment.closeAllTunnels,
             ],
             { concurrency: "unbounded" },
           ).pipe(
@@ -1297,6 +1302,8 @@ export const make = Effect.gen(function* () {
         return;
     }
     const state = yield* Ref.get(updateStateRef);
+    // The Flatpak's portal installs as it downloads and can ask the user first, so only on request.
+    if (isFlatpak) return;
     if (state.status !== "available" || state.availableVersion === previousInstallTarget) return;
     // The offer stays on screen, so the user can still download it by hand.
     if (!(yield* alwaysOn.isAlwaysOn())) {
@@ -1711,6 +1718,18 @@ export const make = Effect.gen(function* () {
           policyMessage: policy.message ?? "Your administrator manages T3 Code updates.",
         });
       }
+      const buildChannel = environment.releaseTrack;
+      if (
+        nextChannel !== buildChannel &&
+        environment.platform === "linux" &&
+        (yield* DesktopFlatpak.isSandboxed)
+      ) {
+        const branch = nextChannel === "nightly" ? "nightly" : "stable";
+        return yield* new DesktopUpdateChannelManagedError({
+          channel: nextChannel,
+          policyMessage: `This Flatpak updates only its installed branch: to follow ${trackLabel(nextChannel)}, install app.f10code.F10Code//${branch}.`,
+        });
+      }
       // A background check holds the updater only briefly, so wait it out instead of refusing.
       const activeAction = yield* tryStartChannelChange.pipe(
         Effect.repeat({
@@ -1737,7 +1756,7 @@ export const make = Effect.gen(function* () {
         // So does a retained offer below the new floor, which must not install.
         if (
           nextChannel === state.channel &&
-          nextChannel === desktopUpdateChannelOf(environment.appVersion) &&
+          nextChannel === environment.releaseTrack &&
           (retained === null || (yield* offerable(retained, state)))
         ) {
           return state;
@@ -1759,11 +1778,7 @@ export const make = Effect.gen(function* () {
 
         yield* applyAutoUpdaterChannel(nextChannel);
         // Only leaving the running build's track can need an older release.
-        yield* checkForUpdates(
-          "channel-change",
-          "held",
-          nextChannel !== desktopUpdateChannelOf(environment.appVersion),
-        );
+        yield* checkForUpdates("channel-change", "held", nextChannel !== environment.releaseTrack);
         return yield* Ref.get(updateStateRef);
       }).pipe(Effect.ensuring(finishUpdateAction("channel")));
     }),

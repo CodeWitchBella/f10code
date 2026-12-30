@@ -405,6 +405,14 @@ describe("CDP key events as Electron input", () => {
       { type: "rawKeyDown", keyCode: "é", modifiers: ["shift"] },
       { type: "char", keyCode: "é", modifiers: ["shift"] },
     ]);
+    expect(toKeyboardInputEvents({ type: "keyDown", key: "A", text: "A" })).toEqual([
+      { type: "rawKeyDown", keyCode: "A", modifiers: ["shift"] },
+      { type: "char", keyCode: "A", modifiers: ["shift"] },
+    ]);
+    // Playwright's Control+A.
+    expect(toKeyboardInputEvents({ type: "rawKeyDown", key: "A", modifiers: 2 })).toEqual([
+      { type: "rawKeyDown", keyCode: "A", modifiers: ["control"] },
+    ]);
   });
 
   // regression: #18556 agent typing in a preview tab landed in the app instead of the guest

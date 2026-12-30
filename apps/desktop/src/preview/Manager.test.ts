@@ -25,6 +25,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -199,7 +200,7 @@ const managerLayer = (
         mainRendererGone: Stream.empty,
       }),
     ),
-    Layer.provideMerge(DesktopBrowserHost.layer),
+    Layer.provideMerge(DesktopBrowserHost.layer.pipe(Layer.provide(FetchHttpClient.layer))),
     Layer.provideMerge(layerBrowserSession),
     Layer.provideMerge(
       Layer.mock(ElectronDialog.ElectronDialog)({

@@ -11,13 +11,17 @@ import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
 
+import { DESKTOP_RENDER_FRAME_SCHEME, isAppReservedPath } from "@t3tools/shared/devProxy";
+import { DESKTOP_URL_SCHEME } from "@t3tools/shared/distribution";
+
 import type { CustomFrontendSource } from "../app/DesktopCustomFrontend.ts";
 import { unavailableHtml } from "../window/DesktopFrontendPages.ts";
 import { proxyRequest } from "./FrontendServer.ts";
 
-export const DESKTOP_HOST = "app";
-const DESKTOP_PRODUCTION_SCHEME = "t3code";
-const DESKTOP_DEVELOPMENT_SCHEME = "t3code-dev";
+const DESKTOP_HOST = "app";
+const SERVICE_WORKER_PATH = "/f10-sw.js";
+const DESKTOP_PRODUCTION_SCHEME = DESKTOP_URL_SCHEME;
+const DESKTOP_DEVELOPMENT_SCHEME = `${DESKTOP_URL_SCHEME}-dev`;
 
 export function getDesktopScheme(isDevelopment: boolean): string {
   return isDevelopment ? DESKTOP_DEVELOPMENT_SCHEME : DESKTOP_PRODUCTION_SCHEME;
@@ -57,7 +61,6 @@ export class ElectronProtocolUnregistrationError extends Schema.TaggedError<Elec
 
 export type DesktopProtocolRegistrationInput = {
   readonly scheme: string;
-  readonly clerkFrontendApiHostname: string | undefined;
   readonly custom: () => CustomFrontendSource | undefined;
 } & ({ readonly assetDirectory: string } | { readonly targetOrigin: URL });
 
@@ -71,16 +74,7 @@ export class ElectronProtocol extends Context.Service<
 >()("@t3tools/desktop/electron/ElectronProtocol") {}
 
 function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInput): string {
-  const clerkOrigin = input.clerkFrontendApiHostname
-    ? `https://${input.clerkFrontendApiHostname}`
-    : undefined;
-  const scriptSources = [
-    "'self'",
-    "'unsafe-inline'",
-    "'wasm-unsafe-eval'",
-    ...(clerkOrigin ? [clerkOrigin] : []),
-    "https://challenges.cloudflare.com",
-  ];
+  const scriptSources = ["'self'", "'unsafe-inline'", "'wasm-unsafe-eval'"];
 
   // User-configured environment origins are unknown here, so allow supported network schemes.
   // GLTFLoader fetches embedded textures through blob URLs.
@@ -95,23 +89,23 @@ function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInpu
     "style-src 'self' 'unsafe-inline'",
     `font-src 'self' ${input.scheme}: data:`,
     "worker-src 'self' blob:",
-    "frame-src 'self' blob: http: https:",
-    "object-src 'self' blob: http: https:",
+    `frame-src 'self' http: https: ${DESKTOP_RENDER_FRAME_SCHEME}:`,
+    "object-src 'none'",
     "form-action 'self'",
   ].join("; ");
 }
 
-function withContentSecurityPolicy(response: Response, policy: string): Response {
-  const headers = new Headers(response.headers);
-  headers.set("Content-Security-Policy", policy);
+// net.fetch responses have immutable headers.
+function withMutableHeaders(response: Response): Response {
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
-    headers,
+    headers: new Headers(response.headers),
   });
 }
 
-// Must run synchronously before Electron emits ready.
+// Must run synchronously before Electron emits ready. No `corsEnabled`: Electron 44 skips CORS on
+// such protocol.handle schemes, so every document in the session could read them.
 function registerDesktopSchemePrivilegesSync(): void {
   Electron.protocol.registerSchemesAsPrivileged([
     {
@@ -120,8 +114,8 @@ function registerDesktopSchemePrivilegesSync(): void {
         standard: true,
         secure: true,
         supportFetchAPI: true,
-        corsEnabled: true,
         stream: true,
+        allowServiceWorkers: true,
         // Custom schemes must opt into V8 caching; dev URLs serve changing code.
         codeCache: true,
       },
@@ -132,9 +126,14 @@ function registerDesktopSchemePrivilegesSync(): void {
         standard: true,
         secure: true,
         supportFetchAPI: true,
-        corsEnabled: true,
         stream: true,
+        allowServiceWorkers: true,
       },
+    },
+    {
+      // Agent HTML over RTC (ElectronRenderProtocol): one opaque origin per asset grant.
+      scheme: DESKTOP_RENDER_FRAME_SCHEME,
+      privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
     },
   ]);
 }
@@ -216,6 +215,10 @@ export const make = Effect.gen(function* () {
         Effect.try({
           try: () => {
             Electron.protocol.handle(input.scheme, async (request) => {
+              const url = new URL(request.url);
+              // The Service Worker serves /__f10/; a load it missed (Force Reload, sandboxed
+              // frames) must not get the SPA.
+              if (isAppReservedPath(url.pathname)) return new Response(null, { status: 404 });
               const custom = input.custom();
               const source = custom ?? input;
               const response = await runPromise(
@@ -246,11 +249,13 @@ export const make = Effect.gen(function* () {
                   },
                 });
               }
-              if ("assetDirectory" in source) {
-                response.headers.set("Content-Security-Policy", contentSecurityPolicy);
-                return response;
+              const served = "assetDirectory" in source ? response : withMutableHeaders(response);
+              served.headers.set("Content-Security-Policy", contentSecurityPolicy);
+              // An app update must reach the worker on its next update check.
+              if (url.pathname === SERVICE_WORKER_PATH) {
+                served.headers.set("Cache-Control", "no-cache");
               }
-              return withContentSecurityPolicy(response, contentSecurityPolicy);
+              return served;
             });
           },
           catch: (cause) => new ElectronProtocolRegistrationError({ scheme: input.scheme, cause }),

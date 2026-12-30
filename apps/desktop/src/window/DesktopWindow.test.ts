@@ -83,17 +83,16 @@ function makeFakeBrowserWindow() {
     id: 1,
     session: {
       setPermissionRequestHandler: vi.fn(),
-      availableSpellCheckerLanguages: ["en-GB", "en-US"],
-      getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
-      setSpellCheckerLanguages: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
       webRequest: {
         onBeforeSendHeaders: vi.fn(),
+        onHeadersReceived: vi.fn(),
       },
     },
     copyImageAt: vi.fn(),
     focus: vi.fn(),
     isDestroyed: vi.fn(() => false),
-    getURL: vi.fn(() => "t3code-dev://app/"),
+    getURL: vi.fn(() => "f10code-dev://app/"),
     getZoomLevel: vi.fn(() => zoomLevel),
     getZoomFactor: vi.fn(() => 1.2 ** zoomLevel),
     setZoomLevel: vi.fn((level: number) => {
@@ -434,7 +433,7 @@ describe("DesktopWindow", () => {
   });
 
   it("rejects renderer navigations whose origin only serializes as null", () => {
-    for (const applicationUrl of ["t3code://app/", "t3code-dev://app/"]) {
+    for (const applicationUrl of ["f10code://app/", "f10code-dev://app/"]) {
       assert.isTrue(
         DesktopWindow.isSameOriginRendererNavigation({
           applicationUrl,
@@ -444,21 +443,21 @@ describe("DesktopWindow", () => {
       );
     }
     for (const navigationUrl of [
-      "t3code://other/",
-      "t3code://app.example/",
-      "t3code://app:8080/",
-      "t3code://user@other/",
-      "t3code:app",
-      "t3code-dev://app/",
+      "f10code://other/",
+      "f10code://app.example/",
+      "f10code://app:8080/",
+      "f10code://user@other/",
+      "f10code:app",
+      "f10code-dev://app/",
       "file:///etc/passwd",
       "data:text/html,<p>hi</p>",
       "javascript:alert(1)",
       "about:blank",
-      "blob:t3code://app/0b5e2c4a",
+      "blob:f10code://app/0b5e2c4a",
     ]) {
       assert.isFalse(
         DesktopWindow.isSameOriginRendererNavigation({
-          applicationUrl: "t3code://app/",
+          applicationUrl: "f10code://app/",
           navigationUrl,
         }),
         navigationUrl,
@@ -679,11 +678,11 @@ describe("DesktopWindow", () => {
         // A reload keeps its page and gets the message; a new window opens at Settings.
         yield* openSettingsWhileLoading;
         assert.equal(fakeWindow.send.mock.calls.length, 2);
-        assert.equal(fakeWindow.loadURL.mock.lastCall?.[0], "t3code-dev://app/");
+        assert.equal(fakeWindow.loadURL.mock.lastCall?.[0], "f10code-dev://app/");
         yield* Ref.set(mainWindow, Option.none());
         yield* openSettingsWhileLoading;
         assert.equal(fakeWindow.send.mock.calls.length, 2);
-        assert.equal(fakeWindow.loadURL.mock.lastCall?.[0], "t3code-dev://app/#/settings");
+        assert.equal(fakeWindow.loadURL.mock.lastCall?.[0], "f10code-dev://app/#/settings");
       }).pipe(Effect.provide(layer));
     }),
   );
@@ -949,6 +948,7 @@ describe("DesktopWindow", () => {
           const webPreferences: Electron.WebPreferences = { preload: "/repo/elsewhere/other.cjs" };
           willAttachWebview({ preventDefault: () => {} }, webPreferences, {
             partition: "persist:t3code-preview-test",
+            src: "http://localhost:3000/",
           });
 
           assert.deepEqual(webPreferences.additionalArguments, expected);
@@ -960,6 +960,55 @@ describe("DesktopWindow", () => {
           );
         }).pipe(Effect.provide(layer));
       }),
+  );
+
+  // The server names a tab's first address, and Chromium opens it with the app's own rights.
+  it.effect("opens a webview only on a web page or a blank one", () =>
+    Effect.gen(function* () {
+      const fakeWindow = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fakeWindow.window,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const willAttachWebview = fakeWindow.webContentsListeners.get("will-attach-webview")!;
+        /** What the webview opens; null when it is refused. */
+        const attach = (src: string | undefined, partition = "persist:t3code-preview-test") => {
+          let prevented = false;
+          const params: Record<string, string | undefined> = { partition, src };
+          willAttachWebview({ preventDefault: () => void (prevented = true) }, {}, params);
+          return prevented ? null : (params.src ?? "let through");
+        };
+
+        for (const [src, opened] of [
+          ["http://localhost:3000/a?b#c", "http://localhost:3000/a?b#c"],
+          ["HTTPS://Example.com", "https://example.com/"],
+          ["about:blank", "about:blank"],
+          ["file:///home/u/gateway.json", null],
+          ["FILE:///home/u/gateway.json", null],
+          [" \tfi\nle:///home/u/gateway.json", null],
+          ["view-source:file:///home/u/gateway.json", null],
+          ["blob:file:///0a", null],
+          ["filesystem:http://localhost/temporary/a", null],
+          ["data:text/html,hi", null],
+          ["chrome://process-internals", null],
+          ["devtools://devtools/bundled/inspector.html", null],
+          ["about:gpu", null],
+          ["javascript:1", null],
+          ["f10code://app/", null],
+          ["/etc/passwd", null],
+          ["", null],
+          [undefined, null],
+        ] as const) {
+          assert.equal(attach(src), opened, src);
+        }
+        assert.isNull(attach("https://example.com/", "persist:other"));
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect("opens safe off-origin renderer navigations in the system browser", () =>
@@ -984,9 +1033,9 @@ describe("DesktopWindow", () => {
           return yield* Effect.die("will-navigate listener was not registered");
         }
         for (const [url, expectedPrevented] of [
-          ["t3code-dev://app/threads?id=1#latest", false],
-          ["t3code-dev://other/", true],
-          ["t3code://app/", true],
+          ["f10code-dev://app/threads?id=1#latest", false],
+          ["f10code-dev://other/", true],
+          ["f10code://app/", true],
         ] as const) {
           const preventDefault = vi.fn();
           willNavigate({ preventDefault }, url);
@@ -1083,6 +1132,21 @@ describe("DesktopWindow", () => {
           return callback.mock.lastCall?.[0];
         });
         assert.deepEqual(answers, [false, true]);
+        // Only top frames pass the `media` check that lifts mDNS hiding of ICE candidates.
+        const checkPermission = vi.mocked(
+          fakeWindow.window.webContents.session.setPermissionCheckHandler,
+        ).mock.lastCall?.[0];
+        if (!checkPermission) {
+          return yield* Effect.die("permission check handler was not registered");
+        }
+        const checks = [true, false].map((isMainFrame) =>
+          checkPermission(fakeWindow.window.webContents, "media", "http://127.0.0.1:3773", {
+            isMainFrame,
+            requestingUrl: "http://127.0.0.1:3773/",
+            embeddingOrigin: "http://127.0.0.1:3773",
+          }),
+        );
+        assert.deepEqual(checks, [true, false]);
       }).pipe(Effect.provide(layer));
     }),
   );

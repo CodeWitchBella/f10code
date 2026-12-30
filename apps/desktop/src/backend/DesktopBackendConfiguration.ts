@@ -29,8 +29,11 @@ import serverPackageJson from "../../../server/package.json" with { type: "json"
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { readServerFile, type ServerFileReadError } from "../app/readServerFile.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
+import * as DesktopGateway from "../gateway/DesktopGateway.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -172,7 +175,7 @@ const mergeWslEnv = (
 
 const logBackendObservabilitySettingsReadFailure = (
   settingsPath: string,
-  cause: PlatformError.PlatformError,
+  cause: ServerFileReadError,
 ) => {
   const error = new DesktopBackendObservabilitySettingsReadError({ settingsPath, cause });
   return Effect.logWarning(error).pipe(
@@ -222,13 +225,12 @@ const resolveResourceMonitorPath = Effect.fn(
 });
 
 const readPersistedBackendObservabilitySettings = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const raw = yield* fileSystem.readFileString(environment.serverSettingsPath).pipe(
+  const raw = yield* readServerFile(environment.serverSettingsPath).pipe(
     Effect.asSome,
     Effect.catchTags({
-      PlatformError: (cause) =>
-        cause.reason._tag === "NotFound"
+      ServerFileReadError: (cause) =>
+        cause.missing
           ? Effect.succeedNone
           : logBackendObservabilitySettingsReadFailure(environment.serverSettingsPath, cause).pipe(
               Effect.as(Option.none()),
@@ -260,7 +262,6 @@ const readBackendObservabilitySettings = Effect.gen(function* () {
 interface SharedBootstrapInput {
   readonly bootstrapToken: string;
   readonly bootstrapSecret: string;
-  readonly observabilitySettings: BackendObservabilitySettings;
   readonly hostScope: string;
 }
 
@@ -278,13 +279,13 @@ const readOrCreateHostScope = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const random = yield* SecureRandom.SecureRandom;
-  const scopePath = environment.path.join(environment.stateDir, HOST_SCOPE_FILE_NAME);
+  const scopePath = environment.path.join(environment.mainPrivateDir, HOST_SCOPE_FILE_NAME);
   const existing = (yield* fileSystem
     .readFileString(scopePath)
     .pipe(Effect.orElseSucceed(() => ""))).trim();
   if (HOST_SCOPE_PATTERN.test(existing)) return existing;
   const scope = Hex.encode(yield* random.randomBytes(16).pipe(Effect.orDie));
-  yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true }).pipe(
+  yield* fileSystem.makeDirectory(environment.mainPrivateDir, { recursive: true }).pipe(
     Effect.andThen(fileSystem.writeFileString(scopePath, scope)),
     Effect.catch((cause) =>
       Effect.logWarning("Could not persist the desktop host scope.", { cause }),
@@ -537,6 +538,8 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       readonly cliPath: Option.Option<string>;
       readonly shellEnvironmentPrepared: boolean;
       readonly desktopAppUpdate: boolean;
+      readonly serverInFlatpakSandbox: boolean;
+      readonly gateway: DesktopGateway.GatewayLaunch | null;
     },
   ): Effect.fn.Return<
     DesktopBackendManager.DesktopBackendStartConfig,
@@ -548,16 +551,23 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     const backendExposure = yield* serverExposure.backendConfig;
     const hostEnv = yield* HostProcess.Environment;
 
+    // Under a gateway the window pairs over RTC: no bootstrap credential, no LAN or Tailscale
+    // exposure. The empty token still marks the server as the desktop's, which restarts it.
+    const gateway = input.gateway;
     const bootstrap = {
       mode: "desktop" as const,
       noBrowser: true,
       port: backendExposure.port,
       t3Home: environment.baseDir,
-      host: backendExposure.bindHost,
-      desktopBootstrapToken: input.bootstrapToken,
-      desktopBootstrapSecret: input.bootstrapSecret,
+      ...(gateway === null
+        ? {
+            host: backendExposure.bindHost,
+            desktopBootstrapToken: input.bootstrapToken,
+            desktopBootstrapSecret: input.bootstrapSecret,
+            tailscaleServeEnabled: backendExposure.tailscaleServeEnabled,
+          }
+        : { host: "127.0.0.1", desktopBootstrapToken: "", tailscaleServeEnabled: false }),
       shellEnvironmentPrepared: input.shellEnvironmentPrepared,
-      tailscaleServeEnabled: backendExposure.tailscaleServeEnabled,
       tailscaleServePort: backendExposure.tailscaleServePort,
       desktopTelemetryFd: 4,
       desktopTelemetryControlFd: 5,
@@ -568,10 +578,47 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         onNone: () => ({}),
         onSome: (resourceMonitorPath) => ({ resourceMonitorPath }),
       }),
-      ...buildObservabilityFragment(input.observabilitySettings),
+      // No telemetry URLs: this server inherits the environment's and reads the saved ones from the
+      // same data folder, and a copy would bring back one removed since when a gateway restarts it.
     };
 
-    return {
+    const underGateway = (
+      config: DesktopBackendManager.DesktopBackendStartConfig,
+    ): DesktopBackendManager.DesktopBackendStartConfig =>
+      gateway === null
+        ? config
+        : {
+            ...config,
+            executablePath: gateway.binary,
+            args: DesktopGateway.gatewayArgs(gateway, config),
+            gatewayParentFd: DesktopGateway.GATEWAY_PARENT_FD,
+          };
+
+    // The server archive; it inherits the sandbox's environment, so the manifest's
+    // CLAUDE_CONFIG_DIR stays the Claude driver's default home (and the gateway sees
+    // XDG_CONFIG_HOME, which places the user data it hides from Node).
+    if (input.serverInFlatpakSandbox) {
+      return underGateway({
+        executablePath: DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
+        args: ["--bootstrap-fd", "3"],
+        entryPath: DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
+        cwd: environment.backendCwd,
+        env: {
+          ...backendChildEnvPatch(),
+          T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
+          T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
+          [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
+        },
+        extendEnv: true,
+        bootstrap,
+        bootstrapDelivery: "fd3",
+        httpBaseUrl: backendExposure.httpBaseUrl,
+        captureOutput: true,
+        preflightFailure: Option.none(),
+      });
+    }
+
+    return underGateway({
       executablePath: process.execPath,
       // Packaged builds have a separate cache; --require prevents cache settings leaking to provider subprocesses.
       args: [
@@ -596,7 +643,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       httpBaseUrl: backendExposure.httpBaseUrl,
       captureOutput: true,
       preflightFailure: Option.none(),
-    } satisfies DesktopBackendManager.DesktopBackendStartConfig;
+    });
   },
 );
 
@@ -610,6 +657,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
     readonly port: number;
     readonly distro: string | null;
     readonly readiness: LaunchReadiness;
+    readonly observabilitySettings: BackendObservabilitySettings;
     readonly hostTailscaleServe?: DesktopBackendManager.DesktopBackendStartConfig["hostTailscaleServe"];
   },
 ): Effect.fn.Return<
@@ -858,17 +906,17 @@ export const make = Effect.gen(function* () {
       bootstrapSecret,
       yield* Clock.currentTimeMillis,
     ).pipe(Effect.provideService(Mac.Mac, mac));
-    const observabilitySettings = yield* readBackendObservabilitySettings.pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
-    );
     return {
       bootstrapToken,
       bootstrapSecret,
-      observabilitySettings,
       hostScope: yield* hostScope,
     } satisfies SharedBootstrapInput;
   });
+
+  const observabilitySettings = readBackendObservabilitySettings.pipe(
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+  );
 
   const buildWslPrimaryConfig = Effect.gen(function* () {
     const backendExposure = yield* serverExposure.backendConfig;
@@ -882,6 +930,7 @@ export const make = Effect.gen(function* () {
       port: backendExposure.port,
       distro: persistedSettings.wslDistro,
       readiness: yield* makeLaunchReadiness,
+      observabilitySettings: yield* observabilitySettings,
       hostTailscaleServe: {
         tailscaleServeEnabled: backendExposure.tailscaleServeEnabled,
         tailscaleServePort: backendExposure.tailscaleServePort,
@@ -905,16 +954,66 @@ export const make = Effect.gen(function* () {
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
     const shellEnvironmentPrepared = yield* shellEnvironment.installIntoProcess;
+    const gateway = yield* resolvePrimaryGateway;
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
       cliPath,
       shellEnvironmentPrepared,
+      serverInFlatpakSandbox: environment.serverInFlatpakSandbox,
+      gateway,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),
     }).pipe(
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
       Effect.provideService(DesktopServerExposure.DesktopServerExposure, serverExposure),
     );
+  });
+
+  // The gateway refuses a `--state` through a symlink (e.g. Silverblue's /home → /var/home).
+  // On failure the unresolved path goes through and the gateway names the problem.
+  const realDirectory = (dir: string, mode?: number) =>
+    fileSystem
+      .makeDirectory(dir, { recursive: true, ...(mode === undefined ? {} : { mode }) })
+      .pipe(
+        Effect.andThen(fileSystem.realPath(dir)),
+        Effect.orElseSucceed(() => dir),
+      );
+  // Only the server's base is resolved: a sandboxed server could make its state folder a link to
+  // one of main's, whose parent the fence would then let it write.
+  const resolveGatewayStatePaths = (launch: DesktopGateway.GatewayLaunch) =>
+    Effect.all({
+      stateDir: realDirectory(launch.stateDir, 0o700),
+      nodeStateDir: realDirectory(environment.path.dirname(launch.nodeStateDir)).pipe(
+        Effect.map((base) =>
+          environment.path.join(base, environment.path.basename(launch.nodeStateDir)),
+        ),
+      ),
+    }).pipe(Effect.map((dirs) => ({ ...launch, ...dirs })));
+
+  const resolvePrimaryGateway = Effect.gen(function* () {
+    const launch = DesktopGateway.resolveGatewayLaunch({
+      platform: environment.platform,
+      isDevelopment: environment.isDevelopment,
+      serverInFlatpakSandbox: environment.serverInFlatpakSandbox,
+      homeDirectory: environment.homeDirectory,
+      rootDir: environment.rootDir,
+      baseDir: environment.baseDir,
+      stateDir: environment.stateDir,
+      env: yield* HostProcess.Environment,
+      join: (...segments) => environment.path.join(...segments),
+    });
+    if (launch === null) return launch;
+    if (
+      !launch.dev ||
+      (yield* fileSystem.exists(launch.binary).pipe(Effect.orElseSucceed(() => false)))
+    ) {
+      return yield* resolveGatewayStatePaths(launch);
+    }
+    yield* Effect.logWarning(
+      "No dev gateway, so the window uses its direct route: run `vp run gateway` to build it.",
+      { binary: launch.binary },
+    );
+    return null;
   });
 
   // Resolve on each restart so toggling wsl-only takes effect without recreating the pool.
@@ -959,7 +1058,12 @@ export const make = Effect.gen(function* () {
       function* (input) {
         const shared = yield* sharedInputs;
         const readiness = yield* makeLaunchReadiness;
-        return yield* resolveWslStartConfig({ ...shared, ...input, readiness }).pipe(
+        return yield* resolveWslStartConfig({
+          ...shared,
+          ...input,
+          readiness,
+          observabilitySettings: yield* observabilitySettings,
+        }).pipe(
           Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
           Effect.provideService(DesktopWslEnvironment.DesktopWslEnvironment, wslEnvironment),
           Effect.provideService(DesktopWslServerTree.DesktopWslServerTree, wslServerTree),
