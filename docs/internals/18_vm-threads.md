@@ -1131,6 +1131,9 @@ made with the disk. They are on the host because the guest could otherwise claim
 - **An open guest shell holds a lease**, so the runner closes a script's shell when it ends, whatever its
   exit code. A creation script's history stays for the next time its terminal is opened.
 - **A settle script may start a VM but never makes a disk**: `ensure` with `needs: "disk"`.
+- **`openPty` has its own time limit in the runtime.** The terminal manager opens a shell uninterruptibly, so
+  a guest that never answers would otherwise hold Cancel, Stop and the server's one settle slot, and
+  a timeout around the manager couldn't end it.
 
 ## Proving a change
 

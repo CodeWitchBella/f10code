@@ -86,14 +86,14 @@ A [project action](./t3-json.md#project-actions-scripts) can prepare each thread
 - **Run when a new thread's VM is ready** runs it in `/workspace` when the VM has the thread's branch, for example to install dependencies or build. The agent starts right away, or after the action with **Wait for it to finish before the agent starts**.
 - **Run in the thread's VM when the thread settles** runs it each time, for example to stop a service or upload a report.
 
-Use **Setup** for tools: it runs once for the project, as root. An action runs in every new VM, as the user `agent`.
+Use **Setup** for tools: it runs once for the project, as root. An action runs in every new VM, as the user `agent`. A `t3.json` written for T3 Code may already have such actions: they run in the VM here, so a tool they call has to be installed there.
 
 - The action on creation runs once per VM. Stopping, hibernating or restarting doesn't bring it back; after **Delete VM**, the next message runs it again in the new VM. Threads that work in the same checkout don't run it again, and one with a worktree of its own there runs neither kind.
 - The conversation shows its progress and last lines, with **Open terminal** for the rest and **Cancel** while the agent waits for it.
-- If the agent waits and the action fails or is cancelled, the turn fails with the exit code. Fix it, then send another message to run it again in the same VM. If the agent doesn't wait, it carries on, and the thread shows that the action failed.
-- If the VM or F10 Code stops in the middle, the action starts over, so write it to work on files a first try left behind.
+- If the agent waits and the action fails or is cancelled, the turn fails and says why, with the exit code if there is one. Fix it, then send another message to run it again in the same VM. If the agent doesn't wait, it carries on, and the thread shows that the action failed.
+- If the VM or F10 Code stops in the middle, the action starts over, so write it to work on files a first try left behind. If the agent didn't wait, that happens with your next message, on top of what the agent has changed since.
 - It has the project's [network allowlist](#network-allowlist) and [credentials](#network-credentials), and only files that are in the repository: a `.env` from your computer isn't there. `T3CODE_PROJECT_ROOT` and `T3CODE_WORKTREE_PATH` are both the thread's folder in the VM.
-- A settling thread starts its stopped or hibernated VM for the action, which is ended after 5 minutes. Threads that share a VM run it once all of them are settled. Archived threads and deleted VMs skip it.
+- A settling thread starts its stopped or hibernated VM for the action. Both together get 5 minutes, then the action is ended. Threads that share a VM's checkout run it once, when none of them is open any more. An archived thread doesn't run it, and without a VM it is skipped.
 
 ## Isolated VMs on Ubuntu
 
