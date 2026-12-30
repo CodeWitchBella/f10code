@@ -6,7 +6,7 @@
     <title>An inbox for Claude's work · F10 Code</title>
     <meta
       name="description"
-      content="F10 Code is a Linux app for Claude Code. Hand off tasks, each in its own VM, and check them when they're done or need you."
+      content="F10 Code is a Linux app for Claude Code. Send Claude an idea or a ticket. It comes back done, and you decide: merge, drop, review or send it back."
     />
     <link rel="canonical" href="https://f10code.app/interface" />
     <meta property="og:type" content="website" />
@@ -15,7 +15,7 @@
     <meta property="og:title" content="An inbox for Claude's work" />
     <meta
       property="og:description"
-      content="Hand off tasks and check them when they're done or need you."
+      content="Send Claude an idea or a ticket. It comes back done, and you decide what happens next."
     />
     <meta property="og:image" content="https://f10code.app/img/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -179,6 +179,10 @@
         padding-top: 56px;
       }
 
+      .lede.more {
+        margin-top: 40px;
+      }
+
       .points {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -328,22 +332,6 @@
         padding: 0 8px;
         background: var(--blue);
         color: var(--white);
-      }
-      .steps {
-        margin: 0;
-        padding: 20px 28px 20px 60px;
-        background: var(--box);
-        color: var(--white);
-      }
-      .steps li {
-        padding: 8px 0;
-      }
-      .steps li::marker {
-        color: var(--yellow);
-        font-weight: 700;
-      }
-      .steps b {
-        color: var(--yellow);
       }
       .times {
         margin: 0;
@@ -600,12 +588,12 @@
       <section class="intro">
         <div class="wrap">
           <h1>
-            <span>An inbox for</span> <span><em>Claude's work</em></span>
+            <span>Just send it.</span> <span><em>It comes back.</em></span>
           </h1>
           <p class="lede">
-            F10 Code is a Linux app for Claude Code. Give Claude a task and do something else. When
-            it's done or has a question, it comes back to the top of the list. Check it, answer or
-            settle it, and go to the next one.
+            You have an idea, a ticket or a request from someone. Send it to Claude and do something
+            else. When the work is done, it's back in your inbox and you decide: merge it, drop it,
+            have it reviewed or send it back. F10 Code is a Linux app for Claude Code.
           </p>
           <div
             class="app"
@@ -617,7 +605,7 @@
               <p class="group">Active</p>
               <label
                 ><input type="radio" name="thread" id="t-pr" checked /><b>Fix the CSV export</b
-                ><small>pull request ready</small></label
+                ><small>from a ticket, pull request ready</small></label
               >
               <label
                 ><input type="radio" name="thread" id="t-chart" /><b>Which plan sells best?</b
@@ -638,15 +626,15 @@
             </fieldset>
             <div class="pane p-pr">
               <p class="you">
-                The export drops the last row. Fix it, open a pull request and wait for the checks.
+                New ticket: "The export is missing the last row." Find the cause, fix it, open a
+                pull request and wait for the checks.
               </p>
-              <p class="file">screenshot.png</p>
               <p>Found it: the loop stopped one row early. I added a test for that.</p>
               <div class="card ask">
                 <p><strong>Keep the last row in the CSV export</strong></p>
                 <p>#42, all checks passed</p>
               </div>
-              <p>One check failed at first, so I fixed that too. It's ready for your review.</p>
+              <p>One check failed at first, so I fixed that too. It's ready for you.</p>
             </div>
             <div class="pane p-chart">
               <p class="you">Which plan brings in the most money?</p>
@@ -701,61 +689,68 @@
         </div>
       </section>
 
-      <section id="hand-off">
+      <section id="send">
         <div class="wrap">
-          <h2>Hand it off and look away</h2>
+          <h2>Send it</h2>
           <p class="lede">
-            Claude works in a VM, without your files or logins. So it doesn't ask before every
-            command, and you don't have to sit and watch.
+            It doesn't have to be a good prompt yet. If something is on your mind or in your way,
+            send it. You can sort it out when it comes back.
           </p>
           <div class="points">
             <div>
-              <h3>Start the next one</h3>
+              <h3>An idea</h3>
               <p>
-                Each task gets a VM and a Git branch of its own. Files, ports and databases don't
-                clash, even with several tasks in the same project.
-              </p>
-            </div>
-            <div>
-              <h3>Send it as it is</h3>
-              <p>
-                Type it or say it. Add a screenshot, a log or a PDF. Thought of something else? Send
+                Type it or say it, from your computer or your phone. Thought of something else? Send
                 another message while Claude works.
               </p>
             </div>
             <div>
-              <h3>Put it on a schedule</h3>
+              <h3>A request from someone</h3>
               <p>
-                Some work is the same every week. Write it down once, and each run starts in a VM. A
-                check that finds nothing settles by itself, so you only see the ones that found
-                something.
+                Paste their message. Add the screenshot, the log or the PDF they sent you. Claude
+                can start before you've looked into it yourself.
+              </p>
+            </div>
+            <div>
+              <h3>Or don't even send it</h3>
+              <p>
+                A new ticket or a failed build can start a thread through a webhook, with its text
+                in the prompt. Regular work can start on a schedule. You first see it when Claude
+                has been through it.
+              </p>
+              <p>
+                For webhooks from the internet, such as GitHub's, you need a public address that
+                forwards to F10 Code.
               </p>
             </div>
             <dl class="times shadow">
               <div>
+                <dt>When a bug is reported</dt>
+                <dd>Find the cause, fix it and open a pull request</dd>
+              </div>
+              <div>
+                <dt>When the nightly build fails</dt>
+                <dd>Read the log and find out why</dd>
+              </div>
+              <div>
                 <dt>Every Monday, 7:00</dt>
                 <dd>Update the dependencies and open a pull request</dd>
-              </div>
-              <div>
-                <dt>Every day, 8:30</dt>
-                <dd>Look for new failures in last night's tests</dd>
-              </div>
-              <div>
-                <dt>Tomorrow, 9:00</dt>
-                <dd>Remove the old feature flag</dd>
               </div>
             </dl>
           </div>
         </div>
       </section>
 
-      <section id="come-back">
+      <section id="work">
         <div class="wrap">
-          <h2>It comes back when it needs you</h2>
+          <h2>Claude takes it from there</h2>
           <p class="lede">
-            Threads that are still running wait in their own part of the list. A thread moves back
-            to the top when it's done, fails or has a question.
+            Each task gets a VM and a Git branch of its own, without your files or logins. So Claude
+            doesn't ask before every command, and you can send the next task right away. It writes
+            the code and runs the tests. Ask for a pull request on GitHub, and it also fixes the
+            checks that fail.
           </p>
+          <p class="lede more">It comes back early only when it needs something from you:</p>
           <div class="points">
             <div>
               <div
@@ -783,7 +778,7 @@
                 <p>api.billing.example</p>
                 <span class="fake main">Give to this VM</span><span class="fake">Decline</span>
               </div>
-              <h3>A login it needs</h3>
+              <h3>A login</h3>
               <p>
                 Paste the key into the app, not the chat. F10 Code adds it to requests for that
                 host, outside the VM. Claude can use it but never sees it.
@@ -793,12 +788,56 @@
         </div>
       </section>
 
-      <section id="check">
+      <section id="decide">
         <div class="wrap">
-          <h2>Check it right there</h2>
+          <h2>It's back. What now?</h2>
           <p class="lede">
-            Claude says it's done. Is it? The diff, the page and the files open beside the
-            conversation, so you can look without switching windows.
+            The thread is at the top of your list again. Now it's your turn, and most of the time
+            it's one of these four.
+          </p>
+          <div class="points">
+            <div>
+              <h3>Merge it</h3>
+              <p>
+                It's good. Merge the pull request in the app or on GitHub, and the thread settles by
+                itself.
+              </p>
+            </div>
+            <div>
+              <h3>Drop it</h3>
+              <p>
+                It wasn't such a good idea after all. Close the pull request or settle the thread.
+                Claude worked in a VM, so there's nothing to clean up in your project folder.
+              </p>
+            </div>
+            <div>
+              <h3>Have it reviewed</h3>
+              <p>
+                You're not sure yet. Ask for a second Claude to go through the change, in the same
+                VM or a new one. Or request a review from a person on your team.
+              </p>
+            </div>
+            <div>
+              <h3>Send it back</h3>
+              <p>
+                It's close. Say what's missing, or select lines in the diff and comment on them.
+                Your comments go to Claude in one message, and it gets back to work.
+              </p>
+            </div>
+          </div>
+          <p class="lede more">
+            Can't decide today? Snooze it, and it comes back at the time you pick. Settled threads
+            move to the bottom, where you can still find them. Send a message to open one again.
+          </p>
+        </div>
+      </section>
+
+      <section id="look">
+        <div class="wrap">
+          <h2>See enough to decide</h2>
+          <p class="lede">
+            Claude says it's done. Is it? What it made opens beside the conversation, so you can
+            look for yourself.
           </p>
           <div class="points">
             <div>
@@ -811,11 +850,8 @@
                 <span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.map(toLine).join("\n");</span
                 ><span>&nbsp;&nbsp;}</span>
               </div>
-              <h3>Comment on the code</h3>
-              <p>
-                Select lines in the diff and write what's wrong. Your comments from all the files go
-                to Claude in one message.
-              </p>
+              <h3>Read the diff</h3>
+              <p>See what changed, and leave a comment on the line it's about.</p>
             </div>
             <div>
               <div
@@ -851,8 +887,8 @@
             <div>
               <h3>Look at the chart</h3>
               <p>
-                Ask which plan sells best and Claude can answer with a chart. Diagrams, mockups,
-                images and PDFs show up in the thread too.
+                Not everything ends in code. Ask which plan sells best and Claude can answer with a
+                chart. Diagrams, mockups, images and PDFs show up in the thread too.
               </p>
             </div>
             <div>
@@ -866,48 +902,9 @@
         </div>
       </section>
 
-      <section id="settle">
-        <div class="wrap">
-          <h2>Settle it and move on</h2>
-          <p class="lede">
-            You open a thread to finish with it. Answer the question, ask for a change or merge the
-            pull request, then go to the next one.
-          </p>
-          <div class="points">
-            <div>
-              <h3>From request to merge</h3>
-              <p>
-                Claude can push its branch, open a pull request on GitHub and wait for the checks.
-                If one fails, it reads the log and fixes the problem. You review and merge, in the
-                app or on GitHub.
-              </p>
-              <p>On other Git hosts it pushes the branch, and you open the pull request.</p>
-            </div>
-            <ol class="steps shadow">
-              <li>Claude writes the code and runs the tests</li>
-              <li>It opens a pull request</li>
-              <li>It waits for the checks and fixes what fails</li>
-              <li><b>You</b> review and merge</li>
-              <li>The thread settles by itself</li>
-            </ol>
-            <div>
-              <h3>Settled threads stay out of the way</h3>
-              <p>
-                They move to the bottom, where you can still find them by title, branch or anything
-                written in them. Send a message and the thread is open again.
-              </p>
-            </div>
-            <div>
-              <h3>Not now? Snooze it</h3>
-              <p>It comes back at the time you pick, or earlier if Claude has a question.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section id="devices">
         <div class="wrap">
-          <h2>Bring the list with you</h2>
+          <h2>Send and decide from anywhere</h2>
           <p class="lede">
             There's a desktop app for Linux and an app for Android, and it works in a browser. They
             all show the same threads.
@@ -1003,10 +1000,10 @@
       </div>
     </footer>
     <nav class="keys" aria-label="Sections">
-      <a href="#hand-off"><kbd>1</kbd><span>Hand off</span></a>
-      <a href="#come-back"><kbd>2</kbd><span>Come back</span></a>
-      <a href="#check"><kbd>3</kbd><span>Check</span></a>
-      <a href="#settle"><kbd>4</kbd><span>Settle</span></a>
+      <a href="#send"><kbd>1</kbd><span>Send</span></a>
+      <a href="#work"><kbd>2</kbd><span>Work</span></a>
+      <a href="#decide"><kbd>3</kbd><span>Decide</span></a>
+      <a href="#look"><kbd>4</kbd><span>Look</span></a>
       <a href="#devices"><kbd>5</kbd><span>Devices</span></a>
       <a href="#questions"><kbd>6</kbd><span>Questions</span></a>
       <a href="/#install"><kbd>F10</kbd><span>Install</span></a>
