@@ -430,7 +430,10 @@ a failed launch would work on the old one.
   (paths, launch arguments, settings files) except the user config below, read guest state only
   from the mirror, and skip host process tracking. The Claude
   adapter's [`ClaudeVm.ts`](../../apps/server/src/orchestration-v2/Adapters/ClaudeVm.ts) is the
-  reference. Its session shadows the adapter's readers of the host's Claude config with VM
+  reference, and [`CodexVm.ts`](../../apps/server/src/orchestration-v2/Adapters/CodexVm.ts) shows the other way: upstream's
+  adapter stays as it is, and what it asks of its app-server is rebuilt from an allowlist, so a
+  method or config key upstream adds stays out of the guest until someone adds it there. Its app-server serves one
+  thread, not an instance's, because two threads can be in different VMs. Claude's session shadows the adapter's readers of the host's Claude config with VM
   stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
   join it, since nothing else keeps it from a VM thread. One host read stays outside on purpose: bypass availability (a host ban on bypass still downgrades a VM thread's bypass request, and the downgrade respects a host auto ban). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
@@ -517,6 +520,12 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   be the exception to a wildcard of the other. Never match one list alone: ask `vmHostReach`.
   A client may lose a draft's choices only where the user sees it before sending, so load balancing
   never moves a draft that has some.
+- **Codex's route opens two requests of ChatGPT's API, by exact method and path**
+  ([`codexRoute.ts`](../../packages/vm-firecracker/src/codexRoute.ts)). The host's login can do far
+  more there than run a model, so don't open a path by prefix. The guest's login is a placeholder
+  without an account id, and only the host names the account. Never pass on a 401: Codex would try to renew the
+  placeholder. Codex asks for a WebSocket first, by `CONNECT` although it is plain HTTP; answering
+  that tunnel with a 426 sends it to HTTP at once, while a refused tunnel costs each turn seconds.
 - **Losing access closes what is open.** On every change of settings or a thread's own access the
   proxy checks its open connections again and closes those to hosts now off, those that sent a
   credential the host no longer gets, and those that may be uploading to a host now download only. A connection made while that runs checks itself. Pages drawn on
@@ -880,11 +889,13 @@ folder an interrupted download left half-made is completed, never booted.
 - **VM starts wait for it.** A start holds while the image downloads and refuses one the server
   can't complete, so a guest never runs units or scripts from another server version.
 
-Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
+Neither the thread's agent program nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
 holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
 ([`guestAgentDrive.ts`](../../packages/vm-firecracker/src/guestAgentDrive.ts)), and one
 for one Claude version from `<T3 home>/vm/claude`
-([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Claude update, or a T3 Code update that
+([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Codex thread's VM gets Codex's drive
+([`codexDrives.ts`](../../packages/vm-firecracker/src/codexDrives.ts)) in the same slot instead,
+still mounted at `/opt/claude`: the image names that place. A Claude update, or a T3 Code update that
 changes only the agent, needs no new image, and the agent a VM runs is always the server's own.
 A VM with Claude may get one more, after Claude's: the user's config ([Fail closed](#fail-closed)),
 which `t3-user-config` mounts at `/opt/claude-user` and binds over the agent's `~/.claude` before
@@ -905,6 +916,8 @@ the guest agent starts.
   older host version runs the pin without asking for a signature. Drives made before signatures
   were checked have the old name (`<version>.sqfs`, now `<version>.verified.sqfs`); sweeps remove
   them, so none is ever booted.
+- **Codex runs our pin, never the host's version.** Its checksum ships with the server, and the host's
+  own Codex is never asked: guest and host are different installs. A mismatch blocks the VM start.
 - **The agent's drive comes before Claude's.** The guest's mount units name drives by order: a
   setup image and its home come between them, and the kernel's `t3.setup=` and `t3.home=` arguments
   tell the guest they are there (`t3-claude-generator`). VMs without Claude (the runtime's own tests) have no drive for it.
@@ -1065,13 +1078,13 @@ memory then belongs to one moment of its data disk.
   the directory first.
 - **A thread says when its VM lost what ran in it.** Each start leaves an `unstopped` file in the
   thread directory. A stop somebody asked for removes it, and so does a hibernate that finds no
-  process of the agent user outside Claude's own session. A cold boot that finds it writes a notice,
+  process of the agent user outside the session of the program in `/opt/claude`. A cold boot that finds it writes a notice,
   whatever ended the VM. A new way to stop a VM for the user must remove it too.
 - **A restore resets vsock.** It drops guest agent connections and guest connections through the
   proxy socket (so does starting any snapshot, made or not: a VM that runs on after one reattaches
   its persistent processes), so an idle VM hibernates only when it has neither: agent connections hold runtime
   leases, and the proxy counts connections. A new channel across vsock must be counted the same
-  way, or hibernation silently cuts it. The exception is a persistent process (VM Claude): its
+  way, or hibernation silently cuts it. The exception is a persistent process (VM Claude or Codex): its
   agent session is detachable, so it holds a lease only while awake and is reattached by id after
   a restore, and connections to `mcp.t3.internal`, only ever Claude's, don't count either (its
   `subscriptions/listen` stream and a user server's event stream stay open for as long as it
@@ -1194,6 +1207,12 @@ on x64 only and without a real Claude:
   one and you must change the other. Released servers only talk to `api.anthropic.com`, and
   nothing in the product may learn another address or trust its certificate, so the host must
   send that name to 127.0.0.1 and let the user listen on 443. That is easy on a throwaway runner and wrong on your own computer.
+
+No server offers Codex in VM threads yet, so `vm:prove` can't cover it. `vp run vm:prove:codex`
+([`codex.ts`](../../scripts/vm-prove/codex.ts)) does, against a scripted ChatGPT and with a made-up
+login. Its server is an entry of its own ([`vm-codex`](../../apps/server/scripts/vm-codex/server.ts)) that
+provides `VmCodexScript`. Never let a flag, setting or variable of a real server provide that: it
+sends logins to another address. Run it after changing Codex's drive, route or `CodexVm.ts`.
 
 For a free turn in a VM, dev servers have the `vmReplay` provider instance
 ([replay.ts](../../apps/server/scripts/vm-replay/replay.ts)): the guest is unchanged, and the proxy's

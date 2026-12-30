@@ -320,16 +320,19 @@ const SERVER_PROBLEMS = {
   "websocket-ticket": "it issued no WebSocket ticket",
 } as const;
 
-class VmProveServerError extends Schema.TaggedError<VmProveServerError>()("VmProveServerError", {
-  problem: Schema.Literals(["exited", "start-timeout", "session-token", "websocket-ticket"]),
-  cause: Schema.optional(Schema.Defect()),
-}) {
+export class VmProveServerError extends Schema.TaggedError<VmProveServerError>()(
+  "VmProveServerError",
+  {
+    problem: Schema.Literals(["exited", "start-timeout", "session-token", "websocket-ticket"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
   override get message(): string {
     return `The temporary T3 server failed: ${SERVER_PROBLEMS[this.problem]}.`;
   }
 }
 
-class VmProveVmUnavailableError extends Schema.TaggedError<VmProveVmUnavailableError>()(
+export class VmProveVmUnavailableError extends Schema.TaggedError<VmProveVmUnavailableError>()(
   "VmProveVmUnavailableError",
   { reason: Schema.optional(Schema.String) },
 ) {
@@ -482,7 +485,7 @@ const base64Lines = (data: string) =>
 
 const toJson = (value: unknown) => JSON.stringify(value);
 
-const randomId = SecureRandom.SecureRandom.pipe(
+export const randomId = SecureRandom.SecureRandom.pipe(
   Effect.flatMap((random) => random.uuidV4()),
   Effect.map((uuid) => uuid.replaceAll("-", "")),
   Effect.provide(NodeCrypto.layer),
@@ -513,7 +516,7 @@ const exec = Effect.fn("vmProve.exec")(function* (
   return { stdout, stderr, exitCode: Number(exitCode) };
 }, Effect.scoped);
 
-const checkHost = Effect.fn("vmProve.checkHost")(function* () {
+export const checkHost = Effect.fn("vmProve.checkHost")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const architecture = yield* HostProcess.Architecture;
   if (
@@ -559,7 +562,7 @@ const ClaudeCredentialsFile = Schema.fromJsonString(
   }),
 );
 const decodeClaudeCredentials = Schema.decodeUnknownEffect(ClaudeCredentialsFile);
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+export const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const base64Url = (value: string) => Buffer.from(value, "utf8").toString("base64url");
 const fromBase64Url = (value: string) => Buffer.from(value, "base64url").toString("utf8");
@@ -678,7 +681,7 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
 });
 
 /** The project (with a bare origin and an untracked decoy secret) and another project. */
-const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) {
+export const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = yield* HostProcess.Environment;
@@ -772,7 +775,7 @@ const vmHomes = Effect.fn("vmProve.vmHomes")(function* (base: string) {
 });
 
 /** The VM units this run's server recorded, read with the runtime's own record format. */
-const readVmRecords = Effect.fn("vmProve.readVmRecords")(function* (base: string) {
+export const readVmRecords = Effect.fn("vmProve.readVmRecords")(function* (base: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const records = [];
@@ -789,7 +792,7 @@ const readVmRecords = Effect.fn("vmProve.readVmRecords")(function* (base: string
 });
 
 /** What a restarted server does: stop the VM units a gone server left, by its records only. */
-const reapVms = Effect.fn("vmProve.reapVms")(function* (base: string) {
+export const reapVms = Effect.fn("vmProve.reapVms")(function* (base: string) {
   const fs = yield* FileSystem.FileSystem;
   for (const home of yield* vmHomes(base)) {
     if (!(yield* fs.exists(home.threads).pipe(Effect.orElseSucceed(() => false)))) continue;
@@ -904,7 +907,7 @@ const mountPoints = (mountinfo: string) =>
 const isSlotName = (name: string) => /^[0-9]{5}$/u.test(name);
 
 /** The processes under `root` (its pid included), by pid, with their names, from /proc. */
-const descendants = Effect.fn("vmProve.descendants")(function* (root: number) {
+export const descendants = Effect.fn("vmProve.descendants")(function* (root: number) {
   const fs = yield* FileSystem.FileSystem;
   const pids = (yield* fs.readDirectory("/proc").pipe(Effect.orElseSucceed(() => []))).filter(
     (name) => /^[0-9]+$/u.test(name),
@@ -1529,11 +1532,13 @@ const RuntimeState = Schema.fromJsonString(
 const decodeRuntimeState = Schema.decodeUnknownEffect(RuntimeState);
 
 /** From this checkout's source, or a packaged one: `packaged` is its `t3`. */
-const startServer = Effect.fn("vmProve.startServer")(function* (input: {
+export const startServer = Effect.fn("vmProve.startServer")(function* (input: {
   readonly base: string;
   readonly packaged: string | undefined;
   readonly scripted: ScriptedClaude | undefined;
   readonly logFile: string | undefined;
+  /** What runs from source instead of `bin.ts`, and what it gets in its environment. */
+  readonly source?: { readonly entry: string; readonly env: Record<string, string> };
 }) {
   const { base, packaged, logFile } = input;
   const fs = yield* FileSystem.FileSystem;
@@ -1556,6 +1561,7 @@ const startServer = Effect.fn("vmProve.startServer")(function* (input: {
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
     T3CODE_VM_IDLE_TIMEOUT_SECONDS: String(VM_IDLE_SECONDS),
     T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS: String(CLAUDE_SESSION_IDLE_SECONDS),
+    ...input.source?.env,
   };
   if (packaged !== undefined) {
     // Where install.sh puts the archive's gateway. The .deb's t3 uses the one beside it.
@@ -1567,7 +1573,7 @@ const startServer = Effect.fn("vmProve.startServer")(function* (input: {
     yield* fs.chmod(binary, 0o755);
   }
   const program = packaged ?? node;
-  const entry = packaged === undefined ? ["apps/server/src/bin.ts"] : [];
+  const entry = packaged === undefined ? [input.source?.entry ?? "apps/server/src/bin.ts"] : [];
   const cli = (args: ReadonlyArray<string>) =>
     exec(program, [...entry, ...args, "--base-dir", base], {
       cwd: repo,
@@ -1685,7 +1691,7 @@ const startServer = Effect.fn("vmProve.startServer")(function* (input: {
   };
 });
 
-const connectClient = Effect.fn("vmProve.connectClient")(function* (
+export const connectClient = Effect.fn("vmProve.connectClient")(function* (
   { origin, socketPath }: { readonly origin: string; readonly socketPath: string | undefined },
   issueToken: Effect.Effect<
     string,
@@ -1725,9 +1731,9 @@ const connectClient = Effect.fn("vmProve.connectClient")(function* (
   );
   return yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
 });
-type T3Client = Effect.Success<ReturnType<typeof connectClient>>;
+export type T3Client = Effect.Success<ReturnType<typeof connectClient>>;
 
-const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
+export const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
   client: T3Client,
   threadId: ThreadId,
   cwd: string,
@@ -1874,7 +1880,7 @@ const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
   });
   return { upload, shell, probe, close };
 });
-type GuestTerminal = Effect.Success<ReturnType<typeof openTerminal>>;
+export type GuestTerminal = Effect.Success<ReturnType<typeof openTerminal>>;
 
 const summarize = (outcomes: ReadonlyArray<string>) =>
   [...Map.groupBy(outcomes, (outcome) => outcome)]
@@ -3523,7 +3529,7 @@ const delegatePrompt = [
   "Do nothing else, then reply with the single word: done.",
 ].join("\n");
 
-const awaitSettledRun = (client: T3Client, threadId: ThreadId, runs = 1) =>
+export const awaitSettledRun = (client: T3Client, threadId: ThreadId, runs = 1) =>
   client["orchestration.subscribeThread"]({ threadId }).pipe(
     Stream.mapEffect((item) =>
       item.kind === "snapshot"
@@ -3584,7 +3590,7 @@ const blockedNotices = (projection: OrchestrationV2ThreadProjection) =>
   );
 
 /** The checkout's own image, the only one its server boots. */
-const findImage = Effect.fn("vmProve.findImage")(function* (input: {
+export const findImage = Effect.fn("vmProve.findImage")(function* (input: {
   readonly images: Option.Option<string>;
   readonly home: string;
   readonly temp: string;
@@ -4555,7 +4561,14 @@ const prove = Effect.fn("vmProve.prove")(function* (
   return started;
 }, Effect.scoped);
 
-const printTable = (checks: ReadonlyArray<Check>) => {
+export const printTable = (
+  checks: ReadonlyArray<{
+    readonly probe: string;
+    readonly name: string;
+    readonly status: CheckStatus;
+    readonly detail: string;
+  }>,
+) => {
   const label: Record<CheckStatus, string> = {
     pass: "PASS",
     fail: "FAIL",

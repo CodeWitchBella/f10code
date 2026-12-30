@@ -67,7 +67,8 @@
     "sync:repos": "node scripts/sync-reference-repos.ts",
     "gateway": "node scripts/gateway.ts",
     "vm:image": "node scripts/vm-image.ts",
-    "vm:prove": "node scripts/vm-prove.ts"
+    "vm:prove": "node scripts/vm-prove.ts",
+    "vm:prove:codex": "node scripts/vm-prove/codex.ts"
   },
   "devDependencies": {
     "@coderabbitai/config": "1.2.0",
