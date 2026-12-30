@@ -21195,8 +21195,8 @@
   "9db7fca1c3675cd4": "Trådar läser filen från den commit de startar från, inte från den här mappen. Den gäller när du har committat och pushat den, och bara för nya trådar.",
   "faf02cbd0799ffb0": "Trådar läser filen från den commit de startar från, inte från den här mappen. Den gäller när du har committat den, och bara för nya trådar.",
   "74951e60098f0c43": "Töm fälten under Installation",
-  "a9251dd4f1f8474b": "Annars körs kommandona två gånger när filen används. Om du tömmer fälten nu har nya trådar ingen installation förrän du pushar filen. Du kan också tömma dem senare.",
-  "a3e14d45370cd249": "Annars körs kommandona två gånger när filen används. Om du tömmer fälten nu har nya trådar ingen installation förrän du committar filen. Du kan också tömma dem senare.",
+  "0bab54ed0423e2c6": "Annars körs kommandona två gånger när filen används. Om du tömmer fälten nu får nya trådar inte de här kommandona förrän du pushar filen. Du kan också tömma dem senare.",
+  "5ca76d2d345307ac": "Annars körs kommandona två gånger när filen används. Om du tömmer fälten nu får nya trådar inte de här kommandona förrän du committar filen. Du kan också tömma dem senare.",
   "57794ac925fc675b": [
     "Filen har tecken som normalt inte syns. De visas med namn, till exempel ",
     {
@@ -21218,7 +21218,7 @@
   "e4bef1aba3f1b4d3": "Det gick inte att läsa .f10code.yaml",
   "767026cdd523f01d": "Den är en länk till en fil utanför projektets mapp.",
   "a63de43ed5b0e657": ["Förslag för ", ["tool"]],
-  "94b3196f1beab9b9": "Tillagt i fälten ovanför, där du kan ändra det.",
+  "916c756a806c0f0f": "Fälten ovanför har kommandon för det. Du kan ändra dem där.",
   "0cdc524e0a14312f": ".f10code.yaml i projektets mapp har redan kommandon för det.",
   "ba75efbfecac268a": "Installerar pnpm och fyller dess store med paketen i den här filen, så att installationer i trådar inte laddar ned dem.",
   "202adae649434f37": "Installerar Rust och en C-kompilator och laddar ned crates från den här filen, så att byggen i trådar slipper göra det.",
@@ -21236,6 +21236,20 @@
       "c": ".f10code.yaml"
     },
     " hör också hemma där, så den kan inte skrivas härifrån."
+  ],
+  "e935e0233d591ce0": [
+    "Projektets mapp är en länk, och repot finns i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Lägg till den mappen som projekt för att få förslag och skriva ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    "."
   ],
   "0641bf7d3421eee0": [
     {
@@ -21258,9 +21272,30 @@
       "v": "v"
     }
   ],
+  "2b1334f2a35d9ddd": [
+    "Det gick inte att läsa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", så det finns inget förslag. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "af87b66a4407e924": "Bara filens första del lästes, eftersom den är stor. Versioner eller värdar kan saknas här.",
   "74f89b9bb00dfe3c": "Lägg till här",
   "13d8f1836f53b57d": "Kommandona misslyckas tills de här värdarna finns på tillåtelselistan för nätverk:",
+  "2bbdeb3bd47de709": "Kommandona kan behöva de här värdarna, som inte finns på tillåtelselistan för nätverk. Om installationen misslyckas startar inga nya VM-trådar.",
   "23173fceb7730a24": "Tillåt de här värdarna",
+  "71ccb0f311b651dd": [
+    "Filen nämner också värdar som inte kan finnas på tillåtelselistan, så VM-trådar kan inte ladda ned från dem: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "38f796092bf8ccab": "Stäng",
   "01b207e2441ffb52": "Visa sidofältet",
   "5cf7212ba26f2046": "Ändra storlek på sidofältet",

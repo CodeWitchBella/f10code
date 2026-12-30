@@ -13,7 +13,6 @@ import {
 } from "@t3tools/shared/f10ProjectFile";
 import { parseDiffFromFile } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
-import * as Equal from "effect/Equal";
 import * as Result from "effect/Result";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -41,9 +40,8 @@ import { readProjectFile } from "./vmSetupProjectFileRead";
 export interface VmSetupFileDraft {
   /** The file as it was read. Null when there is none. */
   readonly before: string | null;
-  /** Goes after the setup the file has. */
-  readonly added: VmSetup;
-  /** From the Setup fields, and not from a suggestion. */
+  readonly setup: VmSetup;
+  /** From the Setup fields, it replaces the setup the file has. A suggestion goes after that. */
   readonly fromFields: boolean;
 }
 
@@ -65,13 +63,17 @@ interface SetupChange {
   readonly after: string | null;
 }
 
-function changeOf(before: string, added: VmSetup): Result.Result<SetupChange, string> {
+function changeOf(
+  before: string,
+  { setup, fromFields }: VmSetupFileDraft,
+): Result.Result<SetupChange, string> {
   return Result.flatMap(
     parseF10ProjectFile(before),
     ({ vmSetup }): Result.Result<SetupChange, string> => {
       const current = { copy: vmSetup?.copy ?? [], run: vmSetup?.run ?? "" };
-      const next = addVmSetup(current, added);
-      return Equal.equals(next, current)
+      const next = fromFields ? setup : addVmSetup(current, setup);
+      // As the file would hold them: it keeps no spaces at the end of a line.
+      return f10VmSetupSection(next) === f10VmSetupSection(current)
         ? Result.succeed({ after: null })
         : Result.map(replaceF10VmSetup(before, next), (after) => ({ after }));
     },
@@ -103,7 +105,7 @@ export function VmSetupFileDialog({
   const [clears, setClears] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const writeFile = useAtomCommand(projectEnvironment.writeFile, { reportFailure: false });
-  const change = changeOf(before ?? "", draft.added);
+  const change = changeOf(before ?? "", draft);
   const after = Result.isSuccess(change) ? change.success.after : null;
 
   const write = async (contents: string) => {
@@ -174,7 +176,7 @@ export function VmSetupFileDialog({
             </p>
           )}
           {Result.isFailure(change) ? (
-            <RefusedChange reason={change.failure} added={draft.added} />
+            <RefusedChange reason={change.failure} setup={draft.setup} />
           ) : after === null ? (
             <p className="text-sm">
               {onClearFields === null ? (
@@ -218,14 +220,14 @@ export function VmSetupFileDialog({
                       {hasRemote ? (
                         <T>
                           Otherwise the commands run twice once the file is in use. If you clear the
-                          fields now, new threads have no setup until you push the file. You can
-                          also clear them later.
+                          fields now, new threads don't get these commands until you push the file.
+                          You can also clear them later.
                         </T>
                       ) : (
                         <T>
                           Otherwise the commands run twice once the file is in use. If you clear the
-                          fields now, new threads have no setup until you commit the file. You can
-                          also clear them later.
+                          fields now, new threads don't get these commands until you commit the
+                          file. You can also clear them later.
                         </T>
                       )}
                     </span>
@@ -287,9 +289,9 @@ function FileChange({ before, after }: { before: string; after: string }) {
   );
 }
 
-function RefusedChange({ reason, added }: { reason: string; added: VmSetup }) {
+function RefusedChange({ reason, setup }: { reason: string; setup: VmSetup }) {
   const { copyToClipboard, isCopied } = useCopyToClipboard();
-  const section = f10VmSetupSection(added);
+  const section = f10VmSetupSection(setup);
   return (
     <>
       <p className="text-sm text-destructive">

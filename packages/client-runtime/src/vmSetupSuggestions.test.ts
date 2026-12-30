@@ -22,6 +22,15 @@ describe("setup suggestions", () => {
     for (const hostile of ["pnpm@1.2.3; id", "pnpm@1.2.3-$(id)", "pnpm@1.2.3\nid", "yarn@4.0.0"]) {
       expect(pnpm(hostile)).toBe("npm install -g pnpm");
     }
+    const range = (version: string) =>
+      suggest("pnpm", {
+        "pnpm-lock.yaml": "",
+        "package.json": JSON.stringify({
+          devEngines: { packageManager: { name: "pnpm", version } },
+        }),
+      }).setup.run.split("\n")[0];
+    expect(range("^12.26.0")).toBe("npm install -g pnpm@12");
+    expect(range("$(id)")).toBe("npm install -g pnpm");
   });
 
   it("copies the packages a pnpm lockfile takes from the repository, and names other hosts", () => {
@@ -37,6 +46,34 @@ describe("setup suggestions", () => {
     });
     expect(setup.copy).toEqual(["pnpm-lock.yaml", "deps/*.tgz", "modules/*/package.json"]);
     expect(hosts).toEqual(["registry.npmjs.org", "codeload.example.com"]);
+  });
+
+  it("offers no wildcard from a lockfile, and nothing that would make the allowlist invalid", () => {
+    const { hosts, unreachable } = suggest("uv", {
+      "uv.lock": [
+        "github.com.",
+        "*.example.com",
+        "10.0.0.5",
+        "localhost",
+        "a.example.com:8443",
+        "x.t3.internal",
+      ]
+        .map((host) => `source = { git = "https://${host}/a" }\n`)
+        .join(""),
+    });
+    expect(hosts).toEqual([
+      "pypi.org",
+      "files.pythonhosted.org",
+      "releases.astral.sh",
+      "github.com",
+    ]);
+    expect(unreachable).toEqual([
+      "*.example.com",
+      "10.0.0.5",
+      "localhost",
+      "a.example.com:8443",
+      "x.t3.internal",
+    ]);
   });
 
   it("picks a Python that every locked package has a wheel for", () => {

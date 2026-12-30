@@ -22963,8 +22963,8 @@
   "9db7fca1c3675cd4": "Wątki czytają ten plik z commita, od którego zaczynają, a nie z tego folderu. Zacznie działać, gdy go zacommitujesz i wypchniesz, i tylko w nowych wątkach.",
   "faf02cbd0799ffb0": "Wątki czytają ten plik z commita, od którego zaczynają, a nie z tego folderu. Zacznie działać, gdy go zacommitujesz, i tylko w nowych wątkach.",
   "74951e60098f0c43": "Wyczyść pola Konfiguracji",
-  "a9251dd4f1f8474b": "W przeciwnym razie polecenia będą działać dwa razy, gdy plik zacznie obowiązywać. Jeśli wyczyścisz pola teraz, nowe wątki nie będą miały konfiguracji, dopóki nie wypchniesz pliku. Możesz je też wyczyścić później.",
-  "a3e14d45370cd249": "W przeciwnym razie polecenia będą działać dwa razy, gdy plik zacznie obowiązywać. Jeśli wyczyścisz pola teraz, nowe wątki nie będą miały konfiguracji, dopóki nie zacommitujesz pliku. Możesz je też wyczyścić później.",
+  "0bab54ed0423e2c6": "W przeciwnym razie polecenia będą działać dwa razy, gdy plik zacznie obowiązywać. Jeśli wyczyścisz pola teraz, nowe wątki nie dostaną tych poleceń, dopóki nie wypchniesz pliku. Możesz je też wyczyścić później.",
+  "5ca76d2d345307ac": "W przeciwnym razie polecenia będą działać dwa razy, gdy plik zacznie obowiązywać. Jeśli wyczyścisz pola teraz, nowe wątki nie dostaną tych poleceń, dopóki nie zacommitujesz pliku. Możesz je też wyczyścić później.",
   "57794ac925fc675b": [
     "Plik zawiera znaki, których zwykle nie widać. Są pokazane z nazwy, na przykład ",
     {
@@ -22986,7 +22986,7 @@
   "e4bef1aba3f1b4d3": "Nie udało się odczytać .f10code.yaml",
   "767026cdd523f01d": "To link do pliku spoza folderu projektu.",
   "a63de43ed5b0e657": ["Sugestia dla ", ["tool"]],
-  "94b3196f1beab9b9": "Dodano do pól powyżej. Tam możesz to zmienić.",
+  "916c756a806c0f0f": "Pola powyżej mają polecenia do tego. Tam możesz je zmienić.",
   "0cdc524e0a14312f": ".f10code.yaml w folderze projektu ma już polecenia do tego.",
   "ba75efbfecac268a": "Instaluje pnpm i wypełnia jego magazyn pakietami z tego pliku, dzięki czemu instalacje w wątkach ich nie pobierają.",
   "202adae649434f37": "Instaluje Rusta i kompilator C oraz pobiera crate'y z tego pliku, dzięki czemu buildy w wątkach tego nie robią.",
@@ -23004,6 +23004,20 @@
       "c": ".f10code.yaml"
     },
     ", więc nie można go zapisać stąd."
+  ],
+  "e935e0233d591ce0": [
+    "Folder tego projektu to link, a jego repozytorium jest w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Aby zobaczyć sugestie i zapisać ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    ", dodaj tamten folder jako projekt."
   ],
   "0641bf7d3421eee0": [
     {
@@ -23026,9 +23040,30 @@
       "v": "v"
     }
   ],
+  "2b1334f2a35d9ddd": [
+    "Nie udało się odczytać ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", więc nie ma sugestii. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "af87b66a4407e924": "Odczytano tylko pierwszą część pliku, bo jest duży. Może tu brakować wersji lub hostów.",
   "74f89b9bb00dfe3c": "Dodaj tutaj",
   "13d8f1836f53b57d": "Polecenia nie zadziałają, dopóki te hosty nie znajdą się na liście dozwolonych:",
+  "2bbdeb3bd47de709": "Polecenia mogą potrzebować tych hostów, których nie ma na liście dozwolonych. Jeśli konfiguracja się nie powiedzie, nowe wątki VM się nie uruchomią.",
   "23173fceb7730a24": "Zezwól na te hosty",
+  "71ccb0f311b651dd": [
+    "Plik wymienia też hosty, których nie można dodać do listy dozwolonych, więc wątki VM nie mogą z nich pobierać: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "38f796092bf8ccab": "Zamknij",
   "01b207e2441ffb52": "Pokaż panel boczny",
   "5cf7212ba26f2046": "Zmień rozmiar panelu bocznego",

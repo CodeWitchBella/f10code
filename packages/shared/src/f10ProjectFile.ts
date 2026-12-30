@@ -135,7 +135,11 @@ export function buildF10ProjectFileJsonSchema(): Record<string, unknown> {
 // carriage return as one long quoted string.
 const writable = ({ copy, run }: F10ProjectVmSetup): F10ProjectVmSetup => ({
   ...(copy === undefined || copy.length === 0 ? {} : { copy }),
-  run: `${run.replace(/[^\S\n]+$/gmu, "").trim()}\n`,
+  run: `${run
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .trim()}\n`,
 });
 
 /** A setup as it stands in the file. */

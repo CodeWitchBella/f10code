@@ -21350,8 +21350,8 @@
   "9db7fca1c3675cd4": "Threads lesen diese Datei aus dem Commit, von dem sie starten, nicht aus diesem Ordner. Sie gilt, sobald du sie committest und pushst, und nur für neue Threads.",
   "faf02cbd0799ffb0": "Threads lesen diese Datei aus dem Commit, von dem sie starten, nicht aus diesem Ordner. Sie gilt, sobald du sie committest, und nur für neue Threads.",
   "74951e60098f0c43": "Felder unter „Einrichtung“ leeren",
-  "a9251dd4f1f8474b": "Sonst laufen die Befehle zweimal, sobald die Datei gilt. Leerst du die Felder jetzt, haben neue Threads keine Einrichtung, bis du die Datei pushst. Du kannst sie auch später leeren.",
-  "a3e14d45370cd249": "Sonst laufen die Befehle zweimal, sobald die Datei gilt. Leerst du die Felder jetzt, haben neue Threads keine Einrichtung, bis du die Datei committest. Du kannst sie auch später leeren.",
+  "0bab54ed0423e2c6": "Sonst laufen die Befehle zweimal, sobald die Datei gilt. Leerst du die Felder jetzt, bekommen neue Threads diese Befehle erst, wenn du die Datei pushst. Du kannst sie auch später leeren.",
+  "5ca76d2d345307ac": "Sonst laufen die Befehle zweimal, sobald die Datei gilt. Leerst du die Felder jetzt, bekommen neue Threads diese Befehle erst, wenn du die Datei committest. Du kannst sie auch später leeren.",
   "57794ac925fc675b": [
     "Die Datei enthält Zeichen, die normalerweise nicht sichtbar sind. Sie werden mit ihrem Namen angezeigt, etwa ",
     {
@@ -21373,7 +21373,7 @@
   "e4bef1aba3f1b4d3": ".f10code.yaml konnte nicht gelesen werden",
   "767026cdd523f01d": "Sie ist ein Link auf eine Datei außerhalb des Projektordners.",
   "a63de43ed5b0e657": ["Vorschlag für ", ["tool"]],
-  "94b3196f1beab9b9": "Zu den Feldern oben hinzugefügt. Dort kannst du es ändern.",
+  "916c756a806c0f0f": "Die Felder oben enthalten Befehle dafür. Dort kannst du sie ändern.",
   "0cdc524e0a14312f": "Die .f10code.yaml im Projektordner hat schon Befehle dafür.",
   "ba75efbfecac268a": "Installiert pnpm und füllt dessen Store mit den Paketen aus dieser Datei, damit Installationen in Threads sie nicht herunterladen.",
   "202adae649434f37": "Installiert Rust und einen C-Compiler und lädt die Crates aus dieser Datei herunter, damit Builds in Threads das nicht tun.",
@@ -21391,6 +21391,20 @@
       "c": ".f10code.yaml"
     },
     " gehört dorthin, deshalb kann sie nicht von hier aus geschrieben werden."
+  ],
+  "e935e0233d591ce0": [
+    "Der Ordner dieses Projekts ist ein Link, sein Repository liegt unter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Füge jenen Ordner als Projekt hinzu, um Vorschläge zu bekommen und ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    " zu schreiben."
   ],
   "0641bf7d3421eee0": [
     "Die ",
@@ -21414,9 +21428,29 @@
     },
     " gefunden"
   ],
+  "2b1334f2a35d9ddd": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " konnte nicht gelesen werden, daher gibt es keinen Vorschlag. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "af87b66a4407e924": "Die Datei ist groß, daher wurde nur ihr erster Teil gelesen. Hier können Versionen oder Hosts fehlen.",
   "74f89b9bb00dfe3c": "Hier hinzufügen",
   "13d8f1836f53b57d": "Seine Befehle schlagen fehl, bis diese Hosts auf der Netzwerk-Zulassungsliste stehen:",
+  "2bbdeb3bd47de709": "Die Befehle brauchen vielleicht diese Hosts, die nicht auf der Netzwerk-Zulassungsliste stehen. Schlägt die Einrichtung fehl, starten keine neuen VM-Threads.",
   "23173fceb7730a24": "Diese Hosts erlauben",
+  "71ccb0f311b651dd": [
+    "Die Datei nennt auch Hosts, die nicht auf die Zulassungsliste können. VM-Threads können von ihnen nichts herunterladen: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "38f796092bf8ccab": "Schließen",
   "01b207e2441ffb52": "Seitenleiste einblenden",
   "5cf7212ba26f2046": "Seitenleiste skalieren",

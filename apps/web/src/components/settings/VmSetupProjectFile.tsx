@@ -5,7 +5,6 @@ import {
   allowVmHosts,
   fillsVmSetupCache,
   missingVmHosts,
-  type VmSetupSuggestion,
   vmSetupLockfile,
   vmSetupSuggestion,
   vmSetupSuggestionReads,
@@ -48,8 +47,9 @@ interface VmSetupProjectFileProps {
 
 /**
  * What the project's folder offers for its setup: suggestions for the lockfiles in it, and writing
- * the setup to its `.f10code.yaml`. Nothing for a project below its repository's root, where neither
- * the paths nor the file would be the ones a setup reads.
+ * the setup to its `.f10code.yaml`. Only a note for a project below its repository's root, where
+ * neither the paths nor the file would be the ones a setup reads, and for one opened through a link,
+ * which Git's answer can't be told from.
  */
 export function VmSetupProjectFile({ project, setup, onAdd, onClear }: VmSetupProjectFileProps) {
   const { environmentId, workspaceRoot } = project;
@@ -69,7 +69,14 @@ export function VmSetupProjectFile({ project, setup, onAdd, onClear }: VmSetupPr
           here.
         </T>
       </p>
-    ) : null;
+    ) : (
+      <p className="text-xs text-muted-foreground">
+        <T>
+          This project's folder is a link, and its repository is at <Var>{root}</Var>. For
+          suggestions and to write <code>.f10code.yaml</code>, add that folder as the project.
+        </T>
+      </p>
+    );
   }
   return (
     <RepositorySetup
@@ -99,29 +106,15 @@ function RepositorySetup({
   const fileRun =
     inFile !== undefined && Result.isSuccess(inFile) ? (inFile.success.vmSetup?.run ?? "") : "";
   const canWrite = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
-  const [suggestions, setSuggestions] = useState<ReadonlyMap<VmSetupTool, VmSetupSuggestion>>(
-    new Map(),
-  );
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<VmSetupFileDraft | null>(null);
 
-  const suggest = async (tool: VmSetupTool) => {
-    const files = await Promise.all(
-      vmSetupSuggestionReads(tool, names).map(async (name) => {
-        const read = await readProjectFile(environmentId, workspaceRoot, name);
-        return [name, read._tag === "Success" ? read.value.contents : ""] as const;
-      }),
-    );
-    const suggestion = vmSetupSuggestion(tool, names, new Map(files), APT_HOST);
-    setSuggestions((current) => new Map(current).set(tool, suggestion));
-    return suggestion;
-  };
-  const write = async (added: VmSetup, fromFields: boolean) => {
+  const write = async (next: VmSetup, fromFields: boolean) => {
     const read = await readProjectFile(environmentId, workspaceRoot, F10_PROJECT_FILE_NAME);
     if (read._tag === "Success" && read.value.readOnly !== true) {
       setDraft({
         before: read.value.exists === false ? null : read.value.contents,
-        added,
+        setup: next,
         fromFields,
       });
       return;
@@ -150,30 +143,25 @@ function RepositorySetup({
           </T>
         </p>
       ) : null}
-      {vmSetupTools(names).map((tool) => {
-        const suggestion = suggestions.get(tool);
-        const inFields = setup !== undefined && fillsVmSetupCache(tool, setup.run);
-        const done = inFields || fillsVmSetupCache(tool, fileRun);
-        if (done && suggestion === undefined) return null;
-        return (
-          <ToolSuggestion
-            key={tool}
-            tool={tool}
-            done={done ? (inFields ? "fields" : "file") : null}
-            hosts={(suggestion ?? vmSetupSuggestion(tool, names, new Map(), APT_HOST)).hosts}
-            canManage={onAdd !== null}
-            busy={busy}
-            onAdd={
-              onAdd === null || setup === undefined
-                ? null
-                : () => run(async () => onAdd((await suggest(tool)).setup))
-            }
-            onWrite={
-              canWrite ? () => run(async () => write((await suggest(tool)).setup, false)) : null
-            }
-          />
-        );
-      })}
+      {vmSetupTools(names).map((tool) => (
+        <ToolSuggestion
+          key={tool}
+          tool={tool}
+          project={project}
+          names={names}
+          done={
+            setup !== undefined && fillsVmSetupCache(tool, setup.run)
+              ? "fields"
+              : fillsVmSetupCache(tool, fileRun)
+                ? "file"
+                : null
+          }
+          canManage={onAdd !== null}
+          busy={busy}
+          onAdd={setup === undefined ? null : onAdd}
+          onWrite={canWrite ? (added) => run(() => write(added, false)) : null}
+        />
+      ))}
       {canWrite && setup !== undefined && setup.run !== "" ? (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p className="min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
@@ -207,43 +195,71 @@ function RepositorySetup({
 
 function ToolSuggestion({
   tool,
+  project: { environmentId, workspaceRoot },
+  names,
   done,
-  hosts,
   canManage,
   busy,
   onAdd,
   onWrite,
 }: {
   tool: VmSetupTool;
-  /** Where the commands already are. */
+  project: SidebarProjectGroupMember;
+  names: ReadonlySet<string>;
+  /** Where commands for the tool already are. */
   done: "fields" | "file" | null;
-  hosts: ReadonlyArray<string>;
   canManage: boolean;
   busy: boolean;
-  onAdd: (() => void) | null;
-  onWrite: (() => void) | null;
+  onAdd: ((added: VmSetup) => void) | null;
+  onWrite: ((added: VmSetup) => void) | null;
 }) {
   const gt = useGT();
   const m = useMessages();
   const allowlist = useScopedSettings((settings) => settings.vmNetworkAllowlist);
   const updateSettings = useUpdateScopedSettings();
-  const missing = missingVmHosts(allowlist, hosts);
+  const [used, setUsed] = useState(false);
+  const lockfile = vmSetupLockfile(tool);
+  const [, versionFile = null] = vmSetupSuggestionReads(tool, names);
+  const lock = useProjectFileQuery(environmentId, workspaceRoot, lockfile);
+  const version = useProjectFileQuery(
+    environmentId,
+    workspaceRoot,
+    versionFile,
+    versionFile !== null,
+  );
+  const error = lock.error ?? version.error;
+  const ready = lock.data !== null && (versionFile === null || version.data !== null);
+  const suggestion =
+    error === null && ready
+      ? vmSetupSuggestion(
+          tool,
+          names,
+          new Map([
+            [lockfile, lock.data?.contents ?? ""],
+            ...(versionFile === null ? [] : [[versionFile, version.data?.contents ?? ""] as const]),
+          ]),
+          APT_HOST,
+        )
+      : null;
+  const missing = suggestion === null ? [] : missingVmHosts(allowlist, suggestion.hosts);
+  if (done !== null && missing.length === 0 && !used) return null;
+  const incomplete = lock.data?.truncated === true || version.data?.truncated === true;
   return (
     <div
       role="group"
-      aria-label={gt`Suggestion for ${{ tool: vmSetupLockfile(tool) }}`}
+      aria-label={gt`Suggestion for ${{ tool: lockfile }}`}
       className="flex flex-col gap-3 rounded-lg border border-border/60 px-3 py-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 flex-1 basis-64 space-y-1">
           <p className="text-sm font-medium">
             <T>
-              Found <Var>{vmSetupLockfile(tool)}</Var>
+              Found <Var>{lockfile}</Var>
             </T>
           </p>
           <p role="status" className="text-xs text-muted-foreground">
             {done === "fields"
-              ? gt`Added to the fields above, where you can change it.`
+              ? gt`The fields above have commands for it. You can change them there.`
               : done === "file"
                 ? gt`The project folder's .f10code.yaml has commands for it.`
                 : {
@@ -252,18 +268,52 @@ function ToolSuggestion({
                     uv: gt`Installs a Python that this file's packages support, and downloads the packages, so uv sync in threads doesn't.`,
                   }[tool]}
           </p>
+          {error === null ? null : (
+            <p role="alert" className="text-xs text-destructive">
+              <T>
+                Couldn't read <Var>{lock.error === null ? versionFile : lockfile}</Var>, so there is
+                no suggestion. <Var>{error}</Var>
+              </T>
+            </p>
+          )}
+          {incomplete ? (
+            <p className="text-xs text-warning-foreground">
+              <T>
+                Only the first part of the file was read, because it is large. Versions or hosts may
+                be missing here.
+              </T>
+            </p>
+          ) : null}
         </div>
-        {done === null ? (
+        {done === null && error === null ? (
           <div className="flex flex-wrap gap-2">
             {onAdd === null ? null : (
-              <Button size="sm" variant="outline" disabled={busy} onClick={onAdd}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || suggestion === null}
+                onClick={() => {
+                  if (suggestion === null) return;
+                  setUsed(true);
+                  onAdd(suggestion.setup);
+                }}
+              >
                 <T context="button, adds the suggested files and commands to the fields">
                   Add here
                 </T>
               </Button>
             )}
             {onWrite === null ? null : (
-              <Button size="sm" variant="outline" disabled={busy} onClick={onWrite}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || suggestion === null}
+                onClick={() => {
+                  if (suggestion === null) return;
+                  setUsed(true);
+                  onWrite(suggestion.setup);
+                }}
+              >
                 <T>Write to .f10code.yaml…</T>
               </Button>
             )}
@@ -273,9 +323,18 @@ function ToolSuggestion({
       {missing.length === 0 ? null : (
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 text-xs">
           <div className="min-w-0 flex-1 basis-64 space-y-1">
-            <p className="text-warning-foreground">
-              <T>Its commands fail until these hosts are on the network allowlist:</T>
-            </p>
+            {done === null ? (
+              <p className="text-warning-foreground">
+                <T>Its commands fail until these hosts are on the network allowlist:</T>
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                <T>
+                  The commands may need these hosts, which aren't on the network allowlist. A setup
+                  that fails stops new VM threads from starting.
+                </T>
+              </p>
+            )}
             <ul>
               {missing.map(({ host, download }) => (
                 <li key={host}>
@@ -297,6 +356,17 @@ function ToolSuggestion({
             </Button>
           ) : null}
         </div>
+      )}
+      {suggestion === null || suggestion.unreachable.length === 0 ? null : (
+        <p className="text-xs text-muted-foreground">
+          <T>
+            The file also names hosts that can't be on the allowlist, so VM threads can't download
+            from them:{" "}
+            <Var>
+              <span className="font-mono wrap-anywhere">{suggestion.unreachable.join(", ")}</span>
+            </Var>
+          </T>
+        </p>
       )}
     </div>
   );

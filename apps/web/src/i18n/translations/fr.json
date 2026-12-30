@@ -21396,8 +21396,8 @@
   "9db7fca1c3675cd4": "Les fils lisent ce fichier dans le commit dont ils partent, pas dans ce dossier. Il compte une fois que vous l’avez commité et poussé, et seulement pour les nouveaux fils.",
   "faf02cbd0799ffb0": "Les fils lisent ce fichier dans le commit dont ils partent, pas dans ce dossier. Il compte une fois que vous l’avez commité, et seulement pour les nouveaux fils.",
   "74951e60098f0c43": "Vider les champs d’Installation",
-  "a9251dd4f1f8474b": "Sinon, les commandes s’exécutent deux fois une fois le fichier utilisé. Si vous videz les champs maintenant, les nouveaux fils n’ont aucune installation tant que vous n’avez pas poussé le fichier. Vous pouvez aussi les vider plus tard.",
-  "a3e14d45370cd249": "Sinon, les commandes s’exécutent deux fois une fois le fichier utilisé. Si vous videz les champs maintenant, les nouveaux fils n’ont aucune installation tant que vous n’avez pas commité le fichier. Vous pouvez aussi les vider plus tard.",
+  "0bab54ed0423e2c6": "Sinon, les commandes s’exécutent deux fois une fois le fichier utilisé. Si vous videz les champs maintenant, les nouveaux fils n’ont pas ces commandes tant que vous n’avez pas poussé le fichier. Vous pouvez aussi les vider plus tard.",
+  "5ca76d2d345307ac": "Sinon, les commandes s’exécutent deux fois une fois le fichier utilisé. Si vous videz les champs maintenant, les nouveaux fils n’ont pas ces commandes tant que vous n’avez pas commité le fichier. Vous pouvez aussi les vider plus tard.",
   "57794ac925fc675b": [
     "Le fichier contient des caractères normalement invisibles. Ils sont affichés par leur nom, comme ",
     {
@@ -21419,7 +21419,7 @@
   "e4bef1aba3f1b4d3": "Impossible de lire .f10code.yaml",
   "767026cdd523f01d": "C’est un lien vers un fichier situé hors du dossier du projet.",
   "a63de43ed5b0e657": ["Suggestion pour ", ["tool"]],
-  "94b3196f1beab9b9": "Ajouté aux champs ci-dessus, où vous pouvez le modifier.",
+  "916c756a806c0f0f": "Les champs ci-dessus ont des commandes pour cela. Vous pouvez les y modifier.",
   "0cdc524e0a14312f": "Le .f10code.yaml du dossier du projet a déjà des commandes pour cela.",
   "ba75efbfecac268a": "Installe pnpm et remplit son store avec les paquets de ce fichier, pour que les installations dans les fils ne les téléchargent pas.",
   "202adae649434f37": "Installe Rust et un compilateur C, et télécharge les crates de ce fichier, pour que les builds dans les fils n’aient pas à le faire.",
@@ -21437,6 +21437,20 @@
       "c": ".f10code.yaml"
     },
     " y a aussi sa place ; il ne peut donc pas être écrit d’ici."
+  ],
+  "e935e0233d591ce0": [
+    "Le dossier de ce projet est un lien et son dépôt se trouve dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Pour avoir des suggestions et écrire ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    ", ajoutez ce dossier-là comme projet."
   ],
   "0641bf7d3421eee0": [
     "Le ",
@@ -21460,9 +21474,30 @@
     },
     " trouvé"
   ],
+  "2b1334f2a35d9ddd": [
+    "Impossible de lire ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", il n’y a donc pas de suggestion. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "af87b66a4407e924": "Seule la première partie du fichier a été lue, car il est volumineux. Il peut manquer des versions ou des hôtes ici.",
   "74f89b9bb00dfe3c": "Ajouter ici",
   "13d8f1836f53b57d": "Ses commandes échouent tant que ces hôtes ne sont pas dans la liste d’autorisation réseau :",
+  "2bbdeb3bd47de709": "Les commandes peuvent avoir besoin de ces hôtes, qui ne sont pas dans la liste d’autorisation réseau. Si l’installation échoue, les nouveaux fils en VM ne démarrent pas.",
   "23173fceb7730a24": "Autoriser ces hôtes",
+  "71ccb0f311b651dd": [
+    "Le fichier nomme aussi des hôtes qui ne peuvent pas être dans la liste d’autorisation ; les fils en VM ne peuvent donc rien en télécharger : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "38f796092bf8ccab": "Fermer",
   "01b207e2441ffb52": "Afficher la barre latérale",
   "5cf7212ba26f2046": "Redimensionner la barre latérale",

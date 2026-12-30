@@ -61,7 +61,7 @@ The image comes with Node.js, Python 3.15, [uv](https://docs.astral.sh/uv/) and 
 
 A project's setup installs the tools its VM threads need, such as compilers, language runtimes and system packages, and fills package caches, so threads don't download the same packages again. It runs once over T3 Code's image, as root inside a VM of its own, never on your machine, and the project's VM threads start with its result.
 
-It doesn't change a thread's checkout. To install a project's dependencies there, or to build it, use an [action that runs on creation](#actions-that-run-by-themselves): with a filled cache, `pnpm install` in it downloads nothing.
+It doesn't change a thread's checkout. To install a project's dependencies there, or to build it, use an [action that runs on creation](#actions-that-run-by-themselves): with a filled cache, `pnpm install` in it downloads no packages that are in the cache.
 
 A setup has files to copy and commands to run, and can come from two places. If both are there, the repository's runs first:
 
@@ -70,11 +70,11 @@ A setup has files to copy and commands to run, and can come from two places. If 
 
 ### Start from a suggestion
 
-If the project's folder has a `pnpm-lock.yaml`, `Cargo.lock` or `uv.lock`, **Setup** suggests files and commands for it. **Add here** puts them in the fields, where you can change them. **Write to .f10code.yaml…** shows the change to the file in your project folder and then writes it. If the commands need hosts that aren't on the project's [network allowlist](#network-allowlist), the suggestion lists them, and **Allow these hosts** adds them.
+If the project's folder has a `pnpm-lock.yaml`, `Cargo.lock` or `uv.lock`, **Setup** suggests files and commands for it. **Add here** puts them in the fields, where you can change them. **Write to .f10code.yaml…** shows the change to the file in your project folder and then writes it. If the commands need hosts that aren't on the project's [network allowlist](#network-allowlist), Settings lists them, and **Allow these hosts** adds them. It knows them from the lockfile: a registry that only `.npmrc` or another configuration file names isn't listed, so add it yourself.
 
-The suggestions name versions, such as pnpm's. Update them when the project moves to another one.
+The suggestions name versions where the project does, such as pnpm's. Update them when the project moves to another one.
 
-Suggestions and writing the file are there while the settings show a single project whose folder is the root of its repository.
+Suggestions and writing the file are there while the settings show a single project whose folder is the root of its repository, and not a link to it.
 
 ### `.f10code.yaml`
 
@@ -93,7 +93,7 @@ vmSetup:
 
 A thread uses the file from the commit it starts from: the tip of a new branch's base, or of the existing branch. So commit and push it, and start a new thread. The copy in your project folder doesn't count until then. To have an agent commit it, start a VM thread with your uncommitted changes included. A thread can't start from a commit whose `.f10code.yaml` has an error, and says what is wrong.
 
-Move your own setup into the file by writing it there from **Setup**. Once new threads start from a commit with it, clear the fields, or the commands run twice.
+Move your own setup into the file by writing it there from **Setup**: it replaces the `vmSetup` section, while a suggestion is added to it. Once new threads start from a commit with it, clear the fields, or the commands run twice.
 
 ### What the commands get
 
@@ -114,7 +114,7 @@ A project with no setup in either place runs none.
 
 ### What a shared cache saves
 
-Threads share the cache on your disk, so it takes its space once, and nothing in it is downloaded again. Installing still puts the packages into each checkout: a large `pnpm install` copies as many files as before, takes about as long as it would with the packages downloaded already, and `node_modules` takes its full size in every thread. uv may still download a package's build tools.
+Threads share the cache on your disk, so it takes its space once, and packages in it aren't downloaded again. A thread that changes its lockfile downloads the difference. Installing still puts the packages into each checkout: a large `pnpm install` copies as many files as before, takes about as long as it would with the packages downloaded already, and `node_modules` takes its full size in every thread. Some things aren't in the cache: what a package's own install script downloads, such as Puppeteer's browser, and the build tools uv may need for a package.
 
 ### Who decides what runs
 

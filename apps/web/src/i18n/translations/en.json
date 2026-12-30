@@ -21054,8 +21054,8 @@
   "9db7fca1c3675cd4": "Threads read this file from the commit they start from, not from this folder. It counts once you commit and push it, and only for new threads.",
   "faf02cbd0799ffb0": "Threads read this file from the commit they start from, not from this folder. It counts once you commit it, and only for new threads.",
   "74951e60098f0c43": "Clear the Setup fields",
-  "a9251dd4f1f8474b": "Otherwise the commands run twice once the file is in use. If you clear the fields now, new threads have no setup until you push the file. You can also clear them later.",
-  "a3e14d45370cd249": "Otherwise the commands run twice once the file is in use. If you clear the fields now, new threads have no setup until you commit the file. You can also clear them later.",
+  "0bab54ed0423e2c6": "Otherwise the commands run twice once the file is in use. If you clear the fields now, new threads don't get these commands until you push the file. You can also clear them later.",
+  "5ca76d2d345307ac": "Otherwise the commands run twice once the file is in use. If you clear the fields now, new threads don't get these commands until you commit the file. You can also clear them later.",
   "57794ac925fc675b": [
     "The file has characters that aren't normally visible. They are shown by name, such as",
     " ",
@@ -21078,7 +21078,7 @@
   "e4bef1aba3f1b4d3": "Couldn't read .f10code.yaml",
   "767026cdd523f01d": "It is a link to a file outside of the project's folder.",
   "a63de43ed5b0e657": ["Suggestion for ", ["tool"]],
-  "94b3196f1beab9b9": "Added to the fields above, where you can change it.",
+  "916c756a806c0f0f": "The fields above have commands for it. You can change them there.",
   "0cdc524e0a14312f": "The project folder's .f10code.yaml has commands for it.",
   "ba75efbfecac268a": "Installs pnpm and fills its store with the packages in this file, so installs in threads don't download them.",
   "202adae649434f37": "Installs Rust and a C compiler, and downloads the crates in this file, so builds in threads don't.",
@@ -21096,6 +21096,20 @@
       "c": ".f10code.yaml"
     },
     " belongs there too, so it can't be written from here."
+  ],
+  "e935e0233d591ce0": [
+    "This project's folder is a link, and its repository is at ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". For suggestions and to write ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    ", add that folder as the project."
   ],
   "0641bf7d3421eee0": [
     "The project folder's ",
@@ -21119,9 +21133,31 @@
       "v": "v"
     }
   ],
+  "2b1334f2a35d9ddd": [
+    "Couldn't read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", so there is no suggestion. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "af87b66a4407e924": "Only the first part of the file was read, because it is large. Versions or hosts may be missing here.",
   "74f89b9bb00dfe3c": "Add here",
   "13d8f1836f53b57d": "Its commands fail until these hosts are on the network allowlist:",
+  "2bbdeb3bd47de709": "The commands may need these hosts, which aren't on the network allowlist. A setup that fails stops new VM threads from starting.",
   "23173fceb7730a24": "Allow these hosts",
+  "71ccb0f311b651dd": [
+    "The file also names hosts that can't be on the allowlist, so VM threads can't download from them:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "38f796092bf8ccab": "Close",
   "01b207e2441ffb52": "Show sidebar",
   "5cf7212ba26f2046": "Resize Sidebar",

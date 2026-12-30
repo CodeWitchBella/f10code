@@ -21325,8 +21325,8 @@
   "9db7fca1c3675cd4": "As threads leem este arquivo do commit de onde partem, não desta pasta. Ele passa a valer quando você fizer commit e push dele, e só para novas threads.",
   "faf02cbd0799ffb0": "As threads leem este arquivo do commit de onde partem, não desta pasta. Ele passa a valer quando você fizer commit dele, e só para novas threads.",
   "74951e60098f0c43": "Limpar os campos de Configuração inicial",
-  "a9251dd4f1f8474b": "Caso contrário, os comandos rodam duas vezes quando o arquivo estiver em uso. Se você limpar os campos agora, as novas threads ficam sem configuração até você fazer push do arquivo. Você também pode limpá-los depois.",
-  "a3e14d45370cd249": "Caso contrário, os comandos rodam duas vezes quando o arquivo estiver em uso. Se você limpar os campos agora, as novas threads ficam sem configuração até você fazer commit do arquivo. Você também pode limpá-los depois.",
+  "0bab54ed0423e2c6": "Caso contrário, os comandos rodam duas vezes quando o arquivo estiver em uso. Se você limpar os campos agora, as novas threads ficam sem estes comandos até você fazer push do arquivo. Você também pode limpá-los depois.",
+  "5ca76d2d345307ac": "Caso contrário, os comandos rodam duas vezes quando o arquivo estiver em uso. Se você limpar os campos agora, as novas threads ficam sem estes comandos até você fazer commit do arquivo. Você também pode limpá-los depois.",
   "57794ac925fc675b": [
     "O arquivo tem caracteres que normalmente não são visíveis. Eles aparecem pelo nome, como ",
     {
@@ -21348,7 +21348,7 @@
   "e4bef1aba3f1b4d3": "Não foi possível ler .f10code.yaml",
   "767026cdd523f01d": "É um link para um arquivo fora da pasta do projeto.",
   "a63de43ed5b0e657": ["Sugestão para ", ["tool"]],
-  "94b3196f1beab9b9": "Adicionado aos campos acima, onde você pode alterar.",
+  "916c756a806c0f0f": "Os campos acima têm comandos para isso. Você pode alterá-los lá.",
   "0cdc524e0a14312f": "O .f10code.yaml da pasta do projeto já tem comandos para isso.",
   "ba75efbfecac268a": "Instala o pnpm e enche o store dele com os pacotes deste arquivo, para que as instalações nas threads não os baixem.",
   "202adae649434f37": "Instala o Rust e um compilador C e baixa os crates deste arquivo, para que os builds nas threads não precisem fazer isso.",
@@ -21366,6 +21366,20 @@
       "c": ".f10code.yaml"
     },
     " também fica lá, então não pode ser gravado daqui."
+  ],
+  "e935e0233d591ce0": [
+    "A pasta deste projeto é um link, e o repositório está em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Para ver sugestões e gravar o ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    ", adicione aquela pasta como projeto."
   ],
   "0641bf7d3421eee0": [
     "O ",
@@ -21389,9 +21403,30 @@
     },
     " encontrado"
   ],
+  "2b1334f2a35d9ddd": [
+    "Não foi possível ler ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", então não há sugestão. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "af87b66a4407e924": "Só a primeira parte do arquivo foi lida, porque ele é grande. Podem faltar versões ou hosts aqui.",
   "74f89b9bb00dfe3c": "Adicionar aqui",
   "13d8f1836f53b57d": "Os comandos falham até que estes hosts estejam na lista de permissões de rede:",
+  "2bbdeb3bd47de709": "Os comandos podem precisar destes hosts, que não estão na lista de permissões de rede. Se a configuração falhar, novas threads em VM não iniciam.",
   "23173fceb7730a24": "Permitir estes hosts",
+  "71ccb0f311b651dd": [
+    "O arquivo também cita hosts que não podem estar na lista de permissões, então as threads em VM não podem baixar deles: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "38f796092bf8ccab": "Fechar",
   "01b207e2441ffb52": "Mostrar barra lateral",
   "5cf7212ba26f2046": "Redimensionar barra lateral",

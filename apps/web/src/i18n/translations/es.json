@@ -21292,8 +21292,8 @@
   "9db7fca1c3675cd4": "Los hilos leen este archivo del commit desde el que parten, no de esta carpeta. Se tiene en cuenta cuando le hagas commit y push, y solo para hilos nuevos.",
   "faf02cbd0799ffb0": "Los hilos leen este archivo del commit desde el que parten, no de esta carpeta. Se tiene en cuenta cuando le hagas commit, y solo para hilos nuevos.",
   "74951e60098f0c43": "Vaciar los campos de Configuración inicial",
-  "a9251dd4f1f8474b": "Si no, los comandos se ejecutan dos veces cuando el archivo esté en uso. Si vacías los campos ahora, los hilos nuevos no tendrán configuración hasta que hagas push del archivo. También puedes vaciarlos más tarde.",
-  "a3e14d45370cd249": "Si no, los comandos se ejecutan dos veces cuando el archivo esté en uso. Si vacías los campos ahora, los hilos nuevos no tendrán configuración hasta que hagas commit del archivo. También puedes vaciarlos más tarde.",
+  "0bab54ed0423e2c6": "Si no, los comandos se ejecutan dos veces cuando el archivo esté en uso. Si vacías los campos ahora, los hilos nuevos no tendrán estos comandos hasta que hagas push del archivo. También puedes vaciarlos más tarde.",
+  "5ca76d2d345307ac": "Si no, los comandos se ejecutan dos veces cuando el archivo esté en uso. Si vacías los campos ahora, los hilos nuevos no tendrán estos comandos hasta que hagas commit del archivo. También puedes vaciarlos más tarde.",
   "57794ac925fc675b": [
     "El archivo tiene caracteres que normalmente no se ven. Se muestran por su nombre, como ",
     {
@@ -21315,7 +21315,7 @@
   "e4bef1aba3f1b4d3": "No se pudo leer .f10code.yaml",
   "767026cdd523f01d": "Es un enlace a un archivo fuera de la carpeta del proyecto.",
   "a63de43ed5b0e657": ["Sugerencia para ", ["tool"]],
-  "94b3196f1beab9b9": "Añadido a los campos de arriba, donde puedes cambiarlo.",
+  "916c756a806c0f0f": "Los campos de arriba tienen comandos para esto. Puedes cambiarlos allí.",
   "0cdc524e0a14312f": "El .f10code.yaml de la carpeta del proyecto ya tiene comandos para esto.",
   "ba75efbfecac268a": "Instala pnpm y llena su store con los paquetes de este archivo, para que las instalaciones en los hilos no los descarguen.",
   "202adae649434f37": "Instala Rust y un compilador de C, y descarga los crates de este archivo, para que las compilaciones en los hilos no lo hagan.",
@@ -21333,6 +21333,20 @@
       "c": ".f10code.yaml"
     },
     " también va allí, así que no se puede escribir desde aquí."
+  ],
+  "e935e0233d591ce0": [
+    "La carpeta de este proyecto es un enlace y su repositorio está en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Para ver sugerencias y escribir ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    ", añade esa carpeta como proyecto."
   ],
   "0641bf7d3421eee0": [
     "El ",
@@ -21356,9 +21370,30 @@
       "v": "v"
     }
   ],
+  "2b1334f2a35d9ddd": [
+    "No se pudo leer ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", así que no hay sugerencia. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "af87b66a4407e924": "Solo se leyó la primera parte del archivo, porque es grande. Aquí pueden faltar versiones o hosts.",
   "74f89b9bb00dfe3c": "Añadir aquí",
   "13d8f1836f53b57d": "Sus comandos fallan hasta que estos hosts estén en la lista de permitidos de red:",
+  "2bbdeb3bd47de709": "Los comandos pueden necesitar estos hosts, que no están en la lista de permitidos de red. Si la configuración falla, los hilos en VM nuevos no pueden iniciarse.",
   "23173fceb7730a24": "Permitir estos hosts",
+  "71ccb0f311b651dd": [
+    "El archivo también nombra hosts que no pueden estar en la lista de permitidos, así que los hilos en VM no pueden descargar de ellos: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "38f796092bf8ccab": "Cerrar",
   "01b207e2441ffb52": "Mostrar barra lateral",
   "5cf7212ba26f2046": "Cambiar el tamaño de la barra lateral",

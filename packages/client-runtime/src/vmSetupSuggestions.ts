@@ -1,11 +1,15 @@
 import {
+  isVmInternalHostName,
+  normalizeVmHostName,
   vmAllowlistRow,
   type VmDownloadAccess,
   vmHostReach,
+  VmNetworkAllowlist,
   type VmNetworkAllowlistEntry,
   type VmSetup,
   VmSetupPattern,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { setVmHost, suggestedVmDownload } from "./vmAccess.ts";
@@ -24,10 +28,11 @@ export const vmSetupTools = (names: ReadonlySet<string>): ReadonlyArray<VmSetupT
     names.has(LOCKFILES[tool]),
   );
 
+// Any branch can choose these commands. A match that left its line would take seconds on a long script.
 const FILLS_CACHE: Readonly<Record<VmSetupTool, RegExp>> = {
-  pnpm: /^[^#]*\bpnpm (?:fetch|install|i)\b/mu,
-  cargo: /^[^#]*\bcargo (?:fetch|build)\b/mu,
-  uv: /^[^#]*\buv sync\b/mu,
+  pnpm: /^[^#\r\n\u2028\u2029]*\bpnpm (?:fetch|install|i)\b/mu,
+  cargo: /^[^#\r\n\u2028\u2029]*\bcargo (?:fetch|build)\b/mu,
+  uv: /^[^#\r\n\u2028\u2029]*\buv sync\b/mu,
 };
 
 /** Whether commands already do what the tool's suggestion is for. */
@@ -47,7 +52,14 @@ export interface VmSetupSuggestion {
   readonly setup: VmSetup;
   /** What the commands download from. */
   readonly hosts: ReadonlyArray<string>;
+  /** What the lockfile downloads from and no allowlist entry can name, such as an IP address. */
+  readonly unreachable: ReadonlyArray<string>;
 }
+
+const isAllowlist = Schema.is(VmNetworkAllowlist);
+/** A `*` in a URL is a name nobody downloads from, but as an entry it would allow many. */
+const isAllowable = (host: string) =>
+  !host.includes("*") && !isVmInternalHostName(host) && isAllowlist([host]);
 
 const COMPILER = ["apt-get update", "apt-get install -y build-essential"];
 
@@ -55,8 +67,8 @@ const hostsIn = (text: string, urls: RegExp) =>
   [...text.matchAll(urls)].flatMap(([, url]) => {
     if (url === undefined || !URL.canParse(url)) return [];
     const { hostname, port } = new URL(url);
-    // The proxy only connects to port 443.
-    return port === "" ? [hostname] : [];
+    // The proxy only connects to port 443, so a name with another is no entry.
+    return [`${normalizeVmHostName(hostname)}${port === "" ? "" : `:${port}`}`];
   });
 
 /** Patterns that still match after a tarball's version or a folder's sibling changes. */
@@ -64,26 +76,47 @@ function localPnpmPackages(lockfile: string): ReadonlyArray<string> {
   const paths = (pattern: RegExp) =>
     [...lockfile.matchAll(pattern)].map(([, path]) => path!.replace(/['"]/gu, ""));
   const parent = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
-  const folders = paths(/^ {4}resolution: \{directory: ([^,}]+), type: directory\}/gmu);
+  const siblings = new Map<string, number>();
+  const folders = paths(
+    /^ {4}resolution: \{directory: ([^,}\r\n\u2028\u2029]+), type: directory\}/gmu,
+  );
+  for (const path of folders) {
+    siblings.set(parent(path), (siblings.get(parent(path)) ?? 0) + 1);
+  }
   return [
     ...paths(/\btarball: '?file:([^,}]+)/gu).map(
       (path) => `${parent(path)}*${/\.[^./]+$/u.exec(path)?.[0] ?? ""}`,
     ),
     ...folders.map((path) =>
-      folders.filter((other) => parent(other) === parent(path)).length > 1
+      (siblings.get(parent(path)) ?? 0) > 1
         ? `${parent(path)}*/package.json`
         : `${path}/package.json`,
     ),
   ];
 }
 
+const decodeDevEngines = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      devEngines: Schema.Struct({
+        packageManager: Schema.Struct({ name: Schema.Literal("pnpm"), version: Schema.String }),
+      }),
+    }),
+  ),
+);
+
 function pnpmSuggestion(names: ReadonlySet<string>, files: ReadonlyMap<string, string>) {
   const lockfile = files.get(LOCKFILES.pnpm) ?? "";
-  // The exact version, or pnpm reads another configuration file or uses a store of another format.
-  // It becomes part of a root script, so nothing else from the file may get through.
-  const version = /"packageManager"\s*:\s*"pnpm@(\d+\.\d+\.\d+(?:-[a-z\d.-]+)?)["+]/iu.exec(
-    files.get("package.json") ?? "",
+  const manifest = files.get("package.json") ?? "";
+  // The exact version, or at least its major, or pnpm reads another configuration file or uses a
+  // store of another format. It becomes part of a root script, so nothing else from the file may
+  // get through.
+  const exact = /"packageManager"\s*:\s*"pnpm@(\d+\.\d+\.\d+(?:-[a-z\d.-]+)?)["+]/iu.exec(
+    manifest,
   )?.[1];
+  const range = Option.getOrUndefined(decodeDevEngines(manifest))?.devEngines.packageManager
+    .version;
+  const version = exact ?? /^[\^~>=v ]*(\d{1,4})(?![\d])/u.exec(range ?? "")?.[1];
   return {
     copy: [
       LOCKFILES.pnpm,
@@ -215,9 +248,11 @@ export function vmSetupSuggestion(
     cargo: cargoSuggestion,
     uv: uvSuggestion,
   }[tool](names, files);
+  const all = [...new Set([...hosts, ...(run.includes(COMPILER[1]!) ? [aptHost] : [])])];
   return {
     setup: { copy: [...new Set(copy)].filter((path) => isPattern(path)), run: run.join("\n") },
-    hosts: [...new Set([...hosts, ...(run.includes(COMPILER[1]!) ? [aptHost] : [])])],
+    hosts: all.filter(isAllowable),
+    unreachable: all.filter((host) => !isAllowable(host)),
   };
 }
 
