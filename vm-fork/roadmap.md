@@ -5,9 +5,15 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 ## Next, in order
 
-**Ready to announce, part 2** is done, agreed and finished on 2026-12-29. Left from it:
+**Threads that start ready**, agreed on 2026-12-30:
 
-1. **The `mcp-tool-use` evals** for what a preview tells the agent about download-only hosts. They need an API key.
+1. **Project scripts run in the VM.** A project's action that runs on creation, or when a thread settles, runs in
+   the thread's VM, and the agent can wait for it. The options are hidden today ([hidden.md](hidden.md)).
+2. **A shared layer for installed dependencies.** `node_modules` and the like, keyed by the lockfile, so
+   that a new thread doesn't install them again.
+
+Left from **Ready to announce, part 2**: the `mcp-tool-use` evals for what a preview tells the agent about
+download-only hosts. They need an API key.
 
 ## Later
 
@@ -88,5 +94,3 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
 - **Project layers.** A project gets a new layer once its newest is a week old, however far the
   repository moved, so a thread on a branch far from the layer's writes the difference to its own
   disk (about 135 MiB for `main` against a 9 MiB thread on the layer's branch in this repository).
-  A second shared read-only layer for installed dependencies (`node_modules` and the like), keyed by
-  the lockfile, would spare threads installing them.
