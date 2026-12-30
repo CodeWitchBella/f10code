@@ -229,12 +229,21 @@ const buildApk = Effect.fn("f10Mobile.buildApk")(function* (input: {
     .toSorted((a, b) => a.localeCompare(b, "en", { numeric: true }))
     .at(-1);
   if (newest === undefined) return yield* fail(`${buildTools} is empty.`);
-  const badging = yield* run(path.join(buildTools, newest, "aapt2"), ["dump", "badging", built], {
-    capture: true,
-  });
+  const aapt2 = path.join(buildTools, newest, "aapt2");
+  const badging = yield* run(aapt2, ["dump", "badging", built], { capture: true });
   const expected = `package: name='${PACKAGE}' versionCode='${versionCode}' versionName='${input.version}'`;
   if (!badging.startsWith(expected) || badging.includes("application-debuggable")) {
     return yield* fail(`The APK is not a release build of ${expected}.`);
+  }
+  // Either would send Google usage reports, which Google Play and the privacy page say it doesn't get.
+  const manifest = yield* run(aapt2, ["dump", "xmltree", "--file", "AndroidManifest.xml", built], {
+    capture: true,
+  });
+  const reporter =
+    /backend:com\.google\.android\.datatransport[\w.]*|com\.google\.mlkit\.vision[\w.]*/;
+  const found = reporter.exec(manifest)?.[0];
+  if (found !== undefined) {
+    return yield* fail(`The APK's manifest has ${found}, which reports the app's use to Google.`);
   }
 
   const name = `F10-Code-${input.version}-${forPhones ? "arm64" : input.abi}`;
