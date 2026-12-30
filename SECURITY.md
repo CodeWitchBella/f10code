@@ -251,24 +251,28 @@ what a full-scope session can do once issued.
   of its own with the thread's allowlist and network credentials, from the
   server's settings and the commit the thread's branch starts from, and can
   change anything in the VMs it is for, T3 Code's units included, since guest
-  root is in the VM. A branch whose script differs from the default branch's, a
-  fork's pull request included, gets an image that is only for threads whose
-  branch is at that same commit when their VM is made; every other thread's is
-  made from the default branch's commit, by what the remote itself says its
-  default branch is. Only threads with the same hosts and credentials share an
-  image. So whoever can push the default branch, an agent in a VM
-  included, decides the setup of the project's later VMs. Without a remote the
-  default branch is the one checked out in the project folder, so a user who
-  checks out an agent's branch there lets it decide that setup. And where a
-  self-hosted remote's `HEAD` names a branch that doesn't exist (a bare
-  repository made with `master` for a project on `main`), whoever first pushes a
-  branch of that name, a guest included, decides it, until the user points
-  `HEAD` at the real one (`git symbolic-ref HEAD refs/heads/main` there). T3
-  Code doesn't refuse that push, since the first push to an empty remote is the
-  same. It is a finding
-  when any other branch supplies the shared image, whatever its name, when anything
-  else changes an image another commit's threads use, or when a setup build
-  reaches more than its thread's allowlisted hosts, or its image reaches a thread
+  root is in the VM. A thread gets the setup of the commit its branch starts
+  from, and any branch of the project can make the image that others use, a
+  fork's pull request included, when everything its setup can see is the same:
+  both scripts, the path, mode and content of the files they copy, the hosts
+  and credentials, and the VM image. All of that is in the image's key. An
+  existing VM whose branch is gone gets the default branch's setup, by what the
+  remote itself says that is, or without a remote the branch checked out in the
+  project folder. So whoever can push a branch, an agent in a VM included,
+  decides the setup of new VMs that start from it.
+  What the network answers is not in the key, and that risk stays: whoever
+  controls an answer (a package or tag they publish, a cache the thread's
+  credentials can write to) can change it, have a thread make the image, and
+  change it back. New threads whose setup is the same, the default branch's
+  included, then start with that content as root in their VMs, for up to a week,
+  and VMs made with it keep it. An agent that can push and delegate can choose
+  when, since a few other setups push out an image that no VM uses. Locked
+  installs check hashes; a setup's unpinned lines don't. It stays within one
+  project and one set of hosts and credentials. It is a finding
+  when a setup sees anything of its thread or commit that isn't in the image's
+  key, when anything else changes an image other threads use, when a setup's
+  file, patterns or copied files make the host use memory, disk or time without
+  a limit, or when a setup build reaches more than its thread's allowlisted hosts, or its image reaches a thread
   with other hosts or credentials. The host never boots a
   thread's VM as a setup build: only the host sets `t3.setup=build`.
   While `syncUserConfig` is on (the default), the guest also gets a read-only

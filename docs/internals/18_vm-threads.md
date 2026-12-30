@@ -735,7 +735,10 @@ names files to copy and has a script to run. What the script changes in the gues
   files are the same, and a change to any other file makes no new one. Whatever else a setup gets to
   see of its thread or commit (the branch's name, the commit, a tag) must go into the image's key, or
   one branch's result reaches another where it doesn't belong. Git matches the patterns, on the host, in the mirror's
-  object store: nobody's config, hooks or attributes apply, and links and submodules are left out.
+  object store: nobody's config or hooks apply, and links and submodules are left out. Not even a copied
+  `.gitattributes` applies (`--attr-source`, Git 2.41): it could write a file at many times the size that was
+  counted. The size of the commit's tree is checked before the patterns, since Git holds every match in memory and a
+  few small trees can name millions of files.
 - **`.f10code.yaml` is a stranger's input.** Anyone who can push a branch, a pull request's author
   included, writes the file the host parses. It is bounded in size and refuses aliases, tags and unknown
   keys ([`f10ProjectFile.ts`](../../packages/shared/src/f10ProjectFile.ts)); the patterns, and what they
@@ -748,8 +751,9 @@ names files to copy and has a script to run. What the script changes in the gues
   root has the new setup and the home the old one with the thread's changes. `redirect_dir=on` lets the
   agent rename folders that came from the setup, as `rustup` does. The setup runs with the agent's `HOME`,
   or its caches would be where no tool looks, and `t3-setup` gives the home to the agent once, before the
-  image is written: a `chown` in a thread would copy every file up. A disk without `home.img` has its whole
-  home on it.
+  image is written: a `chown` in a thread would copy every file up. A disk made without a setup has its whole
+  home on it. One that lost its `home.img` doesn't boot: what is written to the bare upper would hide the setup's files
+  later.
 - **The host never boots a thread's VM as a setup build.** Only the host sets `t3.setup=build` on
   the kernel command line, and only for `runSetup`'s VM; that boot alone runs the guest agent as
   root. The chroot gets none of `/run` but the CA bundle, so systemd's and D-Bus's sockets can't
@@ -759,7 +763,7 @@ names files to copy and has a script to run. What the script changes in the gues
   repository's lock covers only listing, linking and sweeping.
 - **Equal setups share an image, whichever branch they come from.** That includes a pull request's
   from a fork: with the same files, scripts and access, its setup is the one the default branch would run,
-  and its author has no other way into the image. A thread gets the setup of the commit its branch starts
+  and its author has no way into the image but what the network answers ([SECURITY.md](../../SECURITY.md)). A thread gets the setup of the commit its branch starts
   from in a new VM, so a new branch has its base's.
 - **What a setup is made from comes from the mirror, never the project folder.** The commit is read
   as the git route has it for the thread, after a fetch, or offline from the last one. The default branch,
