@@ -49,7 +49,7 @@ import {
   HOSTED_APP_CHANNEL_LABEL,
   HOSTED_TRACK_SWITCH,
 } from "../../branding";
-import { WEBSITE_URL } from "@t3tools/shared/distribution";
+import { LEGAL_URL, WEBSITE_URL } from "@t3tools/shared/distribution";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
@@ -2752,6 +2752,19 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt`Legal`}>
+        <SettingsRow
+          {...setting("privacy-policy")}
+          description={gt`How we handle your data.`}
+          control={
+            <Button
+              render={<a href={`${LEGAL_URL}#privacy`} target="_blank" rel="noreferrer noopener" />}
+              size="sm"
+              variant="outline"
+            >
+              <T>View policy</T>
+            </Button>
+          }
+        />
         <SettingsRow
           {...setting("open-source-licenses")}
           description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}

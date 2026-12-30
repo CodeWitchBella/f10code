@@ -10,6 +10,8 @@ export const UPSTREAM_PRODUCT_NAME = "T3 Code";
 const UPSTREAM_PRODUCT_COMPOUND = "T3-Code";
 const PRODUCT_COMPOUND = "F10-Code";
 export const WEBSITE_URL = "https://f10code.app";
+/** The privacy policy and the terms, on one page. */
+export const LEGAL_URL = `${WEBSITE_URL}/legal`;
 /**
  * Every file CI publishes. A host of its own, so nothing in the release bucket can run on the
  * website's origin.
