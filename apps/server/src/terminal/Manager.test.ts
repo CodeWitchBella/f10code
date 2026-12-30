@@ -348,7 +348,7 @@ const layerProjectMetadata = ProjectEnrichmentService.layer.pipe(
   Layer.provideMerge(WorkspacePaths.layer),
 );
 
-const layerProjectServices = RuntimeLayer.layerProjectService.pipe(
+export const layerProjectServices = RuntimeLayer.layerProjectService.pipe(
   Layer.provide(layerProjectMetadata),
   Layer.provideMerge(ProjectStore.layer),
   Layer.provideMerge(ProjectionStore.layer),

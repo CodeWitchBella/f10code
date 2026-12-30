@@ -4987,7 +4987,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           (session): session is TerminalSessionState & { pid: number } =>
             session.status === "running" &&
             Number.isInteger(session.pid) &&
-            session.hostProcess &&
+            (session.hostProcess || session.process?.hasRunningSubprocess !== undefined) &&
             (input.terminalId === undefined || session.terminalId === input.terminalId),
         );
         if (running.length === 0) return;
@@ -4995,17 +4995,25 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           running.map((session) => [session.terminalId, terminalActivityMark(session)]),
         );
         // Inspect now so commands started after the last poll still protect their terminals.
-        const { inspector: inspectorResult } = yield* acquireSubprocessInspector(
-          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
-        );
-        const inspector = yield* Effect.fromResult(inspectorResult);
+        const inspectHost = running.some((session) => session.hostProcess)
+          ? yield* acquireSubprocessInspector(
+              platform === "win32"
+                ? CLOSE_IDLE_QUERY_TIMEOUT.win32
+                : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+            ).pipe(Effect.flatMap(({ inspector }) => Effect.fromResult(inspector)))
+          : undefined;
+        const isBusy = (session: (typeof running)[number]) =>
+          session.hostProcess && inspectHost !== undefined
+            ? inspectHost(session.pid, session.shell).pipe(
+                Effect.map((result) => result.hasRunningSubprocess),
+              )
+            : (session.process?.hasRunningSubprocess ?? Effect.succeed(true));
         yield* Effect.forEach(
           running,
           (session) =>
-            inspector(session.pid, session.shell).pipe(
-              Effect.flatMap((result) =>
-                result.hasRunningSubprocess ||
-                terminalActivityMark(session) !== marks.get(session.terminalId)
+            isBusy(session).pipe(
+              Effect.flatMap((busy) =>
+                busy || terminalActivityMark(session) !== marks.get(session.terminalId)
                   ? Effect.void
                   : closeSession(input.threadId, session.terminalId, false),
               ),

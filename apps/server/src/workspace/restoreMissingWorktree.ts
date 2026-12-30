@@ -27,8 +27,8 @@ import { isWithinRoot } from "./KnownWorkspaces.ts";
 import { withWorkspaceLease } from "./workspaceLease.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import { TerminalCwdRecovery } from "../terminal/Manager.ts";
-import { vmThreadPlace, VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
-import { vmGuestProxyEnv, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { vmThreadPlace, vmThreadPty, VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
 export class WorktreeRecreateError extends Schema.TaggedError<WorktreeRecreateError>()(
   "WorktreeRecreateError",
@@ -588,35 +588,26 @@ export const makePrepareTerminalLaunch = Effect.fn(
     );
     if (thread?.isolation === "vm") {
       const place = vmThreadPlace(thread);
-      const { threadId, vmId, folder } = place;
-      // The guest shell gets neither the client's nor the provider instance's environment, only
-      // the agent's way out, so allowlisted hosts answer there too.
       return {
         input: {
           ...input,
-          ...(input.cwd === undefined ? {} : { cwd: folder }),
+          ...(input.cwd === undefined ? {} : { cwd: place.folder }),
           worktreePath: null,
           env: undefined,
           providerInstanceId: undefined,
         },
         recover: TerminalCwdRecovery.defaultValue(),
-        pty: (size: { readonly cols: number; readonly rows: number }) =>
+        pty: vmThreadPty(
+          place,
           vmWorkspace.prepare(place).pipe(
             // The terminal is where the user can commit what keeps the branch from being checked
             // out, or save files from a broken checkout.
             Effect.catchTags({
-              VmThreadUncommittedError: () => vmRuntime.ensure(vmId),
-              VmThreadCheckoutError: () => vmRuntime.ensure(vmId),
+              VmThreadUncommittedError: () => vmRuntime.ensure(place.vmId),
+              VmThreadCheckoutError: () => vmRuntime.ensure(place.vmId),
             }),
-            Effect.flatMap((handle) =>
-              handle.openPty({
-                ...size,
-                cwd: folder,
-                env: vmGuestProxyEnv(threadId, vmId),
-              }),
-            ),
-            Effect.map((process) => ({ process, shell: "bash" })),
           ),
+        ),
       };
     }
     const worktreePath = thread?.worktreePath ?? null;

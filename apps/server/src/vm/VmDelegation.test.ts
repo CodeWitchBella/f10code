@@ -475,6 +475,8 @@ it.effect(
                 boot: () => Effect.succeed(handle),
                 removeWorktree: () => Effect.succeedNone,
                 checkingOut: () => Stream.succeed(false),
+                setupPending: () => Effect.succeed(false),
+                setupDone: () => Effect.void,
               }),
             ),
           ),

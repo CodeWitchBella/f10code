@@ -3242,7 +3242,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               if (
                 event.type === "thread.settled" &&
                 event.payload.settledOverride === "settled" &&
-                event.payload.worktreePath !== null &&
+                (event.payload.worktreePath !== null || event.payload.isolation === "vm") &&
                 settledAt !== null
               ) {
                 // Queued with the settlement so a stop before its event is handled still runs the

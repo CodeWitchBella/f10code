@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { projectScriptRuntimeEnv } from "@t3tools/shared/projectScripts";
 import {
   VM_GUEST_HOME,
   type VmError,
@@ -331,12 +332,47 @@ export const vmThreadPlace = (
   folder: vmThreadFolder(thread),
 });
 
-/** Exists while a VM's new disk has no checkout yet. */
-export const vmUnfinishedFile = (
-  path: { readonly join: (...segments: ReadonlyArray<string>) => string },
-  baseDir: string,
-  vmId: VmId,
-) => path.join(baseDir, "vm", "unfinished", threadDirectoryName(vmId));
+/**
+ * The shell of a thread's terminal in its guest, over a VM that `boot` hands over. It gets the agent's way
+ * out, so allowlisted hosts answer there too, and never the client's, the instance's or the host's
+ * environment. Project actions find the variables they have on a host, with the guest's folders.
+ */
+export const vmThreadPty =
+  <E>(
+    { threadId, vmId, folder }: VmThreadPlace,
+    boot: Effect.Effect<VmHandle, E>,
+    env: Readonly<Record<string, string>> = {},
+  ) =>
+  (size: { readonly cols: number; readonly rows: number }) =>
+    boot.pipe(
+      Effect.flatMap((handle) =>
+        handle.openPty({
+          ...size,
+          cwd: folder,
+          env: {
+            ...vmGuestProxyEnv(threadId, vmId),
+            ...projectScriptRuntimeEnv({
+              project: { cwd: VM_WORKSPACE_PATH },
+              worktreePath: folder,
+            }),
+            ...env,
+          },
+        }),
+      ),
+      Effect.map((process) => ({ process, shell: "bash" })),
+    );
+
+/** What a VM's new disk still lacks: the thread's branch, and the project's action on creation. */
+const DISK_MARKS = ["unfinished", "project-setup"] as const;
+type DiskMark = (typeof DISK_MARKS)[number];
+type PathJoin = { readonly join: (...segments: ReadonlyArray<string>) => string };
+
+const diskMarkFile = (path: PathJoin, baseDir: string, mark: DiskMark, vmId: VmId) =>
+  path.join(baseDir, "vm", mark, threadDirectoryName(vmId));
+
+/** Each exists while that is missing. */
+export const vmDiskMarkFiles = (path: PathJoin, baseDir: string, vmId: VmId) =>
+  DISK_MARKS.map((mark) => diskMarkFile(path, baseDir, mark, vmId));
 
 export class VmThreadWorkspace extends Context.Reference<{
   /** Boots the thread's VM, or reuses it, and provisions what its disk is missing. */
@@ -358,6 +394,10 @@ export class VmThreadWorkspace extends Context.Reference<{
   }) => Effect.Effect<Option.Option<VmWorktreeKept["reason"]>, VmError>;
   /** Whether the VM is a new one that hasn't got its thread's branch yet, now and as it changes. */
   readonly checkingOut: (vmId: VmId) => Stream.Stream<boolean>;
+  /** Whether the VM's disk is new, or is yet to be made, and `setupDone` wasn't called for it. */
+  readonly setupPending: (vmId: VmId) => Effect.Effect<boolean>;
+  /** The project's action on creation has nothing left to do on this disk. */
+  readonly setupDone: (vmId: VmId) => Effect.Effect<void>;
 }>("t3/vm/VmThreadWorkspace", {
   // Fails closed, like the runtime: a server or harness without it prepares no guest.
   defaultValue: () => ({
@@ -365,6 +405,8 @@ export class VmThreadWorkspace extends Context.Reference<{
     boot: () => Effect.fail(notProvided),
     removeWorktree: () => Effect.succeedNone,
     checkingOut: () => Stream.succeed(false),
+    setupPending: () => Effect.succeed(false),
+    setupDone: () => Effect.void,
   }),
 }) {}
 
@@ -396,36 +438,44 @@ const make = Effect.gen(function* () {
   // A turn's checkpoint baseline prepares the guest beside its session; two checkouts of a
   // fresh disk would race for its index.
   const vmLocks = yield* KeyedLock.make<VmId>();
-  // By directory name, of the VMs whose disk is new and not checked out. A file each, for a server
-  // that ends before the checkout does.
-  const unfinishedDirectory = path.dirname(vmUnfinishedFile(path, baseDir, VmId.make("vm")));
-  const unfinished = yield* SubscriptionRef.make<ReadonlySet<string>>(
-    new Set(
-      yield* fileSystem.readDirectory(unfinishedDirectory).pipe(Effect.orElseSucceed(() => [])),
-    ),
-  );
-  const setUnfinished = Effect.fnUntraced(function* (vmId: VmId, isUnfinished: boolean) {
-    const file = vmUnfinishedFile(path, baseDir, vmId);
-    const name = path.basename(file);
-    if ((yield* SubscriptionRef.get(unfinished)).has(name) === isUnfinished) return;
-    yield* (
-      isUnfinished
-        ? fileSystem
-            .makeDirectory(unfinishedDirectory, { recursive: true })
-            .pipe(Effect.andThen(fileSystem.writeFileString(file, "")))
-        : fileSystem.remove(file, { force: true })
-    ).pipe(Effect.ignoreCause({ log: true }));
-    yield* SubscriptionRef.update(unfinished, (names) => {
-      const next = new Set(names);
-      if (isUnfinished) next.add(name);
-      else next.delete(name);
-      return next;
+  // By directory name, the VMs whose new disk still lacks it. A file each, for a server that ends
+  // before that changes.
+  const makeMark = Effect.fnUntraced(function* (mark: DiskMark) {
+    const directory = path.dirname(diskMarkFile(path, baseDir, mark, VmId.make("vm")));
+    const marked = yield* SubscriptionRef.make<ReadonlySet<string>>(
+      new Set(yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))),
+    );
+    const set = Effect.fnUntraced(function* (vmId: VmId, isMarked: boolean) {
+      const file = diskMarkFile(path, baseDir, mark, vmId);
+      const name = path.basename(file);
+      if ((yield* SubscriptionRef.get(marked)).has(name) === isMarked) return;
+      yield* (
+        isMarked
+          ? fileSystem
+              .makeDirectory(directory, { recursive: true })
+              .pipe(Effect.andThen(fileSystem.writeFileString(file, "")))
+          : fileSystem.remove(file, { force: true })
+      ).pipe(Effect.ignoreCause({ log: true }));
+      yield* SubscriptionRef.update(marked, (names) => {
+        const next = new Set(names);
+        if (isMarked) next.add(name);
+        else next.delete(name);
+        return next;
+      });
     });
+    return { marked, set };
   });
+  const unfinished = yield* makeMark("unfinished");
+  const projectSetup = yield* makeMark("project-setup");
 
+  const isAbsent = (vmId: VmId) =>
+    Stream.runHead(runtime.state(vmId)).pipe(
+      Effect.map((state) => Option.isSome(state) && state.value.status === "absent"),
+    );
   const noteNewDisk = Effect.fnUntraced(function* (vmId: VmId) {
-    const state = yield* Stream.runHead(runtime.state(vmId));
-    if (Option.isSome(state) && state.value.status === "absent") yield* setUnfinished(vmId, true);
+    if (!(yield* isAbsent(vmId))) return;
+    yield* unfinished.set(vmId, true);
+    yield* projectSetup.set(vmId, true);
   });
 
   const provision = Effect.fnUntraced(function* (
@@ -477,7 +527,7 @@ const make = Effect.gen(function* () {
     if (provisioned.exitCode !== 0) {
       return yield* new VmThreadCloneError({ threadId, cause: provisioned.stderr });
     }
-    yield* setUnfinished(vmId, false);
+    yield* unfinished.set(vmId, false);
     const mirror = vmMirrorDirectory(path, baseDir, vmId);
     const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
     if (mirrored && provisioned.stdout.trim() !== "transcripts") {
@@ -491,10 +541,17 @@ const make = Effect.gen(function* () {
 
   return {
     checkingOut: (vmId: VmId) =>
-      SubscriptionRef.changes(unfinished).pipe(
+      SubscriptionRef.changes(unfinished.marked).pipe(
         Stream.map((names) => names.has(threadDirectoryName(vmId))),
         Stream.changes,
       ),
+    setupPending: Effect.fn("VmThreadWorkspace.setupPending")(function* (vmId: VmId) {
+      const marked = yield* SubscriptionRef.get(projectSetup.marked);
+      return marked.has(threadDirectoryName(vmId)) || (yield* isAbsent(vmId));
+    }),
+    setupDone: Effect.fn("VmThreadWorkspace.setupDone")((vmId: VmId) =>
+      projectSetup.set(vmId, false),
+    ),
     prepare: Effect.fn("VmThreadWorkspace.prepare")(function* (input: VmThreadPlace) {
       if (input.branch === null) {
         return yield* new VmThreadNoBranchError({ threadId: input.threadId });

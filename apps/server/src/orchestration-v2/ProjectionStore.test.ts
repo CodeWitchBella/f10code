@@ -3842,7 +3842,7 @@ it.effect("a new settlement of a worktree thread queues its settle script in the
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     const at = (day: number) => DateTime.makeUnsafe(Date.UTC(2026, 9, day));
-    const create = (name: string, worktreePath: string | null) =>
+    const create = (name: string, worktreePath: string | null, isolation?: "vm") =>
       store.apply({
         id: EventId.make(`event:settle-script:${name}:created`),
         type: "thread.created",
@@ -3860,6 +3860,7 @@ it.effect("a new settlement of a worktree thread queues its settle script in the
           interactionMode: "default",
           branch: null,
           worktreePath,
+          ...(isolation === undefined ? {} : { isolation }),
           activeProviderThreadId: null,
           lineage: {
             parentThreadId: null,
@@ -3895,10 +3896,13 @@ it.effect("a new settlement of a worktree thread queues its settle script in the
       `;
     yield* create("worktree", "/worktrees/a");
     yield* create("local", null);
+    yield* create("vm", null, "vm");
 
     yield* settle("worktree", 1);
     yield* settle("local", 1);
+    yield* settle("vm", 1);
     assert.deepEqual(yield* queued(), [
+      { threadId: "thread:settle-script:vm", settledAt: DateTime.formatIso(at(1)) },
       { threadId: "thread:settle-script:worktree", settledAt: DateTime.formatIso(at(1)) },
     ]);
 

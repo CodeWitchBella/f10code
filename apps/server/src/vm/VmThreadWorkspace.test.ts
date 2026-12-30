@@ -106,15 +106,20 @@ it.effect("a new VM has no files to show until it has the thread's branch", () =
       Layer.fresh(VmThreadWorkspace.layer),
     );
     assert.deepEqual(yield* Stream.runHead(again.checkingOut(vmId)), Option.some(true));
+    assert.isTrue(yield* again.setupPending(vmId));
     clones = true;
     yield* workspace.prepare(place);
     assert.isFalse(yield* unfinished);
+    // The project's action on creation still has to run there.
+    assert.isTrue(yield* workspace.setupPending(vmId));
+    yield* workspace.setupDone(vmId);
 
     // A VM that had its branch keeps its files, whatever goes wrong with Git later.
     yield* runtime.stop(vmId);
     clones = false;
     yield* Effect.flip(workspace.prepare(place));
     assert.isFalse(yield* unfinished);
+    assert.isFalse(yield* workspace.setupPending(vmId));
   }).pipe(
     Effect.provide(
       VmThreadWorkspace.layer.pipe(

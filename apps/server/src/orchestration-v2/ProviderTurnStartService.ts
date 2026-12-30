@@ -54,6 +54,8 @@ import { withTurnStartLease, withTurnStartReservation } from "../workspace/works
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import type * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import { makeVmCreationAction } from "../vm/VmCreationAction.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -475,6 +477,7 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | WorktreeSetupTracker.WorktreeSetupTracker
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
@@ -502,6 +505,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const vmCreationAction = yield* makeVmCreationAction();
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -955,6 +959,7 @@ export const layer: Layer.Layer<
         readonly willRetry?: boolean;
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
+      vmSetup: { ran: boolean },
       admissionValid: Effect.Effect<boolean> | undefined,
     ) {
       const { runId, threadId } = input;
@@ -1506,6 +1511,31 @@ export const layer: Layer.Layer<
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
+      const creationAction = vmSetup.ran
+        ? undefined
+        : yield* vmCreationAction.pending(projection.thread);
+      if (creationAction !== undefined) {
+        return {
+          worktreeSetup: Effect.gen(function* () {
+            vmSetup.ran = true;
+            const result = yield* Effect.result(creationAction.run);
+            if (result._tag === "Success") return true;
+            const error = result.failure;
+            yield* settleStartFailure({
+              signal: "vm-setup-failure",
+              title:
+                error._tag === "VmCreationActionCancelledError"
+                  ? "VM setup cancelled"
+                  : error._tag === "VmCreationActionFailedError"
+                    ? `${creationAction.action.name} failed`
+                    : "Couldn't set up the VM",
+              error,
+              message: error.message,
+            });
+            return false;
+          }),
+        };
+      }
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );
@@ -3583,6 +3613,8 @@ export const layer: Layer.Layer<
               );
             }
           }
+          // Once per start, whatever came of it: the agent goes on, or the start failed.
+          const vmSetup = { ran: false };
           const cwd =
             thread.worktreePath ??
             (yield* projects
@@ -3590,7 +3622,7 @@ export const layer: Layer.Layer<
               .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot)));
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
-          const startAttempt = start(input, captureStartingRun, admission?.valid);
+          const startAttempt = start(input, captureStartingRun, vmSetup, admission?.valid);
           const startSettled = startAttempt.pipe(
             Effect.filterOrElse(
               (started) => started !== CUT_TURN_SETTLED,
@@ -3639,6 +3671,7 @@ export const layer: Layer.Layer<
                   ),
               ),
             );
+            if (!vmSetup.ran) yield* vmCreationAction.passedOver(thread);
           }
         }).pipe(
           Effect.scoped,

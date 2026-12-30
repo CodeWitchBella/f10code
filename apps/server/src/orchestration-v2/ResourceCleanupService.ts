@@ -30,7 +30,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import { VmBranches } from "../vm/VmBranches.ts";
 import { VmGivenCredentials } from "../vm/VmGivenCredentials.ts";
 import { VmTaskRaises } from "../vm/VmTaskRaises.ts";
-import { VmThreadWorkspace, vmUnfinishedFile } from "../vm/VmThreadWorkspace.ts";
+import { vmDiskMarkFiles, VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
 import { writeVmNotice } from "../vm/threadNotice.ts";
 import { vmMembers, vmTreeOf } from "../vm/VmMembers.ts";
 import * as EventSink from "./EventSink.ts";
@@ -154,7 +154,11 @@ export const layer = Layer.effect(
               recursive: true,
               force: true,
             });
-            yield* fileSystem.remove(vmUnfinishedFile(path, config.baseDir, vmId), { force: true });
+            yield* Effect.forEach(
+              vmDiskMarkFiles(path, config.baseDir, vmId),
+              (file) => fileSystem.remove(file, { force: true }),
+              { discard: true },
+            );
             // Shared by all VMs of the tree, so it stays until no thread is left in any of them.
             const { root, vmIds } = yield* vmTreeOf(vmId);
             const left = yield* Effect.forEach([root, ...vmIds], vmMembers);

@@ -7,6 +7,7 @@ import {
   settleProjectScript,
   setupProjectScript,
 } from "@t3tools/shared/projectScripts";
+import { type VmError, type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -22,11 +23,23 @@ import * as Schema from "effect/Schema";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import {
+  type VmThreadPlace,
+  type VmThreadPrepareError,
+  vmThreadPlace,
+  vmThreadPty,
+  VmThreadWorkspace,
+} from "../vm/VmThreadWorkspace.ts";
 import * as ProjectService from "./ProjectService.ts";
 import { cutGraphemes } from "./WorktreeSetupTracker.ts";
 
 export interface ProjectSetupScriptRunnerResultNoScript {
   readonly status: "no-script";
+}
+
+/** The VM is gone, and nothing was run: settling a thread never makes it a new disk. */
+export interface ProjectSetupScriptRunnerResultNoVm {
+  readonly status: "no-vm";
 }
 
 export interface ProjectSetupScriptRunnerResultStarted {
@@ -64,6 +77,7 @@ export interface ProjectSetupScriptRunnerResultSkippedForLink {
 
 export type ProjectSetupScriptRunnerResult =
   | ProjectSetupScriptRunnerResultNoScript
+  | ProjectSetupScriptRunnerResultNoVm
   | ProjectSetupScriptRunnerResultSkippedForLink
   | ProjectSetupScriptRunnerResultStarted;
 
@@ -71,6 +85,7 @@ export interface ProjectSetupScriptRunnerInput {
   readonly threadId: string;
   readonly projectId?: string;
   readonly projectCwd?: string;
+  /** Unused for a VM thread: its script runs in the guest, in the folder its record names. */
   readonly worktreePath: string;
   readonly trigger?: "setup" | "settle";
   readonly canWriteCommand?: Effect.Effect<boolean>;
@@ -91,7 +106,13 @@ export class ProjectSetupScriptOperationError extends Schema.TaggedError<Project
     projectId: Schema.optional(Schema.String),
     projectCwd: Schema.optional(Schema.String),
     worktreePath: Schema.String,
-    operation: Schema.Literals(["readThread", "resolveProject", "readSettings", "openTerminal"]),
+    operation: Schema.Literals([
+      "readThread",
+      "resolveProject",
+      "readSettings",
+      "startVm",
+      "openTerminal",
+    ]),
     cause: Schema.Defect(),
   },
 ) {
@@ -138,6 +159,9 @@ export class ProjectSetupScriptRunner extends Context.Service<
     ) => Effect.Effect<ProjectSetupScriptRunnerResult, ProjectSetupScriptRunnerError>;
   }
 >()("t3/project/ProjectSetupScriptRunner") {}
+
+/** The same for each run of an action, so a client can show the terminal before it opens. */
+export const setupTerminalId = (script: Pick<ProjectScript, "id">) => `setup-${script.id}`;
 
 /** @public */
 // Random per-run tokens prevent script output from spoofing completion.
@@ -285,6 +309,8 @@ export const make = Effect.gen(function* () {
   const terminalManager = yield* TerminalManager.TerminalManager;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const random = yield* SecureRandom.SecureRandom;
+  const vmWorkspace = yield* VmThreadWorkspace;
+  const vmRuntime = yield* VmRuntime;
   const serviceScope = yield* Effect.scope;
 
   const observeTerminalCompletion = Effect.fn("ProjectSetupScriptRunner.observeTerminalCompletion")(
@@ -457,6 +483,17 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  /** Null for a VM that is gone: a settle script boots a stopped one, and never makes a new disk. */
+  const startVm = (
+    place: VmThreadPlace,
+    trigger: "setup" | "settle",
+  ): Effect.Effect<VmHandle | null, VmError | VmThreadPrepareError> =>
+    trigger === "setup"
+      ? vmWorkspace.prepare(place)
+      : vmRuntime
+          .ensure(place.vmId, { needs: "disk" })
+          .pipe(Effect.catchTags({ VmNotRunningError: () => Effect.succeed(null) }));
+
   const runForThread: ProjectSetupScriptRunner["Service"]["runForThread"] = Effect.fn(
     "ProjectSetupScriptRunner.runForThread",
   )(function* (input) {
@@ -540,7 +577,22 @@ export const make = Effect.gen(function* () {
     const terminalId =
       trigger === "settle"
         ? `settle-${script.id}-${(yield* random.uuidV4()).slice(0, 8)}`
-        : `setup-${script.id}`;
+        : setupTerminalId(script);
+    const vmPlace = thread?.isolation === "vm" ? vmThreadPlace(thread) : undefined;
+    const vmHandle =
+      vmPlace === undefined
+        ? undefined
+        : yield* startVm(vmPlace, trigger).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProjectSetupScriptOperationError({
+                  ...errorContext,
+                  operation: "startVm",
+                  cause,
+                }),
+            ),
+          );
+    if (vmHandle === null) return { status: "no-vm" } as const;
     // A surviving setup shell may still hold a deleted worktree directory.
     if (trigger === "setup") {
       yield* terminalManager.close({ threadId: input.threadId, terminalId }).pipe(
@@ -554,17 +606,30 @@ export const make = Effect.gen(function* () {
         ),
       );
     }
-    const cwd = input.worktreePath;
-    const env = {
-      ...projectScriptRuntimeEnv({
-        project: { cwd: project.workspaceRoot },
-        worktreePath: input.worktreePath,
-      }),
+    const cwd = vmPlace?.folder ?? input.worktreePath;
+    const outputEnv = {
       // Before client attachment, truecolor probes wait for terminal replies nobody can send.
       COLORTERM: "",
-      // Project scripts keep the default shell; the preference is for interactive terminals only.
-      T3CODE_TERMINAL_SHELL: "",
+      NO_COLOR: "1",
+      FORCE_COLOR: "0",
     };
+    // As a client's own open or attach reads for a VM thread, or that would restart the shell.
+    const launch =
+      vmPlace !== undefined
+        ? { cwd, worktreePath: null }
+        : {
+            cwd,
+            worktreePath: input.worktreePath,
+            env: {
+              ...projectScriptRuntimeEnv({
+                project: { cwd: project.workspaceRoot },
+                worktreePath: input.worktreePath,
+              }),
+              ...outputEnv,
+              // Project scripts keep the default shell; the preference is for interactive terminals only.
+              T3CODE_TERMINAL_SHELL: "",
+            },
+          };
     const observe = input.observeCompletion;
     const completionToken = observe ? (yield* random.uuidV4()).replaceAll("-", "") : null;
     const echoedWrapperLines: string[] = [];
@@ -592,13 +657,17 @@ export const make = Effect.gen(function* () {
             threadId: input.threadId,
             terminalId,
             stopOnSettle: script.stopOnSettle ?? false,
-            cwd,
-            worktreePath: input.worktreePath,
-            env: { ...env, NO_COLOR: "1", FORCE_COLOR: "0" },
+            ...launch,
           },
           { closeOnInterrupt: true },
         )
         .pipe(
+          Effect.provideService(
+            TerminalManager.TerminalPtyOverride,
+            vmPlace === undefined || vmHandle === undefined
+              ? undefined
+              : vmThreadPty(vmPlace, Effect.succeed(vmHandle), outputEnv),
+          ),
           Effect.zipWith(
             terminalManager
               .getShell({ threadId: input.threadId, terminalId })
@@ -698,7 +767,9 @@ export const make = Effect.gen(function* () {
         ),
       ),
       Effect.tap(({ exitCode }) => {
-        if (exitCode !== 0) return Effect.void;
+        // A failed script's shell stays open on the host to look at. In a VM it would keep the VM
+        // running, and opening a creation script's terminal again shows what it printed.
+        if (exitCode !== 0 && vmPlace === undefined) return Effect.void;
         // Nothing closes a settle shell later, so a prompt hook still running (a git prompt)
         // must not fail an idle check and leave it holding the settled worktree.
         if (trigger === "settle") {

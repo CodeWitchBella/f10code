@@ -13,15 +13,19 @@ import {
   type RunId,
   type ThreadId,
   type ThreadPullRequestSnapshot,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
+  VM_WORKSPACE_PATH,
 } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
@@ -40,6 +44,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { vmMembers } from "../vm/VmMembers.ts";
+import { vmThreadPlace } from "../vm/VmThreadWorkspace.ts";
 import { makeForegroundWorkTracker } from "./foregroundWork.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
@@ -389,6 +395,7 @@ export const make = Effect.gen(function* () {
     quietOpenReadAt.clear();
   });
   const terminals = yield* TerminalManager.TerminalManager;
+  const vmRuntime = yield* VmRuntime;
   const projectScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   // Repeated thread.settled retains settledAt; run the action only once per settlement.
   const settleActionRunAt = new Map<ThreadId, number>();
@@ -852,8 +859,38 @@ export const make = Effect.gen(function* () {
   // Scripts waiting for the last open thread in their worktree, bound to that worktree.
   const heldSettleScripts = new Map<
     ThreadId,
-    { readonly worktreePath: string; readonly settledAt: DateTime.Utc }
+    { readonly workplace: string; readonly settledAt: DateTime.Utc }
   >();
+
+  // The folder a thread's settle script cleans up: its worktree on the host, or its VM's checkout,
+  // named by the VM. A thread with a worktree of its own in another's VM runs no script, as its
+  // creation ran none either.
+  const workplaceOf = (thread: OrchestrationV2AppThread): string | null => {
+    if (thread.isolation !== "vm") return thread.worktreePath;
+    const { vmId, folder } = vmThreadPlace(thread);
+    return folder === VM_WORKSPACE_PATH ? vmId : null;
+  };
+  const workplaceExists = (thread: OrchestrationV2AppThread, workplace: string) =>
+    thread.isolation === "vm"
+      ? Stream.runHead(vmRuntime.state(vmThreadPlace(thread).vmId)).pipe(
+          Effect.map((state) => Option.isSome(state) && state.value.status !== "absent"),
+        )
+      : fileSystem.exists(workplace);
+  const threadsIn = Effect.fnUntraced(function* (
+    thread: OrchestrationV2AppThread,
+    workplace: string,
+  ) {
+    if (thread.isolation !== "vm") {
+      return yield* projections.getShellSnapshot({ worktreePath: workplace });
+    }
+    const members = (yield* vmMembers(vmThreadPlace(thread).vmId).pipe(
+      Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+    )).filter((member) => workplaceOf(member) === workplace);
+    return {
+      threads: members.filter((member) => member.archivedAt === null),
+      archivedThreads: members.filter((member) => member.archivedAt !== null),
+    };
+  });
 
   // Skip settle scripts in shared checkouts where other threads may still work.
   const runSettleScript = Effect.fn("ThreadSettlementServiceV2.runSettleScript")(
@@ -863,7 +900,7 @@ export const make = Effect.gen(function* () {
       const held = heldSettleScripts.get(threadId);
       const heldIn =
         held !== undefined && DateTime.Equivalence(held.settledAt, queuedAt)
-          ? held.worktreePath
+          ? held.workplace
           : undefined;
       // Cleared before the queue check: a newer settlement leaves this one unqueued but still held.
       if (heldIn !== undefined) heldSettleScripts.delete(threadId);
@@ -872,13 +909,16 @@ export const make = Effect.gen(function* () {
       // Read the thread once the slot is held: it may have re-engaged, moved or gone while queued.
       const queued = yield* projections.getThread(threadId);
       if (queued.deletedAt !== null || queued.settledOverride !== "settled") return yield* dequeue;
-      const worktreePath = queued.worktreePath;
-      if (worktreePath === null) return yield* dequeue;
+      const inVm = queued.isolation === "vm";
+      const workplace = workplaceOf(queued);
+      if (workplace === null) return yield* dequeue;
+      // Archiving stops the VM, and nobody asked for it to start again.
+      if (inVm && queued.archivedAt !== null) return yield* dequeue;
       // A held script tears down the worktree that held it, never the one its thread moved to.
-      if (heldIn !== undefined && heldIn !== worktreePath) return yield* dequeue;
+      if (heldIn !== undefined && heldIn !== workplace) return yield* dequeue;
       // A move drops the queued row in its own write; a waiting run still finds it in memory.
       if (!(yield* pendingSettleScripts.isPersisted(threadId))) return yield* dequeue;
-      if (!(yield* fileSystem.exists(worktreePath))) {
+      if (!(yield* workplaceExists(queued, workplace))) {
         yield* dequeue;
         // A settle script that tears something down would otherwise be skipped with no trace.
         const project = Option.getOrUndefined(yield* projectStore.getShell(queued.projectId));
@@ -887,8 +927,10 @@ export const make = Effect.gen(function* () {
           settleProjectScript(resolveProjectScripts(yield* settingsService.getSettings, project))
         ) {
           yield* Effect.logWarning(
-            "settle script skipped: the thread's worktree no longer exists",
-            { threadId, worktreePath },
+            inVm
+              ? "settle script skipped: the thread has no VM"
+              : "settle script skipped: the thread's worktree no longer exists",
+            { threadId, workplace },
           );
         }
         return;
@@ -896,7 +938,7 @@ export const make = Effect.gen(function* () {
       // Recheck after worktree I/O; only live, settled threads may run scripts.
       const thread = yield* projections.getThread(threadId);
       if (thread.deletedAt !== null || thread.settledOverride !== "settled") return yield* dequeue;
-      if (thread.worktreePath !== worktreePath) return yield* dequeue;
+      if (workplaceOf(thread) !== workplace) return yield* dequeue;
       const settledAt = thread.settledAt;
       const settledAtMs = toMillis(settledAt);
       if (settledAt === null || settledAtMs === null) return yield* dequeue;
@@ -910,20 +952,40 @@ export const make = Effect.gen(function* () {
             ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
           }),
         );
-        if (parent?.worktreePath === worktreePath) return yield* dequeue;
+        if (parent !== null && workplaceOf(parent) === workplace) return yield* dequeue;
       }
-      const worktree = yield* projections.getShellSnapshot({ worktreePath });
+      const worktree = yield* threadsIn(thread, workplace);
       // Stays queued: the last thread to leave the worktree retries it.
-      if (worktreeUsedByOtherThread(threadId, worktree)) {
-        heldSettleScripts.set(threadId, { worktreePath, settledAt: queuedAt });
+      const inUse = inVm
+        ? // A task's thread works in the VM on its own, whoever started it.
+          worktree.threads.some(
+            (other) => other.id !== threadId && other.settledOverride !== "settled",
+          )
+        : worktreeUsedByOtherThread(threadId, worktree);
+      if (inUse) {
+        heldSettleScripts.set(threadId, { workplace, settledAt: queuedAt });
         return;
       }
       const run = yield* projectScripts.runForThread({
         threadId,
         projectId: thread.projectId,
-        worktreePath,
+        worktreePath: workplace,
         trigger: "settle",
         observeCompletion: {},
+        // Its VM may have to start first, and a message can come in meanwhile.
+        ...(inVm
+          ? {
+              canWriteCommand: projections.getThread(threadId).pipe(
+                Effect.map(
+                  (now) =>
+                    now.settledOverride === "settled" &&
+                    now.archivedAt === null &&
+                    now.deletedAt === null,
+                ),
+                Effect.orElseSucceed(() => false),
+              ),
+            }
+          : {}),
       });
       settleActionRunAt.set(threadId, settledAtMs);
       yield* (
@@ -965,18 +1027,27 @@ export const make = Effect.gen(function* () {
         FiberSet.run(settleScriptRuns),
       );
       if (run.status === "started" && run.completion) {
-        // Interrupting the completion closes the script's terminal, so only the wait is bounded:
-        // a script that never finishes keeps running but stops holding back later settlements.
+        // Interrupting the completion closes the script's terminal, so on the host only the wait is
+        // bounded: a script that never finishes keeps running but stops holding back later
+        // settlements. In a VM it would keep the VM running, so it ends there.
         const completion = yield* run.completion.pipe(Effect.forkDetach);
         const finished = yield* Fiber.await(completion).pipe(
           Effect.timeoutOption(SETTLE_SCRIPT_SLOT_TIMEOUT),
         );
+        const details = { threadId, workplace, terminalId: run.terminalId };
         if (Option.isNone(finished)) {
-          yield* Effect.logWarning("settle script still running; starting the next one", {
-            threadId,
-            worktreePath,
-            terminalId: run.terminalId,
-          });
+          yield* Effect.logWarning(
+            inVm
+              ? "settle script stopped: it ran for too long"
+              : "settle script still running; starting the next one",
+            details,
+          );
+          if (inVm) yield* Fiber.interrupt(completion);
+        } else if (inVm && Exit.isSuccess(finished.value)) {
+          const { exitCode, skipped } = finished.value.value;
+          if (exitCode !== 0 && !skipped) {
+            yield* Effect.logWarning("settle script failed", { ...details, exitCode });
+          }
         }
       }
     },
@@ -1001,7 +1072,7 @@ export const make = Effect.gen(function* () {
       const settled = yield* projections.getThread(threadId);
       if (settled.deletedAt !== null || settled.settledOverride !== "settled") return;
       const settledAt =
-        settled.worktreePath !== null &&
+        workplaceOf(settled) !== null &&
         settled.settledAt !== null &&
         settleActionRunAt.get(threadId) !== toMillis(settled.settledAt) &&
         // Marking it here keeps storage cleanup off the worktree while its terminals close.

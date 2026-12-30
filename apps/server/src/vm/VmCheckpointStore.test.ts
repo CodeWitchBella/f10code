@@ -97,6 +97,8 @@ it.effect("keeps a VM thread's checkpoints in its guest workspace", () =>
             boot: () => Effect.die("nothing here boots a VM alone"),
             removeWorktree: () => Effect.succeedNone,
             checkingOut: () => Stream.succeed(false),
+            setupPending: () => Effect.succeed(false),
+            setupDone: () => Effect.void,
           }),
         ),
       ),

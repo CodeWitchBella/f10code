@@ -5,20 +5,28 @@ import { assert, it } from "@effect/vitest";
 import { DEFAULT_TERMINAL_ID, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { VM_GUEST_PROXY_ENV } from "@t3tools/vm-firecracker/runtime";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { expect } from "vite-plus/test";
 
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as VmThreadWorkspace from "../vm/VmThreadWorkspace.ts";
 import {
   layerThreadWorktreeRestore,
   makePrepareTerminalLaunch,
 } from "../workspace/restoreMissingWorktree.ts";
 import * as TerminalManager from "./Manager.ts";
-import { createManager, openInput } from "./Manager.test.ts";
+import { createManager, layerProjectServices, openInput } from "./Manager.test.ts";
 
 const layerRestore = layerThreadWorktreeRestore.pipe(
   Layer.provide(makeMcpTestBaseLayer({ prefix: "t3-vm-terminal-restore-" })),
@@ -73,7 +81,11 @@ it.layer(
       const pty = calls.at(-1);
       assert.deepInclude(pty, { cols: 100, rows: 24, cwd: "/workspace" });
       // The agent's way out, so allowlisted hosts answer in the terminal too.
-      assert.deepEqual(pty?.type === "openPty" ? pty.env : "not a pty", VM_GUEST_PROXY_ENV);
+      assert.deepEqual(pty?.type === "openPty" ? pty.env : "not a pty", {
+        ...VM_GUEST_PROXY_ENV,
+        T3CODE_PROJECT_ROOT: "/workspace",
+        T3CODE_WORKTREE_PATH: "/workspace",
+      });
       assert.notInclude(JSON.stringify(calls), "canary");
 
       yield* manager.resize({ threadId, terminalId: DEFAULT_TERMINAL_ID, cols: 120, rows: 40 });
@@ -87,7 +99,10 @@ it.layer(
       fake.ptys[0]?.process.onExit(() => {
         guestShellEnded = true;
       });
-      yield* manager.close({ threadId, terminalId: DEFAULT_TERMINAL_ID });
+      yield* manager.closeIdle({ threadId });
+      assert.isFalse(guestShellEnded);
+      fake.ptys[0]!.busy = false;
+      yield* manager.closeIdle({ threadId });
       assert.isTrue(guestShellEnded);
     }).pipe(
       Effect.provide(
@@ -95,6 +110,67 @@ it.layer(
           Layer.provideMerge(VmRuntimeFake.layer()),
           Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-terminal-" })),
           Layer.merge(layerRestore),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("runs a VM thread's project actions in its guest, and makes no disk to settle it", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter, baseDir } = yield* createManager(5);
+      const fake = yield* VmRuntimeFake.FakeVmRuntime;
+      const threadId = ThreadId.make("thread-vm");
+      const now = yield* DateTime.now;
+      const services = yield* Layer.build(
+        Layer.mergeAll(
+          Layer.succeed(TerminalManager.TerminalManager, manager),
+          ServerSettings.layerTest(),
+          layerProjectServices.pipe(
+            Layer.provide(GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer))),
+            Layer.provide(ServerSettings.layerTest()),
+            Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
+          ),
+        ),
+      );
+      yield* Context.get(services, ProjectionStore.ProjectionStoreV2).apply(
+        threadCreatedEvent(
+          "created",
+          makeThread(threadId, now, { isolation: "vm", branch: "t3/vm" }),
+        ),
+      );
+      const runner = yield* ProjectSetupScriptRunner.make.pipe(Effect.provideContext(services));
+      const run = (trigger: "setup" | "settle") =>
+        runner.runForThread({
+          threadId,
+          // Never where it runs, whatever the caller says.
+          worktreePath: "/repo/worktree",
+          trigger,
+          project: {
+            id: ProjectId.make("project-1"),
+            workspaceRoot: "/repo",
+            scripts: [
+              {
+                id: "both",
+                name: "Both",
+                command: "vp i",
+                icon: "configure",
+                runOnWorktreeCreate: true,
+                runOnSettle: true,
+              },
+            ],
+          },
+        });
+
+      assert.equal((yield* run("settle")).status, "no-vm");
+      assert.deepEqual(fake.ptys, []);
+      assert.deepInclude(yield* run("setup"), { status: "started", cwd: "/workspace" });
+      assert.deepInclude((yield* fake.calls).at(-1), { type: "openPty", cwd: "/workspace" });
+      assert.deepEqual(ptyAdapter.spawnInputs, []);
+    }).pipe(
+      Effect.provide(
+        VmThreadWorkspace.layer.pipe(
+          Layer.provideMerge(VmRuntimeFake.layer()),
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-terminal-" })),
         ),
       ),
     ),

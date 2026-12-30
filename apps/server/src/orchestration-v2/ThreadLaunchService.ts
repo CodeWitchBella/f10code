@@ -956,7 +956,7 @@ const make = Effect.gen(function* () {
     let branchRename: Fiber.Fiber<unknown> | null = null;
     let stopBranchName: Effect.Effect<void> = Effect.void;
     if (vm) {
-      // No checkout or setup script to show progress for.
+      // Nothing to show yet: its disk is made at the turn's start, and the action on creation runs there.
     } else if (input.workspaceStrategy.type === "worktree") {
       yield* setupTracker.begin({
         threadId,
