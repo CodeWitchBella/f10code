@@ -6,8 +6,10 @@ import { useIsFocused, useNavigation } from "@react-navigation/native";
 import {
   cancelEnvironmentSpeechModelDownload,
   installEnvironmentSpeechModel,
+  isSpeechModelBusyError,
   selectEnvironmentSpeechModel,
   unloadEnvironmentSpeechModel,
+  speechModelDownloadErrorDetail,
 } from "@t3tools/client-runtime/voice-input";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -54,6 +56,10 @@ export function useVoiceModels(environmentId: EnvironmentId, label: string) {
   const canManage = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [requested, setRequested] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [downloadFailure, setDownloadFailure] = useState<{
+    readonly modelId: string;
+    readonly message: string;
+  } | null>(null);
 
   const models = AsyncResult.getOrElse(modelsResult, () => null)?.models ?? [];
   const downloading = requested !== null || models.some(isDownloading);
@@ -66,11 +72,21 @@ export function useVoiceModels(environmentId: EnvironmentId, label: string) {
   }, [downloading, refreshModels]);
 
   const run = async (title: string, work: () => Promise<unknown>, downloadId?: string) => {
-    if (downloadId) setRequested(downloadId);
-    else setBusy(true);
+    if (downloadId) {
+      setRequested(downloadId);
+      setDownloadFailure(null);
+    } else setBusy(true);
     try {
       await work();
     } catch (error) {
+      if (downloadId)
+        setDownloadFailure({
+          modelId: downloadId,
+          message: isSpeechModelBusyError(error)
+            ? gt`Only one model can be downloaded or changed at a time. Wait for the current one to finish, then try again.`
+            : (speechModelDownloadErrorDetail(error) ??
+              gt`Could not download the model. Check the environment’s connection and disk space.`),
+        });
       Dialog.alert(
         title,
         error instanceof Error ? (errorDisplayMessage(error, m) ?? error.message) : String(error),
@@ -95,6 +111,8 @@ export function useVoiceModels(environmentId: EnvironmentId, label: string) {
     requested,
     busy,
     downloading,
+    downloadError: (modelId: string) =>
+      downloadFailure?.modelId === modelId ? downloadFailure.message : undefined,
     label,
     download: (model: EnvironmentSpeechModel) => {
       if (!ready) return;
@@ -137,6 +155,7 @@ export type VoiceModels = ReturnType<typeof useVoiceModels>;
 
 function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly language: string }) {
   const { model, language } = props;
+  const gt = useGT();
   const locale = useLocale();
   const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 2 });
   const data = model.benchmark;
@@ -195,6 +214,9 @@ function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly la
         ? []
         : ([["languages", speechLanguageLabel(model.languages[0] ?? "", locale)]] as const)),
     ["size", formatBytes(model.size)],
+    ...(model.downloadSource
+      ? ([["source", gt`Downloads from ${{ source: model.downloadSource }}`]] as const)
+      : []),
   ];
   return (
     <Text textRole="footnote" className="text-foreground-muted tabular-nums">
@@ -207,6 +229,14 @@ function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly la
       ))}
     </Text>
   );
+}
+
+function ModelDownloadError(props: { readonly children: string | undefined }) {
+  return props.children ? (
+    <Text textRole="footnote" className="text-danger-foreground">
+      {props.children}
+    </Text>
+  ) : null;
 }
 
 function DownloadedGlyph() {
@@ -286,7 +316,12 @@ export function VoiceModelRow(props: {
         icon="tray.and.arrow.down"
         label={model.name}
         description={model.description}
-        meta={meta}
+        meta={
+          <>
+            {meta}
+            <ModelDownloadError>{voice.downloadError(model.id)}</ModelDownloadError>
+          </>
+        }
         disabled={!voice.canManage || voice.busy || voice.downloading}
         onPress={() => voice.download(model)}
       />
@@ -495,7 +530,11 @@ function RecommendedModelRow(props: {
         onPress={props.onChoose}
       />
     );
-  const size = formatBytes(choice.model.size);
+  const { downloadSource } = choice.model;
+  const size = [
+    formatBytes(choice.model.size),
+    ...(downloadSource ? [gt`Downloads from ${{ source: downloadSource }}`] : []),
+  ].join(" · ");
   return (
     <ListActionRow
       icon="tray.and.arrow.down"
@@ -505,6 +544,7 @@ function RecommendedModelRow(props: {
           ? gt`Recommended for ${{ language: speechLanguageLabel(choice.language, locale) }} · ${{ size }}`
           : size
       }
+      meta={<ModelDownloadError>{props.voice.downloadError(choice.model.id)}</ModelDownloadError>}
       disabled={props.voice.busy || props.voice.downloading}
       onPress={() => props.voice.download(choice.model)}
     />

@@ -1,12 +1,10 @@
 import { ActiveNewTaskContext, ActiveNewTaskEnvironmentContext } from "../../state/active-new-task";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { mSource, msg, useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { normalizeSelectionOptions, trimMessageText } from "@t3tools/shared/model";
-import { subscribeAppActive } from "../../lib/appState";
 import { useNowMinuteMs } from "../../lib/clock";
-import type { MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -14,12 +12,16 @@ import { type EnvironmentId, CommandId, MessageId, ThreadId } from "@t3tools/con
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type {
+  ThreadGroup,
+  OrchestrationV2LaunchLocalChanges,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   type RuntimeMode,
   DEFAULT_PROVIDER_INTERACTION_MODE,
 } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import type { VmAccessChange } from "@t3tools/contracts/vm";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 import { isTriagePrompt, replaceTriagePlaybookLink } from "@t3tools/shared/triagePrompt";
 import * as Arr from "effect/Array";
@@ -54,7 +56,7 @@ import {
   isNewTaskDraftKey,
   removeComposerDraftAttachment,
   replaceComposerDraftAttachments,
-  newWorktreeBase,
+  chosenBranch,
   retargetNewTaskDraft,
   setComposerDraftText,
   setStickyComposerModelSelection,
@@ -80,18 +82,14 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { readRefExists, type VcsRef } from "@t3tools/client-runtime/state/vcs";
+import type { VcsRef } from "@t3tools/client-runtime/state/vcs";
 import {
   buildHomeProjectScopes,
   sortHomeProjectScopes,
   type HomeProjectScope,
 } from "../home/homeThreadList";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
-import {
-  resolveNewTaskDraftWorkspace,
-  resolveNewTaskBranchWorktreePath,
-  resolveNewTaskLocalWorkspaceSelection,
-} from "./new-task-context-presentation";
+import { resolveNewTaskDraftWorkspace } from "./new-task-context-presentation";
 import {
   isSameRepository,
   resolveEnvironmentProjectMatch,
@@ -99,7 +97,6 @@ import {
 } from "./new-task-project-selection";
 import { useNewTaskProjectDefaults } from "./use-new-task-project-defaults";
 import { resolveNewThreadRuntimeMode } from "./thread-settings-options";
-import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 import {
   INACTIVE_FLOW_KEY,
   type NewTaskFlowState,
@@ -111,36 +108,8 @@ import {
 } from "./new-task-flow-state";
 import { usePrepareTriage } from "../triage/usePrepareTriage";
 import { useEnvironmentProjectsLoading } from "./use-environment-projects-loading";
-import { useWorktreeRepositoryChoices } from "../../state/use-worktree-repository-choices";
-import {
-  resolveWorktreeRepositorySelection,
-  type WorktreeRepositoryChoice,
-  type WorktreeRepositorySelection,
-} from "@t3tools/client-runtime/state/thread-repositories";
 
 type WorkspaceMode = "local" | "worktree";
-
-export function branchBadgeLabel(
-  input: {
-    readonly branch: VcsRef;
-    readonly project: EnvironmentProject | null;
-  },
-  resolve: MessageResolver = mSource,
-): string | null {
-  if (input.branch.current) {
-    return resolve(msg({ context: "branch badge, the checked-out branch" })`current`);
-  }
-  if (input.branch.worktreePath && input.branch.worktreePath !== input.project?.workspaceRoot) {
-    return resolve(msg({ context: "branch badge, checked out in another worktree" })`worktree`);
-  }
-  if (input.branch.isRemote) {
-    return resolve(msg({ context: "branch badge, a remote-tracking branch" })`remote`);
-  }
-  if (input.branch.isDefault) {
-    return resolve(msg({ context: "branch badge, the repository default branch" })`default`);
-  }
-  return null;
-}
 
 type NewTaskFlowContextValue = {
   readonly activeNewTask: { readonly pendingKey: string | null } | null;
@@ -151,22 +120,15 @@ type NewTaskFlowContextValue = {
   readonly workspaceMode: WorkspaceMode;
   readonly isGitRepo: boolean;
   readonly isGitRepoKnown: boolean;
-  /** The project tracks a Git folder, so a worktree is possible without a Git project folder. */
-  readonly tracksGitRepositories: boolean;
-  /** The project's tracked Git folders; null while they load. */
-  readonly worktreeRepositoryChoices: ReadonlyArray<WorktreeRepositoryChoice> | null;
-  readonly refreshWorktreeRepositoryChoices: () => void;
-  readonly worktreeRepositorySelection: WorktreeRepositorySelection;
-  readonly setWorktreeRepositories: (repositoryPaths: ReadonlyArray<string>) => void;
   readonly canChooseWorkspace: boolean;
   readonly selectedBranchName: string | null;
-  readonly selectedWorktreePath: string | null;
+  /** The VM gets what the project folder has on that branch. */
+  readonly includesLocalChanges: boolean;
   /** Where the draft's agent will run: the selected worktree, else the project root. */
   readonly workspaceCwd: string | null;
   readonly resolveWorkspaceSelection: (
     selection: ComposerDraftWorkspaceSelection | undefined,
   ) => ComposerDraftWorkspaceSelection;
-  readonly startFromOrigin: boolean;
   readonly pullRequestReference: string | undefined;
   readonly draftKey: string | null;
   readonly prompt: string;
@@ -174,7 +136,6 @@ type NewTaskFlowContextValue = {
   readonly submitting: boolean;
   readonly branchesLoading: boolean;
   readonly availableBranches: ReadonlyArray<VcsRef>;
-  readonly currentCheckoutBranchName: string | null;
   readonly runtimeMode: RuntimeMode;
   readonly expandedProvider: string | null;
   readonly environments: ReadonlyArray<{
@@ -214,12 +175,11 @@ type NewTaskFlowContextValue = {
   ) => void;
   readonly setWorkspaceMode: (mode: WorkspaceMode) => void;
   readonly selectBranch: (branch: VcsRef) => void;
-  readonly setStartFromOrigin: (value: boolean) => void;
+  /** The draft's own VM access; undefined follows the project. */
+  readonly vmAccess: VmAccessChange | undefined;
   readonly buildPendingTaskMessage: (
     metadata: TurnCommandMetadata,
-    options?: {
-      readonly currentCheckoutBranch?: string | null;
-    },
+    localChanges?: OrchestrationV2LaunchLocalChanges,
   ) => QueuedThreadMessage | null;
   readonly setPrompt: (value: string) => void;
   readonly replaceAttachments: (attachments: ReadonlyArray<DraftComposerAttachment>) => void;
@@ -392,68 +352,45 @@ export function NewTaskFlowProvider(
         })
       : null,
   );
-  const currentCheckoutBranchName = projectGitStatus.data?.refName ?? null;
   // The unfiltered ref list also provides repository capability while offline.
   const projectBranches = useBranches({
+    refKind: "vm",
     environmentId: selectedProject?.environmentId ?? null,
     cwd: selectedProject?.workspaceRoot || null,
   });
   const knownIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
   const isGitRepo = knownIsGitRepo ?? true;
-  const {
-    choices: worktreeRepositoryChoices,
-    tracksGitRepositories,
-    refresh: refreshWorktreeRepositoryChoices,
-  } = useWorktreeRepositoryChoices(props.active === false ? null : selectedProject);
   const projectSettings = projectDefaults.projectSettings;
   const canChooseWorkspace = !isScratchDraft;
   const defaultWorkspaceMode: WorkspaceMode = projectDefaults.defaultWorkspaceMode;
   const branchState = usePaginatedBranches({
+    refKind: "vm",
     environmentId: selectedProject?.environmentId ?? null,
     cwd: selectedProject?.workspaceRoot || null,
   });
   const branchesLoading = branchState.isPending && branchState.data === null;
-  const allBranchRefs = branchState.refs;
-  const availableBranches = Function.pipe(
-    allBranchRefs,
-    Arr.filter((branch) => !branch.isRemote),
-  );
+  const availableBranches = branchState.refs;
 
-  const resolveWorkspaceSelection = (selection: ComposerDraftWorkspaceSelection | undefined) =>
-    resolveNewTaskDraftWorkspace({
+  const resolveWorkspaceSelection = (selection: ComposerDraftWorkspaceSelection | undefined) => {
+    const resolved = resolveNewTaskDraftWorkspace({
       selection,
       canChooseWorkspace,
       defaultMode: defaultWorkspaceMode,
       defaultModeSettled: projectDefaults.defaultWorkspaceModeSettled,
       isGitRepo,
-      tracksGitRepositories,
-      branches: allBranchRefs,
-      projectCwd: selectedProject?.workspaceRoot ?? null,
+      branches: availableBranches,
     });
+    // A VM never starts in an existing worktree.
+    return { ...resolved, worktreePath: null };
+  };
   const workspaceSelection = resolveWorkspaceSelection(selectedProjectDraft.workspaceSelection);
   const workspaceMode = workspaceSelection.mode;
   const selectedBranchName = workspaceSelection.branch;
-  const selectedWorktreePath = workspaceSelection.worktreePath;
-  // A new worktree does not exist yet, so the project root stands in for it.
-  const workspaceCwd =
-    (workspaceMode === "worktree"
-      ? selectedProject?.workspaceRoot
-      : (selectedWorktreePath ?? selectedProject?.workspaceRoot)) || null;
+  const workspaceCwd = selectedProject?.workspaceRoot || null;
   const selectedEnvironmentServerConfig = serverConfigForCwd(
     projectDefaults.serverConfig,
     workspaceCwd,
   );
-  // Keep the user's explicit choice separate from the resolved display value:
-  // only the explicit flag is ever written back to the draft, so the resolved
-  // value keeps tracking the server setting when the config loads late.
-  const draftStartFromOrigin = selectedProjectDraft.workspaceSelection?.startFromOrigin;
-  const draftRepositories = workspaceSelection.repositories;
-  const worktreeRepositorySelection = resolveWorktreeRepositorySelection(
-    { choices: worktreeRepositoryChoices, chosen: draftRepositories },
-    messages,
-  );
-  const startFromOrigin =
-    isGitRepo && (draftStartFromOrigin ?? projectSettings.settings.newWorktreesStartFromOrigin);
   const defaultRuntimeMode = projectSettings.settings.defaultRuntimeMode;
   const managedPolicy = selectedEnvironmentServerConfig?.managedPolicy;
   const runtimeMode = resolveNewThreadRuntimeMode(
@@ -626,37 +563,13 @@ export function NewTaskFlowProvider(
       ? carryDraftContentTo(match, {
           // A name or title match may be another repository, which must not receive the PR checkout.
           keepPullRequestWorkspace: isSameRepository(match, selectedProject),
-          keepWorktreeBase: true,
+          keepBranch: true,
         })
       : readFlow().draftKey;
     updateFlow({
       draftKey,
       environmentId,
       projectKey: match ? scopedProjectKey(match.environmentId, match.id) : null,
-    });
-    const base =
-      match && draftKey !== null
-        ? newWorktreeBase(getComposerDraftSnapshot(draftKey).workspaceSelection)
-        : null;
-    if (!match || draftKey === null || base === null || match.workspaceRoot === "") return;
-    // A base the destination lacks falls back to its default branch.
-    void readRefExists(appAtomRegistry, vcsEnvironment.readRefs, {
-      environmentId: match.environmentId,
-      cwd: match.workspaceRoot,
-      name: base,
-    }).then((exists) => {
-      const { project, workspaceSelection } = getComposerDraftSnapshot(draftKey);
-      if (
-        exists !== false ||
-        workspaceSelection === undefined ||
-        project?.environmentId !== match.environmentId ||
-        project.projectId !== match.id ||
-        newWorktreeBase(workspaceSelection) !== base
-      )
-        return;
-      updateComposerDraftSettings(draftKey, {
-        workspaceSelection: { ...workspaceSelection, branch: null },
-      });
     });
   };
 
@@ -723,21 +636,15 @@ export function NewTaskFlowProvider(
     if (!selectedProject) {
       return;
     }
-    const localSelection = resolveNewTaskLocalWorkspaceSelection({
-      branches: availableBranches,
-      projectCwd: selectedProject.workspaceRoot,
-    });
     updateComposerDraftSettings(selectedProjectDraftKey, {
       workspaceSelection: {
         mode,
-        branch: mode === "local" ? localSelection.branch : selectedBranchName,
-        worktreePath: mode === "local" ? localSelection.worktreePath : selectedWorktreePath,
-        ...(draftStartFromOrigin !== undefined ? { startFromOrigin: draftStartFromOrigin } : {}),
-        ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
-        // Refs have not named the current branch yet; the selection follows it.
-        ...(mode === "local" && localSelection.awaitsCurrentBranch
-          ? { followsCurrentCheckout: true }
-          : {}),
+        // Working on the branch shown is a choice of that branch, on whichever machine it ends up.
+        branch:
+          chosenBranch(selectedProjectDraft.workspaceSelection) ??
+          (mode === "local" ? selectedBranchName : null),
+        worktreePath: null,
+        ...(workspaceSelection.includesLocalChanges ? { includesLocalChanges: true } : {}),
       },
     });
   };
@@ -747,49 +654,7 @@ export function NewTaskFlowProvider(
       return;
     }
     updateComposerDraftSettings(selectedProjectDraftKey, {
-      workspaceSelection: {
-        mode: workspaceMode,
-        branch: branch.name,
-        worktreePath: resolveNewTaskBranchWorktreePath({
-          workspaceMode,
-          projectCwd: selectedProject.workspaceRoot,
-          branchWorktreePath: branch.worktreePath,
-        }),
-        ...(draftStartFromOrigin !== undefined ? { startFromOrigin: draftStartFromOrigin } : {}),
-        ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
-      },
-    });
-  };
-
-  const setStartFromOrigin = (value: boolean) => {
-    if (!selectedProjectDraftKey) {
-      return;
-    }
-    updateComposerDraftSettings(selectedProjectDraftKey, {
-      workspaceSelection: {
-        mode: workspaceMode,
-        branch: selectedBranchName,
-        worktreePath: selectedWorktreePath,
-        startFromOrigin: value,
-        ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
-        ...(selectedBranchName === null && workspaceSelection.followsCurrentCheckout
-          ? { followsCurrentCheckout: true }
-          : {}),
-      },
-    });
-  };
-
-  const setWorktreeRepositories = (repositoryPaths: ReadonlyArray<string>) => {
-    if (!selectedProjectDraftKey) {
-      return;
-    }
-    // The stored selection, not the resolved one: a derived base branch stays derived.
-    const stored = canChooseWorkspace ? selectedProjectDraft.workspaceSelection : undefined;
-    updateComposerDraftSettings(selectedProjectDraftKey, {
-      workspaceSelection: {
-        ...(stored ?? { mode: workspaceMode, branch: null, worktreePath: null }),
-        repositories: repositoryPaths,
-      },
+      workspaceSelection: { mode: workspaceMode, branch: branch.name, worktreePath: null },
     });
   };
 
@@ -808,23 +673,10 @@ export function NewTaskFlowProvider(
     }
   };
 
-  const worktreeCreation = (chosen: ReadonlyArray<string> | undefined) => {
-    const repositories = resolveWorktreeRepositorySelection({
-      choices: worktreeRepositoryChoices,
-      chosen,
-    }).strategyRepositories;
-    return {
-      ...(repositories === undefined
-        ? {}
-        : { repositories: repositories.map((repository) => repository.path) }),
-      ...(isGitRepo ? {} : { startsFromRepositoryDefaults: true }),
-    };
-  };
-
-  const buildPendingTaskMessage = (
-    metadata: TurnCommandMetadata,
-    options?: { readonly currentCheckoutBranch?: string | null },
-  ): QueuedThreadMessage | null => {
+  const buildPendingTaskMessage: NewTaskFlowContextValue["buildPendingTaskMessage"] = (
+    metadata,
+    localChanges,
+  ) => {
     if (!selectedProject || !selectedProjectDraftKey) {
       return null;
     }
@@ -871,20 +723,13 @@ export function NewTaskFlowProvider(
         projectTitle: selectedProject.title,
         projectCwd: selectedProject.workspaceRoot,
         workspaceMode: mode,
-        ...(mode === "worktree" && workspaceSelection?.pullRequestReference
-          ? { pullRequestReference: workspaceSelection.pullRequestReference }
-          : {}),
-        // Queued local tasks use drain-time checkout; snapshot branches only for immediate sends or explicit choices.
-        branch: resolveProjectThreadCreationBranch({
-          workspaceMode: mode,
-          selectedBranch: workspaceSelection?.branch ?? null,
-          currentCheckoutBranch: options?.currentCheckoutBranch ?? null,
-        }),
-        worktreePath: mode === "worktree" ? null : (workspaceSelection?.worktreePath ?? null),
-        ...((workspaceSelection?.startFromOrigin ?? startFromOrigin)
-          ? { startFromOrigin: true }
-          : {}),
-        ...(mode === "worktree" ? worktreeCreation(workspaceSelection.repositories) : {}),
+        ...(workspaceSelection.pullRequestReference === undefined
+          ? {}
+          : { pullRequestReference: workspaceSelection.pullRequestReference }),
+        branch: workspaceSelection.branch,
+        worktreePath: null,
+        ...(draft.vmAccess === undefined ? {} : { vmAccess: draft.vmAccess }),
+        ...(localChanges === undefined ? {} : { localChanges }),
         ...(draft.group ? { group: draft.group } : {}),
       },
       sourceDraftKey: selectedProjectDraftKey,
@@ -961,24 +806,6 @@ export function NewTaskFlowProvider(
     return orderPinnedEnvironmentsFirst(result, (environment) => environment.isPinned);
   })();
 
-  // Also while the first read is in flight: its answer may predate the repository.
-  const awaitsRepositoryChoice =
-    canChooseWorkspace &&
-    (selectedProject?.trackedFolders?.length ?? 0) > 0 &&
-    (worktreeRepositoryChoices === null || worktreeRepositoryChoices.length === 0);
-  const offersNoRepositoryChoice =
-    workspaceMode === "worktree" && worktreeRepositoryChoices?.length === 0;
-  const refreshRepositoryChoices = useEffectEvent(refreshWorktreeRepositoryChoices);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a hidden repository picker has nothing to press; re-read the folders when it is offered, as a repository may have had its first commit since
-  useEffect(() => {
-    if (offersNoRepositoryChoice) refreshRepositoryChoices();
-  }, [offersNoRepositoryChoice]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the app's return to re-read folders changed outside the app, whatever workspace mode the draft holds
-  useEffect(() => {
-    if (!awaitsRepositoryChoice) return;
-    return subscribeAppActive(() => refreshRepositoryChoices());
-  }, [awaitsRepositoryChoice]);
-
   const value = {
     activeNewTask,
     projectScopes,
@@ -988,17 +815,11 @@ export function NewTaskFlowProvider(
     workspaceMode,
     isGitRepo,
     isGitRepoKnown: knownIsGitRepo !== null,
-    tracksGitRepositories,
-    worktreeRepositoryChoices,
-    refreshWorktreeRepositoryChoices,
-    worktreeRepositorySelection,
-    setWorktreeRepositories,
     canChooseWorkspace,
     selectedBranchName,
-    selectedWorktreePath,
+    includesLocalChanges: workspaceSelection.includesLocalChanges === true,
     workspaceCwd,
     resolveWorkspaceSelection,
-    startFromOrigin,
     draftKey: selectedProjectDraftKey,
     pullRequestReference: selectedProjectDraft.workspaceSelection?.pullRequestReference,
     prompt,
@@ -1006,7 +827,6 @@ export function NewTaskFlowProvider(
     submitting,
     branchesLoading,
     availableBranches,
-    currentCheckoutBranchName,
     runtimeMode,
     expandedProvider,
     environments,
@@ -1031,7 +851,7 @@ export function NewTaskFlowProvider(
     setSelectedModelKey,
     setWorkspaceMode,
     selectBranch,
-    setStartFromOrigin,
+    vmAccess: selectedProjectDraft.vmAccess,
     buildPendingTaskMessage,
     setPrompt,
     replaceAttachments,

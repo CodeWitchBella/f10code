@@ -13,8 +13,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`sign in`,
     msg({ context: "settings search keyword" })`sign out`,
     msg({ context: "settings search keyword" })`login`,
-    "clerk",
-    msg({ context: "settings search keyword" })`connect`,
+  ],
+  SettingsNotifications: [
+    msg({ context: "settings search keyword" })`push`,
+    msg({ context: "settings search keyword" })`alerts`,
+    msg({ context: "settings search keyword" })`live activity`,
+    msg({ context: "settings search keyword" })`agent activity`,
   ],
   SettingsEnvironments: [
     msg({ context: "settings search keyword" })`servers`,
@@ -34,12 +38,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`devices`,
     msg({ context: "settings search keyword" })`revoke`,
     msg({ context: "settings search keyword" })`permissions`,
-  ],
-  SettingsNotifications: [
-    msg({ context: "settings search keyword" })`push`,
-    msg({ context: "settings search keyword" })`alerts`,
-    msg({ context: "settings search keyword" })`live activity`,
-    msg({ context: "settings search keyword" })`agent activity`,
   ],
   SettingsAppearance: [
     msg({
@@ -260,8 +258,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`worktree`,
     msg({ context: "settings search keyword" })`branch naming`,
     msg({ context: "settings search keyword" })`branch prefix`,
-    msg({ context: "settings search keyword" })`submodules`,
-    msg({ context: "settings search keyword" })`start from remote`,
   ],
   SettingsLabs: [
     msg({ context: "settings search keyword" })`beta`,

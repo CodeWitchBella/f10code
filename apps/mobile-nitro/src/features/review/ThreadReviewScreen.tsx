@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadCheckpointSummaries } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { reviewTurnDiffText } from "@t3tools/client-runtime/state/thread-repositories";
 import { buildCheckpointDiffTargets } from "@t3tools/client-runtime/state/threads";
+import { SHARED_VM_FOLDER_DIFF } from "@t3tools/client-runtime/vm-access";
 import {
   branchChangesStatusRevision,
   revisionedQuery,
@@ -42,6 +43,7 @@ import {
   pendingReviewCommentsAtom,
   relocateReviewComments,
 } from "../../state/reviewComments.ts";
+import { useSharesVmFolder } from "../../state/orchestration.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -121,15 +123,16 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const inspector = props?.inspector;
   const environmentId = inspector?.environmentId ?? routeParams.environmentId;
   const threadId = inspector?.threadId ?? routeParams.threadId;
+  const sharesFolder = useSharesVmFolder(environmentId, threadId);
   const canUseInspector = useCanUseSplitInspector() && inspector === undefined;
   const split = useOptionalSplitView();
   const [threadRef] = useState<ScopedThreadRef>(() => ({
     environmentId,
     threadId,
   }));
-  const { thread, cwd, projectName } = useThreadWorkspace(threadRef);
+  const { thread, cwd, gitCwd: hostCwd, projectName } = useThreadWorkspace(threadRef);
   const access = useFilesystemReadAccess(environmentId);
-  const gitCwd = access.canReadFiles ? cwd : null;
+  const gitCwd = access.canReadFiles ? hostCwd : null;
   const statusResult = useOptionalAtomValue(
     gitCwd === null ? null : vcsEnvironment.status({ environmentId, input: { cwd: gitCwd } }),
   );
@@ -513,6 +516,13 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
           },
         }}
       />
+      {sharesFolder ? (
+        <View layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 8, paddingBottom: 8 }}>
+          <Text fontSize={12} lineHeight={16} color={theme.muted}>
+            {m(SHARED_VM_FOLDER_DIFF)}
+          </Text>
+        </View>
+      ) : null}
       {empty ? (
         <ListMessage {...empty} />
       ) : (

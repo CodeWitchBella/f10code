@@ -1,10 +1,12 @@
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
+import { vmWorkspaceCwdFolder, vmWorkspaceThreadId } from "@t3tools/contracts/vm";
+import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
+import { blockedMediaUrl, resolveMobileMarkdownMediaSource } from "../../lib/markdownMediaSource";
 import { getBrowseDirectoryPath } from "@t3tools/client-runtime/state/projects";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useState, use } from "react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
@@ -12,6 +14,7 @@ import { splitMarkdown, withMarkdownDefinitions } from "@t3tools/shared/markdown
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { resolveNativeMarkdownTypography } from "../../lib/appearancePreferences";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
@@ -19,6 +22,7 @@ import {
   ThreadMarkdownImage,
   ThreadMarkdownImageView,
   ThreadMarkdownImageUnavailable,
+  ThreadMarkdownMediaBlocked,
 } from "../threads/ThreadMarkdownImage";
 import { ThreadMarkdownVideo } from "../threads/ThreadMarkdownVideo";
 import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
@@ -44,6 +48,12 @@ import {
 import { SourceFileSurface } from "./SourceFileSurface";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
+import {
+  HostFilesContext,
+  useStopGuestLoopback,
+  VmAllowlistContext,
+} from "../../lib/guestLoopback";
+import { useOpenVmLink } from "../browser/vmBrowser";
 
 interface MarkdownPreviewStyles {
   readonly nativeTextStyle: NativeMarkdownTextStyle;
@@ -138,26 +148,40 @@ export function FileMarkdownPreview(props: {
     await settlePromise(async () => props.onRefresh?.());
     setIsPullRefreshing(false);
   };
+  // An attachment names no folder; its screen says whether a VM thread's agent wrote it.
+  const hostFiles = use(HostFilesContext) && vmWorkspaceThreadId(props.cwd) === undefined;
+  const allowlist = use(VmAllowlistContext);
+  const stopGuestLoopback = useStopGuestLoopback(hostFiles);
+  const openVmLink = useOpenVmLink(
+    hostFiles || props.threadId === null
+      ? null
+      : { environmentId: props.environmentId, threadId: props.threadId },
+  );
+  const root = vmWorkspaceCwdFolder(props.cwd) ?? props.cwd;
   const markdownDirectory = getBrowseDirectoryPath(
-    resolveWorkspaceFilePath(props.cwd, props.relativePath),
+    resolveWorkspaceFilePath(root, props.relativePath),
   );
   const renderImage: MarkdownImageRenderer = (image) => {
+    const blockedUrl = blockedMediaUrl(image.href, { hostFiles, allowlist });
+    if (blockedUrl !== null) return <ThreadMarkdownMediaBlocked alt={image.alt} url={blockedUrl} />;
     const media = resolveMobileMarkdownMediaSource(image.href, {
       threadId: props.threadId ?? undefined,
       workspaceRoot: markdownDirectory,
+      hostFiles,
       imageEmbed: true,
     });
     const preview = resolveMarkdownMediaPreview(image.href, {
       environmentId: props.environmentId,
       threadId: props.threadId ?? undefined,
       workspaceRoot: markdownDirectory,
+      hostFiles,
       captured: props.captured,
       imageEmbed: true,
     });
     const fileLink = resolveMarkdownLinkPresentation(image.href);
     if (
       (preview && preview.kind !== "image" && preview.kind !== "video") ||
-      (!props.captured && fileLink.kind === "file" && fileLink.line !== undefined)
+      (!props.captured && fileLink.kind === "file" && (fileLink.line !== undefined || !hostFiles))
     ) {
       const name =
         preview?.source.name ?? (fileLink.kind === "file" ? fileLink.label : gt`Open file`);
@@ -194,6 +218,7 @@ export function FileMarkdownPreview(props: {
           unavailable={false}
           alt={image.alt}
           format={media.mimeType === "image/svg+xml" ? "svg" : undefined}
+          hostFiles={hostFiles}
           actionsSource={preview?.source.actionsSource}
           onPressPreview={setExpandedFile}
         />
@@ -225,6 +250,8 @@ export function FileMarkdownPreview(props: {
     environmentId: props.environmentId,
     threadId: props.threadId,
     workspaceRoot: markdownDirectory,
+    hostFiles,
+    allowlist,
     captured: props.captured,
   });
   const openMedia = (href: string, imageEmbed = false) => {
@@ -232,19 +259,29 @@ export function FileMarkdownPreview(props: {
       environmentId: props.environmentId,
       threadId: props.threadId ?? undefined,
       workspaceRoot: markdownDirectory,
+      hostFiles,
       captured: props.captured,
       imageEmbed,
     });
     if (!media || media.kind === "file") {
       const fileLink = resolveMarkdownLinkPresentation(href);
       if (props.captured || fileLink.kind !== "file") return false;
-      const target = resolveMarkdownFileLinkPath(
-        props.cwd,
-        markdownDirectory,
-        fileLink.path,
-        appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))?.homeDirectory,
-      );
-      if (target === null) return false;
+      const guest = hostFiles ? null : resolveGuestFileLink(fileLink.path, root, markdownDirectory);
+      const target =
+        guest === null
+          ? resolveMarkdownFileLinkPath(
+              props.cwd,
+              markdownDirectory,
+              fileLink.path,
+              appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))
+                ?.homeDirectory,
+            )
+          : guest.file;
+      if (target === null) {
+        if (guest === null) return false;
+        copyTextWithHaptic(guest.path);
+        return true;
+      }
       const params = {
         environmentId: String(props.environmentId),
         path: fileRoutePathSegments(target),
@@ -265,7 +302,8 @@ export function FileMarkdownPreview(props: {
     openMedia(href, true);
   };
   const onLinkPress = (href: string) => {
-    if (!openMedia(href)) void tryOpenWebLink(href, "markdown-link");
+    if (!openVmLink(href) && !stopGuestLoopback(href) && !openMedia(href))
+      void tryOpenWebLink(href, "markdown-link");
   };
 
   const refreshControl = props.onRefresh ? (
@@ -281,6 +319,7 @@ export function FileMarkdownPreview(props: {
             environmentId: props.environmentId,
             threadId: props.threadId ?? undefined,
             workspaceRoot: markdownDirectory,
+            hostFiles,
             captured: props.captured,
           },
           false,

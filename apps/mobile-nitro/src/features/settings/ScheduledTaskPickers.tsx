@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scheduledTaskDestinationRows } from "@t3tools/client-runtime/scheduled-task-destination";
-import {
-  scheduledTaskBaseBranches,
-  scheduledTaskWorktreeBaseRef,
-} from "@t3tools/client-runtime/scheduled-task-worktree";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { scheduledTaskBranch } from "@t3tools/client-runtime/scheduled-task-worktree";
 import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
 import {
   trimAsciiWhitespace,
@@ -12,7 +8,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { VcsListRefsResult, VcsRef } from "@t3tools/contracts/git";
-import { sanitizeNewRefName } from "@t3tools/shared/git";
+import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
@@ -20,7 +16,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { useMessages } from "../../i18n/messages.ts";
 import { formatQueryError } from "../../state/forge.ts";
 import { useThreadSearch } from "../../state/threadList.ts";
 import {
@@ -28,7 +24,7 @@ import {
   environmentThreadShells,
   threadFamilies,
 } from "../../state/threads.ts";
-import { vcsEnvironment } from "../../state/vcs.ts";
+import { vcsEnvironment, useRefreshVmBranches } from "../../state/vcs.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
@@ -37,7 +33,7 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { dismissKeyboard } from "../../ui/uikit.ts";
 import { ListMessage, TextButton } from "../forge/ForgeUI.tsx";
-import { ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { ChoiceRow, Note, SettingsPage } from "./controls.tsx";
 import { scheduledTaskEditorAtom, updateScheduledTaskEditorDraft } from "./scheduledTaskDraft.ts";
 
 const NO_THREAD_SHELL = Atom.make(null);
@@ -78,26 +74,6 @@ export function useScheduledTaskDestinationLabel(
   return thread?.title.trim() || m(msg`Thread ${{ id: threadId }}`);
 }
 
-function branchBadge(
-  branch: VcsRef,
-  project: EnvironmentProject | null,
-  m: MessageResolver,
-): string | undefined {
-  if (branch.current) {
-    return m(msg({ context: "branch badge, the checked-out branch" })`current`);
-  }
-  if (branch.worktreePath && branch.worktreePath !== project?.workspaceRoot) {
-    return m(msg({ context: "branch badge, checked out in another worktree" })`worktree`);
-  }
-  if (branch.isRemote) {
-    return m(msg({ context: "branch badge, a remote-tracking branch" })`remote`);
-  }
-  if (branch.isDefault) {
-    return m(msg({ context: "branch badge, the repository default branch" })`default`);
-  }
-  return undefined;
-}
-
 export function useScheduledTaskBranches(
   environmentId: EnvironmentId | null,
   cwd: string | null,
@@ -119,6 +95,7 @@ export function useScheduledTaskBranches(
                   environmentId,
                   input: {
                     cwd,
+                    refKind: "vm",
                     limit: PAGE_SIZE,
                     ...(query.length > 0 ? { query } : {}),
                     ...(cursor === undefined ? {} : { cursor }),
@@ -189,36 +166,27 @@ export function ScheduledTaskBranchScreen() {
     project?.workspaceRoot ?? null,
     sanitizedQuery,
   );
+  useRefreshVmBranches(session?.environmentId ?? null, project?.workspaceRoot ?? "");
 
   if (session === null) return <MissingDraft />;
 
-  const visibleBranches = scheduledTaskBaseBranches(pages.branches, query);
+  // The VM's branches are the remote's own, so none of them is left out as a remote one.
+  const visibleBranches = pages.branches.filter((branch) =>
+    refSearchMatches(branch.name, sanitizeNewRefName(query)),
+  );
   const selectedBranchName =
-    trimAsciiWhitespace(session.draft.baseRef) || sanitizedQuery.length > 0 || !pages.loaded
-      ? session.draft.baseRef
-      : scheduledTaskWorktreeBaseRef("", pages.branches);
+    trimAsciiWhitespace(session.draft.branch) || sanitizedQuery.length > 0 || !pages.loaded
+      ? session.draft.branch
+      : scheduledTaskBranch("", pages.branches);
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
         itemStyle="standard"
-        title={{ text: m(msg("Base branch")) }}
+        title={{ text: m(msg("Branch")) }}
         search={{ placeholder: m(msg("Find a branch")), onChange: setQuery, debounceMs: 150 }}
       />
       <ScrollPage paddingTop={12} paddingBottom={24}>
-        <View key="origin" layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>
-          <GroupedSection
-            footer={m(msg("Fetches the base branch and starts the worktree from its remote."))}
-          >
-            <ToggleRow
-              title={m(msg("Start from remote"))}
-              value={session.draft.startFromOrigin}
-              onChange={(startFromOrigin) =>
-                updateScheduledTaskEditorDraft((current) => ({ ...current, startFromOrigin }))
-              }
-            />
-          </GroupedSection>
-        </View>
         {visibleBranches.length === 0 ? (
           <ListMessage
             key="empty"
@@ -238,7 +206,9 @@ export function ScheduledTaskBranchScreen() {
           />
         ) : (
           visibleBranches.map((branch) => {
-            const subtitle = branchBadge(branch, project, m);
+            const subtitle = branch.isDefault
+              ? m(msg({ context: "branch badge, the repository default branch" })`default`)
+              : undefined;
             const selected = branch.name === selectedBranchName;
             return (
               <Pressable
@@ -247,7 +217,7 @@ export function ScheduledTaskBranchScreen() {
                   dismissKeyboard();
                   updateScheduledTaskEditorDraft((current) => ({
                     ...current,
-                    baseRef: branch.name,
+                    branch: branch.name,
                   }));
                   navigation.goBack();
                 }}

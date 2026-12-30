@@ -6,7 +6,11 @@ describe("mobile Markdown draft media", () => {
   it("keeps thread authorization when a thread exists", () => {
     const threadId = ThreadId.make("markdown-thread");
     expect(
-      resolveMobileMarkdownMediaSource("image.png", { threadId, workspaceRoot: "/project" }),
+      resolveMobileMarkdownMediaSource("image.png", {
+        threadId,
+        workspaceRoot: "/project",
+        hostFiles: true,
+      }),
     ).toMatchObject({ resource: { _tag: "media-file", threadId, path: "/project/image.png" } });
   });
 });

@@ -1,3 +1,4 @@
+import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
 import {
   createPreviewFramePainter,
   createPreviewStreamClient,
@@ -9,7 +10,12 @@ import {
   type PreviewStreamViewport,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 
-import type { PreviewStreamConfiguration, PreviewStreamMessage } from "./preview-stream-document";
+import type {
+  PreviewStreamConfiguration,
+  PreviewStreamMessage,
+  PreviewStreamSocketEvent,
+  PreviewStreamSocketMessage,
+} from "./preview-stream-document";
 
 declare global {
   interface Window {
@@ -51,6 +57,61 @@ interface Viewer {
 
 let activeViewer: Viewer | null = null;
 
+let relaySocketId = 0;
+const relaySockets = new Map<number, RelaySocket>();
+
+/** The part of a WebSocket the stream client uses, over one that React Native holds. */
+class RelaySocket extends EventTarget {
+  readonly id = ++relaySocketId;
+  private readonly post: (message: PreviewStreamSocketMessage) => void;
+  readyState: number = WebSocket.CONNECTING;
+  binaryType: BinaryType = "arraybuffer";
+
+  constructor(path: string, post: (message: PreviewStreamSocketMessage) => void) {
+    super();
+    this.post = post;
+    relaySockets.set(this.id, this);
+    post({ action: "open", id: this.id, path });
+  }
+
+  send(data: string) {
+    this.post({ action: "send", id: this.id, data });
+  }
+
+  close() {
+    if (this.readyState >= WebSocket.CLOSING) return;
+    this.readyState = WebSocket.CLOSING;
+    this.post({ action: "close", id: this.id });
+  }
+
+  receive(event: PreviewStreamSocketEvent) {
+    switch (event.type) {
+      case "open":
+        this.readyState = WebSocket.OPEN;
+        this.dispatchEvent(new Event("open"));
+        return;
+      case "text":
+        this.dispatchEvent(new MessageEvent("message", { data: event.data }));
+        return;
+      case "binary": {
+        const binary = atob(event.data);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+        this.dispatchEvent(new MessageEvent("message", { data: bytes.buffer }));
+        return;
+      }
+      case "close":
+        this.readyState = WebSocket.CLOSED;
+        relaySockets.delete(this.id);
+        this.dispatchEvent(new CloseEvent("close", { code: event.code, reason: event.reason }));
+    }
+  }
+}
+
+export function socketEvent(id: number, event: PreviewStreamSocketEvent) {
+  relaySockets.get(id)?.receive(event);
+}
+
 export function stop() {
   activeViewer?.stop();
   activeViewer = null;
@@ -71,6 +132,18 @@ export function start(configuration: PreviewStreamConfiguration) {
     window.ReactNativeWebView.postMessage(JSON.stringify(message));
   };
   const { interactive } = configuration;
+  const access: DeviceHubAccess = configuration.relay
+    ? {
+        ...configuration.access,
+        rtc: {
+          webSocket: (path) =>
+            new RelaySocket(path, (message) =>
+              post({ type: "socket", ...message }),
+            ) as unknown as WebSocket,
+          fetch,
+        },
+      }
+    : configuration.access;
   document.body.style.background = configuration.background;
   const container = document.createElement("div");
   const canvas = document.createElement("canvas");
@@ -164,12 +237,13 @@ export function start(configuration: PreviewStreamConfiguration) {
     if (!cap || stopped) return;
     const next = createPreviewStreamClient(
       {
-        access: configuration.access,
+        access,
         threadId: configuration.threadId,
         tabId: configuration.tabId,
         maxWidth: cap.width,
         maxHeight: cap.height,
         interactive,
+        clientId: configuration.clientId,
       },
       {
         onFrame: (jpeg) => painter.paint(jpeg),
@@ -228,7 +302,9 @@ export function start(configuration: PreviewStreamConfiguration) {
         },
         onUnauthorized: () => post({ type: "unauthorized" }),
         onGone: () => post({ type: "gone" }),
+        onPopup: (tabId) => post({ type: "popup", tabId }),
         onHostSetup: (setup) => post({ type: "hostSetup", ...setup }),
+        onInstalling: (progress) => post({ type: "installing", ...progress }),
         onUnavailable: (reason) => post({ type: "status", status: "error", detail: reason }),
       },
     );

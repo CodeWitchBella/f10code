@@ -15,7 +15,15 @@ const server = vi.hoisted(() => ({
 
 vi.mock("../../state/entities", () => ({
   useEnvironmentServerConfig: () => ({ environment: { capabilities: server.capabilities } }),
+  useQuietThreadShell: () => null,
 }));
+vi.mock("../../state/ThreadContentProvider", () => ({
+  ThreadContentProvider: (props: { readonly children: ReactNode }) => props.children,
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("../vm-access/PageBlockedNotice", () => ({ PageBlockedNotice: () => null }));
 vi.mock("../../state/assets", () => ({
   useNewSession: () => undefined,
   useRefreshAssetUrl: () => server.refresh,
@@ -95,6 +103,10 @@ vi.mock("expo-file-system", () => ({
     }
   },
 }));
+vi.mock("../../rtc/environmentFetch", async () => {
+  const { fetch } = await import("expo/fetch");
+  return { environmentFetch: () => fetch };
+});
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
@@ -148,6 +160,7 @@ vi.mock("../threads/HtmlRenderWebView", () => ({ HtmlRenderWebView: () => null }
 vi.mock("../voice-input/VoiceInputProvider", () => ({
   useGlobalVoiceInput: () => ({ pendingSendOwnerKey: null }),
 }));
+vi.mock("../../lib/pageSealing", () => ({ usePageSealing: vi.fn() }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({
     appearance: { codeWordBreak: false },

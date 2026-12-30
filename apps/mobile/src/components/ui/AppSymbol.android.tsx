@@ -154,6 +154,9 @@ import IconUserCircle from "@tabler/icons-react-native/IconUserCircle";
 import IconUserCheck from "@tabler/icons-react-native/IconUserCheck";
 import IconUserX from "@tabler/icons-react-native/IconUserX";
 import IconUserQuestion from "@tabler/icons-react-native/IconUserQuestion";
+import IconUser from "@tabler/icons-react-native/IconUser";
+import IconUserMinus from "@tabler/icons-react-native/IconUserMinus";
+import IconUnlink from "@tabler/icons-react-native/IconUnlink";
 import IconUserPlus from "@tabler/icons-react-native/IconUserPlus";
 import IconUsers from "@tabler/icons-react-native/IconUsers";
 import IconWifi from "@tabler/icons-react-native/IconWifi";
@@ -271,6 +274,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   paintbrush: IconPalette,
   pencil: IconPencil,
   "pencil.circle": IconPencil,
+  person: IconUser,
   "person.crop.circle": IconUserCircle,
   "person.crop.circle.badge.exclamationmark.fill": IconUserExclamation,
   "person.fill": IconUserFilled,
@@ -279,6 +283,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "person.fill.xmark": IconUserX,
   "person.badge.clock": IconUserQuestion,
   "person.badge.plus": IconUserPlus,
+  "person.badge.minus": IconUserMinus,
   photo: IconPhoto,
   pin: IconPin,
   "pin.slash": IconPinnedOff,
@@ -326,6 +331,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "ellipsis.bubble": IconMessageDots,
   robot: IconRobot,
   "user.exclamation": IconUserExclamation,
+  "link.broken": IconUnlink,
   "text.word.spacing": IconLetterSpacing,
   textformat: IconLetterCase,
   "textformat.size": IconTypography,
@@ -349,7 +355,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
     | "git.issue"
     | "file.diff"
     | "robot"
-    | "user.exclamation",
+    | "user.exclamation"
+    | "link.broken",
     Icon
   >
 >;
@@ -362,7 +369,8 @@ const SF_ICON_LOOKUP: Partial<
     | "git.issue"
     | "file.diff"
     | "robot"
-    | "user.exclamation",
+    | "user.exclamation"
+    | "link.broken",
     Icon
   >
 > = ANDROID_ICON_BY_SF_SYMBOL;

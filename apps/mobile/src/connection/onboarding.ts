@@ -28,6 +28,23 @@ export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
     ),
 });
 
+/**
+ * Pairs over end-to-end encrypted signaling. Fails `unsupported` until the native RTC services
+ * (`RtcPeerFactory`, `RtcClientKeyStore`) are provided in this app's runtime.
+ */
+export const connectRtcPairing = createRuntimeCommand(connectionAtomRuntime, {
+  label: "mobile:connection:connect-rtc-pairing",
+  scheduler: onboardingScheduler,
+  concurrency: {
+    mode: "singleFlight",
+    key: (input: ConnectionOnboarding.RtcPairingInput) => input.pairingLink,
+  },
+  execute: (input: ConnectionOnboarding.RtcPairingInput) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.registerRtcPairing(input)),
+    ),
+});
+
 export const updateBearerConnection = createRuntimeCommand(connectionAtomRuntime, {
   label: "mobile:connection:update-bearer",
   scheduler: onboardingScheduler,
@@ -46,18 +63,5 @@ export const reachesEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   execute: (input: { readonly host: string; readonly environmentId: EnvironmentId }) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
       Effect.flatMap((onboarding) => onboarding.reaches(input)),
-    ),
-});
-
-export const pairRouteDirectly = createRuntimeCommand(connectionAtomRuntime, {
-  label: "mobile:connection:pair-route-directly",
-  scheduler: onboardingScheduler,
-  concurrency: {
-    mode: "singleFlight",
-    key: (input: ConnectionOnboarding.DirectPairingInput) => input.routeId,
-  },
-  execute: (input: ConnectionOnboarding.DirectPairingInput) =>
-    ConnectionOnboarding.ConnectionOnboarding.pipe(
-      Effect.flatMap((onboarding) => onboarding.pairDirectly(input)),
     ),
 });

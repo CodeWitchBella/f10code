@@ -1,17 +1,9 @@
 import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
-import {
-  ConnectionBlockedError,
-  ConnectionTransientError,
-  Wakeups,
-} from "@t3tools/client-runtime/connection";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
+import { Wakeups } from "@t3tools/client-runtime/connection";
 import * as Clock from "effect/Clock";
-import { translatableDetail } from "@t3tools/client-runtime/errors";
-import { msg } from "gt-react-native";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import Constants from "expo-constants";
@@ -20,8 +12,8 @@ import { AppState } from "react-native";
 
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
-import * as MobileStorage from "../persistence/mobile-storage";
-import { appAtomRegistry } from "../state/atom-registry";
+import { nativeRtc } from "../rtc/nativeRtc";
+import * as NativeRtcLayer from "../rtc/nativeRtcLayer";
 import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import { createMobileNetworkState } from "./network-state";
@@ -31,6 +23,7 @@ const mobileNetworkState = createMobileNetworkState({
   getNetworkState: () => Network.getNetworkStateAsync(),
   addNetworkStateListener: (listener) => Network.addNetworkStateListener(listener),
   addAppStateListener: (listener) => AppState.addEventListener("change", listener),
+  networkFingerprint: () => nativeRtc()?.networkFingerprint(),
 });
 
 const layerConnectivity = mobileNetworkState.layerConnectivity;
@@ -59,115 +52,26 @@ const layerWakeups = Wakeups.layer({
           (subscription) => Effect.sync(() => subscription.remove()),
         ).pipe(Effect.asVoid),
       ),
-      managedRelayAccountChanges(appAtomRegistry).pipe(
-        Stream.map(() => "credentials-changed" as const),
-      ),
       networkPathChanges,
     ],
     { concurrency: "unbounded" },
   ),
 });
 
-const layerCapabilities = Layer.effectContext(
-  Effect.gen(function* () {
-    const storage = yield* MobileStorage.MobileStorage;
-    return Context.make(
-      ClientCapabilities.CloudSession,
-      ClientCapabilities.CloudSession.of({
-        identity: Effect.sync(() =>
-          Option.fromNullishOr(appAtomRegistry.get(managedRelaySessionAtom)),
-        ),
-        clerkToken: Effect.gen(function* () {
-          const session = appAtomRegistry.get(managedRelaySessionAtom);
-          if (session === null) {
-            return yield* new ConnectionBlockedError({
-              reason: "authentication",
-              ...translatableDetail(
-                msg`Sign in to ${{ product: "T3 Connect" }} to connect this environment.`,
-              ),
-            });
-          }
-          const token = yield* session.readClerkToken().pipe(
-            Effect.mapError(
-              (error) =>
-                new ConnectionTransientError({
-                  reason: "network",
-                  detail: error.message,
-                }),
-            ),
-          );
-          if (token === null) {
-            return yield* new ConnectionBlockedError({
-              reason: "authentication",
-              ...translatableDetail(msg`The ${{ product: "T3 Connect" }} session is unavailable.`),
-            });
-          }
-          return token;
-        }),
+const layerCapabilities = Layer.succeedContext(
+  Context.make(
+    ClientCapabilities.PrimaryEnvironmentAuth,
+    ClientCapabilities.PrimaryEnvironmentAuth.of({
+      bearerToken: Effect.succeedNone,
+    }),
+  ).pipe(
+    Context.add(
+      ClientCapabilities.ClientPresentation,
+      ClientCapabilities.ClientPresentation.of({
+        metadata: authClientMetadata(Constants.expoConfig?.version),
       }),
-    ).pipe(
-      Context.add(
-        ClientCapabilities.PrimaryEnvironmentAuth,
-        ClientCapabilities.PrimaryEnvironmentAuth.of({
-          bearerToken: Effect.succeedNone,
-        }),
-      ),
-      Context.add(ClientCapabilities.AnalyticsDevice, {
-        id: storage.loadOrCreateAnalyticsDeviceId.pipe(Effect.option),
-      }),
-      Context.add(
-        ClientCapabilities.RelayDeviceIdentity,
-        ClientCapabilities.RelayDeviceIdentity.of({
-          deviceId: storage.loadOrCreateAgentAwarenessDeviceId.pipe(
-            Effect.mapError(
-              (cause) =>
-                new ConnectionTransientError({
-                  reason: "remote-unavailable",
-                  ...translatableDetail(
-                    msg`Could not load the mobile device identity: ${{ cause: String(cause) }}`,
-                  ),
-                }),
-            ),
-            Effect.asSome,
-          ),
-        }),
-      ),
-      Context.add(
-        ClientCapabilities.ClientPresentation,
-        ClientCapabilities.ClientPresentation.of({
-          metadata: authClientMetadata(Constants.expoConfig?.version),
-        }),
-      ),
-      Context.add(
-        ClientCapabilities.SshEnvironmentGateway,
-        ClientCapabilities.SshEnvironmentGateway.of({
-          provision: Effect.fn("ClientCapabilities.SshEnvironmentGateway.provision")(() =>
-            Effect.fail(
-              new ConnectionBlockedError({
-                reason: "unsupported",
-                ...translatableDetail(
-                  msg`${{ feature: "SSH" }} environments are only available in the desktop app.`,
-                ),
-              }),
-            ),
-          ),
-          prepare: Effect.fn("ClientCapabilities.SshEnvironmentGateway.prepare")(() =>
-            Effect.fail(
-              new ConnectionBlockedError({
-                reason: "unsupported",
-                ...translatableDetail(
-                  msg`${{ feature: "SSH" }} environments are only available in the desktop app.`,
-                ),
-              }),
-            ),
-          ),
-          disconnect: Effect.fn("ClientCapabilities.SshEnvironmentGateway.disconnect")(
-            () => Effect.void,
-          ),
-        }),
-      ),
-    );
-  }),
+    ),
+  ),
 );
 
 const layerPlatformConnectionSource = Layer.succeed(
@@ -178,16 +82,16 @@ const layerPlatformConnectionSource = Layer.succeed(
 );
 
 const layerProvidedConnectionStorage = ConnectionStorage.layer.pipe(Layer.provide(Runtime.layer));
-const layerProvidedCapabilities = layerCapabilities.pipe(Layer.provide(Runtime.layer));
 
 type ConnectionPlatformLayerSource =
   | typeof layerProvidedConnectionStorage
   | typeof Runtime.layer
   | typeof layerConnectivity
   | typeof layerWakeups
-  | typeof layerProvidedCapabilities
+  | typeof layerCapabilities
   | typeof layerPlatformConnectionSource
-  | typeof EnvironmentOwnedDataCleanup.layer;
+  | typeof EnvironmentOwnedDataCleanup.layer
+  | typeof NativeRtcLayer.layer;
 
 export const layer: Layer.Layer<
   Layer.Success<ConnectionPlatformLayerSource>,
@@ -198,7 +102,8 @@ export const layer: Layer.Layer<
   Runtime.layer,
   layerConnectivity,
   layerWakeups,
-  layerProvidedCapabilities,
+  layerCapabilities,
   layerPlatformConnectionSource,
   EnvironmentOwnedDataCleanup.layer,
+  NativeRtcLayer.layer,
 );

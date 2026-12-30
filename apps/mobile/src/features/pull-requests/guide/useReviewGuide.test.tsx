@@ -38,10 +38,10 @@ vi.mock("@react-navigation/native", async () => {
 });
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: unknown) =>
-    atom === "settings" ? { reviewGuidesEnabled: mocks.enabled } : true,
+    atom === "settings" ? { reviewGuidesEnabled: mocks.enabled } : atom === "config" ? {} : true,
 }));
 vi.mock("../../../state/server", () => ({
-  serverEnvironment: { settingsValueAtom: () => "settings" },
+  serverEnvironment: { settingsValueAtom: () => "settings", configValueAtom: () => "config" },
 }));
 vi.mock("../../../state/pull-requests", () => ({
   composerPullRequests: {

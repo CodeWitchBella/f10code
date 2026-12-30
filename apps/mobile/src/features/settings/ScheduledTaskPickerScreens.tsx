@@ -3,12 +3,10 @@ import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
 import { scheduledTaskDestinationRows } from "@t3tools/client-runtime/scheduled-task-destination";
-import {
-  scheduledTaskBaseBranches,
-  scheduledTaskWorktreeBaseRef,
-} from "@t3tools/client-runtime/scheduled-task-worktree";
+import { scheduledTaskBranch } from "@t3tools/client-runtime/scheduled-task-worktree";
+import { mergeVmAccessChange } from "@t3tools/client-runtime/vm-access";
 import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
-import { sanitizeNewRefName } from "@t3tools/shared/git";
+import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
 import * as Haptics from "expo-haptics";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";
@@ -26,6 +24,7 @@ import {
 import { useDebouncedValue, usePaginatedBranches, useThreadSearch } from "../../state/queries";
 import { BranchPickerScreen } from "../threads/NewTaskContextPickerScreens";
 import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
+import { LocalVmAccessList } from "../vm-access/VmAccessList";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useScheduledTaskDestinationLabel, useScheduledTaskEditor } from "./scheduled-task-editor";
 
@@ -124,23 +123,26 @@ export function ScheduledTaskBranchPickerRouteScreen() {
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 150);
   const branches = usePaginatedBranches({
+    refKind: "vm",
     environmentId: editor?.environmentId ?? null,
     cwd: project?.workspaceRoot ?? null,
     query: sanitizeNewRefName(debouncedQuery),
   });
-  const visibleBranches = scheduledTaskBaseBranches(branches.refs, query);
+  const visibleBranches = branches.refs.filter((branch) =>
+    refSearchMatches(branch.name, sanitizeNewRefName(query)),
+  );
 
   if (!editor) return <MissingTaskDraft />;
 
   return (
     <BranchPickerScreen
-      title={gt`Base branch`}
+      title={gt`Branch`}
       project={project}
       branches={visibleBranches}
       selectedBranchName={
-        trimAsciiWhitespace(editor.draft.baseRef) || debouncedQuery.trim() || branches.data === null
-          ? editor.draft.baseRef
-          : scheduledTaskWorktreeBaseRef("", branches.refs)
+        trimAsciiWhitespace(editor.draft.branch) || debouncedQuery.trim() || branches.data === null
+          ? editor.draft.branch
+          : scheduledTaskBranch("", branches.refs)
       }
       query={query}
       onQueryChange={setQuery}
@@ -155,21 +157,9 @@ export function ScheduledTaskBranchPickerRouteScreen() {
       onSelect={(branch) => {
         void Haptics.selectionAsync();
         setEditor((current) =>
-          current ? { ...current, draft: { ...current.draft, baseRef: branch.name } } : current,
+          current ? { ...current, draft: { ...current.draft, branch: branch.name } } : current,
         );
         navigation.goBack();
-      }}
-      worktree={{
-        startFromOrigin: editor.draft.startFromOrigin,
-        onChangeStartFromOrigin: (startFromOrigin) =>
-          setEditor((current) =>
-            current
-              ? {
-                  ...current,
-                  draft: { ...current.draft, startFromOrigin },
-                }
-              : current,
-          ),
       }}
     />
   );
@@ -264,6 +254,39 @@ export function ScheduledTaskThreadPickerRouteScreen() {
             }}
           />
         )}
+      />
+    </SettingsScreen>
+  );
+}
+
+/** What the VMs of the task's threads may reach. */
+export function ScheduledTaskVmAccessRouteScreen() {
+  const gt = useGT();
+  const { editor, setEditor } = useScheduledTaskEditor();
+  const projectId = editor?.draft.projectId ?? null;
+  if (!editor || projectId === null) return <MissingTaskDraft />;
+  return (
+    <SettingsScreen title={gt`VM access`}>
+      <LocalVmAccessList
+        key={`${editor.environmentId}:${projectId}`}
+        target={{
+          kind: "task",
+          environmentId: editor.environmentId,
+          projectId,
+          change: editor.draft.vmAccess,
+          onChange: (change) =>
+            setEditor((current) =>
+              current
+                ? {
+                    ...current,
+                    draft: {
+                      ...current.draft,
+                      vmAccess: mergeVmAccessChange(current.draft.vmAccess, change),
+                    },
+                  }
+                : current,
+            ),
+        }}
       />
     </SettingsScreen>
   );

@@ -27,6 +27,7 @@ const TABLER_GLYPHS: Record<string, string> = {
   "git.issue": "IconCircleDot",
   robot: "IconRobot",
   "user.exclamation": "IconUserExclamation",
+  "link.broken": "IconUnlink",
 };
 
 type SvgNode = readonly [string, Record<string, string>];

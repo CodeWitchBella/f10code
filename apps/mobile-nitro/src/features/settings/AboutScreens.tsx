@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { storeReviewUrl } from "@t3tools/client-runtime/app-store";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { LEGAL_URL } from "@t3tools/shared/distribution";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { msg } from "gt-i18n";
 import { useEffect, useState } from "react";
@@ -16,7 +16,6 @@ import { environmentCacheSize } from "../../connection/cache.ts";
 import { openUrl, t3Platform } from "../../platform/native.ts";
 import { clearEnvironmentCaches } from "../../state/clientCache.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
-import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Button } from "../../ui/Button.tsx";
@@ -29,7 +28,7 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { copyText, hitchRecorder, shareFile } from "../../ui/uikit.ts";
 import { WebView } from "../../ui/WebView.tsx";
-import { openStorePage, storePlatform, storeUpdateAtom } from "../appStore/storeUpdate.ts";
+import { openStorePage, storeUpdateAtom } from "../appStore/storeUpdate.ts";
 import { ActionRow, ConfirmRow, Note, SettingsPage, TextBlock, ToggleRow } from "./controls.tsx";
 import { formatStartupCrashReport, type StartupCrashRecord } from "./crashLog.logic.ts";
 import { clearStartupCrashRecords, loadStartupCrashRecords } from "./crashLog.ts";
@@ -68,12 +67,6 @@ export function AboutScreen() {
             onPress={openStorePage}
           />
         )}
-        <GroupedRow
-          icon="star.fill"
-          title={m(msg("Rate T3 Code"))}
-          chevron
-          onPress={() => openUrl(storeReviewUrl(storePlatform))}
-        />
         <GroupedRow
           icon="atom"
           title={m(msg("Renderer"))}
@@ -369,26 +362,16 @@ export function LicenseDetailScreen() {
   );
 }
 
-const LEGAL_URL = "https://t3.codes/legal";
-
-// apps/mobile's legal-document-url allow list: the legal index and the pages it links to.
-const LEGAL_DOCUMENT_URLS = [
-  LEGAL_URL,
-  "https://t3.codes/privacy-policy",
-  "https://t3.codes/terms-of-service",
-  "https://t3.codes/security-policy",
-];
-
+/** Whether `value` is the legal page, at any section of it. */
 function isLegalDocumentUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
-  const identity = `${url.origin}${url.pathname.replace(/\/+$/, "") || "/"}`;
-  return LEGAL_DOCUMENT_URLS.includes(identity);
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}` === LEGAL_URL;
 }
 
 /**
- * apps/mobile's legal web view: the legal pages without scripts, cookies or storage; links that
- * leave them open in the system browser.
+ * apps/mobile's legal web view: the legal page without scripts, cookies or storage; links that
+ * leave it open in the system browser.
  */
 export function LegalScreen() {
   const theme = useTheme();
@@ -417,7 +400,7 @@ export function LegalScreen() {
         <WebView
           key={reloadKey}
           source={{ url: LEGAL_URL }}
-          allowedURLs={LEGAL_DOCUMENT_URLS}
+          allowedURLs={[LEGAL_URL]}
           opensLinksExternally
           javaScriptEnabled={false}
           ephemeral
@@ -531,7 +514,6 @@ function CrashRow(props: { readonly record: StartupCrashRecord }) {
 export function DiagnosticsScreen() {
   const theme = useTheme();
   const m = useMessages();
-  const preferences = useAtomValue(preferencesAtom);
   const [crashState, setCrashState] = useState<
     | { readonly status: "loading" }
     | { readonly status: "ready"; readonly records: ReadonlyArray<StartupCrashRecord> }
@@ -560,15 +542,16 @@ export function DiagnosticsScreen() {
         key="connection-traces"
         title={m(msg("Connection diagnostics"))}
         footer={m(
-          msg`When the app connects to a computer through ${{ product: "T3 Connect" }}, it records how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code.`,
+          msg(
+            "Not available in F10 Code. Connection traces were only sent for the hosted relay, which F10 Code does not have.",
+          ),
         )}
       >
         <ToggleRow
           title={m(msg("Send connection traces"))}
-          value={preferences.connectionTracesEnabled}
-          onChange={(connectionTracesEnabled) => {
-            void savePreferences({ connectionTracesEnabled });
-          }}
+          value={false}
+          disabled
+          onChange={() => {}}
         />
       </GroupedSection>
 

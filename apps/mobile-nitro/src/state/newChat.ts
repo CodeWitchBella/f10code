@@ -3,6 +3,10 @@ import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-label
 import { rememberModelOptions } from "@t3tools/client-runtime/model-option-memory";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
+  supportsVmLocalChanges,
+  vmLocalChangesLaunch,
+} from "@t3tools/client-runtime/vm-local-changes";
+import {
   CommandId,
   EnvironmentId,
   MessageId,
@@ -30,7 +34,6 @@ import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import { buildModelOptions, findModelOption } from "../features/modelPicker/modelOptions.ts";
-import { armLiveActivityForLocalWork } from "../features/notifications/pushRegistration.ts";
 import { m as mNow } from "../i18n/messages.ts";
 import { randomUUID } from "../platform/native.ts";
 import {
@@ -60,6 +63,7 @@ import {
   threadPendingMessageAtom,
 } from "./threadOutbox.ts";
 import { composerSettingsAtom, environmentProjects, environmentThreadShells } from "./threads.ts";
+import { vcsEnvironment } from "./vcs.ts";
 
 /**
  * The new-thread draft, like apps/mobile's new-task flow: where it runs and on which branch. The
@@ -72,16 +76,14 @@ export type NewChatDraft = {
   readonly projectId: ProjectId | null;
   /** null follows the project's default (`defaultThreadEnvMode`). */
   readonly workspaceMode: "local" | "worktree" | null;
-  /** The new worktree's base branch; null takes the checkout's current branch. */
+  /** The remote's branch the VM works on, or starts its new one from; null takes the default branch. */
   readonly baseBranch: string | null;
-  /** null follows the project's `newWorktreesStartFromOrigin`. */
-  readonly startFromOrigin: boolean | null;
-  /** Tracked repositories the new worktree takes, by path; null leaves the choice to the server. */
-  readonly repositories: ReadonlyArray<string> | null;
-  /** A pull request the thread starts from, in its own worktree at the PR's head. */
+  /** A pull request whose branch the VM works on, while the draft names no other branch. */
   readonly pullRequestReference?: string;
   /** The group the thread joins; it stays when the draft moves to another project. */
   readonly group?: ThreadGroup;
+  /** The VM gets what the project folder has on `baseBranch`; choosing another branch ends it. */
+  readonly includesLocalChanges?: boolean;
 };
 
 const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
@@ -90,21 +92,19 @@ const freshDraft = (previous?: NewChatDraft): NewChatDraft => ({
   projectId: previous?.projectId ?? null,
   workspaceMode: null,
   baseBranch: null,
-  startFromOrigin: null,
-  repositories: null,
 });
 
 /** Points the draft at another project; its branch and repository picks belonged to the old one. */
 export function selectNewChatProject(environmentId: EnvironmentId, projectId: ProjectId): void {
   if (appAtomRegistry.get(newChatDraftAtom) === null) beginNewChat();
-  updateNewChat({ environmentId, projectId, baseBranch: null, repositories: null });
+  updateNewChat({ environmentId, projectId, baseBranch: null });
 }
 
 /** Clears a removed project from the draft, unless the draft has since moved to another one. */
 export function leaveNewChatProject(environmentId: EnvironmentId, projectId: ProjectId): void {
   const draft = appAtomRegistry.get(newChatDraftAtom);
   if (draft?.environmentId !== environmentId || draft.projectId !== projectId) return;
-  updateNewChat({ projectId: null, baseBranch: null, repositories: null });
+  updateNewChat({ projectId: null, baseBranch: null });
 }
 
 export const newChatDraftAtom = Atom.make<NewChatDraft | null>(null).pipe(
@@ -167,7 +167,7 @@ export const pendingTasksAtom = Atom.family((activeDraftKey: string | undefined)
           draft: newChat,
           environmentId: newChat.environmentId,
           projectId: newChat.projectId,
-          branch: newChat.workspaceMode === "local" ? null : newChat.baseBranch,
+          branch: newChat.baseBranch,
           title: newChatTitle(text, attachments),
         },
       ];
@@ -252,7 +252,7 @@ export function beginNewChat(): void {
   });
 }
 
-/** Opens a draft on the pull request's project, to run in the PR's worktree. */
+/** Opens a draft on the pull request's project, to work on the PR's branch. */
 export function beginNewChatFromPullRequest(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
@@ -262,7 +262,7 @@ export function beginNewChatFromPullRequest(input: {
     ...freshDraft(),
     environmentId: input.environmentId,
     projectId: input.projectId,
-    workspaceMode: "worktree",
+    workspaceMode: "local",
     pullRequestReference: input.pullRequestReference,
   };
   appAtomRegistry.set(newChatDraftAtom, draft);
@@ -282,14 +282,24 @@ export function beginNewChatInGroup(projectRef: ScopedProjectRef, group: ThreadG
 export function updateNewChat(patch: Partial<Omit<NewChatDraft, "threadId">>): void {
   const current = appAtomRegistry.get(newChatDraftAtom);
   if (current === null) return;
-  const { pullRequestReference, ...rest } = current;
+  const { pullRequestReference, includesLocalChanges, ...rest } = current;
   // A pull request belongs to the project it was opened on.
   const sameProject =
     (patch.environmentId === undefined || patch.environmentId === current.environmentId) &&
     (patch.projectId === undefined || patch.projectId === current.projectId);
+  // Choosing how the VM's branch is made leaves the pull request too.
+  const kept = sameProject && patch.workspaceMode === undefined;
+  const sameBranch =
+    sameProject && (patch.baseBranch === undefined || patch.baseBranch === current.baseBranch);
   appAtomRegistry.set(newChatDraftAtom, {
     ...rest,
-    ...(sameProject && pullRequestReference !== undefined ? { pullRequestReference } : {}),
+    ...(pullRequestReference === undefined
+      ? {}
+      : kept
+        ? { pullRequestReference }
+        : // Its mode came with it, and would work on the next project's default branch.
+          { workspaceMode: null }),
+    ...(includesLocalChanges && sameBranch ? { includesLocalChanges } : {}),
     ...patch,
   });
 }
@@ -360,12 +370,27 @@ export function defaultNewThreadRuntimeMode(
   return projectSettingsOf(config, project).defaultRuntimeMode;
 }
 
-export function defaultWorkspaceMode(
+function defaultWorkspaceMode(
   config: ServerConfig | null,
   project: EnvironmentProject | null,
 ): "local" | "worktree" {
   return projectSettingsOf(config, project).defaultThreadEnvMode === "worktree"
     ? "worktree"
+    : "local";
+}
+
+/** The pull request whose branch the thread works on; picking another branch leaves it. */
+export function draftPullRequestReference(draft: NewChatDraft): string | undefined {
+  return draft.baseBranch === null ? draft.pullRequestReference : undefined;
+}
+
+export function newChatWorkspaceMode(
+  draft: NewChatDraft,
+  config: ServerConfig | null,
+  project: EnvironmentProject | null,
+): "local" | "worktree" {
+  return draftPullRequestReference(draft) === undefined
+    ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
     : "local";
 }
 
@@ -380,11 +405,9 @@ export async function startNewChat(input: {
   readonly attachments: ReadonlyArray<DraftAttachment>;
   /** The records the text's mention chips name. */
   readonly mentions?: OrchestrationMessageContext | undefined;
-  readonly currentBranch: string | null;
+  readonly defaultBranch: string | null;
   /** null while the project's refs are unread, as when its environment is offline. */
   readonly isGitRepo: boolean | null;
-  /** A non-Git project folder whose tracked Git repositories can still get a worktree. */
-  readonly tracksGitRepositories: boolean;
 }): Promise<
   | { readonly failure: string; readonly discardDraft?: boolean }
   | { readonly failure: null; readonly queued: boolean }
@@ -413,15 +436,38 @@ export async function startNewChat(input: {
     managedRuntimeModeDenial(config?.managedPolicy, settings.runtimeMode) === undefined
       ? settings.runtimeMode
       : defaultNewThreadRuntimeMode(config, project);
-  const canWorktree = input.isGitRepo !== false || input.tracksGitRepositories;
-  const workspaceMode = canWorktree
-    ? (draft.workspaceMode ?? defaultWorkspaceMode(config, project))
-    : "local";
+  const canWorktree = input.isGitRepo !== false;
+  const workspaceMode = canWorktree ? newChatWorkspaceMode(draft, config, project) : "local";
+  const pullRequestReference = canWorktree ? draftPullRequestReference(draft) : undefined;
   const branch =
-    workspaceMode === "worktree" ? (draft.baseBranch ?? input.currentBranch) : input.currentBranch;
-  const startFromOrigin =
-    input.isGitRepo !== false &&
-    (draft.startFromOrigin ?? projectSettingsOf(config, project).newWorktreesStartFromOrigin);
+    !canWorktree || pullRequestReference !== undefined
+      ? null
+      : (draft.baseBranch ?? input.defaultBranch);
+  if (
+    canWorktree &&
+    workspaceMode === "local" &&
+    branch === null &&
+    pullRequestReference === undefined
+  ) {
+    return { failure: mNow(msg("Choose a branch for the VM first.")) };
+  }
+  const supported = supportsVmLocalChanges(config);
+  const { refusal, localChanges } = vmLocalChangesLaunch(
+    {
+      supported,
+      state: supported
+        ? appAtomRegistry.get(
+            vcsEnvironment.vmLocalChanges({ environmentId, cwd: project.workspaceRoot }),
+          )
+        : null,
+      selected: draft.includesLocalChanges === true,
+      branch,
+      workspaceMode,
+      pullRequest: pullRequestReference !== undefined,
+    },
+    mNow,
+  );
+  if (refusal !== undefined) return { failure: refusal };
   // Context chips added to the draft, such as the pull request it starts from.
   const chips = takeReviewComments(
     { environmentId, threadId: draft.threadId },
@@ -438,9 +484,7 @@ export async function startNewChat(input: {
     commandId: CommandId.make(randomUUID()),
     text: chips.text,
     ...(records.length > 0 ? { context: { version: 1 as const, records } } : {}),
-    ...(workspaceMode === "worktree" && draft.pullRequestReference
-      ? { pullRequestReference: draft.pullRequestReference }
-      : {}),
+    ...(pullRequestReference === undefined ? {} : { pullRequestReference }),
     ...(draft.group ? { group: draft.group } : {}),
     attachments: input.attachments,
     title,
@@ -452,10 +496,7 @@ export async function startNewChat(input: {
     projectCwd: project.workspaceRoot,
     workspaceMode,
     branch,
-    startFromOrigin,
-    ...(workspaceMode === "worktree" && draft.repositories !== null
-      ? { repositories: draft.repositories }
-      : {}),
+    ...(localChanges === undefined ? {} : { localChanges }),
     createdAt: new Date().toISOString(),
   }).catch((error: unknown) => {
     chips.restore();
@@ -470,11 +511,6 @@ export async function startNewChat(input: {
     };
   }
   if (!appAtomRegistry.get(unsentNewChatsReadyAtom)) void restoreUnsentNewChats();
-  armLiveActivityForLocalWork({
-    environmentId,
-    threadTitle: title,
-    projectTitle: project.title,
-  });
   // The last pick can belong to another draft than the one sent.
   const picked = settings.modelSelection;
   if (picked && !(lastModel && modelSelectionsEqual(lastModel, picked))) {

@@ -27,6 +27,8 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 type BrowserBarProps = {
   readonly url: string;
   readonly editable: boolean;
+  /** As `editable` unless set: an address can also be entered before there is a page. */
+  readonly reloadable?: boolean;
   readonly canGoBack: boolean;
   readonly onClose: () => void;
   readonly onBack: () => void;
@@ -222,14 +224,17 @@ function BrowserBar(
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={gt`Reload page`}
-                disabled={!props.editable}
+                disabled={!(props.reloadable ?? props.editable)}
                 onPress={props.onReload}
                 className="h-11 w-9 items-center justify-center"
               >
                 <SymbolView
                   name="arrow.clockwise"
                   size={16}
-                  tintColor={themeColorWithAlpha(inkColor, props.editable ? 0.85 : 0.35)}
+                  tintColor={themeColorWithAlpha(
+                    inkColor,
+                    (props.reloadable ?? props.editable) ? 0.85 : 0.35,
+                  )}
                 />
               </Pressable>
             </Glass>

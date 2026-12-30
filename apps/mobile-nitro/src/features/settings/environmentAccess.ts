@@ -9,14 +9,13 @@ import {
 } from "@t3tools/client-runtime/environment-access";
 import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/distribution";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMemo } from "react";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { authEnvironment } from "../../state/auth.ts";
-import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import { formatQueryError } from "../../state/forge.ts";
 import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
@@ -59,7 +58,6 @@ export function useEnvironmentAccess(environmentId: EnvironmentId) {
       m,
     ),
     pairingDenial: managedCapabilityDenial(config?.managedPolicy, "remoteClients", m),
-    approvalRequired: config?.settings.requireConnectDeviceApproval,
   };
 }
 
@@ -74,9 +72,6 @@ export function usePairingShareOptions(
   const prepared = Option.getOrNull(
     useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId)),
   );
-  const connectHttpBaseUrl = useAtomValue(
-    relayEnvironmentDiscovery.stateValueAtom,
-  ).environments.get(environmentId)?.environment.endpoint.httpBaseUrl;
   if (entry === undefined || credential === null) return [];
   return pairingShareOptions(
     {
@@ -85,7 +80,6 @@ export function usePairingShareOptions(
           entry,
           directEndpoints: presentation?.serverConfig?.directEndpoints,
           prepared,
-          connectHttpBaseUrl,
         },
         m,
       ),

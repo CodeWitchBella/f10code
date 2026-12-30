@@ -20,13 +20,13 @@ import {
   filePreviewKind,
   FILE_TEXT_PREVIEW_MAX_BYTES,
 } from "@t3tools/shared/filePreview";
-import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useEffect, useRef, useState } from "react";
 
+import { environmentFetch } from "../rtc/environmentFetch";
 import type { FileBackedComposerAttachment } from "./composerImages";
 import { localAttachmentPreviewAtom, localAttachmentPreviewState } from "./localAttachmentPreview";
 import { downloadAndShareAttachment, shareLocalAttachment } from "./attachmentDownload";
@@ -73,7 +73,7 @@ async function readAttachmentText(
     if (!refreshed) throw translatableError(msg("Reconnect to this environment and try again."));
     target = refreshed;
   }
-  const response = await fetch(target, {
+  const response = await environmentFetch(target)(target, {
     signal,
     headers: {
       ...(key.sizeBytes > 0 ? { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } : {}),
@@ -261,6 +261,7 @@ export function useAttachmentDocument(input: {
     kind: openNative ? ("unsupported" as const) : kind,
     ...presentation,
     uri,
+    blockedHosts: remoteUrl?.blockedHosts,
     /** Native viewers resolve their own fresh URL from this instead of reusing `uri`. */
     resource,
     content,

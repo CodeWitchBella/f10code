@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type AccessClientRow,
   type AccessEnvironment,
+  type AccessPlace,
   buildAccessClientRows,
   createAccessEnvironmentsAtom,
   type DeviceRevocation,
@@ -11,7 +12,6 @@ import {
   otherClientsRevocationFailure,
   revokeDevice,
   revokeOnEnvironments,
-  waitingDevicesNote,
 } from "@t3tools/client-runtime/access-matrix";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { forgetEndedPairingLinks } from "@t3tools/client-runtime/created-pairing-links";
@@ -29,8 +29,7 @@ import { authEnvironment } from "../../state/auth.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, readEnvironmentScope } from "../../state/server.ts";
-import { alert, confirmAlert, showAlert } from "../../ui/uikit.ts";
-import { reviewWaitingConnectDevice } from "../connection/ConnectDeviceApprovalCoordinator.tsx";
+import { confirmAlert, showAlert } from "../../ui/uikit.ts";
 import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 import { useSettingsScopeFilter } from "./EnvironmentPicker.tsx";
 
@@ -109,15 +108,24 @@ const revokeChecks = {
 export async function runDeviceRevoke(
   revocation: DeviceRevocation,
   environments: ReadonlyArray<AccessEnvironment>,
+  places: ReadonlyArray<AccessPlace>,
   done: () => void,
 ): Promise<void> {
   const outcome = await revokeDevice(revocation, environments, {
     ...revokeChecks,
-    revoke: (environmentId, proofKeyThumbprint) =>
+    // One session is enough: its server ends every other the device's key holds.
+    revoke: (environmentId) =>
       runAtomCommand(
         appAtomRegistry,
-        authEnvironment.revokeConnectDevice,
-        { environmentId, input: { proofKeyThumbprint } },
+        authEnvironment.revokeClient,
+        {
+          environmentId,
+          input: {
+            sessionId: places.find(
+              ({ environment }) => environment.environmentId === environmentId,
+            )!.sessions[0]!.sessionId,
+          },
+        },
         { reportFailure: false },
       ),
   });
@@ -134,6 +142,7 @@ export async function runDeviceRevoke(
     await runDeviceRevoke(
       revocation,
       outcome.failed.map(({ environment }) => environment),
+      places,
       done,
     );
   }
@@ -158,7 +167,7 @@ export async function confirmRevokeOthers(
         runAtomCommand(
           appAtomRegistry,
           authEnvironment.revokeOtherClients,
-          { environmentId, input: null },
+          { environmentId, input: {} },
           { reportFailure: false },
         ),
     });
@@ -172,27 +181,4 @@ export async function confirmRevokeOthers(
     if (pressed === 1) await run(outcome.failed.map(({ environment }) => environment));
   };
   await run(environments);
-}
-
-/** Asks about a device that waits for approval, or says why it can't be answered here. */
-export function reviewAccessRequest({ name, link, places }: AccessClientRow): void {
-  const environment = places[0]?.environment;
-  if (link === null || environment === undefined) return;
-  const { environmentId, label } = environment;
-  const note = waitingDevicesNote(environment);
-  if (note !== null) {
-    const code = link.connectDeviceRequest?.verificationCode ?? "";
-    alert(name, [mNow(msg`Code ${{ code }}`), mNow(note)].join("\n\n"));
-    return;
-  }
-  const event = AsyncResult.getOrElse(
-    appAtomRegistry.get(authEnvironment.accessChanges({ environmentId, input: null })),
-    () => null,
-  );
-  reviewWaitingConnectDevice({
-    environmentId,
-    environmentLabel: label,
-    pairingLinks: event?.type === "snapshot" ? event.payload.pairingLinks : [],
-    pairingLinkId: link.id,
-  });
 }

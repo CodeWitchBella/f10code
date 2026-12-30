@@ -1,4 +1,5 @@
 import { Connectivity, type NetworkStatus } from "@t3tools/client-runtime/connection";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -17,7 +18,11 @@ export interface MobileNetworkAdapter {
   readonly addAppStateListener: (
     listener: (state: AppStateStatus) => void,
   ) => RemovableSubscription;
+  /** Changes with the usable interface address set; absent where no native module reports it. */
+  readonly networkFingerprint?: () => string | undefined;
 }
+
+const NETWORK_PATH_SETTLE = Duration.seconds(1);
 
 interface PendingRead {
   readonly order: number;
@@ -50,11 +55,13 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
 
   const statusListeners = new Set<(status: NetworkStatus) => void>();
   const stateListeners = new Set<(state: Network.NetworkState) => void>();
+  const resumeListeners = new Set<(state: Network.NetworkState) => void>();
   let networkSubscription: RemovableSubscription | null = null;
   let appStateSubscription: RemovableSubscription | null = null;
   let attachingAppState = false;
 
-  const needsAppStateSubscription = () => statusListeners.size > 0 || inFlight !== null;
+  const needsAppStateSubscription = () =>
+    statusListeners.size > 0 || resumeListeners.size > 0 || inFlight !== null;
 
   const clearInFlight = () => {
     if (inFlight === null) {
@@ -156,7 +163,20 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
             clearInFlight();
             return;
           }
-          if (appState !== "active" || statusListeners.size === 0) {
+          if (appState !== "active") {
+            return;
+          }
+          if (resumeListeners.size > 0) {
+            const targets = new Set(resumeListeners);
+            void startOrJoinRead()
+              .promise.then((state) => {
+                for (const listener of targets) {
+                  if (resumeListeners.has(listener)) listener(state);
+                }
+              })
+              .catch(() => undefined);
+          }
+          if (statusListeners.size === 0) {
             return;
           }
           const read = startOrJoinRead();
@@ -232,6 +252,15 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
     };
   };
 
+  const subscribeResume = (listener: (state: Network.NetworkState) => void) => {
+    resumeListeners.add(listener);
+    syncAppStateSubscription();
+    return () => {
+      resumeListeners.delete(listener);
+      syncAppStateSubscription();
+    };
+  };
+
   const layerConnectivity = Connectivity.layer({
     status: Effect.tryPromise({
       try: readNetworkState,
@@ -254,36 +283,62 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
     ),
   });
 
-  /** Wake connections on network path changes; online/offline misses Wi-Fi-to-cellular moves. */
-  const networkPathChanges: Stream.Stream<"network-changed"> = Stream.callback((queue) =>
-    Effect.acquireRelease(
-      Effect.sync(() => {
-        let active = true;
-        let previous: Network.NetworkStateType | undefined;
-        const record = (state: Network.NetworkState) => {
-          const type = state.isConnected === true ? state.type : undefined;
-          if (previous !== undefined && type !== undefined && type !== previous) {
-            Queue.offerUnsafe(queue, "network-changed");
-          }
-          previous = type ?? previous;
-        };
-        const unsubscribe = subscribeState(record);
-        // Seed the current type: the listener reports only changes and would miss the first move.
-        void readNetworkState()
-          .then((state) => {
-            if (active && previous === undefined && state.isConnected === true) {
-              previous = state.type;
-            }
-          })
-          .catch(() => undefined);
-        return () => {
-          active = false;
-          unsubscribe();
-        };
+  /**
+   * Wake connections on network path changes; online/offline misses Wi-Fi-to-cellular moves. Events
+   * settle for a second (a move reports offline, then the new network), and only a new type or
+   * interface address set counts: a re-dialled RTC route costs an ntfy publish and a few seconds.
+   */
+  const networkPathChanges: Stream.Stream<"network-changed"> = Stream.suspend(() => {
+    let previous: string | undefined;
+    const pathOf = (state: Network.NetworkState) => {
+      if (state.isConnected !== true) return undefined;
+      let fingerprint: string | undefined;
+      try {
+        fingerprint = adapter.networkFingerprint?.();
+      } catch {
+        fingerprint = undefined;
+      }
+      return `${state.type}:${fingerprint ?? ""}`;
+    };
+    return Stream.callback<Network.NetworkState>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          let active = true;
+          let sawEvent = false;
+          const unsubscribe = subscribeState((state) => {
+            sawEvent = true;
+            Queue.offerUnsafe(queue, state);
+          });
+          // Seed the current path: the listener reports only changes and would miss the first move.
+          void readNetworkState()
+            .then((state) => {
+              if (active && !sawEvent && previous === undefined) previous = pathOf(state);
+            })
+            .catch(() => undefined);
+          // A resume already re-dials or probes, so a move made while away is not news.
+          const unsubscribeResume = subscribeResume((state) => {
+            if (active) previous = pathOf(state) ?? previous;
+          });
+          return () => {
+            active = false;
+            unsubscribe();
+            unsubscribeResume();
+          };
+        }),
+        (close) => Effect.sync(close),
+      ).pipe(Effect.asVoid),
+    ).pipe(
+      Stream.debounce(NETWORK_PATH_SETTLE),
+      Stream.filter((state) => {
+        const path = pathOf(state);
+        if (path === undefined) return false;
+        const changed = previous !== undefined && path !== previous;
+        previous = path;
+        return changed;
       }),
-      (close) => Effect.sync(close),
-    ).pipe(Effect.asVoid),
-  );
+      Stream.as("network-changed" as const),
+    );
+  });
 
   return {
     layerConnectivity,

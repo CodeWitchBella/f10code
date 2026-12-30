@@ -109,10 +109,10 @@ function Client({
   const revokeOn = async (device: DeviceRevocation, targets: ReadonlyArray<AccessEnvironment>) => {
     // What the confirmation names is what gets written, whatever arrives while it is open.
     const confirmed = { ...device, targets };
-    const { title, message, confirm } = deviceRevocationCopy(confirmed, row, m);
+    const { title, message, confirm } = deviceRevocationCopy(confirmed, m);
     if (!(await confirmAlert({ title, message, confirmTitle: confirm, destructive: true }))) return;
     await run(targets.length === 1 ? targets[0]!.environmentId : "all", () =>
-      runDeviceRevoke(confirmed, targets, () => {
+      runDeviceRevoke(confirmed, targets, row.places, () => {
         if (targets.length === row.places.length) leave();
       }),
     );

@@ -1,3 +1,4 @@
+import { NetworkBlockedAction } from "../vm-access/AllowHostAction";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
@@ -36,6 +37,7 @@ import {
   useState,
   type ComponentProps,
   type ReactNode,
+  use,
 } from "react";
 import {
   Animated as NativeAnimated,
@@ -71,6 +73,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { commandNotificationLabel } from "@t3tools/shared/toolActivity";
 import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
+import { mayLoadUnasked } from "../../lib/markdownMediaSource";
+import { HostFilesContext, VmAllowlistContext } from "../../lib/guestLoopback";
 import { isAgentMcpServerOff } from "@t3tools/shared/agentTools";
 import { useMarkdownCodeHighlight } from "./markdownCodeHighlightState";
 import { highlightCommand, type HighlightedLines, withTokenStarts } from "../../lib/highlights";
@@ -131,6 +135,7 @@ import Animated, {
 import { useAssetUrl } from "../../state/assets";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
+import { useWebsiteIconsAllowed } from "../../state/entities";
 import { environmentThreadShells } from "../../state/threads";
 import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -1458,7 +1463,12 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     notice.type === "notification" && notice.summary === displayText
       ? commandNotificationLabel(notice)
       : undefined;
-  const isSystemNotice = row.projectedItem.item.type === "system_notice";
+  const isSystemNotice = notice.type === "system_notice";
+  const isWarningNotice =
+    notice.type === "system_notice" &&
+    notice.level !== undefined &&
+    notice.level !== "info" &&
+    notice.mcpSignIn === undefined;
   const isUsageLimit =
     row.projectedItem.item.type === "error" &&
     row.projectedItem.item.failure.class === "usage_limit" &&
@@ -1498,6 +1508,12 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               environmentId={props.environmentId}
               threadId={notice.threadId}
               runId={notice.runId}
+            />
+          ) : notice.type === "system_notice" && notice.networkBlocked !== undefined ? (
+            <NetworkBlockedAction
+              environmentId={props.environmentId}
+              threadId={notice.threadId}
+              blocked={notice.networkBlocked}
             />
           ) : null
         }
@@ -1587,7 +1603,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                   icon={icon}
                   color={props.iconSubtleColor}
                   colorClassName={
-                    isUsageLimit
+                    isUsageLimit || isWarningNotice
                       ? "accent-warning-foreground"
                       : iconIsDestructive
                         ? "accent-adaptive-rose-600-400"
@@ -1624,8 +1640,17 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               </View>
             ) : (
               <WorkLogLabel
-                tone={isUsageLimit ? "warning" : iconIsDestructive ? "danger" : "default"}
-                wrap={expandedRetry}
+                tone={
+                  isUsageLimit || isWarningNotice
+                    ? "warning"
+                    : iconIsDestructive
+                      ? "danger"
+                      : "default"
+                }
+                wrap={
+                  expandedRetry ||
+                  (isSystemNotice && (expanded || notice.networkBlocked !== undefined))
+                }
               >
                 {displayText}
               </WorkLogLabel>
@@ -2042,12 +2067,17 @@ function ToolActivityIconView(props: {
   readonly fallbackColor: ColorValue;
   readonly themeAppearance: "light" | "dark";
 }) {
+  const iconsAllowed = useWebsiteIconsAllowed();
+  const thread = { hostFiles: use(HostFilesContext), allowlist: use(VmAllowlistContext) };
+  const mayLoad = (source: string) => mayLoadUnasked(thread, source);
   if (!props.icon) {
     return <WorkLogIcon icon={props.fallback} color={props.fallbackColor} />;
   }
   if (props.icon._tag === "website") {
-    const source = toolActivityFaviconUrl(props.icon, props.themeAppearance, 32);
-    return source ? (
+    const source = iconsAllowed
+      ? toolActivityFaviconUrl(props.icon, props.themeAppearance, 32)
+      : null;
+    return source && mayLoad(source) ? (
       <ToolActivityImage
         key={source}
         source={source}
@@ -2064,6 +2094,7 @@ function ToolActivityIconView(props: {
       props.themeAppearance === "dark"
         ? (props.icon.logoUrlDark ?? props.icon.logoUrl)
         : props.icon.logoUrl;
+    if (!mayLoad(source)) return <WorkLogIcon icon={props.fallback} color={props.fallbackColor} />;
     return (
       <ToolActivityImage
         key={source}

@@ -53,9 +53,10 @@ export function GuideNotice({ state }: { readonly state: ReturnType<typeof useRe
           />
         ) : (
           <Text className="text-xs text-foreground-muted">
-            {notice.kind === "failed"
-              ? gt`Reconnect or ask someone with write access to retry.`
-              : gt`Writing a guide requires a connection and write access.`}
+            {state.offReason ??
+              (notice.kind === "failed"
+                ? gt`Reconnect or ask someone with write access to retry.`
+                : gt`Writing a guide requires a connection and write access.`)}
           </Text>
         )}
         {notice.kind === "writing" && state.data?.run?._tag === "Running" ? (

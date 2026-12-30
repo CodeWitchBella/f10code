@@ -5,11 +5,15 @@ import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { AuthProvidersManageScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import {
+  AuthAccessReadScope,
+  AuthProvidersManageScope,
+  AuthOrchestrationReadScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import { gatewayUpdateNotice, managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -23,13 +27,17 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { authEnvironment } from "../../state/auth";
 import { environmentPresentations } from "../../state/presentation";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { ConnectionEnvironmentRow } from "../connection/ConnectionEnvironmentRow";
+import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { EnvironmentRoutesSection } from "./EnvironmentRoutesSection";
+import { leaveSettingsPage } from "./settings-navigation";
 import { OutdatedServerUpdateSection } from "./OutdatedServerUpdateSection";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
@@ -69,9 +77,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const session = useAtomValue(environmentSession.sessionStateValueAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
   const updateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
-  const outdated =
-    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry
-      .serverUpdateRequired === true;
+  const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
+  const outdated = presentation?.entry.serverUpdateRequired === true;
+  const isRtc = presentation?.entry.target._tag === "RtcConnectionTarget";
   const updateServer = useAtomCommand(serverEnvironment.updateServer);
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
@@ -100,6 +108,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
     ) ?? false;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
   // Provider updates run concurrently on the server; only environment-wide actions wait for them.
   const providerUpdateBlocked = !connected || pending !== null || running;
   const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
@@ -116,6 +125,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
     updateState.status === "failed"
       ? splitMoreInfoLink(serverUpdateFailureText(updateState, messages))
       : null;
+  // Only an encrypted route has a gateway to ask.
+  const gatewayStatus = useEnvironmentQuery(
+    connected && canReadAccess ? authEnvironment.rtcStatus({ environmentId, input: {} }) : null,
+  ).data;
+  const gatewayNotice = gatewayUpdateNotice(gatewayStatus, config?.gatewayOutdated, messages);
 
   async function run(label: string, action: () => Promise<void>) {
     if (pendingRef.current) return;
@@ -230,7 +244,19 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 expanded={connectionExpanded}
                 onToggle={() => setConnectionExpanded((value) => !value)}
                 onReconnect={connections.onReconnectEnvironment}
-                onRemove={connections.onRemoveEnvironmentPress}
+                onRemove={() =>
+                  connections.onRemoveEnvironmentPress(environmentId, () => {
+                    // Removing waits on the network, and the user may have moved on.
+                    if (navigation.isFocused())
+                      leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
+                  })
+                }
+                onPairAgain={(_environmentId, cause) =>
+                  navigation.navigate("SettingsEnvironmentNew", {
+                    routeFor: environmentId,
+                    pairAgain: cause,
+                  })
+                }
                 onSetEnabled={connections.onSetEnvironmentEnabled}
                 onSetPinned={connections.onSetEnvironmentPinned}
                 onUpdate={connections.onUpdateEnvironment}
@@ -260,6 +286,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 onPress={() => navigation.navigate("SettingsAccess", { scope: environmentId })}
               />
             </SettingsSection>
+            {isRtc && connected && canReadAccess ? (
+              <SettingsSection title={gt`Access`}>
+                <SettingsActionRow
+                  icon="iphone"
+                  label={gt`Devices`}
+                  description={gt`See, rename and revoke paired devices, or pair a new one.`}
+                  onPress={() =>
+                    navigation.navigate("SettingsEnvironmentDevices", { environmentId })
+                  }
+                />
+              </SettingsSection>
+            ) : null}
             {outdated ? (
               <OutdatedServerUpdateSection
                 environmentId={environmentId}
@@ -304,7 +342,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
             {config && !outdated ? (
               <>
-                <SettingsSection title="T3 Code">
+                <SettingsSection title="F10 Code">
                   <View className="gap-1 p-4">
                     <Text className="text-base text-foreground">
                       <T>
@@ -320,6 +358,11 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                     ) : null}
                     {updatesDenial ? (
                       <Text className="text-sm text-foreground-muted">{updatesDenial}</Text>
+                    ) : null}
+                    {gatewayNotice ? (
+                      <Text selectable className="text-sm text-foreground-muted">
+                        {gatewayNotice}
+                      </Text>
                     ) : null}
                     {running ? (
                       <Text className="text-sm text-foreground-muted">
@@ -371,9 +414,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       loading={pending === "check"}
                       onPress={() => {
                         if (disabled) return;
-                        const fromVersion = config.environment.serverVersion;
+                        const server = config.environment;
                         void run("check", async () => {
-                          const exit = await checkRelease(async () => fromVersion);
+                          const exit = await checkRelease(async () => server);
                           // `run` owns the error message, so a failed lookup rethrows to it.
                           if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
                         });

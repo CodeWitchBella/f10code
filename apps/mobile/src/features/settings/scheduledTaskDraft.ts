@@ -10,6 +10,7 @@ import {
   type ScheduledTaskUpsertSchedule,
   type ScheduledTaskWebhookSignature,
 } from "@t3tools/contracts/scheduledTask";
+import type { VmAccessChange } from "@t3tools/contracts/vm";
 
 import {
   parseMaxDeliveryAge,
@@ -21,6 +22,10 @@ import {
   type WebhookDedupeDraft,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
+import {
+  scheduledTaskWorkspace,
+  type ScheduledTaskWorkspaceMode,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 
 export type ScheduleDraft = WebhookDedupeDraft & {
   readonly mode: "fixed_time" | "once" | "interval" | "webhook";
@@ -162,7 +167,7 @@ export function scheduleFromDraft(
   };
 }
 
-type Workspace = "worktree" | "root" | "existing_worktree";
+type Workspace = ScheduledTaskWorkspaceMode;
 export type ScheduledTaskDraft = {
   readonly task: ScheduledTask | null;
   readonly title: string;
@@ -174,13 +179,14 @@ export type ScheduledTaskDraft = {
   readonly schedule: ScheduleDraft;
   readonly threadMode: ScheduledTaskThreadMode;
   readonly workspace: Workspace;
-  readonly baseRef: string;
-  readonly checkoutPath: string;
+  /** Empty follows the project's default branch. */
+  readonly branch: string;
   readonly enabled: boolean;
-  readonly startFromOrigin: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly sendMode: ScheduledTaskSendMode;
   readonly gateScript: string;
+  /** What its threads' VMs may reach; undefined follows the project. */
+  readonly vmAccess: VmAccessChange | undefined;
 };
 
 function draftSignature(draft: ScheduledTaskDraft): string {
@@ -206,13 +212,12 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     draft.schedule.filters.map(({ path, op, value }) => [path, op, value]),
     draft.threadMode,
     draft.workspace,
-    draft.baseRef,
-    draft.checkoutPath,
+    draft.branch,
     draft.enabled,
-    draft.startFromOrigin,
     draft.runtimeMode,
     draft.sendMode,
     draft.gateScript,
+    draft.vmAccess,
   ]);
 }
 
@@ -223,25 +228,14 @@ export function hasScheduledTaskDraftChanges(
   return draftSignature(initial) !== draftSignature(current);
 }
 
-/** Leaves the thread but keeps the mode. Matches MCP: new threads stay out of the shared checkout. */
+/** Leaves the thread but keeps the mode. */
 export function unbindDraftFromThread(draft: ScheduledTaskDraft): ScheduledTaskDraft {
-  if (draft.threadId === null) return draft;
-  return {
-    ...draft,
-    threadId: null,
-    ...(draft.workspace === "root"
-      ? { workspace: "worktree" as const, startFromOrigin: true }
-      : {}),
-  };
+  return draft.threadId === null ? draft : { ...draft, threadId: null };
 }
 
 function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
-  return {
-    workspace: strategy.type,
-    baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
-    checkoutPath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
-    startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,
-  } satisfies Partial<ScheduledTaskDraft>;
+  const { mode, branch } = scheduledTaskWorkspace(strategy);
+  return { workspace: mode, branch } satisfies Partial<ScheduledTaskDraft>;
 }
 
 /** Back in the task's own project, its saved thread and workspace return; a read-only picker can't offer them. */
@@ -257,10 +251,11 @@ export function changeDraftProject(
       ...workspaceDraft(saved.workspaceStrategy),
       projectId,
       threadId: saved.threadId,
+      vmAccess: saved.vmAccess,
     };
     return draft.threadMode === "new_thread" ? unbindDraftFromThread(restored) : restored;
   }
-  return { ...unbindDraftFromThread(draft), projectId, baseRef: "", checkoutPath: "" };
+  return { ...unbindDraftFromThread(draft), projectId, branch: "", vmAccess: undefined };
 }
 
 export function createDraft(
@@ -277,14 +272,13 @@ export function createDraft(
     modelSelectionIsExplicit: false,
     schedule: DEFAULT_SCHEDULE,
     threadMode: "new_thread",
-    workspace: "worktree",
-    baseRef: "",
-    checkoutPath: "",
+    workspace: "new-branch",
+    branch: "",
     enabled: true,
-    startFromOrigin: true,
     runtimeMode: "full-access",
     sendMode: "queue",
     gateScript: "",
+    vmAccess: undefined,
   };
 }
 
@@ -304,5 +298,6 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     runtimeMode: task.runtimeMode,
     sendMode: task.sendMode,
     gateScript: task.gateScript ?? "",
+    vmAccess: task.vmAccess,
   };
 }

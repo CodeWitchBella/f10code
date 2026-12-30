@@ -186,7 +186,6 @@ it("drops a removed environment's unsent new chat, picks and files included", as
     projectId: ProjectId.make("project"),
     workspaceMode: null,
     baseBranch: null,
-    startFromOrigin: null,
     repositories: null,
   };
   const photo = {
@@ -214,7 +213,6 @@ it("drops a removed environment's unsent new chat, picks and files included", as
   expect(writeCacheFile.mock.lastCall?.[1]).not.toContain("removed:");
 });
 
-vi.mock("../features/notifications/pushRegistration.ts", () => ({}));
 vi.mock("../features/voice/voiceSession.ts", () => ({ globalVoiceSession: { cancel: vi.fn() } }));
 vi.mock("../i18n/messages.ts", () => ({}));
 vi.mock("./environments.ts", () => ({

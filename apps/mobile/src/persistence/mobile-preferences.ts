@@ -23,6 +23,7 @@ import {
   HostPressureDismissal,
   type HostPressureDismissals,
 } from "@t3tools/client-runtime/host-pressure-dismissals";
+import type { ReleaseTrack } from "@t3tools/shared/cliRelease";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -157,12 +158,14 @@ export interface Preferences {
   readonly codeWordBreak?: boolean;
   readonly usageLimitsShowUsed?: boolean;
   readonly mathRenderingEnabled?: boolean;
-  /** Unset means on: crash reports are sent unless the user turns them off. */
-  readonly crashReportsEnabled?: boolean;
   /** Unset means on: connection traces are sent unless the user turns them off. */
   readonly connectionTracesEnabled?: boolean;
   readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
   readonly collapsedProjectGroups?: readonly string[];
+  /** Which releases the Android app updates to; unset means Stable. */
+  readonly appUpdateTrack?: ReleaseTrack;
+  /** The newest Android APK whose notice was answered. */
+  readonly dismissedApkVersionCode?: number;
   /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
   readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
   readonly hostPressureDismissals?: HostPressureDismissals;
@@ -290,10 +293,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     codeWordBreak?: boolean;
     usageLimitsShowUsed?: boolean;
     mathRenderingEnabled?: boolean;
-    crashReportsEnabled?: boolean;
     connectionTracesEnabled?: boolean;
     connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
     collapsedProjectGroups?: readonly string[];
+    appUpdateTrack?: ReleaseTrack;
+    dismissedApkVersionCode?: number;
     connectDevicesSeenThrough?: Readonly<Record<string, number>>;
     hostPressureDismissals?: HostPressureDismissals;
     dismissedStoreUpdate?: string;
@@ -426,9 +430,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.usageLimitsShowUsed = parsed.usageLimitsShowUsed;
   if (typeof parsed.mathRenderingEnabled === "boolean")
     preferences.mathRenderingEnabled = parsed.mathRenderingEnabled;
-  if (typeof parsed.crashReportsEnabled === "boolean") {
-    preferences.crashReportsEnabled = parsed.crashReportsEnabled;
-  }
   if (typeof parsed.connectionTracesEnabled === "boolean") {
     preferences.connectionTracesEnabled = parsed.connectionTracesEnabled;
   }
@@ -441,6 +442,12 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.collapsedProjectGroups = parsed.collapsedProjectGroups.filter(
       (key): key is string => typeof key === "string",
     );
+  }
+  if (parsed.appUpdateTrack === "latest" || parsed.appUpdateTrack === "nightly") {
+    preferences.appUpdateTrack = parsed.appUpdateTrack;
+  }
+  if (typeof parsed.dismissedApkVersionCode === "number") {
+    preferences.dismissedApkVersionCode = parsed.dismissedApkVersionCode;
   }
   if (
     typeof parsed.connectDevicesSeenThrough === "object" &&

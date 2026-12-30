@@ -7,9 +7,9 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { Image } from "expo-image";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { createContext, useContext, useId, useState, type ReactElement } from "react";
-import { fetch } from "expo/fetch";
 import { parse, SvgAst, type JsxAST, type Middleware } from "react-native-svg";
 import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 
@@ -24,7 +24,11 @@ import type { MediaActionsSource } from "../../lib/mediaActionsSource";
 import { useImageAssetUrlState } from "../../state/assets";
 import { WorkspaceMutationIdContext } from "./workspaceMutationIdContext";
 import { ZoomableImagePressable } from "./ZoomableImagePressable";
+import { environmentFetch } from "../../rtc/environmentFetch";
 import { filePreviewSourceIdentifier } from "../../lib/filePreviewGallery";
+import { HostFilesContext } from "../../lib/guestLoopback";
+import { tryOpenWebLink } from "../../lib/openExternalUrl";
+import { selfContainedSvg } from "../../lib/selfContainedSvg";
 import {
   decodeDataUriComponent,
   INLINE_SVG_DATA_URL,
@@ -57,50 +61,62 @@ async function readSvgXml(uri: string, signal: AbortSignal): Promise<string> {
     );
   }
   // expo/fetch, not the runtime HttpClient: it is the one that reads file:// URIs.
-  const response = await fetch(uri, { signal });
+  const response = await environmentFetch(uri)(uri, { signal });
   if (!response.ok && !(response.status === 0 && uri.startsWith("file://")))
     throw new Error(`SVG request failed: ${response.status}`);
   return response.text();
 }
 
+const VM_SVG = "vm:";
+
 type SvgDocument = { readonly ast: JsxAST; readonly size: ImageSize | null };
 
-function parseSvgXml(xml: string, applyStylesheet: Middleware | undefined): JsxAST | null {
+function parseSvgXml(
+  xml: string,
+  applyStylesheet: Middleware | undefined,
+  guest: boolean,
+): JsxAST | null {
   if (applyStylesheet) {
     try {
-      return parse(xml, applyStylesheet);
+      return parse(
+        xml,
+        // Last, so it also sees what the stylesheet added.
+        guest ? (root) => selfContainedSvg(applyStylesheet(root)) : applyStylesheet,
+      );
     } catch {
       // css-select rejects some valid CSS (e.g. namespace selectors); render without the stylesheet.
     }
   }
-  return parse(xml);
+  return guest ? parse(xml, selfContainedSvg) : parse(xml);
 }
 
 // Feed rows unmount as they scroll away. Only parsed documents outlive their
 // readers (for the row that scrolls back); a failed load is dropped with its last
 // reader so the next mount fetches again.
-const parsedSvgDocumentAtom = Atom.family((_uri: string) =>
+const parsedSvgDocumentAtom = Atom.family((_source: string) =>
   Atom.make<SvgDocument | null>(null).pipe(
     Atom.setIdleTTL(60_000),
     Atom.withLabel("mobile:thread-markdown-svg-parsed"),
   ),
 );
 
-const svgDocumentAtom = Atom.family((uri: string) =>
+/** `source` is a URI, behind `VM_SVG` when it shows in a VM thread. */
+const svgDocumentAtom = Atom.family((source: string) =>
   Atom.make((get) => {
-    const parsed = parsedSvgDocumentAtom(uri);
+    const parsed = parsedSvgDocumentAtom(source);
     const cached = get(parsed);
     if (cached !== null) return Effect.succeed(cached);
     return Effect.tryPromise({
       try: async (signal): Promise<SvgDocument> => {
-        const xml = await readSvgXml(uri, signal);
+        const guest = source.startsWith(VM_SVG);
+        const xml = await readSvgXml(guest ? source.slice(VM_SVG.length) : source, signal);
         // parse() ignores <style> without this middleware, which is loaded on demand because
         // its CSS parser is too large to evaluate at launch.
         const applyStylesheet = xml.includes("<style")
           ? (await import("react-native-svg/css")).inlineStyles
           : undefined;
         signal.throwIfAborted();
-        const ast = parseSvgXml(xml, applyStylesheet);
+        const ast = parseSvgXml(xml, applyStylesheet, guest);
         if (!ast) throw new Error("SVG has no root element");
         return { ast, size: resolveSvgImageSize(ast.props) };
       },
@@ -122,10 +138,13 @@ export function ThreadMarkdownImageView(props: {
   readonly alt: string | null;
   readonly knownSize?: { readonly width: number; readonly height: number } | undefined;
   readonly format?: "svg";
+  /** False when a VM thread's agent wrote it, if `HostFilesContext` doesn't already say so. */
+  readonly hostFiles?: boolean;
   readonly actionsSource?: MediaActionsSource;
   readonly onPressPreview: (source: FilePreviewSource) => void;
 }) {
   const gt = useGT();
+  const hostFiles = useContext(HostFilesContext) && props.hostFiles !== false;
   const withGallery = useFilePreviewGallery();
   const sourceIdentifier = useId();
   const mediaActions = useMediaActions(props.actionsSource);
@@ -136,7 +155,9 @@ export function ThreadMarkdownImageView(props: {
       ? Math.min(contextWidth, measuredWidth)
       : contextWidth || measuredWidth;
   const svg = useAtomValue(
-    props.format === "svg" && props.uri !== null ? svgDocumentAtom(props.uri) : noSvgDocumentAtom,
+    props.format === "svg" && props.uri !== null
+      ? svgDocumentAtom(hostFiles ? props.uri : VM_SVG + props.uri)
+      : noSvgDocumentAtom,
   );
   const svgDocument = AsyncResult.isSuccess(svg) ? svg.value : null;
   // Keyed by source so a new source drops the previous image's decoded dimensions.
@@ -326,6 +347,7 @@ export function ThreadMarkdownImage(props: {
   readonly onPressPreview: (source: FilePreviewSource) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const withGallery = useFilePreviewGallery();
   const workspaceMutationId = useContext(WorkspaceMutationIdContext);
   const assetUrl = useImageAssetUrlState(
@@ -364,7 +386,9 @@ export function ThreadMarkdownImage(props: {
       unavailableDetail={
         assetUrl._tag === "Failure" && assetUrl.reason === "missing-file-access"
           ? gt`This connection cannot read host files. Pair again with a new link to view it.`
-          : undefined
+          : assetUrl._tag === "Failure" && assetUrl.reason === "http-unavailable"
+            ? m(HTTP_UNAVAILABLE_MESSAGE)
+            : undefined
       }
       knownSize={
         (assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined) ?? props.storedSize
@@ -402,5 +426,27 @@ export function ThreadMarkdownImageUnavailable(props: { readonly alt: string | n
       alt={props.alt}
       onPressPreview={() => undefined}
     />
+  );
+}
+
+/** For media of a VM thread whose site its allowlist leaves out: opened only by a tap. */
+export function ThreadMarkdownMediaBlocked(props: {
+  readonly alt: string | null;
+  readonly url: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="link"
+      onPress={() => void tryOpenWebLink(props.url, "markdown-link")}
+      className="self-start gap-0.5 rounded-[10px] bg-md-code-bg px-3 py-2 active:opacity-70"
+    >
+      <Text className="text-xs text-foreground-muted">
+        {props.alt ? `${props.alt} · ` : null}
+        <T>This site isn't allowed in this thread</T>
+      </Text>
+      <Text numberOfLines={1} ellipsizeMode="middle" className="text-xs text-primary-text">
+        {props.url}
+      </Text>
+    </Pressable>
   );
 }

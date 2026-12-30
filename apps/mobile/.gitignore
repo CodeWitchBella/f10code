@@ -29,6 +29,8 @@ yarn-error.*
 # macOS
 .DS_Store
 *.pem
+!/certs/f10-ota.pem
+!/certs/f10-apk.pem
 
 # local env files
 .env*.local

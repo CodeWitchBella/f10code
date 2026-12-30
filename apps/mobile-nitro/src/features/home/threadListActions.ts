@@ -1,3 +1,4 @@
+import { vmDeletionNotes } from "@t3tools/client-runtime/vm-access";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -19,6 +20,7 @@ import { msg, part, plural } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";
 import { readPreferences } from "../../state/preferences.ts";
+import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession, readEnvironmentScope } from "../../state/server.ts";
@@ -40,6 +42,7 @@ import {
   threadEnvironment,
 } from "../../state/threads.ts";
 import { alert, chooseOption, confirm, impactHaptic, pickDate, prompt } from "../../ui/uikit.ts";
+import { readGuestAccessLoss } from "../thread/guestShareActions.ts";
 import { showThreadUndoNotice } from "./threadUndoNotice.ts";
 
 // apps/mobile's useThreadListActions, as plain functions: Nitro's list rows call them from
@@ -339,18 +342,74 @@ function offerBulkUndo(
   });
 }
 
-export function archiveThread(thread: Thread) {
-  return executeAction("archive", liveThread(thread));
+export function archiveThread(input: Thread): Promise<boolean> {
+  const thread = liveThread(input);
+  // What can't be archived says why instead of asking first.
+  const loss =
+    hasPermission(thread) && threadRuntimeCanArchive(thread.runtime)
+      ? readGuestAccessLoss("archive", [thread])
+      : [];
+  // A swiped row only plays its exit when the action starts at once.
+  if (loss.length === 0) return executeAction("archive", thread);
+  return confirmArchive([thread], loss).then(
+    (agreed) => agreed && executeAction("archive", liveThread(thread)),
+  );
+}
+
+/** Archiving asks only where a guest or their waiting messages would be lost. */
+function confirmArchive(
+  threads: ReadonlyArray<Thread>,
+  loss: ReadonlyArray<string>,
+): Promise<boolean> {
+  const count = threads.length;
+  return confirm({
+    title:
+      count === 1
+        ? m(msg`Archive thread "${{ title: threads[0]!.title }}"?`)
+        : m(
+            msg`${plural(
+              { count },
+              {
+                one: part`Archive ${{ count }} thread?`,
+                other: part`Archive ${{ count }} threads?`,
+              },
+            )}`,
+          ),
+    message: loss.join("\n\n"),
+    confirmText: m(msg({ context: "verb, thread action" })`Archive`),
+    destructive: true,
+  });
+}
+
+const readVmNotes = (threads: ReadonlyArray<Thread>) =>
+  vmDeletionNotes(appAtomRegistry, orchestrationEnvironment.vmState, threads);
+
+const deletionText = (
+  thread: Thread,
+  vmNotes: NonNullable<Awaited<ReturnType<typeof readVmNotes>>>,
+) =>
+  [
+    m(
+      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
+    ),
+    ...vmNotes.map((note) => m(note)),
+    ...readGuestAccessLoss("delete", [thread]),
+  ].join("\n\n");
+
+/** Undefined while an earlier tap still asks. */
+export async function threadDeletionMessage(thread: Thread): Promise<string | undefined> {
+  const vmNotes = await readVmNotes([thread]);
+  return vmNotes && deletionText(thread, vmNotes);
 }
 
 export async function confirmDeleteThread(thread: Thread) {
   const live = liveThread(thread);
   if (!checkPermission(live, m(ACTION_FAILURE_TITLES.delete))) return false;
+  const message = await threadDeletionMessage(live);
+  if (message === undefined) return false;
   const confirmed = await confirm({
     title: m(msg("Delete thread?")),
-    message: m(
-      msg`“${{ title: live.title }}” will be permanently deleted, including its terminal history.`,
-    ),
+    message,
     confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
     destructive: true,
   });
@@ -1484,22 +1543,34 @@ export async function markThreadsUnread(inputThreads: ReadonlyArray<Thread>): Pr
   return succeededCount;
 }
 
-export async function archiveThreads(inputThreads: ReadonlyArray<Thread>): Promise<number> {
-  const threads = deduplicateLiveThreads(inputThreads);
-  if (threads.length === 0) return 0;
-  const failures: string[] = [];
-  const eligible: Thread[] = [];
-  for (const thread of threads) {
-    if (!hasPermission(thread)) {
-      failures.push(m(msg("This connection cannot change threads.")));
-      continue;
-    }
-    if (!threadRuntimeCanArchive(thread.runtime)) {
-      failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
-      continue;
-    }
-    eligible.push(thread);
+/** `onAgreed` runs once nothing is left to ask. */
+export async function archiveThreads(
+  inputThreads: ReadonlyArray<Thread>,
+  onAgreed?: () => void,
+): Promise<number> {
+  let failures: string[] = [];
+  const readEligible = () => {
+    failures = [];
+    return deduplicateLiveThreads(inputThreads).filter((thread) => {
+      if (!hasPermission(thread)) {
+        failures.push(m(msg("This connection cannot change threads.")));
+        return false;
+      }
+      if (!threadRuntimeCanArchive(thread.runtime)) {
+        failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
+        return false;
+      }
+      return true;
+    });
+  };
+  let eligible = readEligible();
+  const loss = readGuestAccessLoss("archive", eligible);
+  if (loss.length > 0) {
+    if (!(await confirmArchive(eligible, loss))) return 0;
+    // A thread can start working while the question is open.
+    eligible = readEligible();
   }
+  onAgreed?.();
   if (eligible.length > 0) impactHaptic();
   let succeededCount = 0;
   await Promise.all(
@@ -1555,6 +1626,8 @@ export async function confirmDeleteThreads(
   try {
     const count = targets.length;
     const only = count === 1 ? targets[0]! : null;
+    const vmNotes = await readVmNotes(targets);
+    if (vmNotes === undefined) return new Set();
     const confirmed = await confirm({
       title:
         only !== null
@@ -1570,18 +1643,20 @@ export async function confirmDeleteThreads(
             ),
       message:
         only !== null
-          ? m(
-              msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
-            )
-          : m(
-              msg`${plural(
-                { count },
-                {
-                  one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
-                  other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
-                },
-              )}`,
-            ),
+          ? deletionText(only, vmNotes)
+          : [
+              m(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
+                    other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
+                  },
+                )}`,
+              ),
+              ...vmNotes.map((note) => m(note)),
+              ...readGuestAccessLoss("delete", targets),
+            ].join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
     });

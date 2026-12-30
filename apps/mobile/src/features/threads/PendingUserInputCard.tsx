@@ -9,6 +9,7 @@ import {
   textDirection,
   type TextDirection,
 } from "@t3tools/shared/textDirection";
+import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT, plural, part } from "gt-react-native";
 import { useRef } from "react";
@@ -27,6 +28,7 @@ import { useControlTheme } from "../../components/ui/useControlTheme";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -39,11 +41,17 @@ import {
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useLiveThreadLinkLabels } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
+import { useThreadLinkRoot } from "../../state/threadFiles";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PendingUserInput } from "@t3tools/client-runtime/work-log/thread-feed";
+import {
+  HostFilesContext,
+  useStopGuestLoopback,
+  VmAllowlistContext,
+} from "../../lib/guestLoopback";
 
 export interface PendingUserInputCardProps {
   readonly environmentId: EnvironmentId;
@@ -96,39 +104,57 @@ function QuestionText(props: {
   const markdown = useLiveThreadLinkLabels(props.markdown, props.environmentId);
   const navigation = useNavigation();
   const openPullRequest = useOpenPullRequest();
+  const { hostFiles, guestRoot, workspaceRoot, allowlist } = useThreadLinkRoot(
+    props.environmentId,
+    props.threadId,
+    props.workspaceRoot,
+  );
+  const stopGuestLoopback = useStopGuestLoopback(hostFiles);
   const openLink = (href: string) => {
     const link = resolveMarkdownLinkPresentation(href);
     if (link.kind !== "file") {
-      void openPullRequest(href);
+      if (!stopGuestLoopback(href)) void openPullRequest(href);
       return;
     }
-    const path = resolveFileLinkPath(
-      props.workspaceRoot,
-      link.path,
-      appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))?.homeDirectory,
-    );
-    if (path === null) return;
+    const guest = hostFiles ? null : resolveGuestFileLink(link.path, guestRoot);
+    const path =
+      guest === null
+        ? resolveFileLinkPath(
+            workspaceRoot,
+            link.path,
+            appAtomRegistry.get(serverEnvironment.configValueAtom(props.environmentId))
+              ?.homeDirectory,
+          )
+        : guest.file;
+    if (path === null) {
+      if (guest !== null) copyTextWithHaptic(guest.path);
+      return;
+    }
     navigation.navigate("ThreadFile", {
       environmentId: String(props.environmentId),
       threadId: String(props.threadId),
       path: fileRoutePathSegments(
-        projectPanelPath(resolveWorkspaceRelativeFilePath(props.workspaceRoot, path) ?? path),
+        projectPanelPath(resolveWorkspaceRelativeFilePath(workspaceRoot, path) ?? path),
       ),
       ...(link.line ? { line: String(link.line) } : {}),
     });
   };
   return (
-    <SelectableMarkdownText
-      markdown={markdown}
-      textStyle={styles.nativeTextStyle}
-      writingDirection={markdownProseDirection(markdown)}
-      // Android's renderer aligns relative to each paragraph's direction.
-      textAlign={
-        Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
-      }
-      onLinkPress={openLink}
-      preserveSoftBreaks={props.preserveSoftBreaks}
-    />
+    <HostFilesContext value={hostFiles}>
+      <VmAllowlistContext value={allowlist}>
+        <SelectableMarkdownText
+          markdown={markdown}
+          textStyle={styles.nativeTextStyle}
+          writingDirection={markdownProseDirection(markdown)}
+          // Android's renderer aligns relative to each paragraph's direction.
+          textAlign={
+            Platform.OS === "android" ? undefined : props.setDirection === "rtl" ? "right" : "left"
+          }
+          onLinkPress={openLink}
+          preserveSoftBreaks={props.preserveSoftBreaks}
+        />
+      </VmAllowlistContext>
+    </HostFilesContext>
   );
 }
 

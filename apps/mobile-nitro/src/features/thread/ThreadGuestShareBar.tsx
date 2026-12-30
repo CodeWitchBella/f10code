@@ -1,5 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
+import { minuteTick } from "@t3tools/client-runtime/clock";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  GUEST_SHARE_ACTION_LABELS,
+  guestShareActionId,
+  guestShareExpiresIn,
+  guestShareLabel,
+  parseGuestShareActionId,
+} from "@t3tools/client-runtime/state/guest-share";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -12,17 +20,27 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadGuestMessage, ThreadGuestShare } from "@t3tools/contracts/guestShare";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState, useSyncExternalStore } from "react";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import type { DetailRoutes } from "../../routes.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { type MenuItem, MenuOverlay } from "../../ui/MenuButton.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, confirm } from "../../ui/uikit.ts";
+import { alert } from "../../ui/uikit.ts";
+import {
+  GUEST_SHARE_ACTION_ICONS,
+  runGuestShareAction,
+  useGuestShareView,
+} from "./guestShareActions.ts";
+import { GuestShareIcons, guestShareColor } from "./GuestShareSign.tsx";
+import { useCanShareWithGuest, useGuestSharingPaused } from "./ThreadGuestShareScreen.tsx";
 import { GuestMessageName, guestPendingBorderColor } from "./guestMessageStyle.tsx";
 
 const NO_GUEST_SHARE_ATOM = Atom.make<ThreadGuestShare | null>(null);
@@ -54,7 +72,8 @@ function alertOnFailure(failureTitle: string, result: AtomCommandResult<unknown,
 }
 
 /**
- * apps/mobile's ThreadGuestShareBar: owner controls for an active guest link above the composer.
+ * apps/mobile's ThreadGuestShareBar: what the thread's guest share is, above the composer, with a
+ * menu that ends or replaces it.
  */
 export function ThreadGuestShareBar(props: {
   readonly threadRef: ScopedThreadRef;
@@ -63,42 +82,51 @@ export function ThreadGuestShareBar(props: {
   const { threadRef } = props;
   const theme = useTheme();
   const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const share = useThreadGuestShare(threadRef);
-  const [busy, setBusy] = useState(false);
-  const [expiredAt, setExpiredAt] = useState<string | null>(null);
-  const expiresAt = share?.expiresAt;
-
-  useEffect(() => {
-    if (expiresAt === undefined) return;
-    const timer = setTimeout(
-      () => setExpiredAt(expiresAt),
-      Math.max(0, Date.parse(expiresAt) - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [expiresAt]);
-
-  if (!share) return null;
-  const disabled = busy || !props.canOperateThread;
-
-  const stopSharing = async () => {
-    if (disabled) return;
-    const confirmed = await confirm({
-      title: m(msg("Stop sharing?")),
-      message: m(msg("The guest loses access and the link stops working.")),
-      confirmText: m(msg("Stop sharing")),
-      destructive: true,
-    });
-    if (!confirmed) return;
-    setBusy(true);
-    const result = await runAtomCommand(
-      appAtomRegistry,
-      threadEnvironment.closeGuestShare,
-      { environmentId: threadRef.environmentId, input: { threadId: threadRef.threadId } },
-      { reportFailure: false },
-    );
-    setBusy(false);
-    alertOnFailure(mNow(msg("Could not stop sharing")), result);
-  };
+  const view = useGuestShareView(threadRef.environmentId, share);
+  const paused = useGuestSharingPaused(threadRef.environmentId);
+  const canShare = useCanShareWithGuest(threadRef.environmentId);
+  const nowMs = Date.parse(
+    `${useSyncExternalStore(minuteTick.subscribe, minuteTick.getSnapshot, minuteTick.getSnapshot)}:00Z`,
+  );
+  if (share === null || view === null) return null;
+  const label = m(guestShareLabel(view));
+  const ended = view.status === "ended";
+  const expiresIn = ended
+    ? null
+    : guestShareExpiresIn(threadRef.environmentId, Date.parse(share.expiresAt), nowMs, m);
+  const items: MenuItem[] = [
+    ...(props.canOperateThread
+      ? view.actions.map((action) => ({
+          id: guestShareActionId(action, view.shareId),
+          title: m(GUEST_SHARE_ACTION_LABELS[action]),
+          group: "",
+          on: false,
+          systemImage: GUEST_SHARE_ACTION_ICONS[action],
+          destructive: action !== "revoke-guest-link",
+        }))
+      : []),
+    ...(canShare
+      ? [
+          {
+            id: "share-guest",
+            title: m(msg("Create a new link…")),
+            group: "",
+            on: false,
+            systemImage: "person.badge.plus",
+          },
+        ]
+      : []),
+  ];
+  const pausedNote =
+    paused && !ended
+      ? m(
+          msg(
+            "Paused: guests see nothing while Guest links are off. Turn them on in Settings > Labs on your computer.",
+          ),
+        )
+      : null;
 
   return (
     <View
@@ -106,32 +134,50 @@ export function ThreadGuestShareBar(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
+        minHeight: items.length === 0 ? 0 : 44,
         paddingLeft: 4,
         paddingRight: 4,
         paddingBottom: 4,
       }}
     >
-      <Icon name="person.2" size={12} color={theme.muted} />
-      <Text
-        fontSize={12}
-        color={theme.muted}
-        numberOfLines={1}
-        iosRenderer="label"
-        layout={{ flex: 1, minWidth: 0 }}
-      >
-        {expiredAt === share.expiresAt
-          ? m(msg("Guest link expired"))
-          : share.guestName === null
-            ? m(msg("Guest link active"))
-            : m(msg`${{ guestName: share.guestName }} is a guest`)}
-      </Text>
-      <Button
-        label={m(msg("Stop sharing"))}
-        tone="text"
-        compact
-        disabled={disabled}
-        onPress={() => void stopSharing()}
-      />
+      <View layout={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <GuestShareIcons view={view} size={12} color={guestShareColor(view, theme)} />
+          <Text
+            fontSize={12}
+            color={theme.muted}
+            numberOfLines={1}
+            iosRenderer="label"
+            layout={{ flex: 1, minWidth: 0 }}
+          >
+            {expiresIn === null ? label : `${label} · ${expiresIn}`}
+          </Text>
+        </View>
+        {pausedNote === null ? null : (
+          <Text fontSize={12} color={theme.request} numberOfLines={0}>
+            {pausedNote}
+          </Text>
+        )}
+      </View>
+      {items.length === 0 ? null : (
+        <>
+          <Icon name="ellipsis" size={16} color={theme.muted} />
+          <MenuOverlay
+            items={items}
+            accessibilityTitle={[m(msg`Guest access: ${{ label }}`), expiresIn, pausedNote]
+              .filter((line) => line !== null)
+              .join(", ")}
+            onSelect={(id) => {
+              if (id === "share-guest") {
+                navigation.push("ThreadGuestShare", threadRef);
+                return;
+              }
+              const chosen = parseGuestShareActionId(id);
+              if (chosen) void runGuestShareAction(threadRef, chosen.shownShareId, chosen.action);
+            }}
+          />
+        </>
+      )}
     </View>
   );
 }

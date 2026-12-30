@@ -604,18 +604,22 @@ function RecommendedModelRows(props: {
     );
   }
   const size = formatBytes(choice.model.size);
+  const { downloadSource } = choice.model;
   return (
     <>
       <GroupedRow
         icon="waveform"
         title={choice.model.name}
-        subtitle={
+        subtitle={[
           choice.language
             ? m(
                 msg`Recommended for ${{ language: speechLanguageLabel(choice.language, props.locale) }} · ${{ size }}`,
               )
-            : size
-        }
+            : size,
+          downloadSource && m(msg`Downloads from ${{ source: downloadSource }}`),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       />
       <ConfirmRow
         icon="arrow.down.circle"
@@ -1523,7 +1527,10 @@ export function VoiceModelsScreen() {
   const canManage = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const [requested, setRequested] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    readonly modelId: string;
+    readonly message: string;
+  } | null>(null);
   const models = AsyncResult.getOrElse(modelsResult, () => null)?.models ?? [];
   const downloading = requested || models.some(isDownloading);
 
@@ -1557,11 +1564,13 @@ export function VoiceModelsScreen() {
     else setBusy(null);
     if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
-      setError(
-        failure instanceof Error
-          ? (errorDisplayMessage(failure) ?? failure.message)
-          : String(failure),
-      );
+      setError({
+        modelId,
+        message:
+          failure instanceof Error
+            ? (errorDisplayMessage(failure) ?? failure.message)
+            : String(failure),
+      });
     }
     refreshModels();
     refreshStatus();
@@ -1639,6 +1648,9 @@ export function VoiceModelsScreen() {
               : null;
           const detail = [
             formatBytes(model.size),
+            model.downloadSource
+              ? m(msg`Downloads from ${{ source: model.downloadSource }}`)
+              : undefined,
             model.languages.length > 3
               ? m(
                   msg`${plural({ count: model.languages.length }, { one: part`${{ count: model.languages.length }} language`, other: part`${{ count: model.languages.length }} languages` })}`,
@@ -1662,6 +1674,9 @@ export function VoiceModelsScreen() {
                       : m(msg`Downloading ${{ percent }}%`),
                 ]}
               />
+              {error?.modelId === model.id ? (
+                <TextBlock tone="danger" lines={[error.message]} />
+              ) : null}
               {model.state === "downloadable" ? (
                 <ConfirmRow
                   icon="arrow.down.circle"
@@ -1727,7 +1742,6 @@ export function VoiceModelsScreen() {
           );
         })}
       </GroupedSection>
-      {error === null ? null : <Note tone="danger">{error}</Note>}
     </SettingsPage>
   );
 }

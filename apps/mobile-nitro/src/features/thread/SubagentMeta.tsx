@@ -20,7 +20,6 @@ import type { ServerConfig } from "@t3tools/contracts/server";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as Atom from "effect/reactivity/Atom";
-import { msg } from "gt-i18n";
 import { type ComponentProps, useMemo } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -377,7 +376,12 @@ function ResolvedSubagentMetadataSegments(props: {
     },
     m,
   );
-  const branchLabel = m(msg({ context: "field label" })`Branch`);
+  // The line has room for one: a worktree's branch says as much, but a VM's doesn't say it's a VM.
+  const fits =
+    child?.vmWorktreePath !== undefined ? "branch" : child?.isolation === "vm" ? "folder" : null;
+  const places = workspace.some(({ icon }) => icon === fits)
+    ? workspace.filter(({ icon }) => icon === fits)
+    : workspace;
   const effort = formatSubagentEffort({ modelSlug, modelSelection: selection, provider });
   return (
     <>
@@ -385,11 +389,15 @@ function ResolvedSubagentMetadataSegments(props: {
         provider={subagentProvider}
         labels={[modelLabel, ...(effort ? [effort] : [])]}
       />
-      {workspace.map(({ label, value }) => (
-        <View key={label} layout={SEGMENT_LAYOUT}>
+      {places.map(({ label, value, icon }) => (
+        <View
+          key={label}
+          // Fixed and short, so the model's name gives way.
+          layout={fits === "folder" ? { ...SEGMENT_LAYOUT, flexShrink: 0 } : SEGMENT_LAYOUT}
+        >
           <MetaSeparator />
           <Icon
-            name={label === branchLabel ? "arrow.triangle.branch" : "folder"}
+            name={icon === "branch" ? "arrow.triangle.branch" : "folder"}
             size={11}
             color={theme.iconMuted}
           />

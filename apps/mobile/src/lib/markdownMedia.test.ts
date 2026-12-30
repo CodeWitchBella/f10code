@@ -1,16 +1,55 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveMarkdownMediaPreview } from "./markdownMedia";
+import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "./markdownMedia";
 import { resolveMarkdownLinkPresentation } from "./markdownLinks";
+import { guestMarkdownImageSource } from "./markdownMediaSource";
 
 const input = {
   environmentId: EnvironmentId.make("environment-1"),
   threadId: ThreadId.make("thread-1"),
   workspaceRoot: "/repo",
+  hostFiles: true,
 };
 
 describe("resolveMarkdownMediaPreview", () => {
+  it.each(["shot.png", "/workspace/clip.mp4", "/tmp/report.pdf", "sound.mp3", "/etc/hosts.txt"])(
+    "embeds a VM guest's file as a link and never asks the host for it: %s",
+    (href) => {
+      const guest = { ...input, workspaceRoot: "/workspace", hostFiles: false };
+      for (const threadId of [input.threadId, undefined]) {
+        for (const imageEmbed of [false, true]) {
+          expect(resolveMarkdownMediaPreview(href, { ...guest, threadId, imageEmbed })).toBeNull();
+        }
+      }
+      expect(markdownFileEmbedLabel(href, guest, true)).toBe(href.split("/").at(-1));
+      expect(
+        resolveMarkdownMediaPreview("https://example.com/a.png", { ...guest, imageEmbed: true }),
+      ).toMatchObject({ kind: "image", source: { uri: "https://example.com/a.png" } });
+    },
+  );
+
+  it("loads localhost media for a host thread only, as a VM guest's is its own", async () => {
+    for (const file of ["a.png", "b.mp4", "c.mp3", "d.pdf"]) {
+      const href = `http://app.localhost:3000/${file}`;
+      expect(resolveMarkdownMediaPreview(href, input)).not.toBeNull();
+      expect(resolveMarkdownMediaPreview(href, { ...input, hostFiles: false })).toBeNull();
+    }
+    const shown = async (href: string) =>
+      (await guestMarkdownImageSource(["example.com"])({ href })).uri;
+    expect(await shown("//example.com/a.png")).toBe("https://example.com/a.png");
+    await expect(shown("https://evil.example/a.png")).rejects.toThrow();
+    await expect(guestMarkdownImageSource(undefined)({ href: "//a.example/a" })).rejects.toThrow();
+    for (const href of [
+      "//localhost/a.png",
+      "http://local%EF%B8%8Fhost/a",
+      "a.png",
+      "/etc/a.png",
+    ]) {
+      expect(await shown(href), href).toBe("");
+    }
+  });
+
   it("provides extensionless image actions only for image embeds", () => {
     const href = "https://cdn.example.com/render?id=42";
     expect(resolveMarkdownMediaPreview(href, input)).toBeNull();

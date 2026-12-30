@@ -61,7 +61,10 @@ export interface BulkThreadListHandlers {
     threads: ReadonlyArray<EnvironmentThreadShell>,
   ) => Promise<number>;
   readonly markThreadsUnread: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
-  readonly archiveThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
+  readonly archiveThreads: (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    onAgreed?: () => void,
+  ) => Promise<number>;
   readonly confirmDeleteThreads: (
     threads: ReadonlyArray<EnvironmentThreadShell>,
     onDeleted?: (deletedKeys: ReadonlySet<string>) => void,
@@ -250,8 +253,7 @@ export function useThreadListSelection(input: {
   };
   const handleArchive = () => {
     if (deleting || plan.archive.length === 0) return;
-    cancelSelection();
-    void input.actions.archiveThreads(plan.archive);
+    void input.actions.archiveThreads(plan.archive, cancelSelection);
   };
   const handleDelete = () => {
     if (deleting || plan.delete.length === 0) return;

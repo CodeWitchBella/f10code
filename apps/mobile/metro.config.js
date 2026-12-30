@@ -38,6 +38,22 @@ config.resolver = {
   },
 };
 
+// Text GT renders in this app names F10 Code; see src/i18n/gt/productNameGT.ts.
+// Metro caches a resolution for the whole folder of the importing file, so that module must be
+// the only one in its folder: with a neighbour it can end up importing itself.
+const productNameGT = path.join(__dirname, "src", "i18n", "gt", "productNameGT.ts");
+const baseResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (
+    moduleName === "gt-react-native" &&
+    context.originModulePath !== productNameGT &&
+    !context.originModulePath.includes(`${path.sep}node_modules${path.sep}`)
+  ) {
+    return { type: "sourceFile", filePath: productNameGT };
+  }
+  return (baseResolveRequest ?? context.resolveRequest)(context, moduleName, platform);
+};
+
 async function writeFileIfChanged(filePath, contents) {
   try {
     if ((await fs.promises.readFile(filePath, "utf8")) === contents) return;

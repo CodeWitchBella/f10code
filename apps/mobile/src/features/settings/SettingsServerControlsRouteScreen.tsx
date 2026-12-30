@@ -5,7 +5,7 @@ import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { ThreadEnvMode } from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import {
   codexMcpToolApprovalKey,
@@ -65,7 +65,7 @@ type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
   threads: msg({ context: "settings page title" })`Threads`,
   "source-control": msg("Source control & issues"),
-  worktrees: msg("Worktrees"),
+  worktrees: msg("Branches"),
   maintenance: msg("Maintenance"),
 };
 
@@ -79,42 +79,9 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "sidebarAutoSettleAfterDays",
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
-  worktrees: [
-    "newWorktreesStartFromOrigin",
-    "worktreeSubmodules",
-    "branchNamingMode",
-    "branchNamePrefix",
-    "branchNameInstructions",
-  ],
+  worktrees: ["branchNamingMode", "branchNamePrefix", "branchNameInstructions"],
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
-
-const SUBMODULE_CHOICES: ReadonlyArray<{
-  readonly mode: WorktreeSubmodules | null;
-  readonly label: string | Msg;
-  readonly description: string;
-}> = [
-  {
-    mode: null,
-    label: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or initialize recursively."),
-  },
-  {
-    mode: "recursive",
-    label: msg({ context: "initialize submodules recursively" })`Recursive`,
-    description: msg("Initialize nested submodules too."),
-  },
-  {
-    mode: "top-level",
-    label: msg("Top level only"),
-    description: msg("Skip submodules declared inside other submodules."),
-  },
-  {
-    mode: "none",
-    label: msg({ context: "do not initialize submodules" })`Skip`,
-    description: msg("Leave submodules empty for a setup script."),
-  },
-];
 
 const WORKSPACE_CHOICES: ReadonlyArray<{
   readonly mode: ThreadEnvMode | null;
@@ -124,17 +91,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<{
   {
     mode: null,
     label: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
-  },
-  {
-    mode: "local",
-    label: msg("Current checkout"),
-    description: msg("Start new threads in the existing workspace."),
+    description: msg("Use the repository's t3.json, or a new branch."),
   },
   {
     mode: "worktree",
-    label: msg("New worktree"),
-    description: msg("Give each new thread a separate checkout."),
+    label: msg("New branch"),
+    description: msg("Each new thread works on a branch of its own."),
+  },
+  {
+    mode: "local",
+    label: msg("Existing branch"),
+    description: msg("Each new thread works on a branch the remote already has."),
   },
 ];
 
@@ -588,45 +555,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
 
             {props.page === "worktrees" ? (
               <>
-                <SettingsSection title={gt`New worktrees`}>
-                  <SettingsSwitchRow
-                    icon="arrow.triangle.branch"
-                    label={gt`Start from remote`}
-                    subtitle={managedSubtitle(
-                      "newWorktreesStartFromOrigin",
-                      gt`Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.`,
-                    )}
-                    value={uniform("newWorktreesStartFromOrigin")}
-                    disabled={disabledFor("newWorktreesStartFromOrigin")}
-                    onValueChange={(value) => write({ newWorktreesStartFromOrigin: value })}
-                  />
-                </SettingsSection>
-                <SettingsSection
-                  title={gt`Worktree submodules`}
-                  footer={managed("worktreeSubmodules")}
-                  trailing={
-                    pendingWrites === 0 && isMixed("worktreeSubmodules") ? (
-                      <MixedValuesLabel projectSelected={projectSelected} />
-                    ) : null
-                  }
-                >
-                  {SUBMODULE_CHOICES.filter(
-                    (choice) => choice.mode !== null || !projectSelected,
-                  ).map((choice, index) => (
-                    <SettingsChoiceRow
-                      key={choice.mode ?? "inherit"}
-                      label={m(choice.label)}
-                      description={m(choice.description)}
-                      selected={
-                        !isMixed("worktreeSubmodules") &&
-                        uniform("worktreeSubmodules") === choice.mode
-                      }
-                      separated={index > 0}
-                      disabled={disabledFor("worktreeSubmodules")}
-                      onPress={() => write({ worktreeSubmodules: choice.mode })}
-                    />
-                  ))}
-                </SettingsSection>
                 <BranchNamingSettings
                   key={targetsKey}
                   mode={uniform("branchNamingMode")}
@@ -673,6 +601,21 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     ))}
                   </SettingsSection>
                 ) : null}
+                <SettingsSection title={gt`Privacy`}>
+                  <SettingsSwitchRow
+                    icon="globe"
+                    label={gt`Non-essential connections`}
+                    subtitle={managedSubtitle(
+                      "allowNonEssentialConnections",
+                      projectSelected
+                        ? gt`Environment-wide setting. Select All projects to change it.`
+                        : gt`Load website icons, model prices, model updates, provider version checks, and the desktop app's spellcheck dictionaries. Icons for links come from Google, which sees the site's name and your IP address.`,
+                    )}
+                    value={uniform("allowNonEssentialConnections")}
+                    disabled={disabledFor("allowNonEssentialConnections")}
+                    onValueChange={(value) => write({ allowNonEssentialConnections: value })}
+                  />
+                </SettingsSection>
                 <SettingsSection title={gt`Updates`}>
                   <SettingsSwitchRow
                     icon="arrow.clockwise"

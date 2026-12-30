@@ -4,7 +4,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { Dimensions, Platform } from "react-native";
 
 import { environmentCatalog } from "./connection/catalog";
-import { prewarmDpopProofKeyPair } from "./features/cloud/dpop";
+import { prewarmDpopProofKeyPair } from "./connection/dpop";
 import {
   disposeOnFoundationReplace,
   type FoundationHotModule,

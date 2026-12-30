@@ -115,6 +115,7 @@ export interface AppBarProps {
   readonly onClose?: () => void;
   /** Defaults to "Close". */
   readonly closeAccessibilityLabel?: string;
+  readonly closeDisabled?: boolean;
   /** A sheet's confirm button, last in the bar. */
   readonly confirm?: AppBarConfirm;
   /** Android: replaces the sidebar button at the start of the bar. */

@@ -45,6 +45,7 @@ import { type PostToPage, type RunScript, WebView } from "../../ui/WebView.tsx";
 import { loopbackUrlForDevice } from "../browser/browserTabs.ts";
 import { openLocalPreview } from "../browser/openLocalPreview.ts";
 import { useScreenSize, useTimelineEmbedWidth } from "./embedWidth.ts";
+import { stopGuestLoopback } from "./guestLoopback.ts";
 import { useHtmlRenderTheme } from "./htmlRenderTheme.ts";
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument.ts";
 import { openThreadLink } from "./MessageMarkdown.tsx";
@@ -386,6 +387,10 @@ export function McpAppFrame(props: {
             link,
           );
           return;
+        }
+        // Before the tunnel, which would reach the host's port instead of the guest's.
+        if (stopGuestLoopback(url, { environmentId, threadId: conversationThreadId })) {
+          throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
         const loopback = readEnvironmentPreviewTunnelOff(environmentId)
           ? null

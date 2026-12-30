@@ -166,6 +166,7 @@ export function SourceControlTokenForm(props: {
     label: `save ${definition.label} token`,
   });
   const defaultHost = definition.publicHost ?? "";
+  const { newClassicTokenUrl } = credentials;
   const [host, setHost] = useState(defaultHost);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -248,6 +249,16 @@ export function SourceControlTokenForm(props: {
                 credentials.newTokenUrl(target || defaultHost),
                 "provider-auth",
               )
+            }
+          />
+        ) : null}
+        {newClassicTokenUrl && (target || defaultHost) ? (
+          <Button
+            label={gt`Create a classic token`}
+            tone="text"
+            size="compact"
+            onPress={() =>
+              void tryOpenExternalUrl(newClassicTokenUrl(target || defaultHost), "provider-auth")
             }
           />
         ) : null}

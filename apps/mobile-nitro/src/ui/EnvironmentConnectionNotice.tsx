@@ -18,10 +18,8 @@ export type ConnectionNoticeResource = "preview" | "review" | "terminal";
 function noticeTitle(
   phase: EnvironmentConnectionPhase,
   environment: string,
-  awaitingApproval: boolean,
   resolve: MessageResolver,
 ): string {
-  if (awaitingApproval) return resolve(msg`Waiting for ${{ environment }} to approve this device`);
   switch (phase) {
     case "offline":
       return resolve(msg("You are offline"));
@@ -66,10 +64,8 @@ function noticeDetail(
   phase: EnvironmentConnectionPhase,
   resource: ConnectionNoticeResource,
   error: string | null,
-  awaitingApproval: boolean,
   resolve: MessageResolver,
 ): string {
-  if (error !== null && awaitingApproval) return error;
   if (error !== null) {
     return phase === "reconnecting"
       ? resolve(msg`The app will keep retrying automatically. ${{ error }}`)
@@ -106,7 +102,6 @@ export function EnvironmentConnectionNotice(props: {
   const m = useMessages();
   const insets = useSafeArea("left", "right");
   const { connection } = props;
-  const awaitingApproval = connection.awaitingApproval === true;
   const retrying = connection.phase === "connecting" || connection.phase === "reconnecting";
   const traceId = connection.traceId;
   return (
@@ -132,16 +127,10 @@ export function EnvironmentConnectionNotice(props: {
           color={theme.iconMuted}
         />
         <Text fontSize={18} fontWeight="bold" color={theme.foreground} numberOfLines={0}>
-          {noticeTitle(connection.phase, props.environmentLabel, awaitingApproval, m)}
+          {noticeTitle(connection.phase, props.environmentLabel, m)}
         </Text>
         <Text fontSize={14} lineHeight={20} color={theme.secondary} numberOfLines={0}>
-          {noticeDetail(
-            connection.phase,
-            props.resource,
-            connectionErrorText(connection, m),
-            awaitingApproval,
-            m,
-          )}
+          {noticeDetail(connection.phase, props.resource, connectionErrorText(connection, m), m)}
         </Text>
         {traceId === null ? null : (
           <Pressable onPress={() => copyText(traceId)}>

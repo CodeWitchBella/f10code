@@ -145,6 +145,7 @@ describe("file embeds in native thread and file Markdown", () => {
     environmentId: EnvironmentId.make("environment-1"),
     threadId: ThreadId.make("thread-1"),
     workspaceRoot: "/repo",
+    hostFiles: true,
   };
   const assets = (markdown: string) => {
     const result: MarkdownNode[] = [];

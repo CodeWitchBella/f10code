@@ -1,7 +1,7 @@
 import { framedAssetUrl } from "@t3tools/shared/htmlRender";
 import { requireNativeView } from "expo";
 import { useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View, type NativeSyntheticEvent, type ViewProps } from "react-native";
 
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -34,12 +34,15 @@ export function OfflineHtmlPage(props: {
   /** Another view holds what keeps the page offline. */
   readonly onUnavailable: () => void;
   readonly onOpenPdf: (uri: string) => void;
+  readonly onLoad?: (() => void) | undefined;
+  readonly onLoadError?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const stopGuestLoopback = useStopGuestLoopback();
   const top = useContentTopInset();
   const bottom = useContentBottomInset();
   const [attempt, setAttempt] = useState(0);
+  const failed = useRef(false);
   const [page, setPage] = useState<{ readonly attempt: number; readonly url: string } | null>(null);
   const [state, setState] = useState<"loading" | "loaded" | "failed">("loading");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Hold the page's loopback grant while the viewer shows it and revoke it on close.
@@ -62,6 +65,7 @@ export function OfflineHtmlPage(props: {
           detail={gt`The file could not be rendered.`}
           actionLabel={gt`Try again`}
           onAction={() => {
+            failed.current = false;
             setState("loading");
             setAttempt((value) => value + 1);
           }}
@@ -77,8 +81,16 @@ export function OfflineHtmlPage(props: {
           style={{ flex: 1 }}
           url={url}
           // WebView also calls a failed load finished.
-          onLoaded={() => setState((current) => (current === "failed" ? current : "loaded"))}
-          onFailed={() => setState("failed")}
+          onLoaded={() => {
+            if (failed.current) return;
+            setState((current) => (current === "failed" ? current : "loaded"));
+            props.onLoad?.();
+          }}
+          onFailed={() => {
+            failed.current = true;
+            setState("failed");
+            props.onLoadError?.();
+          }}
           onUnavailable={props.onUnavailable}
           onOpenLink={({ nativeEvent }) => {
             // The view reports links to the page's own files only for PDFs.

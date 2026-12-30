@@ -14,7 +14,6 @@ import {
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { useAuth, useUser } from "@clerk/expo";
 import { useNavigationState } from "@react-navigation/native";
 import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
@@ -22,7 +21,6 @@ import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -34,7 +32,6 @@ import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { filterSettingsSections, type SettingsSearchRow } from "./settings-search";
 import { usePaneRole } from "../../components/ui/Pane";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { openAccount } from "../layout/account-presentation";
 
 export function SettingsRouteScreen() {
   const list = useSettingsListPlacement();
@@ -68,7 +65,7 @@ function useSettingsListPlacement() {
 }
 
 function SettingsListContent() {
-  return hasCloudPublicConfig() ? <ConfiguredSettingsRouteScreen /> : <LocalSettingsRouteScreen />;
+  return <LocalSettingsRouteScreen />;
 }
 
 export function SettingsListScreen(props: {
@@ -109,41 +106,6 @@ type SettingsListRow = ComponentProps<typeof SettingsRow> & SettingsSearchRow;
 interface SettingsListSection {
   readonly title?: string;
   readonly rows: readonly SettingsListRow[];
-}
-
-function ConfiguredSettingsRouteScreen() {
-  const gt = useGT();
-  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
-  const { user } = useUser();
-  const { savedConnectionsById } = useSavedRemoteConnections();
-  const accountLabel = !isLoaded
-    ? gt`Checking`
-    : !isSignedIn
-      ? gt`Sign in`
-      : (user?.primaryEmailAddress?.emailAddress ?? gt`Signed in`);
-
-  return (
-    <SettingsList
-      connections={[
-        {
-          id: "account",
-          icon: "person.crop.circle",
-          label: gt`T3 Account`,
-          value: accountLabel,
-          disabled: !isLoaded,
-          onPress: openAccount,
-        },
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
-      ]}
-    />
-  );
 }
 
 function LocalSettingsRouteScreen() {
@@ -300,7 +262,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
           "arrow.triangle.branch",
           gt`Source control & issues`,
         ),
-        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
+        serverPage("SettingsWorktrees", "square.on.square", gt`Branches`),
       ],
     },
     {

@@ -419,18 +419,26 @@ describe("thread outbox recovery rollback", () => {
           workspaceMode: "local",
           branch: null,
           worktreePath: null,
+          vmAccess: { network: { "registry.npmjs.org": false } },
         },
       };
       yield* Effect.promise(() => harness.manager.enqueue(message));
+      const draftKey = `new-task:restored-${message.messageId}`;
+      // Each state the composer could send, in the order it appears.
+      const accessWhileRestoring = new Set<unknown>();
+      const unsubscribe = appAtomRegistry.subscribe(composerDrafts.composerDraftsAtom, (drafts) => {
+        accessWhileRestoring.add(drafts[draftKey]?.vmAccess);
+      });
 
       expect(yield* restoreRejectedQueuedMessage(message, "rejected by server")).toBe("restored");
+      unsubscribe();
+      expect([...accessWhileRestoring]).toEqual([message.creation!.vmAccess]);
 
-      expect(
-        composerDrafts.getComposerDraftSnapshot(`new-task:restored-${message.messageId}`),
-      ).toMatchObject({
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey)).toMatchObject({
         text: message.text,
         attachments: message.attachments,
         modelSelection: message.modelSelection,
+        vmAccess: message.creation!.vmAccess,
         project: {
           environmentId: message.environmentId,
           projectId: message.creation!.projectId,

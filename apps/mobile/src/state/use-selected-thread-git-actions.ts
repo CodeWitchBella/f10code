@@ -107,7 +107,9 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     { reportFailure: false },
   );
 
-  const selectedThreadGitRootCwd = repository?.cwd ?? selectedThreadProject?.workspaceRoot ?? null;
+  const selectedThreadGitRootCwd =
+    repository?.cwd ??
+    (threadWorktree.vmThread ? null : (selectedThreadProject?.workspaceRoot ?? null));
   const branchTarget = {
     environmentId: selectedThread?.environmentId ?? null,
     cwd: selectedThreadGitRootCwd,

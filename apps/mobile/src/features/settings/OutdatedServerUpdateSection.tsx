@@ -53,7 +53,7 @@ export function OutdatedServerUpdateSection({
     startCheck(async () => {
       const description = await describe(environmentId);
       if (AsyncResult.isFailure(description)) throw squashAtomCommandFailure(description);
-      return description.value.serverVersion;
+      return description.value;
     });
   }
 
@@ -81,7 +81,7 @@ export function OutdatedServerUpdateSection({
   }
 
   return (
-    <SettingsSection title="T3 Code">
+    <SettingsSection title="F10 Code">
       <View className="gap-1 p-4">
         <Text className="text-base text-foreground">
           {release ? gt`Version ${{ version: release.fromVersion }}` : gt`Update required`}

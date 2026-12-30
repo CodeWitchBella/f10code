@@ -369,6 +369,7 @@ export const ForgeMarkdown = memo(function ForgeMarkdown(props: {
             key={segment.id}
             variant="forge"
             text={segment.text}
+            imagePolicy={null}
             onLinkPress={onLinkPress}
             onTaskListItemPress={props.onTaskListItemPress}
             renderImage={renderImage}
@@ -415,6 +416,7 @@ export const ForgeMarkdown = memo(function ForgeMarkdown(props: {
       <Markdown
         variant="forge"
         text={segments[0].text}
+        imagePolicy={null}
         onLinkPress={onLinkPress}
         onTaskListItemPress={props.onTaskListItemPress}
         renderImage={renderImage}

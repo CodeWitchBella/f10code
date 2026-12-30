@@ -5,6 +5,7 @@ import { AppText } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 
 export function BrowserPreviewButton(props: {
+  /** Zero offers the thread's running servers instead. */
   readonly count: number;
   readonly onPress: () => void;
   readonly compact?: boolean;
@@ -14,14 +15,22 @@ export function BrowserPreviewButton(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt`${plural(
-        { count: props.count },
-        {
-          "=1": "View browser",
-          other: part`View ${{ count: props.count }} browser tabs`,
-        },
-      )}`}
-      accessibilityHint={gt`Watch and control browser tabs open in this thread`}
+      accessibilityLabel={
+        props.count === 0
+          ? gt`View servers`
+          : gt`${plural(
+              { count: props.count },
+              {
+                "=1": "View browser",
+                other: part`View ${{ count: props.count }} browser tabs`,
+              },
+            )}`
+      }
+      accessibilityHint={
+        props.count === 0
+          ? gt`Opens the servers that run in this thread's VM`
+          : gt`Watch and control browser tabs open in this thread`
+      }
       onPress={props.onPress}
       className={
         compact
@@ -32,11 +41,15 @@ export function BrowserPreviewButton(props: {
       <SymbolView name="globe" size={20} tintColorClassName="accent-icon" type="monochrome" />
       {!compact ? (
         <AppText className="font-t3-medium text-xs text-foreground">
-          <T>
-            <Select value={props.count === 1 ? "singular" : "other"} singular="One tab open">
-              <Var>{props.count}</Var> tabs open
-            </Select>
-          </T>
+          {props.count === 0 ? (
+            gt({ context: "thread details section: running dev servers" })`Servers`
+          ) : (
+            <T>
+              <Select value={props.count === 1 ? "singular" : "other"} singular="One tab open">
+                <Var>{props.count}</Var> tabs open
+              </Select>
+            </T>
+          )}
         </AppText>
       ) : props.count > 1 ? (
         <View className="absolute right-1.5 top-1.5 min-w-4 items-center rounded-full bg-primary px-1">

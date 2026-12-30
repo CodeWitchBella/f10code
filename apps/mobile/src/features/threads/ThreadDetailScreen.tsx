@@ -1,3 +1,4 @@
+import { resolveHostThreadLock } from "@t3tools/client-runtime/agents-unavailable";
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -119,6 +120,7 @@ import {
   useSyncExternalStore,
   type ComponentProps,
 } from "react";
+import { FORCE_STOP_SHARED_VM, readSharesVm } from "@t3tools/client-runtime/vm-access";
 import { useGT, useLocale, useMessages, plural, part } from "gt-react-native";
 
 import {
@@ -180,6 +182,7 @@ import { editPendingThreadMessage } from "../../state/edit-pending-thread-messag
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { useVmBrowserSupported } from "../browser/vmBrowser";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -229,7 +232,12 @@ import {
 import { PendingApprovalCard } from "./PendingApprovalCard";
 import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
+import {
+  AgentsUnavailableNotice,
+  useAgentsUnavailable,
+} from "../../components/AgentsUnavailableNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
+import { VmMentionNotice } from "../vm-access/VmMentionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
@@ -344,6 +352,8 @@ export interface ThreadDetailScreenProps {
   readonly environmentId: EnvironmentId;
   readonly projectWorkspaceRoot: string | null;
   readonly threadCwd: string | null;
+  /** Where `@` searches and the file viewer reads. */
+  readonly filesCwd: string | null;
   readonly selectedThreadQueueCount: number;
   /** The provider's predicted next prompt, offered while the composer is empty. */
   readonly promptSuggestion?: string | null;
@@ -571,6 +581,11 @@ function ThreadDetailBody(
   const gt = useGT();
   const messages = useMessages();
   const formattingLocale = useFormattingLocale();
+  const environmentUnavailable = useAgentsUnavailable(props.environmentId);
+  const hostThreadLock = props.draftMode
+    ? null
+    : resolveHostThreadLock(props.selectedThread, messages);
+  const agentsUnavailable = hostThreadLock ?? environmentUnavailable;
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const deviceType = useDeviceType();
   const workspace = useWorkspaceTabs();
@@ -614,6 +629,8 @@ function ThreadDetailBody(
     threadId: props.selectedThread.id,
     enabled: serverBrowserEnabled,
   });
+  const vmThreadRef = { environmentId: props.environmentId, threadId: props.selectedThread.id };
+  const showsVmServers = useVmBrowserSupported(vmThreadRef) && !props.draftMode;
   const openBrowserPreview = (tabId?: string) => {
     Keyboard.dismiss();
     navigation.navigate("ThreadBrowserPreview", {
@@ -1034,14 +1051,27 @@ function ThreadDetailBody(
                   forceStoppingKey === selectedThreadKey ? gt`Force stopping...` : gt`Force stop`,
                 accessibilityLabel: gt`Force stop the agent`,
                 disabled: forceStoppingKey === selectedThreadKey,
-                onPress: () =>
-                  Dialog.confirm({
-                    title: gt`Force stop the agent?`,
-                    message: gt`It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.`,
-                    confirmText: gt`Force stop`,
-                    destructive: true,
-                    onConfirm: () => void forceStop(runStop.runId),
-                  }),
+                onPress: () => {
+                  const vmState =
+                    props.selectedThread.isolation === "vm"
+                      ? orchestrationEnvironment.vmState({
+                          environmentId: props.environmentId,
+                          input: { threadId: props.selectedThread.id },
+                        })
+                      : null;
+                  void readSharesVm(appAtomRegistry, vmState).then((shared) => {
+                    if (shared === undefined) return;
+                    Dialog.confirm({
+                      title: gt`Force stop the agent?`,
+                      message: shared
+                        ? messages(FORCE_STOP_SHARED_VM)
+                        : gt`It has not answered Stop. Force stop ends the turn and kills the agent's processes, unless other working threads share them.`,
+                      confirmText: gt`Force stop`,
+                      destructive: true,
+                      onConfirm: () => void forceStop(runStop.runId),
+                    });
+                  });
+                },
               }
             : null,
       };
@@ -1184,7 +1214,9 @@ function ThreadDetailBody(
     props.activePendingUserInput === null;
   const { fork, busy: forking } = useForkFromRun(props.environmentId, props.selectedThread.title);
   const forkTargetAtom = environmentThreadDetails.latestForkTargetAtom(
-    canRunThreadCommand ? props.selectedThreadDetailRef : null,
+    canRunThreadCommand && props.selectedThread.isolation !== "vm"
+      ? props.selectedThreadDetailRef
+      : null,
   );
   const forkTarget = useAtomValue(forkTargetAtom);
   const forkLatest = async (consumeCommand: () => boolean) => {
@@ -2046,11 +2078,9 @@ function ThreadDetailBody(
                         ? { count: devicePreviewCount, onPress: openDevicePreview }
                         : null
                     }
-                    browserPreview={
-                      browserTabCount > 0
-                        ? { count: browserTabCount, onPress: () => openBrowserPreview() }
-                        : null
-                    }
+                    browserTabCount={browserTabCount}
+                    vmServersOf={showsVmServers ? vmThreadRef : null}
+                    onOpenBrowser={() => openBrowserPreview()}
                     showScrollToEnd={showScrollToEndButton}
                     onScrollToEnd={handleScrollToEnd}
                     agents={agentsSegment}
@@ -2138,6 +2168,25 @@ function ThreadDetailBody(
                         onDismiss={() => props.onDismissFeedback(submission.id)}
                       />
                     ))}
+                    {agentsUnavailable !== null && !props.draftMode ? (
+                      <View className="px-4 pb-3">
+                        <AgentsUnavailableNotice state={agentsUnavailable} />
+                      </View>
+                    ) : null}
+                    {props.canOperateThread &&
+                    !props.draftMode &&
+                    props.selectedThread.isolation === "vm" ? (
+                      <VmMentionNotice
+                        draftKey={selectedThreadKey}
+                        target={{
+                          kind: "thread",
+                          environmentId: props.selectedThread.environmentId,
+                          projectId: props.selectedThread.projectId,
+                          threadId: props.selectedThread.id,
+                          changed: undefined,
+                        }}
+                      />
+                    ) : null}
                     {freshSessionAvailable ? (
                       <FreshSessionNotice threadKey={selectedThreadKey} />
                     ) : null}
@@ -2355,16 +2404,19 @@ function ThreadDetailBody(
                         canStopThread={props.canStopThread}
                         environmentId={props.environmentId}
                         projectCwd={props.threadCwd ?? props.projectWorkspaceRoot}
+                        filesCwd={props.filesCwd}
                         // Keep follow-ups in the draft until server creation succeeds, or rejection strands them in the outbox.
                         sendBlockedReason={
                           props.draftMode
                             ? props.draftMode.sendBlockedReason
-                            : props.missingWorkspace && props.queuedRunEdit === null
-                              ? gt`Workspace folder missing`
-                              : props.creationState?.kind === "preparing" &&
-                                  !props.creationState.serverOwned
-                                ? gt`Starting the task…`
-                                : null
+                            : hostThreadLock !== null
+                              ? hostThreadLock.title
+                              : props.missingWorkspace && props.queuedRunEdit === null
+                                ? gt`Workspace folder missing`
+                                : props.creationState?.kind === "preparing" &&
+                                    !props.creationState.serverOwned
+                                  ? gt`Starting the task…`
+                                  : null
                         }
                         interactionLocked={props.draftMode?.interactionLocked}
                         draftKey={props.composerDraftKey ?? undefined}

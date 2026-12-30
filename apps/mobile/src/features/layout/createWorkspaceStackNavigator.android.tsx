@@ -17,7 +17,8 @@ import {
   type NativeStackNavigatorProps,
   type NativeStackTypeBag,
 } from "@react-navigation/native-stack";
-import { use, type ComponentProps } from "react";
+import { use, useState, type ComponentProps } from "react";
+import { View } from "react-native";
 
 import { BottomSheetContext } from "../../components/ui/BottomSheetContext";
 import { RoutedFormSheetContext } from "../../components/ui/RoutedFormSheetContext";
@@ -38,6 +39,10 @@ type Route = ViewProps["state"]["routes"][number];
 
 function WorkspaceStackView(props: ViewProps) {
   const renderColumns = use(WorkspaceColumnsRendererContext);
+  // A link that starts the app can put a sheet in the first state. react-native-screens sizes a
+  // sheet's collapsed detent only once, from the stack's height, which is 0 while the stack
+  // mounts: the sheet would stay at the bottom edge. So sheets wait for the stack's layout.
+  const [laidOut, setLaidOut] = useState(false);
   if (!renderColumns) return <NativeStackView {...props} />;
 
   const isOverlay = (route: Route) => {
@@ -73,19 +78,26 @@ function WorkspaceStackView(props: ViewProps) {
       </WorkspaceVisibleRouteContext>
     ),
   };
-  const routes = [baseRoute, ...projection.overlays];
+  const routes = laidOut ? [baseRoute, ...projection.overlays] : [baseRoute];
   return (
-    <NativeStackView
-      {...props}
-      presentationEnvelope
-      state={{
-        ...props.state,
-        routes,
-        index: routes.length - 1,
-        preloadedRoutes: props.state.preloadedRoutes.filter(isOverlay),
+    <View
+      style={{ flex: 1 }}
+      onLayout={({ nativeEvent }) => {
+        if (nativeEvent.layout.height > 0) setLaidOut(true);
       }}
-      descriptors={{ ...props.descriptors, [baseRoute.key]: baseDescriptor }}
-    />
+    >
+      <NativeStackView
+        {...props}
+        presentationEnvelope
+        state={{
+          ...props.state,
+          routes,
+          index: routes.length - 1,
+          preloadedRoutes: laidOut ? props.state.preloadedRoutes.filter(isOverlay) : [],
+        }}
+        descriptors={{ ...props.descriptors, [baseRoute.key]: baseDescriptor }}
+      />
+    </View>
   );
 }
 

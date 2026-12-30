@@ -1,7 +1,13 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  GuestShareId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ThreadTitleRegenerationOutcome } from "@t3tools/contracts/threadTitle";
 import * as Cause from "effect/Cause";
@@ -27,7 +33,7 @@ const state = vi.hoisted(() => ({
     environmentId: string;
     input: { threadId: string; orderKey?: string; snoozedUntil?: string; reason?: string };
   }[],
-  dialogs: [] as { onConfirm: () => void; onCancel?: () => void }[],
+  dialogs: [] as { message?: string; onConfirm: () => void; onCancel?: () => void }[],
   alerts: [] as {
     title: string;
     buttons?: { text: string; onPress?: () => void }[];
@@ -61,7 +67,7 @@ vi.mock("expo-haptics", () => ({
 vi.mock("../../components/ui/Dialog", () => ({
   alert: (title: string, _message: string, buttons?: { text: string; onPress?: () => void }[]) =>
     state.alerts.push({ title, buttons }),
-  confirm: (dialog: { onConfirm: () => void; onCancel?: () => void }) => state.dialogs.push(dialog),
+  confirm: (dialog: (typeof state.dialogs)[number]) => state.dialogs.push(dialog),
 }));
 vi.mock("../archive/useArchivedThreadSnapshots", () => ({
   refreshArchivedThreadsForEnvironment: (environmentId: string) => {
@@ -78,6 +84,7 @@ vi.mock("../../state/session", () => ({
 vi.mock("../../state/presentation", () => ({
   connectedEnvironmentIdsAtom: "connected-environments",
 }));
+vi.mock("../../state/orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("../../state/server", () => ({
   environmentServerConfigsAtom: "server-configs",
 }));
@@ -275,7 +282,7 @@ describe("thread list operation permissions", () => {
   it("rechecks permission after a retained delete confirmation, then clears the draft", async () => {
     const draft = { text: "unsent", attachments: [] };
     appAtomRegistry.set(composerDraftsAtom, { "primary:thread": draft, "primary:other": draft });
-    useThreadListActions().confirmDeleteThread(makeThread());
+    await useThreadListActions().confirmDeleteThread(makeThread());
     const confirm = state.dialogs[0]?.onConfirm;
     expect(confirm).toBeTypeOf("function");
     state.scopes.get(primaryEnvironmentId)!.clear();
@@ -464,17 +471,19 @@ describe("thread action undo", () => {
   });
 });
 
+const RUNNING = {
+  status: "running",
+  activeRunId: RunId.make("active-run"),
+  providerInstanceId: ProviderInstanceId.make("codex"),
+  providerName: "codex",
+  lastError: null,
+  updatedAt: "2026-09-02T00:00:00.000Z",
+} as const;
+
 describe("thread archive guard", () => {
   it("keeps active provider runs out of the archive", async () => {
     const thread = makeThread({
-      runtime: {
-        status: "running",
-        activeRunId: RunId.make("active-run"),
-        providerInstanceId: ProviderInstanceId.make("codex"),
-        providerName: "codex",
-        lastError: null,
-        updatedAt: "2026-09-02T00:00:00.000Z",
-      },
+      runtime: RUNNING,
     });
     expect(await useThreadListActions().archiveThread(thread)).toBe(false);
     expect(state.requests).toEqual([]);
@@ -485,6 +494,60 @@ describe("thread archive guard", () => {
     state.shells = [thread];
     expect(await useThreadListActions().archiveThread(makeThread())).toBe(false);
     expect(state.requests).toEqual([]);
+  });
+});
+
+describe("threads shared with a guest", () => {
+  it("asks before archiving or deleting them, and only then", async () => {
+    const shared = makeThread({
+      guestShare: {
+        id: GuestShareId.make("share"),
+        linkOpen: true,
+        guestName: "Sam",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      },
+    });
+    const plain = makeThread({ id: ThreadId.make("plain") });
+    state.shells = [shared, plain];
+    const actions = useThreadListActions();
+
+    expect(await actions.archiveThread(plain)).toBe(true);
+    expect(state.dialogs).toEqual([]);
+    state.requests = [];
+
+    const single = actions.archiveThread(shared);
+    const bulk = actions.archiveThreads([shared, plain]);
+    expect(state.dialogs.map(({ message }) => message)).toEqual([
+      expect.stringContaining("Sam loses access"),
+      expect.stringContaining("1 of these threads is shared with a guest"),
+    ]);
+    state.dialogs[0]!.onCancel!();
+    state.dialogs[1]!.onCancel!();
+    expect(await single).toBe(false);
+    expect(await bulk).toBe(0);
+    expect(state.requests).toEqual([]);
+
+    const agreed = actions.archiveThread(shared);
+    state.dialogs[2]!.onConfirm();
+    expect(await agreed).toBe(true);
+    expect(state.requests).toEqual([expect.objectContaining({ action: "archive" })]);
+
+    await actions.confirmDeleteThread(shared);
+    expect(state.dialogs[3]!.message).toContain("Sam");
+
+    // A bulk archive keeps the selection until the user agrees, and leaves what started meanwhile.
+    state.requests = [];
+    const cancelled = vi.fn();
+    const refused = actions.archiveThreads([shared, plain], cancelled);
+    state.dialogs[4]!.onCancel!();
+    expect(await refused).toBe(0);
+    expect(cancelled).not.toHaveBeenCalled();
+    const accepted = actions.archiveThreads([shared, plain], cancelled);
+    state.shells = [shared, { ...plain, runtime: RUNNING }];
+    state.dialogs[5]!.onConfirm();
+    expect(await accepted).toBe(1);
+    expect(cancelled).toHaveBeenCalledOnce();
+    expect(state.requests).toEqual([expect.objectContaining({ action: "archive" })]);
   });
 });
 
@@ -583,7 +646,7 @@ describe("bulk thread actions", () => {
       resolvePartialSettled = resolve;
     });
     let partialDeleted: ReadonlySet<string> | undefined;
-    actions.confirmDeleteThreads(
+    await actions.confirmDeleteThreads(
       [first, second],
       (keys) => {
         partialDeleted = keys;
@@ -617,7 +680,9 @@ describe("bulk thread actions", () => {
     const deniedSettled = new Promise<ReadonlySet<string>>((resolve) => {
       resolveDeniedSettled = resolve;
     });
-    actions.confirmDeleteThreads([retryTarget], undefined, (keys) => resolveDeniedSettled?.(keys));
+    await actions.confirmDeleteThreads([retryTarget], undefined, (keys) =>
+      resolveDeniedSettled?.(keys),
+    );
     const deniedDialog = state.dialogs.at(-1);
     state.scopes.get(primaryEnvironmentId)!.clear();
     deniedDialog!.onConfirm();
@@ -629,7 +694,9 @@ describe("bulk thread actions", () => {
     const retrySettled = new Promise<ReadonlySet<string>>((resolve) => {
       resolveRetrySettled = resolve;
     });
-    actions.confirmDeleteThreads([retryTarget], undefined, (keys) => resolveRetrySettled?.(keys));
+    await actions.confirmDeleteThreads([retryTarget], undefined, (keys) =>
+      resolveRetrySettled?.(keys),
+    );
     const retryDialog = state.dialogs.at(-1);
     expect(retryDialog).not.toBe(deniedDialog);
     retryDialog!.onConfirm();
@@ -832,13 +899,13 @@ describe("bulk thread actions", () => {
     const first = makeThread({ id: ThreadId.make("dup-1"), title: "One" });
 
     let settledCount = 0;
-    actions.confirmDeleteThreads([first], undefined, () => {
+    await actions.confirmDeleteThreads([first], undefined, () => {
       settledCount += 1;
     });
     expect(state.dialogs).toHaveLength(1);
 
     // Second invocation while first dialog is open is ignored without opening another dialog.
-    actions.confirmDeleteThreads([first], undefined, () => {
+    await actions.confirmDeleteThreads([first], undefined, () => {
       settledCount += 1;
     });
     expect(state.dialogs).toHaveLength(1);
@@ -848,7 +915,7 @@ describe("bulk thread actions", () => {
     state.dialogs[0]?.onCancel?.();
     expect(settledCount).toBe(2);
 
-    actions.confirmDeleteThreads([first]);
+    await actions.confirmDeleteThreads([first]);
     expect(state.dialogs).toHaveLength(2);
   });
 });

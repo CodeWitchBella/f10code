@@ -9,17 +9,21 @@ import { vcsEnvironment } from "../../state/vcs";
 export function useRefreshBranchesOnFocus(
   environmentId: EnvironmentId | undefined,
   cwd: string | null | undefined,
+  /** `vm` asks the remote for its branches; `folder` reads the checkout again. */
+  source: "vm" | "folder",
 ) {
   const registry = useContext(RegistryContext);
   useFocusEffect(
     useCallback(() => {
       if (environmentId === undefined || !cwd) return;
-      void runAtomCommand(
-        registry,
-        vcsEnvironment.refreshLocalStatusForPicker,
-        { environmentId, input: { cwd } },
-        { reportFailure: false },
-      );
-    }, [cwd, environmentId, registry]),
+      const target = { environmentId, input: { cwd } };
+      void (source === "vm"
+        ? runAtomCommand(registry, vcsEnvironment.refreshVmBranches, target, {
+            reportFailure: false,
+          })
+        : runAtomCommand(registry, vcsEnvironment.refreshLocalStatusForPicker, target, {
+            reportFailure: false,
+          }));
+    }, [cwd, environmentId, registry, source]),
   );
 }

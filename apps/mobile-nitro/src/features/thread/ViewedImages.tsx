@@ -5,12 +5,15 @@ import {
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { vmThreadFolder } from "@t3tools/contracts/vm";
+import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
 import { fileBasename } from "@t3tools/shared/path";
 import { msg } from "gt-i18n";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Image, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
+import { copyText } from "../../platform/native.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrlState } from "../../state/assets.ts";
 import { environmentThreadDetails, projectAtomOrNone } from "../../state/threads.ts";
@@ -135,12 +138,24 @@ export function ViewedImages(props: {
   const project = useAtomValue(
     projectAtomOrNone(environmentId, thread?.projection.thread.projectId),
   );
-  const workspaceRoot = worktreePath ?? project?.workspaceRoot ?? null;
+  const workspaceRoot =
+    thread?.projection.thread.isolation === "vm"
+      ? null
+      : (worktreePath ?? project?.workspaceRoot ?? null);
   const width = Math.floor((useTimelineEmbedWidth() - GAP) / 2);
   const resolved = props.images.map((entry) => ({
     ...entry,
-    asset: entry.pending ? null : resolveViewedImageAsset(entry.path, { threadId, workspaceRoot }),
+    // Without a folder on the host the images are a VM guest's, which the host can't sign.
+    asset:
+      entry.pending || workspaceRoot === null
+        ? null
+        : resolveViewedImageAsset(entry.path, { threadId, workspaceRoot }),
   }));
+  const openGuestFile = (path: string) => {
+    const guest = resolveGuestFileLink(path, vmThreadFolder(thread?.projection.thread ?? {}));
+    if (guest.file === null) copyText(guest.path);
+    else navigation.push("ThreadFile", { environmentId, threadId, path: guest.file });
+  };
   const galleryItems: ReadonlyArray<ImageGalleryItem> = resolved.flatMap((entry) =>
     entry.asset !== null && !/\.svg$/i.test(entry.path)
       ? [{ title: fileBasename(entry.path), resource: entry.asset.resource }]
@@ -209,7 +224,13 @@ export function ViewedImages(props: {
               >
                 <ActivityIndicator />
               </View>
-            ) : null}
+            ) : (
+              <Pressable onPress={() => openGuestFile(path)}>
+                <Text fontSize={13} color={theme.variables["--color-md-link"]} numberOfLines={1}>
+                  {fileBasename(path)}
+                </Text>
+              </Pressable>
+            )}
           </View>
         );
       })}

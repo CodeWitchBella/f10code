@@ -1,25 +1,17 @@
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { errorDisplayMessage, gitCommandErrorDetail } from "@t3tools/client-runtime/errors";
 import { Button } from "../../components/ui/Button";
-import * as Dialog from "../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { shouldCheckoutNewTaskBranch } from "./new-task-context-presentation";
 import type { VcsRef } from "@t3tools/client-runtime/state/vcs";
-import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { LegendList } from "@legendapp/list/react-native";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,16 +21,11 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
-import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
-import { useEnvironmentScope } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { vcsEnvironment } from "../../state/vcs";
 import { useRefreshBranchesOnFocus } from "./use-refresh-branches-on-focus";
 import { useSearchToolbarInset } from "../../components/ui/useBarInset";
 import type { AppBarSearch } from "../../components/ui/AppBar";
-import { branchBadgeLabel, useNewTaskFlow } from "./new-task-flow-provider";
-import { checkoutNewTaskBranch } from "./checkout-new-task-branch";
+import { useNewTaskFlow } from "./new-task-flow-provider";
 import { filterNewTaskBranches } from "./new-task-context-presentation";
 import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
 import { setPendingConnectionError } from "../../state/use-remote-environment-registry";
@@ -164,31 +151,6 @@ function EnvironmentPickerRow(props: {
   );
 }
 
-function ToggleRow(props: {
-  readonly title: string;
-  readonly value: boolean;
-  readonly onValueChange: (value: boolean) => void;
-}) {
-  return (
-    <View className="min-h-14 flex-row items-center gap-3 bg-grouped-card px-4 py-3">
-      <Text
-        className={cn(
-          "min-w-0 flex-1 text-base text-foreground",
-          Platform.OS !== "android" && "font-t3-medium",
-        )}
-        numberOfLines={1}
-      >
-        {props.title}
-      </Text>
-      <ThemedSwitch
-        accessibilityLabel={props.title}
-        onValueChange={props.onValueChange}
-        value={props.value}
-      />
-    </View>
-  );
-}
-
 function PickerSurface(props: { readonly children: ReactNode }) {
   return (
     <View
@@ -279,22 +241,14 @@ export function NewTaskEnvironmentPickerRouteScreen() {
 }
 
 export function NewTaskBranchPickerRouteScreen() {
-  const m = useMessages();
   const gt = useGT();
   const flow = useNewTaskFlow();
-  const canWriteSourceControl = useEnvironmentScope(
-    flow.selectedProject?.environmentId ?? null,
-    AuthSourceControlWriteScope,
-  );
   const navigation = useNavigation();
-  const readRefs = useAtomCommand(vcsEnvironment.readRefs, { reportFailure: false });
-  const switchRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
-  const [switchingBranchName, setSwitchingBranchName] = useState<string | null>(null);
-  const selectingBranchNameRef = useRef<string | null>(null);
   const [branchQuery, setBranchQuery] = useState("");
   const branchSearchQuery = sanitizeNewRefName(branchQuery);
   const debouncedBranchQuery = useDebouncedValue(branchSearchQuery, BRANCH_SEARCH_DEBOUNCE_MS);
   const branchState = usePaginatedBranches({
+    refKind: "vm",
     environmentId: flow.selectedProject?.environmentId ?? null,
     cwd: flow.selectedProject?.workspaceRoot || null,
     query: debouncedBranchQuery,
@@ -308,59 +262,10 @@ export function NewTaskBranchPickerRouteScreen() {
     branchState.refresh();
   };
 
-  const selectBranch = async (branch: VcsRef) => {
-    const needsCheckout = shouldCheckoutNewTaskBranch({
-      branchIsCurrent: branch.current,
-      branchWorktreePath: branch.worktreePath,
-      workspaceMode: flow.workspaceMode,
-    });
-    if (selectingBranchNameRef.current !== null || (needsCheckout && !canWriteSourceControl)) {
-      return;
-    }
-    selectingBranchNameRef.current = branch.name;
+  const selectBranch = (branch: VcsRef) => {
     void Haptics.selectionAsync();
-
-    const project = flow.selectedProject;
-    if (!project) {
-      selectingBranchNameRef.current = null;
-      return;
-    }
-    setSwitchingBranchName(branch.name);
-    // The guard belongs to this checkout: back actions are refused while it is
-    // in flight, and our own goBack runs after it is lifted.
-    const releaseRemovalGuard = navigation.addListener("beforeRemove", (event) => {
-      event.preventDefault();
-    });
-    const result = await checkoutNewTaskBranch({
-      branch,
-      project,
-      workspaceMode: flow.workspaceMode,
-      readRefs,
-      switchRef,
-    }).finally(releaseRemovalGuard);
-    setSwitchingBranchName(null);
-    if (result._tag === "Failure") {
-      selectingBranchNameRef.current = null;
-      if (navigation.isFocused() && !isAtomCommandInterrupted(result)) {
-        const error = squashAtomCommandFailure(result);
-        Dialog.alert(
-          gt`Could not switch branch`,
-          gitCommandErrorDetail(error) ??
-            errorDisplayMessage(error, m) ??
-            gt`The branch could not be checked out.`,
-        );
-      }
-      return;
-    }
-
-    // Checkout already changed Git; persist the draft selection even if the sheet dismissed mid-command.
-    flow.selectBranch(result.value);
-    if (!navigation.isFocused()) {
-      selectingBranchNameRef.current = null;
-      return;
-    }
+    flow.selectBranch(branch);
     navigation.goBack();
-    selectingBranchNameRef.current = null;
   };
 
   return (
@@ -368,12 +273,7 @@ export function NewTaskBranchPickerRouteScreen() {
       title={flow.workspaceMode === "worktree" ? gt`Base branch` : gt`Branch`}
       project={flow.selectedProject}
       branches={filterNewTaskBranches(branchState.refs, branchQuery)}
-      selectedBranchName={
-        flow.selectedBranchName ??
-        flow.availableBranches.find((branch) => branch.current)?.name ??
-        flow.availableBranches.find((branch) => branch.isDefault)?.name ??
-        null
-      }
+      selectedBranchName={flow.pullRequestReference === undefined ? flow.selectedBranchName : null}
       query={branchQuery}
       onQueryChange={setBranchQuery}
       loading={branchesLoading}
@@ -382,115 +282,8 @@ export function NewTaskBranchPickerRouteScreen() {
       hasMore={branchState.data?.nextCursor !== null && branchState.data?.nextCursor !== undefined}
       onRefresh={refreshBranches}
       onLoadMore={branchState.loadNext}
-      selectionDisabled={switchingBranchName !== null}
       onSelect={selectBranch}
-      worktree={
-        flow.workspaceMode === "worktree"
-          ? {
-              startFromOrigin: flow.startFromOrigin,
-              onChangeStartFromOrigin: flow.setStartFromOrigin,
-            }
-          : undefined
-      }
     />
-  );
-}
-
-export function NewTaskRepositoriesPickerRouteScreen() {
-  const gt = useGT();
-  const flow = useNewTaskFlow();
-  const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
-  const choices = flow.worktreeRepositoryChoices;
-  const selection = flow.worktreeRepositorySelection;
-  const selected = new Set(selection.selected);
-  const toggle = (repositoryPath: string) => {
-    if (choices === null) return;
-    void Haptics.selectionAsync();
-    flow.setWorktreeRepositories(
-      choices.flatMap((choice) =>
-        (choice.repositoryPath === repositoryPath) !== selected.has(choice.repositoryPath)
-          ? [choice.repositoryPath]
-          : [],
-      ),
-    );
-  };
-  const header =
-    choices === null || choices.length === 0 ? null : (
-      <View className="gap-3 pb-3">
-        <Text textRole="footnote" className="px-1 text-foreground-muted">
-          {selection.needsChoice
-            ? gt`Choose the repositories this thread works on.`
-            : gt`Each gets its own worktree on the thread's branch.`}
-        </Text>
-        <View className="flex-row gap-2">
-          <Button
-            label={gt`Select all`}
-            size="compact"
-            disabled={selected.size === choices.length}
-            onPress={() =>
-              flow.setWorktreeRepositories(choices.map((choice) => choice.repositoryPath))
-            }
-          />
-          <Button
-            label={gt`Select none`}
-            size="compact"
-            disabled={!selection.needsChoice && selected.size === 0}
-            onPress={() => flow.setWorktreeRepositories([])}
-          />
-        </View>
-      </View>
-    );
-  return (
-    <View className="flex-1 bg-sheet" collapsable={false}>
-      <AppBar title={gt`Repositories`} hideBottomBorder onBack={() => navigation.goBack()} />
-      <ScreenContent>
-        {choices === null || choices.length === 0 ? (
-          <View className="flex-1 items-center justify-center gap-3 px-4">
-            {choices === null ? <AppActivityIndicator /> : null}
-            <Text className="text-center text-sm text-foreground-muted">
-              {choices === null
-                ? gt`Loading repositories…`
-                : gt`This project tracks no repositories`}
-            </Text>
-          </View>
-        ) : (
-          <LegendList
-            renderScrollComponent={NativeScrollView}
-            alwaysBounceVertical={false}
-            automaticallyAdjustsScrollIndicatorInsets
-            className="flex-1 bg-sheet android:bg-sheet-solid"
-            contentInsetAdjustmentBehavior="automatic"
-            contentContainerStyle={{
-              paddingBottom: Math.max(insets.bottom, 16) + 16,
-              paddingHorizontal: 16,
-              paddingTop: 16,
-            }}
-            data={choices}
-            extraData={selection.selected}
-            keyExtractor={(choice) => choice.repositoryPath}
-            ListHeaderComponent={header}
-            renderItem={({ item, index }) => (
-              <SelectionRow
-                icon="folder"
-                role="checkbox"
-                isFirst={index === 0}
-                isLast={index === choices.length - 1}
-                onPress={() => toggle(item.repositoryPath)}
-                selected={selected.has(item.repositoryPath)}
-                subtitle={
-                  item.relativePath !== undefined && item.relativePath !== item.name
-                    ? item.relativePath
-                    : undefined
-                }
-                title={item.name}
-              />
-            )}
-            showsVerticalScrollIndicator={false}
-          />
-        )}
-      </ScreenContent>
-    </View>
   );
 }
 
@@ -507,18 +300,12 @@ export function BranchPickerScreen(props: {
   readonly hasMore: boolean;
   readonly onRefresh: () => void;
   readonly onLoadMore: () => void;
-  readonly selectionDisabled?: boolean;
   readonly onSelect: (branch: VcsRef) => void;
-  readonly worktree?: {
-    readonly startFromOrigin: boolean;
-    readonly onChangeStartFromOrigin: (value: boolean) => void;
-  };
 }) {
   const gt = useGT();
-  const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  useRefreshBranchesOnFocus(props.project?.environmentId, props.project?.workspaceRoot);
+  useRefreshBranchesOnFocus(props.project?.environmentId, props.project?.workspaceRoot, "vm");
   const search: AppBarSearch = {
     value: props.query,
     onChangeText: props.onQueryChange,
@@ -528,11 +315,6 @@ export function BranchPickerScreen(props: {
     compactToolbar: true,
   };
   const searchToolbarInset = useSearchToolbarInset(search);
-  const selectedBranchName =
-    props.selectedBranchName ??
-    props.branches.find((branch) => branch.current)?.name ??
-    props.branches.find((branch) => branch.isDefault)?.name ??
-    null;
   const branchListContentStyle = {
     paddingBottom: searchToolbarInset
       ? searchToolbarInset + 16
@@ -546,30 +328,18 @@ export function BranchPickerScreen(props: {
   const renderBranch = ({ item, index }: { readonly item: VcsRef; readonly index: number }) => (
     <SelectionRow
       icon="arrow.triangle.branch"
-      disabled={props.selectionDisabled ?? false}
       isFirst={index === 0}
       isLast={index === props.branches.length - 1}
       onPress={() => props.onSelect(item)}
-      selected={selectedBranchName === item.name}
-      subtitle={branchBadgeLabel({ branch: item, project: props.project }, m)?.toUpperCase()}
+      selected={props.selectedBranchName === item.name}
+      subtitle={
+        item.isDefault
+          ? gt({ context: "branch badge, the repository default branch" })`default`.toUpperCase()
+          : undefined
+      }
       title={item.name}
     />
   );
-
-  const branchListHeader = props.worktree ? (
-    <View
-      className={cn(
-        "mb-3 overflow-hidden",
-        Platform.OS === "android" ? "rounded-[28px]" : "rounded-2xl",
-      )}
-    >
-      <ToggleRow
-        onValueChange={props.worktree.onChangeStartFromOrigin}
-        title={gt`Start from remote`}
-        value={props.worktree.startFromOrigin}
-      />
-    </View>
-  ) : null;
 
   const branchContent =
     props.branches.length === 0 ? (
@@ -580,7 +350,6 @@ export function BranchPickerScreen(props: {
         scrollEnabled={false}
         showsVerticalScrollIndicator={false}
       >
-        {branchListHeader}
         <View
           className="flex-1 items-center justify-center gap-3 px-4"
           style={{
@@ -616,10 +385,7 @@ export function BranchPickerScreen(props: {
         data={props.branches}
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         keyboardShouldPersistTaps="handled"
-        keyExtractor={(branch) =>
-          `${branch.remoteName ?? "local"}:${branch.name}:${branch.worktreePath ?? ""}`
-        }
-        ListHeaderComponent={branchListHeader}
+        keyExtractor={(branch) => branch.name}
         ListFooterComponent={
           props.refreshing ? (
             <View className="items-center py-4">

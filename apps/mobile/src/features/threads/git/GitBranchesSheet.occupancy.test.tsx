@@ -35,6 +35,7 @@ vi.mock("../../../components/ui/ListChoiceRow", () => ({
 vi.mock("./gitSheetComponents", () => ({ SheetActionButton: () => null }));
 vi.mock("../../../state/entities", () => ({}));
 vi.mock("../../../state/threads", () => ({}));
+vi.mock("../../../state/threadFiles", () => ({ useVmThreadHasFiles: () => true }));
 vi.mock("../../../state/use-thread-selection", () => ({
   useThreadSelection: () => ({
     selectedThread: { environmentId: "environment-1", worktreePath: checkout.worktreePath },

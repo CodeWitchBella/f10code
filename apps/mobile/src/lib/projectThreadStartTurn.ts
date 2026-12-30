@@ -2,8 +2,12 @@ import { CommandId, MessageId, ThreadId, type ProjectId } from "@t3tools/contrac
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type {
+  ThreadGroup,
+  OrchestrationV2LaunchLocalChanges,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { VmAccessChange } from "@t3tools/contracts/vm";
 import {
   deriveThreadTitleSeed,
   threadTitleTextFromPrompt,
@@ -32,11 +36,14 @@ export interface ProjectThreadStartTurnSpec {
   readonly workspaceMode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;
-  readonly startFromOrigin: boolean;
   /** Tracked repositories a new worktree takes, by path; absent leaves the choice to the server. */
   readonly worktreeRepositories?: ReadonlyArray<string>;
   /** The group the new thread starts in. */
   readonly group?: ThreadGroup;
+  /** Absent makes the thread follow its project's VM access. */
+  readonly vmAccess?: VmAccessChange;
+  /** What the VM gets of the project folder's checkout. */
+  readonly localChanges?: OrchestrationV2LaunchLocalChanges;
 }
 
 export function buildProjectThreadStartTurnInput(
@@ -74,14 +81,13 @@ export function buildProjectThreadStartTurnInput(
         worktreePath: isWorktree ? null : spec.worktreePath,
         createdAt: spec.createdAt,
         ...(spec.group ? { group: spec.group } : {}),
+        ...(spec.vmAccess === undefined ? {} : { vmAccess: spec.vmAccess }),
       },
       ...(isWorktree
         ? {
             prepareWorktree: {
               projectCwd: spec.projectCwd,
-              // The launch needs a base ref; the server ignores it for a plain project folder.
-              baseBranch: spec.branch ?? "HEAD",
-              ...(spec.startFromOrigin ? { startFromOrigin: true } : {}),
+              ...(spec.branch === null ? {} : { baseBranch: spec.branch }),
               ...(spec.worktreeRepositories === undefined
                 ? {}
                 : { repositories: spec.worktreeRepositories.map((path) => ({ path })) }),
@@ -89,6 +95,7 @@ export function buildProjectThreadStartTurnInput(
             runSetupScript: true,
           }
         : {}),
+      ...(spec.localChanges === undefined ? {} : { localChanges: spec.localChanges }),
     },
     createdAt: spec.createdAt,
   };

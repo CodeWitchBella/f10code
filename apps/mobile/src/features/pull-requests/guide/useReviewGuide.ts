@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { reviewGuidesOffReason } from "@t3tools/client-runtime/review-guide-tour";
 import { useAtomValue } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -30,7 +31,8 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
   const permitted = useAtomValue(
     composerPullRequests.generateReviewGuide.permissionAtom(target.environmentId),
   );
-  const canWrite = connected && permitted;
+  const offReason = reviewGuidesOffReason(useMessages());
+  const canWrite = connected && permitted && offReason === null;
   const generate = useAtomCommand(composerPullRequests.generateReviewGuide, {
     reportFailure: false,
   });
@@ -68,5 +70,5 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
       );
     }
   };
-  return { ...query, enabled, canWrite, running, write, startError: error };
+  return { ...query, enabled, canWrite, offReason, running, write, startError: error };
 }

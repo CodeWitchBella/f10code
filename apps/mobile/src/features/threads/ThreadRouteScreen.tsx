@@ -4,11 +4,11 @@ import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connect
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
-import { buildProjectThreadStartTurnInput } from "../../lib/projectThreadStartTurn";
-import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/remoteRegistration";
 import { useWorktreeSetup } from "./use-worktree-setup";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import {
+  mayHaveWorktreeSetup,
+  worktreeSetupAgentStarted,
+} from "@t3tools/client-runtime/worktree-setup";
 import { AppBar, type AppBarMenu, type AppBarMenuItem } from "../../components/ui/AppBar";
 import {
   backgroundWorkRefusedRunId,
@@ -111,12 +111,14 @@ import { ThreadScreenBinding, ThreadScreenFallback, ThreadScreenHost } from "./T
 import { draftRouteIdentity } from "./thread-route-state";
 import { NewTaskDraftRouteScreen, type NewTaskDraftRouteParams } from "./NewTaskDraftRouteScreen";
 import { GitOverviewSheet } from "./git/GitOverviewSheet";
+import { useCanShareWithGuest } from "./useCanShareWithGuest";
 import { ThreadAgentsSheet, useThreadHasSubagents } from "./ThreadAgentsSheet";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
 import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-state";
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
+import { useVmBrowserSupported } from "../browser/vmBrowser";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useMissingWorkspace } from "./useThreadWorkspace";
 import { threadComposerErrorsAtom } from "../../state/thread-composer-error";
@@ -148,7 +150,10 @@ import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
-import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
+import {
+  ThreadFileNavigatorPane,
+  ThreadFilesPendingPane,
+} from "../files/thread-file-navigator-pane";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import type { InspectorContent } from "../layout/inspector-panes";
 import {
@@ -773,7 +778,8 @@ function ThreadRouteContent(
     selectRetryablePreparation,
   );
   const detailHistory = useSelectedThreadDetailHistory();
-  const { selectedThreadCwd, selectedThreadWorktreePath } = useSelectedThreadWorktree();
+  const { selectedThreadCwd, selectedThreadFilesCwd, selectedThreadWorktreePath, vmThread } =
+    useSelectedThreadWorktree();
   const startSideChat = useStartSideChat();
   const missingWorkspace = useMissingWorkspace(selectedThread);
   const composer = useThreadComposerState({
@@ -920,7 +926,8 @@ function ThreadRouteContent(
         : chosenInspectorMode === null || chosenInspectorMode === "route"
           ? "route"
           : chosenInspectorMode;
-    return mode === "files" && selectedThreadCwd === null ? null : mode;
+    // An open Files panel waits for a new VM, instead of closing and later opening over the chat.
+    return mode === "files" && selectedThreadFilesCwd === null && !vmThread ? null : mode;
   })();
   const revealPreview = useEffectEvent(() => showInspector());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the workspace navigator's inspector pane when route params bring a preview target
@@ -1002,7 +1009,7 @@ function ThreadRouteContent(
     showInspector();
   };
   const handleOpenFilesInspector = () => {
-    if (selectedThread === null || selectedThreadCwd === null) {
+    if (selectedThread === null || selectedThreadFilesCwd === null) {
       return;
     }
     navigation.setParams({ inspector: undefined });
@@ -1054,11 +1061,11 @@ function ThreadRouteContent(
       />
     ) : null;
   const renderFilesInspector = () =>
-    selectedThread !== null && selectedThreadCwd !== null ? (
+    selectedThread === null ? null : selectedThreadFilesCwd !== null ? (
       <InspectorSheetContext.Consumer>
         {(closeInspectorSheet) => (
           <ThreadFileNavigatorPane
-            cwd={selectedThreadCwd}
+            cwd={selectedThreadFilesCwd}
             environmentId={selectedThread.environmentId}
             projectName={selectedThreadProject?.title ?? gt`Files`}
             selectedPath={null}
@@ -1070,6 +1077,8 @@ function ThreadRouteContent(
           />
         )}
       </InspectorSheetContext.Consumer>
+    ) : vmThread ? (
+      <ThreadFilesPendingPane projectName={selectedThreadProject?.title ?? gt`Files`} />
     ) : null;
   const renderPreviewInspector = () =>
     previewTarget ? (
@@ -1101,7 +1110,7 @@ function ThreadRouteContent(
       ? null
       : {
           active: inspectorMode,
-          resetKeys: [routeThreadIdentity, selectedThreadCwd],
+          resetKeys: [routeThreadIdentity, selectedThreadFilesCwd],
           panes: [
             ...(inspectorMode === "preview"
               ? [
@@ -1172,13 +1181,7 @@ function ThreadRouteContent(
         }
         Dialog.alert(gt`Could not resume thread`, errorDisplayMessage(error, m) ?? gt`Try again.`);
       }
-      return;
     }
-    armAgentAwarenessLiveActivityForLocalWork({
-      environmentId: selectedThread.environmentId,
-      threadTitle: selectedThread.title,
-      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "T3 Code",
-    });
   };
 
   const handleOpenTerminal = (nextTerminalId?: string | null) => {
@@ -1276,7 +1279,7 @@ function ThreadRouteContent(
   const threadGitControlProps = {
     environmentId: environmentIdRaw ?? "",
     threadId: threadId ?? "",
-    onOpenFilesInspector: selectedThreadCwd !== null ? handleOpenFilesInspector : undefined,
+    onOpenFilesInspector: selectedThreadFilesCwd !== null ? handleOpenFilesInspector : undefined,
     onOpenGitInspector: handleOpenGitInspector,
     onMergeBack:
       mergeBackTargetThreadId !== null && mergeBackRun !== null
@@ -1287,7 +1290,9 @@ function ThreadRouteContent(
     gitStatus: gitStatus.data,
     gitOperationLabel: gitState.gitOperationLabel,
     canOpenTerminal:
-      Boolean(selectedThreadProject?.workspaceRoot) && (canReadTerminal || canOperateTerminal),
+      selectedThread?.isolation === "vm" &&
+      Boolean(selectedThreadProject?.workspaceRoot) &&
+      (canReadTerminal || canOperateTerminal),
     canOperateTerminal,
     canOpenFiles: Boolean(selectedThreadProject?.workspaceRoot),
     projectScripts: selectedThreadProject
@@ -1336,7 +1341,7 @@ function ThreadRouteContent(
       selectedThread?.runtime?.status === "preparing" ||
       (selectedThreadCreation?.message.creation?.workspaceMode === "worktree" &&
         selectedThreadCreation.outcome == null),
-    hasWorktree: selectedThread?.worktreePath != null,
+    mayHaveSetup: mayHaveWorktreeSetup(selectedThread),
     retryablePreparation,
     runs: selectedThreadDetail?.runs ?? [],
     userMessages: [
@@ -1412,59 +1417,6 @@ function ThreadRouteContent(
       onConfirm: () => void stopConfirmedRun(stopTarget),
     });
   };
-  const startLocalThread = useAtomCommand(threadEnvironment.startTurn, "work locally");
-  const localResendBusy = useRef(false);
-  const setupMessage = selectedThreadDetail?.messages.find((message) => message.role === "user");
-  const handleWorkLocally = async () => {
-    if (!selectedThread || !selectedThreadProject || !setupMessage || localResendBusy.current)
-      return;
-    localResendBusy.current = true;
-    const result = await cancelWorktreeSetup({
-      environmentId: selectedThread.environmentId,
-      input: { threadId: selectedThread.id },
-    });
-    if (result._tag !== "Success" || !result.value.cancelled) {
-      localResendBusy.current = false;
-      return;
-    }
-    // V2 accepts launch before setup; cancellation cannot reject that delivery, so reuse server-owned prompt and uploads.
-    const metadata = makeTurnCommandMetadata();
-    const launched = await startLocalThread({
-      environmentId: selectedThread.environmentId,
-      input: buildProjectThreadStartTurnInput(
-        {
-          ...metadata,
-          projectId: selectedThread.projectId,
-          projectCwd: selectedThreadProject.workspaceRoot,
-          text: setupMessage.text,
-          titleText: selectedThread.title,
-          ...(setupMessage.context ? { context: setupMessage.context } : {}),
-          uploadedAttachments: setupMessage.attachments,
-          modelSelection: selectedThread.modelSelection,
-          runtimeMode: selectedThread.runtimeMode,
-          interactionMode: selectedThread.interactionMode,
-          workspaceMode: "local",
-          branch: null,
-          worktreePath: null,
-          startFromOrigin: false,
-        },
-        m,
-      ),
-    });
-    localResendBusy.current = false;
-    if (launched._tag !== "Success") return;
-    armAgentAwarenessLiveActivityForLocalWork({
-      environmentId: selectedThread.environmentId,
-      threadTitle: selectedThread.title,
-      projectTitle: selectedEnvironmentConnection?.environmentLabel ?? "T3 Code",
-    });
-    navigation.dispatch(
-      StackActions.replace("Thread", {
-        environmentId: String(selectedThread.environmentId),
-        threadId: metadata.threadId,
-      }),
-    );
-  };
   const creationState = ((): ThreadDetailScreenProps["creationState"] => {
     if (selectedThreadCreation === null) {
       return awaitingBootstrapTurn
@@ -1518,7 +1470,6 @@ function ThreadRouteContent(
     {
       connectionError: retryConnectionError,
       connectionState: routeConnectionState,
-      connectionAwaitingApproval: routeEnvironmentRuntime?.connectionAwaitingApproval === true,
     },
     m,
   );
@@ -1592,6 +1543,8 @@ function ThreadRouteContent(
   const hasSubagents = useThreadHasSubagents(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
+  const vmBrowser = useVmBrowserSupported(selectedThreadDetailRef);
+  const canShareWithGuest = useCanShareWithGuest(selectedThreadDetailRef?.environmentId ?? null);
   const activityItems: AppBarMenuItem[] = [];
   if (hasSubagents && !props.inspectorPresentation) {
     activityItems.push({
@@ -1599,6 +1552,19 @@ function ThreadRouteContent(
       title: gt`Agents`,
       icon: "person.2",
       onPress: handleOpenAgentsInspector,
+    });
+  }
+  // Also without a server in sight: after a restart the server knows of none until the VM wakes.
+  if (vmBrowser && selectedThread !== null) {
+    activityItems.push({
+      id: "thread-vm-browser",
+      title: gt({ context: "screen title" })`Browser`,
+      icon: "globe",
+      onPress: () =>
+        navigation.navigate("ThreadBrowserPreview", {
+          environmentId: selectedThread.environmentId,
+          threadId: selectedThread.id,
+        }),
     });
   }
   if (canShowSideChats) {
@@ -1617,6 +1583,14 @@ function ThreadRouteContent(
       icon: "terminal",
       selected: activity?.kind === "background",
       onPress: () => toggleActivity("background"),
+    });
+  }
+  if (canShareWithGuest && selectedThreadDetailRef !== null && !props.inspectorPresentation) {
+    activityItems.push({
+      id: "thread-share-guest",
+      title: gt`Share with guest`,
+      icon: "person.badge.plus",
+      onPress: () => navigation.navigate("ThreadGuestShare", selectedThreadDetailRef),
     });
   }
   const activityMenu: AppBarMenu | null = activityItems.length
@@ -1652,7 +1626,7 @@ function ThreadRouteContent(
         <Inspector
           // A route's own inspector (files) opens once per thread; going back keeps the user's choice.
           revealKey={
-            props.renderInspector !== undefined && selectedThreadCwd !== null
+            props.renderInspector !== undefined && selectedThreadFilesCwd !== null
               ? (routeThreadIdentity ?? undefined)
               : undefined
           }
@@ -1677,7 +1651,7 @@ function ThreadRouteContent(
               originLabel={headerOriginLabel}
               gitControls={threadGitControlProps}
               activityMenu={activityMenu}
-              hasThreadCwd={selectedThreadCwd !== null}
+              hasThreadCwd={selectedThreadFilesCwd !== null}
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
@@ -1694,11 +1668,7 @@ function ThreadRouteContent(
         onOpenAgentsInspector={props.inspectorPresentation ? undefined : handleOpenAgentsInspector}
         contentPresentation={contentPresentation}
         syncing={syncingMessages}
-        screenTone={connectionTone(
-          routeConnectionState,
-          routeEnvironmentRuntime?.connectionAwaitingApproval === true,
-          m,
-        )}
+        screenTone={connectionTone(routeConnectionState, m)}
         connectionError={routeConnectionError}
         environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
         feedbackSubmissions={composer.feedbackSubmissions}
@@ -1724,7 +1694,6 @@ function ThreadRouteContent(
                 snapshot: worktreeSetup,
                 turnStarted: setupTurnStartedAt !== null,
                 onCancel: () => void handleCancelWorktreeSetup(),
-                onWorkLocally: setupMessage && selectedThreadProject ? handleWorkLocally : null,
               }
             : null
         }
@@ -1749,6 +1718,7 @@ function ThreadRouteContent(
         environmentId={selectedThread.environmentId}
         projectWorkspaceRoot={selectedThreadProject?.workspaceRoot ?? null}
         threadCwd={selectedThreadCwd}
+        filesCwd={selectedThreadFilesCwd}
         selectedThreadQueueCount={composer.selectedThreadQueueCount}
         promptSuggestion={composer.promptSuggestion}
         queuedMessages={

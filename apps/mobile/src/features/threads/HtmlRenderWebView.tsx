@@ -5,8 +5,12 @@ import {
 } from "@t3tools/client-runtime/html-render-citation";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useNavigation } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { VmPageBlockedHost } from "@t3tools/contracts/vm";
 import {
+  framedAssetUrl,
+  HTML_NATIVE_REMOVE_WEBRTC_SCRIPT,
   HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT,
   HTML_RENDER_NATIVE_SELECTION_SCRIPT,
   readHtmlRenderSelection,
@@ -37,11 +41,16 @@ import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
+import { usePageSealing } from "../../lib/pageSealing";
 import { useCutWebViewLoad } from "../../lib/useCutWebViewLoad";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
-import { refreshAssetUrl, useAssetUrlState, useNewSession } from "../../state/assets";
+import { PageBlockedNotice } from "../vm-access/PageBlockedNotice";
+import { useAssetUrlState, useNewSession, useRefreshAssetUrlSuccess } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
+import { loopbackRenderUrl } from "../../rtc/mobileLoopbackBridge";
+import { UnsealedPageCard } from "./UnsealedPageCard";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
 
 const ROW_BOTTOM_MARGIN = 8;
 const ACTION_ROW_HEIGHT = 32;
@@ -118,6 +127,8 @@ export function HtmlRenderWebView(props: {
   readonly onCite?: ((text: string) => boolean) | undefined;
   readonly nested: boolean;
   readonly onLoad?: () => void;
+  /** From a VM thread, so the page may reach the thread's allowlist. */
+  readonly vmPage: boolean;
   readonly onLoadError?: () => void;
 }) {
   const gt = useGT();
@@ -128,6 +139,7 @@ export function HtmlRenderWebView(props: {
   const container = useRef<ViewInstance>(null);
   const theme = useHtmlRenderTheme();
   const openLink = useOpenPullRequest();
+  const stopGuestLoopback = useStopGuestLoopback(!props.vmPage);
   const [initialTheme] = useState(theme);
   const [generation, setGeneration] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -136,7 +148,9 @@ export function HtmlRenderWebView(props: {
   const webView = useRef<WebView<object>>(null);
   const crashes = useRef(0);
   const shownTheme = useRef<HtmlRenderTheme | null>(null);
-  const source = { uri: props.uri + htmlRenderThemeFragment(initialTheme) };
+  // On an RTC route: a loopback grant of the document's own, served sandboxed.
+  const uri = loopbackRenderUrl(framedAssetUrl(props.uri), props.vmPage);
+  const source = { uri: uri + htmlRenderThemeFragment(initialTheme) };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts theme changes into the already loaded WebView
   useEffect(() => {
     if (shownTheme.current === null || shownTheme.current === theme) return;
@@ -175,6 +189,8 @@ export function HtmlRenderWebView(props: {
         key={generation}
         ref={webView}
         source={source}
+        // By default addresses other than http(s) skip the check below and open in another app.
+        originWhitelist={["*"]}
         accessibilityLabel={props.title}
         style={{ flex: 1, backgroundColor: "transparent" }}
         allowsInlineMediaPlayback
@@ -188,15 +204,13 @@ export function HtmlRenderWebView(props: {
         // with vertical overflow hold vertical drags until they reach an edge.
         nestedScrollEnabled={props.nested && overflow.y}
         overScrollMode={props.nested ? "never" : "always"}
-        // iOS asks about subframes too, and the default list cancels srcdoc iframes.
-        originWhitelist={["http://*", "https://*", "about:srcdoc"]}
+        // iOS asks about subframes too.
         onShouldStartLoadWithRequest={(request) =>
-          request.isTopFrame === false ||
-          withoutFragment(request.url) === withoutFragment(props.uri)
+          request.isTopFrame === false || withoutFragment(request.url) === withoutFragment(uri)
         }
         onOpenWindow={(event) => {
           const url = event.nativeEvent.targetUrl;
-          if (/^https?:/i.test(url)) void openLink(url);
+          if (/^https?:/i.test(url) && !stopGuestLoopback(url)) void openLink(url);
         }}
         onLoadStart={cutLoad.handleLoadStart}
         onLoadProgress={cutLoad.handleLoadProgress}
@@ -211,6 +225,8 @@ export function HtmlRenderWebView(props: {
         onHttpError={props.onLoadError}
         onContentProcessDidTerminate={restart}
         onRenderProcessGone={restart}
+        injectedJavaScriptBeforeContentLoaded={HTML_NATIVE_REMOVE_WEBRTC_SCRIPT}
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly={false}
         injectedJavaScript={
           (props.nested ? OVERFLOW_SCRIPT : "") +
           HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT +
@@ -283,15 +299,36 @@ function NewSessionListener(props: {
   return null;
 }
 
-export function ThreadHtmlRender(props: {
+/** The same for a page in the thread and full screen, so one answer counts for both. */
+export const htmlRenderPageId = (environmentId: string | null, attachmentId: string) =>
+  `${environmentId}:${attachmentId}`;
+
+interface ThreadHtmlRenderProps {
   readonly onCite?: ((text: string) => boolean) | undefined;
   readonly citeItemId: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  /** The thread that made the page, another than the one it is shown in after a fork. */
+  readonly sourceThreadId: ThreadId;
   readonly render: HtmlRenderReference;
   readonly frameWidth: number;
   readonly iconColor: ColorValue;
-}) {
+}
+
+export function ThreadHtmlRender(props: ThreadHtmlRenderProps) {
+  const pageId = htmlRenderPageId(props.environmentId, props.render.attachmentId);
+  const { heldBack, vmPage } = usePageSealing(pageId, props);
+  if (heldBack) {
+    return (
+      <View style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
+        <UnsealedPageCard pageId={pageId} />
+      </View>
+    );
+  }
+  return <LoadedThreadHtmlRender {...props} vmPage={vmPage} />;
+}
+
+function LoadedThreadHtmlRender(props: ThreadHtmlRenderProps & { readonly vmPage: boolean }) {
   const gt = useGT();
   const navigation = useNavigation();
   const { attachmentId, title } = props.render;
@@ -304,11 +341,15 @@ export function ThreadHtmlRender(props: {
     mimeType: "text/html",
     disposition: "inline" as const,
   };
-  const asset = useAssetUrlState(props.environmentId, resource);
-  const refresh = () => refreshAssetUrl(props.environmentId, resource).catch(() => null);
+  const asset = useAssetUrlState(props.environmentId, resource, undefined, props.vmPage);
+  const refresh = useRefreshAssetUrlSuccess(props.environmentId, resource);
   // Signed URLs are re-minted periodically; following them would reload the page.
-  const [uri, setUri] = useState<string | null>(null);
-  if (uri === null && asset._tag === "Success") setUri(asset.url);
+  const [page, setPage] = useState<{
+    readonly url: string;
+    readonly blockedHosts?: ReadonlyArray<VmPageBlockedHost>;
+  } | null>(null);
+  if (page === null && asset._tag === "Success") setPage(asset);
+  const uri = page?.url ?? null;
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const retried = useRef(false);
@@ -320,20 +361,34 @@ export function ThreadHtmlRender(props: {
     retried.current = true;
     void refresh().then((next) => {
       setFailed(next === null);
-      if (next === null) return;
-      if (next !== uri) setUri(next);
-      else setAttempt((value) => value + 1);
+      if (next !== null) show(next);
     });
   };
   const reload = () => {
     retried.current = false;
     setFailed(false);
-    if (uri === null) void refresh().then((next) => next !== null && setUri(next));
+    if (uri === null) void refresh().then((next) => next !== null && show(next));
+  };
+  // The URL can stay the same when the page has to load again.
+  const show = (next: NonNullable<typeof page>) => {
+    setPage(next);
+    setAttempt((value) => value + 1);
   };
 
   return (
     <View style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
-      <View style={{ height: ACTION_ROW_HEIGHT }} className="flex-row items-start justify-end">
+      <View
+        style={{ height: ACTION_ROW_HEIGHT }}
+        className="flex-row items-start justify-end gap-2"
+      >
+        {page?.blockedHosts === undefined ? null : (
+          <PageBlockedNotice
+            threadRef={scopeThreadRef(props.environmentId, props.sourceThreadId)}
+            blockedHosts={page.blockedHosts}
+            onAllowed={() => void refresh().then((next) => next !== null && show(next))}
+            className="-mt-0.5 flex-1"
+          />
+        )}
         {uri !== null && !failed ? (
           <Pressable
             accessibilityRole="button"
@@ -344,6 +399,7 @@ export function ThreadHtmlRender(props: {
               navigation.navigate("ThreadAttachment", {
                 environmentId: String(props.environmentId),
                 threadId: String(props.threadId),
+                sourceThreadId: String(props.sourceThreadId),
                 attachmentId,
                 name: fileName,
                 mimeType: "text/html",
@@ -370,6 +426,7 @@ export function ThreadHtmlRender(props: {
             title={title}
             onCite={props.onCite}
             nested
+            vmPage={props.vmPage}
             onLoadError={handleLoadError}
           />
         ) : failed || asset._tag === "Failure" ? (

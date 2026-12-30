@@ -63,9 +63,6 @@ vi.mock("./composerAttachments.ts", () => ({
   readDraftAttachments: () => [],
   restoreDraftAttachments,
 }));
-vi.mock("../features/notifications/pushRegistration.ts", () => ({
-  armLiveActivityForLocalWork: () => {},
-}));
 vi.mock("../i18n/messages.ts", () => ({ m: String }));
 vi.mock("./newThreadProject.ts", () => ({ readNewChatSeed: (seed: object) => seed }));
 vi.mock("./preferences.ts", () => ({
@@ -83,6 +80,7 @@ vi.mock("./threadOutbox.ts", () => ({
   startThreadOutbox: vi.fn(async () => true).mockImplementationOnce(() => outboxReady.promise),
   threadPendingMessageAtom: (key: string) => (key === "env:queued" ? queued : Atom.make(null)),
 }));
+vi.mock("./vcs.ts", () => ({}));
 vi.mock("./threads.ts", () => ({
   environmentThreadShells: {
     threadShellAtom: ({ threadId }: { threadId: string }) =>
@@ -138,16 +136,21 @@ beforeEach(() => {
   });
 });
 
-const send = (overrides: { readonly isGitRepo?: boolean; readonly threadId?: string } = {}) => {
+const send = (
+  overrides: {
+    readonly isGitRepo?: boolean;
+    readonly threadId?: string;
+    readonly defaultBranch?: null;
+  } = {},
+) => {
   const draft = appAtomRegistry.get(newChatDraftAtom);
   if (draft === null) throw new Error("no draft");
   return startNewChat({
     draft: { ...draft, threadId: ThreadId.make(overrides.threadId ?? "thread") },
     text: "hello",
     attachments: [],
-    currentBranch: "main",
+    defaultBranch: overrides.defaultBranch === null ? null : "main",
     isGitRepo: overrides.isGitRepo ?? true,
-    tracksGitRepositories: false,
   });
 };
 
@@ -192,26 +195,40 @@ it("reopens only the unsent draft and leaves its content on its environment when
   expect(pending()).toEqual([]);
 });
 
-it("starts a pull request chat switched to the current checkout without the pull request", async () => {
-  updateNewChat({ workspaceMode: "local" });
-  await send();
-  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({ workspaceMode: "local" });
-  expect(enqueueNewChat.mock.calls[0]?.[0].pullRequestReference).toBeUndefined();
-});
-
-it("keeps the pull request when the draft switches back to a new worktree", async () => {
-  updateNewChat({ workspaceMode: "local" });
+it("leaves the pull request once a new branch is chosen", async () => {
   updateNewChat({ workspaceMode: "worktree" });
   await send();
   expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
     workspaceMode: "worktree",
+    branch: "main",
+  });
+  expect(enqueueNewChat.mock.calls[0]?.[0].pullRequestReference).toBeUndefined();
+});
+
+it("keeps the pull request of an unsent draft saved for a new worktree", async () => {
+  const draft = appAtomRegistry.get(newChatDraftAtom)!;
+  appAtomRegistry.set(newChatDraftAtom, { ...draft, workspaceMode: "worktree" });
+  await send();
+  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({
+    workspaceMode: "local",
+    branch: null,
     pullRequestReference,
   });
 });
 
-it("drops the pull request when the project cannot take a worktree", async () => {
+it("never sends an existing-branch thread without its branch", async () => {
+  // Another project leaves the pull request behind, with the mode that came with it.
+  updateNewChat({ projectId: ProjectId.make("other"), workspaceMode: "local" });
+  updateNewChat({ projectId: ProjectId.make("project") });
+  expect(await send({ defaultBranch: null })).toMatchObject({
+    failure: "Choose a branch for the VM first.",
+  });
+  expect(enqueueNewChat).not.toHaveBeenCalled();
+});
+
+it("drops the pull request when the project is not a repository", async () => {
   await send({ isGitRepo: false });
-  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({ workspaceMode: "local" });
+  expect(enqueueNewChat.mock.calls[0]?.[0]).toMatchObject({ workspaceMode: "local", branch: null });
   expect(enqueueNewChat.mock.calls[0]?.[0].pullRequestReference).toBeUndefined();
 });
 
@@ -265,6 +282,7 @@ it("starts a new chat on the model and options the last one was sent with", asyn
     models: [{ slug: model, name: model, isCustom: false, isDefault: true, capabilities: null }],
   });
   saved.config = {
+    environment: { capabilities: {} },
     settings: DEFAULT_SERVER_SETTINGS,
     providers: [provider("codex", "gpt-5"), provider("claudeAgent", "fable")],
   };

@@ -23,7 +23,7 @@ const harness = vi.hoisted(() => ({
 vi.mock("@react-navigation/native", () => ({
   StackActions: { replace: vi.fn() },
   CommonActions: {
-    replaceParams: (params: object) => ({ type: "REPLACE_PARAMS", payload: { params } }),
+    setParams: (params: object) => ({ type: "SET_PARAMS", payload: { params } }),
   },
 }));
 vi.mock("../../state/use-remote-environment-registry", () => ({

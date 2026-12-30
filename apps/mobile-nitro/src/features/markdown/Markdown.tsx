@@ -14,7 +14,9 @@ import {
   type MarkdownImage,
   markdownLinksJson,
   markdownCitationRange,
+  type MarkdownImagePolicy,
   markdownParts,
+  markdownWithBlockedImages,
   markdownWithoutFileLinks,
   preparedMarkdown,
 } from "./markdownDocument.ts";
@@ -83,11 +85,15 @@ function preparedForRenderer(
   theme: Theme,
   variant: MarkdownStyleVariant | undefined,
   windowsDrivePaths: boolean | undefined,
+  imagePolicy: MarkdownImagePolicy | null,
 ) {
-  const preparedText =
+  const prepared =
     variant === "forge"
       ? markdownWithoutFileLinks(text, Platform.OS === "ios")
       : preparedMarkdown(text, Platform.OS === "ios", windowsDrivePaths);
+  // Last, so that nothing after it can make an image.
+  const preparedText =
+    imagePolicy === null ? prepared : markdownWithBlockedImages(prepared, imagePolicy);
   return {
     preparedText,
     fileLinks: variant === "forge" ? "" : markdownLinksJson(preparedText, fileLinkColor(theme)),
@@ -103,8 +109,9 @@ export function prewarmMarkdown(
   text: string,
   theme: Theme,
   m: MessageResolver,
-  options?: {
+  options: {
     readonly variant?: MarkdownStyleVariant;
+    readonly imagePolicy: MarkdownImagePolicy | null;
     readonly splitImages?: boolean;
     readonly width?: number;
     readonly windowsDrivePaths?: boolean;
@@ -113,7 +120,7 @@ export function prewarmMarkdown(
   if (text.trim().length === 0) return;
   const host = (prewarmHost ??= new T3MarkdownView());
   const typography = appAtomRegistry.get(appearanceTypographyAtom);
-  const { variant, windowsDrivePaths, width = 0, splitImages } = options ?? {};
+  const { variant, windowsDrivePaths, width = 0, splitImages } = options;
   const styleJson = markdownStyleJson(theme, m, typography, variant, windowsDrivePaths);
   const prewarm = (source: string) => {
     const { preparedText, fileLinks, mathJson } = preparedForRenderer(
@@ -121,6 +128,7 @@ export function prewarmMarkdown(
       theme,
       variant,
       windowsDrivePaths,
+      options.imagePolicy,
     );
     host.prewarm(preparedText, styleJson, fileLinks, width, mathJson);
   };
@@ -139,6 +147,8 @@ export type { MarkdownImage };
 export interface MarkdownProps {
   readonly text: string;
   readonly mathScrollKey?: string | undefined;
+  /** Which images may load on their own. Null only for text that no VM thread wrote. */
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly streaming?: boolean;
   /** A link tapped, or opened from the default menu; without it, web links open in Safari. */
   readonly onLinkPress?: (url: string) => void;
@@ -199,6 +209,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
       <MarkdownText
         text={props.text}
         mathScrollKey={props.mathScrollKey}
+        imagePolicy={props.imagePolicy}
         streaming={props.streaming}
         onLinkPress={props.onLinkPress}
         linkMenusJson={props.linkMenusJson}
@@ -228,6 +239,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
             key={`md:${part.line}`}
             text={part.text}
             mathScrollKey={props.mathScrollKey}
+            imagePolicy={props.imagePolicy}
             streaming={props.streaming === true && index === parts.length - 1}
             onLinkPress={props.onLinkPress}
             linkMenusJson={props.linkMenusJson}
@@ -251,6 +263,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
 const MarkdownText = memo(function MarkdownText(props: {
   readonly text: string;
   readonly mathScrollKey?: string | undefined;
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly streaming?: boolean | undefined;
   readonly onLinkPress?: ((url: string) => void) | undefined;
   readonly linkMenusJson?: string | undefined;
@@ -278,6 +291,7 @@ const MarkdownText = memo(function MarkdownText(props: {
     theme,
     props.variant,
     props.windowsDrivePaths,
+    props.imagePolicy,
   );
   const linksJson = joinLinksJson(props.linksJson ?? "", fileLinks);
   const {

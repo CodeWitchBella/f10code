@@ -1,11 +1,18 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { VmPageBlockedHost } from "@t3tools/contracts/vm";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { EmptyState } from "../../components/ui/EmptyState";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { PageBlockedNotice } from "../vm-access/PageBlockedNotice";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import type { useAttachmentDocument } from "../../lib/attachmentDocument";
+import { usePageSealing } from "../../lib/pageSealing";
 import { HtmlRenderWebView } from "../threads/HtmlRenderWebView";
+import { UnsealedPageCard } from "../threads/UnsealedPageCard";
 import { AudioFilePreview } from "./AudioFilePreview";
 import { DelimitedFilePreview } from "./DelimitedFilePreview";
 import { EpubFilePreview } from "./EpubFilePreview";
@@ -21,12 +28,56 @@ export function nativeViewerKind(kind: ReturnType<typeof useAttachmentDocument>[
   return null;
 }
 
+function HtmlRenderDocument(props: {
+  readonly pageId: string;
+  readonly thread: ScopedThreadRef | null;
+  readonly source: ScopedThreadRef | null;
+  readonly uri: string;
+  readonly title: string;
+  readonly blockedHosts: ReadonlyArray<VmPageBlockedHost> | undefined;
+  readonly onReload: () => void;
+  readonly onCite?: ((text: string) => boolean) | undefined;
+  readonly onLoad?: () => void;
+  readonly onLoadError?: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const { heldBack, vmPage } = usePageSealing(props.pageId, props.thread);
+  return heldBack ? (
+    <View className="flex-1 items-center justify-center bg-sheet px-6">
+      <UnsealedPageCard pageId={props.pageId} />
+    </View>
+  ) : (
+    <View className="flex-1">
+      <HtmlRenderWebView
+        uri={props.uri}
+        title={props.title}
+        nested={false}
+        vmPage={vmPage}
+        onCite={props.onCite}
+        {...(props.onLoad ? { onLoad: props.onLoad } : {})}
+        {...(props.onLoadError ? { onLoadError: props.onLoadError } : {})}
+      />
+      {props.blockedHosts === undefined || props.source === null ? null : (
+        <View className="bg-sheet" style={{ paddingBottom: insets.bottom }}>
+          <PageBlockedNotice
+            threadRef={props.source}
+            blockedHosts={props.blockedHosts}
+            onAllowed={props.onReload}
+            className="border-t border-border px-4 py-1"
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function AttachmentDocumentBody(props: {
   readonly document: Pick<
     ReturnType<typeof useAttachmentDocument>,
     | "kind"
     | "activeMode"
     | "uri"
+    | "blockedHosts"
     | "content"
     | "table"
     | "error"
@@ -38,7 +89,13 @@ export function AttachmentDocumentBody(props: {
   readonly name: string;
   readonly environmentId: EnvironmentId | null;
   readonly onCite?: ((text: string) => boolean) | undefined;
-  readonly htmlRender: boolean;
+  /** The page and the thread it is shown in, for an `html_render` page. */
+  readonly htmlRender: {
+    readonly pageId: string;
+    readonly thread: ScopedThreadRef | null;
+    /** The thread that made it. */
+    readonly source: ScopedThreadRef | null;
+  } | null;
   readonly nativeViewer: "pending" | "open" | "unavailable" | null;
   readonly nativeError: string | null;
   readonly onOpenNative: () => void;
@@ -113,12 +170,14 @@ export function AttachmentDocumentBody(props: {
   }
   if (document.kind === "html") {
     return props.htmlRender ? (
-      <HtmlRenderWebView
-        onCite={props.onCite}
+      <HtmlRenderDocument
         key={document.uri}
+        {...props.htmlRender}
         uri={document.uri}
         title={props.name}
-        nested={false}
+        blockedHosts={document.blockedHosts}
+        onReload={document.retry}
+        onCite={props.onCite}
         {...document.loadEvents}
       />
     ) : (

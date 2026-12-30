@@ -1,6 +1,6 @@
+import { LEGAL_URL } from "@t3tools/shared/distribution";
 import { useGT } from "gt-react-native";
 import { SettingsLegalDocumentRouteScreen } from "./components/SettingsLegalDocumentRouteScreen";
-import { LEGAL_URL } from "./lib/legal-document-url";
 
 export function SettingsLegalRouteScreen() {
   const gt = useGT();

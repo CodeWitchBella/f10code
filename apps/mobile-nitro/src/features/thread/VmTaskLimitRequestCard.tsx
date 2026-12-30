@@ -28,7 +28,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { useEnvironmentScope, useEnvironmentScopeDenied } from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { Switch } from "../settings/controls.tsx";
+import { Switch } from "../../ui/Switch.tsx";
 import {
   Card,
   RequestError,
@@ -132,6 +132,7 @@ function PendingVmTaskLimit(props: {
                 <Switch
                   value={entry.unlimited}
                   disabled={submitting}
+                  accessibilityTitle={card.noLimit}
                   onChange={(unlimited) =>
                     setEntries((all) => ({ ...all, [limit]: { ...entry, unlimited } }))
                   }

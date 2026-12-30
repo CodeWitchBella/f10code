@@ -8,6 +8,7 @@ import {
 import { semantics, size } from "@expo/ui/jetpack-compose/modifiers";
 import { View } from "react-native";
 
+import { cn } from "../../lib/cn";
 import { useControlTheme } from "./useControlTheme";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { SymbolView } from "./AppSymbol";
@@ -81,7 +82,10 @@ export function IconButton(props: IconButtonProps) {
       <View
         importantForAccessibility="no-hide-descendants"
         pointerEvents="none"
-        className="absolute inset-0 items-center justify-center"
+        className={cn(
+          "absolute inset-0 items-center justify-center",
+          props.disabled && "opacity-40",
+        )}
       >
         <SymbolView
           name={props.icon === "ellipsis" ? { ios: "ellipsis", android: "more_vert" } : props.icon}

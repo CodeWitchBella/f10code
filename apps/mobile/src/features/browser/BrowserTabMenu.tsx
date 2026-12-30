@@ -58,12 +58,16 @@ export function BrowserTabMenu({
   streaming,
   onPaste,
   onReleaseControl,
+  onForward,
+  onNewTab,
 }: {
   readonly environmentId: EnvironmentId;
   readonly tab: PreviewSessionSnapshot;
   readonly streaming: boolean;
   readonly onPaste?: () => void;
   readonly onReleaseControl?: () => void;
+  readonly onForward?: () => void;
+  readonly onNewTab?: () => void;
 }) {
   const openLocalPreview = useOpenLocalPreview();
   const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
@@ -94,12 +98,26 @@ export function BrowserTabMenu({
     image: "xmark",
     attributes: { destructive: true, disabled: !canClose },
   };
-  const deviceUrl = tunnelOff ? null : loopbackUrlForDevice(browserTabUrl(tab));
+  // A VM's localhost is neither this device's nor its host's.
+  const deviceUrl = tunnelOff || tab.vm ? null : loopbackUrlForDevice(browserTabUrl(tab));
   // The device preview has its own webview and tunnel, so it doesn't wait for the stream.
   const openOnDevice: MenuAction[] = deviceUrl
     ? [{ id: "open-on-device", title: gt`Open on this device`, image: "iphone" }]
     : [];
+  const newTab: MenuAction[] = onNewTab
+    ? [{ id: "new-tab", title: gt`New tab`, image: "plus" }]
+    : [];
   const actions: MenuAction[] = [
+    ...newTab,
+    ...(onForward
+      ? [
+          {
+            id: "forward",
+            title: gt({ context: "browser history" })`Forward`,
+            image: "chevron.right",
+          },
+        ]
+      : []),
     ...openOnDevice,
     ...(onPaste
       ? [{ id: "paste", title: gt({ context: "verb" })`Paste`, image: "doc.on.clipboard" }]
@@ -167,6 +185,8 @@ export function BrowserTabMenu({
     if (id === "open-on-device" && deviceUrl) {
       return openLocalPreview({ environmentId, threadId: tab.threadId }, deviceUrl);
     }
+    if (id === "new-tab") return onNewTab?.();
+    if (id === "forward") return onForward?.();
     if (id === "paste") return onPaste?.();
     if (id === "release-control") return onReleaseControl?.();
     if (id === "hard-reload") return void run({ hardReload: true });
@@ -200,7 +220,7 @@ export function BrowserTabMenu({
       accessible
       accessibilityLabel={gt`Browser tab options`}
       accessibilityRole="button"
-      actions={streaming ? actions : [...openOnDevice, closeAction]}
+      actions={streaming ? actions : [...newTab, ...openOnDevice, closeAction]}
       onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
     >
       <ControlPill icon="ellipsis" accessibilityLabel={gt`Browser tab options`} />

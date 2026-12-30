@@ -10,6 +10,7 @@ interface NativeProps extends SharedViewProps {
   ephemeral?: boolean;
   nested?: boolean;
   scrollEnabled?: boolean;
+  scriptBeforePage?: string;
   injectedScript?: string;
   mediaPlaybackRequiresUserAction?: boolean;
 }
@@ -43,6 +44,9 @@ const NativeWebViewHost = registerView("WebView", () => new NativeWebView(), {
   scrollEnabled: (view, value) => {
     view.scrollEnabled = value ?? true;
   },
+  scriptBeforePage: (view, value) => {
+    view.scriptBeforePage = value ?? "";
+  },
   injectedScript: (view, value) => {
     view.injectedScript = value ?? "";
   },
@@ -68,6 +72,8 @@ export interface WebViewProps extends Pick<SharedViewProps, "layout" | "style"> 
   /** Inside a scrolling list: no bounce, scroll indicators or safe-area inset. */
   readonly nested?: boolean;
   readonly scrollEnabled?: boolean;
+  /** Runs in every frame before the page's own scripts. Read on the first load only. */
+  readonly scriptBeforePage?: string;
   /** Runs in the top frame once each document loads. Read on the first load only. */
   readonly injectedScript?: string;
   /** False lets media play without a tap. Read on the first load only. */
@@ -123,6 +129,7 @@ export function WebView(props: WebViewProps) {
       ephemeral={props.ephemeral ?? false}
       nested={props.nested ?? false}
       scrollEnabled={props.scrollEnabled ?? true}
+      scriptBeforePage={props.scriptBeforePage ?? ""}
       injectedScript={props.injectedScript ?? ""}
       mediaPlaybackRequiresUserAction={props.mediaPlaybackRequiresUserAction ?? true}
       ref={attach}

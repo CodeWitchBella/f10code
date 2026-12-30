@@ -16,6 +16,7 @@ import { pdfInitialPage, pdfLinkUrl, preparePdfPreview } from "../lib/pdfPreview
 import { tryOpenExternalUrl } from "../lib/openExternalUrl";
 import { ControlPill } from "./ui/ControlPill";
 import type { PdfPreviewProps } from "./PdfPreview";
+import { useStopGuestLoopback } from "../lib/guestLoopback";
 
 const preparedPdfAtom = Atom.family((uri: string) =>
   Atom.make(
@@ -72,6 +73,7 @@ function PdfPreviewSession(props: {
   readonly onRefreshedUri: (uri: string) => void;
 }) {
   const gt = useGT();
+  const stopGuestLoopback = useStopGuestLoopback();
   const m = useMessages();
   const atom = preparedPdfAtom(props.uri);
   const prepared = useAtomValue(atom);
@@ -152,7 +154,8 @@ function PdfPreviewSession(props: {
           enableDoubleTapZoom
           onLinkPress={({ url: href }) => {
             const url = pdfLinkUrl(href, props.uri);
-            if (url !== null) void tryOpenExternalUrl(url, "file-preview");
+            if (url !== null && !stopGuestLoopback(url))
+              void tryOpenExternalUrl(url, "file-preview");
           }}
           onError={() => {
             setUnrenderable(file);

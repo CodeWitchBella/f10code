@@ -3,7 +3,20 @@ import { ThreadGroupTint } from "./ThreadGroupEditSheet.tsx";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { issueChoiceLabels } from "@t3tools/client-runtime/issue-presentation";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
+import {
+  canShareWithGuest,
+  GUEST_SHARE_ACTION_LABELS,
+  type GuestShareView,
+  guestShareActionId,
+  parseGuestShareActionId,
+  readGuestShareView,
+} from "@t3tools/client-runtime/state/guest-share";
+import {
+  GUEST_SHARE_ACTION_ICONS,
+  runGuestShareAction,
+  useGuestShareView,
+} from "../thread/guestShareActions.ts";
+import { GuestShareSign, guestShareColor } from "../thread/GuestShareSign.tsx";
 import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
@@ -553,6 +566,11 @@ function preloadRowIcons(theme: Theme, tone: ThreadRowTone) {
     { name: "exclamationmark.triangle", size: 11, color: attention },
     { name: "tray.and.arrow.up", size: 12, color: tone.muted },
     { name: "pin", size: 11, color: tone.muted },
+    ...["person", "link"].map((name) => ({
+      name,
+      size: 11,
+      color: tone.status === null ? theme.request : tone.muted,
+    })),
     ...[theme.muted, theme.online, theme.closed, theme.merged].map((color) => ({
       name: "square.3.layers.3d",
       size: 12,
@@ -732,6 +750,9 @@ type ThreadPrBadge = NonNullable<ReturnType<typeof threadPrBadge>>;
 
 /** What a listed card reads and does beyond drawing its thread. */
 interface ThreadCardLive {
+  readonly guestShare: GuestShareView | null;
+  /** What a tap on the guest sign does. Null while the row itself takes it, as in a selection. */
+  readonly onPressGuestShare: (() => void) | null;
   readonly hostPressure: ThreadHostPressureNote | null;
   readonly onOpenPullRequest: (pr: ThreadPrBadge) => void;
   readonly onOpenIssues: (() => void) | undefined;
@@ -821,6 +842,32 @@ function threadCardError(
               : theme.danger,
       }
     : null;
+}
+
+/** The sign of a shared thread. A waiting request's own label needs the name's room more. */
+function threadGuestSign(
+  thread: EnvironmentThreadShell,
+  live: Pick<ThreadCardLive, "guestShare" | "onPressGuestShare"> | undefined,
+  input: {
+    readonly named: boolean;
+    readonly tone: ThreadRowTone;
+    readonly opacity?: number;
+    readonly theme: Theme;
+    readonly resolve: MessageResolver;
+  },
+) {
+  const view = live?.guestShare ?? null;
+  if (view === null) return null;
+  return (
+    <GuestShareSign
+      view={view}
+      named={input.named && (thread.pendingGuestMessageCount ?? 0) === 0}
+      color={input.tone.status === null ? guestShareColor(view, input.theme) : input.tone.muted}
+      opacity={input.opacity ?? 1}
+      resolve={input.resolve}
+      onPress={live?.onPressGuestShare ?? null}
+    />
+  );
 }
 
 /**
@@ -926,8 +973,18 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
-        props.hasQueuedMessages || props.pinned || hostPressure !== null ? (
+        props.hasQueuedMessages ||
+        props.pinned ||
+        hostPressure !== null ||
+        live?.guestShare != null ? (
           <>
+            {threadGuestSign(thread, live, {
+              named: true,
+              tone,
+              opacity: fadeOpacity,
+              theme,
+              resolve: m,
+            })}
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
@@ -1086,6 +1143,13 @@ function defaultThreadCard(
           </View>
         )}
         <View layout={STATUS_CLUSTER_LAYOUT}>
+          {threadGuestSign(thread, live, {
+            named: true,
+            tone,
+            opacity: fadeOpacity,
+            theme,
+            resolve: m,
+          })}
           {props.hasQueuedMessages ? (
             <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
           ) : null}
@@ -1334,7 +1398,7 @@ function ThreadListRowView(props: ThreadRowData) {
         updateNewChat({
           environmentId: thread.environmentId,
           projectId: thread.projectId,
-          workspaceMode: thread.worktreePath == null ? "local" : "worktree",
+          workspaceMode: "local",
           baseBranch: thread.branch,
         });
         selectSplitDetail<DetailRoutes, "NewChat">(navigation, splitRole, "NewChat", undefined);
@@ -1440,6 +1504,15 @@ function ThreadListRowView(props: ThreadRowData) {
           snoozedUntil === undefined ? false : Actions.snoozeThread(thread, snoozedUntil),
         );
     }
+    const guestAction = parseGuestShareActionId(id);
+    if (guestAction !== null) {
+      void runGuestShareAction(
+        { environmentId: thread.environmentId, threadId: thread.id },
+        guestAction.shownShareId,
+        guestAction.action,
+      );
+      return;
+    }
     if (id.startsWith("group:join:")) {
       const groupId = id.slice("group:join:".length);
       const group = appAtomRegistry
@@ -1505,6 +1578,7 @@ function ThreadListRowView(props: ThreadRowData) {
       canMoveUp: item.canMoveUp,
       canMoveDown: item.canMoveDown,
       canShareWithGuest: canShareWithGuest(sharePermitted, config),
+      guestShare: canOperate ? readGuestShareView(thread.environmentId, thread.guestShare) : null,
       canMoveWorkspace,
       canContinueElsewhere,
       canTurnIntoProject:
@@ -1584,6 +1658,7 @@ function ThreadListRowView(props: ThreadRowData) {
     ) : null;
 
   const hostPressure = useThreadHostPressureNote(thread.environmentId, thread.id);
+  const guestShare = useGuestShareView(thread.environmentId, thread.guestShare);
   const projectTitle = project?.title ?? "";
   const openThread = () => {
     rememberActiveThreadSearch();
@@ -1625,6 +1700,8 @@ function ThreadListRowView(props: ThreadRowData) {
         };
   const live: ThreadCardLive = {
     hostPressure,
+    guestShare,
+    onPressGuestShare: selectionMode ? null : openThread,
     onOpenPullRequest: (pr) => {
       if (selectionMode) return;
       if (pr.opensList) {
@@ -1802,6 +1879,7 @@ function ThreadListRowView(props: ThreadRowData) {
             />
           )}
         </View>
+        {threadGuestSign(thread, live, { named: false, tone, theme, resolve: m })}
         {hostPressure === null ? null : (
           <ThreadHostPressureIcon
             note={hostPressure}
@@ -1998,6 +2076,8 @@ function threadRowMenu(input: {
   readonly canMoveUp: boolean;
   readonly canMoveDown: boolean;
   readonly canShareWithGuest: boolean;
+  /** Null also where this connection may not end it. */
+  readonly guestShare: GuestShareView | null;
   readonly canMoveWorkspace: boolean;
   readonly canContinueElsewhere: boolean;
   readonly canTurnIntoProject: boolean;
@@ -2181,6 +2261,17 @@ function threadRowMenu(input: {
       ? [{ id: "share-guest", title: m(msg("Share with guest")), image: "person.badge.plus" }]
       : []),
   ];
+  const { guestShare } = input;
+  // The ids carry the share, so choosing one acts only on what the open menu showed.
+  const guestActions: RowMenuAction[] =
+    guestShare === null
+      ? []
+      : guestShare.actions.map((action) => ({
+          id: guestShareActionId(action, guestShare.shareId),
+          title: m(GUEST_SHARE_ACTION_LABELS[action]),
+          image: GUEST_SHARE_ACTION_ICONS[action],
+          destructive: action !== "revoke-guest-link",
+        }));
   const copy: RowMenuAction[] = [
     { id: "copy-thread", title: m(msg("Copy thread")), image: "text.bubble" },
     { id: "copy-thread-id", title: m(msg("Copy thread ID")), image: "doc.on.doc" },
@@ -2188,7 +2279,7 @@ function threadRowMenu(input: {
   const shared = {
     secondary: groupsUnderMore ? [...secondaryMeta, ...groupMenuItems] : secondaryMeta,
     handOff,
-    destructive: [DELETE],
+    destructive: [...guestActions, DELETE],
   };
   const trailingWithArchive = [...copy, ...autoSettle, ARCHIVE];
   const layout = (parts: Parameters<typeof layoutThreadListRowMenuActions<RowMenuAction>>[0]) =>

@@ -22,6 +22,7 @@ import {
   type ThreadListProjectFolders,
   type ThreadListThreadRow,
 } from "@t3tools/client-runtime/state/thread-list";
+import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
 import {
   createThreadGroupDestinationsCache,
   toggleThreadGroupCollapse,
@@ -251,6 +252,7 @@ type Rows = {
   shelf: {
     readonly kind: ShelfKind;
     readonly count: number;
+    readonly sharedThreads: ReadonlyArray<EnvironmentThreadShell>;
     readonly expanded: boolean;
     readonly onToggle: () => void;
     readonly sidebarPane: boolean;
@@ -299,6 +301,7 @@ const chatRenderers: ListRenderers<Rows> = {
     <ShelfHeader
       kind={item.data.kind}
       count={item.data.count}
+      sharedThreads={item.data.sharedThreads}
       expanded={item.data.expanded}
       onToggle={item.data.onToggle}
       sidebarPane={item.data.sidebarPane}
@@ -436,6 +439,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
     left.data.sidebarPane === right.data.sidebarPane,
   shelf: (left, right) =>
     left.data.count === right.data.count &&
+    arrayElementsEqual(left.data.sharedThreads, right.data.sharedThreads) &&
     left.data.expanded === right.data.expanded &&
     left.data.sidebarPane === right.data.sidebarPane,
   showMore: (left, right) =>
@@ -1084,6 +1088,7 @@ function ChatsContent() {
         snoozedShelfExpanded,
         snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
         settledCount: layout.settledCount,
+        settledThreads: layout.listedSettledThreads,
         settledShelfExpanded,
         settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
         snoozeLabelNow,
@@ -1617,6 +1622,7 @@ function ChatsContent() {
           data: {
             kind,
             count: entry.count,
+            sharedThreads: entry.type === "list-settled-shelf" ? entry.sharedThreads : [],
             expanded: entry.expanded,
             onToggle: () => toggleShelf(kind),
             sidebarPane: inSidebar,
@@ -1833,8 +1839,7 @@ function ChatsContent() {
   };
   const handleBulkArchive = () => {
     if (deletingSelection || bulkPlan.archive.length === 0) return;
-    cancelSelection();
-    void Actions.archiveThreads(bulkPlan.archive);
+    void Actions.archiveThreads(bulkPlan.archive, cancelSelection);
   };
   const handleBulkDelete = () => {
     if (deletingSelection || bulkPlan.delete.length === 0) return;

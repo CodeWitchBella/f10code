@@ -165,7 +165,7 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
         Atom.map(
           vcsEnvironment.listRefs({
             environmentId: request.environmentId,
-            input: { cwd: project.workspaceRoot, limit: 100 },
+            input: { cwd: project.workspaceRoot, refKind: "vm", limit: 100 },
           }),
           (result) => (AsyncResult.isSuccess(result) ? result.value : null),
         ),
@@ -186,15 +186,11 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
           projectId: request.projectId,
           workspaceMode: null,
           baseBranch: null,
-          startFromOrigin: null,
-          repositories: null,
         },
         text: request.text,
         attachments: [],
-        currentBranch: refs.refs.find((branch) => !branch.isRemote && branch.current)?.name ?? null,
+        defaultBranch: refs.refs.find((branch) => branch.isDefault)?.name ?? null,
         isGitRepo: refs.isRepo,
-        // As in the composer before it lists the folders: the server plans the worktree.
-        tracksGitRepositories: (project.trackedFolders?.length ?? 0) > 0,
       });
       if (started.failure !== null) return { ok: false, message: started.failure };
       if (!started.queued)

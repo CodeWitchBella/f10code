@@ -1,7 +1,14 @@
-import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
 import { msg, part, plural } from "gt-i18n";
 
 import { m, type MessageResolver } from "../i18n/messages.ts";
+
+export interface AgentActivityAggregateState {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly activeCount: number;
+  readonly updatedAt: string;
+  readonly activities: ReadonlyArray<AgentActivityRowProps>;
+}
 
 export const AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS = 10 * 60_000;
 
@@ -55,7 +62,7 @@ export type AgentActivityWidgetSource =
   | { readonly kind: "signed-out" }
   | { readonly kind: "unavailable" }
   | { readonly kind: "loading" }
-  | { readonly kind: "snapshot"; readonly aggregate: RelayAgentActivityAggregateState | null };
+  | { readonly kind: "snapshot"; readonly aggregate: AgentActivityAggregateState | null };
 
 function countTable(maxCount: number, format: (count: number) => string) {
   return Object.fromEntries(
@@ -138,9 +145,9 @@ export function buildAgentActivityWidgetPayload(
         title: "T3 Code",
         subtitle:
           source.kind === "signed-out"
-            ? resolve(msg`Sign in to ${{ product: "T3 Connect" }} to see agents`)
+            ? resolve(msg("Agent activity is not available in F10 Code"))
             : source.kind === "unavailable"
-              ? resolve(msg`Couldn't reach ${{ product: "T3 Connect" }}`)
+              ? resolve(msg("Couldn't load agents"))
               : source.kind === "loading"
                 ? resolve(msg("Loading agents…"))
                 : resolve(msg("No active agents")),

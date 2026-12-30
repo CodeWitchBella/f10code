@@ -42,7 +42,6 @@ import {
 } from "@t3tools/shared/filePreview";
 import { LegendList } from "@legendapp/list/react-native";
 import * as Schema from "effect/Schema";
-import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import { useNavigation, usePreventRemove } from "@react-navigation/native";
 import {
@@ -60,6 +59,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
+import { environmentFetch } from "../../rtc/environmentFetch";
 import { AppBar } from "../../components/ui/AppBar";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -261,7 +261,7 @@ function useZipArchive(input: {
         return openArchive(await file.arrayBuffer(), abort.signal);
       }
       downloadUrl = (isRetry ? newUrl : await refresh()) ?? downloadUrl;
-      const response = await fetch(downloadUrl, { signal: abort.signal });
+      const response = await environmentFetch(downloadUrl)(downloadUrl, { signal: abort.signal });
       const headerSize = filePreviewResponseSize(response);
       if (response.status === 413 || (headerSize ?? 0) > limit) {
         void response.body?.cancel().catch(() => undefined);
@@ -1004,6 +1004,7 @@ function ZipEntryView(props: {
             kind,
             activeMode,
             uri,
+            blockedHosts: undefined,
             content: text,
             table,
             error: null,
@@ -1013,7 +1014,7 @@ function ZipEntryView(props: {
           }}
           name={entry.name}
           environmentId={props.environmentId}
-          htmlRender={false}
+          htmlRender={null}
           nativeViewer={viewerKind ? (uri ? "open" : "pending") : null}
           nativeError={null}
           onOpenNative={openViewer}

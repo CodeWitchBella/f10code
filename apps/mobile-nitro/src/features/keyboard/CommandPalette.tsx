@@ -1,4 +1,8 @@
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
+import {
+  canShareWithGuest,
+  GUEST_SHARE_ACTION_LABELS,
+  type GuestShareAction,
+} from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
 import { homeProjectGroupOrder } from "@t3tools/client-runtime/state/home-project-scopes";
@@ -18,8 +22,9 @@ import {
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 import {
@@ -68,10 +73,11 @@ import {
 } from "../../navigation/rootNavigation.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { beginNewChat, newChatDraftAtom, selectNewChatProject } from "../../state/newChat.ts";
+import { useVmThreadHasFiles } from "../../state/orchestration.ts";
 import { readNewThreadProject } from "../../state/newThreadProject.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment } from "../../state/server.ts";
+import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { useThreadSearch } from "../../state/threadList.ts";
 import {
   environmentProjects,
@@ -81,6 +87,11 @@ import {
 } from "../../state/threads.ts";
 import { launchingChatsAtom, withLaunchingThreads } from "../../state/threadOutbox.ts";
 import { Icon } from "../../ui/Icon.tsx";
+import {
+  GUEST_SHARE_ACTION_ICONS,
+  runGuestShareAction,
+  useGuestShareView,
+} from "../thread/guestShareActions.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
@@ -134,9 +145,16 @@ const ACTION_ICONS: Readonly<Record<string, string>> = {
   review: "doc.plaintext",
   copyThreadReference: "link",
   shareWithGuest: "person.badge.plus",
+  ...GUEST_SHARE_ACTION_ICONS,
   moveWorkspace: "folder",
   toggleSidebar: "sidebar.left",
   toggleInspector: "sidebar.right",
+};
+
+const GUEST_SHARE_SEARCH_TERMS: Record<GuestShareAction, ReadonlyArray<string>> = {
+  "revoke-guest-link": ["guest", "share", "close", "stop sharing"],
+  "remove-guest": ["guest", "share", "kick", "revoke", "stop sharing"],
+  "clear-guest": ["guest", "share", "expired"],
 };
 
 const ROW_MIN_HEIGHT = 50;
@@ -322,6 +340,7 @@ function OpenCommandPaletteContent() {
   }, []);
 
   const activeThreadRef: ScopedThreadRef | null = activeRoute.threadRef;
+  const hasFiles = useVmThreadHasFiles(activeThreadRef) === true;
   const activeThread = useAtomValue(
     activeThreadRef
       ? environmentThreadShells.quietThreadShellAtom(activeThreadRef)
@@ -383,6 +402,14 @@ function OpenCommandPaletteContent() {
     serverEnvironment.createGuestShare.permissionAtom(activeThreadRef?.environmentId ?? null),
   );
   // Selected, so a provider status push that replaces the config leaves the palette alone.
+  const canOperateActiveThread = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
+  const guestShare = useGuestShareView(
+    activeThread?.environmentId ?? null,
+    activeThread?.guestShare,
+  );
   const shareWithGuestAllowed = useAtomValue(
     serverEnvironment.configValueAtom(activeThreadRef?.environmentId ?? null),
     (config) => canShareWithGuest(guestSharePermitted, config ?? undefined),
@@ -568,7 +595,9 @@ function OpenCommandPaletteContent() {
     if (activeThreadRef) {
       const threadActions = [
         ["agents", m(msg("Agents")), ["agents", "subagents", "workers"]],
-        ["files", m(msg("Go to file")), ["open", "files", "browse", "search"]],
+        ...(hasFiles
+          ? ([["files", m(msg("Go to file")), ["open", "files", "browse", "search"]]] as const)
+          : []),
         ["terminal", m(msg("Open terminal")), ["shell", "console"]],
         ["review", m(msg("Review changes")), ["diff", "git", "pull request", "merge request"]],
         ["copyThreadReference", m(msg("Copy PR link or thread")), ["mr", "reference", "clipboard"]],
@@ -590,6 +619,17 @@ function OpenCommandPaletteContent() {
           searchTerms: ["share", "guest", "invite", "link", "teammate"],
           run: () => openTabDetail("Chats", "ThreadGuestShare", activeThreadRef),
         });
+      }
+      if (guestShare !== null && canOperateActiveThread) {
+        actions.push(
+          ...guestShare.actions.map((action) => ({
+            key: action,
+            kind: "action" as const,
+            title: m(GUEST_SHARE_ACTION_LABELS[action]),
+            searchTerms: GUEST_SHARE_SEARCH_TERMS[action],
+            run: () => void runGuestShareAction(activeThreadRef, guestShare.shareId, action),
+          })),
+        );
       }
       if (
         canMoveWorkspace &&
@@ -671,7 +711,10 @@ function OpenCommandPaletteContent() {
     activeThreadRef,
     boringSidebarEnabled,
     canMoveWorkspace,
+    hasFiles,
     shareWithGuestAllowed,
+    canOperateActiveThread,
+    guestShare,
     canTriage,
     labelByEnvironmentId,
     m,

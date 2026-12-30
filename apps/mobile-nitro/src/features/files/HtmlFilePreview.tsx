@@ -1,3 +1,4 @@
+import { framedAssetUrl, HTML_NATIVE_REMOVE_WEBRTC_SCRIPT } from "@t3tools/shared/htmlRender";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
@@ -68,8 +69,9 @@ function HtmlPage(props: {
       {url === null ? null : (
         <WebView
           key={generation}
-          source={{ url }}
+          source={{ url: framedAssetUrl(url) }}
           opensLinksExternally
+          scriptBeforePage={HTML_NATIVE_REMOVE_WEBRTC_SCRIPT}
           onLoadEnd={() => {
             // Android ends a load that failed as well.
             if (failedGeneration.current === generation) return;

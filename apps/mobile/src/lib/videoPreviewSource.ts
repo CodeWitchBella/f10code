@@ -23,6 +23,7 @@ export type MediaVideoPreviewSource = {
           readonly _tag:
             | "attachment"
             | "media-file"
+            | "vm-workspace-file"
             | "draft-workspace-file"
             | typeof SOURCE_CONTROL_MEDIA_ASSET;
         }
@@ -44,10 +45,10 @@ export function mediaVideoThumbnailKey(source: MediaVideoPreviewSource): string 
       ? ["media-video", source.uri]
       : source.resource._tag === "attachment"
         ? ["media-video", source.environmentId, "attachment", source.resource.attachmentId]
-        : source.resource._tag === "media-file"
+        : source.resource._tag === "media-file" || source.resource._tag === "vm-workspace-file"
           ? [
               "media-video",
-              "media-file",
+              source.resource._tag,
               source.environmentId,
               source.resource.threadId,
               source.resource.path,

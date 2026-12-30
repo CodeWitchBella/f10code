@@ -1,9 +1,11 @@
 import { useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
+import { connectionHttpUnavailable } from "@t3tools/client-runtime/connection";
 import { MarkedText, messageFromError, translatableMessage } from "@t3tools/client-runtime/errors";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
+  HTTP_UNAVAILABLE_ASSET_URL_STATE,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
   EMPTY_ASSET_URL_ATOM,
@@ -18,6 +20,7 @@ import { msg, useMessages } from "gt-react-native";
 import { useState } from "react";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { VmPageBlockedHost } from "@t3tools/contracts/vm";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -55,8 +58,10 @@ export function useAssetUrlState(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
   revision?: string | null,
+  /** For a VM thread's page, whose answer names the hosts it is refused now. */
+  fresh = false,
 ): AssetUrlState {
-  return useDerivedAssetUrlState(environmentId, resource, revision, true);
+  return useDerivedAssetUrlState(environmentId, resource, revision, true, fresh);
 }
 
 /**
@@ -86,6 +91,7 @@ function useDerivedAssetUrlState(
   resource: AssetResource | null,
   revision: string | null | undefined,
   requiresConnection: boolean,
+  fresh = false,
 ): AssetUrlState {
   const fileAccessSession = useEnvironmentQuery(
     environmentId === null ? null : environmentSession.sessionStateAtom(environmentId),
@@ -101,14 +107,19 @@ function useDerivedAssetUrlState(
     },
     messages,
   );
-  const blocked = blockedAssetUrlState(resource, fileAccess);
   const preparedConnection = usePreparedConnection(environmentId);
+  const blocked = connectionHttpUnavailable(preparedConnection)
+    ? HTTP_UNAVAILABLE_ASSET_URL_STATE
+    : blockedAssetUrlState(resource, fileAccess);
   const connectionPhase = fileEnvironment.connection?.phase ?? "available";
   const result = useAtomValue(
     blocked !== null || environmentId === null || resource === null
       ? EMPTY_ASSET_URL_ATOM
       : revision === undefined
-        ? assetEnvironment.createUrl({ environmentId, input: { resource } })
+        ? (fresh ? assetEnvironment.createFreshUrl : assetEnvironment.createUrl)({
+            environmentId,
+            input: { resource },
+          })
         : revisionedAssetUrl({ environmentId, input: { resource }, revision }),
   );
   const shared =
@@ -171,6 +182,14 @@ export async function refreshAssetUrl(
   resource: AssetResource,
   signal?: AbortSignal,
 ): Promise<string | null> {
+  return (await refreshAssetUrlSuccess(environmentId, resource, signal))?.url ?? null;
+}
+
+async function refreshAssetUrlSuccess(
+  environmentId: EnvironmentId,
+  resource: AssetResource,
+  signal?: AbortSignal,
+) {
   const connectionAtom = environmentSession.preparedConnectionValueAtom(environmentId);
   if (appAtomRegistry.get(connectionAtom)._tag === "None") return null;
   const atom = assetEnvironment.createUrl({ environmentId, input: { resource } });
@@ -185,11 +204,13 @@ export async function refreshAssetUrl(
   const connection = appAtomRegistry.get(connectionAtom);
   if (connection._tag === "None") return null;
   const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
-  return state._tag === "Success" ? state.url : null;
+  return state._tag === "Success" ? state : null;
 }
 
 export interface AuthorizedAssetUrl {
   readonly url: string;
+  /** For a VM thread's page: the download-only hosts it is refused. */
+  readonly blockedHosts?: ReadonlyArray<VmPageBlockedHost> | undefined;
   readonly authorizedAt: number;
 }
 
@@ -218,7 +239,7 @@ const freshAssetUrlFamily = Atom.family((key: FreshAssetUrlKey) =>
       try: async (signal) =>
         key.environmentId === null
           ? null
-          : await refreshAssetUrl(key.environmentId, key.resource, signal).catch(() => null),
+          : await refreshAssetUrlSuccess(key.environmentId, key.resource, signal).catch(() => null),
       catch: (cause) =>
         new AssetUrlUnavailableError({
           ...(cause instanceof Error
@@ -227,10 +248,11 @@ const freshAssetUrlFamily = Atom.family((key: FreshAssetUrlKey) =>
           cause,
         }),
     }).pipe(
-      Effect.flatMap((url) =>
-        url
+      Effect.flatMap((asset) =>
+        asset
           ? Effect.map(Clock.currentTimeMillis, (authorizedAt): AuthorizedAssetUrl => ({
-              url,
+              url: asset.url,
+              blockedHosts: asset.blockedHosts,
               authorizedAt,
             }))
           : Effect.fail(

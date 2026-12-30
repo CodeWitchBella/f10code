@@ -37,6 +37,8 @@ import { preferencesAtom } from "../../state/preferences.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { Markdown } from "../markdown/Markdown.tsx";
+import type { MarkdownImagePolicy } from "../markdown/markdownDocument.ts";
+import { useImagePolicy } from "../markdown/useImagePolicy.ts";
 import { attachmentViewer } from "./attachmentViewer.ts";
 import { AudioFilePreview } from "./AudioFilePreview.tsx";
 import { DelimitedFilePreview } from "./DelimitedFilePreview.tsx";
@@ -102,8 +104,13 @@ const attachmentTextAtom = Atom.family((key: { readonly url: string; readonly ra
 export function ThreadAttachmentScreen() {
   const params = useRoute().params as DetailRoutes["ThreadAttachment"];
   const { attachment, environmentId, threadId } = params;
+  const imagePolicy = useImagePolicy({ environmentId, threadId });
   return "id" in attachment ? (
-    <AttachmentContent environmentId={environmentId} attachment={attachment} />
+    <AttachmentContent
+      environmentId={environmentId}
+      attachment={attachment}
+      imagePolicy={imagePolicy}
+    />
   ) : (
     <PendingRecording environmentId={environmentId} threadId={threadId} attachment={attachment} />
   );
@@ -163,6 +170,7 @@ function PendingRecording(
         environmentId={environmentId}
         attachment={opened ?? attachment}
         localAudioUrl={localUrl}
+        imagePolicy={null}
       />
     );
   }
@@ -189,6 +197,7 @@ function AttachmentContent(props: {
   readonly environmentId: AttachmentParams["environmentId"];
   readonly attachment: AttachmentParams["attachment"];
   readonly localAudioUrl?: string | null | undefined;
+  readonly imagePolicy: MarkdownImagePolicy | null;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -238,6 +247,7 @@ function AttachmentContent(props: {
         ) : (
           <AttachmentText
             url={url}
+            imagePolicy={props.imagePolicy}
             name={attachment.name}
             mimeType={attachment.mimeType}
             subtitle={subtitle}
@@ -261,7 +271,12 @@ function AttachmentContent(props: {
             }}
           />
           {viewer === "zip" ? (
-            <ZipArchiveView name={attachment.name} url={url} sizeBytes={attachment.sizeBytes} />
+            <ZipArchiveView
+              name={attachment.name}
+              url={url}
+              sizeBytes={attachment.sizeBytes}
+              imagePolicy={props.imagePolicy}
+            />
           ) : viewer === "image" ? (
             <FittedImage url={url} />
           ) : viewer === "pdf" ? (
@@ -287,6 +302,7 @@ function AttachmentContent(props: {
 }
 
 function AttachmentText(props: {
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly url: string;
   readonly name: string;
   readonly mimeType: string;
@@ -385,7 +401,7 @@ function AttachmentText(props: {
           <ListMessage icon="ellipsis" title={m(msg("Loading file..."))} />
         )
       ) : props.kind === "svg" && rendered ? (
-        <SvgFilePreview svg={content.text} />
+        <SvgFilePreview svg={content.text} hostFile={props.imagePolicy === null} />
       ) : table !== null && rendered ? (
         <DelimitedFilePreview table={table} />
       ) : props.kind === "markdown" && rendered ? (
@@ -398,7 +414,7 @@ function AttachmentText(props: {
               paddingRight: insets.right + 16,
             }}
           >
-            <Markdown text={content.text} />
+            <Markdown text={content.text} imagePolicy={props.imagePolicy} />
           </ScrollViewContent>
         </ScrollView>
       ) : (

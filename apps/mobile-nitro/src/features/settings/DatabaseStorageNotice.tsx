@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { databaseReclaimMinutes, type DatabaseStorageStatus } from "@t3tools/contracts/settings";
+import { databaseRepairCommand } from "@t3tools/shared/hostCommands";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 
@@ -30,23 +31,29 @@ export function DatabaseStorageNotice(props: { readonly targets: ReadonlyArray<S
       JSON.stringify(props.targets.map((target) => target.environmentId)),
     ),
   );
-  if (recommendations.length === 0) return null;
+  const visible = recommendations
+    .map((recommendation) => ({
+      ...recommendation,
+      command: databaseRepairCommand(recommendation.status.baseDir),
+    }))
+    .filter((recommendation) => recommendation.reclaimable || recommendation.command !== null);
+  if (visible.length === 0) return null;
   return (
     <GroupedSection
       title={m(msg("Reclaim database space"))}
       footer={m(
-        recommendations.every((recommendation) => recommendation.reclaimable)
+        visible.every((recommendation) => recommendation.reclaimable)
           ? msg("These databases still hold space freed by history cleanup.")
           : msg(
               "These databases still hold space freed by history cleanup. If a machine shows a command, run it there. It restarts the background service. Quit the desktop app first if it hosts the environment.",
             ),
       )}
     >
-      {recommendations.map(({ environmentId, status, reclaimable }) => {
+      {visible.map(({ environmentId, status, reclaimable, command }) => {
         const label =
           props.targets.find((target) => target.environmentId === environmentId)?.label ?? "";
         const amount = m(msg`${{ size: gib.format(status.reclaimableBytes / 1024 ** 3) }} GiB`);
-        return reclaimable ? (
+        return reclaimable || command === null ? (
           <ReclaimRow
             key={environmentId}
             environmentId={environmentId}
@@ -59,10 +66,10 @@ export function DatabaseStorageNotice(props: { readonly targets: ReadonlyArray<S
             key={environmentId}
             icon="doc.on.doc"
             title={label}
-            subtitle={status.compactCommand}
+            subtitle={command}
             subtitleLines={0}
             detail={amount}
-            onPress={() => copyText(status.compactCommand)}
+            onPress={() => copyText(command)}
           />
         );
       })}

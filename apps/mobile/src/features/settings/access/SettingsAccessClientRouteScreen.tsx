@@ -33,7 +33,7 @@ import { authEnvironment } from "../../../state/auth";
 import { readEnvironmentScope } from "../../../state/session";
 import { MatrixListRow } from "../components/EnvironmentMatrix";
 import { SettingsSection } from "../components/SettingsSection";
-import { runDeviceRevoke, useAccessClients } from "./accessClients";
+import { openNewPairingLink, runDeviceRevoke, useAccessClients } from "./accessClients";
 import { PairingLinkDetails } from "./PairingLinkDetails";
 import { PermissionTable } from "./PermissionTable";
 import { AccessPage } from "./SettingsAccessRouteScreen";
@@ -81,9 +81,7 @@ export function SettingsAccessClientRouteScreen({
               onRevoked={() => {
                 if (navigation.isFocused()) navigation.goBack();
               }}
-              onCreateLink={(environmentId) =>
-                navigation.navigate("SettingsPairingLink", { environmentId })
-              }
+              onCreateLink={(environmentId) => openNewPairingLink(navigation, environmentId)}
             />
           )}
         </>
@@ -116,7 +114,7 @@ function Client({
   const revokeOn = (device: DeviceRevocation, targets: ReadonlyArray<AccessEnvironment>) => {
     // What the confirmation names is what gets written, whatever arrives while it is open.
     const confirmed = { ...device, targets };
-    const copy = deviceRevocationCopy(confirmed, row, messages);
+    const copy = deviceRevocationCopy(confirmed, messages);
     void Dialog.confirm({
       title: copy.title,
       message: copy.message,
@@ -124,7 +122,7 @@ function Client({
       destructive: true,
       onConfirm: () =>
         void run(targets.length === 1 ? targets[0]!.environmentId : "all", () =>
-          runDeviceRevoke(confirmed, targets, () => {
+          runDeviceRevoke(confirmed, targets, row.places, () => {
             if (targets.length === row.places.length) leave();
           }),
         ),

@@ -1,7 +1,9 @@
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import { nativeMarkdown } from "../lib/nativeMarkdownStream";
 import { useGT } from "gt-react-native";
-import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { isValidElement, use, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { HostFilesContext, VmAllowlistContext } from "../lib/guestLoopback";
+import { blockedMediaUrl, guestMarkdownImageSource } from "../lib/markdownMediaSource";
 import { Platform, Share, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   EnrichedMarkdownText,
@@ -226,8 +228,28 @@ function codeBlockElement(
 }
 
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
-  const { renderImage, resolveImageSource, fileEmbedLabel } = props;
+  const { renderImage } = props;
+  const hostFiles = use(HostFilesContext);
+  const allowlist = use(VmAllowlistContext);
+  // Without a resolver the library loads whatever the text says.
+  const guestImageSource = useMemo(() => guestMarkdownImageSource(allowlist), [allowlist]);
+  const resolveImageSource = props.resolveImageSource ?? (hostFiles ? undefined : guestImageSource);
   const gt = useGT();
+  const drawsImages = renderImage !== undefined;
+  const embedLabel = props.fileEmbedLabel;
+  const fileEmbedLabel = useMemo(
+    () =>
+      hostFiles
+        ? embedLabel
+        : (href: string, standalone: boolean) => {
+            const url = blockedMediaUrl(href, { hostFiles, allowlist });
+            if (url === null) return embedLabel?.(href, standalone) ?? null;
+            return standalone && drawsImages
+              ? null
+              : gt`${{ url }} (this site isn't allowed in this thread)`;
+          },
+    [hostFiles, allowlist, embedLabel, drawsImages, gt],
+  );
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
   const mathEnabled = mathRenderingEnabled && !props.userMessage;
   // The library fills in {n}, {content} and {speech} itself when VoiceOver or TalkBack speaks.
@@ -298,7 +320,11 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const linkUrls = textLinkKey
     ? [...new Set([...parsedLinkUrls, ...textLinkKey.split("\n")])]
     : parsedLinkUrls;
-  const { linkVariants, linkPillContent } = useEnrichedLinkVariants(linkUrls, props, fileHrefs);
+  const { linkVariants, linkPillContent } = useEnrichedLinkVariants(
+    linkUrls,
+    fileEmbedLabel === props.fileEmbedLabel ? props : { ...props, fileEmbedLabel },
+    fileHrefs,
+  );
   const linkRecognition = useMemo(() => ({ text: textLinkRegex ?? undefined }), [textLinkRegex]);
   const [activeMenu, setActiveMenu] = useState<{
     url: string;

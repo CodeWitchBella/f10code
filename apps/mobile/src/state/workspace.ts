@@ -17,7 +17,6 @@ export const workspaceConnections = createWorkspaceConnectionAtoms({
 const environmentShellSummaryAtom = createEnvironmentShellSummaryAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   shellStateValueAtom: environmentShell.stateValueAtom,
-  leftOutEnvironmentIdsAtom: workspaceConnections.leftOutEnvironmentIdsAtom,
 });
 
 // A disconnected environment's retries also leave its shell synchronizing.

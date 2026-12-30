@@ -1,3 +1,4 @@
+import { resolvePullRequestCheckoutNotice } from "@t3tools/client-runtime/pull-request-checkout";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { trimMessageText } from "@t3tools/shared/model";
 import { changeRequestTermKind } from "../lib/changeRequestTerm";
@@ -17,6 +18,7 @@ import {
 import { threadFamilyRead, type ThreadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import { currentThreadGroup } from "@t3tools/client-runtime/state/thread-groups";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
+import { vmAccessLaunchRefusal } from "@t3tools/client-runtime/vm-access";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { CommandId, MessageId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -34,7 +36,7 @@ import * as Latch from "effect/Latch";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { type M, getMessages, msg, select } from "gt-react-native";
+import { type M, getMessages, msg } from "gt-react-native";
 
 import { createDebugLogger } from "../lib/debugLog";
 import type { DraftComposerAttachment } from "../lib/composerImages";
@@ -566,12 +568,12 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
                 branch: queuedMessage.creation.branch,
                 worktreePath: queuedMessage.creation.worktreePath,
                 pullRequestReference: queuedMessage.creation.pullRequestReference,
-                ...(queuedMessage.creation.startFromOrigin !== undefined
-                  ? { startFromOrigin: queuedMessage.creation.startFromOrigin }
-                  : {}),
                 ...(queuedMessage.creation.repositories !== undefined
                   ? { repositories: queuedMessage.creation.repositories }
                   : {}),
+                ...(queuedMessage.creation.localChanges === undefined
+                  ? {}
+                  : { includesLocalChanges: true }),
               },
             }
           : {}),
@@ -636,6 +638,7 @@ function recoveryDraftKey(queuedMessage: QueuedThreadMessage): string {
     : scopedThreadKey(queuedMessage.environmentId, queuedMessage.threadId);
 }
 
+/** The access goes in with the project: a draft without it could be sent with more than was chosen. */
 function stampRecoveryDraftProject(queuedMessage: QueuedThreadMessage, draftKey: string): void {
   if (!queuedMessage.creation) {
     return;
@@ -647,6 +650,7 @@ function stampRecoveryDraftProject(queuedMessage: QueuedThreadMessage, draftKey:
       createdAt: queuedMessage.createdAt,
     },
     ...(queuedMessage.creation.group ? { group: queuedMessage.creation.group } : {}),
+    vmAccess: queuedMessage.creation.vmAccess,
   });
 }
 
@@ -776,7 +780,10 @@ function reportCommandFailure(
   });
   return {
     action,
-    message: errorDisplayMessage(error, m) ?? m(msg("The message could not be sent.")),
+    message:
+      vmAccessLaunchRefusal(error, queuedMessage.creation?.vmAccess, m) ??
+      errorDisplayMessage(error, m) ??
+      m(msg("The message could not be sent.")),
     blockedByBackgroundWork: isBackgroundWorkRefusal(error),
   };
 }
@@ -1229,34 +1236,23 @@ export function createThreadOutboxDelivery(): {
       if (failure?.action === "restore")
         return yield* restoreQueuedMessage(persistedMessage, failure.message);
       if (!AsyncResult.isSuccess(checkout)) return yield* retryDelivery;
-      if (!checkout.value.worktreePath || !checkout.value.isOnPullRequestHead) {
-        const term = changeRequestTermKind(
+      // Web says the same and goes on: the VM can still work from the branch as it is.
+      const notice = resolvePullRequestCheckoutNotice(
+        checkout.value,
+        changeRequestTermKind(
           (
             sourceControlClients.findByChangeRequestUrl(creation.pullRequestReference) ??
             sourceControlClients.get(undefined)
           ).changeRequest,
-        );
-        return yield* restoreQueuedMessage(
-          persistedMessage,
-          m(
-            msg`${select(
-              { term },
-              {
-                mr: "The MR worktree has local changes and could not update to the MR head. Resolve them before trying again.",
-                cr: "The change request worktree has local changes and could not update to the change request head. Resolve them before trying again.",
-                other:
-                  "The PR worktree has local changes and could not update to the PR head. Resolve them before trying again.",
-              },
-            )}`,
-          ),
-        );
-      }
+        ),
+        m,
+      );
+      if (notice !== null) Dialog.alert(notice.title, notice.description);
       workspace = {
         ...creation,
         workspaceMode: "local",
         branch: checkout.value.branch,
-        worktreePath: checkout.value.worktreePath,
-        startFromOrigin: false,
+        worktreePath: null,
       };
     }
     launchedCreations.set(persistedMessage.messageId, { revision: deliveryRevision, workspace });
@@ -1286,7 +1282,6 @@ export function createThreadOutboxDelivery(): {
           workspaceMode: workspace.workspaceMode,
           branch: workspace.branch,
           worktreePath: workspace.worktreePath,
-          startFromOrigin: workspace.startFromOrigin ?? false,
           ...(workspace.repositories === undefined
             ? {}
             : { worktreeRepositories: workspace.repositories }),
@@ -1301,6 +1296,8 @@ export function createThreadOutboxDelivery(): {
                 ),
               }
             : {}),
+          ...(creation.vmAccess === undefined ? {} : { vmAccess: creation.vmAccess }),
+          ...(creation.localChanges === undefined ? {} : { localChanges: creation.localChanges }),
         },
         m,
       ),

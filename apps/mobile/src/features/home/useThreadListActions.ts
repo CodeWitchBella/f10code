@@ -1,3 +1,4 @@
+import { vmDeletionNotes } from "@t3tools/client-runtime/vm-access";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
@@ -18,6 +19,7 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
@@ -41,6 +43,7 @@ import {
   createThreadMovePlanner,
   threadDropLifecycle,
 } from "../threads/threadOrder";
+import { confirmDestructive, readGuestAccessLoss } from "../threads/guestShareActions";
 import { threadCanArchive } from "./threadArchive";
 import { resolveThreadTitleRename } from "../threads/thread-title-rename";
 import { useStableCallback } from "../../lib/useStableCallback";
@@ -250,17 +253,31 @@ function useThreadActionExecutor(
   return executeAction;
 }
 
+const readVmNotes = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
+  vmDeletionNotes(appAtomRegistry, orchestrationEnvironment.vmState, threads);
+
+type VmNotes = NonNullable<Awaited<ReturnType<typeof readVmNotes>>>;
+
+const deletionMessage = (m: M, thread: EnvironmentThreadShell, vmNotes: VmNotes) =>
+  [
+    m(
+      msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
+    ),
+    ...vmNotes.map((note) => m(note)),
+    ...readGuestAccessLoss("delete", [thread], m),
+  ].join("\n\n");
+
 // Hookless use* functions skip compilation, leaving their returned handlers unstable.
-function confirmThreadDeletion(
+async function confirmThreadDeletion(
   m: M,
   executeAction: (action: ThreadListAction, thread: EnvironmentThreadShell) => Promise<boolean>,
   thread: EnvironmentThreadShell,
 ) {
   if (!checkThreadOperationPermission(m, thread, actionFailureTitle(m, "delete"))) return;
   const title = m(msg("Delete thread?"));
-  const message = m(
-    msg`“${{ title: thread.title }}” will be permanently deleted, including its terminal history.`,
-  );
+  const vmNotes = await readVmNotes([thread]);
+  if (vmNotes === undefined) return;
+  const message = deletionMessage(m, thread, vmNotes);
   Dialog.confirm({
     title,
     message,
@@ -272,9 +289,34 @@ function confirmThreadDeletion(
   });
 }
 
+/** Archiving asks only where a guest or their waiting messages would be lost. */
+function confirmArchive(
+  m: M,
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  loss: ReadonlyArray<string>,
+) {
+  const count = threads.length;
+  return confirmDestructive({
+    title:
+      count === 1
+        ? m(msg`Archive thread "${{ title: threads[0]!.title }}"?`)
+        : m(
+            msg`${plural(
+              { count },
+              {
+                one: part`Archive ${{ count }} thread?`,
+                other: part`Archive ${{ count }} threads?`,
+              },
+            )}`,
+          ),
+    message: loss.join("\n\n"),
+    confirmText: m(msg({ context: "verb, thread action" })`Archive`),
+  });
+}
+
 export function useThreadListActions(): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
-  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
+  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => Promise<void>;
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -305,12 +347,16 @@ export function useThreadListActions(): {
     threads: ReadonlyArray<EnvironmentThreadShell>,
   ) => Promise<number>;
   readonly markThreadsUnread: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
-  readonly archiveThreads: (threads: ReadonlyArray<EnvironmentThreadShell>) => Promise<number>;
+  /** `onAgreed` runs once nothing is left to ask. */
+  readonly archiveThreads: (
+    threads: ReadonlyArray<EnvironmentThreadShell>,
+    onAgreed?: () => void,
+  ) => Promise<number>;
   readonly confirmDeleteThreads: (
     threads: ReadonlyArray<EnvironmentThreadShell>,
     onDeleted?: (deletedKeys: ReadonlySet<string>) => void,
     onSettled?: (deletedKeys: ReadonlySet<string>) => void,
-  ) => void;
+  ) => Promise<void>;
 } {
   const m = useMessages();
   const executeAction = useThreadActionExecutor();
@@ -336,7 +382,18 @@ export function useThreadListActions(): {
   const titleRegenerationInFlightThreadKeys = useRef(new Set<string>());
   const bulkDeleteInFlight = useRef(false);
 
-  const archiveThread = (thread: EnvironmentThreadShell) => executeAction("archive", thread);
+  const archiveThread = (thread: EnvironmentThreadShell): Promise<boolean> => {
+    // What can't be archived says why instead of asking first.
+    const loss =
+      hasThreadOperationPermission(thread) && threadCanArchive(thread.runtime)
+        ? readGuestAccessLoss("archive", [thread], m)
+        : [];
+    // A swiped row only plays its exit when the action starts at once.
+    if (loss.length === 0) return executeAction("archive", thread);
+    return confirmArchive(m, [thread], loss).then(
+      (agreed) => agreed && executeAction("archive", liveThread(thread)),
+    );
+  };
   const runUndoPlan = async (
     thread: EnvironmentThreadShell,
     action: "Settled" | "Snoozed" | "Unpinned",
@@ -1557,22 +1614,33 @@ export function useThreadListActions(): {
     return succeededCount;
   };
 
-  const archiveThreads = async (inputThreads: ReadonlyArray<EnvironmentThreadShell>) => {
-    const threads = deduplicateLiveThreads(inputThreads);
-    if (threads.length === 0) return 0;
-    const failures: string[] = [];
-    const eligible: EnvironmentThreadShell[] = [];
-    for (const thread of threads) {
-      if (!hasThreadOperationPermission(thread)) {
-        failures.push(m(msg("This connection cannot change threads.")));
-        continue;
-      }
-      if (!threadCanArchive(thread.runtime)) {
-        failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
-        continue;
-      }
-      eligible.push(thread);
+  const archiveThreads = async (
+    inputThreads: ReadonlyArray<EnvironmentThreadShell>,
+    onAgreed?: () => void,
+  ) => {
+    let failures: string[] = [];
+    const readEligible = () => {
+      failures = [];
+      return deduplicateLiveThreads(inputThreads).filter((thread) => {
+        if (!hasThreadOperationPermission(thread)) {
+          failures.push(m(msg("This connection cannot change threads.")));
+          return false;
+        }
+        if (!threadCanArchive(thread.runtime)) {
+          failures.push(m(msg("This thread is working. Interrupt it first, then try again.")));
+          return false;
+        }
+        return true;
+      });
+    };
+    let eligible = readEligible();
+    const loss = readGuestAccessLoss("archive", eligible, m);
+    if (loss.length > 0) {
+      if (!(await confirmArchive(m, eligible, loss))) return 0;
+      // A thread can start working while the question is open.
+      eligible = readEligible();
     }
+    onAgreed?.();
     if (eligible.length > 0) selectionHaptic();
     let succeededCount = 0;
     const refreshedEnvironments = new Set<EnvironmentThreadShell["environmentId"]>();
@@ -1615,7 +1683,7 @@ export function useThreadListActions(): {
     return succeededCount;
   };
 
-  const confirmDeleteThreads = (
+  const confirmDeleteThreads = async (
     inputThreads: ReadonlyArray<EnvironmentThreadShell>,
     onDeleted?: (deletedKeys: ReadonlySet<string>) => void,
     onSettled?: (deletedKeys: ReadonlySet<string>) => void,
@@ -1641,6 +1709,12 @@ export function useThreadListActions(): {
     let confirmRunning = false;
     const count = targets.length;
     const only = count === 1 ? targets[0]! : null;
+    const vmNotes = await readVmNotes(targets);
+    if (vmNotes === undefined) {
+      bulkDeleteInFlight.current = false;
+      onSettled?.(new Set());
+      return;
+    }
     Dialog.confirm({
       title:
         only !== null
@@ -1656,18 +1730,20 @@ export function useThreadListActions(): {
             ),
       message:
         only !== null
-          ? m(
-              msg`“${{ title: only.title }}” will be permanently deleted, including its terminal history.`,
-            )
-          : m(
-              msg`${plural(
-                { count },
-                {
-                  one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
-                  other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
-                },
-              )}`,
-            ),
+          ? deletionMessage(m, only, vmNotes)
+          : [
+              m(
+                msg`${plural(
+                  { count },
+                  {
+                    one: part`This ${{ count }} thread will be permanently deleted, including its terminal history.`,
+                    other: part`These ${{ count }} threads will be permanently deleted, including their terminal history.`,
+                  },
+                )}`,
+              ),
+              ...vmNotes.map((note) => m(note)),
+              ...readGuestAccessLoss("delete", targets, m),
+            ].join("\n\n"),
       confirmText: m(msg({ context: "verb, confirms deleting a thread" })`Delete`),
       destructive: true,
       onCancel: () => {
@@ -1793,7 +1869,7 @@ export function useArchivedThreadListActions(
   onCompleted: (thread: EnvironmentThreadShell) => void,
 ): {
   readonly unarchiveThread: (thread: EnvironmentThreadShell) => void;
-  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
+  readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => Promise<void>;
 } {
   const m = useMessages();
   const handleCompleted = (_action: ThreadListAction, thread: EnvironmentThreadShell) => {

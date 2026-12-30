@@ -782,6 +782,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         return (
           <ThreadListSettledShelfHeader
             count={item.count}
+            sharedThreads={item.sharedThreads}
             disabled={item.disabled}
             expanded={item.expanded}
             onToggle={toggleSettledShelf}

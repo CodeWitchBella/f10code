@@ -1,3 +1,6 @@
+import { RtcUnavailableNotice, useConnectionHttpUnavailable } from "../../rtc/RtcUnavailable";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
+import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -13,8 +16,10 @@ import {
   type PreviewStreamSelectMenu,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { PreviewStreamHostSetup } from "@t3tools/contracts/preview";
+import type { PreviewStreamHostSetup, PreviewStreamInstalling } from "@t3tools/contracts/preview";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import {
+  useEffect,
   useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
@@ -23,7 +28,7 @@ import {
   type Ref,
 } from "react";
 import { type M, getMessages, msg, useGT, useMessages } from "gt-react-native";
-import { Platform, Pressable, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { WebView } from "react-native-webview";
 import * as Clipboard from "expo-clipboard";
@@ -35,8 +40,10 @@ import { PdfPreview } from "../../components/PdfPreview";
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import { removeDocumentPickerCacheFiles } from "../../lib/composerImages";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
+import { uuidv4 } from "../../lib/uuid";
 import { usePreviewStreamAccess } from "../../state/preview";
 import { previewPromptText } from "./previewPromptText";
+import { createPreviewStreamRelay } from "./previewStreamRelay";
 
 import {
   previewStreamDocument,
@@ -61,6 +68,7 @@ type NativeStreamBridge = {
   /** Asks for fresh access after a refusal, once `delayMs` has passed. */
   readonly onRefused: (delayMs: number) => void;
   readonly onGone?: () => void;
+  readonly onPopup?: (tabId: string) => void;
   readonly onViewport?: (viewport: { readonly width: number; readonly height: number }) => void;
   /** The direction a drag scrolls the page, every few dozen pixels of it. */
   readonly onScrollDirection?: (direction: "up" | "down") => void;
@@ -129,9 +137,42 @@ function offerDownload(download: PreviewStreamDownload, m: M) {
 }
 
 const MAX_REFUSALS = 3;
+const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
+const CLIENT_ID = uuidv4();
 
-export function PreviewStreamWebView(
-  props: Omit<PreviewStreamConfiguration, "access" | "labels"> &
+export function PreviewStreamWebView(props: Parameters<typeof PreviewStreamWebViewOverHttp>[0]) {
+  return useConnectionHttpUnavailable(props.environmentId) ? (
+    <HttpPending compact={props.compact} />
+  ) : (
+    <PreviewStreamWebViewOverHttp {...props} />
+  );
+}
+
+/** A new encrypted connection carries no HTTP for a moment; one that never does lacks it. */
+function HttpPending({ compact }: { readonly compact?: boolean | undefined }) {
+  const [lacking, setLacking] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- times how long the connection has gone without HTTP
+  useEffect(() => {
+    const timer = setTimeout(() => setLacking(true), 10_000);
+    return () => clearTimeout(timer);
+  }, []);
+  return lacking ? <RtcUnavailableNotice /> : <Connecting compact={compact} />;
+}
+
+function Connecting({ compact }: { readonly compact?: boolean | undefined }) {
+  const gt = useGT();
+  return (
+    <View className="flex-1 items-center justify-center gap-4 px-6">
+      <AppActivityIndicator colorClassName="accent-icon" />
+      {compact ? null : (
+        <AppText className="text-sm text-foreground-muted">{gt`Connecting to browser...`}</AppText>
+      )}
+    </View>
+  );
+}
+
+function PreviewStreamWebViewOverHttp(
+  props: Omit<PreviewStreamConfiguration, "access" | "relay" | "clientId" | "labels"> &
     Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
       readonly environmentId: EnvironmentId;
       readonly paused?: boolean;
@@ -149,32 +190,13 @@ export function PreviewStreamWebView(
       />
     );
   }
+  if (props.compact || !error) return <Connecting compact={props.compact} />;
   return (
-    <View
-      className={
-        props.compact
-          ? "flex-1 items-center justify-center"
-          : "flex-1 items-center justify-center gap-4 px-6"
-      }
-    >
-      {props.compact || !error ? <AppActivityIndicator colorClassName="accent-icon" /> : null}
-      {!props.compact && (
-        <>
-          <AppText
-            selectable={!!error}
-            className={
-              error ? "text-center text-sm text-foreground-muted" : "text-sm text-foreground-muted"
-            }
-          >
-            {error || gt`Connecting to browser...`}
-          </AppText>
-          {error && (
-            <View className="items-center">
-              <Button label={gt`Retry`} tone="secondary" onPress={refresh} />
-            </View>
-          )}
-        </>
-      )}
+    <View className="flex-1 items-center justify-center gap-4 px-6">
+      <AppText selectable className="text-center text-sm text-foreground-muted">
+        {error}
+      </AppText>
+      <Button label={gt`Retry`} tone="secondary" onPress={refresh} />
     </View>
   );
 }
@@ -182,7 +204,7 @@ export function PreviewStreamWebView(
 function AuthorizedPreviewStream({
   ref,
   ...props
-}: Omit<PreviewStreamConfiguration, "labels"> & NativeStreamBridge) {
+}: Omit<PreviewStreamConfiguration, "relay" | "clientId" | "labels"> & NativeStreamBridge) {
   const gt = useGT();
   const [attempt, setAttempt] = useState(0);
   const [previousAccess, setPreviousAccess] = useState(props.access);
@@ -193,12 +215,16 @@ function AuthorizedPreviewStream({
   }
   const processRetried = useRef(false);
   const unauthorized = useRef(0);
+  const relay = props.access.rtc !== undefined;
   const configuration = JSON.stringify({
-    access: props.access,
+    // The bridge's address and its secret stay out of the page: React Native opens its sockets.
+    access: relay ? { httpBase: "", wsBase: "", query: {}, credentials: false } : props.access,
+    relay,
     threadId: props.threadId,
     tabId: props.tabId,
     interactive: props.interactive,
     background: props.background,
+    clientId: CLIENT_ID,
     labels: {
       page: gt`Browser page`,
       pageInput: gt`Browser page input`,
@@ -211,6 +237,7 @@ function AuthorizedPreviewStream({
       key={`${attempt}:${configuration}`}
       {...props}
       ref={ref}
+      access={props.access}
       configuration={configuration}
       onUnauthorized={() => {
         const refusals = ++unauthorized.current;
@@ -239,6 +266,7 @@ function AuthorizedPreviewStream({
 
 function PreviewStreamDocumentView({
   ref,
+  access,
   configuration,
   interactive,
   background,
@@ -246,6 +274,7 @@ function PreviewStreamDocumentView({
   pdfUri,
   onUnauthorized,
   onGone,
+  onPopup,
   onViewport,
   onScrollDirection,
   onControl,
@@ -255,6 +284,7 @@ function PreviewStreamDocumentView({
   onStreaming,
   onRecoverProcess,
 }: Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
+  readonly access: DeviceHubAccess;
   readonly configuration: string;
   readonly interactive: boolean;
   readonly background: string;
@@ -273,6 +303,8 @@ function PreviewStreamDocumentView({
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
+  const [installing, setInstalling] = useState<PreviewStreamInstalling | null>(null);
+  const setupCommand = hostSetup === null ? null : browserSetupCommand(hostSetup);
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const dialogRef = useRef<PreviewStreamControl["dialog"]>(null);
   const [promptText, setPromptText] = useState("");
@@ -299,6 +331,8 @@ function PreviewStreamDocumentView({
       .finally(() => setUploadingChooser((current) => (current === chooser ? null : current)));
   };
   const [selectMenu, setSelectMenu] = useState<PreviewStreamSelectMenu | null>(null);
+  const relay = useRef<ReturnType<typeof createPreviewStreamRelay> | null>(null);
+  const relayed = access.rtc !== undefined;
   const command = (input: PreviewStreamInput) =>
     webView.current?.injectJavaScript(
       `window.T3PreviewStream?.command(${JSON.stringify(input)}); true;`,
@@ -322,6 +356,7 @@ function PreviewStreamDocumentView({
     failed.current = true;
     clearBootstrapTimer();
     webView.current?.injectJavaScript("window.T3PreviewStream?.stop(); true;");
+    relay.current?.stop();
     onStreamingChange?.(false);
     setControl(null);
     setFileChooser(null);
@@ -333,6 +368,18 @@ function PreviewStreamDocumentView({
   const bootstrapTimedOut = useEffectEvent(() =>
     fail(messages(msg("Browser viewer could not start. Reconnect to try again."))),
   );
+  const makeRelay = useEffectEvent((view: WebView<object> | null) => {
+    const { rtc, wsBase } = access;
+    return rtc === undefined
+      ? null
+      : createPreviewStreamRelay(
+          (path) => rtc.webSocket(`${wsBase}${path}`),
+          (id, event) =>
+            view?.injectJavaScript(
+              `window.T3PreviewStream?.socketEvent(${id}, ${JSON.stringify(event)}); true;`,
+            ),
+        );
+  });
   const streamEnded = useEffectEvent(() => {
     onStreamingChange?.(false);
     onControl?.(null);
@@ -342,12 +389,16 @@ function PreviewStreamDocumentView({
   useLayoutEffect(() => {
     active.current = true;
     const view = webView.current;
+    const sockets = makeRelay(view);
+    relay.current = sockets;
     bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
     return () => {
       if (bootstrapTimer.current !== null) clearTimeout(bootstrapTimer.current);
       bootstrapTimer.current = null;
       active.current = false;
       view?.injectJavaScript("window.T3PreviewStream?.stop(); true;");
+      // Here and not by the page: the server must hear of it while the app still runs.
+      sockets?.stop();
       streamEnded();
     };
   }, []);
@@ -422,6 +473,7 @@ function PreviewStreamDocumentView({
             if (message === null) return;
             switch (message.type) {
               case "control": {
+                setInstalling(null);
                 setControl(message);
                 if (message.controller !== "you") setSelectMenu(null);
                 const previousDialog = dialogRef.current;
@@ -445,9 +497,19 @@ function PreviewStreamDocumentView({
                 fail(messages(msg("This tab was closed.")));
                 onGone?.();
                 return;
+              case "socket":
+                relay.current?.receive(message);
+                return;
+              case "popup":
+                onPopup?.(message.tabId);
+                return;
               case "hostSetup":
-                setHostSetup({ need: message.need, command: message.command });
+                setHostSetup(message);
                 fail(previewStreamHostSetupMessage(message, messages));
+                return;
+              case "installing":
+                clearBootstrapTimer();
+                setInstalling(message);
                 return;
               case "viewport":
                 onViewport?.(message);
@@ -459,10 +521,12 @@ function PreviewStreamDocumentView({
                 void Clipboard.setStringAsync(message.text).catch(() => undefined);
                 return;
               case "download":
-                offerDownload(message, messages);
+                if (!relayed) offerDownload(message, messages);
+                else Dialog.alert(messages(HTTP_UNAVAILABLE_MESSAGE));
                 return;
               case "fileChooser":
-                setFileChooser(message.chooser);
+                if (!relayed) setFileChooser(message.chooser);
+                else if (message.chooser) Dialog.alert(messages(HTTP_UNAVAILABLE_MESSAGE));
                 return;
               case "selectMenu":
                 setSelectMenu(message.menu);
@@ -551,7 +615,11 @@ function PreviewStreamDocumentView({
       ) : null}
       {!compact && control?.dialog ? (
         <View className="absolute inset-x-3 top-16 gap-3 rounded-xl border border-secondary-border bg-secondary p-4">
-          <AppText className="text-sm text-secondary-foreground">{control.dialog.message}</AppText>
+          <ScrollView className="max-h-48" nestedScrollEnabled>
+            <AppText className="text-sm text-secondary-foreground">
+              {control.dialog.message}
+            </AppText>
+          </ScrollView>
           {control.controller === "you" ? (
             <>
               {control.dialog.type === "prompt" ? (
@@ -637,24 +705,37 @@ function PreviewStreamDocumentView({
         >
           {status === "connecting" ? <AppActivityIndicator colorClassName="accent-icon" /> : null}
           {compact ? null : (
-            <AppText
-              accessibilityLiveRegion="polite"
-              className="text-center text-sm text-foreground-muted"
-            >
-              {status === "error" ? error : gt`Connecting to browser...`}
-            </AppText>
+            <View className="gap-1">
+              <AppText
+                accessibilityLiveRegion="polite"
+                className="text-center text-sm text-foreground-muted"
+              >
+                {status === "error"
+                  ? error
+                  : installing === null
+                    ? gt`Connecting to browser...`
+                    : installing.unpacking
+                      ? gt`Unpacking the browser that shows this page. The page opens by itself.`
+                      : gt`Downloading the browser that shows this page. The page opens by itself.`}
+              </AppText>
+              {status === "connecting" && installing?.unpacking === false ? (
+                <AppText className="text-center text-sm tabular-nums text-foreground-muted">
+                  {gt`${{ downloaded: megabytes(installing.downloadedBytes) }} of ${{ total: megabytes(installing.totalBytes) }} MB`}
+                </AppText>
+              ) : null}
+            </View>
           )}
-          {status === "error" && hostSetup && !compact ? (
+          {status === "error" && setupCommand !== null && !compact ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt`Copy ${{ command: hostSetup.command }}`}
+              accessibilityLabel={gt`Copy ${{ command: setupCommand }}`}
               className="w-full flex-row items-center gap-2 rounded-xl border border-secondary-border bg-secondary px-4 py-3"
               onPress={() => {
-                void Clipboard.setStringAsync(hostSetup.command).catch(() => undefined);
+                void Clipboard.setStringAsync(setupCommand).catch(() => undefined);
               }}
             >
               <AppText selectable className="flex-1 font-mono text-sm text-secondary-foreground">
-                {hostSetup.command}
+                {setupCommand}
               </AppText>
               <AppText className="text-xs text-foreground-muted">
                 {gt({ context: "verb" })`Copy`}

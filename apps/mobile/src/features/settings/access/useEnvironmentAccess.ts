@@ -9,7 +9,7 @@ import {
 } from "@t3tools/client-runtime/environment-access";
 import { AuthAccessReadScope, AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/distribution";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages } from "gt-react-native";
@@ -19,7 +19,6 @@ import { environmentCatalog } from "../../../connection/catalog";
 import { authEnvironment } from "../../../state/auth";
 import { useEnvironmentPresentation } from "../../../state/presentation";
 import { useEnvironmentQuery } from "../../../state/query";
-import { relayEnvironmentDiscovery } from "../../../state/relay";
 import {
   environmentSession,
   useEnvironmentScope,
@@ -61,7 +60,6 @@ export function useEnvironmentAccess(environmentId: EnvironmentId) {
       messages,
     ),
     pairingDenial: managedCapabilityDenial(config?.managedPolicy, "remoteClients", messages),
-    approvalRequired: config?.settings.requireConnectDeviceApproval,
   };
 }
 
@@ -74,9 +72,6 @@ export function usePairingShareOptions(
   const entry = useAtomValue(environmentCatalog.catalogValueAtom).entries.get(environmentId);
   const { presentation } = useEnvironmentPresentation(environmentId);
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
-  const connectHttpBaseUrl = useAtomValue(
-    relayEnvironmentDiscovery.stateValueAtom,
-  ).environments.get(environmentId)?.environment.endpoint.httpBaseUrl;
   if (credential === null || entry === undefined) return [];
   return pairingShareOptions(
     {
@@ -85,7 +80,6 @@ export function usePairingShareOptions(
           entry,
           directEndpoints: presentation?.serverConfig?.directEndpoints,
           prepared,
-          connectHttpBaseUrl,
         },
         messages,
       ),

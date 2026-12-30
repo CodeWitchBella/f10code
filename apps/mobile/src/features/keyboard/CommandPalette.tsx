@@ -9,6 +9,11 @@ import {
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
+import {
+  GUEST_SHARE_ACTION_LABELS,
+  type GuestShareAction,
+} from "@t3tools/client-runtime/state/guest-share";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 import {
   foldSearchQuery,
@@ -58,6 +63,12 @@ import { readNewThreadProject } from "../../state/new-thread-project";
 import { environmentPresentations } from "../../state/presentation";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useThreadSearch } from "../../state/queries";
+import { useVmThreadHasFiles } from "../../state/threadFiles";
+import {
+  GUEST_SHARE_ACTION_ICONS,
+  runGuestShareAction,
+  useGuestShareView,
+} from "../threads/guestShareActions";
 import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
 import { useCanShareWithGuest } from "../threads/useCanShareWithGuest";
 import { useCanMoveThreads } from "../../state/threadHandoff";
@@ -71,6 +82,7 @@ import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-targ
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
 import { useWorkspaceEnvironments } from "../../state/workspace";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
@@ -117,6 +129,14 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   terminal: "terminal",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
+  shareWithGuest: "person.badge.plus",
+  ...GUEST_SHARE_ACTION_ICONS,
+};
+
+const GUEST_SHARE_SEARCH_TERMS: Record<GuestShareAction, ReadonlyArray<string>> = {
+  "revoke-guest-link": ["guest", "share", "close", "stop sharing"],
+  "remove-guest": ["guest", "share", "kick", "revoke", "stop sharing"],
+  "clear-guest": ["guest", "share", "expired"],
 };
 
 function itemIcon(item: CommandPaletteItem): AppSymbolName {
@@ -251,6 +271,7 @@ export function CommandPalette(props: {
 }) {
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
@@ -260,6 +281,7 @@ export function CommandPalette(props: {
   const threads = usePaletteThreadShells();
   const activeThreadRef = parseActiveThreadPath(props.pathname);
   const activeThread = useQuietThreadShell(activeThreadRef);
+  const hasFiles = useVmThreadHasFiles(activeThreadRef) === true;
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const boringSidebarEnabled = useAtomValue(mobilePreferencesAtom, (prefs) =>
@@ -322,6 +344,14 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
+  const canOperateActiveThread = useEnvironmentScope(
+    activeThreadRef?.environmentId ?? null,
+    AuthOrchestrationOperateScope,
+  );
+  const guestShare = useGuestShareView(
+    activeThread?.environmentId ?? null,
+    activeThread?.guestShare,
+  );
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
@@ -482,7 +512,9 @@ export function CommandPalette(props: {
     }
     if (activeThreadRef) {
       const threadActions = [
-        ["files", gt`Go to file`, ["open", "files", "browse", "search"]],
+        ...(hasFiles
+          ? ([["files", gt`Go to file`, ["open", "files", "browse", "search"]]] as const)
+          : []),
         ["agents", gt`Agents`, ["subagents", "agents", "workers"]],
         ["terminal", gt`Open terminal`, ["shell", "console"]],
         ["review", gt`Review changes`, ["diff", "git", "pull request", "merge request"]],
@@ -505,6 +537,17 @@ export function CommandPalette(props: {
           searchTerms: ["share", "guest", "invite", "link", "teammate"],
           run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
         });
+      }
+      if (guestShare !== null && canOperateActiveThread) {
+        actions.push(
+          ...guestShare.actions.map((action) => ({
+            key: action,
+            kind: "action" as const,
+            title: m(GUEST_SHARE_ACTION_LABELS[action]),
+            searchTerms: GUEST_SHARE_SEARCH_TERMS[action],
+            run: () => void runGuestShareAction(activeThreadRef, guestShare.shareId, action),
+          })),
+        );
       }
       if (
         canMoveWorkspace &&
@@ -607,8 +650,11 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    canOperateActiveThread,
+    guestShare,
     canMoveThreads,
     canMoveWorkspace,
+    hasFiles,
     navigation,
     projects,
     sidebarOrderedProjects,
@@ -619,6 +665,7 @@ export function CommandPalette(props: {
     threads,
     triageEnvironmentId,
     gt,
+    m,
   ]);
   const rankedMessageKeys = useMemo(() => {
     const subjectByKey = new Map(

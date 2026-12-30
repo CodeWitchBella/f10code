@@ -1,4 +1,9 @@
-import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
+import { vmBranchNotice, vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
+import {
+  supportsVmLocalChanges,
+  vmLocalChangesLaunch,
+  vmLocalChangesOption,
+} from "@t3tools/client-runtime/vm-local-changes";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -14,7 +19,7 @@ import { scopedProjectKey } from "../../lib/scopedEntities";
 import { connectionTone } from "../connection/connectionTone";
 import { runtimeConnectionErrorText } from "../connection/environmentStatusText";
 import { AppBar } from "../../components/ui/AppBar";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { AuthFilesystemReadScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -25,6 +30,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -48,17 +54,19 @@ import { ComposerInlineControl } from "../../components/ComposerToolbar";
 
 import {
   composerAttachmentUploadBlockReason,
-  composerAttachmentsStillUploading,
   composerAttachmentUploadsAtom,
 } from "../../state/composer-attachment-uploads";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
 
+import { VmMentionNotice } from "../vm-access/VmMentionNotice";
 import {
+  changeComposerDraftVmAccess,
   clearComposerDraftContent,
   flushComposerDrafts,
   getComposerDraftSnapshot,
@@ -68,10 +76,15 @@ import {
 } from "../../state/use-composer-drafts";
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
 import { readNewThreadProject } from "../../state/new-thread-project";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  AgentsUnavailableNotice,
+  useAgentsUnavailable,
+} from "../../components/AgentsUnavailableNotice";
 import { ProjectCloneBanner } from "./ProjectCloneBanner";
 import {
   describeUnavailableModelSelection,
@@ -88,12 +101,9 @@ import {
   nextEnvironmentId,
   useHardwareKeyboardCommand,
 } from "../keyboard/hardwareKeyboardCommands";
-import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
 import { resolveDraftProjectSelection } from "./new-task-project-selection";
-import {
-  resolveNewTaskBranchLabel,
-  resolveNewTaskWorkspaceLabel,
-} from "./new-task-context-presentation";
+import { resolveNewTaskBranchLabel } from "./new-task-context-presentation";
+import { useRefreshBranchesOnFocus } from "./use-refresh-branches-on-focus";
 import {
   handedShareIdAtom,
   incomingShareImports,
@@ -117,10 +127,9 @@ const HEADING_PROJECT_SLOT = "\uE000";
 
 function NewTaskWorkspaceIcon(props: {
   readonly workspaceMode: "local" | "worktree";
-  readonly worktreePath: string | null;
   readonly size: number;
 }) {
-  if (props.workspaceMode === "local" && props.worktreePath === null) {
+  if (props.workspaceMode === "local") {
     return (
       <SymbolView
         name="folder"
@@ -183,12 +192,95 @@ function DraftGroupNote(props: {
   );
 }
 
+const NO_BRANCH_STATE = Atom.make(null);
+
+/** Says what the thread's VM won't get of the project folder, or offers to include it. */
+function VmBranchNotice(props: {
+  readonly draftKey: string | null;
+  readonly includesLocalChanges: boolean;
+  readonly disabled: boolean;
+  readonly project: EnvironmentProject;
+  readonly branch: string | null;
+  readonly workspaceMode: "local" | "worktree";
+  readonly pullRequest: boolean;
+}) {
+  const m = useMessages();
+  const branch = props.pullRequest ? null : props.branch;
+  const state = useAtomValue(
+    branch === null || props.project.workspaceRoot === ""
+      ? NO_BRANCH_STATE
+      : vcsEnvironment.vmBranchState({
+          environmentId: props.project.environmentId,
+          cwd: props.project.workspaceRoot,
+          branch,
+        }),
+  );
+  const notice = vmBranchNotice({ workspaceMode: props.workspaceMode, branch, state }, m);
+  const { draftKey, includesLocalChanges: selected } = props;
+  const { environmentId, workspaceRoot } = props.project;
+  const canReadFiles = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const supported =
+    supportsVmLocalChanges(useEnvironmentServerConfig(environmentId)) && canReadFiles;
+  const localState = useAtomValue(
+    !supported || workspaceRoot === ""
+      ? NO_BRANCH_STATE
+      : vcsEnvironment.vmLocalChanges({ environmentId, cwd: workspaceRoot }),
+  );
+  const option = vmLocalChangesOption(
+    {
+      supported,
+      state: localState,
+      selected,
+      branch: props.branch,
+      workspaceMode: props.workspaceMode,
+      pullRequest: props.pullRequest,
+    },
+    m,
+  );
+  const change = (on: boolean) => {
+    if (draftKey === null) return;
+    const branch = on ? option?.startsFrom : props.branch;
+    if (branch === undefined) return;
+    updateComposerDraftSettings(draftKey, {
+      workspaceSelection: {
+        mode: props.workspaceMode,
+        branch,
+        worktreePath: null,
+        ...(on ? { includesLocalChanges: true } : {}),
+      },
+    });
+  };
+  return (
+    <>
+      {notice === null || selected ? null : (
+        <Text className="px-4 pt-1 text-xs text-foreground-muted">{notice}</Text>
+      )}
+      {option === null || draftKey === null ? null : (
+        <View className="flex-row items-center gap-3 px-4 pt-1">
+          <View className="flex-1 gap-0.5">
+            <Text className="text-sm text-foreground">{option.label}</Text>
+            {option.detail === null ? null : (
+              <Text className="text-xs text-foreground-muted">{option.detail}</Text>
+            )}
+          </View>
+          <ThemedSwitch
+            accessibilityLabel={option.label}
+            {...(option.detail === null ? {} : { accessibilityHint: option.detail })}
+            disabled={props.disabled || (!selected && option.startsFrom === undefined)}
+            onValueChange={change}
+            value={selected}
+          />
+        </View>
+      )}
+    </>
+  );
+}
+
 export function NewTaskDraftScreen(props: {
   readonly initialProjectRef?: {
     readonly environmentId?: string;
     readonly projectId?: string;
     readonly branch?: string | null;
-    readonly worktreePath?: string | null;
     readonly cloning?: boolean;
   };
   readonly draftId?: string;
@@ -231,6 +323,7 @@ export function NewTaskDraftScreen(props: {
     selectedProject?.environmentId ?? null,
   );
   const environmentConnected = connectionState === "connected";
+  const agentsUnavailable = useAgentsUnavailable(selectedProject?.environmentId ?? null);
   const canOperate = useEnvironmentScope(
     selectedProject?.environmentId ?? null,
     AuthOrchestrationOperateScope,
@@ -298,16 +391,6 @@ export function NewTaskDraftScreen(props: {
         m,
       )
     : null;
-  const attachmentsUploading =
-    environmentConnected &&
-    selectedProject !== null &&
-    composerAttachmentsStillUploading({
-      environmentId: selectedProject.environmentId,
-      attachments: flow.attachments,
-      serverConfig: selectedEnvironmentServerConfig,
-      states: uploadStates,
-    });
-  const queuesInsteadOfStarting = !environmentConnected || attachmentsUploading;
   const promptInputRef = useRef<ComposerEditorHandle>(null);
   const loadedBranchesProjectKeyRef = useRef<string | null>(null);
   const [isReturningToProjectPicker, setIsReturningToProjectPicker] = useState(false);
@@ -515,13 +598,11 @@ export function NewTaskDraftScreen(props: {
             setProject(directProject, props.group);
             return;
           }
-          // Checkout completed before mount; local mode reuses it while worktree mode would create another.
           updateComposerDraftSettings(flow.draftKey, {
             workspaceSelection: {
               mode: "local",
               branch: props.initialProjectRef.branch,
-              worktreePath: props.initialProjectRef.worktreePath ?? null,
-              startFromOrigin: false,
+              worktreePath: null,
             },
           });
         }
@@ -603,49 +684,31 @@ export function NewTaskDraftScreen(props: {
     loadBranches();
   }, [loadBranches, selectedProject]);
 
+  const defaultBranchUnknown =
+    flow.isGitRepoKnown &&
+    flow.isGitRepo &&
+    !flow.isScratchDraft &&
+    !flow.branchesLoading &&
+    !flow.availableBranches.some((branch) => branch.isDefault);
+  useRefreshBranchesOnFocus(
+    defaultBranchUnknown ? selectedProject?.environmentId : undefined,
+    selectedProject?.workspaceRoot,
+    "vm",
+  );
+
   const selectedEnvironmentLabel =
     flow.environments.find(
       (environment) => environment.environmentId === flow.selectedEnvironmentId,
     )?.environmentLabel ?? gt`Environment`;
-  const availableCurrentBranchName =
-    flow.availableBranches.find((branch) => branch.current)?.name ??
-    flow.availableBranches.find((branch) => branch.isDefault)?.name ??
-    null;
-  const selectedBranchName = resolveProjectThreadCreationBranch({
-    workspaceMode: flow.workspaceMode,
-    selectedBranch:
-      flow.selectedBranchName ??
-      (flow.workspaceMode === "worktree" ? availableCurrentBranchName : null),
-    currentCheckoutBranch: flow.currentCheckoutBranchName,
-  });
   const selectedBranchLabel = resolveNewTaskBranchLabel(
     {
-      branchName: selectedBranchName,
-      startFromOrigin: flow.startFromOrigin,
+      branchName: flow.selectedBranchName,
       workspaceMode: flow.workspaceMode,
       pullRequestReference: flow.pullRequestReference,
     },
     m,
   );
-  const workspaceLabel = resolveNewTaskWorkspaceLabel(
-    {
-      workspaceMode: flow.workspaceMode,
-      worktreePath: flow.selectedWorktreePath,
-    },
-    m,
-  );
-  const changeDraft = (text: string) => {
-    flow.setPrompt(text);
-    if (flow.workspaceMode !== "worktree" || flow.pullRequestReference) return;
-    createWorktreeWhileTyping(
-      appAtomRegistry,
-      vcsEnvironment,
-      selectedEnvironmentServerConfig,
-      flow.selectedProject,
-      selectedBranchName,
-      flow.startFromOrigin,
-    );
-  };
+  const workspaceLabel = vmOnlyWorkspaceLabel(flow.workspaceMode, m);
   const showBranchLoading =
     environmentConnected && flow.branchesLoading && flow.availableBranches.length === 0;
 
@@ -688,7 +751,8 @@ export function NewTaskDraftScreen(props: {
         selectedProject.id,
       ) ?? flow.selectedModel;
     const workspaceSelection = flow.resolveWorkspaceSelection(draft.workspaceSelection);
-    const workspaceMode = workspaceSelection.mode;
+    const needsBranch =
+      !flow.isScratchDraft && workspaceSelection.pullRequestReference === undefined;
     const selectedBranchName = workspaceSelection.branch;
     const initialMessageText = draft.text.trim();
 
@@ -697,7 +761,7 @@ export function NewTaskDraftScreen(props: {
       !modelSelection ||
       (initialMessageText.length === 0 && draft.attachments.length === 0) ||
       flow.submitting ||
-      (workspaceMode === "worktree" && flow.isGitRepo && !selectedBranchName)
+      (needsBranch && flow.isGitRepo && !selectedBranchName)
     ) {
       return null;
     }
@@ -751,9 +815,30 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
 
-    const message = flow.buildPendingTaskMessage(creationMetadata, {
-      currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
-    });
+    const supportsLocalChanges = supportsVmLocalChanges(selectedEnvironmentServerConfig);
+    const { refusal, localChanges } = vmLocalChangesLaunch(
+      {
+        supported: supportsLocalChanges,
+        state: supportsLocalChanges
+          ? appAtomRegistry.get(
+              vcsEnvironment.vmLocalChanges({
+                environmentId: selectedProject.environmentId,
+                cwd: selectedProject.workspaceRoot,
+              }),
+            )
+          : null,
+        selected: workspaceSelection.includesLocalChanges === true,
+        branch: selectedBranchName,
+        workspaceMode: workspaceSelection.mode,
+        pullRequest: false,
+      },
+      m,
+    );
+    if (refusal !== undefined) {
+      Dialog.alert(gt`Could not include the project folder's changes`, refusal);
+      return null;
+    }
+    const message = flow.buildPendingTaskMessage(creationMetadata, localChanges);
     if (!message) {
       return null;
     }
@@ -804,9 +889,10 @@ export function NewTaskDraftScreen(props: {
         ? gt`Wait for the project clone to finish.`
         : flow.submitting
           ? gt`Starting the thread…`
-          : flow.workspaceMode === "worktree" &&
+          : !flow.isScratchDraft &&
+              flow.pullRequestReference === undefined &&
               (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
-            ? gt`Choose a base branch before creating a worktree.`
+            ? gt`Choose a branch for the VM first.`
             : null
       : gt`Wait for shared content to finish importing.`;
   const chooseProject = () => {
@@ -818,7 +904,7 @@ export function NewTaskDraftScreen(props: {
     navigation.navigate("NewTaskProject", { incomingShareId: props.incomingShareId });
   };
   const openContextPicker = (
-    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskRepositories",
+    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskVmAccess",
   ) => {
     if (isComposerInteractionLocked) {
       return;
@@ -995,25 +1081,33 @@ export function NewTaskDraftScreen(props: {
     </View>
   );
 
+  const accessChanged = flow.vmAccess !== undefined;
+  const accessControl = (
+    <ComposerInlineControl
+      accessibilityLabel={accessChanged ? gt`VM access, changed for this thread` : gt`VM access`}
+      chevronDirection="right"
+      disabled={isComposerInteractionLocked}
+      icon="globe"
+      label={
+        accessChanged
+          ? gt({
+              context: "closed access menu of a VM thread that differs from its project",
+            })`Access · Changed`
+          : gt({ context: "noun, what a VM may reach" })`Access`
+      }
+      maxWidth="100%"
+      onPress={() => openContextPicker("NewTaskVmAccess")}
+      selected={accessChanged}
+    />
+  );
   const startsNewWorktree = flow.workspaceMode === "worktree";
-  const offersRepositoryChoice =
-    startsNewWorktree && (flow.worktreeRepositoryChoices?.length ?? 0) > 0;
   const workspaceControls = (
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
       <ComposerInlineControl
-        accessibilityHint={
-          flow.workspaceMode === "local"
-            ? gt`Switches to a new worktree`
-            : gt`Switches to the current checkout`
-        }
         accessibilityLabel={workspaceLabel}
-        disabled={isComposerInteractionLocked || !(flow.isGitRepo || flow.tracksGitRepositories)}
+        disabled={isComposerInteractionLocked || !flow.isGitRepo}
         renderIcon={(size) => (
-          <NewTaskWorkspaceIcon
-            workspaceMode={flow.workspaceMode}
-            worktreePath={flow.selectedWorktreePath}
-            size={size}
-          />
+          <NewTaskWorkspaceIcon workspaceMode={flow.workspaceMode} size={size} />
         )}
         label={workspaceLabel}
         maxWidth="100%"
@@ -1021,47 +1115,22 @@ export function NewTaskDraftScreen(props: {
         showChevron={false}
       />
 
-      {offersRepositoryChoice ? (
-        <View className="min-w-0 shrink">
-          <ComposerInlineControl
-            accessibilityHint={gt`Chooses the repositories the new worktree holds`}
-            accessibilityLabel={gt`Repositories in the new worktree: ${{ selection: flow.worktreeRepositorySelection.label }}`}
-            chevronDirection="right"
-            disabled={isComposerInteractionLocked}
-            icon="folder.badge.plus"
-            label={flow.worktreeRepositorySelection.label}
-            maxWidth="100%"
-            onPress={() => {
-              flow.refreshWorktreeRepositoryChoices();
-              openContextPicker("NewTaskRepositories");
-            }}
-            {...(flow.worktreeRepositorySelection.needsChoice ? { tone: "warning" as const } : {})}
-          />
-        </View>
-      ) : null}
-      {startsNewWorktree && !flow.isGitRepo ? (
-        <View className="min-h-8 min-w-0 shrink justify-center px-2">
-          <Text className="text-sm text-foreground-muted" numberOfLines={1}>
-            <T>Each repository starts from its own default branch</T>
-          </Text>
-        </View>
-      ) : (
-        <View className="min-w-0 shrink">
-          <ComposerInlineControl
-            accessibilityLabel={
-              startsNewWorktree
-                ? gt`Base branch: ${{ branch: selectedBranchLabel }}`
-                : gt`Branch: ${{ branch: selectedBranchLabel }}`
-            }
-            chevronDirection="right"
-            disabled={isComposerInteractionLocked || !flow.isGitRepo}
-            icon="arrow.triangle.branch"
-            label={showBranchLoading ? gt`Loading branches…` : selectedBranchLabel}
-            maxWidth="100%"
-            onPress={() => openContextPicker("NewTaskBranch")}
-          />
-        </View>
-      )}
+      <View className="min-w-0 shrink">
+        <ComposerInlineControl
+          accessibilityLabel={
+            startsNewWorktree
+              ? gt`Base branch: ${{ branch: selectedBranchLabel }}`
+              : gt`Branch: ${{ branch: selectedBranchLabel }}`
+          }
+          chevronDirection="right"
+          disabled={isComposerInteractionLocked || !flow.isGitRepo}
+          icon="arrow.triangle.branch"
+          label={showBranchLoading ? gt`Loading branches…` : selectedBranchLabel}
+          maxWidth="100%"
+          onPress={() => openContextPicker("NewTaskBranch")}
+        />
+      </View>
+      {accessControl}
     </View>
   );
 
@@ -1092,7 +1161,42 @@ export function NewTaskDraftScreen(props: {
         </View>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
-      {flow.canChooseWorkspace ? workspaceControls : null}
+      {agentsUnavailable !== null ? (
+        <View className="px-1 pt-2">
+          <AgentsUnavailableNotice state={agentsUnavailable} />
+        </View>
+      ) : flow.canChooseWorkspace ? (
+        <>
+          {workspaceControls}
+          <VmBranchNotice
+            project={selectedProject}
+            branch={flow.selectedBranchName}
+            workspaceMode={flow.workspaceMode}
+            pullRequest={flow.pullRequestReference !== undefined}
+            draftKey={flow.draftKey}
+            includesLocalChanges={flow.includesLocalChanges}
+            disabled={isComposerInteractionLocked}
+          />
+        </>
+      ) : (
+        <View className="flex-row px-2">{accessControl}</View>
+      )}
+      {agentsUnavailable !== null || isComposerInteractionLocked ? null : (
+        <View className="-mx-3 pt-2">
+          <VmMentionNotice
+            draftKey={flow.draftKey}
+            target={{
+              kind: "draft",
+              environmentId: selectedProject.environmentId,
+              projectId: selectedProject.id,
+              change: flow.vmAccess,
+              onChange: (change) => {
+                if (flow.draftKey !== null) changeComposerDraftVmAccess(flow.draftKey, change);
+              },
+            }}
+          />
+        </View>
+      )}
     </View>
   );
 
@@ -1137,7 +1241,7 @@ export function NewTaskDraftScreen(props: {
       runtimeMode: flow.runtimeMode,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       branch: flow.selectedBranchName,
-      worktreePath: flow.selectedWorktreePath,
+      worktreePath: null,
       createdAt: creationMetadata.createdAt,
     },
     m,
@@ -1146,9 +1250,7 @@ export function NewTaskDraftScreen(props: {
     <>
       <ThreadScreenBinding
         environmentId={selectedProject.environmentId}
-        header={
-          <DraftThreadHeader thread={thread} project={selectedProject} cwd={flow.workspaceCwd} />
-        }
+        header={<DraftThreadHeader thread={thread} project={selectedProject} />}
         draftMode={{
           content: heroViewport,
           controls: draftControls,
@@ -1160,11 +1262,7 @@ export function NewTaskDraftScreen(props: {
         selectedThread={thread}
         selectedThreadDetailRef={null}
         contentPresentation={{ kind: "ready" }}
-        screenTone={connectionTone(
-          connectionState,
-          environmentRuntime?.connectionAwaitingApproval === true,
-          m,
-        )}
+        screenTone={connectionTone(connectionState, m)}
         connectionError={
           environmentRuntime ? runtimeConnectionErrorText(environmentRuntime, m) : null
         }
@@ -1195,13 +1293,15 @@ export function NewTaskDraftScreen(props: {
         onRemoveQueuedEditAttachment={() => {}}
         projectWorkspaceRoot={selectedProject.workspaceRoot}
         threadCwd={flow.workspaceCwd}
+        // The first message starts the VM the thread works in; until then it has no files.
+        filesCwd={null}
         selectedThreadQueueCount={0}
         queuedMessages={[]}
         dispatchingMessageId={null}
         serverConfig={selectedEnvironmentServerConfig}
         usesAutomaticContentInsets
         onOpenConnectionEditor={() => navigation.navigate("Connections")}
-        onChangeDraftMessage={changeDraft}
+        onChangeDraftMessage={flow.setPrompt}
         onPickDraftMedia={handlePickMedia}
         onPickDraftFiles={handlePickFiles}
         onNativePasteImages={handleNativePasteImages}

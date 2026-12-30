@@ -1,6 +1,8 @@
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
+import { resolveGuestFileLink } from "@t3tools/shared/fileLinks";
 import { fileBasename } from "@t3tools/shared/path";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { VM_WORKSPACE_PATH } from "@t3tools/contracts/vm";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import type { MarkdownFileContextMenu } from "../../native/SelectableMarkdownText.types";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
@@ -18,6 +20,10 @@ import {
 export interface FileChipTarget {
   readonly fullPath?: string;
   readonly relativePath?: string;
+  /** The path is a VM guest's, so the host can't save or share it. */
+  readonly guest?: true;
+  /** What the file viewer opens for a guest's path; without it, it can't. */
+  readonly file?: string;
 }
 
 export function fileChipClipboardPath(
@@ -31,10 +37,23 @@ export function fileChipClipboardPath(
 export function resolveFileChipTarget(
   href: string,
   workspaceRoot: string | null | undefined,
+  hostFiles: boolean,
   homeDirectory?: string,
 ): FileChipTarget | null {
   const presentation = resolveMarkdownLinkPresentation(href);
   if (presentation.kind !== "file") return null;
+  if (!hostFiles) {
+    const { path, relativePath, file } = resolveGuestFileLink(
+      presentation.path,
+      workspaceRoot ?? VM_WORKSPACE_PATH,
+    );
+    return {
+      guest: true,
+      fullPath: path,
+      ...(relativePath === null ? {} : { relativePath }),
+      ...(file === null ? {} : { file }),
+    };
+  }
   const path = resolveFileLinkPath(workspaceRoot, presentation.path, homeDirectory);
   if (path === null) return null;
   const relativePath = resolveWorkspaceRelativeFilePath(workspaceRoot, path);
@@ -52,7 +71,7 @@ export function resolveFileChipTarget(
 
 function fileChipMetadata(target: FileChipTarget) {
   const path = target.fullPath ?? target.relativePath;
-  if (!path) return null;
+  if (!path || target.guest) return null;
   const name = fileBasename(path);
   const dot = name.lastIndexOf(".");
   const mimeType = dot < 0 ? null : hostPreviewMimeTypeFromExtension(name.slice(dot));
@@ -88,7 +107,9 @@ export function fileChipMenu(
       ...(target.relativePath
         ? [{ id: "copy-relative-path", title: resolve(msg("Copy relative path")) }]
         : []),
-      { id: "open-file", title: resolve(msg("Open in file viewer")) },
+      ...(target.guest && target.file === undefined
+        ? []
+        : [{ id: "open-file", title: resolve(msg("Open in file viewer")) }]),
       ...(libraryKind !== null
         ? [
             {

@@ -1134,3 +1134,132 @@ export function preparedMarkdown(
   }
   return prepare(text);
 }
+
+/** What of a text's images may load on its own, and what a link in place of another says. */
+export interface MarkdownImagePolicy {
+  readonly mayLoad: (url: string) => boolean;
+  readonly blockedLabel: (url: string) => string;
+}
+
+/** Not drawn, but `!` and `[` around it make no image. */
+const ZERO_WIDTH_SPACE = "\u200B";
+
+/**
+ * What of the document is in a fenced block for the Android renderer for certain, as `[start, end)`.
+ * It draws code as written, with no image, so this text can stay as it is, to be read and copied.
+ * The rules are those of `renderBlocks` in HybridT3MarkdownView.kt, not CommonMark's. After the
+ * first line that is hard to tell, nothing more counts as code.
+ */
+function nativeCodeRanges(markdown: string): ReadonlyArray<readonly [number, number]> {
+  const ranges: Array<readonly [number, number]> = [];
+  let fence: { readonly marker: string; readonly start: number } | null = null;
+  let html = false;
+  let offset = 0;
+  for (const line of markdown.split("\n")) {
+    const start = offset;
+    offset += line.length + 1;
+    // Kotlin and JavaScript trim different characters, so other than ASCII ones count for neither.
+    const text = line.replace(/[^\x21-\x7E]/g, "");
+    if (fence !== null) {
+      if (text.length < fence.marker.length || text !== fence.marker[0]!.repeat(text.length)) {
+        continue;
+      }
+      ranges.push([fence.start, start]);
+      if (!/^[ \t]*[`~]+[ \t]*\r?$/.test(line)) return ranges;
+      fence = null;
+      continue;
+    }
+    if (/^[ \t]*\r?$/.test(line)) {
+      html = false;
+      continue;
+    }
+    if (/^(?:```|~~~)/.test(text)) {
+      // An indented fence may be in indented code, and one with a pipe in a table.
+      const marker = /^ {0,3}(`{3,}|~{3,})[^|]*$/.exec(line)?.[1];
+      if (html || marker === undefined) return ranges;
+      fence = { marker, start: offset };
+    } else if (/^<(?:[!?]|(?:script|pre|style|textarea)\b)/i.test(text)) {
+      return ranges;
+    } else if (text.startsWith("<")) {
+      html = true;
+    }
+  }
+  if (fence !== null) ranges.push([fence.start, markdown.length]);
+  return ranges;
+}
+
+/**
+ * The document with links in place of the images its thread may not load: the native renderer
+ * fetches every image it finds, with no hook to refuse one. The renderer finds images by its own
+ * rules, so this can't rely on reading the text as it does. The only `![` left outside its code
+ * blocks are those of allowed images, in a form that it can read in one way only.
+ */
+export function markdownWithBlockedImages(markdown: string, policy: MarkdownImagePolicy): string {
+  const source = markdownWithHtmlImages(markdown);
+  if (!source.includes("![")) return source;
+  const scan = mediaScanSource(source);
+  const hasDefinitions = source.includes("]:");
+  const definitions = hasDefinitions
+    ? collectReferenceDefinitions(scan.split(/\r?\n/))
+    : new Map<string, string>();
+  const codeRanges = nativeCodeRanges(source);
+  const inCode = (index: number) =>
+    codeRanges.some(([start, end]) => index >= start && index < end);
+  let out = "";
+  const append = (text: string) => {
+    if (out.endsWith("!") && text.startsWith("[")) out += ZERO_WIDTH_SPACE;
+    out += text;
+  };
+  let cursor = 0;
+  const copyTo = (end: number) => {
+    append(
+      source
+        .slice(cursor, end)
+        .replace(/!(?=\[)/g, (mark, index: number) =>
+          inCode(cursor + index) ? mark : mark + ZERO_WIDTH_SPACE,
+        ),
+    );
+    cursor = end;
+  };
+  visitMarkdownLines(scan, (line, lineStart, code) => {
+    if (code || !line.includes("![") || inCode(lineStart)) return;
+    let pos = 0;
+    while (pos < line.length) {
+      if (line[pos] === "`") {
+        const ticks = /^`+/.exec(line.slice(pos))![0].length;
+        const close = line.indexOf("`".repeat(ticks), pos + ticks);
+        pos = close >= 0 ? close + ticks : pos + ticks;
+        continue;
+      }
+      const parsed = parseMarkdownImageAt(line, pos, definitions);
+      if (parsed === null) {
+        pos += 1;
+        continue;
+      }
+      const { alt, url } = parsed.image;
+      const allowed = allowedImageDestination(url, hasDefinitions);
+      copyTo(lineStart + pos);
+      if (policy.mayLoad(allowed)) {
+        out += `![${alt.replace(/[\\[\]|`\s]+/g, " ").trim()}](<${allowed}>)`;
+      } else {
+        const label = WEB_DESTINATION.test(url) ? policy.blockedLabel(url) : alt || url;
+        append(mediaMarkdown(label, mediaDestination(url), "link"));
+      }
+      pos = parsed.end;
+      cursor = lineStart + pos;
+    }
+  });
+  copyTo(source.length);
+  return out;
+}
+
+/**
+ * An image address with nothing in it that ends the image early for the renderer. With reference
+ * definitions, an image cut short would be the definition with its alt text for a name, so nothing
+ * may cut it: neither a table cell nor emphasis that began before it.
+ */
+function allowedImageDestination(url: string, withDefinitions: boolean): string {
+  const escape = (char: string) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`;
+  const destination = mediaDestination(url).replace(/[\\`[]/g, escape);
+  return withDefinitions ? destination.replace(/[*_~]/g, escape) : destination;
+}

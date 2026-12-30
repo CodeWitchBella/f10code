@@ -38,12 +38,12 @@ import {
   EnvironmentMachineSymbol,
 } from "../../../components/EnvironmentMachineSymbol";
 import { PermissionTable } from "./PermissionTable";
-import { AccessSettingsSection } from "./AccessSettings";
 import {
   CLIENT_ICONS,
   confirmRevokeOthers,
   refreshAccess,
-  reviewAccessRequest,
+  isGatewayEnvironment,
+  openNewPairingLink,
   useAccessClients,
 } from "./accessClients";
 
@@ -98,15 +98,15 @@ export function SettingsAccessRouteScreen({
         <>
           <UnreadAccess environments={environments} />
           <Clients {...access} />
-          <AccessSettingsSection environments={online}>
+          <SettingsSection separated title={gt`Settings`}>
             <ListRow
               icon="person.crop.circle"
               label={gt`Your permissions`}
               {...(summary === null ? {} : { detail: messages(summary) })}
               onPress={() => pushSettingsPage(navigation, "SettingsAccessPermissions")}
             />
-          </AccessSettingsSection>
-          <RevokeOthers environments={environments} deviceKey={access.deviceKey} />
+          </SettingsSection>
+          <RevokeOthers environments={environments} />
         </>
       )}
     </AccessPage>
@@ -182,11 +182,7 @@ function Clients({ environments, rows }: ReturnType<typeof useAccessClients>) {
         />
       )}
       note={(row) => row.note}
-      onOpen={(row) =>
-        row.kind === "request"
-          ? void reviewAccessRequest(row)
-          : pushSettingsPage(navigation, "SettingsAccessClient", { clientKey: row.key })
-      }
+      onOpen={(row) => pushSettingsPage(navigation, "SettingsAccessClient", { clientKey: row.key })}
       {...(footer.length === 0 ? {} : { footer: footer.join("\n") })}
     >
       {empty === null ? null : (
@@ -206,8 +202,7 @@ function NewPairingLink(props: { readonly environments: ReadonlyArray<AccessEnvi
   const gt = useGT();
   const navigation = useNavigation();
   const label = gt`New pairing link`;
-  const open = (environmentId: EnvironmentId) =>
-    navigation.navigate("SettingsPairingLink", { environmentId });
+  const open = (environmentId: EnvironmentId) => openNewPairingLink(navigation, environmentId);
   const [first, ...rest] = props.environments;
   if (first === undefined) return null;
   if (rest.length === 0) {
@@ -239,14 +234,14 @@ function NewPairingLink(props: { readonly environments: ReadonlyArray<AccessEnvi
   );
 }
 
-function RevokeOthers(props: {
-  readonly environments: ReadonlyArray<AccessEnvironment>;
-  readonly deviceKey: string | null;
-}) {
+function RevokeOthers(props: { readonly environments: ReadonlyArray<AccessEnvironment> }) {
   const gt = useGT();
   const messages = useMessages();
   const [busy, setBusy] = useState(false);
-  const targets = otherClientsTargets(props.environments, props.deviceKey);
+  // A gateway's revoke ends guests too, which its Devices page says first.
+  const targets = otherClientsTargets(
+    props.environments.filter(({ environmentId }) => !isGatewayEnvironment(environmentId)),
+  );
   if (targets.length === 0 && !busy) return null;
   return (
     <SettingsSection>

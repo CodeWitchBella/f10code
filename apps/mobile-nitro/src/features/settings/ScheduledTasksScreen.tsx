@@ -1,3 +1,4 @@
+import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { useAtomValue } from "@effect/atom-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import {
@@ -13,12 +14,15 @@ import {
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { nextLocalHour } from "@t3tools/client-runtime/scheduled-task-time-zone";
 import { weekdayShortLabel } from "@t3tools/client-runtime/weekday-label";
+import {
+  scheduledTaskBranch,
+  scheduledTaskWorkspaceStrategy,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import {
   SCHEDULED_TASK_TEMPLATES,
   type ScheduledTaskTemplate,
 } from "@t3tools/client-runtime/scheduled-task-templates";
-import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   SCHEDULED_TASK_SEND_MODE_COPY,
   SCHEDULED_TASK_SEND_MODES,
@@ -30,7 +34,11 @@ import {
   atomCommandFailureMessage,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import {
+  webhookAddress,
+  WEBHOOK_URL_HIDDEN_LABEL,
+  WEBHOOKS_OFF_LABEL,
+} from "@t3tools/client-runtime/webhook-address";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { ProjectId, trimAsciiWhitespace, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -49,7 +57,6 @@ import {
   resolveProjectProviderInstanceEnabled,
   resolveReportedProviderEnabled,
 } from "@t3tools/contracts/settings";
-import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
@@ -84,7 +91,6 @@ import {
   editDraft,
   readScheduledTaskEditorSession,
   rebaseScheduledTaskEditorSession,
-  resolveWorktreeBranchLabel,
   scheduledTaskEditorAtom,
   setScheduledTaskEditorSession,
   unbindDraftFromThread,
@@ -249,6 +255,10 @@ function EnvironmentTasks(props: { readonly target: SettingsTarget; readonly now
             {task.blockedByPolicy ? (
               <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
                 {task.blockedByPolicy}
+              </Text>
+            ) : task.schedule.type === "webhook" && data?.webhookAddress === null ? (
+              <Text fontSize={14} color={theme.secondary} numberOfLines={2}>
+                {m(WEBHOOKS_OFF_LABEL)}
               </Text>
             ) : null}
             {task.lastRunError ? (
@@ -548,12 +558,15 @@ function ScheduledTaskEditor(props: {
 
   const selectedProject = projects.find((project) => project.id === draft.projectId) ?? null;
 
-  const automaticBaseRef = draft.workspace === "worktree" && !trimAsciiWhitespace(draft.baseRef);
-  const automaticBaseRefCwd = automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null;
-  const automaticBaseRefs = useScheduledTaskBranches(environmentId, automaticBaseRefCwd, "");
-  const worktreeBaseRef = scheduledTaskWorktreeBaseRef(draft.baseRef, automaticBaseRefs.branches);
-  const automaticBaseRefLoading =
-    automaticBaseRefCwd !== null && !automaticBaseRefs.loaded && automaticBaseRefs.error === null;
+  const automaticBranchCwd = trimAsciiWhitespace(draft.branch)
+    ? null
+    : (selectedProject?.workspaceRoot ?? null);
+  const automaticBranches = useScheduledTaskBranches(environmentId, automaticBranchCwd, "");
+  const branch = scheduledTaskBranch(draft.branch, automaticBranches.branches);
+  const automaticBranchLoading =
+    automaticBranchCwd !== null && !automaticBranches.loaded && automaticBranches.error === null;
+  // Until then a new branch's base would save as `main`. A failed lookup falls back to it.
+  const waitsForBranch = automaticBranchLoading && draft.workspace === "new-branch";
 
   const deliveryLabel = m(msg({ context: "how a scheduled task sends its prompt" })`Delivery`);
   const deliveryMode = m(SCHEDULED_TASK_SEND_MODE_COPY[draft.sendMode].label);
@@ -581,7 +594,6 @@ function ScheduledTaskEditor(props: {
 
   // Bumped when the form replaces text programmatically (e.g. webhook prompt or project switch).
   const [promptRevision, setPromptRevision] = useState(0);
-  const [checkoutPathRevision, setCheckoutPathRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const submissionPending = useRef(false);
 
@@ -608,8 +620,7 @@ function ScheduledTaskEditor(props: {
       threadId: null,
       modelSelection: nextModel,
       modelSelectionIsExplicit: false,
-      baseRef: "",
-      checkoutPath: "",
+      branch: "",
     };
     setScheduledTaskEditorSession({
       key: sessionKey,
@@ -617,7 +628,6 @@ function ScheduledTaskEditor(props: {
       draft: nextDraft,
       base: nextDraft,
     });
-    setCheckoutPathRevision((revision) => revision + 1);
   };
 
   const save = async () => {
@@ -633,7 +643,7 @@ function ScheduledTaskEditor(props: {
       submissionPending.current ||
       saving ||
       environmentUnavailable ||
-      automaticBaseRefLoading
+      waitsForBranch
     )
       return;
     const sendWebhookSettings = cannotInheritWebhookSettings(
@@ -698,12 +708,11 @@ function ScheduledTaskEditor(props: {
       !currentDraft.prompt.trim() ||
       currentDraft.projectId === null ||
       !currentDraft.modelSelection ||
-      !planned ||
-      (currentDraft.workspace === "existing_worktree" && !currentDraft.checkoutPath.trim())
+      !planned
     ) {
       void showAlert(
         m(msg("Incomplete task")),
-        m(msg("Add a name, prompt, project, model, valid schedule, and checkout path if needed.")),
+        m(msg("Add a name, prompt, project, model, and valid schedule.")),
       );
       return;
     }
@@ -732,16 +741,11 @@ function ScheduledTaskEditor(props: {
       ...(currentDraft.sendMode === (task?.sendMode ?? "queue")
         ? {}
         : { sendMode: currentDraft.sendMode }),
-      workspaceStrategy:
-        currentDraft.workspace === "root"
-          ? { type: "root" }
-          : currentDraft.workspace === "existing_worktree"
-            ? { type: "existing_worktree", worktreePath: currentDraft.checkoutPath.trim() }
-            : {
-                type: "worktree",
-                baseRef: worktreeBaseRef,
-                startFromOrigin: currentDraft.startFromOrigin,
-              },
+      workspaceStrategy: scheduledTaskWorkspaceStrategy({
+        mode: currentDraft.workspace,
+        branch: currentDraft.branch,
+        resolvedBranch: branch,
+      }),
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, currentDraft.runtimeMode) ??
         currentDraft.runtimeMode,
@@ -912,7 +916,6 @@ function ScheduledTaskEditor(props: {
                       modelSelectionIsExplicit: keepsExplicitModel,
                     };
                   });
-                  setCheckoutPathRevision((revision) => revision + 1);
                 }}
               />
             )
@@ -1036,76 +1039,32 @@ function ScheduledTaskEditor(props: {
       <GroupedSection title={m(msg("Workspace"))}>
         <ValueRow
           label={m(msg("Run in"))}
-          value={
-            draft.workspace === "worktree"
-              ? m(msg("New worktree"))
-              : draft.workspace === "root"
-                ? m(msg("Project checkout"))
-                : m(msg("Specific checkout"))
-          }
+          value={vmOnlyWorkspaceLabel(draft.workspace === "new-branch" ? "worktree" : "local", m)}
           chevron="down"
           disabled={disabled}
           menu={
             <MenuOverlay
-              items={[
-                {
-                  id: "worktree",
-                  title: m(msg("New worktree")),
-                  group: "workspace",
-                  on: draft.workspace === "worktree",
-                },
-                {
-                  id: "root",
-                  title: m(msg("Project checkout")),
-                  group: "workspace",
-                  on: draft.workspace === "root",
-                },
-                {
-                  id: "existing_worktree",
-                  title: m(msg("Specific checkout")),
-                  group: "workspace",
-                  on: draft.workspace === "existing_worktree",
-                },
-              ]}
+              items={(["new-branch", "existing-branch"] as const).map((mode) => ({
+                id: mode,
+                title: vmOnlyWorkspaceLabel(mode === "new-branch" ? "worktree" : "local", m),
+                group: "workspace",
+                on: draft.workspace === mode,
+              }))}
               onSelect={(id) => {
-                if (id === "worktree" || id === "root" || id === "existing_worktree") {
+                if (id === "new-branch" || id === "existing-branch") {
                   updateDraft((current) => ({ ...current, workspace: id }));
                 }
               }}
             />
           }
         />
-        {draft.workspace === "worktree" ? (
-          <ValueRow
-            key="base-branch"
-            label={m(msg("Base branch"))}
-            value={resolveWorktreeBranchLabel(
-              {
-                branchName: automaticBaseRefLoading ? null : worktreeBaseRef,
-                startFromOrigin: draft.startFromOrigin,
-              },
-              m,
-            )}
-            chevron="right"
-            disabled={disabled || draft.projectId === null}
-            onPress={() => navigation.push("ScheduledTaskBranch")}
-          />
-        ) : null}
-        {draft.workspace === "existing_worktree" ? (
-          <FormField
-            key={`checkout:${checkoutPathRevision}:${base.checkoutPath}`}
-            label={m(msg("Checkout path"))}
-            placeholder="/path/to/worktree"
-            defaultValue={draft.checkoutPath}
-            disabled={disabled}
-            onChange={(checkoutPath) =>
-              updateDraft((current) => ({
-                ...current,
-                checkoutPath: resolvePastedPath(current.checkoutPath, checkoutPath),
-              }))
-            }
-          />
-        ) : null}
+        <ValueRow
+          label={m(msg("Branch"))}
+          value={automaticBranchLoading ? m(msg("Loading…")) : branch}
+          chevron="right"
+          disabled={disabled || draft.projectId === null}
+          onPress={() => navigation.push("ScheduledTaskBranch")}
+        />
       </GroupedSection>
       <GroupedSection
         title={m(msg({ context: "noun, section heading" })`Schedule`)}
@@ -1366,7 +1325,7 @@ function ScheduledTaskEditor(props: {
           busy={saving}
           disabled={
             disabled ||
-            automaticBaseRefLoading ||
+            waitsForBranch ||
             // The server refuses an enabled webhook task under this policy.
             (draft.enabled && draft.schedule.mode === "webhook" && webhookDenial !== undefined)
           }
@@ -1389,8 +1348,9 @@ function WebhookScheduleDetails(props: {
   const [rotating, setRotating] = useState(false);
   const connection = useAtomValue(environmentSession.preparedConnectionValueAtom(environmentId));
   const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
+  const list = AsyncResult.getOrElse(useAtomValue(tasksAtom(environmentId)), () => null);
   const webhook = task?.schedule.type === "webhook" ? task.webhook : undefined;
-  const resolved = webhook ? webhookAddress(webhook, httpBaseUrl, m) : null;
+  const resolved = webhook ? webhookAddress(webhook, list?.webhookAddress, httpBaseUrl, m) : null;
   const rotate = async (id: ScheduledTask["id"]) => {
     const choice = await showAlert(
       m(msg("Rotate URL?")),
@@ -1423,7 +1383,11 @@ function WebhookScheduleDetails(props: {
       </Text>
       {task === null || resolved === null ? (
         <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-          {m(msg("Save the task to get its webhook URL."))}
+          {m(
+            task?.schedule.type === "webhook"
+              ? WEBHOOK_URL_HIDDEN_LABEL
+              : msg("Save the task to get its webhook URL."),
+          )}
         </Text>
       ) : (
         <>

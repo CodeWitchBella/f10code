@@ -28,12 +28,10 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
 import { PermissionTable } from "./PermissionTable.tsx";
-import { AccessSettingsSection } from "./AccessSettings.tsx";
 import {
   CLIENT_ICONS,
   confirmRevokeOthers,
   refreshAccess,
-  reviewAccessRequest,
   useAccessClients,
 } from "./accessClients.ts";
 import { ActionRow, Note, SettingsPage } from "./controls.tsx";
@@ -65,7 +63,7 @@ export function AccessScreen() {
         <>
           <UnreadAccess environments={environments} />
           <Clients {...access} />
-          <AccessSettingsSection environments={online}>
+          <GroupedSection separated title={m(msg("Settings"))}>
             <MatrixListRow
               leading={<Icon name="person.crop.circle" size={22} color={theme.icon} />}
               title={m(msg("Your permissions"))}
@@ -73,8 +71,8 @@ export function AccessScreen() {
               chevron
               onPress={() => navigation.push("AccessPermissions")}
             />
-          </AccessSettingsSection>
-          <RevokeOthers environments={environments} deviceKey={access.deviceKey} />
+          </GroupedSection>
+          <RevokeOthers environments={environments} />
         </>
       )}
     </AccessPage>
@@ -159,11 +157,7 @@ function Clients({ environments, rows }: ReturnType<typeof useAccessClients>) {
         />
       )}
       note={(row) => row.note}
-      onOpen={(row) =>
-        row.kind === "request"
-          ? reviewAccessRequest(row)
-          : navigation.push("AccessClient", { clientKey: row.key })
-      }
+      onOpen={(row) => navigation.push("AccessClient", { clientKey: row.key })}
       {...(footer.length === 0 ? {} : { footer: footer.join("\n") })}
     >
       {empty === null ? null : <MatrixListRow key="empty" dimmed title={m(empty)} />}
@@ -206,14 +200,11 @@ function NewPairingLink(props: { readonly environments: ReadonlyArray<AccessEnvi
   );
 }
 
-function RevokeOthers(props: {
-  readonly environments: ReadonlyArray<AccessEnvironment>;
-  readonly deviceKey: string | null;
-}) {
+function RevokeOthers(props: { readonly environments: ReadonlyArray<AccessEnvironment> }) {
   const m = useMessages();
   const theme = useTheme();
   const [busy, setBusy] = useState(false);
-  const targets = otherClientsTargets(props.environments, props.deviceKey);
+  const targets = otherClientsTargets(props.environments);
   if (targets.length === 0 && !busy) return null;
   return (
     <GroupedSection>

@@ -16,6 +16,8 @@ import {
   htmlRenderThemeMessage,
   type HtmlRenderReference,
   type HtmlRenderTheme,
+  framedAssetUrl,
+  HTML_NATIVE_REMOVE_WEBRTC_SCRIPT,
 } from "@t3tools/shared/htmlRender";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { msg } from "gt-i18n";
@@ -138,9 +140,10 @@ function HtmlRenderFrame(props: {
     >
       <WebView
         key={generation}
-        source={{ url: props.uri + htmlRenderThemeFragment(initialTheme) }}
+        source={{ url: framedAssetUrl(props.uri) + htmlRenderThemeFragment(initialTheme) }}
         layout={{ flex: 1 }}
         opensLinksExternally
+        scriptBeforePage={HTML_NATIVE_REMOVE_WEBRTC_SCRIPT}
         nested={props.nested}
         scrollEnabled={!props.nested || overflow.x || overflow.y}
         injectedScript={(props.nested ? OVERFLOW_SCRIPT : "") + HTML_RENDER_NATIVE_SELECTION_SCRIPT}

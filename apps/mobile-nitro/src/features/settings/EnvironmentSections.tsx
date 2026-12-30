@@ -1,16 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   canRemoveRoute,
-  ConnectionOnboarding,
   type ConnectionRoute,
   connectionRouteAddress,
   connectionRouteId,
   connectionRouteLabelText,
   connectionRoutes,
   isLearned,
-  isPairedOverConnect,
-  isRelayLearnedRoute,
-  signsInThroughConnect,
 } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -19,9 +15,10 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
+import { managedUpdatesDenial, gatewayUpdateNotice } from "@t3tools/client-runtime/contract-labels";
 import { serverUpdateFailureText, splitMoreInfoLink } from "@t3tools/client-runtime/state/server";
 import {
+  AuthAccessReadScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -29,19 +26,18 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
-import {
-  environmentCatalog,
-  environmentPresentations,
-  pairRouteDirectly,
-} from "../../state/environments.ts";
+import { environmentCatalog, environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useOptionalAtomValue } from "../../state/optionalAtom.ts";
 import {
+  authEnvironment,
   describeOutdatedServer,
   environmentSession,
   serverEnvironment,
@@ -76,8 +72,6 @@ export function RoutesSection(props: { readonly environmentId: EnvironmentId }) 
   );
   const presentation = useAtomValue(environmentPresentations.presentationAtom(props.environmentId));
   const [armed, setArmed] = useState<string | null>(null);
-  const [pairing, setPairing] = useState<string | null>(null);
-  const [pairFailure, setPairFailure] = useState<string | null>(null);
   if (entry === undefined) return null;
   const routes = connectionRoutes(entry);
   const ids = routes.map((route) => connectionRouteId(route.target));
@@ -89,23 +83,6 @@ export function RoutesSection(props: { readonly environmentId: EnvironmentId }) 
   const activeId =
     connected && Option.isSome(prepared) ? connectionRouteId(prepared.value.target) : null;
   const refused = new Set(presentation?.refusedRouteIds ?? []);
-  // A code is minted over the live session, on a host that can bind it to this device.
-  const canMintDirectPairing =
-    signsInThroughConnect(routes.find((route) => connectionRouteId(route.target) === activeId)) &&
-    Option.isSome(prepared) &&
-    ConnectionOnboarding.supportsDirectPairing(prepared.value.descriptor);
-  const pairDirectly = (route: ConnectionRoute) => {
-    const routeId = connectionRouteId(route.target);
-    setPairing(routeId);
-    setPairFailure(null);
-    void runAtomCommand(appAtomRegistry, pairRouteDirectly, {
-      environmentId: props.environmentId,
-      routeId,
-    }).then((result) => {
-      setPairing(null);
-      setPairFailure(failureText(result, mNow));
-    });
-  };
 
   const move = (from: number, to: number) => {
     if (to < 0 || to >= ids.length) return;
@@ -132,14 +109,11 @@ export function RoutesSection(props: { readonly environmentId: EnvironmentId }) 
   return (
     <GroupedSection
       title={m(msg("Routes"))}
-      footer={
-        pairFailure ??
-        m(
-          msg(
-            "Tried in this order. Add a route by pairing this environment again with a link from another network.",
-          ),
-        )
-      }
+      footer={m(
+        msg(
+          "Tried in this order. Add a route by pairing this environment again with a link from another network.",
+        ),
+      )}
     >
       {routes.map((route, index) => {
         const id = ids[index]!;
@@ -149,11 +123,7 @@ export function RoutesSection(props: { readonly environmentId: EnvironmentId }) 
             : refused.has(id)
               ? m(msg("Sign-in refused"))
               : undefined;
-        const origin = isLearned(route)
-          ? m(msg("found automatically"))
-          : isPairedOverConnect(route)
-            ? m(msg("paired directly"))
-            : undefined;
+        const origin = isLearned(route) ? m(msg("found automatically")) : undefined;
         const subtitle = [connectionRouteAddress(route), origin, status]
           .filter(Boolean)
           .join(" · ");
@@ -164,16 +134,6 @@ export function RoutesSection(props: { readonly environmentId: EnvironmentId }) 
             {...(subtitle === "" ? {} : { subtitle })}
             accessory={
               <View layout={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                {canMintDirectPairing && isRelayLearnedRoute(route) ? (
-                  <Pressable
-                    onPress={pairing === null ? () => pairDirectly(route) : () => undefined}
-                    layout={{ padding: 6 }}
-                  >
-                    <Text fontSize={15} color={pairing === id ? theme.tertiary : theme.primaryText}>
-                      {pairing === id ? m(msg("Pairing…")) : m(msg("Pair directly"))}
-                    </Text>
-                  </Pressable>
-                ) : null}
                 {arrow("chevron.up", index > 0, () => move(index, index - 1))}
                 {arrow("chevron.down", index < routes.length - 1, () => move(index, index + 1))}
                 {canRemoveRoute(routes, route) ? (
@@ -237,6 +197,15 @@ export function ServerUpdateSection(props: {
   const supportUrl = managedPolicy?.supportUrl;
   // The server refuses checks and installs; say so instead of offering them.
   const updatesDenial = managedUpdatesDenial(managedPolicy, m);
+  const canReadAccess = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
+  // Only an encrypted route has a gateway to ask.
+  const gatewayResult = useOptionalAtomValue(
+    props.connected && canReadAccess
+      ? authEnvironment.rtcStatus({ environmentId: props.environmentId, input: {} })
+      : null,
+  );
+  const gatewayStatus =
+    gatewayResult === null ? undefined : Option.getOrUndefined(AsyncResult.value(gatewayResult));
   const running = state.status === "running";
   const release = check !== null && check.fromVersion === version ? check : null;
   const canUpdate = props.outdated
@@ -251,8 +220,8 @@ export function ServerUpdateSection(props: {
     setBusy("check");
     setError(null);
     setNotice(null);
-    let fromVersion = version;
-    if (props.outdated || fromVersion === null) {
+    let server = config?.environment;
+    if (props.outdated || server === undefined) {
       const described = await runAtomCommand(
         appAtomRegistry,
         describeOutdatedServer,
@@ -263,11 +232,12 @@ export function ServerUpdateSection(props: {
         setError(failureText(described, mNow));
         return;
       }
-      fromVersion = described.value.serverVersion;
+      server = described.value;
     }
-    const result = await runAtomCommand(appAtomRegistry, checkEnvironmentUpdate, fromVersion);
+    const result = await runAtomCommand(appAtomRegistry, checkEnvironmentUpdate, server);
     setBusy(null);
-    if (result._tag === "Success") setCheck({ fromVersion, targetVersion: result.value });
+    if (result._tag === "Success")
+      setCheck({ fromVersion: server.serverVersion, targetVersion: result.value });
     else setError(failureText(result, mNow));
   };
 
@@ -319,6 +289,7 @@ export function ServerUpdateSection(props: {
           updatesDenial,
           updatesDenial === undefined ? status : undefined,
           notice,
+          gatewayUpdateNotice(gatewayStatus, config?.gatewayOutdated, m),
           capabilities?.serverSelfUpdate === "desktop-managed"
             ? m(msg("The desktop app on this machine closes and relaunches to update."))
             : undefined,

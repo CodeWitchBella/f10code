@@ -1,4 +1,3 @@
-import { TokenStore } from "@t3tools/client-runtime/authorization";
 import {
   ConnectionTransientError,
   CredentialStore,
@@ -7,11 +6,10 @@ import {
   PullRequestRoutingPermissions,
 } from "@t3tools/client-runtime/connection";
 import {
-  ConnectionCatalogDocument,
+  CurrentConnectionCatalogDocument,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   lastConnectedRoutesFromCatalog,
   Persistence,
-  putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   removeCatalogValue,
   forgetRemovedConnectionsInCatalog,
@@ -37,11 +35,12 @@ import { randomUUID, t3Platform } from "../platform/native.ts";
 import { markStartupPhase } from "../platform/startupTrace.ts";
 
 const CONNECTION_CATALOG_KEY = "t3code.connection-catalog.v1";
+const WRITE_CHECK_KEY = "t3code.connection-catalog.write-check";
 
-// Re-pairing and relay sign-out both erase removal records. Bind queued chats to one
+// Re-pairing erases removal records. Bind queued chats to one
 // registration instead, keeping its id through route changes but not removal.
 const NitroCatalog = Schema.Struct({
-  ...ConnectionCatalogDocument.fields,
+  ...CurrentConnectionCatalogDocument.fields,
   outboxPairings: Schema.optionalKey(
     Schema.Array(Schema.Struct({ environmentId: EnvironmentId, id: Schema.String })),
   ),
@@ -104,7 +103,16 @@ const makeCatalog = Effect.gen(function* () {
       }),
     );
 
-  return { read: Semaphore.withPermit(lock, load), update };
+  // On an item of its own: a check must not touch the catalog.
+  const checkWritable = Effect.try({
+    try: () => {
+      t3Platform().setSecureItem(WRITE_CHECK_KEY, "1");
+      t3Platform().removeSecureItem(WRITE_CHECK_KEY);
+    },
+    catch: catalogError("save"),
+  });
+
+  return { read: Semaphore.withPermit(lock, load), update, checkWritable };
 });
 
 type TargetOperation =
@@ -157,6 +165,9 @@ export const layer = Layer.effectContext(
       ),
     });
     const registrationStore = Persistence.ConnectionRegistrationStore.of({
+      checkWritable: catalog.checkWritable.pipe(
+        Effect.mapError(targetError("register-connection")),
+      ),
       register: Effect.fn("Persistence.ConnectionRegistrationStore.register")(
         (registration, routes) =>
           catalog
@@ -215,15 +226,15 @@ export const layer = Layer.effectContext(
           .pipe(Effect.mapError(targetError("set-connection-routes"))),
       ),
     });
-    const profileStore = ProfileStore.make({
-      get: (connectionId) =>
-        catalog.read.pipe(
-          Effect.map((document) =>
-            Option.fromUndefinedOr(
-              document.profiles.find((profile) => profile.connectionId === connectionId),
-            ),
-          ),
+    const findProfile = (document: typeof catalog.read) => (connectionId: string) =>
+      document.pipe(
+        Effect.map(({ profiles }) =>
+          Option.fromUndefinedOr(profiles.find((profile) => profile.connectionId === connectionId)),
         ),
+      );
+    const profileStore = ProfileStore.make({
+      get: findProfile(catalog.read),
+      getStored: findProfile(catalog.read),
       put: (profile) =>
         catalog.update((document) => ({
           ...document,
@@ -236,6 +247,13 @@ export const layer = Layer.effectContext(
             document.profiles,
             (value) => value.connectionId,
             connectionId,
+          ),
+        })),
+      update: (connectionId, f) =>
+        catalog.update((document) => ({
+          ...document,
+          profiles: document.profiles.map((value) =>
+            value.connectionId === connectionId ? f(value) : value,
           ),
         })),
     });
@@ -266,26 +284,6 @@ export const layer = Layer.effectContext(
           ),
         })),
     });
-    const tokenStore = TokenStore.make({
-      get: (environmentId) =>
-        catalog.read.pipe(
-          Effect.map((document) =>
-            Option.fromUndefinedOr(
-              document.remoteDpopTokens.find((token) => token.environmentId === environmentId),
-            ),
-          ),
-        ),
-      put: (token) => catalog.update((document) => putRemoteDpopTokenInCatalog(document, token)),
-      remove: (environmentId) =>
-        catalog.update((document) => ({
-          ...document,
-          remoteDpopTokens: removeCatalogValue(
-            document.remoteDpopTokens,
-            (value) => value.environmentId,
-            environmentId,
-          ),
-        })),
-    });
 
     const pairings = catalog.read.pipe(
       Effect.map(({ targets, outboxPairings }) => {
@@ -302,7 +300,6 @@ export const layer = Layer.effectContext(
       Context.add(PullRequestRoutingPermissions, routingPermissions),
       Context.add(ProfileStore.ConnectionProfileStore, profileStore),
       Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
-      Context.add(TokenStore.RemoteDpopAccessTokenStore, tokenStore),
     );
   }),
 );

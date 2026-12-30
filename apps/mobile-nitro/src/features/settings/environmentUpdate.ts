@@ -1,9 +1,9 @@
+import type {
+  ExecutionEnvironmentCapabilities,
+  ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts/environment";
 import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
-import {
-  CLI_RELEASES_PAGE_URL,
-  cliReleaseChannelOf,
-  cliReleaseIndexPageUrl,
-} from "@t3tools/shared/cliRelease";
+import { newerFeedRelease, releaseTrackOf, serverUpdateFeedUrl } from "@t3tools/shared/cliRelease";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -12,7 +12,6 @@ import { msg } from "gt-i18n";
 
 import { connectionAtomRuntime } from "../../connection/runtime.ts";
 import { m } from "../../i18n/messages.ts";
-import { newerRelease, Release, releasesFromFeed } from "./environmentUpdate.logic.ts";
 
 export class ReleaseNotFoundError extends Schema.TaggedError<ReleaseNotFoundError>()(
   "ReleaseNotFoundError",
@@ -23,47 +22,43 @@ export class ReleaseNotFoundError extends Schema.TaggedError<ReleaseNotFoundErro
   }
 }
 
-const get = (url: string, accept: string) =>
-  HttpClient.get(url, { headers: { Accept: accept } }).pipe(
-    Effect.flatMap(HttpClientResponse.filterStatusOk),
-  );
+/** What a server reports of its install. */
+type InstalledServer = Pick<
+  ExecutionEnvironmentDescriptor,
+  "serverVersion" | "releaseTrack" | "platform"
+> & { readonly capabilities: Pick<ExecutionEnvironmentCapabilities, "serverInstallation"> };
 
-/**
- * The RN app's release lookup: public release pages first, which avoid the anonymous API quota
- * shared by devices on one network, then the API index when the feed holds no release on the channel.
- */
+const flatpakArchOf = ({ capabilities, platform }: InstalledServer) =>
+  capabilities.serverInstallation?.kind === "flatpak" ? platform.arch : undefined;
+
 const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(function* (
-  currentVersion: string,
+  server: InstalledServer,
 ) {
-  const stable = cliReleaseChannelOf(currentVersion) === "stable";
-  const first = stable
-    ? [
-        yield* get(`${CLI_RELEASES_PAGE_URL}/latest`, "application/json").pipe(
-          Effect.flatMap(HttpClientResponse.schemaBodyJson(Release)),
-        ),
-      ]
-    : releasesFromFeed(
-        yield* get(`${CLI_RELEASES_PAGE_URL}.atom`, "application/atom+xml").pipe(
-          Effect.flatMap((response) => response.text),
-        ),
-      );
-  let result = newerRelease(currentVersion, first);
-  for (let page = 1; result === undefined; page++) {
-    const releases = yield* get(cliReleaseIndexPageUrl(page), "application/vnd.github+json").pipe(
-      Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Array(Release))),
-    );
-    result = newerRelease(currentVersion, releases);
-    if (releases.length < 100) break;
+  const { serverVersion, releaseTrack } = server;
+  const track = releaseTrackOf(serverVersion, releaseTrack);
+  const flatpakArch = flatpakArchOf(server);
+  const response = yield* HttpClient.get(serverUpdateFeedUrl(track, flatpakArch));
+  if (response.status === 404 && flatpakArch !== undefined) return null;
+  const version =
+    response.status === 404
+      ? undefined
+      : newerFeedRelease(
+          serverVersion,
+          yield* HttpClientResponse.filterStatusOk(response).pipe(Effect.flatMap((ok) => ok.text)),
+        );
+  if (version === undefined) {
+    return yield* new ReleaseNotFoundError({ channel: track === "nightly" ? "nightly" : "stable" });
   }
-  if (result === undefined) {
-    return yield* new ReleaseNotFoundError({ channel: cliReleaseChannelOf(currentVersion) });
-  }
-  return result;
+  return version;
 });
 
 export const checkEnvironmentUpdate = createRuntimeCommand(connectionAtomRuntime, {
   label: "nitro:settings:check-environment-update",
-  concurrency: { mode: "singleFlight", key: (version: string) => version },
-  execute: (currentVersion: string) =>
-    findEnvironmentUpdate(currentVersion).pipe(Effect.timeout("20 seconds")),
+  concurrency: {
+    mode: "singleFlight",
+    key: (server: InstalledServer) =>
+      `${server.serverVersion} ${server.releaseTrack} ${flatpakArchOf(server)}`,
+  },
+  execute: (server: InstalledServer) =>
+    findEnvironmentUpdate(server).pipe(Effect.timeout("20 seconds")),
 });

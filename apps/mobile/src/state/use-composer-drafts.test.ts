@@ -136,6 +136,8 @@ const composerAttachmentCleanupMocks = vi.hoisted(() => ({
   releaseUploads: vi.fn(async () => undefined),
 }));
 
+const showDialog = vi.hoisted(() => vi.fn<() => void>());
+vi.mock("../components/ui/Dialog", () => ({ alert: showDialog }));
 const pickMedia = vi.hoisted(() => vi.fn());
 vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: pickMedia }));
 
@@ -193,6 +195,7 @@ import {
   getComposerDraftAfterSelection,
   archiveCloudComposerDrafts,
   clearComposerDraftContent,
+  changeComposerDraftVmAccess,
   clearComposerDraftContentState,
   subscribeComposerDraftModelReconciliation,
   clearComposerDraftsEnvironment,
@@ -1495,7 +1498,6 @@ describe("mobile composer drafts", () => {
       mode: "worktree" as const,
       branch: "feature/pr-head",
       worktreePath: "/old-machine/worktrees/pr-42",
-      startFromOrigin: false,
       pullRequestReference: "https://github.com/acme/repo/pull/42",
     };
     updateComposerDraftSettings(key, { workspaceSelection: pullRequestSelection });
@@ -1508,35 +1510,60 @@ describe("mobile composer drafts", () => {
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
   });
 
-  it("keeps a new worktree's base when a new-task draft switches machine", () => {
+  it("drops a draft's VM access when it changes project, and says so", async () => {
     const from = {
       environmentId: EnvironmentId.make("environment-1"),
       projectId: ProjectId.make("project-1"),
     };
-    const to = {
-      environmentId: EnvironmentId.make("environment-2"),
-      projectId: ProjectId.make("project-1"),
-    };
     const key = createNewTaskDraft(from);
-    updateComposerDraftSettings(key, {
-      workspaceSelection: {
-        mode: "worktree",
-        branch: "origin/release/next",
-        worktreePath: null,
-        startFromOrigin: true,
-        repositories: ["/old-machine/repo"],
-      },
-    });
+    changeComposerDraftVmAccess(key, { network: { "a.example": false, "b.example": true } });
+    changeComposerDraftVmAccess(key, { network: { "b.example": null } });
+    const vmAccess = { network: { "a.example": false } };
+    expect(
+      decodePersistedComposerState({
+        schemaVersion: 1,
+        drafts: { [key]: getComposerDraftSnapshot(key) },
+      }).drafts[key]?.vmAccess,
+    ).toEqual(vmAccess);
 
-    retargetNewTaskDraft(key, to, { keepWorktreeBase: true });
-
-    expect(getComposerDraftSnapshot(key).workspaceSelection).toEqual({
-      mode: "worktree",
-      branch: "origin/release/next",
-      worktreePath: null,
-      startFromOrigin: true,
-    });
+    retargetNewTaskDraft(key, from);
+    expect(getComposerDraftSnapshot(key).vmAccess).toEqual(vmAccess);
+    const announced = new Promise<void>((resolve) => showDialog.mockImplementationOnce(resolve));
+    retargetNewTaskDraft(key, { ...from, projectId: ProjectId.make("project-2") });
+    expect(getComposerDraftSnapshot(key).vmAccess).toBeUndefined();
+    await announced;
   });
+
+  it.each(["worktree", "local"] as const)(
+    "keeps the chosen %s branch when a new-task draft switches machine",
+    (mode) => {
+      const from = {
+        environmentId: EnvironmentId.make("environment-1"),
+        projectId: ProjectId.make("project-1"),
+      };
+      const to = {
+        environmentId: EnvironmentId.make("environment-2"),
+        projectId: ProjectId.make("project-1"),
+      };
+      const key = createNewTaskDraft(from);
+      updateComposerDraftSettings(key, {
+        workspaceSelection: {
+          mode,
+          branch: "release/next",
+          worktreePath: null,
+          repositories: ["/old-machine/repo"],
+        },
+      });
+
+      retargetNewTaskDraft(key, to, { keepBranch: true });
+
+      expect(getComposerDraftSnapshot(key).workspaceSelection).toEqual({
+        mode,
+        branch: "release/next",
+        worktreePath: null,
+      });
+    },
+  );
 
   it("flush waits for pending hydration instead of clobbering disk", async () => {
     vi.useFakeTimers();
@@ -1964,6 +1991,17 @@ describe("mobile composer drafts", () => {
     ).toEqual({
       [draftKey]: { text: "totally rewritten", attachments: [] },
     });
+
+    const vmAccess = { network: { "a.example": false } };
+    const restored = { ...merged, vmAccess };
+    expect(
+      undoComposerDraftMergeState(
+        { [draftKey]: { ...rewritten, vmAccess } },
+        draftKey,
+        snapshot,
+        restored,
+      ),
+    ).toMatchObject({ [draftKey]: { text: "totally rewritten", vmAccess } });
   });
 
   it("hydrates persisted drafts before a cold-start sweep deletes their files", async () => {

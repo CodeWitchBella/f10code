@@ -167,6 +167,23 @@ import {
   threadListShowMoreAccessibilityLabel,
 } from "./threadList";
 import { QueuedMessageIcon } from "./queued-message-icon";
+import {
+  GUEST_SHARE_ACTION_ICONS,
+  runGuestShareAction,
+  useGuestShareView,
+} from "./guestShareActions";
+import {
+  GUEST_SHARES_INSIDE_LABELS,
+  GuestShareIcons,
+  GuestShareSign,
+  useGuestSharesInside,
+} from "./GuestShareSign";
+import {
+  GUEST_SHARE_ACTION_LABELS,
+  guestShareActionId,
+  guestShareLabel,
+  parseGuestShareActionId,
+} from "@t3tools/client-runtime/state/guest-share";
 import { shouldFadeThreadRow } from "./thread-row-emphasis";
 import { ThreadSearchMatchExcerpt } from "./thread-search-match";
 import {
@@ -533,16 +550,23 @@ const SHELF_COPY = {
 } as const;
 
 function ThreadListShelfHeader(
-  props: ThreadListShelfHeaderProps & { readonly kind: keyof typeof SHELF_COPY },
+  props: ThreadListShelfHeaderProps & {
+    readonly kind: keyof typeof SHELF_COPY;
+    readonly guests?: "joined" | "open" | null;
+  },
 ) {
   const m = useMessages();
+  const guests = props.guests ?? null;
   const copy = SHELF_COPY[props.kind];
   const sidebarPane = props.pane === "sidebar";
   const textToneClassName = sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-muted";
   return (
     <Pressable
       accessibilityHint={m(props.expanded ? copy.collapse : copy.expand)}
-      accessibilityLabel={m(copy.count({ count: props.count }))}
+      accessibilityLabel={[
+        m(copy.count({ count: props.count })),
+        ...(guests === null ? [] : [m(GUEST_SHARES_INSIDE_LABELS[guests])]),
+      ].join(", ")}
       accessibilityRole="button"
       accessibilityState={{
         disabled: props.disabled,
@@ -559,6 +583,9 @@ function ThreadListShelfHeader(
       >
         {m(copy.label)}
       </Text>
+      {guests === null ? null : (
+        <GuestShareIcons view={{ status: guests, linkOpen: guests === "open" }} size={12} />
+      )}
       <Text className={cn("shrink-0 text-xs tabular-nums", textToneClassName)}>{props.count}</Text>
       <SymbolView
         name="chevron.down"
@@ -586,9 +613,12 @@ export const ThreadListSnoozedShelfHeader = memo(function ThreadListSnoozedShelf
 });
 
 export const ThreadListSettledShelfHeader = memo(function ThreadListSettledShelfHeader(
-  props: ThreadListShelfHeaderProps,
+  props: ThreadListShelfHeaderProps & {
+    readonly sharedThreads: ReadonlyArray<EnvironmentThreadShell>;
+  },
 ) {
-  return <ThreadListShelfHeader {...props} kind="settled" />;
+  const guests = useGuestSharesInside(props.sharedThreads);
+  return <ThreadListShelfHeader {...props} guests={guests} kind="settled" />;
 });
 
 const FOLDER_DOT_CLASS_NAME: Record<ProjectFolderDot, string> = {
@@ -1297,6 +1327,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
     defaultModeSettled: projectDefaults.defaultWorkspaceModeSettled,
   };
   const draftBranchRefs = useBranches({
+    refKind: "vm",
     environmentId: pendingTask.environmentId,
     cwd:
       isDraft && pendingDraftBranchNeedsRefs(pendingTask.draft, draftDefaults) ? projectCwd : null,
@@ -1307,7 +1338,6 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
         defaults: draftDefaults,
         isGitRepo: draftBranchRefs.data?.isRepo ?? true,
         branches: draftBranchRefs.data?.refs ?? [],
-        projectCwd,
       })
     : pendingTask.branch;
 
@@ -1694,10 +1724,12 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
     m,
   );
-  const rowAccessibilityLabel =
-    hostPressure === null
-      ? baseAccessibilityLabel
-      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
+  const guestShare = useGuestShareView(thread.environmentId, thread.guestShare);
+  const rowAccessibilityLabel = [
+    baseAccessibilityLabel,
+    ...(guestShare === null ? [] : [m(guestShareLabel(guestShare))]),
+    ...(hostPressure === null ? [] : [hostPressure.title]),
+  ].join(", ");
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -1732,6 +1764,19 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   const handleDelete = useCallback(() => onDeleteThread(thread), [onDeleteThread, thread]);
   const handleRename = useCallback(() => onRenameThread(thread), [onRenameThread, thread]);
   const { canOperateThread, triageOnly, canShareWithGuest } = props;
+  // The ids carry the share, so choosing one acts only on what the open menu showed.
+  const guestMenuItems = useMemo<MenuAction[]>(
+    () =>
+      guestShare === null || !canOperateThread
+        ? []
+        : guestShare.actions.map((action) => ({
+            id: guestShareActionId(action, guestShare.shareId),
+            title: m(GUEST_SHARE_ACTION_LABELS[action]),
+            image: GUEST_SHARE_ACTION_ICONS[action],
+            attributes: { destructive: action !== "revoke-guest-link" },
+          })),
+    [canOperateThread, guestShare, m],
+  );
   const canContinueElsewhere = props.canMoveThreads && threadCanStartHandoff(thread.handoff);
   const canMoveWorkspace =
     useCanMoveThreadWorkspace(thread.environmentId) &&
@@ -2056,7 +2101,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           direct: [localized(SNOOZED_MENU_ACTIONS[0]!), ...quickTail],
           organize: organizeBase,
           trailing: trailingWithArchive,
-          destructive: [localized(SNOOZED_MENU_ACTIONS[1]!)],
+          destructive: [...guestMenuItems, localized(SNOOZED_MENU_ACTIONS[1]!)],
         },
         m,
       );
@@ -2068,7 +2113,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           direct: [archiveAction, ...pinMenuItems, ...quickTail],
           organize: [...organizeBase, ...reorderMenuItems],
           trailing: copyActions,
-          destructive: [localized(LEGACY_MENU_ACTIONS[1]!)],
+          destructive: [...guestMenuItems, localized(LEGACY_MENU_ACTIONS[1]!)],
         },
         m,
       );
@@ -2085,7 +2130,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
             ),
           ],
           trailing: trailingWithArchive,
-          destructive: [localized(SLIM_MENU_ACTIONS[1]!)],
+          destructive: [...guestMenuItems, localized(SLIM_MENU_ACTIONS[1]!)],
         },
         m,
       );
@@ -2110,7 +2155,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         ],
         organize: [...organizeBase, ...reorderMenuItems],
         trailing: trailingWithArchive,
-        destructive: [localized(CARD_MENU_ACTIONS[1]!)],
+        destructive: [...guestMenuItems, localized(CARD_MENU_ACTIONS[1]!)],
       },
       m,
     );
@@ -2121,6 +2166,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     canMoveWorkspace,
     canTurnIntoProject,
     groupMenuItems,
+    guestMenuItems,
     onStartMultiSelect,
     thread.runtime,
     canUnsettle,
@@ -2198,6 +2244,14 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           environmentId: thread.environmentId,
           threadId: thread.id,
         });
+      }
+      const guestAction = parseGuestShareActionId(nativeEvent.event);
+      if (guestAction !== null) {
+        void runGuestShareAction(
+          { environmentId: thread.environmentId, threadId: thread.id },
+          guestAction.shownShareId,
+          guestAction.action,
+        );
       }
       if (nativeEvent.event === "move-workspace") {
         navigation.navigate("ThreadWorkspace", {
@@ -2426,7 +2480,19 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   };
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
+  const hasTopTrailing = Boolean(
+    guestShare || props.hasQueuedMessages || pinnedRow || hostPressure,
+  );
+  const guestShareSign =
+    guestShare === null ? null : (
+      <GuestShareSign
+        view={guestShare}
+        // The waiting request's own label needs the room more.
+        named={variant === "card" && (thread.pendingGuestMessageCount ?? 0) === 0}
+        tintColorClassName={selected ? selectedThreadRowColors.mutedIconTintClassName : undefined}
+        textClassName={selected ? selectedThreadRowColors.mutedForegroundClassName : undefined}
+      />
+    );
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
   ) : showsWoke ? (
@@ -2517,6 +2583,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       topTrailing={
         hasTopTrailing ? (
           <>
+            {guestShareSign}
             {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
             {pinnedRow ? (
               <SymbolView
@@ -2787,6 +2854,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               />
             ) : null}
           </View>
+          {guestShareSign}
           {pinnedRow ? (
             <SymbolView
               name="pin"

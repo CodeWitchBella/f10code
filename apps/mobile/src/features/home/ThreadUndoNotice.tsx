@@ -16,6 +16,7 @@ import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
+import { ApkUpdateNotice } from "../updates/ApkUpdateNotice";
 import { StoreUpdateToast } from "../app-store/StoreUpdateToast";
 import { FabTopContext } from "./FabScrollContext";
 import { HostPressurePill, type OpenThread } from "./HostPressurePill";
@@ -26,7 +27,7 @@ import {
 } from "./thread-undo-notice";
 
 /**
- * The bottom notice slot: an undo while one is offered, then the machine load pill, then a store
+ * The bottom notice slot: an undo while one is offered, otherwise the machine load pill or an app
  * update.
  * `onClearanceChange` reports how far above the bottom a list must end to stay clear of the
  * pill. The brief undo notice keeps what was reserved, so the list does not jump around it.
@@ -163,7 +164,13 @@ export function ThreadUndoNotice(props: {
         <HostPressurePill
           onOpenThread={props.onOpenThread}
           onCollapsedHeightChange={reportPillHeight}
-          fallback={<StoreUpdateToast onCollapsedHeightChange={reportPillHeight} />}
+          fallback={
+            // Each shows only on installs it can update: from Play or an APK.
+            <>
+              <StoreUpdateToast onCollapsedHeightChange={reportPillHeight} />
+              <ApkUpdateNotice onCollapsedHeightChange={reportPillHeight} />
+            </>
+          }
         />
       ) : (
         <Toast

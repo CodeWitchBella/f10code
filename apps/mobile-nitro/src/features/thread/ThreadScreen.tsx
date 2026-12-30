@@ -1,3 +1,8 @@
+import {
+  resolveAgentsUnavailable,
+  resolveHostThreadLock,
+} from "@t3tools/client-runtime/agents-unavailable";
+import { AgentsUnavailableNotice } from "../../ui/AgentsUnavailableNotice.tsx";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { hasPendingMergeBack } from "@t3tools/client-runtime/state/thread-workflows";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -46,6 +51,7 @@ import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   threadErrorText,
 } from "@t3tools/client-runtime/state/threads";
+import { mayHaveWorktreeSetup } from "@t3tools/client-runtime/worktree-setup";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import {
   buildThreadFeed,
@@ -160,6 +166,8 @@ import { ThreadFilesInspectorPane } from "../files/FilesScreen.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands.ts";
 import { prewarmMarkdown } from "../markdown/Markdown.tsx";
+import type { MarkdownImagePolicy } from "../markdown/markdownDocument.ts";
+import { useImagePolicy } from "../markdown/useImagePolicy.ts";
 import { PendingReviewComments } from "../review/PendingReviewComments.tsx";
 import { ThreadReviewScreen } from "../review/ThreadReviewScreen.tsx";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
@@ -223,6 +231,7 @@ import {
   worktreeSetupHandedOff,
 } from "./WorktreeSetupCard.tsx";
 import { resolveWorktreeSetupAnchorIndex } from "./worktreeSetupState.ts";
+import { showVmTaskRaise } from "./vmTaskRaise.ts";
 
 // UIKit reuses a cell only for items of its type. One type per entry kind hands a scrolled-in
 // message a cell that already holds a message tree, so React updates it instead of rebuilding
@@ -595,16 +604,19 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     threadCanChangeProject(shell);
   const hostPressure = useThreadHostPressureNote(environmentId, threadId);
 
-  const { cwd } = useThreadWorkspace(threadRef);
+  const { cwd, gitCwd } = useThreadWorkspace(threadRef);
+  const vmThread = shell?.isolation === "vm";
   const activeInspectorMode: ThreadInspectorMode = (() => {
+    const withoutFiles = vmThread ? "review" : "git";
+    if (chosenInspectorMode === "git" && vmThread) return cwd === null ? "review" : "files";
     if (chosenInspectorMode !== null) {
-      if (chosenInspectorMode === "files" && cwd === null) return "git";
+      if (chosenInspectorMode === "files" && cwd === null) return withoutFiles;
       if (chosenInspectorMode === "preview" && previewTarget === null) {
-        return cwd === null ? "git" : "files";
+        return cwd === null ? withoutFiles : "files";
       }
       return chosenInspectorMode;
     }
-    return cwd === null ? "git" : "files";
+    return cwd === null ? withoutFiles : "files";
   })();
 
   const openInspectorMode = useCallback(
@@ -703,6 +715,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     if (canUseInspectorColumn) toggleInspectorMode("agents");
     else navigation.push("ThreadAgents", threadRef);
   }, [canUseInspectorColumn, navigation, threadRef, toggleInspectorMode]);
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const environmentUnavailable = useMemo(
+    () => resolveAgentsUnavailable(serverConfig, environmentLabel ?? "", m),
+    [serverConfig, environmentLabel, m],
+  );
+  const hostThreadLock = useMemo(() => resolveHostThreadLock(shell, m), [shell, m]);
+  const agentsUnavailable = hostThreadLock ?? environmentUnavailable;
   const hasDevin = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
     (config) => config?.availableEditors.includes("devin") === true,
@@ -716,7 +735,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ?.workspacePreparation?.type === "worktree",
     [projection],
   );
-  const editorCwd = requiresWorktreePath ? (worktreePath ?? shell?.worktreePath ?? null) : cwd;
+  const editorCwd = requiresWorktreePath ? (worktreePath ?? shell?.worktreePath ?? null) : gitCwd;
   const openInDevin = async () => {
     if (editorCwd === null || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
       return;
@@ -829,6 +848,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           },
         ]
       : []),
+    // apps/mobile has these in its VM access screen, which this app doesn't have yet.
+    ...(vmThread
+      ? [
+          {
+            id: "thread-vm-task-limits",
+            title: m(msg("Raised task limits")),
+            icon: "list.bullet.indent",
+            onPress: () => void showVmTaskRaise(threadRef),
+          },
+        ]
+      : []),
     ...(canShareWithGuest
       ? [
           {
@@ -917,25 +947,29 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   ),
                 },
               ]),
-          {
-            key: "git",
-            title: m(msg({ context: "screen title" })`Git`),
-            render: () => (
-              <GitOverviewScreen
-                inspector={{
-                  environmentId,
-                  threadId,
-                  onReviewChanges: () => {
-                    if (canUseInspectorColumn) {
-                      openInspectorMode("review");
-                    } else {
-                      navigation.push("ThreadReview", { environmentId, threadId });
-                    }
-                  },
-                }}
-              />
-            ),
-          },
+          ...(vmThread
+            ? []
+            : [
+                {
+                  key: "git",
+                  title: m(msg({ context: "screen title" })`Git`),
+                  render: () => (
+                    <GitOverviewScreen
+                      inspector={{
+                        environmentId,
+                        threadId,
+                        onReviewChanges: () => {
+                          if (canUseInspectorColumn) {
+                            openInspectorMode("review");
+                          } else {
+                            navigation.push("ThreadReview", { environmentId, threadId });
+                          }
+                        },
+                      }}
+                    />
+                  ),
+                },
+              ]),
           {
             key: "review",
             title: m(msg({ context: "screen title, thread code review" })`Review`),
@@ -1167,17 +1201,21 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           },
         ]
       : []),
-    ...(cwd === null || inspectorPreview !== undefined
+    ...((cwd === null && !vmThread) || inspectorPreview !== undefined
       ? []
       : [
-          { id: "files", title: m(msg("Files")), systemImage: "folder" },
+          ...(cwd === null ? [] : [{ id: "files", title: m(msg("Files")), systemImage: "folder" }]),
           ...(Platform.OS === "android"
             ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
+                ...(vmThread
+                  ? []
+                  : [
+                      {
+                        id: "git",
+                        title: m(msg({ context: "screen title" })`Git`),
+                        systemImage: "arrow.triangle.branch",
+                      },
+                    ]),
                 {
                   id: "terminal",
                   title: m(msg({ context: "screen title" })`Terminal`),
@@ -1293,6 +1331,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const composerAccessory = useMemo(
     () => (
       <>
+        {agentsUnavailable === null ? null : <AgentsUnavailableNotice state={agentsUnavailable} />}
         {shell && missingWorkspace ? (
           <MissingWorkspaceCard thread={shell} workspace={missingWorkspace} />
         ) : null}
@@ -1342,6 +1381,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     ),
     [
       accessory,
+      agentsUnavailable,
       approval,
       backgroundTasks.length,
       canOperate,
@@ -1432,13 +1472,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           threadRef={threadRef}
           guestShare={guestShare}
           shellPreparing={shell?.runtime?.status === "preparing"}
-          hasWorktree={shell?.worktreePath != null}
+          mayHaveSetup={mayHaveWorktreeSetup(shell)}
           syncingMessages={syncingMessages}
           latestRun={latestRun}
           runlessWorkStartedAt={runlessWorkStartedAt}
           activeWorkStartedAt={activeWorkStartedAt}
           hasSubagents={hasSubagents}
-          cwd={cwd}
+          cwd={gitCwd}
           canQuoteBase={hasComposer && canOperate}
           openAgents={openAgents}
           contentSidesLeft={contentSides.left}
@@ -1514,6 +1554,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             threadRef={threadRef}
             bottomInset={bottomInset}
             workspaceMissing={missingWorkspace !== null}
+            readOnly={hostThreadLock !== null}
             run={composerRun}
             accessory={composerAccessory}
           />
@@ -1527,7 +1568,7 @@ interface ThreadTimelinePaneProps {
   readonly threadRef: ScopedThreadRef;
   readonly guestShare: ReturnType<typeof useThreadGuestShare>;
   readonly shellPreparing: boolean;
-  readonly hasWorktree: boolean;
+  readonly mayHaveSetup: boolean;
   readonly syncingMessages: boolean;
   readonly latestRun: ThreadFeedLatestRun | null;
   readonly runlessWorkStartedAt: string | null;
@@ -1551,7 +1592,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     threadRef,
     guestShare,
     shellPreparing,
-    hasWorktree,
+    mayHaveSetup,
     syncingMessages,
     latestRun,
     runlessWorkStartedAt,
@@ -1690,7 +1731,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     environmentId,
     threadId,
     preparing: latestRun?.status === "preparing" || shellPreparing,
-    hasWorktree,
+    mayHaveSetup,
     retryablePreparation,
     runs: projection?.runs ?? [],
     userMessages,
@@ -1710,7 +1751,6 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
                 { environmentId, input: { threadId } },
                 { reportFailure: false },
               ),
-            onWorkLocally: null,
           },
     [worktreeSetupSnapshot, setupTurnStarted, environmentId, threadId],
   );
@@ -1721,6 +1761,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     syncWorktreeSetupDetails(worktreeSetupProps);
   }, [worktreeSetupProps]);
 
+  const imagePolicy = useImagePolicy(threadRef);
   const prewarmedEntriesRef = useRef<{
     readonly environmentId: string;
     readonly threadId: string;
@@ -1729,6 +1770,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     readonly m: MessageResolver;
     readonly typographyKey: string;
     readonly windowsDrivePaths: boolean | undefined;
+    readonly imagePolicy: MarkdownImagePolicy | null;
     readonly entries: ReadonlyMap<string, string>;
   } | null>(null);
 
@@ -1773,9 +1815,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
       : undefined;
     const setupAnchorIndex = resolveWorktreeSetupAnchorIndex(
       presented,
-      worktreeSetupProps !== null && worktreeSetupHandedOff(worktreeSetupProps)
-        ? worktreeSetupProps.snapshot
-        : null,
+      worktreeSetupProps?.snapshot ?? null,
+      worktreeSetupProps !== null && worktreeSetupHandedOff(worktreeSetupProps),
     );
 
     const toRow = (
@@ -1954,7 +1995,8 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           previous.theme === theme &&
           previous.m === m &&
           previous.typographyKey === typographyKey &&
-          previous.windowsDrivePaths === windowsDrivePaths
+          previous.windowsDrivePaths === windowsDrivePaths &&
+          previous.imagePolicy === imagePolicy
             ? previous.entries
             : null;
         const nextEntries = new Map<string, string>();
@@ -1974,6 +2016,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           prewarmed += 1;
           if (previousEntries?.get(entry.id) !== text) {
             prewarmMarkdown(text, theme, m, {
+              imagePolicy,
               splitImages: true,
               width: embedWidth,
               windowsDrivePaths,
@@ -1988,6 +2031,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
           m,
           typographyKey,
           windowsDrivePaths,
+          imagePolicy,
           entries: nextEntries,
         };
       }, 450);
@@ -2081,6 +2125,7 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
     threadKey,
     toolCallVisibility,
     windowsDrivePaths,
+    imagePolicy,
     windowsHost,
     worktreeSetupProps,
   ]);

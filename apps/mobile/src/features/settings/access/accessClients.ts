@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type AccessClientRow,
   type AccessEnvironment,
+  type AccessPlace,
   buildAccessClientRows,
   createAccessEnvironmentsAtom,
   type DeviceRevocation,
@@ -11,8 +12,8 @@ import {
   otherClientsRevocationFailure,
   revokeDevice,
   revokeOnEnvironments,
-  waitingDevicesNote,
 } from "@t3tools/client-runtime/access-matrix";
+import { isGatewayTarget } from "@t3tools/client-runtime/connection";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { forgetEndedPairingLinks } from "@t3tools/client-runtime/created-pairing-links";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -27,9 +28,9 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { authEnvironment } from "../../../state/auth";
+import { pushSettingsPage } from "../settings-navigation";
 import { environmentPresentations } from "../../../state/presentation";
 import { environmentSession, readEnvironmentScope } from "../../../state/session";
-import { reviewWaitingConnectDevice } from "../../connection/ConnectDeviceApprovalCoordinator";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
 import { useSettingsEnvironmentFilter } from "../settings-environment-filter";
 
@@ -94,6 +95,22 @@ export function useForgetEndedPairingLinks(nowMs: number) {
   }, [environments, nowMs]);
 }
 
+/** Whether an environment is reached through its gateway, whose Devices page manages who else is. */
+export const isGatewayEnvironment = (environmentId: EnvironmentId) => {
+  const target = appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId)
+    ?.entry.target;
+  return target !== undefined && isGatewayTarget(target);
+};
+
+/** A gateway makes encrypted links, on its own page; the form here only makes direct ones. */
+export const openNewPairingLink = (
+  navigation: Parameters<typeof pushSettingsPage>[0],
+  environmentId: EnvironmentId,
+) =>
+  isGatewayEnvironment(environmentId)
+    ? pushSettingsPage(navigation, "SettingsEnvironmentDevices", { environmentId })
+    : pushSettingsPage(navigation, "SettingsPairingLink", { environmentId });
+
 export const refreshAccess = (environmentId: EnvironmentId) =>
   appAtomRegistry.refresh(authEnvironment.accessChanges({ environmentId, input: null }));
 
@@ -109,15 +126,24 @@ const revokeChecks = {
 export async function runDeviceRevoke(
   revocation: DeviceRevocation,
   environments: ReadonlyArray<AccessEnvironment>,
+  places: ReadonlyArray<AccessPlace>,
   done: () => void,
 ): Promise<void> {
   const outcome = await revokeDevice(revocation, environments, {
     ...revokeChecks,
-    revoke: (environmentId, proofKeyThumbprint) =>
+    // One session is enough: its server ends every other the device's key holds.
+    revoke: (environmentId) =>
       runAtomCommand(
         appAtomRegistry,
-        authEnvironment.revokeConnectDevice,
-        { environmentId, input: { proofKeyThumbprint } },
+        authEnvironment.revokeClient,
+        {
+          environmentId,
+          input: {
+            sessionId: places.find(
+              ({ environment }) => environment.environmentId === environmentId,
+            )!.sessions[0]!.sessionId,
+          },
+        },
         { reportFailure: false },
       ),
   });
@@ -135,6 +161,7 @@ export async function runDeviceRevoke(
         void runDeviceRevoke(
           revocation,
           outcome.failed.map(({ environment }) => environment),
+          places,
           done,
         ),
     },
@@ -155,7 +182,7 @@ export async function confirmRevokeOthers(
         runAtomCommand(
           appAtomRegistry,
           authEnvironment.revokeOtherClients,
-          { environmentId, input: null },
+          { environmentId, input: {} },
           { reportFailure: false },
         ),
     });
@@ -176,31 +203,4 @@ export async function confirmRevokeOthers(
     destructive: true,
     onConfirm: () => void run(environments),
   });
-}
-
-/** Asks about a device that waits for approval, or says why it can't be answered here. */
-export async function reviewAccessRequest({ name, link, places }: AccessClientRow): Promise<void> {
-  const environment = places[0]?.environment;
-  if (link === null || environment === undefined) return;
-  const { environmentId, label } = environment;
-  const m = await getMessages();
-  const note = waitingDevicesNote(environment);
-  if (note !== null) {
-    const code = link.connectDeviceRequest?.verificationCode ?? "";
-    Dialog.alert(name, [m(msg`Code ${{ code }}`), m(note)].join("\n\n"));
-    return;
-  }
-  const event = AsyncResult.getOrElse(
-    appAtomRegistry.get(authEnvironment.accessChanges({ environmentId, input: null })),
-    () => null,
-  );
-  reviewWaitingConnectDevice(
-    {
-      environmentId,
-      environmentLabel: label,
-      pairingLinks: event?.type === "snapshot" ? event.payload.pairingLinks : [],
-      pairingLinkId: link.id,
-    },
-    m,
-  );
 }

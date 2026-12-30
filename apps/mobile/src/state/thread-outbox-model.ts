@@ -17,7 +17,7 @@ import {
   ModelSelection,
   type ModelSelection as ModelSelectionType,
 } from "@t3tools/contracts/modelSelection";
-import { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import { ThreadGroup, OrchestrationV2LaunchLocalChanges } from "@t3tools/contracts/orchestrationV2";
 import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   ProviderInteractionMode,
@@ -26,6 +26,7 @@ import {
   type RuntimeMode as RuntimeModeType,
 } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
+import { VmAccessChange } from "@t3tools/contracts/vm";
 import {
   shouldRetryThreadOutboxDelivery,
   type ThreadOutboxDeliveryAction,
@@ -48,6 +49,10 @@ import { scopedThreadKey } from "../lib/scopedEntities";
 
 // v4 file-backed writes require native baselines with embedded readers and storage guards.
 const THREAD_OUTBOX_SCHEMA_VERSION = 4;
+// An app that can't read `vmAccess` would drop it and launch wider, so it must not decode these.
+const THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION = 5;
+// Nor these: it would start the thread without the project folder's changes.
+const THREAD_OUTBOX_LOCAL_CHANGES_SCHEMA_VERSION = 6;
 
 const QueuedThreadCreationSchema = Schema.Struct({
   projectId: ProjectId,
@@ -56,15 +61,23 @@ const QueuedThreadCreationSchema = Schema.Struct({
   workspaceMode: Schema.Literals(["local", "worktree"]),
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
-  startFromOrigin: Schema.optional(Schema.Boolean),
   pullRequestReference: Schema.optional(Schema.String),
   repositories: Schema.optional(Schema.Array(Schema.String)),
   startsFromRepositoryDefaults: Schema.optional(Schema.Boolean),
   group: Schema.optional(ThreadGroup),
+  vmAccess: Schema.optional(VmAccessChange),
+  localChanges: Schema.optional(OrchestrationV2LaunchLocalChanges),
 });
 
 export const QueuedThreadMessageSchema = Schema.Struct({
-  schemaVersion: Schema.Literals([1, 2, 3, THREAD_OUTBOX_SCHEMA_VERSION]),
+  schemaVersion: Schema.Literals([
+    1,
+    2,
+    3,
+    THREAD_OUTBOX_SCHEMA_VERSION,
+    THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION,
+    THREAD_OUTBOX_LOCAL_CHANGES_SCHEMA_VERSION,
+  ]),
   environmentId: EnvironmentId,
   threadId: ThreadId,
   messageId: MessageId,
@@ -94,7 +107,6 @@ export interface QueuedThreadCreation {
   readonly workspaceMode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;
-  readonly startFromOrigin?: boolean;
   readonly pullRequestReference?: string;
   /** Tracked repositories the new worktree takes, by path; absent leaves the choice to the server. */
   readonly repositories?: ReadonlyArray<string>;
@@ -102,6 +114,10 @@ export interface QueuedThreadCreation {
   readonly startsFromRepositoryDefaults?: boolean;
   /** The group the new thread joins, as the draft stored it. */
   readonly group?: ThreadGroup;
+  /** The access chosen for its VM; absent follows the project. */
+  readonly vmAccess?: VmAccessChange;
+  /** What the project folder had when this was sent; the server refuses it once that changed. */
+  readonly localChanges?: OrchestrationV2LaunchLocalChanges;
 }
 
 export interface QueuedThreadMessage {
@@ -182,7 +198,12 @@ export function modelSelectionsEqual(left: ModelSelectionType, right: ModelSelec
 
 export function encodeQueuedThreadMessage(message: QueuedThreadMessage): unknown {
   return encodeStoredQueuedThreadMessage({
-    schemaVersion: THREAD_OUTBOX_SCHEMA_VERSION,
+    schemaVersion:
+      message.creation?.localChanges !== undefined
+        ? THREAD_OUTBOX_LOCAL_CHANGES_SCHEMA_VERSION
+        : message.creation?.vmAccess === undefined
+          ? THREAD_OUTBOX_SCHEMA_VERSION
+          : THREAD_OUTBOX_VM_ACCESS_SCHEMA_VERSION,
     ...message,
   });
 }

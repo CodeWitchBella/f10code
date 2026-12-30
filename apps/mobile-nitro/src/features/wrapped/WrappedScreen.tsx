@@ -1,14 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
-  connectableWrappedEnvironments,
   deduplicateWrappedEnvironments,
   T3_WORDMARK_PATH,
   WRAPPED_START as START,
   type WrappedMachineStatus,
 } from "@t3tools/client-runtime/state/wrapped";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import { WRAPPED_MIN_PROMPTS, type WrappedReport } from "@t3tools/shared/wrappedReport";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
@@ -19,11 +15,6 @@ import { ImageLoader } from "nitro-ui-renderer/hybrids";
 
 import { useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
-import {
-  cloudAccountAtom,
-  connectRelayEnvironment,
-  relayEnvironmentDiscovery,
-} from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
@@ -34,7 +25,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
-import { alert, rasterizeSvg } from "../../ui/uikit.ts";
+import { rasterizeSvg } from "../../ui/uikit.ts";
 import { UsageAccessCard } from "../usage/UsageAccessCard.tsx";
 import { WrappedStoryView } from "./WrappedStoryView.tsx";
 
@@ -105,37 +96,6 @@ function T3Reflection() {
   );
 }
 
-/** The account's other T3 Connect machines, and adding them without leaving Wrapped. */
-function useConnectableMachines(live: ReturnType<typeof useWrapped>) {
-  const m = useMessages();
-  const signedIn = useAtomValue(cloudAccountAtom) !== null;
-  const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
-  const [connectingIds, setConnectingIds] = useState<ReadonlySet<EnvironmentId>>(() => new Set());
-
-  useEffect(() => {
-    if (!signedIn) return;
-    if (appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom).refreshing) return;
-    void runAtomCommand(appAtomRegistry, relayEnvironmentDiscovery.refresh, undefined);
-  }, [signedIn]);
-
-  const connect = async ({ environmentId, label }: RelayClientEnvironmentRecord) => {
-    setConnectingIds((ids) => new Set([...ids, environmentId]));
-    try {
-      await connectRelayEnvironment(environmentId, label);
-    } catch (error) {
-      alert(m(msg("Could not connect")), error instanceof Error ? error.message : String(error));
-    }
-    setConnectingIds((ids) => new Set([...ids].filter((id) => id !== environmentId)));
-  };
-  return {
-    machines: signedIn
-      ? connectableWrappedEnvironments(live.environments, discovery.environments.values())
-      : [],
-    connectingIds,
-    connect: (machine: RelayClientEnvironmentRecord) => void connect(machine),
-  };
-}
-
 export function WrappedScreen() {
   const m = useMessages();
   const insets = useSafeArea("top", "left", "right");
@@ -145,7 +105,6 @@ export function WrappedScreen() {
   const { appearance } = theme;
   const live = useWrapped();
   const machines = deduplicateWrappedEnvironments(live.environments);
-  const connectable = useConnectableMachines(live);
   // The story keeps the report it started with, whatever connects while it plays.
   const [playing, setPlaying] = useState<WrappedReport | null>(null);
 
@@ -153,7 +112,6 @@ export function WrappedScreen() {
     markWrappedOpened();
   }, []);
 
-  const isBusy = live.isPending || connectable.connectingIds.size > 0;
   const hasStory = playing !== null && playing.prompts >= WRAPPED_MIN_PROMPTS;
   // Another computer can still bring enough, and there is no report while one is being read.
   const isTooFew =
@@ -258,34 +216,6 @@ export function WrappedScreen() {
                     </Text>
                   </View>
                 ))}
-                {connectable.machines.map((machine) => {
-                  const connecting = connectable.connectingIds.has(machine.environmentId);
-                  return (
-                    <Pressable
-                      key={machine.environmentId}
-                      disabled={connecting}
-                      onPress={() => connectable.connect(machine)}
-                      layout={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}
-                    >
-                      <View
-                        layout={{ width: 8, height: 8 }}
-                        style={{ background: "rgba(28,16,54,0.3)", cornerRadius: 4 }}
-                      />
-                      <Text
-                        fontSize={15}
-                        color={START.dim}
-                        numberOfLines={1}
-                        iosRenderer="core-text"
-                        layout={{ flexShrink: 1 }}
-                      >
-                        {machine.label}
-                      </Text>
-                      <Text fontSize={15} fontWeight="semibold" color={START.accent}>
-                        {connecting ? m(msg("Connecting…")) : m(msg("Connect"))}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
                 <Pressable
                   onPress={() =>
                     openAppLink({ kind: "settings", screen: { name: "Environments" } })
@@ -311,21 +241,16 @@ export function WrappedScreen() {
             {unread.length > 0 ? (
               <SlideButton label={m(msg("Reconnect"))} onPress={reconnect} />
             ) : null}
-            {live.isLoading && !isBusy && !isTooFew && live.report !== null ? (
+            {live.isLoading && !live.isPending && !isTooFew && live.report !== null ? (
               <SlideButton label={m(msg("Start anyway"))} onPress={() => setPlaying(live.report)} />
             ) : null}
-            {isTooFew ? null : machines.length === 0 && connectable.machines.length > 0 ? (
+            {isTooFew ? null : (
               <SlideButton
-                label={m(msg("Connect all"))}
+                label={
+                  live.isPending || live.isLoading ? m(msg("Reading your year…")) : m(msg("Start"))
+                }
                 primary
-                disabled={connectable.connectingIds.size > 0}
-                onPress={() => connectable.machines.forEach(connectable.connect)}
-              />
-            ) : (
-              <SlideButton
-                label={isBusy || live.isLoading ? m(msg("Reading your year…")) : m(msg("Start"))}
-                primary
-                disabled={isBusy || live.isLoading || live.report === null}
+                disabled={live.isPending || live.isLoading || live.report === null}
                 onPress={() => setPlaying(live.report)}
               />
             )}

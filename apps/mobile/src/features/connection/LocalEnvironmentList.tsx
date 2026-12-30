@@ -20,6 +20,7 @@ export function LocalEnvironmentList({
   | "onDraftUrlChange"
   | "onReconnect"
   | "onRemove"
+  | "onPairAgain"
   | "onSetEnabled"
   | "onSetPinned"
   | "onUpdate"

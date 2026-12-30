@@ -9,7 +9,7 @@ import {
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadEnvMode, WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { ThreadEnvMode } from "@t3tools/contracts/environment";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
@@ -67,7 +67,7 @@ import { SourceControlSections } from "./SourceControlScreens.tsx";
 export const SERVER_SETTINGS_TITLES: Record<ServerSettingsPage, string | Msg> = {
   threads: msg({ context: "settings page title" })`Threads`,
   "source-control": msg("Source control & issues"),
-  worktrees: msg("Worktrees"),
+  worktrees: msg("Branches"),
   maintenance: msg("Maintenance"),
 };
 
@@ -81,13 +81,7 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
     "sidebarAutoSettleAfterDays",
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
-  worktrees: [
-    "newWorktreesStartFromOrigin",
-    "worktreeSubmodules",
-    "branchNamingMode",
-    "branchNamePrefix",
-    "branchNameInstructions",
-  ],
+  worktrees: ["branchNamingMode", "branchNamePrefix", "branchNameInstructions"],
   maintenance: ["continueThreadsAfterServerUpdate"],
 };
 
@@ -101,17 +95,17 @@ const WORKSPACE_CHOICES: ReadonlyArray<Choice<ThreadEnvMode | null>> = [
   {
     value: null,
     title: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or the current checkout."),
-  },
-  {
-    value: "local",
-    title: msg("Current checkout"),
-    description: msg("Start new threads in the existing workspace."),
+    description: msg("Use the repository's t3.json, or a new branch."),
   },
   {
     value: "worktree",
-    title: msg("New worktree"),
-    description: msg("Give each new thread a separate checkout."),
+    title: msg("New branch"),
+    description: msg("Each new thread works on a branch of its own."),
+  },
+  {
+    value: "local",
+    title: msg("Existing branch"),
+    description: msg("Each new thread works on a branch the remote already has."),
   },
 ];
 
@@ -148,29 +142,6 @@ const STREAMING_CHOICES: ReadonlyArray<Choice<ResponseStreamingMode>> = [
     value: "paragraph",
     title: msg("Finished paragraphs"),
     description: msg("Show each paragraph or code block as it completes."),
-  },
-];
-
-const SUBMODULE_CHOICES: ReadonlyArray<Choice<WorktreeSubmodules | null>> = [
-  {
-    value: null,
-    title: msg({ context: "use the inherited value" })`Inherit`,
-    description: msg("Use the repository's t3.json, or initialize recursively."),
-  },
-  {
-    value: "recursive",
-    title: msg({ context: "initialize submodules recursively" })`Recursive`,
-    description: msg("Initialize nested submodules too."),
-  },
-  {
-    value: "top-level",
-    title: msg("Top level only"),
-    description: msg("Skip submodules declared inside other submodules."),
-  },
-  {
-    value: "none",
-    title: msg({ context: "do not initialize submodules" })`Skip`,
-    description: msg("Leave submodules empty for a setup script."),
   },
 ];
 
@@ -347,8 +318,8 @@ function BranchNamingSettings(props: {
     <GroupedSection
       title={
         props.mode === null
-          ? `${m(msg("Worktree branch naming"))} · ${m(msg("Mixed"))}`
-          : m(msg("Worktree branch naming"))
+          ? `${m(msg("Branch naming"))} · ${m(msg("Mixed"))}`
+          : m(msg("Branch naming"))
       }
       {...(props.footer === undefined ? {} : { footer: props.footer })}
     >
@@ -916,18 +887,6 @@ export function ServerSettingsScreen() {
 
         {page === "worktrees" ? (
           <>
-            <GroupedSection title={m(msg("New worktrees"))}>
-              {toggle(
-                "newWorktreesStartFromOrigin",
-                m(msg("Start from remote")),
-                m(
-                  msg(
-                    "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
-                  ),
-                ),
-              )}
-            </GroupedSection>
-            {choices("worktreeSubmodules", m(msg("Worktree submodules")), SUBMODULE_CHOICES, true)}
             <BranchNamingSettings
               key={targetsKey}
               mode={uniform("branchNamingMode")}
@@ -968,6 +927,7 @@ function MaintenanceSections(props: {
   readonly targets: ReadonlyArray<SettingsTarget>;
   readonly toggle: (
     key:
+      | "allowNonEssentialConnections"
       | "enableProviderUpdateChecks"
       | "continueThreadsAfterServerUpdate"
       | "keepAwakeWhileAgentsWork",
@@ -1006,6 +966,17 @@ function MaintenanceSections(props: {
           ))}
         </GroupedSection>
       )}
+      <GroupedSection title={m(msg("Privacy"))}>
+        {props.toggle(
+          "allowNonEssentialConnections",
+          m(msg("Non-essential connections")),
+          m(
+            msg(
+              "Load website icons, model prices, model updates, provider version checks, and the desktop app's spellcheck dictionaries. Icons for links come from Google, which sees the site's name and your IP address.",
+            ),
+          ),
+        )}
+      </GroupedSection>
       <GroupedSection title={m(msg("Updates"))}>
         {props.toggle(
           "enableProviderUpdateChecks",

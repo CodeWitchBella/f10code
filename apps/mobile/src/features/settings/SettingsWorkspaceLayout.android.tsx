@@ -9,6 +9,7 @@ import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context
 import { useAndroidWorkspaceRoot } from "../layout/workspace/AndroidWorkspaceTabsProvider";
 import { SettingsListScreen } from "./SettingsRouteScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { useSuppressAndroidHomeFab } from "../home/FabScrollContext";
 
 const SETTINGS_LIST_ROUTE = { key: "settings-sidebar", name: "Settings" };
 
@@ -21,6 +22,10 @@ export function SettingsWorkspaceLayout(props: { readonly children: ReactNode })
   if (split && !visited) setVisited(true);
   const emptyDetail = split && root.settingsPage === null;
   const route = root?.settingsRoute ?? SETTINGS_LIST_ROUTE;
+  // Like iOS, New thread stays on the Settings list; on its pages it covered their own controls.
+  useSuppressAndroidHomeFab(
+    root?.settingsOpen === true && !layout.usesSplitView && root.settingsPage !== null,
+  );
 
   return (
     <View className="flex-1 flex-row">

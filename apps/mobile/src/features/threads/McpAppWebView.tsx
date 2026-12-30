@@ -1,3 +1,5 @@
+import { RtcUnavailableNotice, useConnectionRtcLimited } from "../../rtc/RtcUnavailable";
+import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
@@ -8,6 +10,7 @@ import {
   CommandId,
   MessageId,
 } from "@t3tools/contracts/baseSchemas";
+import type { VmPageBlockedHost } from "@t3tools/contracts/vm";
 import {
   makeMcpAppHost,
   McpAppHostRefusal,
@@ -37,6 +40,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { PageBlockedNotice } from "../vm-access/PageBlockedNotice";
 import { shareGeneratedAttachment } from "../../lib/attachmentDownload";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -61,9 +65,10 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
+import { useStopGuestLoopback } from "../../lib/guestLoopback";
+import { useThreadLinkRoot } from "../../state/threadFiles";
 
 const ROW_BOTTOM_MARGIN = 8;
-const PRODUCT_NAME = "T3 Code";
 
 const commandFailure = (result: {
   readonly cause: Parameters<typeof squashAtomCommandFailure>[0]["cause"];
@@ -104,7 +109,15 @@ function storedToolCall(
 }
 
 /** WebViews reload when moved; tear down inline before opening fullscreen and recreate it on return. */
-export function ThreadMcpApp(props: {
+export function ThreadMcpApp(props: Parameters<typeof ThreadMcpAppOverHttp>[0]) {
+  return useConnectionRtcLimited(props.environmentId) ? (
+    <RtcUnavailableNotice />
+  ) : (
+    <ThreadMcpAppOverHttp {...props} />
+  );
+}
+
+function ThreadMcpAppOverHttp(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly conversationThreadId: ThreadId;
@@ -124,7 +137,11 @@ export function ThreadMcpApp(props: {
     relaySecret: uuidv4(),
   }));
   // The view keeps its first URL: a re-minted one would reload the app.
-  const [appDocument, setAppDocument] = useState<{ uri: string; proof: string } | null>(null);
+  const [appDocument, setAppDocument] = useState<{
+    uri: string;
+    proof: string;
+    blockedHosts: ReadonlyArray<VmPageBlockedHost> | undefined;
+  } | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [navigatedAway, setNavigatedAway] = useState(false);
   const [bridgeMissing, setBridgeMissing] = useState(false);
@@ -146,6 +163,8 @@ export function ThreadMcpApp(props: {
   const openThread = useOpenLinkedThread();
   const openLocalPreview = useOpenLocalPreview();
   const previewTunnelOff = useEnvironmentPreviewTunnelOff(props.environmentId);
+  const { hostFiles } = useThreadLinkRoot(props.environmentId, props.conversationThreadId, null);
+  const stopGuestLoopback = useStopGuestLoopback(hostFiles);
   const insets = useSafeAreaInsets();
   const [closed, setClosed] = useState(false);
   const [presentedFullscreen, setPresentedFullscreen] = useState(false);
@@ -170,7 +189,11 @@ export function ThreadMcpApp(props: {
   };
   const asset = useAssetUrlState(props.environmentId, resource);
   if (appDocument === null && asset._tag === "Success" && asset.mcpAppDocumentProof !== undefined) {
-    setAppDocument({ uri: asset.url, proof: asset.mcpAppDocumentProof });
+    setAppDocument({
+      uri: asset.url,
+      proof: asset.mcpAppDocumentProof,
+      blockedHosts: asset.blockedHosts,
+    });
   }
   const unsupported =
     bridgeMissing ||
@@ -241,6 +264,7 @@ export function ThreadMcpApp(props: {
     openThread,
     openLocalPreview,
     previewTunnelOff,
+    stopGuestLoopback,
   };
   const latest = useRef(live);
   // The attached WebView owns its host; state lets the tool-call effect pair
@@ -394,6 +418,9 @@ export function ThreadMcpApp(props: {
             threadId: String(ref.threadId),
           });
           return;
+        }
+        if (latest.current.stopGuestLoopback(url)) {
+          throw new McpAppHostRefusal({ message: "The link could not be opened." });
         }
         const loopback = latest.current.previewTunnelOff ? null : loopbackUrlForDevice(url);
         if (loopback !== null) {
@@ -607,93 +634,106 @@ export function ThreadMcpApp(props: {
 
   const framed = app.prefersBorder === true && !fullscreen && !unsupported;
   return (
-    <View
-      style={fullscreen ? { flex: 1 } : { height: framedHeight, marginBottom: ROW_BOTTOM_MARGIN }}
-      className={framed ? "overflow-hidden rounded-lg border border-border" : undefined}
-    >
-      {unsupported ? (
-        // Only a server that binds the app to its document gets a bridge; without one the app cannot run.
-        <View className="flex-1 items-center justify-center rounded-lg border border-border px-4">
-          <Text className="text-center text-sm text-foreground-muted">
-            <T>
-              The <Var>{app.server}</Var> app needs a newer <Var>{PRODUCT_NAME}</Var> server on this
-              environment. Update the server to use it.
-            </T>
-          </Text>
-        </View>
-      ) : navigatedAway ? (
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-sm text-foreground-muted">
-            <T>
-              The <Var>{app.server}</Var> app left its page and was stopped
-            </T>
-          </Text>
-        </View>
-      ) : source !== null && !crashed ? (
-        <WebView<object>
-          key={documentIdentity.id}
-          ref={attachWebView}
-          onContentProcessDidTerminate={restart}
-          onRenderProcessGone={restart}
-          source={source}
-          accessibilityLabel={gt`${{ server: app.server }} app`}
-          style={{ flex: 1, backgroundColor: "transparent" }}
-          nestedScrollEnabled
-          decelerationRate={webViewDecelerationRate}
-          originWhitelist={["*"]}
-          // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
-          onShouldStartLoadWithRequest={(request) =>
-            Platform.OS === "android" ||
-            request.isTopFrame === false ||
-            request.url === "about:blank"
-          }
-          setSupportMultipleWindows={false}
-          onLoadEnd={() => setLoaded(true)}
-          onError={() => setCrashed(true)}
-          onHttpError={() => setCrashed(true)}
-          onMessage={(event: WebViewMessageEvent) => {
-            let envelope: unknown;
-            try {
-              envelope = JSON.parse(event.nativeEvent.data);
-            } catch {
-              return;
+    <View style={fullscreen ? { flex: 1 } : { marginBottom: ROW_BOTTOM_MARGIN }}>
+      <View
+        style={fullscreen ? { flex: 1 } : { height: framedHeight }}
+        className={framed ? "overflow-hidden rounded-lg border border-border" : undefined}
+      >
+        {unsupported ? (
+          // Only a server that binds the app to its document gets a bridge; without one the app cannot run.
+          <View className="flex-1 items-center justify-center rounded-lg border border-border px-4">
+            <Text className="text-center text-sm text-foreground-muted">
+              <T>
+                The <Var>{app.server}</Var> app needs a newer <Var>{PRODUCT_NAME}</Var> server on
+                this environment. Update the server to use it.
+              </T>
+            </Text>
+          </View>
+        ) : navigatedAway ? (
+          <View className="flex-1 items-center justify-center">
+            <Text className="text-sm text-foreground-muted">
+              <T>
+                The <Var>{app.server}</Var> app left its page and was stopped
+              </T>
+            </Text>
+          </View>
+        ) : source !== null && !crashed ? (
+          <WebView<object>
+            key={documentIdentity.id}
+            ref={attachWebView}
+            onContentProcessDidTerminate={restart}
+            onRenderProcessGone={restart}
+            source={source}
+            accessibilityLabel={gt`${{ server: app.server }} app`}
+            style={{ flex: 1, backgroundColor: "transparent" }}
+            nestedScrollEnabled
+            decelerationRate={webViewDecelerationRate}
+            originWhitelist={["*"]}
+            // Android misreports nested frames as top-level; rely on iframe sandboxing there and gate navigation elsewhere.
+            onShouldStartLoadWithRequest={(request) =>
+              Platform.OS === "android" ||
+              request.isTopFrame === false ||
+              request.url === "about:blank"
             }
-            if (!Predicate.isObject(envelope) || envelope.secret !== documentIdentity.relaySecret) {
-              return;
-            }
-            const current = currentHost.current;
-            if (current?.id !== documentIdentity.id) return;
-            const documentHost = current.host;
-            const message = envelope.message;
-            if (
-              Predicate.isObject(message) &&
-              (message.t3 === "navigated" || message.t3 === "unlinked")
-            ) {
-              currentHost.current = null;
-              documentHost.dispose();
-              if (message.t3 === "navigated") setNavigatedAway(true);
-              else setBridgeMissing(true);
-              return;
-            }
-            userActive.current = envelope.active === true;
-            documentHost.receive(message);
-            userActive.current = false;
-          }}
+            setSupportMultipleWindows={false}
+            onLoadEnd={() => setLoaded(true)}
+            onError={() => setCrashed(true)}
+            onHttpError={() => setCrashed(true)}
+            onMessage={(event: WebViewMessageEvent) => {
+              let envelope: unknown;
+              try {
+                envelope = JSON.parse(event.nativeEvent.data);
+              } catch {
+                return;
+              }
+              if (
+                !Predicate.isObject(envelope) ||
+                envelope.secret !== documentIdentity.relaySecret
+              ) {
+                return;
+              }
+              const current = currentHost.current;
+              if (current?.id !== documentIdentity.id) return;
+              const documentHost = current.host;
+              const message = envelope.message;
+              if (
+                Predicate.isObject(message) &&
+                (message.t3 === "navigated" || message.t3 === "unlinked")
+              ) {
+                currentHost.current = null;
+                documentHost.dispose();
+                if (message.t3 === "navigated") setNavigatedAway(true);
+                else setBridgeMissing(true);
+                return;
+              }
+              userActive.current = envelope.active === true;
+              documentHost.receive(message);
+              userActive.current = false;
+            }}
+          />
+        ) : asset._tag === "Failure" || crashed ? (
+          <View className="flex-1 items-center justify-center">
+            <Text className="text-sm text-foreground-muted">
+              <T>
+                Unable to load the <Var>{app.server}</Var> app
+              </T>
+            </Text>
+          </View>
+        ) : null}
+        {source !== null && !loaded && !crashed && !navigatedAway && !unsupported ? (
+          <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+            <AppActivityIndicator />
+          </View>
+        ) : null}
+      </View>
+      {appDocument?.blockedHosts === undefined ? null : (
+        <PageBlockedNotice
+          threadRef={scopeThreadRef(props.environmentId, props.threadId)}
+          blockedHosts={appDocument.blockedHosts}
+          onAllowed={reopenDocument}
+          className={fullscreen ? "border-t border-border px-4 py-1" : undefined}
         />
-      ) : asset._tag === "Failure" || crashed ? (
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-sm text-foreground-muted">
-            <T>
-              Unable to load the <Var>{app.server}</Var> app
-            </T>
-          </Text>
-        </View>
-      ) : null}
-      {source !== null && !loaded && !crashed && !navigatedAway && !unsupported ? (
-        <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
-          <AppActivityIndicator />
-        </View>
-      ) : null}
+      )}
     </View>
   );
 }

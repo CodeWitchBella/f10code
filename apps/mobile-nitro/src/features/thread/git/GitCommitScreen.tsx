@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import { GIT_HOOKS_NOTE } from "@t3tools/client-runtime/state/vcs";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
@@ -219,6 +220,9 @@ export function GitCommitScreen() {
           </View>
           <Text fontSize={12} color={theme.secondary}>
             {m(msg("Leave empty to generate a message automatically."))}
+          </Text>
+          <Text fontSize={12} color={theme.secondary} numberOfLines={0}>
+            {m(GIT_HOOKS_NOTE)}
           </Text>
         </View>
         <View key="files" layout={{ gap: 8 }}>

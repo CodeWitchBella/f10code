@@ -17,7 +17,6 @@ import {
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 import type { ComposerDraft, ComposerDraftWorkspaceSelection } from "./use-composer-drafts";
 
-const projectCwd = "/repo";
 const localDefault: PendingDraftProjectDefaults = {
   canChooseWorkspace: true,
   defaultMode: "local",
@@ -30,8 +29,8 @@ const resolve = (
   },
 ) => resolvePendingDraftBranch({ defaults: localDefault, isGitRepo: true, ...input });
 const branches = [
-  { name: "feature", current: true, isDefault: false },
-  { name: "origin/main", current: false, isDefault: true, isRemote: true },
+  { name: "feature", isDefault: false },
+  { name: "main", isDefault: true },
 ];
 
 function draft(workspaceSelection?: ComposerDraftWorkspaceSelection): ComposerDraft {
@@ -51,21 +50,17 @@ describe("resolvePendingDraftBranch", () => {
   it("shows the project's default for a draft that never picked a mode", () => {
     const untouched = draft();
     expect(pendingDraftBranchNeedsRefs(untouched, worktreeDefault)).toBe(true);
-    expect(resolve({ draft: untouched, defaults: worktreeDefault, branches, projectCwd })).toBe(
-      "origin/main",
-    );
+    expect(resolve({ draft: untouched, defaults: worktreeDefault, branches })).toBe("main");
     // Until t3.json settles, the environment default may still be replaced.
     expect(
       resolve({
         draft: untouched,
         defaults: { ...worktreeDefault, defaultModeSettled: false },
         branches,
-        projectCwd,
       }),
     ).toBeNull();
-    // A local default starts on the checkout without naming a branch, as on main.
-    expect(pendingDraftBranchNeedsRefs(untouched, localDefault)).toBe(false);
-    expect(resolve({ draft: untouched, branches, projectCwd })).toBeNull();
+    expect(pendingDraftBranchNeedsRefs(untouched, localDefault)).toBe(true);
+    expect(resolve({ draft: untouched, branches })).toBe("main");
   });
 });
 

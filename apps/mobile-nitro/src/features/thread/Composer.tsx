@@ -139,13 +139,12 @@ import {
 } from "../../state/composerDrafts.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { projectEnvironment } from "../../state/projects.ts";
-import { appAtomRegistry } from "../../state/registry.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { getNativeVoice } from "../../state/voice.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { declineForSend } from "../../state/threadRequests.ts";
 import {
-  armLiveActivityForThread,
   composerDraftKey,
   endQueuedRunEdit,
   isCurrentQueuedRunEdit,
@@ -616,6 +615,8 @@ export const Composer = memo(function Composer(props: {
   readonly placeholder?: string;
   /** True when the thread's workspace folder is missing; blocks sending new messages. */
   readonly workspaceMissing?: boolean;
+  /** An old thread that ran on the host takes no more messages. */
+  readonly readOnly?: boolean;
   /** Shown above the draft, like apps/mobile's new-task context controls. */
   readonly accessory?: React.ReactNode;
   readonly onFocusChange?: (focused: boolean) => void;
@@ -714,7 +715,11 @@ export const Composer = memo(function Composer(props: {
   // Resolved once and shared, so the command menu and its hooks don't each subscribe again.
   const picks = useThreadPicks(props.threadRef);
   const local = useComposerLocalCommands(props.threadRef, props.run !== undefined, picks);
-  const { project, cwd } = useComposerWorkspace(props.threadRef, props.run !== undefined, picks);
+  const { project, cwd, filesCwd, vmWorkspace } = useComposerWorkspace(
+    props.threadRef,
+    props.run !== undefined,
+    picks,
+  );
   // What the draft's `$skill` and `model:` mentions chip as.
   const skillLabels = useMemo(
     () =>
@@ -1180,7 +1185,8 @@ export const Composer = memo(function Composer(props: {
     attachments.length > 0 ||
     keptAttachments.length > 0 ||
     (queuedEdit === null && reviewCommentCount > 0);
-  const workspaceBlocked = props.workspaceMissing === true && queuedEdit === null;
+  const workspaceBlocked =
+    props.readOnly === true || (props.workspaceMissing === true && queuedEdit === null);
   const sendBlocked =
     workspaceBlocked || attachmentBlock !== null || operateDenied || modelUnavailable;
   const sendOpen = !sendBlocked && !importsPending && canEdit && !sendInFlight && !savingPaste;
@@ -1490,10 +1496,6 @@ export const Composer = memo(function Composer(props: {
       if (freshContext) setFreshSessionPending(composerKey, false);
       // A toggle made while this send was in flight belongs to the next message.
       if (keptFullHistory) setKeepFullHistory(composerKey, false);
-      armLiveActivityForThread(
-        props.threadRef,
-        reviewComments.text.split("\n")[0]?.slice(0, 60) ?? "",
-      );
     }
     settle(failure, failure !== null ? reviewComments.restore : undefined);
   };
@@ -1919,6 +1921,8 @@ export const Composer = memo(function Composer(props: {
         local={local}
         project={project}
         cwd={cwd}
+        filesCwd={filesCwd}
+        vmWorkspace={vmWorkspace}
         onEdit={menuEdit}
         onSettle={menuSettle}
         onExpandSkill={menuExpandSkill}

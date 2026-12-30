@@ -4,6 +4,7 @@ import {
   ANOTHER_ADDRESS,
   type LinkableMachine,
   linkDestination,
+  linkedEnvironmentsOff,
   type LinkPairing,
   type LinkPairingInput,
   linkPairing,
@@ -35,7 +36,6 @@ import { useRef, useState } from "react";
 import { renderRoot, Text, View, ViewController } from "nitro-ui-renderer";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
-import { relayEnvironmentDiscovery } from "../../state/cloud.ts";
 import {
   mintPairingCodeOn,
   peerLinkEnvironment,
@@ -47,6 +47,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/server.ts";
+import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -150,6 +151,9 @@ function PendingLinkRequest(props: {
   const canAnswer = useAtomValue(
     peerLinkEnvironment.answerRequest.permissionAtom(props.environmentId),
   );
+  const off = useAtomValue(environmentServerConfigsAtom, (configs) =>
+    linkedEnvironmentsOff(configs.get(props.environmentId)),
+  );
   const decline = async () => {
     const input = linkRequestAnswerInput(item, { type: "decline" });
     if (input === null) return;
@@ -176,16 +180,19 @@ function PendingLinkRequest(props: {
         }
         detail={item.reason}
       />
+      {off ? <RequestNote>{m(msg("F10 Code can't link machines yet."))}</RequestNote> : null}
       <RequestError message={error} />
       {canAnswer ? (
         <>
-          <Button
-            label={picksMachine(item) ? m(msg("Choose machine…")) : m(msg("Review link…"))}
-            tone="primary"
-            fullWidth
-            disabled={declining}
-            onPress={() => openLinkRequestSheet({ environmentId: props.environmentId, item })}
-          />
+          {off ? null : (
+            <Button
+              label={picksMachine(item) ? m(msg("Choose machine…")) : m(msg("Review link…"))}
+              tone="primary"
+              fullWidth
+              disabled={declining}
+              onPress={() => openLinkRequestSheet({ environmentId: props.environmentId, item })}
+            />
+          )}
           <View layout={{ flexDirection: "row", justifyContent: "flex-end" }}>
             <Pressable
               onPress={() => {
@@ -223,13 +230,6 @@ const uikit = () => (native ??= new T3UIKit());
 function openLinkRequestSheet(target: SheetTarget) {
   const session = ++sessions;
   appAtomRegistry.set(sheetTargetAtom, { ...target, session });
-  // Connect hosts are listed only once something asked for them, so ask on open.
-  const discovery = appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom);
-  if (discovery.environments.size === 0 && !discovery.refreshing) {
-    void runAtomCommand(appAtomRegistry, relayEnvironmentDiscovery.refresh, undefined, {
-      reportFailure: false,
-    });
-  }
   if (sheet === undefined) {
     sheet = new ViewController();
     renderRoot(
@@ -710,9 +710,7 @@ function MachineRow(props: {
     ? m(msg("Linked"))
     : machine.connected
       ? undefined
-      : machine.connectOnly
-        ? "T3 Connect"
-        : m(msg("Not connected"));
+      : m(msg("Not connected"));
   return (
     <ChoiceRow
       icon={MACHINE_SYMBOLS[machine.machine]}

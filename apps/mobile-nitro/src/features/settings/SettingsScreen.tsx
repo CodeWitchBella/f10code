@@ -23,7 +23,6 @@ import {
   useSplitRole,
 } from "../../navigation/splitView.ts";
 import type { SettingsRoutes } from "../../routes.ts";
-import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
@@ -37,7 +36,6 @@ import { NOT_AVAILABLE_YET } from "./controls.tsx";
 import { useSettingsEnvironmentMenu } from "./EnvironmentPicker.tsx";
 import { NAVIGATION_TAB_ICONS } from "./NavigationTabsScreen.tsx";
 import { filterSettingsSections } from "./settingsSearch.ts";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 type Navigation = StackNavigationProp<SettingsRoutes>;
 
@@ -89,6 +87,8 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
     case "AccessClient":
     case "PairingLink":
       return "access";
+    case "Account":
+      return "account";
     case "Notifications":
       return "notifications";
     case "General":
@@ -187,8 +187,6 @@ const OVERFLOW_ROUTE: Readonly<
 function settingsSections(input: {
   readonly overflowTabs: ReadonlyArray<NavigationTab>;
   readonly environmentCount: number;
-  readonly accountLabel: string;
-  readonly accountLoaded: boolean;
   readonly noServerTargets: boolean;
   readonly hasAgentFeedback: boolean;
   readonly m: MessageResolver;
@@ -216,17 +214,13 @@ function settingsSections(input: {
         {
           id: "account",
           icon: "person.crop.circle",
-          title: m(msg("T3 Account")),
-          detail: input.accountLabel,
-          disabled: !input.accountLoaded,
+          title: m(msg("Account")),
           terms: [
             msg({ context: "settings search keyword" })`sign in`,
             msg({ context: "settings search keyword" })`sign out`,
             msg({ context: "settings search keyword" })`login`,
-            "clerk",
-            msg({ context: "settings search keyword" })`connect`,
           ],
-          open: () => openAccount(),
+          open: openPage("Account"),
         },
         {
           id: "environments",
@@ -547,7 +541,7 @@ function settingsSections(input: {
         {
           id: "worktrees",
           icon: "square.on.square",
-          title: m(msg("Worktrees")),
+          title: m(msg("Branches")),
           disabled: noServer,
           terms: [
             msg("Worktree branch naming"),
@@ -555,8 +549,6 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`worktree`,
             msg({ context: "settings search keyword" })`branch naming`,
             msg({ context: "settings search keyword" })`branch prefix`,
-            msg({ context: "settings search keyword" })`submodules`,
-            msg({ context: "settings search keyword" })`start from remote`,
           ],
           open: serverPage("worktrees"),
         },
@@ -643,8 +635,6 @@ export function SettingsScreen() {
   const selectedSplitDetail = useSelectedSplitDetail("SettingsTab");
   const selectedRowId = inSidebar ? selectedSettingsRowId(selectedSplitDetail) : null;
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const account = useAtomValue(cloudAccountAtom);
-  const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
   const preferences = useAtomValue(preferencesAtom);
   const environmentMenu = useSettingsEnvironmentMenu();
   const m = useMessages();
@@ -653,11 +643,6 @@ export function SettingsScreen() {
     preferences.navigationTabOrder,
     preferences.hiddenNavigationTabs,
   );
-  const accountLabel = !accountLoaded
-    ? m(msg("Checking"))
-    : account === null
-      ? m(msg("Sign in"))
-      : (account.email ?? m(msg("Signed in")));
   const environmentCount = catalog.entries.size;
   const { noServerTargets, hasAgentFeedback } = environmentMenu;
   const allSections = useMemo(
@@ -665,21 +650,11 @@ export function SettingsScreen() {
       settingsSections({
         overflowTabs,
         environmentCount,
-        accountLabel,
-        accountLoaded,
         noServerTargets,
         hasAgentFeedback,
         m,
       }),
-    [
-      overflowTabs,
-      environmentCount,
-      accountLabel,
-      accountLoaded,
-      noServerTargets,
-      hasAgentFeedback,
-      m,
-    ],
+    [overflowTabs, environmentCount, noServerTargets, hasAgentFeedback, m],
   );
   const sections = useMemo(
     () => (query.trim() === "" ? allSections : filterSettingsSections(allSections, query, m)),

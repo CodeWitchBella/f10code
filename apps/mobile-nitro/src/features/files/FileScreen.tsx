@@ -3,8 +3,13 @@ import { useAtomValue } from "@effect/atom-react";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { ProjectReadFileError } from "@t3tools/contracts/project";
+import { vmWorkspaceCwdFolder, vmWorkspaceThreadId } from "@t3tools/contracts/vm";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
-import { filePreviewKind, isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
+import {
+  filePreviewKind,
+  isWorkspaceImagePreviewPath,
+  vmFilePreviewMimeType,
+} from "@t3tools/shared/filePreview";
 import {
   fileBasename,
   isAbsolutePath,
@@ -39,6 +44,7 @@ import type { DetailRoutes } from "../../routes.ts";
 import { useAssetUrl } from "../../state/assets.ts";
 import { useFilesystemReadAccess } from "../../state/filesystem.ts";
 import { formatQueryError } from "../../state/forge.ts";
+import { useIsHostThread } from "../../state/orchestration.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { addReviewComment } from "../../state/reviewComments.ts";
@@ -57,6 +63,7 @@ import {
   isSameReviewCommentSelectionScope,
   reviewCommentSelectionAtom,
 } from "../review/reviewCommentSelection.ts";
+import { useImagePolicy } from "../markdown/useImagePolicy.ts";
 import { MessageMarkdown } from "../thread/MessageMarkdown.tsx";
 import { AudioFilePreview } from "./AudioFilePreview.tsx";
 import { DelimitedFilePreview } from "./DelimitedFilePreview.tsx";
@@ -99,6 +106,13 @@ function fileView(path: string): FileView {
   return "text";
 }
 
+/** A VM thread's files are read as text over RPC, except the types the server signs URLs for. */
+function vmFileView(path: string): FileView {
+  const view = fileView(path);
+  if (vmFilePreviewMimeType(path) !== null) return view;
+  return isAssetView(view) || view === "html" ? "text" : view;
+}
+
 function isAssetView(view: FileView): view is AssetViewKind {
   return view !== "text" && view !== "markdown" && view !== "svg" && view !== "html";
 }
@@ -109,6 +123,14 @@ function workspaceAssetResource(
   cwd: string,
   path: string,
 ): AssetResource {
+  const vmThreadId = vmWorkspaceThreadId(cwd);
+  if (vmThreadId !== undefined) {
+    return {
+      _tag: "vm-workspace-file",
+      threadId: vmThreadId,
+      path: resolveWorkspaceFilePath(path, vmWorkspaceCwdFolder(cwd) ?? cwd),
+    };
+  }
   const kind = filePreviewKind({ name: path });
   return {
     _tag:
@@ -131,7 +153,7 @@ export function ThreadFileScreen() {
     environmentId: params.environmentId,
     threadId: params.threadId,
   }));
-  const { cwd, projectName } = useThreadWorkspace(threadRef);
+  const { cwd, noFilesDetail, projectName } = useThreadWorkspace(threadRef);
   const access = useFilesystemReadAccess(params.environmentId);
   const theme = useTheme();
   const m = useMessages();
@@ -191,7 +213,7 @@ export function ThreadFileScreen() {
       ? {
           icon: "folder",
           title: m(msg("File unavailable")),
-          detail: m(msg("This thread does not have an active workspace path.")),
+          detail: noFilesDetail,
         }
       : null;
   if (blocked !== null || cwd === null) {
@@ -204,7 +226,8 @@ export function ThreadFileScreen() {
       </View>
     );
   }
-  const view = fileView(params.path);
+  const view =
+    vmWorkspaceThreadId(cwd) === undefined ? fileView(params.path) : vmFileView(params.path);
   const fileProps = {
     threadRef,
     cwd,
@@ -241,6 +264,7 @@ interface FileProps {
 
 /** A binary, media, archive, or document file shown through its signed URL. */
 function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
+  const imagePolicy = useImagePolicy(props.threadRef);
   const theme = useTheme();
   const m = useMessages();
   const url = useAssetUrl(
@@ -279,7 +303,7 @@ function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
       {props.view === "image" ? (
         <FittedImage url={url} />
       ) : props.view === "pdf" ? (
-        <PdfFilePreview url={url} />
+        <PdfFilePreview url={url} threadRef={props.threadRef} />
       ) : props.view === "video" ? (
         <VideoFilePreview url={url} media={{ name: props.title }} />
       ) : props.view === "audio" ? (
@@ -287,7 +311,7 @@ function AssetFile(props: FileProps & { readonly view: AssetViewKind }) {
       ) : props.view === "epub" ? (
         <EpubFilePreview url={url} name={props.title} />
       ) : (
-        <ZipArchiveView name={props.title} url={url} />
+        <ZipArchiveView name={props.title} url={url} imagePolicy={imagePolicy} />
       )}
     </View>
   );
@@ -302,6 +326,7 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
   const sourceBarBottom = useFloatingBottom(12);
   const actionBarBottom = useFloatingBottom(16);
   const { threadRef, cwd, path } = props;
+  const hostFile = useIsHostThread(threadRef);
   const [rendered, setRendered] = useState(props.line === undefined);
   const defaultWordWrap = useAtomValue(preferencesAtom, (p) => p.codeWordBreak);
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
@@ -416,7 +441,7 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
     navigation.push("ThreadReviewComment", { ...threadRef });
   };
   const quoteIcon = Platform.OS === "ios" ? "quote.bubble" : "text.bubble";
-  const absolutePath = resolveWorkspaceFilePath(path, cwd);
+  const absolutePath = resolveWorkspaceFilePath(path, vmWorkspaceCwdFolder(cwd) ?? cwd);
   const slash = absolutePath.lastIndexOf("/");
   const separator = isWindowsAbsolutePath(absolutePath)
     ? Math.max(slash, absolutePath.lastIndexOf("\\"))
@@ -495,7 +520,7 @@ function TextFile(props: FileProps & { readonly kind: TextView; readonly line?: 
     if (previewsHtml) return <HtmlFilePreview url={htmlUrl} />;
     if (file === null) return <ListMessage icon="ellipsis" title={m(msg("Loading file..."))} />;
     if (props.kind === "svg" && rendered) {
-      return <SvgFilePreview svg={file.contents} />;
+      return <SvgFilePreview svg={file.contents} hostFile={hostFile} />;
     }
     if (table !== null && rendered) {
       return <DelimitedFilePreview table={table} />;

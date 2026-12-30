@@ -37,7 +37,6 @@ describe("project thread title", () => {
       workspaceMode: "local",
       branch: null,
       worktreePath: null,
-      startFromOrigin: false,
     } satisfies ProjectThreadStartTurnSpec;
     const input = buildProjectThreadStartTurnInput(spec);
 
@@ -72,13 +71,15 @@ describe("project thread title", () => {
       workspaceMode: "worktree",
       branch: null,
       worktreePath: null,
-      startFromOrigin: false,
       worktreeRepositories: ["/workspace/api"],
+      vmAccess: { network: { "registry.npmjs.org": false } },
+    });
+    expect(input.bootstrap.createThread.vmAccess).toEqual({
+      network: { "registry.npmjs.org": false },
     });
 
     expect(input.bootstrap.prepareWorktree).toEqual({
       projectCwd: "/workspace",
-      baseBranch: "HEAD",
       repositories: [{ path: "/workspace/api" }],
     });
     // The server names an unnamed worktree's branch with the project's naming settings.

@@ -14,11 +14,13 @@ import {
   secretRequestDisplay,
   secretRequestFailureMessage,
   secretRequestInputs,
+  secretRequestLabel,
   secretRequestLink,
   secretRequestPrivacyLabel,
   secretRequestPrivacyNote,
   secretRequestReference,
   configuredSecretSources,
+  vmCredentialCard,
   type SecretRequestItem,
   type SecretRequestReply,
   type SecretRequestSource,
@@ -34,6 +36,7 @@ import {
   isHandoffRequestActivityGroup,
   isLinkRequestActivityGroup,
   isSecretRequestActivityGroup,
+  isVmTaskLimitRequestActivityGroup,
   type ThreadFeedEntry,
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import type { AgentFeedbackPreview } from "@t3tools/contracts/agentFeedback";
@@ -54,7 +57,11 @@ import { Text, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import {
+  serverEnvironment,
+  useEnvironmentScope,
+  useEnvironmentScopeDenied,
+} from "../../state/server.ts";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -62,8 +69,10 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, promptSecrets } from "../../ui/uikit.ts";
+import { stopGuestLoopback } from "./guestLoopback.ts";
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
+import { VmTaskLimitRequestCard } from "./VmTaskLimitRequestCard.tsx";
 import {
   Card,
   RequestError,
@@ -78,11 +87,12 @@ type ActivityGroup = Extract<ThreadFeedEntry, { type: "activity-group" }>;
 /** The feed entries apps/mobile draws as an agent's request card instead of work rows. */
 export const isAgentRequestActivityGroup = (entry: ActivityGroup) =>
   isSecretRequestActivityGroup(entry) ||
+  isVmTaskLimitRequestActivityGroup(entry) ||
   isFeedbackRequestActivityGroup(entry) ||
   isHandoffRequestActivityGroup(entry) ||
   isLinkRequestActivityGroup(entry);
 
-/** apps/mobile's SecretRequestCard, FeedbackRequestCard, HandoffRequestCard and LinkRequestCard. */
+/** apps/mobile's SecretRequestCard, VmTaskLimitRequestCard, FeedbackRequestCard, HandoffRequestCard and LinkRequestCard. */
 export function AgentRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
@@ -91,6 +101,8 @@ export function AgentRequestCard(props: {
   const content =
     projectedItem.item.type === "secret_request" ? (
       <SecretRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
+    ) : projectedItem.item.type === "vm_task_limit_request" ? (
+      <VmTaskLimitRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
     ) : projectedItem.item.type === "feedback_request" ? (
       <FeedbackRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
     ) : projectedItem.item.type === "handoff_request" ? (
@@ -176,6 +188,7 @@ function SecretRequestCard(props: {
   if (display.kind === "pending") {
     return <PendingSecretRequest environmentId={props.environmentId} item={item} />;
   }
+  const label = secretRequestLabel(item, m);
   return (
     <RequestOutcome
       icon={
@@ -185,7 +198,7 @@ function SecretRequestCard(props: {
             ? "checkmark"
             : "minus"
       }
-      label={`${textDirectionIsolate(item.label)}${item.label}${POP_DIRECTIONAL_ISOLATE} · ${display.label}`}
+      label={`${textDirectionIsolate(label)}${label}${POP_DIRECTIONAL_ISOLATE} · ${display.label}`}
     />
   );
 }
@@ -229,9 +242,15 @@ function PendingSecretRequest(props: {
   // A tap can land while the alert or an answer is still open; this guard is synchronous.
   const inFlight = useRef(false);
   const privacyLabel = secretRequestPrivacyLabel(item, m);
-  const privacyNote = secretRequestPrivacyNote(item, m);
-  const link = secretRequestLink(item);
-  const alertTitle = withTextDirectionMark(item.label);
+  const vmCard = item.vmCredential === undefined ? null : vmCredentialCard(item.vmCredential, m);
+  const denied = useEnvironmentScopeDenied(props.environmentId, AuthProvidersManageScope);
+  // Only who manages providers may change what a VM gets; anyone may see that it asks.
+  const canAnswer = vmCard === null || canUseReferences;
+  const title = secretRequestLabel(item, m);
+  const privacyNote = vmCard?.consequences ?? secretRequestPrivacyNote(item, m);
+  // What a VM wrote never becomes a link.
+  const link = vmCard === null ? secretRequestLink(item) : null;
+  const alertTitle = withTextDirectionMark(title);
 
   const send = async (reply: SecretRequestReply) => {
     const input = secretRequestAnswerInput(item, reply);
@@ -264,12 +283,14 @@ function PendingSecretRequest(props: {
   // With no inline field to fill, a pasted key is confirmed in an alert, then answers the request.
   const fill = useEffectEvent((value: string, consume: () => void) => {
     const [input] = inputs;
-    if (inFlight.current || source !== null || multiple || input === undefined) return false;
+    if (!canAnswer || inFlight.current || source !== null || multiple || input === undefined) {
+      return false;
+    }
     void guarded(async () => {
       const confirmed = await confirmAlert({
         title: alertTitle,
         message: privacyNote,
-        confirmTitle: mNow(msg("Save securely")),
+        confirmTitle: vmCard?.give ?? mNow(msg("Save securely")),
       });
       if (!confirmed) return;
       consume();
@@ -278,8 +299,11 @@ function PendingSecretRequest(props: {
     return true;
   });
   const requestKey = `${props.environmentId}\u0000${item.threadId}`;
+  const forVm = item.vmCredential !== undefined;
   // Registers the mounted request as a paste target for this thread.
   useEffect(() => {
+    // Text pasted for the agent must not end up as a credential that a guest asked for.
+    if (forVm) return;
     const requests = pendingRequests.get(requestKey) ?? new Set<FillSecret>();
     const take: FillSecret = (value, consume) => fill(value, consume);
     pendingRequests.set(requestKey, requests.add(take));
@@ -287,7 +311,7 @@ function PendingSecretRequest(props: {
       requests.delete(take);
       if (!requests.size) pendingRequests.delete(requestKey);
     };
-  }, [requestKey]);
+  }, [requestKey, forVm]);
   const enterValues = () =>
     guarded(async () => {
       const typed = await promptSecrets({
@@ -306,7 +330,7 @@ function PendingSecretRequest(props: {
             secure: input.secret,
           };
         }),
-        confirmText: mNow(msg("Save securely")),
+        confirmText: vmCard?.give ?? mNow(msg("Save securely")),
       });
       if (typed === undefined) return;
       await send({
@@ -324,16 +348,53 @@ function PendingSecretRequest(props: {
       await send({ type: "reference", source, reference });
     });
 
+  const heading =
+    vmCard === null ? (
+      <RequestTitle title={item.label} detail={item.reason} singleLine />
+    ) : (
+      <>
+        <RequestTitle title={vmCard.title} />
+        <Text fontSize={14} fontWeight="bold" color={theme.foreground}>
+          {vmCard.host}
+        </Text>
+        <RequestNote>{vmCard.sentAs}</RequestNote>
+        {vmCard.hostWarning === null ? null : <RequestNote>{vmCard.hostWarning}</RequestNote>}
+        <RequestNote>{vmCard.consequences}</RequestNote>
+        {vmCard.reason === null ? null : (
+          <View layout={{ gap: 4 }}>
+            <RequestNote>{vmCard.reasonLabel}</RequestNote>
+            <View layout={{ flexDirection: "row", gap: 10 }}>
+              <View layout={{ width: 2 }} style={{ background: theme.border }} />
+              <Text fontSize={14} lineHeight={20} color={theme.foreground} layout={{ flex: 1 }}>
+                {vmCard.reason}
+              </Text>
+            </View>
+          </View>
+        )}
+      </>
+    );
+  if (!canAnswer) {
+    return (
+      <Card>
+        {heading}
+        {vmCard !== null && denied ? <RequestNote>{vmCard.notPermitted}</RequestNote> : null}
+      </Card>
+    );
+  }
+
   return (
     <Card>
-      <RequestTitle title={item.label} detail={item.reason} singleLine />
+      {heading}
       {link !== null ? (
         <View layout={{ gap: 6 }}>
           <Button
             label={m(msg`Open ${{ host: link.host }}`)}
             tone="secondary"
             fullWidth
-            onPress={() => openUrl(link.href)}
+            onPress={() => {
+              const threadRef = { environmentId: props.environmentId, threadId: item.threadId };
+              if (!stopGuestLoopback(link.href, threadRef)) openUrl(link.href);
+            }}
           />
           {/* A link found in the reason is already shown there. */}
           {item.url !== undefined ? (

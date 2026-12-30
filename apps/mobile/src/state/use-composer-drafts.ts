@@ -37,6 +37,7 @@ import {
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
+import { VmAccessChange as VmAccessChangeSchema, type VmAccessChange } from "@t3tools/contracts/vm";
 import {
   ThreadGroup as ThreadGroupSchema,
   type ThreadGroup,
@@ -52,6 +53,7 @@ import type {
   EnvironmentShellState,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { mergeVmAccessChange } from "@t3tools/client-runtime/vm-access";
 import {
   mergeSavedDraftAttachments,
   readSavedDrafts,
@@ -543,6 +545,8 @@ export interface ComposerDraft {
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
   readonly freshContext?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
+  /** What a new thread's VM may reach beyond or below its project's settings; absent follows them. */
+  readonly vmAccess?: VmAccessChange;
   readonly project?: ComposerDraftProject;
   /** A new task started from a group heading: its thread joins this group. */
   readonly group?: ThreadGroup;
@@ -565,19 +569,14 @@ export interface ComposerDraftWorkspaceSelection {
   readonly mode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;
-  readonly startFromOrigin?: boolean;
   readonly pullRequestReference?: string;
-  /**
-   * Local mode chosen before refs named the current branch. It is never cleared when refs load:
-   * a local task runs on the checkout, so the draft keeps following it (a later checkout change
-   * included) until the user picks a branch, rather than pinning the first name refs reported.
-   */
-  readonly followsCurrentCheckout?: boolean;
   /**
    * Tracked repositories a new worktree takes, by path. Absent until the user chooses, so the
    * server's default applies.
    */
   readonly repositories?: ReadonlyArray<string>;
+  /** The VM gets what the project folder has on `branch`; choosing another branch ends it. */
+  readonly includesLocalChanges?: boolean;
 }
 
 export type ComposerDraftSettingsUpdate = Pick<
@@ -587,6 +586,7 @@ export type ComposerDraftSettingsUpdate = Pick<
   | "interactionMode"
   | "freshContext"
   | "workspaceSelection"
+  | "vmAccess"
   | "project"
   | "group"
 >;
@@ -595,10 +595,9 @@ const ComposerDraftWorkspaceSelectionSchema = Schema.Struct({
   mode: Schema.Literals(["local", "worktree"]),
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
-  startFromOrigin: Schema.optional(Schema.Boolean),
   pullRequestReference: Schema.optional(Schema.String),
-  followsCurrentCheckout: Schema.optional(Schema.Boolean),
   repositories: Schema.optional(Schema.Array(Schema.String)),
+  includesLocalChanges: Schema.optional(Schema.Boolean),
 });
 
 const ComposerDraftProjectSchema = Schema.Struct({
@@ -623,6 +622,7 @@ const ComposerDraftSchema = Schema.Struct({
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
   workspaceSelection: Schema.optional(ComposerDraftWorkspaceSelectionSchema),
+  vmAccess: Schema.optional(VmAccessChangeSchema),
   project: Schema.optional(ComposerDraftProjectSchema),
   group: Schema.optional(ThreadGroupSchema),
 });
@@ -848,7 +848,8 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
     draft.freshContext !== true &&
-    draft.workspaceSelection === undefined
+    draft.workspaceSelection === undefined &&
+    draft.vmAccess === undefined
   );
 }
 
@@ -964,7 +965,8 @@ export function decodePersistedComposerState(value: unknown): {
               draft.attachments.length === 0 &&
               draft.runtimeMode === undefined &&
               draft.interactionMode === undefined &&
-              draft.workspaceSelection === undefined
+              draft.workspaceSelection === undefined &&
+              draft.vmAccess === undefined
               ? { ...draft, modelSelection: undefined }
               : draft,
             now,
@@ -1537,8 +1539,8 @@ export async function removeDeliveredCloudQueuedMessage(
             editor.workspaceSelection.worktreePath !== message.creation?.worktreePath ||
             editor.workspaceSelection.pullRequestReference !==
               message.creation?.pullRequestReference ||
-            (editor.workspaceSelection.startFromOrigin ?? false) !==
-              (message.creation?.startFromOrigin ?? false) ||
+            (editor.workspaceSelection.includesLocalChanges === true) !==
+              (message.creation?.localChanges !== undefined) ||
             JSON.stringify(editor.workspaceSelection.repositories) !==
               JSON.stringify(message.creation?.repositories))))
     )
@@ -2035,6 +2037,7 @@ export function clearComposerDraftContentState(
     context: _context,
     modelSelection,
     workspaceSelection,
+    vmAccess: _vmAccess,
     project: _project,
     group: _group,
     ...retained
@@ -2202,7 +2205,8 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
     a.freshContext === b.freshContext &&
-    a.workspaceSelection === b.workspaceSelection
+    a.workspaceSelection === b.workspaceSelection &&
+    a.vmAccess === b.vmAccess
   );
 }
 
@@ -2232,7 +2236,8 @@ export function undoComposerDraftMergeState(
       | "runtimeMode"
       | "interactionMode"
       | "freshContext"
-      | "workspaceSelection",
+      | "workspaceSelection"
+      | "vmAccess",
   >(
     key: K,
   ): ComposerDraft[K] => (existing[key] === merged[key] ? snapshot[key] : existing[key]);
@@ -2254,6 +2259,8 @@ export function undoComposerDraftMergeState(
     interactionMode: undoSetting("interactionMode"),
     freshContext: undoSetting("freshContext"),
     workspaceSelection: undoSetting("workspaceSelection"),
+    // The project stays, so the access that came with it does too, or the draft would reach more.
+    vmAccess: snapshot.project === undefined ? existing.vmAccess : undoSetting("vmAccess"),
   };
   return withComposerDraft(current, draftKey, draft);
 }
@@ -2350,20 +2357,17 @@ export function createNewTaskDraft(
   return draftKey;
 }
 
-/** The branch a new worktree starts from, when the draft chose one. */
-export function newWorktreeBase(selection: ComposerDraftWorkspaceSelection | undefined) {
-  return selection?.mode === "worktree" &&
-    selection.worktreePath === null &&
-    selection.pullRequestReference === undefined
-    ? selection.branch
-    : null;
+/** The branch the draft chose itself, not one that comes with its pull request. */
+export function chosenBranch(selection: ComposerDraftWorkspaceSelection | undefined) {
+  return selection?.pullRequestReference === undefined ? (selection?.branch ?? null) : null;
 }
 
 export function retargetNewTaskDraft(
   draftKey: string,
   project: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
-  options?: { readonly keepPullRequestWorkspace?: boolean; readonly keepWorktreeBase?: boolean },
+  options?: { readonly keepPullRequestWorkspace?: boolean; readonly keepBranch?: boolean },
 ): void {
+  let droppedAccess = false;
   updateComposerDrafts((current) => {
     const existing = current[draftKey];
     const stamp = existing?.project;
@@ -2374,21 +2378,19 @@ export function retargetNewTaskDraft(
     ) {
       return current;
     }
-    const { workspaceSelection, ...retained } = normalizeDraft(existing);
+    // Access is a choice about one project's settings, so it never follows to another's.
+    const { workspaceSelection, vmAccess, ...retained } = normalizeDraft(existing);
+    droppedAccess = vmAccess !== undefined;
     // The PR checkout is recreated on the target machine, so only the old local path is dropped.
-    const base = options?.keepWorktreeBase ? newWorktreeBase(workspaceSelection) : null;
     const keptWorkspaceSelection =
       options?.keepPullRequestWorkspace && workspaceSelection?.pullRequestReference !== undefined
         ? { ...workspaceSelection, worktreePath: null }
-        : base !== null
-          ? // Tracked repositories are paths on the old machine, so only the base goes along.
-            {
-              mode: "worktree" as const,
-              branch: base,
+        : options?.keepBranch && workspaceSelection?.pullRequestReference === undefined
+          ? // Tracked repositories are paths on the old machine, so they stay behind.
+            workspaceSelection && {
+              mode: workspaceSelection.mode,
+              branch: workspaceSelection.branch,
               worktreePath: null,
-              ...(workspaceSelection?.startFromOrigin !== undefined
-                ? { startFromOrigin: workspaceSelection.startFromOrigin }
-                : {}),
             }
           : undefined;
     // Keep bytes across environment moves but drop server-specific upload stamps.
@@ -2411,6 +2413,27 @@ export function retargetNewTaskDraft(
         },
       },
     };
+  });
+  if (droppedAccess) void announceDroppedVmAccess();
+}
+
+/** Losing a narrowed access unseen would start the thread with more than the user chose. */
+async function announceDroppedVmAccess(): Promise<void> {
+  const [m, Dialog] = await Promise.all([getMessages(), import("../components/ui/Dialog")]);
+  Dialog.alert(
+    m(msg("VM access reset")),
+    m(
+      msg(
+        "The access you chose was for the previous project. This thread now follows its new project's settings.",
+      ),
+    ),
+  );
+}
+
+/** Applies `change` to a new thread's access. A null one makes it follow its project again. */
+export function changeComposerDraftVmAccess(draftKey: string, change: VmAccessChange): void {
+  updateComposerDraftSettings(draftKey, {
+    vmAccess: mergeVmAccessChange(getComposerDraftSnapshot(draftKey).vmAccess, change),
   });
 }
 

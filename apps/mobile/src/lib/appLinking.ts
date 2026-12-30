@@ -6,14 +6,13 @@ import type { NavigationState, PartialState } from "@react-navigation/native";
  * the launcher, not app navigation. Without this filter it falls through
  * to the NotFound wildcard route on every dev launch.
  */
-export function shouldHandleAppLink(url: string, cloudConfigured: boolean): boolean {
+export function shouldHandleAppLink(url: string): boolean {
   // Only the route: a thread link's ?prompt= may mention either lifecycle URL.
   const route = url.split(/[?#]/)[0] ?? "";
   return (
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
-    !/^t3code(-dev|-preview)?:\/*$/.test(url) &&
-    (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))
+    !/^f10code(-dev|-preview)?:\/*$/.test(url)
   );
 }
 
@@ -25,12 +24,11 @@ export async function consumeInitialAppURL(input: {
   readonly getInitialURL: () => Promise<string | null>;
   readonly clearInitialURL?: () => void;
   readonly consumeNativeLaunchIntent: () => Promise<boolean> | boolean;
-  readonly cloudConfigured: boolean;
   readonly isAndroid: boolean;
 }): Promise<string | null> {
   const url = await input.getInitialURL();
   if (!url) return null;
-  if (input.isAndroid && shouldHandleAppLink(url, input.cloudConfigured)) {
+  if (input.isAndroid && shouldHandleAppLink(url)) {
     try {
       input.clearInitialURL?.();
     } catch (error) {
@@ -45,15 +43,6 @@ export async function consumeInitialAppURL(input: {
   return url;
 }
 
-/**
- * Screens that only exist with T3 Connect configured. A build without it has
- * no entry points to them, so a link must not open one empty. Anchored to the
- * app-relative path (after `exp://host/--/` in Expo Go) so a file route whose
- * path merely ends in one of these names still opens.
- */
-const CLOUD_ONLY_LINK_PATH =
-  /^[a-z][\w+.-]*:\/*(?:[^/]*\/--\/)?(?:connect-onboarding|settings\/(?:auth|waitlist))\/*$/i;
-
 /** Converts the cached Android notification URL to an app-relative thread path. */
 export function takeCachedAndroidNotificationPath(
   linking: { getLinkingURL(): string | null; clearInitialURL(): void },
@@ -61,7 +50,7 @@ export function takeCachedAndroidNotificationPath(
 ): string | undefined {
   const url = linking.getLinkingURL();
   if (!url || (receivedURL !== undefined && receivedURL !== url)) return undefined;
-  const path = /^t3code(?:-dev|-preview)?:\/\/(threads\/[^/?#]+\/[^/?#]+)$/.exec(url)?.[1];
+  const path = /^f10code(?:-dev|-preview)?:\/\/(threads\/[^/?#]+\/[^/?#]+)$/.exec(url)?.[1];
   if (!path) return undefined;
   linking.clearInitialURL();
   try {

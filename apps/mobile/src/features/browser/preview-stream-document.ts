@@ -1,5 +1,5 @@
 import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
-import type { PreviewStreamHostSetup } from "@t3tools/contracts/preview";
+import type { PreviewStreamHostSetup, PreviewStreamInstalling } from "@t3tools/contracts/preview";
 import type {
   PreviewStreamControl,
   PreviewStreamDownload,
@@ -9,10 +9,13 @@ import type {
 
 export interface PreviewStreamConfiguration {
   readonly access: DeviceHubAccess;
+  /** The viewer's sockets run in React Native, which holds the encrypted channel. */
+  readonly relay: boolean;
   readonly threadId: string;
   readonly tabId: string;
   readonly interactive: boolean;
   readonly background: string;
+  readonly clientId: string;
   /** Translated in React Native: the WebView cannot load the catalogs. */
   readonly labels: {
     readonly page: string;
@@ -22,7 +25,20 @@ export interface PreviewStreamConfiguration {
   };
 }
 
+export type PreviewStreamSocketMessage =
+  | { readonly action: "open"; readonly id: number; readonly path: string }
+  | { readonly action: "send"; readonly id: number; readonly data: string }
+  | { readonly action: "close"; readonly id: number };
+
+export type PreviewStreamSocketEvent =
+  | { readonly type: "open" }
+  | { readonly type: "text"; readonly data: string }
+  /** Base64: a WebView takes only strings. */
+  | { readonly type: "binary"; readonly data: string }
+  | { readonly type: "close"; readonly code: number; readonly reason: string };
+
 export type PreviewStreamMessage =
+  | ({ readonly type: "socket" } & PreviewStreamSocketMessage)
   | ({ readonly type: "control" } & PreviewStreamControl)
   | {
       readonly type: "status";
@@ -31,7 +47,11 @@ export type PreviewStreamMessage =
     }
   | { readonly type: "unauthorized" }
   | { readonly type: "gone" }
+  /** The page opened another tab, for a link this viewer pressed. */
+  | { readonly type: "popup"; readonly tabId: string }
   | ({ readonly type: "hostSetup" } & PreviewStreamHostSetup)
+  /** The server's browser is still downloading; the viewer keeps asking. */
+  | ({ readonly type: "installing" } & PreviewStreamInstalling)
   | { readonly type: "viewport"; readonly width: number; readonly height: number }
   /** The direction a drag scrolls the page, sent every few dozen pixels of it. */
   | { readonly type: "scroll"; readonly direction: "up" | "down" }

@@ -1,6 +1,7 @@
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import * as Dialog from "../../components/ui/Dialog";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   clampFileAttachmentUploadBytes,
@@ -24,7 +25,8 @@ import {
   removeComposerDraftAttachment,
   useComposerDraft,
 } from "../../state/use-composer-drafts";
-import { useEnvironmentServerConfig } from "../../state/entities";
+import { useEnvironmentServerConfig, useQuietThreadShell } from "../../state/entities";
+import { ThreadContentProvider } from "../../state/ThreadContentProvider";
 import { useRefreshAssetUrl } from "../../state/assets";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import {
@@ -35,6 +37,7 @@ import {
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
+import { htmlRenderPageId } from "../threads/HtmlRenderWebView";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 
 export type AttachmentFileRouteParams = {
@@ -47,11 +50,31 @@ export type AttachmentFileRouteParams = {
   readonly draftKey?: string;
   readonly htmlRender?: "1";
   readonly citeItemId?: string;
+  /** The thread that made an `html_render` page, when another than `threadId`. */
+  readonly sourceThreadId?: string;
 };
 
 type AttachmentFileScreenProps = StaticScreenProps<AttachmentFileRouteParams>;
 
 export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
+  const { environmentId, threadId, draftKey } = props.route.params;
+  const threadRef =
+    environmentId?.trim() && threadId
+      ? scopeThreadRef(EnvironmentId.make(environmentId), ThreadId.make(threadId))
+      : null;
+  const thread = useQuietThreadShell(threadRef);
+  return (
+    // A draft's files are the user's own. Any other could be from a VM thread's agent.
+    <ThreadContentProvider
+      threadRef={threadRef}
+      hostFiles={draftKey != null || (thread !== null && thread.isolation !== "vm")}
+    >
+      <AttachmentFile {...props} />
+    </ThreadContentProvider>
+  );
+}
+
+function AttachmentFile(props: AttachmentFileScreenProps) {
   const navigation = useNavigation();
   const gt = useGT();
   const messages = useMessages();
@@ -283,7 +306,24 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
         document={document}
         name={params.name}
         environmentId={environmentId}
-        htmlRender={params.htmlRender === "1"}
+        htmlRender={
+          params.htmlRender === "1"
+            ? {
+                pageId: htmlRenderPageId(environmentId, params.attachmentId),
+                thread:
+                  environmentId && params.threadId
+                    ? { environmentId, threadId: ThreadId.make(params.threadId) }
+                    : null,
+                source:
+                  environmentId && (params.sourceThreadId ?? params.threadId)
+                    ? {
+                        environmentId,
+                        threadId: ThreadId.make((params.sourceThreadId ?? params.threadId)!),
+                      }
+                    : null,
+              }
+            : null
+        }
         onCite={
           environmentId &&
           threadId &&

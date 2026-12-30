@@ -23,6 +23,7 @@ import {
 } from "@t3tools/contracts/resourceTelemetry";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { FORCE_STOP_SHARED_VM, readSharesVm } from "@t3tools/client-runtime/vm-access";
 import { useGT, useMessages } from "gt-react-native";
 import { createContext, type ReactNode, use, useState } from "react";
 import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
@@ -31,6 +32,7 @@ import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Toast } from "../../components/ui/Toast";
 import { useNowMinuteMs } from "../../lib/clock";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -298,6 +300,7 @@ function HostPressureAgentRow(props: {
   readonly onOpenThread: OpenThread;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const collapseWarning = use(CollapseWarning);
   const threadId = props.agent.threadId;
@@ -377,12 +380,24 @@ function HostPressureAgentRow(props: {
             const latestRun = thread?.latestRun ?? null;
             const runId =
               latestRun !== null && latestRun.status !== "queued" ? latestRun.runId : null;
-            Dialog.confirm({
-              title: gt`Force stop the agent?`,
-              message: gt`Force stop kills ${{ name }}'s processes and ends its turn.`,
-              confirmText: gt`Force stop`,
-              destructive: true,
-              onConfirm: () => void forceStop(threadId, runId),
+            const vmState =
+              thread?.isolation === "vm"
+                ? orchestrationEnvironment.vmState({
+                    environmentId: props.environmentId,
+                    input: { threadId },
+                  })
+                : null;
+            void readSharesVm(appAtomRegistry, vmState).then((shared) => {
+              if (shared === undefined) return;
+              Dialog.confirm({
+                title: gt`Force stop the agent?`,
+                message: shared
+                  ? m(FORCE_STOP_SHARED_VM)
+                  : gt`Force stop kills ${{ name }}'s processes and ends its turn.`,
+                confirmText: gt`Force stop`,
+                destructive: true,
+                onConfirm: () => void forceStop(threadId, runId),
+              });
             });
           }}
           className={`min-h-[44px] justify-center active:opacity-70 ${stopping ? "opacity-50" : ""}`}

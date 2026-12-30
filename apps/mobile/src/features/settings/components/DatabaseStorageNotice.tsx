@@ -1,3 +1,4 @@
+import { databaseRepairCommand } from "@t3tools/shared/hostCommands";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -34,20 +35,26 @@ export function DatabaseStorageNotice({
       JSON.stringify(targets.map((target) => target.environmentId)),
     ),
   );
-  if (recommendations.length === 0) return null;
+  const visible = recommendations
+    .map((recommendation) => ({
+      ...recommendation,
+      command: databaseRepairCommand(recommendation.status.baseDir),
+    }))
+    .filter((recommendation) => recommendation.reclaimable || recommendation.command !== null);
+  if (visible.length === 0) return null;
   return (
     <SettingsSection
       title={gt`Reclaim database space`}
       footer={
-        recommendations.every((recommendation) => recommendation.reclaimable)
+        visible.every((recommendation) => recommendation.reclaimable)
           ? gt`These databases still hold space freed by history cleanup.`
           : gt`These databases still hold space freed by history cleanup. If a machine shows a command, run it there. It restarts the background service. Quit the desktop app first if it hosts the environment.`
       }
     >
-      {recommendations.map(({ environmentId, status, reclaimable }) => {
+      {visible.map(({ environmentId, status, reclaimable, command }) => {
         const label = targets.find((target) => target.environmentId === environmentId)?.label ?? "";
         const amount = gt`${{ size: gib.format(status.reclaimableBytes / 1024 ** 3) }} GiB`;
-        return reclaimable ? (
+        return reclaimable || command === null ? (
           <ReclaimRow
             key={environmentId}
             environmentId={environmentId}
@@ -60,9 +67,9 @@ export function DatabaseStorageNotice({
             key={environmentId}
             icon="doc.on.doc"
             label={label}
-            description={status.compactCommand}
+            description={command}
             detail={amount}
-            onPress={() => copyTextWithHaptic(status.compactCommand, { target: "command" })}
+            onPress={() => copyTextWithHaptic(command, { target: "command" })}
           />
         );
       })}

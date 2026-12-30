@@ -55,35 +55,51 @@ describe("environment maintenance access", () => {
 
 describe("environment release checks", () => {
   const signal = new AbortController().signal;
-  const feed = (...tags: ReadonlyArray<string>) =>
-    new Response(
-      `<feed><id>tag:github.com,2008:https://github.com/pingdotgg/t3code/releases</id>${tags
-        .map((tag) => `<entry><id>tag:github.com,2008:Repository/1/${tag}</id></entry>`)
-        .join("")}</feed>`,
-    );
 
-  it("keeps nightly and preview hosts on their channel without using the anonymous API quota", async () => {
+  it("offers only F10 Code releases on the server's own track", async () => {
+    const feeds: Record<string, string> = {
+      "https://dl.f10code.app/releases/latest-linux.yml": "version: 0.1.16-f10.2\n",
+      "https://dl.f10code.app/releases/nightly-linux.yml": "version: 0.1.16-f10.940\n",
+    };
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: string) =>
-        url === "https://github.com/pingdotgg/t3code/releases.atom"
-          ? feed(
-              "desktop-preview",
-              "v1.0.0-preview.20260924.3",
-              "v1.0.0-nightly.20260924.2",
-              "v1.0.0",
-              "v1.0.0-nightly.20260923.1",
-            )
-          : new Response(null, { status: 403 }),
+      vi.fn(
+        async (url: string) => new Response(feeds[url] ?? null, { status: feeds[url] ? 200 : 404 }),
       ),
     );
-    expect(await findEnvironmentUpdate("1.0.0-nightly.20260923.1", signal)).toBe(
-      "1.0.0-nightly.20260924.2",
+    const linux = { platform: { os: "linux", arch: "x64" }, capabilities: {} } as const;
+    const nightly = { ...linux, releaseTrack: "nightly" as const };
+    const stable = { ...linux, releaseTrack: "latest" as const };
+    expect(
+      await findEnvironmentUpdate({ serverVersion: "0.1.16-f10.930", ...nightly }, signal),
+    ).toBe("0.1.16-f10.940");
+    expect(
+      await findEnvironmentUpdate({ serverVersion: "0.1.16-f10.940", ...nightly }, signal),
+    ).toBeNull();
+    expect(await findEnvironmentUpdate({ serverVersion: "0.1.16-f10.1", ...stable }, signal)).toBe(
+      "0.1.16-f10.2",
     );
-    expect(await findEnvironmentUpdate("1.0.0-nightly.20260924.2", signal)).toBeNull();
-    expect(await findEnvironmentUpdate("1.0.0-preview.20260923.1", signal)).toBe(
-      "1.0.0-preview.20260924.3",
-    );
-    expect(await findEnvironmentUpdate("1.0.0-preview.20260925.1", signal)).toBeNull();
+    // Servers from before both tracks shared one build report no track; their version names it.
+    expect(
+      await findEnvironmentUpdate(
+        { ...linux, serverVersion: "0.1.15-nightly.20261222.930" },
+        signal,
+      ),
+    ).toBe("0.1.16-f10.940");
+    delete feeds["https://dl.f10code.app/releases/latest-linux.yml"];
+    await expect(
+      findEnvironmentUpdate({ ...linux, serverVersion: "0.1.16-f10.1" }, signal),
+    ).rejects.toThrow("No stable release");
+    // The Flatpak repository can lag behind, for one architecture too.
+    feeds["https://dl.f10code.app/releases/flatpak-nightly-linux.yml"] =
+      "version: 0.1.16-f10.935\n";
+    const inFlatpak = (arch: "x64" | "arm64") => ({
+      serverVersion: "0.1.16-f10.930",
+      releaseTrack: "nightly" as const,
+      platform: { os: "linux" as const, arch },
+      capabilities: { serverInstallation: { kind: "flatpak" as const } },
+    });
+    expect(await findEnvironmentUpdate(inFlatpak("x64"), signal)).toBe("0.1.16-f10.935");
+    expect(await findEnvironmentUpdate(inFlatpak("arm64"), signal)).toBeNull();
   });
 });

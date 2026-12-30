@@ -6,6 +6,7 @@ import type {
   OrchestrationV2MessageMediaSizes,
   OrchestrationV2ProjectedTurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { vmThreadFolder, vmWorkspaceThreadId } from "@t3tools/contracts/vm";
 import { markdownImageSizeKey } from "@t3tools/shared/markdownLinks";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
@@ -25,7 +26,11 @@ import {
   workspaceLinkLookupQuery,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { renderCodexInlineDirectivesAsMarkdown } from "@t3tools/shared/codexMarkdownDirectives";
-import { resolveMarkdownLinkPath, resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import {
+  resolveGuestFileLink,
+  resolveMarkdownLinkPath,
+  resolvePathLinkTarget,
+} from "@t3tools/shared/fileLinks";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import {
   fileBasename,
@@ -78,9 +83,12 @@ import { useTheme } from "../../ui/theme.ts";
 import { shareFile, shareUrl, showAlert } from "../../ui/uikit.ts";
 import { openLocalPreview } from "../browser/openLocalPreview.ts";
 import { openImagePreview } from "../files/openImagePreview.ts";
+import { alertGuestLoopback } from "./guestLoopback.ts";
 import { VideoFilePreview } from "../files/VideoFilePreview.tsx";
 import { forgeMediaUri } from "../forge/forgeMediaSource.ts";
 import { Markdown, type MarkdownImage } from "../markdown/Markdown.tsx";
+import { useImagePolicy } from "../markdown/useImagePolicy.ts";
+import type { MarkdownImagePolicy } from "../markdown/markdownDocument.ts";
 import type { MarkdownStyleVariant } from "../markdown/markdownStyle.ts";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import {
@@ -99,6 +107,8 @@ import {
   type MessageLinkTarget,
   messageLinkMenuItems,
   messageLinkTarget,
+  type ThreadLoopback,
+  threadLoopback,
   threadLinkRef,
   threadLinkStep,
 } from "./messageLinks.ts";
@@ -128,39 +138,42 @@ const CAPTION_LAYOUT = { flexShrink: 1 } as const;
 
 /**
  * apps/mobile's resolveFileChipTarget: `~/` expands against the environment's home. A path inside
- * the workspace opens workspace-relative, so the file viewer names its project.
+ * the workspace opens workspace-relative, so the file viewer names its project. Without a folder
+ * on the host the path is a VM guest's, and nothing on the host may be asked about it.
  */
 function threadFilePaths(
+  threadRef: ScopedThreadRef,
   path: string,
   workspaceRoot: string | null,
   homeDirectory: string | undefined,
 ) {
+  if (workspaceRoot === null) {
+    const guest = resolveGuestFileLink(path, threadGuestFolder(threadRef));
+    return {
+      open: guest.file,
+      fullPath: guest.path,
+      relativePath: guest.relativePath,
+      shareable: false,
+    };
+  }
   const home = HOME_PATH.test(path);
-  const parent = workspaceRoot?.startsWith("/") ? POSIX_PARENT_SEGMENT : PARENT_SEGMENT;
-  const resolved =
-    workspaceRoot === null
-      ? path
-      : home
-        ? resolvePathLinkTarget(path, workspaceRoot, homeDirectory)
-        : parent.test(path) && !isAbsolutePath(path)
-          ? resolveMarkdownLinkPath(path, workspaceRoot)
-          : path;
+  const parent = workspaceRoot.startsWith("/") ? POSIX_PARENT_SEGMENT : PARENT_SEGMENT;
+  const resolved = home
+    ? resolvePathLinkTarget(path, workspaceRoot, homeDirectory)
+    : parent.test(path) && !isAbsolutePath(path)
+      ? resolveMarkdownLinkPath(path, workspaceRoot)
+      : path;
   if (HOME_PATH.test(resolved)) return null;
   // Above `/` there is nothing to collapse, so the result keeps its `..`.
   if (!home && resolved !== path && parent.test(resolved)) return null;
   const inside = workspaceRelativeFilePath(resolved, workspaceRoot);
   const absolute = isAbsolutePath(resolved);
   const relativePath = inside !== null && inside !== "." ? inside : absolute ? null : resolved;
-  const fullPath = absolute
-    ? resolved
-    : workspaceRoot !== null
-      ? resolveWorkspaceFilePath(resolved, workspaceRoot)
-      : null;
-  const name = fileBasename(fullPath ?? resolved);
+  const fullPath = absolute ? resolved : resolveWorkspaceFilePath(resolved, workspaceRoot);
+  const name = fileBasename(fullPath);
   const dot = name.lastIndexOf(".");
   // apps/mobile offers "Save or share" only for a file it knows how to hand over.
-  const shareable =
-    fullPath !== null && dot >= 0 && hostPreviewMimeTypeFromExtension(name.slice(dot)) !== null;
+  const shareable = dot >= 0 && hostPreviewMimeTypeFromExtension(name.slice(dot)) !== null;
   return { open: projectPanelPath(relativePath ?? resolved), fullPath, relativePath, shareable };
 }
 
@@ -255,15 +268,29 @@ function startReplyFileLookup(
     : findReplyFile(threadRef, reply, path, workspaceRoot).catch(() => null);
 }
 
+function readThreadLoopback(threadRef: ScopedThreadRef): ThreadLoopback {
+  return threadLoopback(
+    appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection.thread,
+    readEnvironmentPreviewTunnelOff(threadRef.environmentId),
+  );
+}
+
+/** The thread's folder on the host; null for a VM thread and for one that isn't loaded. */
 function threadWorkspaceRoot(threadRef: ScopedThreadRef): string | null {
-  const projectId = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection
-    .thread.projectId;
+  const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))?.projection
+    .thread;
+  if (thread?.isolation === "vm") return null;
   return (
     appAtomRegistry.get(environmentThreadDetails.worktreePathAtom(threadRef)) ??
-    appAtomRegistry.get(projectAtomOrNone(threadRef.environmentId, projectId))?.workspaceRoot ??
+    appAtomRegistry.get(projectAtomOrNone(threadRef.environmentId, thread?.projectId))
+      ?.workspaceRoot ??
     null
   );
 }
+
+/** The guest folder a VM thread works in, which never changes. */
+const threadGuestFolder = (threadRef: ScopedThreadRef): string =>
+  vmThreadFolder(appAtomRegistry.get(environmentThreadShells.threadShellAtom(threadRef)) ?? {});
 
 function environmentHomeDirectory(environmentId: EnvironmentId): string | undefined {
   return appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.homeDirectory;
@@ -418,7 +445,7 @@ function openMessageLink(
 ) {
   const target = messageLinkTarget(
     href,
-    readEnvironmentPreviewTunnelOff(threadRef.environmentId),
+    readThreadLoopback(threadRef),
     readEnvironmentAppOrigins(threadRef.environmentId),
   );
   switch (target.kind) {
@@ -439,6 +466,9 @@ function openMessageLink(
       } else {
         openLocalPreview(navigation, threadRef, target.url);
       }
+      return;
+    case "guest":
+      alertGuestLoopback(target.address);
       return;
     case "web": {
       const projectId = appAtomRegistry.get(environmentThreadDetails.threadAtom(threadRef))
@@ -462,11 +492,17 @@ function openMessageLink(
         directory === null ? target.path : resolveMarkdownLinkPath(target.path, directory);
       const workspaceRoot = threadWorkspaceRoot(threadRef);
       const paths = threadFilePaths(
+        threadRef,
         path,
         workspaceRoot,
         environmentHomeDirectory(threadRef.environmentId),
       );
       if (paths === null) return;
+      if (paths.open === null) {
+        copyText(paths.fullPath);
+        return;
+      }
+      const openPath = paths.open;
       const open = (filePath: string) =>
         navigation.push("ThreadFile", {
           ...threadRef,
@@ -475,12 +511,12 @@ function openMessageLink(
         });
       const lookup = startReplyFileLookup(threadRef, reply, path, directory, workspaceRoot);
       if (lookup === null) {
-        open(paths.open);
+        open(openPath);
         return;
       }
       // The lookup asks the server, and the thread can be left before it answers.
       void lookup.then((found) => {
-        if (navigation.isFocused()) open(found === null ? paths.open : projectPanelPath(found));
+        if (navigation.isFocused()) open(found === null ? openPath : projectPanelPath(found));
       });
       return;
     }
@@ -546,6 +582,7 @@ function menuItemLabel(id: MessageLinkMenuItemId, resolve: MessageResolver): str
 
 /** The path a file link names from the thread's workspace, as its menu copies it. */
 function fileLinkPaths(
+  threadRef: ScopedThreadRef,
   target: MessageLinkTarget,
   directory: string | null,
   workspaceRoot: string | null,
@@ -553,6 +590,7 @@ function fileLinkPaths(
 ) {
   if (target.kind !== "file") return null;
   return threadFilePaths(
+    threadRef,
     directory === null ? target.path : resolveMarkdownLinkPath(target.path, directory),
     workspaceRoot,
     homeDirectory,
@@ -599,13 +637,13 @@ function threadLinkMenusJson(
     }
   }
   if (urls.size === 0) return "";
-  const tunnelOff = readEnvironmentPreviewTunnelOff(threadRef.environmentId);
+  const loopback = readThreadLoopback(threadRef);
   const appOrigins = readEnvironmentAppOrigins(threadRef.environmentId);
   const homeDirectory = environmentHomeDirectory(threadRef.environmentId);
   const menus = [];
   for (const [url, kindUrl] of urls) {
-    const target = messageLinkTarget(kindUrl, tunnelOff, appOrigins);
-    const paths = fileLinkPaths(target, directory, workspaceRoot, homeDirectory);
+    const target = messageLinkTarget(kindUrl, loopback, appOrigins);
+    const paths = fileLinkPaths(threadRef, target, directory, workspaceRoot, homeDirectory);
     const ids = messageLinkMenuItems(
       target,
       paths && {
@@ -632,16 +670,16 @@ function runLinkMenuAction(
   openDiff: (turnCount: number, path: string) => void,
   reply: MessageReply | undefined,
 ) {
-  const tunnelOff = readEnvironmentPreviewTunnelOff(threadRef.environmentId);
+  const loopback = readThreadLoopback(threadRef);
   const appOrigins = readEnvironmentAppOrigins(threadRef.environmentId);
   // A bare thread URL can arrive with the sentence's punctuation still on it (see the menus).
   const trimmed = url.replace(/[.,;:!?]+$/, "");
-  const written = messageLinkTarget(url, tunnelOff, appOrigins);
+  const written = messageLinkTarget(url, loopback, appOrigins);
   const target =
     written.kind !== "thread" &&
     trimmed !== url &&
     parseThreadLinkHref(trimmed, appOrigins) !== null
-      ? messageLinkTarget(trimmed, tunnelOff, appOrigins)
+      ? messageLinkTarget(trimmed, loopback, appOrigins)
       : written;
   switch (id as MessageLinkMenuItemId) {
     case "open-thread":
@@ -654,6 +692,7 @@ function runLinkMenuAction(
     case "open-in-diff": {
       const found = latestTurnChangingLinkedFile(
         fileLinkPaths(
+          threadRef,
           target,
           directory,
           threadWorkspaceRoot(threadRef),
@@ -677,7 +716,7 @@ function runLinkMenuAction(
       if (target.kind !== "file") return;
       const workspaceRoot = threadWorkspaceRoot(threadRef);
       const homeDirectory = environmentHomeDirectory(threadRef.environmentId);
-      const linkPaths = fileLinkPaths(target, directory, workspaceRoot, homeDirectory);
+      const linkPaths = fileLinkPaths(threadRef, target, directory, workspaceRoot, homeDirectory);
       const copy = (paths: typeof linkPaths) => {
         // A file outside the workspace has no relative path, so its full path is copied.
         const path =
@@ -699,14 +738,16 @@ function runLinkMenuAction(
         unsubscribe();
         if (superseded) return;
         copy(
-          (found === null ? null : threadFilePaths(found, workspaceRoot, homeDirectory)) ??
-            linkPaths,
+          (found === null
+            ? null
+            : threadFilePaths(threadRef, found, workspaceRoot, homeDirectory)) ?? linkPaths,
         );
       });
       return;
     }
     case "save": {
       const fullPath = fileLinkPaths(
+        threadRef,
         target,
         directory,
         threadWorkspaceRoot(threadRef),
@@ -749,6 +790,7 @@ function useThreadWorkspaceRoot(threadRef: ScopedThreadRef): string | null {
   const project = useAtomValue(
     projectAtomOrNone(threadRef.environmentId, thread?.projection.thread.projectId),
   );
+  if (thread?.projection.thread.isolation === "vm") return null;
   return worktreePath ?? project?.workspaceRoot ?? null;
 }
 
@@ -820,6 +862,7 @@ function InlineResolvedMarkdown(props: {
   readonly text: string;
   readonly streaming?: boolean | undefined;
   readonly environmentId: EnvironmentId;
+  readonly imagePolicy: MarkdownImagePolicy | null;
   readonly inlineAssets: ReadonlyArray<InlineAssetEntry>;
   readonly onLinkPress: (url: string) => void;
   readonly onCite?: MessageMarkdownProps["onCite"];
@@ -867,6 +910,7 @@ function InlineResolvedMarkdown(props: {
       <Markdown
         text={rewrittenText}
         mathScrollKey={props.mathScrollKey}
+        imagePolicy={props.imagePolicy}
         streaming={props.streaming}
         onLinkPress={props.onLinkPress}
         linkMenusJson={props.linkMenusJson}
@@ -958,7 +1002,14 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     readonly mentionTarget?: (url: string) => MentionLinkTarget | null;
   },
 ) {
-  const { threadRef, directory = null, mentionTarget, mediaSizes, workspaceRoot } = props;
+  const { threadRef, directory = null, mentionTarget, mediaSizes } = props;
+  // The timeline passes the folder file RPCs use, which for a VM thread is the guest's key.
+  const workspaceRoot =
+    props.workspaceRoot !== null && vmWorkspaceThreadId(props.workspaceRoot) === undefined
+      ? props.workspaceRoot
+      : null;
+  const guestFolder = threadGuestFolder(threadRef);
+  const imagePolicy = useImagePolicy(threadRef);
   const navigation = useNavigation<Navigation>();
   const m = useMessages();
   const windowsDrivePaths = useAtomValue(
@@ -976,11 +1027,14 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
         void showAlert(mention.title, mention.details);
       } else if (mention.instructionsPath !== undefined) {
         const paths = threadFilePaths(
+          threadRef,
           mention.instructionsPath,
           threadWorkspaceRoot(threadRef),
           environmentHomeDirectory(threadRef.environmentId),
         );
-        if (paths !== null) navigation.push("ThreadFile", { ...threadRef, path: paths.open });
+        if (paths !== null) {
+          navigation.push("ThreadFile", { ...threadRef, path: paths.open ?? paths.fullPath });
+        }
       }
     },
     [mentionTarget, openLink, navigation, threadRef],
@@ -991,10 +1045,19 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     () => ({
       environmentId: threadRef.environmentId,
       threadId: threadRef.threadId,
-      workspaceRoot,
+      workspaceRoot: workspaceRoot ?? guestFolder,
+      hostFiles: workspaceRoot !== null,
+      imagePolicy,
       directory,
     }),
-    [threadRef.environmentId, threadRef.threadId, workspaceRoot, directory],
+    [
+      threadRef.environmentId,
+      threadRef.threadId,
+      workspaceRoot,
+      guestFolder,
+      imagePolicy,
+      directory,
+    ],
   );
 
   const { gallery, inlineAssets, videoLinks } = useMemo(() => {
@@ -1183,6 +1246,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
         text={videoLinks?.text ?? text}
         streaming={props.streaming}
         environmentId={threadRef.environmentId}
+        imagePolicy={imagePolicy}
         inlineAssets={inlineAssets}
         onLinkPress={openInlineLink}
         linkMenusJson={linkMenusJson}
@@ -1201,6 +1265,7 @@ const MessageMarkdownContent = memo(function MessageMarkdownContent(
     <Markdown
       mathScrollKey={mathScrollKey}
       text={videoLinks?.text ?? text}
+      imagePolicy={imagePolicy}
       streaming={props.streaming}
       onLinkPress={openInlineLink}
       linkMenusJson={linkMenusJson}
@@ -1267,6 +1332,7 @@ function MessageImage(props: {
   readonly onLinkPress: (url: string) => void;
 }) {
   const theme = useTheme();
+  const m = useMessages();
   const navigation = useNavigation<Navigation>();
   const width = useTimelineEmbedWidth();
   const { threadRef, mediaContext, image, gallery, onLinkPress } = props;
@@ -1287,6 +1353,25 @@ function MessageImage(props: {
 
   if (resolved.kind === "unavailable") {
     return <ImageUnavailableBox width={width} alt={resolved.alt} />;
+  }
+
+  if (resolved.kind === "blocked") {
+    return (
+      <Pressable onPress={() => onLinkPress(resolved.uri)}>
+        <View
+          layout={{ padding: 10, gap: 2, maxWidth: width }}
+          style={{ background: theme.codeBackground, cornerRadius: 10 }}
+        >
+          <Text fontSize={12} color={theme.muted} numberOfLines={0}>
+            {resolved.alt ? `${resolved.alt} · ` : ""}
+            {m(msg("This site isn't allowed in this thread"))}
+          </Text>
+          <Text fontSize={12} color={theme.variables["--color-md-link"]} numberOfLines={1}>
+            {resolved.uri}
+          </Text>
+        </View>
+      </Pressable>
+    );
   }
 
   if (resolved.kind === "direct-video") {
