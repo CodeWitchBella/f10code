@@ -21381,6 +21381,88 @@
   "acf04563f65f2f57": ["Luminosité ", ["value"], " %"],
   "9c015d3d034316cb": "Utilisez les flèches pour ajuster la valeur active. Maintenez Shift pour des pas plus grands. Utilisez Home et End pour le minimum et le maximum. Appuyez sur Tab pour passer de la saturation à la luminosité.",
   "d1e37949be64f38d": "Fermer",
+  "e258bd4d3514b68d": "Écriture…",
+  "b902075d5c27825b": "Écrire le fichier",
+  "10f9e6b19e8e2744": "Modifications de .f10code.yaml",
+  "4c86020ced5afd21": [
+    "Dans ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "139741c25e440f2f": "Le fichier contient déjà cette installation.",
+  "7d9a013c4aaea71d": "Le fichier contient déjà cette installation. Une fois que les nouveaux fils partent d’un commit qui le contient, vous pouvez vider les champs d’Installation pour que les commandes ne s’exécutent pas deux fois.",
+  "9db7fca1c3675cd4": "Les fils lisent ce fichier dans le commit dont ils partent, pas dans ce dossier. Il compte une fois que vous l’avez commité et poussé, et seulement pour les nouveaux fils.",
+  "faf02cbd0799ffb0": "Les fils lisent ce fichier dans le commit dont ils partent, pas dans ce dossier. Il compte une fois que vous l’avez commité, et seulement pour les nouveaux fils.",
+  "74951e60098f0c43": "Vider les champs d’Installation",
+  "a9251dd4f1f8474b": "Sinon, les commandes s’exécutent deux fois une fois le fichier utilisé. Si vous videz les champs maintenant, les nouveaux fils n’ont aucune installation tant que vous n’avez pas poussé le fichier. Vous pouvez aussi les vider plus tard.",
+  "a3e14d45370cd249": "Sinon, les commandes s’exécutent deux fois une fois le fichier utilisé. Si vous videz les champs maintenant, les nouveaux fils n’ont aucune installation tant que vous n’avez pas commité le fichier. Vous pouvez aussi les vider plus tard.",
+  "57794ac925fc675b": [
+    "Le fichier contient des caractères normalement invisibles. Ils sont affichés par leur nom, comme ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "‹U+202E›"
+    },
+    "."
+  ],
+  "5ed53fd61a7c0a29": [
+    "T3 Code laisse ce fichier tel quel, car il ne peut pas le modifier sans risque. ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e86f35f9b1bc7681": "Vous pouvez y ajouter l’installation vous-même :",
+  "9bc6b4f104b8646c": "Copier",
+  "e4bef1aba3f1b4d3": "Impossible de lire .f10code.yaml",
+  "767026cdd523f01d": "C’est un lien vers un fichier situé hors du dossier du projet.",
+  "a63de43ed5b0e657": ["Suggestion pour ", ["tool"]],
+  "94b3196f1beab9b9": "Ajouté aux champs ci-dessus, où vous pouvez le modifier.",
+  "0cdc524e0a14312f": "Le .f10code.yaml du dossier du projet a déjà des commandes pour cela.",
+  "ba75efbfecac268a": "Installe pnpm et remplit son store avec les paquets de ce fichier, pour que les installations dans les fils ne les téléchargent pas.",
+  "202adae649434f37": "Installe Rust et un compilateur C, et télécharge les crates de ce fichier, pour que les builds dans les fils n’aient pas à le faire.",
+  "ff30bce2bdd3fa9b": "Installe un Python compatible avec les paquets de ce fichier et télécharge les paquets, pour que uv sync dans les fils n’ait pas à le faire.",
+  "cafbded608e2d8b1": [
+    "Ce projet est un dossier du dépôt situé dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Les chemins ci-dessus partent de là, et ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    " y a aussi sa place ; il ne peut donc pas être écrit d’ici."
+  ],
+  "0641bf7d3421eee0": [
+    "Le ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": ".f10code.yaml"
+    },
+    " du dossier du projet contient une erreur. Les nouveaux fils en VM ne peuvent pas partir d’un commit qui le contient. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "672ab5dde97024b0": "Conservez cette installation dans le dépôt, pour que toutes les personnes qui y travaillent aient la même.",
+  "b6bc6578a822e188": "Écrire dans .f10code.yaml…",
+  "a5741b2f6c5775e8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " trouvé"
+  ],
+  "74f89b9bb00dfe3c": "Ajouter ici",
+  "13d8f1836f53b57d": "Ses commandes échouent tant que ces hôtes ne sont pas dans la liste d’autorisation réseau :",
+  "23173fceb7730a24": "Autoriser ces hôtes",
   "38f796092bf8ccab": "Fermer",
   "01b207e2441ffb52": "Afficher la barre latérale",
   "5cf7212ba26f2046": "Redimensionner la barre latérale",
@@ -24495,38 +24577,45 @@
   "e390f937bb584c4e": "Ajouter",
   "2e77d41b8cc1dfbb": "Absent de la liste d’autorisation",
   "2463f10582673beb": "Aucun identifiant. Les requêtes quittent la VM avec uniquement ce que l’agent envoie.",
+  "6cd5c1bb668b96a6": "Le fichier a changé entre-temps. Vérifiez-le à nouveau.",
+  "a4aac0af62ad3a93": ".f10code.yaml écrit",
+  "dc7d3ec2e99e3910": "Commitez-le et poussez-le pour l’utiliser. Ou démarrez un fil qui inclut vos modifications non commitées et demandez à son agent de le faire.",
+  "2d309e0f330e90cb": "Commitez-le pour l’utiliser.",
+  "730896d7e52432e0": "Créer .f10code.yaml",
+  "c611ef0a2d121643": "Modifier .f10code.yaml",
   "c9a5690f9bdb362e": "Installation",
-  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
+  "27b39df60a9c89d1": "Installe des outils et remplit les caches de paquets pour les fils en VM de ce projet, une fois pour tous. Leurs checkouts ne changent pas : pour y installer des dépendances, utilisez une action qui s’exécute à la création. S’exécute en root dans une VM à part, avec la liste d’autorisation réseau de ce projet, après la section vmSetup du .f10code.yaml du commit dont part un fil.",
   "8ca5db8a141d5598": "Effacer l’installation de la VM",
   "286c606af7eedb35": "Mixte. Saisissez des commandes à appliquer à toutes les cibles sélectionnées.",
   "1a58a6fef6e933fd": "Fichiers à copier",
   "5eee9bd50851f218": [
-    "Not saved. Name at most ",
+    "Non enregistré. Indiquez au plus ",
     {
       "i": 1,
       "v": "v"
     },
-    " paths or patterns, each from the repository's root and without . or .. as a folder."
+    " chemins ou motifs, chacun depuis la racine du dépôt et sans . ni .. comme dossier."
   ],
   "afc819fbe91ea43b": [
-    "One path or pattern per line, such as ",
+    "Un chemin ou motif par ligne, comme ",
     {
       "t": "code",
       "i": 1,
       "c": "**/Cargo.toml"
     },
-    ", or",
-    " ",
+    ", ou ",
     {
       "t": "code",
       "i": 2,
       "c": "packages/**"
     },
-    " for all of a folder. The commands start in a folder with only these files. When one changes, the setup runs again."
+    " pour tout un dossier. Les commandes démarrent dans un dossier qui ne contient que ces fichiers. Quand l’un d’eux change, l’installation s’exécute à nouveau."
   ],
   "5a5d9be1bd5e6980": "Commandes",
+  "a9614c7064414e80": "Non enregistré. Sans commandes, les fichiers à copier ne servent à rien.",
+  "b3ebf14cf1f34025": "Sans commandes, les fichiers à copier ne servent à rien.",
   "d3740d9634369f5f": [
-    "A command that fails stops the setup, as with ",
+    "Une commande qui échoue arrête l’installation, comme avec ",
     {
       "t": "code",
       "i": 1,
@@ -24614,7 +24703,7 @@
   "53caf51c715dc85c": "machine virtuelle hôte nom d’hôte domaine autoriser bloquer réseau internet https caractère générique wildcard",
   "43ab3d34f0c526f2": "Identifiants réseau des VM",
   "bc473db2ac584880": "machine virtuelle jeton token mot de passe secret en-tête autorisation pypi registre index proxy",
-  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
+  "9aebc6859cbb0b4a": "machine virtuelle installer chaîne d’outils paquets apt script root image cache dépendances lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "Installation de la VM",
   "c7969c9cda3fb9bb": "Tâches simultanées dans les VM",
   "8e871ff1301d2cc3": "Lancements de tâches par heure dans les VM",

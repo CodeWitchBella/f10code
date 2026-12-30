@@ -19886,6 +19886,88 @@
   "acf04563f65f2f57": ["亮度 ", ["value"], "%"],
   "9c015d3d034316cb": "使用方向键调整当前值，按住 Shift 可增大步长，使用 Home 和 End 设置最小值和最大值，按 Tab 在饱和度与亮度之间切换。",
   "d1e37949be64f38d": "关闭",
+  "e258bd4d3514b68d": "正在写入…",
+  "b902075d5c27825b": "写入文件",
+  "10f9e6b19e8e2744": "对 .f10code.yaml 的更改",
+  "4c86020ced5afd21": [
+    "位于 ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "139741c25e440f2f": "文件中已有此初始化设置。",
+  "7d9a013c4aaea71d": "文件中已有此初始化设置。等新会话从包含该文件的提交开始后，你可以清空“初始化设置”字段，以免命令运行两次。",
+  "9db7fca1c3675cd4": "会话从其起始提交读取此文件，而不是从此文件夹读取。提交并推送后才会生效，且仅适用于新会话。",
+  "faf02cbd0799ffb0": "会话从其起始提交读取此文件，而不是从此文件夹读取。提交后才会生效，且仅适用于新会话。",
+  "74951e60098f0c43": "清空“初始化设置”字段",
+  "a9251dd4f1f8474b": "否则文件生效后命令会运行两次。如果现在清空字段，在你推送该文件之前，新会话将没有初始化设置。你也可以稍后再清空。",
+  "a3e14d45370cd249": "否则文件生效后命令会运行两次。如果现在清空字段，在你提交该文件之前，新会话将没有初始化设置。你也可以稍后再清空。",
+  "57794ac925fc675b": [
+    "文件中有通常不可见的字符。它们以名称显示，例如 ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "‹U+202E›"
+    },
+    "。"
+  ],
+  "5ed53fd61a7c0a29": [
+    "T3 Code 无法安全地更改此文件，因此保持原样。",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e86f35f9b1bc7681": "你可以自行将初始化设置添加到文件中：",
+  "9bc6b4f104b8646c": "复制",
+  "e4bef1aba3f1b4d3": "无法读取 .f10code.yaml",
+  "767026cdd523f01d": "它是指向项目文件夹之外某个文件的链接。",
+  "a63de43ed5b0e657": ["针对 ", ["tool"], " 的建议"],
+  "94b3196f1beab9b9": "已添加到上方的字段，你可以在那里修改。",
+  "0cdc524e0a14312f": "项目文件夹中的 .f10code.yaml 已有相应的命令。",
+  "ba75efbfecac268a": "安装 pnpm，并将此文件中的软件包存入其存储，这样会话中的安装无需再下载它们。",
+  "202adae649434f37": "安装 Rust 和 C 编译器，并下载此文件中的 crate，这样会话中的构建无需再下载。",
+  "ff30bce2bdd3fa9b": "安装此文件中的软件包所支持的 Python 版本，并下载这些软件包，这样会话中的 uv sync 无需再下载。",
+  "cafbded608e2d8b1": [
+    "此项目是位于 ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " 的仓库中的一个文件夹。上面的路径从那里算起，",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    " 也应放在那里，因此无法从此处写入。"
+  ],
+  "0641bf7d3421eee0": [
+    "项目文件夹中的 ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": ".f10code.yaml"
+    },
+    " 有错误。新的虚拟机会话无法从包含它的提交开始。",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "672ab5dde97024b0": "将此初始化设置保存在仓库中，让所有参与者都使用相同的设置。",
+  "b6bc6578a822e188": "写入 .f10code.yaml…",
+  "a5741b2f6c5775e8": [
+    "找到 ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "74f89b9bb00dfe3c": "添加到此处",
+  "13d8f1836f53b57d": "在以下主机加入网络允许列表之前，这些命令会失败：",
+  "23173fceb7730a24": "允许这些主机",
   "38f796092bf8ccab": "关闭",
   "01b207e2441ffb52": "显示侧边栏",
   "5cf7212ba26f2046": "调整侧边栏宽度",
@@ -22697,44 +22779,51 @@
   "e390f937bb584c4e": "添加",
   "2e77d41b8cc1dfbb": "不在允许列表中",
   "2463f10582673beb": "没有凭据。请求离开虚拟机时只带有智能体发送的内容。",
+  "6cd5c1bb668b96a6": "文件在此期间已更改。请重新检查。",
+  "a4aac0af62ad3a93": "已写入 .f10code.yaml",
+  "dc7d3ec2e99e3910": "提交并推送后即可使用。或者启动一个包含未提交更改的会话，让其智能体来完成。",
+  "2d309e0f330e90cb": "提交后即可使用。",
+  "730896d7e52432e0": "创建 .f10code.yaml",
+  "c611ef0a2d121643": "更改 .f10code.yaml",
   "c9a5690f9bdb362e": "初始化设置",
-  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
+  "27b39df60a9c89d1": "为此项目的虚拟机会话安装工具并填充软件包缓存，所有会话共用，只需运行一次。它不会更改会话的工作副本：要在那里安装依赖，请使用创建时运行的操作。以 root 身份在单独的虚拟机中运行，使用此项目的网络允许列表，并在会话起始提交中 .f10code.yaml 的 vmSetup 部分之后运行。",
   "8ca5db8a141d5598": "清除虚拟机初始化设置",
   "286c606af7eedb35": "各不相同。输入命令后将应用到所有所选目标。",
   "1a58a6fef6e933fd": "要复制的文件",
   "5eee9bd50851f218": [
-    "Not saved. Name at most ",
+    "未保存。最多填写 ",
     {
       "i": 1,
       "v": "v"
     },
-    " paths or patterns, each from the repository's root and without . or .. as a folder."
+    " 个路径或模式，每个都从仓库根目录算起，且不能用 . 或 .. 作为文件夹。"
   ],
   "afc819fbe91ea43b": [
-    "One path or pattern per line, such as ",
+    "每行一个路径或模式，例如 ",
     {
       "t": "code",
       "i": 1,
       "c": "**/Cargo.toml"
     },
-    ", or",
-    " ",
+    "，或用 ",
     {
       "t": "code",
       "i": 2,
       "c": "packages/**"
     },
-    " for all of a folder. The commands start in a folder with only these files. When one changes, the setup runs again."
+    " 表示整个文件夹。命令从只包含这些文件的文件夹开始运行。其中任何文件更改后，初始化设置会重新运行。"
   ],
   "5a5d9be1bd5e6980": "命令",
+  "a9614c7064414e80": "未保存。没有命令时，要复制的文件不起作用。",
+  "b3ebf14cf1f34025": "没有命令时，要复制的文件不起作用。",
   "d3740d9634369f5f": [
-    "A command that fails stops the setup, as with ",
+    "命令失败会停止初始化设置，与 ",
     {
       "t": "code",
       "i": 1,
       "c": "bash -e"
     },
-    "."
+    " 相同。"
   ],
   "f2dc2c9bd24f25d9": "同时运行的任务",
   "cc84de5aae856d4e": "不限制",
@@ -22812,7 +22901,7 @@
   "53caf51c715dc85c": "虚拟机 vm 主机 主机名 域名 允许 阻止 网络 互联网 https 通配符",
   "43ab3d34f0c526f2": "虚拟机网络凭据",
   "bc473db2ac584880": "虚拟机 vm 令牌 token 密码 密钥 请求头 header 授权 凭据 pypi 仓库 索引 代理 proxy",
-  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
+  "9aebc6859cbb0b4a": "虚拟机 安装 工具链 软件包 apt 脚本 root 镜像 缓存 依赖 锁文件 lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "虚拟机初始化设置",
   "c7969c9cda3fb9bb": "虚拟机同时运行的任务",
   "8e871ff1301d2cc3": "虚拟机每小时启动的任务数",

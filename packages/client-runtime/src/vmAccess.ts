@@ -634,15 +634,19 @@ const SUGGESTED_DOWNLOADS: Readonly<Record<string, VmDownloadAccess>> = {
   "crates.io": {},
   "index.crates.io": {},
   "static.crates.io": {},
+  "sh.rustup.rs": {},
+  "static.rust-lang.org": {},
+  "releases.astral.sh": {},
   "proxy.golang.org": {},
   "sum.golang.org": {},
   "rubygems.org": {},
   "index.rubygems.org": {},
   "repo.packagist.org": {},
   "deb.debian.org": {},
+  "snapshot.debian.org": {},
 };
 
-const suggestedVmDownload = (entry: string): VmDownloadAccess | undefined =>
+export const suggestedVmDownload = (entry: string): VmDownloadAccess | undefined =>
   Object.hasOwn(SUGGESTED_DOWNLOADS, entry) ? SUGGESTED_DOWNLOADS[entry] : undefined;
 
 /** A type picked by hand for the host being typed. It holds for that host only. */

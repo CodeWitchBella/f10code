@@ -21277,6 +21277,88 @@
   "acf04563f65f2f57": ["Brillo ", ["value"], "%"],
   "9c015d3d034316cb": "Usa las flechas para ajustar el valor enfocado. Mantén Shift para pasos más grandes. Usa Inicio y Fin para el mínimo y el máximo. Pulsa Tab para pasar entre saturación y brillo.",
   "d1e37949be64f38d": "Cerrar",
+  "e258bd4d3514b68d": "Escribiendo…",
+  "b902075d5c27825b": "Escribir archivo",
+  "10f9e6b19e8e2744": "Cambios en .f10code.yaml",
+  "4c86020ced5afd21": [
+    "En ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "139741c25e440f2f": "El archivo ya tiene esta configuración.",
+  "7d9a013c4aaea71d": "El archivo ya tiene esta configuración. Cuando los hilos nuevos partan de un commit que lo incluya, puedes vaciar los campos de Configuración inicial para que los comandos no se ejecuten dos veces.",
+  "9db7fca1c3675cd4": "Los hilos leen este archivo del commit desde el que parten, no de esta carpeta. Se tiene en cuenta cuando le hagas commit y push, y solo para hilos nuevos.",
+  "faf02cbd0799ffb0": "Los hilos leen este archivo del commit desde el que parten, no de esta carpeta. Se tiene en cuenta cuando le hagas commit, y solo para hilos nuevos.",
+  "74951e60098f0c43": "Vaciar los campos de Configuración inicial",
+  "a9251dd4f1f8474b": "Si no, los comandos se ejecutan dos veces cuando el archivo esté en uso. Si vacías los campos ahora, los hilos nuevos no tendrán configuración hasta que hagas push del archivo. También puedes vaciarlos más tarde.",
+  "a3e14d45370cd249": "Si no, los comandos se ejecutan dos veces cuando el archivo esté en uso. Si vacías los campos ahora, los hilos nuevos no tendrán configuración hasta que hagas commit del archivo. También puedes vaciarlos más tarde.",
+  "57794ac925fc675b": [
+    "El archivo tiene caracteres que normalmente no se ven. Se muestran por su nombre, como ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "‹U+202E›"
+    },
+    "."
+  ],
+  "5ed53fd61a7c0a29": [
+    "T3 Code deja este archivo como está, porque no puede cambiarlo de forma segura. ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e86f35f9b1bc7681": "Puedes añadirle la configuración tú mismo:",
+  "9bc6b4f104b8646c": "Copiar",
+  "e4bef1aba3f1b4d3": "No se pudo leer .f10code.yaml",
+  "767026cdd523f01d": "Es un enlace a un archivo fuera de la carpeta del proyecto.",
+  "a63de43ed5b0e657": ["Sugerencia para ", ["tool"]],
+  "94b3196f1beab9b9": "Añadido a los campos de arriba, donde puedes cambiarlo.",
+  "0cdc524e0a14312f": "El .f10code.yaml de la carpeta del proyecto ya tiene comandos para esto.",
+  "ba75efbfecac268a": "Instala pnpm y llena su store con los paquetes de este archivo, para que las instalaciones en los hilos no los descarguen.",
+  "202adae649434f37": "Instala Rust y un compilador de C, y descarga los crates de este archivo, para que las compilaciones en los hilos no lo hagan.",
+  "ff30bce2bdd3fa9b": "Instala un Python compatible con los paquetes de este archivo y descarga los paquetes, para que uv sync en los hilos no lo haga.",
+  "cafbded608e2d8b1": [
+    "Este proyecto es una carpeta del repositorio en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Las rutas de arriba cuentan desde allí, y ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    " también va allí, así que no se puede escribir desde aquí."
+  ],
+  "0641bf7d3421eee0": [
+    "El ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": ".f10code.yaml"
+    },
+    " de la carpeta del proyecto tiene un error. Los hilos en VM nuevos no pueden partir de un commit que lo incluya. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "672ab5dde97024b0": "Guarda esta configuración en el repositorio, para que todos los que trabajan en él tengan la misma.",
+  "b6bc6578a822e188": "Escribir en .f10code.yaml…",
+  "a5741b2f6c5775e8": [
+    "Se encontró ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "74f89b9bb00dfe3c": "Añadir aquí",
+  "13d8f1836f53b57d": "Sus comandos fallan hasta que estos hosts estén en la lista de permitidos de red:",
+  "23173fceb7730a24": "Permitir estos hosts",
   "38f796092bf8ccab": "Cerrar",
   "01b207e2441ffb52": "Mostrar barra lateral",
   "5cf7212ba26f2046": "Cambiar el tamaño de la barra lateral",
@@ -24398,38 +24480,45 @@
   "e390f937bb584c4e": "Añadir",
   "2e77d41b8cc1dfbb": "No está en la lista de permitidos",
   "2463f10582673beb": "Sin credenciales. Las solicitudes salen de la VM solo con lo que envía el agente.",
+  "6cd5c1bb668b96a6": "El archivo cambió mientras tanto. Revísalo de nuevo.",
+  "a4aac0af62ad3a93": "Se escribió .f10code.yaml",
+  "dc7d3ec2e99e3910": "Haz commit y push para usarlo. O inicia un hilo que incluya tus cambios sin commit y pídeselo a su agente.",
+  "2d309e0f330e90cb": "Haz commit para usarlo.",
+  "730896d7e52432e0": "Crear .f10code.yaml",
+  "c611ef0a2d121643": "Cambiar .f10code.yaml",
   "c9a5690f9bdb362e": "Configuración inicial",
-  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
+  "27b39df60a9c89d1": "Instala herramientas y llena cachés de paquetes para los hilos en VM de este proyecto, una vez para todos. No cambia sus checkouts: para instalar dependencias allí, usa una acción que se ejecute al crear. Se ejecuta como root en una VM propia, con la lista de permitidos de red de este proyecto, después de la sección vmSetup del .f10code.yaml del commit desde el que parte un hilo.",
   "8ca5db8a141d5598": "Borrar la configuración inicial de la VM",
   "286c606af7eedb35": "Mixto. Introduce comandos para aplicarlos a todos los destinos seleccionados.",
   "1a58a6fef6e933fd": "Archivos que copiar",
   "5eee9bd50851f218": [
-    "Not saved. Name at most ",
+    "No se guardó. Indica como máximo ",
     {
       "i": 1,
       "v": "v"
     },
-    " paths or patterns, each from the repository's root and without . or .. as a folder."
+    " rutas o patrones, cada uno desde la raíz del repositorio y sin . ni .. como carpeta."
   ],
   "afc819fbe91ea43b": [
-    "One path or pattern per line, such as ",
+    "Una ruta o patrón por línea, como ",
     {
       "t": "code",
       "i": 1,
       "c": "**/Cargo.toml"
     },
-    ", or",
-    " ",
+    ", o ",
     {
       "t": "code",
       "i": 2,
       "c": "packages/**"
     },
-    " for all of a folder. The commands start in a folder with only these files. When one changes, the setup runs again."
+    " para toda una carpeta. Los comandos empiezan en una carpeta que solo tiene estos archivos. Cuando uno cambia, la configuración se vuelve a ejecutar."
   ],
   "5a5d9be1bd5e6980": "Comandos",
+  "a9614c7064414e80": "No se guardó. Los archivos que copiar no hacen nada sin comandos.",
+  "b3ebf14cf1f34025": "Los archivos que copiar no hacen nada sin comandos.",
   "d3740d9634369f5f": [
-    "A command that fails stops the setup, as with ",
+    "Un comando que falla detiene la configuración, como con ",
     {
       "t": "code",
       "i": 1,
@@ -24517,7 +24606,7 @@
   "53caf51c715dc85c": "máquina virtual host nombre de host dominio permitir bloquear red internet https comodín wildcard",
   "43ab3d34f0c526f2": "Credenciales de red de VM",
   "bc473db2ac584880": "máquina virtual token contraseña secreto encabezado cabecera autorización pypi registro índice proxy",
-  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
+  "9aebc6859cbb0b4a": "máquina virtual instalar cadena de herramientas paquetes apt script root imagen caché dependencias lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "Configuración inicial de la VM",
   "c7969c9cda3fb9bb": "Tareas a la vez en VM",
   "8e871ff1301d2cc3": "Inicios de tareas por hora en VM",

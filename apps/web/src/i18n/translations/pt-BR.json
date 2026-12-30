@@ -21310,6 +21310,88 @@
   "acf04563f65f2f57": ["Brilho ", ["value"], "%"],
   "9c015d3d034316cb": "Use as setas para ajustar o valor em foco. Segure Shift para passos maiores. Use Home e End para o mínimo e o máximo. Pressione Tab para alternar entre saturação e brilho.",
   "d1e37949be64f38d": "Fechar",
+  "e258bd4d3514b68d": "Gravando…",
+  "b902075d5c27825b": "Gravar arquivo",
+  "10f9e6b19e8e2744": "Alterações em .f10code.yaml",
+  "4c86020ced5afd21": [
+    "Em ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "139741c25e440f2f": "O arquivo já tem esta configuração.",
+  "7d9a013c4aaea71d": "O arquivo já tem esta configuração. Quando as novas threads começarem de um commit com ele, você pode limpar os campos de Configuração inicial para que os comandos não rodem duas vezes.",
+  "9db7fca1c3675cd4": "As threads leem este arquivo do commit de onde partem, não desta pasta. Ele passa a valer quando você fizer commit e push dele, e só para novas threads.",
+  "faf02cbd0799ffb0": "As threads leem este arquivo do commit de onde partem, não desta pasta. Ele passa a valer quando você fizer commit dele, e só para novas threads.",
+  "74951e60098f0c43": "Limpar os campos de Configuração inicial",
+  "a9251dd4f1f8474b": "Caso contrário, os comandos rodam duas vezes quando o arquivo estiver em uso. Se você limpar os campos agora, as novas threads ficam sem configuração até você fazer push do arquivo. Você também pode limpá-los depois.",
+  "a3e14d45370cd249": "Caso contrário, os comandos rodam duas vezes quando o arquivo estiver em uso. Se você limpar os campos agora, as novas threads ficam sem configuração até você fazer commit do arquivo. Você também pode limpá-los depois.",
+  "57794ac925fc675b": [
+    "O arquivo tem caracteres que normalmente não são visíveis. Eles aparecem pelo nome, como ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "‹U+202E›"
+    },
+    "."
+  ],
+  "5ed53fd61a7c0a29": [
+    "O T3 Code deixa este arquivo como está, porque não consegue alterá-lo com segurança. ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e86f35f9b1bc7681": "Você mesmo pode adicionar a configuração a ele:",
+  "9bc6b4f104b8646c": "Copiar",
+  "e4bef1aba3f1b4d3": "Não foi possível ler .f10code.yaml",
+  "767026cdd523f01d": "É um link para um arquivo fora da pasta do projeto.",
+  "a63de43ed5b0e657": ["Sugestão para ", ["tool"]],
+  "94b3196f1beab9b9": "Adicionado aos campos acima, onde você pode alterar.",
+  "0cdc524e0a14312f": "O .f10code.yaml da pasta do projeto já tem comandos para isso.",
+  "ba75efbfecac268a": "Instala o pnpm e enche o store dele com os pacotes deste arquivo, para que as instalações nas threads não os baixem.",
+  "202adae649434f37": "Instala o Rust e um compilador C e baixa os crates deste arquivo, para que os builds nas threads não precisem fazer isso.",
+  "ff30bce2bdd3fa9b": "Instala um Python compatível com os pacotes deste arquivo e baixa os pacotes, para que o uv sync nas threads não precise fazer isso.",
+  "cafbded608e2d8b1": [
+    "Este projeto é uma pasta do repositório em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Os caminhos acima partem de lá, e o ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    " também fica lá, então não pode ser gravado daqui."
+  ],
+  "0641bf7d3421eee0": [
+    "O ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": ".f10code.yaml"
+    },
+    " da pasta do projeto tem um erro. Novas threads em VM não podem começar de um commit com ele. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "672ab5dde97024b0": "Mantenha esta configuração no repositório, para que todos que trabalham nele tenham a mesma.",
+  "b6bc6578a822e188": "Gravar em .f10code.yaml…",
+  "a5741b2f6c5775e8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " encontrado"
+  ],
+  "74f89b9bb00dfe3c": "Adicionar aqui",
+  "13d8f1836f53b57d": "Os comandos falham até que estes hosts estejam na lista de permissões de rede:",
+  "23173fceb7730a24": "Permitir estes hosts",
   "38f796092bf8ccab": "Fechar",
   "01b207e2441ffb52": "Mostrar barra lateral",
   "5cf7212ba26f2046": "Redimensionar barra lateral",
@@ -24416,38 +24498,45 @@
   "e390f937bb584c4e": "Adicionar",
   "2e77d41b8cc1dfbb": "Fora da lista de permissões",
   "2463f10582673beb": "Nenhuma credencial. As solicitações saem da VM apenas com o que o agente envia.",
+  "6cd5c1bb668b96a6": "O arquivo mudou nesse meio-tempo. Confira de novo.",
+  "a4aac0af62ad3a93": ".f10code.yaml gravado",
+  "dc7d3ec2e99e3910": "Faça commit e push para usá-lo. Ou inicie uma thread que inclua suas alterações sem commit e peça isso ao agente dela.",
+  "2d309e0f330e90cb": "Faça commit para usá-lo.",
+  "730896d7e52432e0": "Criar .f10code.yaml",
+  "c611ef0a2d121643": "Alterar .f10code.yaml",
   "c9a5690f9bdb362e": "Configuração inicial",
-  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
+  "27b39df60a9c89d1": "Instala ferramentas e enche os caches de pacotes para as threads em VM deste projeto, uma vez para todas. Não altera os checkouts delas: para instalar dependências lá, use uma ação que roda ao criar. Roda como root em uma VM própria, com a lista de permissões de rede deste projeto, depois da seção vmSetup do .f10code.yaml do commit de onde a thread parte.",
   "8ca5db8a141d5598": "Limpar a configuração inicial da VM",
   "286c606af7eedb35": "Misto. Digite comandos para aplicar a todos os destinos selecionados.",
   "1a58a6fef6e933fd": "Arquivos a copiar",
   "5eee9bd50851f218": [
-    "Not saved. Name at most ",
+    "Não salvo. Informe no máximo ",
     {
       "i": 1,
       "v": "v"
     },
-    " paths or patterns, each from the repository's root and without . or .. as a folder."
+    " caminhos ou padrões, cada um a partir da raiz do repositório e sem . ou .. como pasta."
   ],
   "afc819fbe91ea43b": [
-    "One path or pattern per line, such as ",
+    "Um caminho ou padrão por linha, como ",
     {
       "t": "code",
       "i": 1,
       "c": "**/Cargo.toml"
     },
-    ", or",
-    " ",
+    ", ou ",
     {
       "t": "code",
       "i": 2,
       "c": "packages/**"
     },
-    " for all of a folder. The commands start in a folder with only these files. When one changes, the setup runs again."
+    " para uma pasta inteira. Os comandos começam em uma pasta só com estes arquivos. Quando um deles muda, a configuração roda de novo."
   ],
   "5a5d9be1bd5e6980": "Comandos",
+  "a9614c7064414e80": "Não salvo. Sem comandos, os arquivos a copiar não fazem nada.",
+  "b3ebf14cf1f34025": "Sem comandos, os arquivos a copiar não fazem nada.",
   "d3740d9634369f5f": [
-    "A command that fails stops the setup, as with ",
+    "Um comando que falha interrompe a configuração, como com ",
     {
       "t": "code",
       "i": 1,
@@ -24535,7 +24624,7 @@
   "53caf51c715dc85c": "máquina virtual host nome do host domínio permitir bloquear rede internet https curinga wildcard",
   "43ab3d34f0c526f2": "Credenciais de rede de VM",
   "bc473db2ac584880": "máquina virtual token senha segredo cabeçalho autorização credencial pypi registro índice proxy",
-  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
+  "9aebc6859cbb0b4a": "máquina virtual instalar ferramentas pacotes apt script root imagem cache dependências lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "Configuração inicial da VM",
   "c7969c9cda3fb9bb": "Tarefas ao mesmo tempo em VMs",
   "8e871ff1301d2cc3": "Inícios de tarefas por hora em VMs",

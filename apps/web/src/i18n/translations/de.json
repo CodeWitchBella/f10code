@@ -21335,6 +21335,88 @@
   "acf04563f65f2f57": ["Helligkeit ", ["value"], " %"],
   "9c015d3d034316cb": "Verwende die Pfeiltasten, um den fokussierten Wert anzupassen. Halte Shift für größere Schritte. Pos1 und Ende setzen Minimum und Maximum. Mit Tab wechselst du zwischen Sättigung und Helligkeit.",
   "d1e37949be64f38d": "Schließen",
+  "e258bd4d3514b68d": "Wird geschrieben…",
+  "b902075d5c27825b": "Datei schreiben",
+  "10f9e6b19e8e2744": "Änderungen an .f10code.yaml",
+  "4c86020ced5afd21": [
+    "In ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "139741c25e440f2f": "Die Datei enthält diese Einrichtung bereits.",
+  "7d9a013c4aaea71d": "Die Datei enthält diese Einrichtung bereits. Sobald neue Threads von einem Commit mit ihr starten, kannst du die Felder unter „Einrichtung“ leeren, damit die Befehle nicht zweimal laufen.",
+  "9db7fca1c3675cd4": "Threads lesen diese Datei aus dem Commit, von dem sie starten, nicht aus diesem Ordner. Sie gilt, sobald du sie committest und pushst, und nur für neue Threads.",
+  "faf02cbd0799ffb0": "Threads lesen diese Datei aus dem Commit, von dem sie starten, nicht aus diesem Ordner. Sie gilt, sobald du sie committest, und nur für neue Threads.",
+  "74951e60098f0c43": "Felder unter „Einrichtung“ leeren",
+  "a9251dd4f1f8474b": "Sonst laufen die Befehle zweimal, sobald die Datei gilt. Leerst du die Felder jetzt, haben neue Threads keine Einrichtung, bis du die Datei pushst. Du kannst sie auch später leeren.",
+  "a3e14d45370cd249": "Sonst laufen die Befehle zweimal, sobald die Datei gilt. Leerst du die Felder jetzt, haben neue Threads keine Einrichtung, bis du die Datei committest. Du kannst sie auch später leeren.",
+  "57794ac925fc675b": [
+    "Die Datei enthält Zeichen, die normalerweise nicht sichtbar sind. Sie werden mit ihrem Namen angezeigt, etwa ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "‹U+202E›"
+    },
+    "."
+  ],
+  "5ed53fd61a7c0a29": [
+    "T3 Code lässt diese Datei unverändert, weil es sie nicht sicher ändern kann. ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e86f35f9b1bc7681": "Du kannst die Einrichtung selbst hinzufügen:",
+  "9bc6b4f104b8646c": "Kopieren",
+  "e4bef1aba3f1b4d3": ".f10code.yaml konnte nicht gelesen werden",
+  "767026cdd523f01d": "Sie ist ein Link auf eine Datei außerhalb des Projektordners.",
+  "a63de43ed5b0e657": ["Vorschlag für ", ["tool"]],
+  "94b3196f1beab9b9": "Zu den Feldern oben hinzugefügt. Dort kannst du es ändern.",
+  "0cdc524e0a14312f": "Die .f10code.yaml im Projektordner hat schon Befehle dafür.",
+  "ba75efbfecac268a": "Installiert pnpm und füllt dessen Store mit den Paketen aus dieser Datei, damit Installationen in Threads sie nicht herunterladen.",
+  "202adae649434f37": "Installiert Rust und einen C-Compiler und lädt die Crates aus dieser Datei herunter, damit Builds in Threads das nicht tun.",
+  "ff30bce2bdd3fa9b": "Installiert ein Python, das die Pakete aus dieser Datei unterstützen, und lädt die Pakete herunter, damit uv sync in Threads das nicht tut.",
+  "cafbded608e2d8b1": [
+    "Dieses Projekt ist ein Ordner im Repository unter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Die Pfade oben zählen von dort aus, und auch ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    " gehört dorthin, deshalb kann sie nicht von hier aus geschrieben werden."
+  ],
+  "0641bf7d3421eee0": [
+    "Die ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": ".f10code.yaml"
+    },
+    " im Projektordner hat einen Fehler. Neue VM-Threads können von einem Commit mit ihr nicht starten. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "672ab5dde97024b0": "Behalte diese Einrichtung im Repository, damit alle, die daran arbeiten, dieselbe bekommen.",
+  "b6bc6578a822e188": "In .f10code.yaml schreiben…",
+  "a5741b2f6c5775e8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gefunden"
+  ],
+  "74f89b9bb00dfe3c": "Hier hinzufügen",
+  "13d8f1836f53b57d": "Seine Befehle schlagen fehl, bis diese Hosts auf der Netzwerk-Zulassungsliste stehen:",
+  "23173fceb7730a24": "Diese Hosts erlauben",
   "38f796092bf8ccab": "Schließen",
   "01b207e2441ffb52": "Seitenleiste einblenden",
   "5cf7212ba26f2046": "Seitenleiste skalieren",
@@ -24421,38 +24503,45 @@
   "e390f937bb584c4e": "Hinzufügen",
   "2e77d41b8cc1dfbb": "Nicht auf der Zulassungsliste",
   "2463f10582673beb": "Keine Anmeldedaten. Anfragen verlassen die VM nur mit dem, was der Agent sendet.",
+  "6cd5c1bb668b96a6": "Die Datei wurde inzwischen geändert. Prüfe sie noch einmal.",
+  "a4aac0af62ad3a93": ".f10code.yaml geschrieben",
+  "dc7d3ec2e99e3910": "Committe und pushe die Datei, um sie zu nutzen. Oder starte einen Thread, der deine nicht committeten Änderungen übernimmt, und bitte seinen Agenten darum.",
+  "2d309e0f330e90cb": "Committe die Datei, um sie zu nutzen.",
+  "730896d7e52432e0": ".f10code.yaml erstellen",
+  "c611ef0a2d121643": ".f10code.yaml ändern",
   "c9a5690f9bdb362e": "Einrichtung",
-  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
+  "27b39df60a9c89d1": "Installiert Werkzeuge und füllt Paket-Caches für die VM-Threads dieses Projekts, einmal für alle. Ihre Checkouts ändert das nicht: Um dort Abhängigkeiten zu installieren, nutze eine Aktion, die beim Erstellen läuft. Läuft als root in einer eigenen VM, mit der Netzwerk-Zulassungsliste dieses Projekts, nach dem Abschnitt vmSetup der .f10code.yaml aus dem Commit, von dem ein Thread startet.",
   "8ca5db8a141d5598": "VM-Einrichtung entfernen",
   "286c606af7eedb35": "Gemischt. Gib Befehle ein, die für alle ausgewählten Ziele gelten.",
   "1a58a6fef6e933fd": "Zu kopierende Dateien",
   "5eee9bd50851f218": [
-    "Not saved. Name at most ",
+    "Nicht gespeichert. Gib höchstens ",
     {
       "i": 1,
       "v": "v"
     },
-    " paths or patterns, each from the repository's root and without . or .. as a folder."
+    " Pfade oder Muster an, jeweils vom Stammordner des Repositorys aus und ohne . oder .. als Ordner."
   ],
   "afc819fbe91ea43b": [
-    "One path or pattern per line, such as ",
+    "Ein Pfad oder Muster pro Zeile, etwa ",
     {
       "t": "code",
       "i": 1,
       "c": "**/Cargo.toml"
     },
-    ", or",
-    " ",
+    ", oder ",
     {
       "t": "code",
       "i": 2,
       "c": "packages/**"
     },
-    " for all of a folder. The commands start in a folder with only these files. When one changes, the setup runs again."
+    " für alles in einem Ordner. Die Befehle starten in einem Ordner mit nur diesen Dateien. Ändert sich eine davon, läuft die Einrichtung erneut."
   ],
   "5a5d9be1bd5e6980": "Befehle",
+  "a9614c7064414e80": "Nicht gespeichert. Ohne Befehle bewirken zu kopierende Dateien nichts.",
+  "b3ebf14cf1f34025": "Ohne Befehle bewirken zu kopierende Dateien nichts.",
   "d3740d9634369f5f": [
-    "A command that fails stops the setup, as with ",
+    "Schlägt ein Befehl fehl, bricht die Einrichtung ab, wie bei ",
     {
       "t": "code",
       "i": 1,
@@ -24540,7 +24629,7 @@
   "53caf51c715dc85c": "virtuelle maschine host hostname domain erlauben blockieren netzwerk internet https platzhalter wildcard",
   "43ab3d34f0c526f2": "VM-Netzwerk-Anmeldedaten",
   "bc473db2ac584880": "virtuelle maschine token passwort kennwort geheimnis secret header autorisierung authorization pypi registry index proxy",
-  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
+  "9aebc6859cbb0b4a": "virtuelle maschine installieren toolchain pakete apt skript root image cache abhängigkeiten lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "VM-Einrichtung",
   "c7969c9cda3fb9bb": "VM-Aufgaben gleichzeitig",
   "8e871ff1301d2cc3": "VM-Aufgabenstarts pro Stunde",

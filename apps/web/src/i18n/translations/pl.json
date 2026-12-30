@@ -22948,6 +22948,87 @@
   "acf04563f65f2f57": ["Jasność ", ["value"], "%"],
   "9c015d3d034316cb": "Użyj klawiszy strzałek, aby dostosować zaznaczoną wartość. Przytrzymaj Shift, aby uzyskać większe kroki. Użyj Home i End dla wartości minimalnej i maksymalnej. Naciśnij Tab, aby przełączać się między nasyceniem a jasnością.",
   "d1e37949be64f38d": "Zamknij",
+  "e258bd4d3514b68d": "Zapisywanie…",
+  "b902075d5c27825b": "Zapisz plik",
+  "10f9e6b19e8e2744": "Zmiany w .f10code.yaml",
+  "4c86020ced5afd21": [
+    "W ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "139741c25e440f2f": "Plik zawiera już tę konfigurację.",
+  "7d9a013c4aaea71d": "Plik zawiera już tę konfigurację. Gdy nowe wątki będą zaczynać od commita z tym plikiem, możesz wyczyścić pola Konfiguracji, aby polecenia nie działały dwa razy.",
+  "9db7fca1c3675cd4": "Wątki czytają ten plik z commita, od którego zaczynają, a nie z tego folderu. Zacznie działać, gdy go zacommitujesz i wypchniesz, i tylko w nowych wątkach.",
+  "faf02cbd0799ffb0": "Wątki czytają ten plik z commita, od którego zaczynają, a nie z tego folderu. Zacznie działać, gdy go zacommitujesz, i tylko w nowych wątkach.",
+  "74951e60098f0c43": "Wyczyść pola Konfiguracji",
+  "a9251dd4f1f8474b": "W przeciwnym razie polecenia będą działać dwa razy, gdy plik zacznie obowiązywać. Jeśli wyczyścisz pola teraz, nowe wątki nie będą miały konfiguracji, dopóki nie wypchniesz pliku. Możesz je też wyczyścić później.",
+  "a3e14d45370cd249": "W przeciwnym razie polecenia będą działać dwa razy, gdy plik zacznie obowiązywać. Jeśli wyczyścisz pola teraz, nowe wątki nie będą miały konfiguracji, dopóki nie zacommitujesz pliku. Możesz je też wyczyścić później.",
+  "57794ac925fc675b": [
+    "Plik zawiera znaki, których zwykle nie widać. Są pokazane z nazwy, na przykład ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "‹U+202E›"
+    },
+    "."
+  ],
+  "5ed53fd61a7c0a29": [
+    "T3 Code zostawia ten plik bez zmian, bo nie może go bezpiecznie zmienić. ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e86f35f9b1bc7681": "Możesz dodać do niego konfigurację samodzielnie:",
+  "9bc6b4f104b8646c": "Kopiuj",
+  "e4bef1aba3f1b4d3": "Nie udało się odczytać .f10code.yaml",
+  "767026cdd523f01d": "To link do pliku spoza folderu projektu.",
+  "a63de43ed5b0e657": ["Sugestia dla ", ["tool"]],
+  "94b3196f1beab9b9": "Dodano do pól powyżej. Tam możesz to zmienić.",
+  "0cdc524e0a14312f": ".f10code.yaml w folderze projektu ma już polecenia do tego.",
+  "ba75efbfecac268a": "Instaluje pnpm i wypełnia jego magazyn pakietami z tego pliku, dzięki czemu instalacje w wątkach ich nie pobierają.",
+  "202adae649434f37": "Instaluje Rusta i kompilator C oraz pobiera crate'y z tego pliku, dzięki czemu buildy w wątkach tego nie robią.",
+  "ff30bce2bdd3fa9b": "Instaluje wersję Pythona obsługiwaną przez pakiety z tego pliku i pobiera te pakiety, dzięki czemu uv sync w wątkach tego nie robi.",
+  "cafbded608e2d8b1": [
+    "Ten projekt to folder w repozytorium w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Powyższe ścieżki liczą się od tego miejsca i tam też należy ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    ", więc nie można go zapisać stąd."
+  ],
+  "0641bf7d3421eee0": [
+    {
+      "t": "code",
+      "i": 1,
+      "c": ".f10code.yaml"
+    },
+    " w folderze projektu zawiera błąd. Nowe wątki VM nie mogą zacząć od commita z tym plikiem. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "672ab5dde97024b0": "Trzymaj tę konfigurację w repozytorium, aby wszyscy, którzy nad nim pracują, mieli taką samą.",
+  "b6bc6578a822e188": "Zapisz w .f10code.yaml…",
+  "a5741b2f6c5775e8": [
+    "Znaleziono ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "74f89b9bb00dfe3c": "Dodaj tutaj",
+  "13d8f1836f53b57d": "Polecenia nie zadziałają, dopóki te hosty nie znajdą się na liście dozwolonych:",
+  "23173fceb7730a24": "Zezwól na te hosty",
   "38f796092bf8ccab": "Zamknij",
   "01b207e2441ffb52": "Pokaż panel boczny",
   "5cf7212ba26f2046": "Zmień rozmiar panelu bocznego",
@@ -26091,38 +26172,45 @@
   "e390f937bb584c4e": "Dodaj",
   "2e77d41b8cc1dfbb": "Nie ma na liście dozwolonych",
   "2463f10582673beb": "Brak poświadczeń. Żądania opuszczają VM tylko z tym, co wysyła agent.",
+  "6cd5c1bb668b96a6": "Plik zmienił się w międzyczasie. Sprawdź go ponownie.",
+  "a4aac0af62ad3a93": "Zapisano .f10code.yaml",
+  "dc7d3ec2e99e3910": "Zacommituj go i wypchnij, aby go używać. Możesz też uruchomić wątek z niezacommitowanymi zmianami i poprosić o to jego agenta.",
+  "2d309e0f330e90cb": "Zacommituj go, aby go używać.",
+  "730896d7e52432e0": "Utwórz .f10code.yaml",
+  "c611ef0a2d121643": "Zmień .f10code.yaml",
   "c9a5690f9bdb362e": "Konfiguracja",
-  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
+  "27b39df60a9c89d1": "Instaluje narzędzia i wypełnia pamięci podręczne pakietów dla wątków VM tego projektu, raz dla wszystkich. Nie zmienia ich checkoutów: aby zainstalować tam zależności, użyj akcji uruchamianej po utworzeniu. Działa jako root w osobnej VM, z listą dozwolonych hostów tego projektu, po sekcji vmSetup pliku .f10code.yaml z commita, od którego zaczyna wątek.",
   "8ca5db8a141d5598": "Wyczyść konfigurację VM",
   "286c606af7eedb35": "Mieszane. Wprowadź polecenia, które mają obowiązywać dla wszystkich wybranych celów.",
   "1a58a6fef6e933fd": "Pliki do skopiowania",
   "5eee9bd50851f218": [
-    "Not saved. Name at most ",
+    "Nie zapisano. Podaj najwyżej ",
     {
       "i": 1,
       "v": "v"
     },
-    " paths or patterns, each from the repository's root and without . or .. as a folder."
+    " ścieżek lub wzorców, każdy od katalogu głównego repozytorium i bez . ani .. jako folderu."
   ],
   "afc819fbe91ea43b": [
-    "One path or pattern per line, such as ",
+    "Jedna ścieżka lub wzorzec w wierszu, na przykład ",
     {
       "t": "code",
       "i": 1,
       "c": "**/Cargo.toml"
     },
-    ", or",
-    " ",
+    " albo ",
     {
       "t": "code",
       "i": 2,
       "c": "packages/**"
     },
-    " for all of a folder. The commands start in a folder with only these files. When one changes, the setup runs again."
+    " dla całego folderu. Polecenia zaczynają w folderze tylko z tymi plikami. Gdy któryś się zmieni, konfiguracja działa ponownie."
   ],
   "5a5d9be1bd5e6980": "Polecenia",
+  "a9614c7064414e80": "Nie zapisano. Bez poleceń pliki do skopiowania nic nie robią.",
+  "b3ebf14cf1f34025": "Bez poleceń pliki do skopiowania nic nie robią.",
   "d3740d9634369f5f": [
-    "A command that fails stops the setup, as with ",
+    "Polecenie, które się nie powiedzie, zatrzymuje konfigurację, jak przy ",
     {
       "t": "code",
       "i": 1,
@@ -26210,7 +26298,7 @@
   "53caf51c715dc85c": "maszyna wirtualna host nazwa hosta domena zezwól blokuj sieć internet https symbol wieloznaczny wildcard",
   "43ab3d34f0c526f2": "Poświadczenia sieciowe VM",
   "bc473db2ac584880": "maszyna wirtualna token hasło sekret nagłówek autoryzacja poświadczenia pypi rejestr indeks proxy",
-  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
+  "9aebc6859cbb0b4a": "maszyna wirtualna instalacja narzędzia pakiety apt skrypt root obraz pamięć podręczna cache zależności lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "Konfiguracja VM",
   "c7969c9cda3fb9bb": "Zadania naraz w VM",
   "8e871ff1301d2cc3": "Uruchomienia zadań na godzinę w VM",

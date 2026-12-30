@@ -780,6 +780,10 @@
       "types": "./src/vmLocalChanges.ts",
       "default": "./src/vmLocalChanges.ts"
     },
+    "./vm-setup-suggestions": {
+      "types": "./src/vmSetupSuggestions.ts",
+      "default": "./src/vmSetupSuggestions.ts"
+    },
     "./vm-task-limit-request": {
       "types": "./src/vmTaskLimitRequest.ts",
       "default": "./src/vmTaskLimitRequest.ts"

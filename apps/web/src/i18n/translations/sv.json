@@ -21180,6 +21180,87 @@
   "acf04563f65f2f57": ["Ljusstyrka ", ["value"], " %"],
   "9c015d3d034316cb": "Använd piltangenterna för att justera det fokuserade värdet. Håll ned Shift för större steg. Använd Home och End för minsta och högsta värde. Tryck Tab för att växla mellan mättnad och ljusstyrka.",
   "d1e37949be64f38d": "Stäng",
+  "e258bd4d3514b68d": "Skriver…",
+  "b902075d5c27825b": "Skriv filen",
+  "10f9e6b19e8e2744": "Ändringar i .f10code.yaml",
+  "4c86020ced5afd21": [
+    "I ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "139741c25e440f2f": "Filen har redan den här installationen.",
+  "7d9a013c4aaea71d": "Filen har redan den här installationen. När nya trådar startar från en commit med filen kan du tömma fälten under Installation, så att kommandona inte körs två gånger.",
+  "9db7fca1c3675cd4": "Trådar läser filen från den commit de startar från, inte från den här mappen. Den gäller när du har committat och pushat den, och bara för nya trådar.",
+  "faf02cbd0799ffb0": "Trådar läser filen från den commit de startar från, inte från den här mappen. Den gäller när du har committat den, och bara för nya trådar.",
+  "74951e60098f0c43": "Töm fälten under Installation",
+  "a9251dd4f1f8474b": "Annars körs kommandona två gånger när filen används. Om du tömmer fälten nu har nya trådar ingen installation förrän du pushar filen. Du kan också tömma dem senare.",
+  "a3e14d45370cd249": "Annars körs kommandona två gånger när filen används. Om du tömmer fälten nu har nya trådar ingen installation förrän du committar filen. Du kan också tömma dem senare.",
+  "57794ac925fc675b": [
+    "Filen har tecken som normalt inte syns. De visas med namn, till exempel ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "‹U+202E›"
+    },
+    "."
+  ],
+  "5ed53fd61a7c0a29": [
+    "T3 Code lämnar filen som den är, eftersom den inte kan ändras på ett säkert sätt. ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e86f35f9b1bc7681": "Du kan lägga till installationen i den själv:",
+  "9bc6b4f104b8646c": "Kopiera",
+  "e4bef1aba3f1b4d3": "Det gick inte att läsa .f10code.yaml",
+  "767026cdd523f01d": "Den är en länk till en fil utanför projektets mapp.",
+  "a63de43ed5b0e657": ["Förslag för ", ["tool"]],
+  "94b3196f1beab9b9": "Tillagt i fälten ovanför, där du kan ändra det.",
+  "0cdc524e0a14312f": ".f10code.yaml i projektets mapp har redan kommandon för det.",
+  "ba75efbfecac268a": "Installerar pnpm och fyller dess store med paketen i den här filen, så att installationer i trådar inte laddar ned dem.",
+  "202adae649434f37": "Installerar Rust och en C-kompilator och laddar ned crates från den här filen, så att byggen i trådar slipper göra det.",
+  "ff30bce2bdd3fa9b": "Installerar en Python som filens paket stöder och laddar ned paketen, så att uv sync i trådar slipper göra det.",
+  "cafbded608e2d8b1": [
+    "Det här projektet är en mapp i repot i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Sökvägarna ovan räknas därifrån, och ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": ".f10code.yaml"
+    },
+    " hör också hemma där, så den kan inte skrivas härifrån."
+  ],
+  "0641bf7d3421eee0": [
+    {
+      "t": "code",
+      "i": 1,
+      "c": ".f10code.yaml"
+    },
+    " i projektets mapp har ett fel. Nya VM-trådar kan inte starta från en commit med den. ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "672ab5dde97024b0": "Ha den här installationen i repot, så att alla som arbetar med det får samma.",
+  "b6bc6578a822e188": "Skriv till .f10code.yaml…",
+  "a5741b2f6c5775e8": [
+    "Hittade ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "74f89b9bb00dfe3c": "Lägg till här",
+  "13d8f1836f53b57d": "Kommandona misslyckas tills de här värdarna finns på tillåtelselistan för nätverk:",
+  "23173fceb7730a24": "Tillåt de här värdarna",
   "38f796092bf8ccab": "Stäng",
   "01b207e2441ffb52": "Visa sidofältet",
   "5cf7212ba26f2046": "Ändra storlek på sidofältet",
@@ -24233,38 +24314,45 @@
   "e390f937bb584c4e": "Lägg till",
   "2e77d41b8cc1dfbb": "Inte i tillåtelselistan",
   "2463f10582673beb": "Inga autentiseringsuppgifter. Begäranden lämnar VM:en med bara det som agenten skickar.",
+  "6cd5c1bb668b96a6": "Filen har ändrats under tiden. Kontrollera den igen.",
+  "a4aac0af62ad3a93": "Skrev .f10code.yaml",
+  "dc7d3ec2e99e3910": "Committa och pusha den för att använda den. Eller starta en tråd med dina ej committade ändringar och be dess agent göra det.",
+  "2d309e0f330e90cb": "Committa den för att använda den.",
+  "730896d7e52432e0": "Skapa .f10code.yaml",
+  "c611ef0a2d121643": "Ändra .f10code.yaml",
   "c9a5690f9bdb362e": "Installation",
-  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
+  "27b39df60a9c89d1": "Installerar verktyg och fyller paketcachar för det här projektets VM-trådar, en gång för alla. Trådarnas utcheckningar ändras inte: använd en åtgärd som körs vid start för att installera beroenden där. Körs som root i en egen VM, med projektets tillåtelselista för nätverk, efter avsnittet vmSetup i .f10code.yaml från den commit en tråd startar från.",
   "8ca5db8a141d5598": "Rensa VM-installationen",
   "286c606af7eedb35": "Blandat. Ange kommandon som ska gälla för alla valda mål.",
   "1a58a6fef6e933fd": "Filer att kopiera",
   "5eee9bd50851f218": [
-    "Not saved. Name at most ",
+    "Inte sparat. Ange högst ",
     {
       "i": 1,
       "v": "v"
     },
-    " paths or patterns, each from the repository's root and without . or .. as a folder."
+    " sökvägar eller mönster, vart och ett från repots rot och utan . eller .. som mapp."
   ],
   "afc819fbe91ea43b": [
-    "One path or pattern per line, such as ",
+    "En sökväg eller ett mönster per rad, till exempel ",
     {
       "t": "code",
       "i": 1,
       "c": "**/Cargo.toml"
     },
-    ", or",
-    " ",
+    ", eller ",
     {
       "t": "code",
       "i": 2,
       "c": "packages/**"
     },
-    " for all of a folder. The commands start in a folder with only these files. When one changes, the setup runs again."
+    " för en hel mapp. Kommandona startar i en mapp med bara de här filerna. När någon av dem ändras körs installationen igen."
   ],
   "5a5d9be1bd5e6980": "Kommandon",
+  "a9614c7064414e80": "Inte sparat. Filer att kopiera gör ingenting utan kommandon.",
+  "b3ebf14cf1f34025": "Filer att kopiera gör ingenting utan kommandon.",
   "d3740d9634369f5f": [
-    "A command that fails stops the setup, as with ",
+    "Ett kommando som misslyckas stoppar installationen, som med ",
     {
       "t": "code",
       "i": 1,
@@ -24352,7 +24440,7 @@
   "53caf51c715dc85c": "virtuell maskin värd värdnamn domän tillåt blockera nätverk internet https jokertecken wildcard",
   "43ab3d34f0c526f2": "Autentiseringsuppgifter för VM-nätverk",
   "bc473db2ac584880": "virtuell maskin token lösenord hemlighet rubrik header auktorisering autentiseringsuppgifter pypi register index proxy",
-  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
+  "9aebc6859cbb0b4a": "virtuell maskin installera verktygskedja paket apt skript root avbild cache beroenden lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "VM-installation",
   "c7969c9cda3fb9bb": "Uppgifter samtidigt i VM",
   "8e871ff1301d2cc3": "Uppgiftsstarter per timme i VM",
