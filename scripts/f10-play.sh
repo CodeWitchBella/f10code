@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Puts the Android app on Google Play through its Developer API: every new bundle on internal
-# testing, and the one Stable offers as a draft on production, which a person releases in Play
-# Console. CI runs this from f10-release.yml and f10-promote.yml.
+# testing, and the one Stable offers on closed testing. CI runs this from f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md#google-play.
 set -euo pipefail
 
@@ -10,9 +9,11 @@ usage() {
 Usage: scripts/f10-play.sh <command>
 
   internal <bundle> <version-code>  Release the bundle to internal testing
-  draft                             Make the build Stable offers a draft release on production
+  closed                            Release the build Stable offers to closed testing
+  draft                             Make the build Stable offers a draft release on production,
+                                    once Google lets the app go there. CI doesn't run it yet
 
-Both read what is on Play first and do nothing if it is there, or something newer. They stop when
+All read what is on Play first and do nothing if it is there, or something newer. They stop when
 they would change what someone made or saved in Play Console. They need
 F10_PLAY_IDENTITY_PROVIDER, F10_PLAY_SERVICE_ACCOUNT and a GitHub job with id-token: write.
 
@@ -83,8 +84,8 @@ refused() {
 # For what someone has to finish first. The next promotion run looks again by itself, but nothing does
 # for internal testing, so there it is an error.
 wait_for_someone() {
-  [[ "$command" == draft ]] || die "$1 Run this job again after that: $runbook"
-  finish notice "$1 So there is no new draft on production, and the next promotion run looks again: $runbook"
+  [[ "$command" != internal ]] || die "$1 Run this job again after that: $runbook"
+  finish notice "$1 So Stable's build isn't on Google Play's $command track yet, and the next promotion run looks again: $runbook"
 }
 
 mask() { [[ "${GITHUB_ACTIONS:-}" != true ]] || printf '::add-mask::%s\n' "$(<"$1")"; }
@@ -253,8 +254,8 @@ internal() {
   finish notice "Version code $code is out on Google Play's internal testing."
 }
 
-draft() {
-  local code version current newest next
+# Sets the caller's $code and $version to what Stable offers.
+stable_build() {
   send "${retries[@]}" -H 'Cache-Control: no-cache' "$site_url/android/stable/latest.json"
   [[ "$status" != 404 ]] || finish notice "Stable has no Android app yet."
   ok && jq -e '(.versionCode | numbers | . > 0 and . == floor)
@@ -262,6 +263,42 @@ draft() {
     die "$site_url/android/stable/latest.json does not describe an APK: HTTP $status"
   code="$(jq .versionCode "$body")"
   version="$(jq -r .version "$body")"
+}
+
+# Ends the run if Play refused the track because it doesn't have Stable's bundle.
+check_bundle() {
+  if [[ "$status" == 400 || "$status" == 404 ]] && [[ -z "$(bundle_sha256 "$code")" ]] && message | grep -qi 'version code'; then
+    finish warning "Google Play doesn't have the bundle of $version ($code), which Stable offers, so $1 doesn't get it ($(message)). Upload it by hand if it exists, or wait until Stable has a build with one: $runbook"
+  fi
+}
+
+closed() {
+  local code version current newest
+  stable_build
+  open_edit
+  [[ "$again" == false ]] || return 0
+  # The API's name for the closed testing track that every app has.
+  current="$(releases alpha)" || die "Google Play lists no closed testing track: $(jq -c '[.tracks[]?.track]' "$work/tracks.json")"
+  if jq -e --arg code "$code" 'any(.status == "completed" and (.versionCodes // [] | index($code)))' <<<"$current" >/dev/null; then
+    finish notice "Closed testing on Google Play has $version ($code) already."
+  fi
+  jq -e 'all(.status == "completed")' <<<"$current" >/dev/null ||
+    wait_for_someone "Closed testing has a release that someone made in Play Console and didn't finish. Release or discard it."
+  newest="$(newest_code "$current")"
+  ((newest < code)) || finish notice "Closed testing on Google Play has version code $newest, newer than Stable's $code."
+
+  put_track alpha "$(jq -nc --arg code "$code" '[{versionCodes: [$code], status: "completed"}]')"
+  check_bundle "closed testing"
+  ok || { refused "Can't release to closed testing"; return; }
+  check_unsent
+  [[ "$again" == true ]] || commit
+  [[ "$again" == false ]] || return 0
+  finish notice "$version ($code) is released to Google Play's closed testing. Testers get it once Google has reviewed it."
+}
+
+draft() {
+  local code version current newest next
+  stable_build
   open_edit
   [[ "$again" == false ]] || return 0
   current="$(releases production)" || die "Google Play lists no production track"
@@ -282,9 +319,7 @@ draft() {
   next="$(jq -c --arg code "$code" --arg name "$version from CI" \
     'map(select(.status != "draft")) + [{name: $name, versionCodes: [$code], status: "draft"}]' <<<"$current")"
   put_track production "$next"
-  if [[ "$status" == 400 || "$status" == 404 ]] && [[ -z "$(bundle_sha256 "$code")" ]] && message | grep -qi 'version code'; then
-    finish warning "Google Play doesn't have the bundle of $version ($code), which Stable offers, so production gets no draft ($(message)). Upload it by hand if it exists, or wait until Stable has a build with one: $runbook"
-  fi
+  check_bundle production
   ok || { refused "Can't make a draft on production"; return; }
   jq -e --argjson sent "$next" 'def key: map({status, userFraction, codes: (.versionCodes // [] | sort)});
     ($sent | key) - (.releases // [] | key) == []' "$body" >/dev/null || die "Google Play would change production's other releases: $(jq -c .releases "$body")"
@@ -297,7 +332,7 @@ draft() {
 command="${1:-}"
 case "$command" in
   internal) args=3 ;;
-  draft) args=1 ;;
+  closed | draft) args=1 ;;
   -h | --help) usage; exit ;;
   *) usage >&2; exit 2 ;;
 esac

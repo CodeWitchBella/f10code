@@ -118,7 +118,7 @@ jobs:
   # nothing to do, and a run that fails is made up for by the next. Google trusts it for its
   # repository, branch, workflow file and environment: renaming the file or the environment breaks it.
   play:
-    name: Draft on Google Play
+    name: Release to Google Play's closed testing
     needs: feed
     if: ${{ !cancelled() && (inputs.action || 'promote') == 'promote' }}
     runs-on: ubuntu-26.04
@@ -140,8 +140,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts
 
-      - name: Make Stable's app a draft on production
+      - name: Release Stable's app to closed testing
         env:
           F10_PLAY_IDENTITY_PROVIDER: ${{ vars.F10_PLAY_IDENTITY_PROVIDER }}
           F10_PLAY_SERVICE_ACCOUNT: ${{ vars.F10_PLAY_SERVICE_ACCOUNT }}
-        run: scripts/f10-play.sh draft
+        run: scripts/f10-play.sh closed

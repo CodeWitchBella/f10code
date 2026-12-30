@@ -547,18 +547,20 @@ A new APK is offered to Nightly's phones with the nightly that built it, and to 
 
 ### Google Play
 
-[`f10-play.sh`](../../scripts/f10-play.sh) puts the app on Google Play. `f10-release.yml` releases each new bundle to internal testing once its nightly is out. `f10-promote.yml` makes the build Stable offers a draft on production, unless production has it or a newer one in any state. Every promotion run compares the two, so a failed one is made up for by the next. Nothing waits for these jobs.
+[`f10-play.sh`](../../scripts/f10-play.sh) puts the app on Google Play. `f10-release.yml` releases each new bundle to internal testing once its nightly is out. `f10-promote.yml` releases the build Stable offers to closed testing, unless that has it or a newer one. Every promotion run compares the two, so a failed one is made up for by the next. Nothing waits for these jobs.
 
-**To release the draft**, install that version from internal testing on a phone, then review the draft on Play Console's production track and start its rollout.
+**Closed testing** is the track Play Console calls Closed testing - Alpha and the API `alpha`. Its testers are the members of the Google Group [f10code-testers](https://groups.google.com/g/f10code-testers), which anyone may join, and [f10code.app/#google-play](https://f10code.app/#google-play) tells them how.
 
-A job's commit [sends everything saved in Play Console for review](https://developers.google.com/android-publisher/concurrency-considerations), not only its own change. The jobs stop if production has a release that is saved but not sent, but they don't check for other saved changes: the store listing, app content, other testing tracks. **So send or discard what you save there right away**, or the next nightly may send it. Once the app is live, turn on [managed publishing](https://support.google.com/googleplay/android-developer/answer/9859654): approved changes then wait for you. It doesn't cover internal testing.
+**Production** is closed to the app until [12 testers have stayed in the closed test for 14 days](https://support.google.com/googleplay/android-developer/answer/14151465) and Google has granted access; until then the API answers `Precondition check failed`. After that, have `f10-promote.yml` run `f10-play.sh draft` too, which makes Stable's build a draft on production. To release a draft, install that version from a testing track on a phone, then review the draft in Play Console and start its rollout.
+
+A job's commit [sends everything saved in Play Console for review](https://developers.google.com/android-publisher/concurrency-considerations), not only its own change. The jobs stop if production has a release that is saved but not sent, but they don't check for other saved changes: the store listing, app content, the testing tracks. **So send or discard what you save there right away**, or the next nightly may send it. Once the app is live, turn on [managed publishing](https://support.google.com/googleplay/android-developer/answer/9859654): approved changes then wait for you. It doesn't cover internal testing.
 
 The jobs also stop, and change nothing, while:
 
 - Google reviews something, since a commit would cancel that review.
-- a track has something a person made. On production that is any draft except an untouched one named `<version> from CI`, which a newer one replaces. On internal testing it is any draft, halted or partial release. Release or discard it, or resume a halted one.
+- a track has something a person made. On production that is any draft except an untouched one named `<version> from CI`, which a newer one replaces. On the testing tracks it is any draft, halted or partial release. Release or discard it, or resume a halted one.
 
-The production job then ends with a notice, and the next promotion run looks again. The internal testing job fails, and nothing tries again by itself: re-run it, or [upload the bundle by hand](#first-upload).
+The promotion job then ends with a notice, and the next promotion run looks again. The internal testing job fails, and nothing tries again by itself: re-run it, or [upload the bundle by hand](#first-upload).
 
 Version codes only go up: Play takes each one once, and phones never go back to a lower one. JavaScript changes reach Play's installs as OTA updates, so most releases have no bundle.
 
@@ -569,7 +571,7 @@ The API can't add the first bundle, and takes only drafts until Google has publi
 1. `gh run download -R CodeWitchBella/f10code -n play-bundle-<version>`, with the newest published version that has one. Runs keep the bundle for 90 days, for any GitHub user.
 2. In Play Console, create a release on internal testing with it, under the app signing key [below](#android-keys), and finish the app's setup.
 
-A bundle that a job couldn't upload goes on internal testing the same way. If internal testing has a newer one by then, add the bundle to a new draft on production instead.
+A bundle that a job couldn't upload goes on internal testing the same way. If internal testing has a newer one by then, add the bundle to a release on closed testing instead.
 
 #### Access
 
