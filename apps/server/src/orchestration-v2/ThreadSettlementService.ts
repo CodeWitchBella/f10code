@@ -949,37 +949,38 @@ export const make = Effect.gen(function* () {
       // The run that started this settlement's script dequeues it once its command is written.
       if (settleActionRunAt.get(threadId) === settledAtMs) return;
       // The parent's worktree belongs to the parent; shared-worktree children
-      // (subagents, forks, side chats) skip duplicate cleanup there. In a VM only while the parent's
-      // own script waits: an archived or deleted parent runs none, though the child used the VM.
-      if (thread.lineage.parentThreadId !== null) {
+      // (subagents, forks, side chats) skip duplicate cleanup there. Not in a VM, where a parent may
+      // never run its own; the script that runs covers every settled thread instead.
+      if (!inVm && thread.lineage.parentThreadId !== null) {
         const parent = yield* projections.getThread(thread.lineage.parentThreadId).pipe(
           Effect.catchTags({
             ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
           }),
         );
-        const parentRunsIt =
-          !inVm ||
-          (parent !== null &&
-            parent.deletedAt === null &&
-            parent.archivedAt === null &&
-            parent.settledAt !== null &&
-            pendingSettleScripts.isQueued(parent.id, parent.settledAt));
-        if (parent !== null && workplaceOf(parent) === workplace && parentRunsIt) {
-          return yield* dequeue;
-        }
+        if (parent !== null && workplaceOf(parent) === workplace) return yield* dequeue;
       }
       const worktree = yield* threadsIn(thread, workplace);
       // Stays queued: the last thread to leave the worktree retries it.
-      const inUse = inVm
-        ? // A task's thread works in the VM on its own, whoever started it.
-          worktree.threads.some(
-            (other) => other.id !== threadId && other.settledOverride !== "settled",
-          )
-        : worktreeUsedByOtherThread(threadId, worktree);
+      // In a VM a task's thread works on its own, whoever started it.
+      const othersOpen = ({ threads }: typeof worktree) =>
+        threads.some((other) => other.id !== threadId && other.settledOverride !== "settled");
+      const inUse = inVm ? othersOpen(worktree) : worktreeUsedByOtherThread(threadId, worktree);
       if (inUse) {
         heldSettleScripts.set(threadId, { workplace, settledAt: queuedAt });
         return;
       }
+      const coverOtherSettled = Effect.forEach(
+        [...worktree.threads, ...worktree.archivedThreads],
+        (other) => {
+          if (other.id === threadId || other.settledAt === null) return Effect.void;
+          // Covered like its own run: neither its settle event, which may still be on
+          // its way, nor a repeated one queues it again.
+          settleActionRunAt.set(other.id, DateTime.toEpochMillis(other.settledAt));
+          heldSettleScripts.delete(other.id);
+          return pendingSettleScripts.settle(other.id, other.settledAt);
+        },
+        { discard: true },
+      );
       const start = projectScripts.runForThread({
         threadId,
         projectId: thread.projectId,
@@ -989,21 +990,30 @@ export const make = Effect.gen(function* () {
         // Its VM may have to start first, and a message can come in meanwhile.
         ...(inVm
           ? {
-              canWriteCommand: projections.getThread(threadId).pipe(
-                Effect.map(
-                  (now) =>
-                    now.settledOverride === "settled" &&
-                    now.archivedAt === null &&
-                    now.deletedAt === null,
-                ),
-                Effect.orElseSucceed(() => false),
-              ),
+              canWriteCommand: Effect.gen(function* () {
+                const now = yield* projections.getThread(threadId);
+                if (
+                  now.settledOverride !== "settled" ||
+                  now.archivedAt !== null ||
+                  now.deletedAt !== null
+                ) {
+                  return false;
+                }
+                if (!othersOpen(yield* threadsIn(now, workplace))) return true;
+                heldSettleScripts.set(threadId, { workplace, settledAt: queuedAt });
+                return false;
+              }).pipe(Effect.orElseSucceed(() => false)),
             }
           : {}),
       });
-      // A VM may never come up, and its start holds the slot too.
+      // A VM may never come up, and its start holds the slot too: once for all its threads.
       const [startTook, run] = yield* (
-        inVm ? start.pipe(Effect.timeout(SETTLE_SCRIPT_SLOT_TIMEOUT)) : start
+        inVm
+          ? start.pipe(
+              Effect.timeout(SETTLE_SCRIPT_SLOT_TIMEOUT),
+              Effect.tapError(() => coverOtherSettled),
+            )
+          : start
       ).pipe(Effect.timed);
       settleActionRunAt.set(threadId, settledAtMs);
       yield* (
@@ -1015,22 +1025,9 @@ export const make = Effect.gen(function* () {
         Effect.flatMap((written) =>
           written
             ? // The script that ran is for the thread's current settlement, which may be newer.
-              pendingSettleScripts.settle(threadId, settledAt).pipe(
-                Effect.andThen(
-                  Effect.forEach(
-                    [...worktree.threads, ...worktree.archivedThreads],
-                    (other) => {
-                      if (other.id === threadId || other.settledAt === null) return Effect.void;
-                      // Covered like its own run: neither its settle event, which may still be on
-                      // its way, nor a repeated one queues it again.
-                      settleActionRunAt.set(other.id, DateTime.toEpochMillis(other.settledAt));
-                      heldSettleScripts.delete(other.id);
-                      return pendingSettleScripts.settle(other.id, other.settledAt);
-                    },
-                    { discard: true },
-                  ),
-                ),
-              )
+              pendingSettleScripts
+                .settle(threadId, settledAt)
+                .pipe(Effect.andThen(coverOtherSettled))
             : Effect.sync(() => {
                 if (settleActionRunAt.get(threadId) === settledAtMs) {
                   settleActionRunAt.delete(threadId);

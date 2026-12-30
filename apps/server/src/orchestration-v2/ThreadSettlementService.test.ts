@@ -623,6 +623,14 @@ it.effect("runs a shared VM's settle action once, whoever is left, and not behin
       yield* archive("archived-last");
       expect(yield* Queue.take(ran)).toBe("waited");
 
+      yield* createPair("trio", "trio-child");
+      yield* create("trio-open", "trio");
+      yield* settle("trio");
+      yield* settle("trio-child");
+      yield* archive("trio");
+      yield* archive("trio-open");
+      expect(yield* Queue.take(ran)).toBe("trio-child");
+
       yield* createPair("deleted", "outlives-deleted");
       yield* change("deleted", "thread.deleted", { deletedAt: now });
       yield* settle("outlives-deleted");
