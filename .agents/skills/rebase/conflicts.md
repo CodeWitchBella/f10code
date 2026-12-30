@@ -35,6 +35,15 @@ A feature the fork removed stays removed, including what upstream adds to it: T3
 - `DesktopInstance.ts` is the fork's rewrite of upstream's `DesktopClerk.ts`, and git merges them as one renamed file. Keep the fork's, then read upstream's change to `DesktopClerk.ts` for features to port.
 - `release-desktop.yml` is upstream's and `f10-release.yml` calls it: after resolving, compare the inputs one passes with the ones the other declares.
 
+## Mass rewrites
+
+In v0.1.18 upstream replaced barrel imports with per-module ones across the repo. Applying the same rewrite to both of the fork's sides first cut the conflicts from 905 to 621:
+
+1. Write a script that makes upstream's change to a checked-out tree. Build any name map from the refs, never from the checkout, so every tree is rewritten alike. Leave alone, and print, what it can't map.
+2. Run it on `$OLD_BASE` and commit that as `MOD_BASE`. Run it on each commit of the reshaped branch, on top of `MOD_BASE`, so the areas stay separate; the tip is `MOD_RESHAPED`. Add both to `$tools/refs` and tag them, or git may collect them.
+3. `bash "$tools/git.sh" rebase --onto "$NEW_BASE" "$MOD_BASE"`.
+4. Where a later step names `OLD_BASE` and `RESHAPED` for a script (`settle-deletions.sh`, `connect-leftovers.mjs`, `missing-lines.mjs`, `range-diffs.sh`), pass `MOD_BASE` and `MOD_RESHAPED`. `stop.sh` does so itself.
+
 ## Imports
 
 `resolve-imports.mjs` merges a hunk's imports name by name and leaves it alone when a side holds anything else, when both sides changed one name, or when a name would be imported twice. It works on markers with a base (`diff3`); it says how to rebuild a file whose markers have none. Try `--dry-run` first if you have already edited the file.

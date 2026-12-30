@@ -36,7 +36,7 @@ audits the lockfile against RustSec; for `@hpke/core`, check its repository's ad
   fingerprint and ICE changes, and run every attack suite of SKILL.md step 7 after it. mimalloc: only with the gateway's benchmark.
   Its crate comes from Microsoft's repository since 3.7: check what `secure` turns on in that release's `include/mimalloc/config.h`.
 - **`nix/f10-vm-launch`**, **`native/vm-agent`**: `cargo update`, then their tests.
-- Compatible updates of the rest: `cargo update` in each workspace.
+- Compatible updates of the rest: `cargo update` in each workspace. In `nix/f10-rtc-native` a plain one also moves held crates (`ureq-proto`): put those back with `cargo update -p <crate> --precise <version>`.
 
 ## Packages
 
@@ -55,19 +55,20 @@ audits the lockfile against RustSec; for `@hpke/core`, check its repository's ad
 
 ## CI
 
-- `f10-*.yml`: action SHAs with the version comment, rclone (version and sha256, same in all five), the `fedora:<N>@sha256:`
-  of `f10-vm-rootfs.yml`, runner labels. Where upstream's workflows pin the same action, use upstream's SHA.
+- `f10-*.yml`: action SHAs with the version comment, rclone (version and sha256, the same everywhere: `git grep -n rclone .github`), the `fedora:<N>@sha256:`
+  of `f10-vm-rootfs.yml`, runner labels. Where upstream's workflows pin the same action, use upstream's SHA, unless the fork's is newer (`actions/checkout`).
 - `release-desktop.yml`, `ci.yml` and `release.yml` are upstream's; the fork only edits them.
 
 ## Containers people run
 
 - ntfy: `rtc-up.sh`, `gateway/tests/run.rs` (two places), `tests/rtc-attacks/env.sh`; keep them equal.
+  The ntfy docs name no version on purpose.
   coturn: the digest in `docs/operations/07_f10-stun.md` and `docs/user/remote-access-encrypted.md`, equal. Bumping the
   servers the F10 team runs is not part of a rebase; tell the user a newer one exists.
 
 ## Not the fork's
 
-cloudflared is gone with Connect. audio.cpp follows upstream (the fork mirrors it; `f10-mirror.ts --dry-run` checks it). So do the speech models: when upstream recommends another under 1 GB or updates one, read its license and update `apps/server/src/speech/mirroredModels.ts`. The
+cloudflared is gone with Connect. audio.cpp follows upstream (the fork mirrors it; `f10-mirror.ts --dry-run` checks it), and so does Chrome's headless shell. The fork moved the files that hold both pins, so a merge can lose upstream's bump: compare them with `$NEW_BASE`. So do the speech models: when upstream recommends another under 1 GB or updates one, read its license and update `apps/server/src/speech/mirroredModels.ts`. The
 guest's Claude CLI follows the SDK.
 
 ## Derived files, once, after every nix/ change

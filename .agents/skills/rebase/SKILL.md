@@ -94,12 +94,14 @@ bash "$tools/git.sh" rebase "$NEW_BASE"
 
 `reshape.sh` folds the branch into one commit per area and keeps the tree: first the deletions, then the files only the fork has, then edits to upstream's files by folder. Each commit's message names the old tip, its upstream base and the area's previous fold, which is how the original commits are found later. No file is in two commits, so nothing conflicts twice. `git.sh` is git with this rebase's settings (catalog and lockfile merge drivers, `diff3` markers, `rerere`). It sets them for that one command and writes nothing to the shared config, which other worktrees use. Run **every** `rebase`, `rebase --continue` and `rebase --abort` through it.
 
-Read `conflicts.md` now. Then, at each stop:
+**Mass rewrites first.** Before the rebase, look for one mechanical change upstream made to hundreds of files (`git diff --stat $OLD_BASE $NEW_BASE`), such as a new import form. If there is one, apply it to both the old base and the reshaped branch, as "Mass rewrites" in `conflicts.md` says: every file the fork touched conflicts otherwise.
+
+Read `conflicts.md` now. Then, at each stop (`stop.sh` runs 1 and 2, `next.sh` runs 4 and then the next stop's 1 and 2):
 
 1. `bash "$tools/settle-deletions.sh" "$OLD_BASE" "$NEW_BASE" "$RESHAPED"`. It settles the whole first stop, and at later ones lists the files whose edits need porting. Save its first output for the port check in `conflicts.md`.
 2. `node "$tools/resolve-imports.mjs"`. It settles the hunks that are only imports. Read its output: a name "still named in the file" after the last hunk is resolved needs its import back, or its use is stale.
-3. Resolve the rest by hand, following `conflicts.md`.
-4. `git add` the files, check `git diff --cached | grep -nE '^\+(<<<<<<<|\|{7}|>>>>>>>)'` finds nothing, and `GIT_EDITOR=true bash "$tools/git.sh" rebase --continue`.
+3. Resolve the rest by hand, following `conflicts.md`. `hunks.mjs <files>` prints each hunk as two small diffs, `pick.mjs` takes a side per hunk, and `merge-package.mjs` merges `package.json` files by key.
+4. `git add` the files, check `git diff --cached | grep -nE '^\+(<<<<<<<|\|{7}|>>>>>>>)'` finds nothing, `git commit --no-verify -C REBASE_HEAD` (the pre-commit formatter fails on a half-rebased tree), and `GIT_EDITOR=true bash "$tools/git.sh" rebase --continue`. A fix for another area's commit becomes a `--fixup` for the autosquash in step 6.
 
 After the last stop, follow "After the last stop" in `conflicts.md`.
 
@@ -133,6 +135,8 @@ iOS can't be built on a Linux host, and the Flatpak and `.deb` are built only in
 
 Reading the results:
 
+- Tests need the repo's Node (`engines.node`) first on `PATH`; an older one fails server tests that are fine.
+- Don't run browser tests beside an Android build (they time out), or two builds of one Vite project at once (the second is refused).
 - After a rebase `check:changed` tests hundreds of files: pass `--timeout 3000`, and run it when little else runs. Browser tests that fail only under load pass alone.
 - `vp run mobile:install android` needs `JAVA_HOME` at a JDK 17 (Gradle keeps one in `~/.gradle/jdks`), and `--app nitro` needs `bun` on `PATH`.
 - `check:changed`'s unused-patches step fails with `ERR_PNPM_PEER_DEP_ISSUES` on the fork's `main` too.
@@ -152,7 +156,7 @@ node "$tools/migration-paths.mjs" "$FORK_TIP" HEAD
 
 It builds both paths from each ref's own server and packages, seeds `migration-seed.sql` (fork rows and the upstream rows they reference), diffs schema and rows, and exits 1 on a difference or a failed seed. When it says an `f10_` table has no seed row, add one (in `.agents/skills/rebase/` and `$tools`) and rerun.
 
-It doesn't test that a pending **fork** migration alone makes the server upgrade the database: check that `Migrations.ts` still counts those as pending and that `ForkMigrations.test.ts` covers it.
+It doesn't test that a pending **fork** migration alone makes the server upgrade the database: check that `Migrations.ts` still counts those as pending and that `Sqlite.test.ts` covers it.
 
 Read every new upstream migration it lists, with special care for:
 
@@ -175,9 +179,9 @@ Done when both reviewers agree every finding is fixed, false, or not a hole.
 
 ## 7. Prove
 
-**VMs.** `vp run vm:image` (rebuilds only what changed), then `vp run vm:prove --claude-instance <id>` with a signed-in Claude instance. It copies the login from `~/.f10`; when the installed F10 is the Flatpak, add `--f10-home ~/.var/app/app.f10code.F10Code/data/f10`. Ask the user which instance if the default `claudeAgent` isn't signed in. Do this right after step 3, before the reviews: it alone shows whether a new Firecracker or kernel boots.
+**VMs.** `vp run vm:image` (rebuilds only what changed), then `vp run vm:prove --claude-instance <id>` with a signed-in Claude instance. It copies the login from `~/.f10`; when the installed F10 is the Flatpak, add `--f10-home ~/.var/app/app.f10code.F10Code/data/f10`; when the image is in a scratch home, add `--images <home>/vm/images`. Ask the user which instance if the default `claudeAgent` isn't signed in. Do this right after step 3, before the reviews: it alone shows whether a new Firecracker or kernel boots.
 
-**CI dry run**, with the user's yes. It is the only build of the Flatpak and the fenced server archive before users get them; the `.deb` is built only by a run that publishes. It pushes a branch to `origin`. The `f10-release` environment takes runs from `main` only, so a branch can't publish host files, and a bundle needs published ones: if `nix/` changed, push a throwaway commit on top that takes `nix/`, `third-party-licenses/gateway` and `apps/mobile/modules/f10-rtc/prebuilt.json` from `$FORK_TIP`. The new host files then get their first packaged build in the nightly after landing.
+**CI dry run**, with the user's yes. It is the only build of the Flatpak and the fenced server archive before users get them; the `.deb` is built only by a run that publishes. It pushes a branch to `origin`. The `f10-release` environment takes runs from `main` only, so a branch can't publish host files, and a bundle needs published ones: if `nix/` changed, push a throwaway commit on top that takes `nix/`, `third-party-licenses/gateway` and `apps/mobile/modules/f10-rtc/{prebuilt.json,NOTICES.txt}` from `$FORK_TIP`; the Android build fails if one is missing. The new host files then get their first packaged build in the nightly after landing.
 
 ```sh
 branch=rebase-dry-run-$(date +%F)
@@ -190,7 +194,7 @@ Without a yes, say in the summary that the packaged builds are untested. Delete 
 **Remote access.** The attack suites are in [`tests/rtc-attacks`](../../../tests/rtc-attacks/README.md); the README has the setup. Run its `run.sh`:
 
 1. `smoke`, `refusal`, `http`, `signaling` on a dev gateway.
-2. `fence` and `TARGET=packaged ... http` with `SERVER_ARCHIVE` pointing at the dry run's server archive. Without a dry run, use a published nightly's archive with its `f10-gateway` replaced by a release build of this tree's; that tests the fence but not this tree's server.
+2. `fence` and `TARGET=packaged ... http` with `SERVER_ARCHIVE` pointing at the dry run's server archive. Without a dry run, use a published nightly's archive with its `f10-gateway` replaced by a release build of this tree's (`nix build ./nix#f10-gateway`, whose result is the file itself, not a folder); that tests the fence but not this tree's server.
 3. `browser` with a hosted web build.
 4. `CONTROL=1` on `http` and `fence`: every row that has a control must say FAIL. `http` has 7, `fence` has 22; the others of `http` still say PASS.
 5. `stun` too if STUN or SDP code or str0m changed. `mutation check`, and the mutation run itself only if the gateway's or a client's protections changed.
@@ -212,6 +216,6 @@ Show the user a summary: the release the branch now sits on and how far upstream
 3. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
 4. `git push --force-with-lease=main:$FORK_TIP origin main`. The nightly release builds whatever `main` holds at 03:00 UTC.
 5. Carry over the branches the user chose, each in its own worktree: it must already contain `FORK_TIP` (merge the old `main` into it before step 4 if not), then `git rebase --onto main $FORK_TIP <branch>`. This flattens merge commits. A branch that isn't carried over must not be merged later; tell the threads that own them.
-6. If `nix/` changed, wait for the **F10 host files** workflow, then rerun `vp run mobile:rtc-native --pin`, which must change nothing. Watch the first nightly.
+6. If `nix/` changed, wait for the **F10 host files** workflow, then rerun `vp run mobile:rtc-native --pin`, which must change nothing. Watch the first nightly. Workflows that are new in upstream are enabled on the fork by default: with the user's yes, turn off each one the fork doesn't need (`gh workflow disable <file> -R CodeWitchBella/f10code`).
 7. Remove the worktree, the `main-rebase` branch, the dry-run branch and `$tools`. Keep `BACKUP` and every older `backup/` branch, locally and on the fork: the reshaped commits point into them, and they are the only copy of the original commits. If the user wants to drop one, say so first.
 8. Update this skill with what this rebase taught: rules in `conflicts.md`, and delete the notes on the release you just passed.
