@@ -9,8 +9,9 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 1. **Project scripts run in the VM.** A project's action that runs on creation, or when a thread settles, runs in
    the thread's VM, and the agent can wait for it. The options are hidden today ([hidden.md](hidden.md)).
-2. **A shared layer for installed dependencies.** `node_modules` and the like, keyed by the lockfile, so
-   that a new thread doesn't install them again.
+2. **A project's setup can fill package caches.** The VM setup no longer sees the repository, only the files the
+   project names, such as lockfiles, and is made again when one of them changes. It suggests commands
+   for pnpm, Cargo and uv that fill the cache and install nothing into the checkout.
 
 Left from **Ready to announce, part 2**: the `mcp-tool-use` evals for what a preview tells the agent about
 download-only hosts. They need an API key.
