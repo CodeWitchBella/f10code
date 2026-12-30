@@ -1,7 +1,8 @@
 //! The managed policy file (`managedPolicyFile.ts`): the gateway reads only `limits.clients`,
 //! `limits.webhookTasks` and `limits.updates.mode`. A missing file is no policy; a file it can't
-//! read or make sense of denies remote clients, webhooks and updates (fail closed). Node validates the whole document itself
-//! and refuses to start on a bad one.
+//! read or make sense of denies remote clients, webhooks and updates (fail closed). So does one with
+//! `remote`: only Node downloads the policy that points at, and what Node says can't loosen a limit.
+//! Node validates the whole document itself and refuses to start on a bad one.
 
 use std::io::{self, Read};
 use std::path::Path;
@@ -81,6 +82,9 @@ impl Policy {
         if organization.is_empty() {
             return None;
         }
+        if document.contains_key("remote") {
+            return None;
+        }
         let mut policy = Self {
             source: Source::Valid,
             organization: Some(organization.to_owned()),
@@ -158,6 +162,10 @@ mod tests {
             r#"{"schemaVersion":1,"organization":"E","limits":{"clients":"remote"}}"#,
             r#"{"schemaVersion":1,"organization":"E","limits":{"webhookTasks":"yes"}}"#,
             r#"{"schemaVersion":1,"organization":"E","limits":{"updates":{"mode":"never"}}}"#,
+            // The limits are in a policy only Node downloads.
+            r#"{"schemaVersion":1,"organization":"E","remote":{"url":"https://e.example/p","publicKeys":["k"]}}"#,
+            r#"{"schemaVersion":1,"organization":"E","remote":{"url":"https://e.example/p","publicKeys":["k"],"required":false}}"#,
+            r#"{"schemaVersion":1,"organization":"E","remote":null}"#,
         ] {
             let policy = Policy::parse(text);
             assert_eq!(policy.source, Source::Invalid, "{text}");
