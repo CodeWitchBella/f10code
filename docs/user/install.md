@@ -70,7 +70,9 @@ F10 Code's server on Linux (`f10code-server`, or the archive from `install.sh`) 
 
 ## Android app
 
-The F10 Code app for Android controls agents that run on your computer or server. It needs a phone with a 64-bit ARM processor, which nearly all have. It isn't on Google Play, and there is no iPhone app: on an iPhone, use the [web app](./remote-access-encrypted.md#web-app). The T3 Code apps in the App Store and on Google Play are upstream's, not F10 Code's.
+The F10 Code app for Android controls agents that run on your computer or server. It needs a phone with a 64-bit ARM processor, which nearly all have. There is no iPhone app: on an iPhone, use the [web app](./remote-access-encrypted.md#web-app). The T3 Code apps in the App Store and on Google Play are upstream's, not F10 Code's.
+
+To install the APK:
 
 1. On your phone, open [f10code.app/#android](https://f10code.app/#android), or scan the QR code in **Settings → About → Mobile app** on your computer.
 2. Tap **Download the APK**, then open the downloaded file.
@@ -78,6 +80,14 @@ The F10 Code app for Android controls agents that run on your computer or server
 4. Tap **Install**, open **F10 Code**, and [pair it with your computer](./remote-access-encrypted.md#mobile).
 
 The APK's version can be older than the current one: the app installs most updates itself after you open it. See [Mobile updates](./updating.md#mobile-updates).
+
+To install it from Google Play instead, join the closed test. Use the Google account your phone's Play Store uses for every step:
+
+1. [Join the testers group](https://groups.google.com/g/f10code-testers).
+2. [Become a tester](https://play.google.com/apps/testing/app.f10code.mobile).
+3. [Install F10 Code from Google Play](https://play.google.com/store/apps/details?id=app.f10code.mobile). If it can't find the app, try again in a few hours.
+
+Stay in the test for at least two weeks if you can: Google lets the app out to everyone only after 12 people have.
 
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
 
