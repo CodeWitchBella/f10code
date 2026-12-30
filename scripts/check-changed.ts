@@ -18,8 +18,8 @@
 // The steps run side by side within a budget derived from the machine's cores
 // and available memory, and each prints its output when it finishes. A step
 // running past the timeout is killed with its process group and reported as
-// TIMEOUT. A rerun on exactly the files of the last passing run prints that
-// run's summary.
+// TIMEOUT. The Vitest steps stop once format, check or knip fails. A rerun on
+// exactly the files of the last passing run prints that run's summary.
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
@@ -29,6 +29,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
+import * as Deferred from "effect/Deferred";
 import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -54,7 +55,7 @@ const GiB = 1024 ** 3;
 export const defaultConcurrency = (cores: number, availableBytes: number) =>
   Math.max(1, Math.min(Math.floor(cores / 2), Math.floor(availableBytes / (6 * GiB))));
 
-export type Outcome = "pass" | "FAIL" | "TIMEOUT";
+export type Outcome = "pass" | "FAIL" | "TIMEOUT" | "SKIP";
 
 // Matches ANSI CSI sequences so diagnostic detection works when FORCE_COLOR=1.
 const ANSI_ESCAPE = /\u001b\[[0-9;]*m/g;
@@ -107,6 +108,8 @@ export interface Step<R> {
   readonly weight?: number;
   // Vitest runs started together race to rebuild node_modules/.vitest-cache (ENOTEMPTY).
   readonly serial?: boolean;
+  // When this step fails, the serial steps (the slow Vitest runs) are skipped or killed.
+  readonly stopsTests?: boolean;
 }
 
 // Interrupting a step at its timeout closes the scopes of the processes it
@@ -124,17 +127,27 @@ export const runSteps = Effect.fn("checkChanged.runSteps")(function* <R>(
   // take free slots ahead of a waiting heavier one, which would delay typecheck.
   const admission = yield* Semaphore.make(1);
   const serial = yield* Semaphore.make(1);
+  const stopTests = yield* Deferred.make<void>();
   return yield* Effect.forEach(
     steps,
     (step) => {
       const timed = Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis;
-        const result = yield* Effect.timeoutOption(step.run, `${options.timeoutSeconds} seconds`);
+        const run = step.run.pipe(Effect.map(({ ok, output }) => ({ ok, output, stopped: false })));
+        const stopped = Deferred.await(stopTests).pipe(
+          Effect.as({ ok: false, output: "", stopped: true }),
+        );
+        const result = yield* Effect.timeoutOption(
+          // Awaited first, so a step whose turn comes after the failure never starts.
+          step.serial ? Effect.raceFirst(stopped, run) : run,
+          `${options.timeoutSeconds} seconds`,
+        );
         const seconds = ((yield* Clock.currentTimeMillis) - started) / 1000;
         const outcome: Outcome = Option.match(result, {
           onNone: () => "TIMEOUT",
-          onSome: ({ ok }) => (ok ? "pass" : "FAIL"),
+          onSome: ({ ok, stopped }) => (stopped ? "SKIP" : ok ? "pass" : "FAIL"),
         });
+        if (step.stopsTests && outcome !== "pass") yield* Deferred.succeed(stopTests, undefined);
         const time =
           outcome === "TIMEOUT"
             ? `killed after ${options.timeoutSeconds}s`
@@ -334,12 +347,6 @@ const override = Effect.fn("checkChanged.override")(function* (
   }
   return value;
 });
-
-// Tests that read a doc; a changed doc has no test beside it to select them.
-export const docReaderTests = (files: ReadonlyArray<string>) =>
-  files.includes("docs/user/t3-connect-troubleshooting.md")
-    ? ["apps/server/src/cloud/ConnectReachability.test.ts"]
-    : [];
 
 const checkChanged = Effect.fn("checkChanged")(function* (input: {
   readonly ref: Option.Option<string>;
@@ -544,7 +551,6 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       }
     }
   }
-  for (const test of docReaderTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
   if (affected.includes("t3")) tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
   const { vitestTests, nodeTests } = splitTests(tests, platform);
@@ -671,7 +677,12 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   const steps: Array<Step<never>> = [
     ...(runPatchCheck ? [{ name: "unused patches", run: checkPatches }] : []),
     ...(preResults.length === 0 && present.length > 0
-      ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
+      ? [
+          {
+            ...command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present]),
+            stopsTests: true,
+          },
+        ]
       : []),
     ...(code.length > 0 || affected.length > 0
       ? [
@@ -687,10 +698,11 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
               ...checkPaths,
             ]),
             weight: concurrency,
+            stopsTests: true,
           },
         ]
       : []),
-    ...(runKnip ? [command("knip", ["run", "knip:check"])] : []),
+    ...(runKnip ? [{ ...command("knip", ["run", "knip:check"]), stopsTests: true }] : []),
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),
@@ -755,6 +767,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
       `  TIMEOUT: ran past ${timeoutSeconds}s and was killed; this is not a check failure. ` +
         "Raise --timeout or lower --concurrency.",
     );
+  }
+  if (results.some((result) => result.outcome === "SKIP")) {
+    summary.push("  SKIP: the tests stop when format, check or knip fails; fix those and rerun.");
   }
   const ciOnly = Object.entries({
     "full test suites": outputs.test || outputs.test_web || outputs.test_server,

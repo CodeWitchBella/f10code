@@ -5,6 +5,9 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "dependencies": {
+    "@t3tools/shared": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "catalog:",
     "koffi": "3.3.6"

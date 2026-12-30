@@ -6,7 +6,7 @@ import { test, WEB } from "./t3.ts";
 // the bug refused first with "This thread has no messages to title yet."
 test(
   "Regenerate title on a fresh fork reaches the title model with the inherited history",
-  WEB,
+  { ...WEB, skip: "Forking from a response is not available in VM threads." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     const thread = await t3.thread({ project, title: "Earlier work", messages: ["first"] });

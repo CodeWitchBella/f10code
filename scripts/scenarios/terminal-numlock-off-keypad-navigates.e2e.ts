@@ -1,10 +1,8 @@
 /// <reference lib="dom" />
 // The DOM lib types the function this scenario runs in the page.
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { runPromise, test, WEB } from "./t3.ts";
+import { readGuestFile, test, WEB } from "./t3.ts";
 
 // A raw-mode program turns on application cursor and keypad modes as ncurses keypad(TRUE) does,
 // asks for DECCKM so its reply marks when the terminal has applied them, and logs what it reads.
@@ -38,13 +36,7 @@ test(
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", { "keypad-probe.mjs": PROBE });
     const thread = await t3.thread({ project, title: "Keypad", messages: ["hello"] });
-    const read = (file: string) =>
-      runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          return yield* fs.readFileString(`${project}/${file}`);
-        }).pipe(Effect.orElseSucceed(() => "")),
-      );
+    const read = (file: string) => readGuestFile(app.baseUrl ?? "", thread, file);
     await t3.open(thread);
 
     await screen.getByRole("button", "Toggle terminal drawer").tap();
@@ -55,7 +47,7 @@ test(
       .poll(
         async () => {
           await terminal.focus();
-          await browser.keyboard.type(`echo ready > '${project}/shell-ready'`);
+          await browser.keyboard.type("echo ready > shell-ready");
           await browser.keyboard.press("Enter");
           return read("shell-ready");
         },
@@ -64,7 +56,7 @@ test(
       .toBe("ready\n");
 
     await terminal.focus();
-    await browser.keyboard.type(`'${process.execPath}' '${project}/keypad-probe.mjs'`);
+    await browser.keyboard.type("node keypad-probe.mjs");
     await browser.keyboard.press("Enter");
     await expect.poll(() => read("received"), { timeout: 15_000 }).toBe(READY);
 

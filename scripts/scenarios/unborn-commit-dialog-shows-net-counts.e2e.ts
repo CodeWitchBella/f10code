@@ -3,13 +3,16 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "The commit dialog before the first commit counts a file staged then edited once",
-  WEB,
+  {
+    ...WEB,
+    skip: "new threads no longer offer the project folder's commit and push; see vm-fork/hidden.md",
+  },
   async ({ t3, app, screen }) => {
-    const project = await t3.project("demo");
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const git = (...args: ReadonlyArray<string>) => runPromise(run("git", args, { cwd: project }));
     const write = (text: string) =>
       runPromise(
@@ -23,9 +26,8 @@ test(
     await write("staged");
     await git("add", "new.txt");
     await write("actual");
-    const thread = await t3.thread({ project, title: "First commit", messages: ["first"] });
 
-    await t3.open(thread, { threadDetailsItems: { gitActions: true } });
+    await t3.open("/", { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit").tap();
     const row = screen.getByRole("button", "Open new.txt in editor");

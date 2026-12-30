@@ -17,13 +17,7 @@ test(
       title: "Linked changes",
       messages: ["Start"],
     };
-    // Replay advertises only its default until discovery publishes the named recordings.
-    const thread = await t3.thread({ ...input, model: "default" }).catch((error: unknown) => {
-      if (!String(error).includes("Model default is not advertised by provider devReplay.")) {
-        throw error;
-      }
-      return t3.thread(input);
-    });
+    const thread = await t3.thread(input);
     const key = {
       threadId: ThreadId.make(thread.threadId),
       host: "github.scenario.invalid",
@@ -157,19 +151,19 @@ test(
     await t3.open(thread);
     await screen.getByRole("button", "Toggle right panel", { exact: true }).tap();
     await screen.getByRole("button", "Linked items L", { exact: true }).tap();
-    await screen.getByRole("link", new RegExp(`^#42 ${title}`)).tap();
+    await screen.getByRole("link", new RegExp(`#42 ${title}`)).tap();
     const mergedIcon = browser.locator('[data-active-tab="true"] svg.lucide-git-merge');
     await screen.getByText("Merged", { exact: true }).waitFor();
     await mergedIcon.waitFor({ timeout: 3_000 }).catch(() => {});
     await app.screenshot("merged-pr-detail-and-tab");
     const tabShowsMerged = await mergedIcon.isVisible();
     await screen.getByRole("button", "Linked items", { exact: true }).tap();
-    const linkedRow = screen.getByRole("link", new RegExp(`^#42 ${title}`));
+    const linkedRow = screen.getByRole("link", new RegExp(`#42 ${title}`));
     await linkedRow.waitFor();
     await browser.keyboard.down("Shift");
     await app.screenshot("linked-items-after-merge");
     await browser.keyboard.up("Shift");
     expect(tabShowsMerged).toBe(true);
-    await screen.getByText("0 open · 1 linked", { exact: false }).waitFor();
+    await screen.getByText("0 open", { exact: true }).waitFor();
   },
 );

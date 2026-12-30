@@ -13,7 +13,7 @@ const decodePairing = Schema.decodeEffect(
 
 test(
   "Try again immediately reads a linked thread once it is reachable",
-  WEB,
+  { ...WEB, skip: "F10 Code can't link machines, so a server refuses the link this needs." },
   async ({ t3, app, browser, screen }) => {
     await t3.project("primary");
     const origin = app.baseUrl ?? "";

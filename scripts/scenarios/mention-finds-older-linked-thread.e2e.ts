@@ -49,7 +49,10 @@ const linkEnvironments = Effect.fn("scenario.linkEnvironments")(function* (
 
 test(
   "The @ picker finds an older settled thread on a linked machine",
-  WEB,
+  {
+    ...WEB,
+    skip: "A thread's agent runs in a VM that reaches no other thread, so the @ picker offers none.",
+  },
   async ({ t3, app, screen }) => {
     const project = await t3.project("primary");
     const current = await t3.thread({ project, title: "Current work", messages: ["first"] });

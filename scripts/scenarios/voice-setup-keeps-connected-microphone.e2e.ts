@@ -103,16 +103,25 @@ test(
       };
     });
 
-    await t3.open(thread);
-    const threadPath = new URL(await browser.url()).pathname;
-    const voice = screen.getByRole("button", "Start voice input");
-    await voice.tap();
-    const destination = screen.getByRole("combobox", "Transcribe with");
-    await destination.tap();
+    await t3.open("/settings/voice");
+    await screen.getByRole("combobox", "Transcribe with").tap();
     // The only paired environment is the first choice after Off.
     await screen.getByRole("option").nth(1).tap();
-    await app.open(threadPath);
-    await voice.tap();
+    await t3.open(thread);
+    // The composer downloads the model without a dialog; the comment on a citation asks first.
+    await screen.getByText("first fixture turn complete", { exact: false }).waitFor();
+    await browser.evaluate(() => {
+      const paragraph = [...document.querySelectorAll("p")].find((element) =>
+        element.textContent.includes("first fixture turn complete"),
+      );
+      if (!paragraph) throw new Error("The replayed response is not mounted");
+      window.getSelection()?.selectAllChildren(paragraph);
+      return null;
+    });
+    await screen.getByRole("button", "Cite selection in composer", { exact: true }).tap();
+    await browser
+      .locator('[data-citation-comment-editor] button[aria-label^="Start voice input"]')
+      .click();
 
     const download = screen.getByRole("button", "Download model", { exact: true });
     await download.waitFor();

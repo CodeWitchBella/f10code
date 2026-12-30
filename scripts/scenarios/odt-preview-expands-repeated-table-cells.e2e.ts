@@ -20,14 +20,10 @@ test(
   "An ODT preview shows every cell of a table stored with repeated rows and cells",
   WEB,
   async ({ t3, app, screen, browser }) => {
-    const project = await t3.project("demo", { "decisions.odt": await repeatedTableOdt() });
-    const thread = await t3.thread({ project, title: "Review decisions", messages: ["Start"] });
-    await t3.open(thread);
-    await expect(screen.getByText("fixture turn complete", { exact: false })).toBeVisible();
+    await t3.project("demo");
+    await t3.open();
 
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("decisions.odt");
-    await screen.getByRole("option", "decisions.odt", { exact: false }).tap();
+    await t3.previewAttachment("decisions.odt", await repeatedTableOdt());
 
     // The first document preview loads its worker, which a cold Vite cache optimizes on demand.
     await expect(screen.getByText("1 page", { exact: false })).toBeVisible({ timeout: 120_000 });

@@ -14,7 +14,6 @@ export const de: Messages = {
     githubStars: "{stars} GitHub-Sterne",
     language: "Sprache",
     mitLicensed: "MIT-lizenziert",
-    iosApp: "iOS-App",
     androidApp: "Android-App",
     terms: "Nutzungsbedingungen",
     privacy: "Datenschutz",
@@ -29,7 +28,6 @@ export const de: Messages = {
     downloadForMac: "Für macOS herunterladen",
     downloadForWindows: "Für Windows herunterladen",
     downloadForLinux: "Für Linux herunterladen",
-    downloadForIos: "Für iOS herunterladen",
     downloadForAndroid: "Für Android herunterladen",
     desktop: "Desktop",
     heroSource: "Klau unseren Code",
@@ -77,7 +75,7 @@ export const de: Messages = {
   download: {
     title: "T3 Code für macOS, Windows und Linux herunterladen | T3 Code",
     description:
-      "Lade die offizielle Desktop-App von T3 Code für macOS, Windows oder Linux herunter, oder hol dir die Apps für iOS und Android. t3.codes ist die einzige offizielle Download-Seite.",
+      "Lade die offizielle Desktop-App von T3 Code für macOS, Windows oder Linux herunter, oder hol dir die App für Android. t3.codes ist die einzige offizielle Download-Seite.",
     breadcrumb: "Download",
     heading: "T3 Code herunterladen",
     channelLabel: "Release-Kanal",
@@ -88,7 +86,6 @@ export const de: Messages = {
     linuxNote:
       "Für Updates in der App installiere das .deb-Paket oder starte die AppImage-Datei direkt. Entpackte Kopien können sich nicht selbst aktualisieren.",
     mobile: "Mobil",
-    iphoneIpad: "iPhone & iPad",
     terminal: "Terminal",
     tryOnce: "Oder einmal ohne Installation ausprobieren:",
     allBuilds: "Alle Builds findest du auf der {link}",

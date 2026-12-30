@@ -11,7 +11,7 @@ const AUTHOR = ["-c", "user.name=Scenario", "-c", "user.email=scenario@example.i
 
 test(
   "Worktree Repositories filter takes typing after a keyboard open",
-  WEB,
+  { ...WEB, skip: "The draft has no Repositories picker since every thread runs in a VM." },
   async ({ t3, app, browser, screen }) => {
     // A plain folder holding more repositories than the checklist shows without a filter.
     const folder = await runPromise(

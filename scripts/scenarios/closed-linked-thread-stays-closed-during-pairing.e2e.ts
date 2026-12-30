@@ -11,7 +11,7 @@ const decodeCredential = Schema.decodeUnknownSync(Schema.Struct({ credential: Sc
 
 test(
   "A closed linked-thread tab does not take over the conversation when pairing finishes",
-  WEB,
+  { ...WEB, skip: "F10 Code can't link machines, so a server refuses the link this needs." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("primary");
     const parent = await t3.thread({

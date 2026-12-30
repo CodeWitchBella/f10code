@@ -1,5 +1,76 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index af8f08365af6f37dfbb63ad0a25cfe93655cf4bd..3c3bfda5501c91127356920cc9ab74874655b68c 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -8,8 +8,2 @@ version = '58.0.14'
+ 
+-def barcodeScannerEnabled = findProperty('expo.camera.barcode-scanner-enabled')
+-def isBarcodeScannerEnabled = (barcodeScannerEnabled ?: "true").toString() != "false"
+-
+-def documentScannerEnabled = findProperty('expo.camera.document-scanner-enabled')
+-def isDocumentScannerEnabled = (documentScannerEnabled ?: "true").toString() != "false"
+-
+ android {
+@@ -23,2 +17,9 @@ android {
+ 
++// zxing-cpp is built with Kotlin 2.4, whose metadata React Native's Kotlin 2.2 refuses by default.
++kotlin {
++  compilerOptions {
++    freeCompilerArgs.add("-Xskip-metadata-version-check")
++  }
++}
++
+ // CameraX 1.6.0 requires listenablefuture:1.0 at compile time, but the React Native
+@@ -45,9 +46,9 @@ dependencies {
+ 
+-  def barcodeDependencyConfiguration = isBarcodeScannerEnabled ? "implementation" : "compileOnly"
+-  add(barcodeDependencyConfiguration, "com.google.android.gms:play-services-code-scanner:16.1.0")
+-  add(barcodeDependencyConfiguration, "com.google.mlkit:barcode-scanning:17.3.0")
+-  add(barcodeDependencyConfiguration, "androidx.camera:camera-mlkit-vision:${camerax_version}")
+-
+-  def documentScannerDependencyConfiguration = isDocumentScannerEnabled ? "implementation" : "compileOnly"
+-  add(documentScannerDependencyConfiguration, "com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
++  // ML Kit's scanners report their use to Google, so they only compile here and never ship.
++  // zxing-cpp reads the camera view's codes, without its newer CameraX and Kotlin runtime.
++  implementation("io.github.zxing-cpp:android:3.2.2") { transitive = false }
++  compileOnly "com.google.android.gms:play-services-code-scanner:16.1.0"
++  compileOnly "com.google.mlkit:barcode-scanning:17.3.0"
++  compileOnly "androidx.camera:camera-mlkit-vision:${camerax_version}"
++  compileOnly "com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1"
+ 
+diff --git a/android/src/main/AndroidManifest.xml b/android/src/main/AndroidManifest.xml
+index 35ffabe014992f72b210e2552d8b8b15e0390de5..ffce440bd8a064213d6a56c34867eaba9894b2fa 100644
+--- a/android/src/main/AndroidManifest.xml
++++ b/android/src/main/AndroidManifest.xml
+@@ -2,8 +2,2 @@
+   <uses-permission android:name="android.permission.CAMERA" />
+-
+-  <application>
+-    <meta-data
+-      android:name="com.google.mlkit.vision.DEPENDENCIES"
+-      android:value="barcode_ui"/>
+-  </application>
+ </manifest>
+diff --git a/android/src/main/java/expo/modules/camera/CameraViewModule.kt b/android/src/main/java/expo/modules/camera/CameraViewModule.kt
+index 62a1808a102174538f45599dc7e246d60e28d453..649cbb17f6fcd46e64b7d810b20e12a9551c945b 100644
+--- a/android/src/main/java/expo/modules/camera/CameraViewModule.kt
++++ b/android/src/main/java/expo/modules/camera/CameraViewModule.kt
+@@ -403,6 +403,2 @@ class CameraViewModule : Module() {
+       Prop("barcodeScannerSettings") { view, settings: BarcodeSettings? ->
+-        if (!CameraUtils.isMLKitBarcodeScannerAvailable()) {
+-          appContext.jsLogger?.warn("Barcode scanning has been disabled")
+-          return@Prop
+-        }
+         settings?.let {
+@@ -413,6 +409,2 @@ class CameraViewModule : Module() {
+       Prop("barcodeScannerEnabled") { view, enabled: Boolean? ->
+-        if (!CameraUtils.isMLKitBarcodeScannerAvailable()) {
+-          view.setShouldScanBarcodes(false)
+-          return@Prop
+-        }
+         enabled?.let {
 diff --git a/android/src/main/java/expo/modules/camera/ExpoCameraView.kt b/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
-index a676d64e853b96fc838ea27165cf265929df91a1..aa980991f8df026b665a7ce6a8ce3451000d18db 100644
+index a676d64e853b96fc838ea27165cf265929df91a1..276d373e30436be4ba8f7a0417debad9643cf5b7 100644
 --- a/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
 +++ b/android/src/main/java/expo/modules/camera/ExpoCameraView.kt
 @@ -369,2 +369,4 @@ class ExpoCameraView(
@@ -34,7 +105,8 @@ index a676d64e853b96fc838ea27165cf265929df91a1..aa980991f8df026b665a7ce6a8ce3451
 -                VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE -> {
 +                VideoRecordEvent.Finalize.ERROR_NONE -> {
                    promise.resolve(
-@@ -414,6 +430,5 @@ class ExpoCameraView(
+@@ -413,7 +429,6 @@ class ExpoCameraView(
+ 
 -                else -> promise.reject(
 -                  CameraExceptions.VideoRecordingFailed(
 -                    event.cause?.message ?: "Unknown error"
@@ -45,6 +117,212 @@ index a676d64e853b96fc838ea27165cf265929df91a1..aa980991f8df026b665a7ce6a8ce3451
 +                  promise.reject(CameraExceptions.VideoRecordingFailed(event.cause?.message ?: "Unknown error"))
 +                }
                }
+@@ -567,3 +582,4 @@ class ExpoCameraView(
+         ResolutionSelector.Builder()
+-          .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
++          // Enough for dense codes; decoding a full-resolution frame takes several times longer.
++          .setResolutionStrategy(ResolutionStrategy(Size(1920, 1080), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+           .build()
+@@ -573,3 +589,3 @@ class ExpoCameraView(
+       .also { analyzer ->
+-        if (shouldScanBarcodes && CameraUtils.isMLKitBarcodeScannerAvailable()) {
++        if (shouldScanBarcodes) {
+           try {
+@@ -578,3 +594,3 @@ class ExpoCameraView(
+             }.also {
+-              analyzer.setAnalyzer(ContextCompat.getMainExecutor(context), it)
++              analyzer.setAnalyzer(BarcodeAnalyzer.executor, it)
+             }
+diff --git a/android/src/main/java/expo/modules/camera/analyzers/BarcodeAnalyzer.kt b/android/src/main/java/expo/modules/camera/analyzers/BarcodeAnalyzer.kt
+index bbe51c016f262dfd3ed8d115a6b6b7d1fe5ce948..90ed03312ba4fe7b7ba9a4a529e5f74c1617f9a7 100644
+--- a/android/src/main/java/expo/modules/camera/analyzers/BarcodeAnalyzer.kt
++++ b/android/src/main/java/expo/modules/camera/analyzers/BarcodeAnalyzer.kt
+@@ -2,88 +2,68 @@ package expo.modules.camera.analyzers
+ 
++import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
+ import android.util.Log
+-import androidx.annotation.OptIn
+-import androidx.camera.core.ExperimentalGetImage
+ import androidx.camera.core.ImageAnalysis
+ import androidx.camera.core.ImageProxy
+-import com.google.mlkit.vision.barcode.BarcodeScanner
+-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+-import com.google.mlkit.vision.barcode.BarcodeScanning
+-import com.google.mlkit.vision.common.InputImage
+ import expo.modules.camera.records.BarcodeType
+ import expo.modules.camera.utils.BarCodeScannerResult
++import zxingcpp.BarcodeReader
+ import java.io.Closeable
++import java.util.concurrent.Executor
++import java.util.concurrent.Executors
+ 
+-@OptIn(ExperimentalGetImage::class)
+ class BarcodeAnalyzer(
+-  private val barcodeScanner: BarcodeScanner,
+-  val onComplete: (BarCodeScannerResult) -> Unit
++  formats: List<BarcodeType>,
++  private val onComplete: (BarCodeScannerResult) -> Unit
+ ) : ImageAnalysis.Analyzer, Closeable {
+-  constructor(formats: List<BarcodeType>, onComplete: (BarCodeScannerResult) -> Unit) : this(
+-    BarcodeScanning.getClient(
+-      BarcodeScannerOptions.Builder()
+-        .setBarcodeFormats(barcodeFormats(formats))
+-        .build()
+-    ),
+-    onComplete
+-  )
++  private val mainHandler = Handler(Looper.getMainLooper())
+ 
+-  override fun analyze(imageProxy: ImageProxy) {
+-    val mediaImage = imageProxy.image
++  @Volatile
++  private var closed = false
+ 
+-    if (mediaImage != null) {
+-      val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+-      val image = InputImage.fromMediaImage(mediaImage, rotationDegrees)
++  private val reader = BarcodeReader(
++    BarcodeReader.Options(
++      // No formats means all of them.
++      formats = formats.mapNotNull { ZXING_FORMATS[it] }.toSet(),
++      tryHarder = true,
++      tryRotate = true,
++      tryInvert = true,
++      tryDownscale = true,
++      maxNumberOfSymbols = 1,
++      textMode = BarcodeReader.TextMode.PLAIN
++    )
++  )
+ 
+-      // MLKit returns coordinates in the upright (rotated) coordinate space,
+-      // so we need the post-rotation dimensions for correct scaling.
+-      val isRotated = rotationDegrees == 90 || rotationDegrees == 270
+-      val effectiveWidth = if (isRotated) {
+-        imageProxy.height
+-      } else {
+-        imageProxy.width
+-      }
+-      val effectiveHeight = if (isRotated) {
+-        imageProxy.width
+-      } else {
+-        imageProxy.height
++  override fun analyze(imageProxy: ImageProxy) {
++    try {
++      if (closed) {
++        return
+       }
++      val barcode = reader.read(imageProxy).firstOrNull() ?: return
++      val text = barcode.text ?: return
+ 
+-      barcodeScanner.process(image)
+-        .addOnSuccessListener { barcodes ->
+-          if (barcodes.isEmpty()) {
+-            return@addOnSuccessListener
+-          }
+-          val barcode = barcodes.first()
+-          val raw = barcode.rawValue ?: barcode.rawBytes?.let { String(it) }
+-
+-          val cornerPoints = barcode.cornerPoints?.let { points ->
+-            // Pre-allocate array
+-            IntArray(points.size * 2).apply {
+-              points.forEachIndexed { index, point ->
+-                this[index * 2] = point.x
+-                this[index * 2 + 1] = point.y
+-              }
+-            }.toMutableList()
+-          } ?: mutableListOf()
+-
+-          val extra = BarCodeScannerResultSerializer.parseExtraDate(barcode)
+-          onComplete(
+-            BarCodeScannerResult(
+-              barcode.format,
+-              barcode.displayValue,
+-              raw,
+-              extra,
+-              cornerPoints,
+-              effectiveHeight,
+-              effectiveWidth
+-            )
+-          )
+-        }
+-        .addOnFailureListener {
+-          Log.d("SCANNER", it.cause?.message ?: "Barcode scanning failed")
+-        }
+-        .addOnCompleteListener {
+-          imageProxy.close()
++      // Corners are in the upright image, so its dimensions are the rotated ones.
++      val isRotated = imageProxy.imageInfo.rotationDegrees % 180 != 0
++      val crop = imageProxy.cropRect
++      val position = barcode.position
++      val result = BarCodeScannerResult(
++        barcodeType(barcode.format).mapToBarcode(),
++        text,
++        text,
++        Bundle(),
++        listOf(position.topLeft, position.topRight, position.bottomRight, position.bottomLeft)
++          .flatMap { listOf(it.x, it.y) }
++          .toMutableList(),
++        if (isRotated) crop.width() else crop.height(),
++        if (isRotated) crop.height() else crop.width()
++      )
++      mainHandler.post {
++        if (!closed) {
++          onComplete(result)
+         }
+-    } else {
++      }
++    } catch (e: RuntimeException) {
++      Log.d("SCANNER", e.message ?: "Barcode scanning failed")
++    } finally {
+       imageProxy.close()
+@@ -93,3 +73,33 @@ class BarcodeAnalyzer(
+   override fun close() {
+-    barcodeScanner.close()
++    closed = true
++  }
++
++  companion object {
++    // Decoding blocks its thread, unlike ML Kit's, so it can't run on the main one.
++    val executor: Executor = Executors.newSingleThreadExecutor { task ->
++      Thread(task, "expo-camera-barcodes").apply { isDaemon = true }
++    }
++
++    private val ZXING_FORMATS = mapOf(
++      BarcodeType.AZTEC to BarcodeReader.Format.AZTEC,
++      BarcodeType.EAN13 to BarcodeReader.Format.EAN_13,
++      BarcodeType.EAN8 to BarcodeReader.Format.EAN_8,
++      BarcodeType.QR to BarcodeReader.Format.QR_CODE,
++      BarcodeType.PDF417 to BarcodeReader.Format.PDF_417,
++      BarcodeType.UPCE to BarcodeReader.Format.UPC_E,
++      BarcodeType.DATAMATRIX to BarcodeReader.Format.DATA_MATRIX,
++      BarcodeType.CODE39 to BarcodeReader.Format.CODE_39,
++      BarcodeType.CODE93 to BarcodeReader.Format.CODE_93,
++      BarcodeType.ITF14 to BarcodeReader.Format.ITF,
++      BarcodeType.CODABAR to BarcodeReader.Format.CODABAR,
++      BarcodeType.CODE128 to BarcodeReader.Format.CODE_128,
++      BarcodeType.UPCA to BarcodeReader.Format.UPC_A
++    )
++
++    // A code can be reported as a variant of its format, such as QR_CODE_MODEL_2. The low byte is the family.
++    private fun barcodeType(format: BarcodeReader.Format): BarcodeType =
++      ZXING_FORMATS.entries.let { known ->
++        known.firstOrNull { it.value == format }
++          ?: known.firstOrNull { it.value.value and 0xff == format.value and 0xff }
++      }?.key ?: BarcodeType.UNKNOWN
+   }
+@@ -111,10 +121 @@ fun Array<ImageProxy.PlaneProxy>.toByteArray(): ByteArray {
+ }
+-
+-private fun barcodeFormats(formats: List<BarcodeType>): Int =
+-  if (formats.isEmpty()) {
+-    0
+-  } else {
+-    formats.map { it.mapToBarcode() }.reduce { acc, it ->
+-      acc or it
+-    }
+-  }
 diff --git a/ios/Current/CameraVideoRecording.swift b/ios/Current/CameraVideoRecording.swift
 index ee1c0520c028fd43bcfd550f757391b911c61af2..b23f1c4ace75e0b66d7688ff3fcbf1d054ee3309 100644
 --- a/ios/Current/CameraVideoRecording.swift
@@ -67,7 +345,8 @@ index ee1c0520c028fd43bcfd550f757391b911c61af2..b23f1c4ace75e0b66d7688ff3fcbf1d0
    func stopRecording(videoFileOutput: AVCaptureMovieFileOutput?) {
 +    stopRequested = true
      videoFileOutput?.stopRecording()
-@@ -185,9 +191,19 @@ class CameraVideoRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
+@@ -184,10 +190,20 @@ class CameraVideoRecording: NSObject, AVCaptureFileOutputRecordingDelegate {
+ 
 +    let code = (error as? AVError)?.code
 +    let reachedLimit = code == .maximumFileSizeReached || code == .maximumDurationReached
      let success = error == nil

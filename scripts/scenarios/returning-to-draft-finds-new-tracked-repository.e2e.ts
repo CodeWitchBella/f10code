@@ -9,7 +9,10 @@ import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Returning to a draft offers a new worktree after a tracked folder becomes a Git repository",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM needs the project folder itself to be a Git repository, so a commit in a tracked folder does not unlock one.",
+  },
   async ({ t3, app, browser, screen }) => {
     const root = await runPromise(
       FileSystem.FileSystem.use((fs) => fs.makeTempDirectory({ prefix: "tracked-git-" })),

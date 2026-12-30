@@ -18,7 +18,8 @@ test(
     const threadRow = browser.locator(`[data-sidebar-row$=":${thread.threadId}"]`);
     await threadRow.waitFor({ timeout: 120_000 });
     await screen.getByRole("button", "Pull requests", { exact: true }).click();
-    await screen.getByRole("button", "Back", { exact: true }).waitFor();
+    // The sidebar already offers Back while the page is still loading over the thread.
+    await screen.getByRole("searchbox", "Search pull requests").waitFor();
 
     await screen.getByRole("combobox", "Projects", { exact: true }).click();
     await screen.getByRole("option", "other-project", { exact: true }).click();

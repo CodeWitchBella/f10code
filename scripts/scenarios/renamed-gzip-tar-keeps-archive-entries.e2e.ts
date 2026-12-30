@@ -10,7 +10,7 @@ import { test, WEB } from "./t3.ts";
 test(
   "A gzip-compressed TAR still lists its files after being renamed to .gz",
   WEB,
-  async ({ t3, app, browser, screen }) => {
+  async ({ t3, app, screen }) => {
     const temp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "gzip-tar-"));
     const bytes = (() => {
       try {
@@ -20,17 +20,12 @@ test(
         NodeFS.rmSync(temp, { recursive: true, force: true });
       }
     })();
-    await t3.project("demo", { "backup.gz": bytes });
+    await t3.project("demo");
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
 
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("backup.gz");
-    await screen.getByRole("option", "backup.gz", { exact: false }).tap();
+    await t3.previewAttachment("backup.gz", bytes);
     const listing = screen.getByRole("table", "Archive entries");
     await listing.waitFor();
-    const hideExplorer = screen.getByRole("button", "Hide file explorer");
-    if (await hideExplorer.isVisible()) await hideExplorer.tap();
     await app.screenshot("archive-entries");
     expect(await listing.getByRole("button").allTextContents()).toEqual(["notes.txt"]);
   },

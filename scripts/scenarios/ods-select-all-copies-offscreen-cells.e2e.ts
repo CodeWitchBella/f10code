@@ -28,14 +28,9 @@ test(
         </table:table></office:spreadsheet></office:body>
       </office:document-content>`,
     );
-    await t3.project("demo", {
-      "shipments.ods": await zip.generateAsync({ type: "nodebuffer" }),
-    });
+    await t3.project("demo");
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await screen.getByRole("button", "Toggle right panel").tap();
-    await screen.getByRole("button", "Files F").tap();
-    await screen.getByRole("treeitem", "shipments.ods").tap();
+    await t3.previewAttachment("shipments.ods", await zip.generateAsync({ type: "nodebuffer" }));
     const first = screen.getByRole("cell", "Shipment 1", { exact: true });
     await first.waitFor({ timeout: 60_000 });
     await browser.evaluate(() => {

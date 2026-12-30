@@ -1,41 +1,21 @@
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Stream from "effect/Stream";
 
-import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Committing on a new branch leaves a running thread's checkout alone",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread works on its own copy, so none runs in a checkout on this machine.",
+  },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     await git("config", "user.name", "Scenario");
     await git("config", "user.email", "scenario@example.invalid");
-
-    await runPromise(
-      Effect.gen(function* () {
-        const client = yield* rpcClient(T3_HOME, app.baseUrl);
-        yield* client.subscribeServerConfig({}).pipe(
-          Stream.filter((event) => {
-            const providers =
-              event.type === "snapshot"
-                ? event.config.providers
-                : event.type === "providerStatuses"
-                  ? event.payload.providers
-                  : [];
-            const replay = providers.find((provider) => provider.instanceId === "devReplay");
-            return ["multi-turn", "question"].every((slug) =>
-              replay?.models.some((model) => model.slug === slug),
-            );
-          }),
-          Stream.runHead,
-        );
-      }).pipe(Effect.scoped, Effect.timeout("30 seconds")),
-    );
 
     const idle = await t3.thread({
       project,

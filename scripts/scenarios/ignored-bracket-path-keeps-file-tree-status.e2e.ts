@@ -1,17 +1,20 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, turnEdits, WEB } from "./t3.ts";
 
 test(
   "The Files tree dims an ignored file under a bracketed folder",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
-      ".gitignore": "/\\[id\\]/page.tsx\nignored.txt\n",
+      ".gitignore": "/\\[id\\]/page.tsx\n/*/ignored.txt\n",
       "i/page.tsx": "export const tracked = true;\n",
-      "[id]/page.tsx": "export const ignored = true;\n",
-      "[id]/ignored.txt": "also ignored\n",
+      // The VM clones the commits, so files that Git ignores have to appear there.
+      ...turnEdits({
+        "[id]/page.tsx": "export const ignored = true;\n",
+        "[id]/ignored.txt": "also ignored\n",
+      }),
     });
     const thread = await t3.thread({ project, title: "Routes", messages: ["Inspect the routes"] });
     await t3.open(thread);

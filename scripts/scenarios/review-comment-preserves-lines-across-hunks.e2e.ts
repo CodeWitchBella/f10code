@@ -1,25 +1,22 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { runPromise, test, WEB } from "./t3.ts";
+import { test, turnEdits, WEB } from "./t3.ts";
 
 test(
   "A review comment preserves line numbers across diff hunks",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const contents = Array.from({ length: 28 }, (_, index) => `Line ${index + 1}\n`).join("");
-    const project = await t3.project("demo", { "notes.txt": contents });
+    const project = await t3.project("demo", {
+      "notes.txt": contents,
+      ...turnEdits({
+        "notes.txt": contents
+          .replace("Line 2\n", "First change\n")
+          .replace("Line 22\n", "Second change\n"),
+      }),
+    });
     const thread = await t3.thread({ project, title: "Review notes", messages: ["Start"] });
-    await runPromise(
-      Effect.flatMap(FileSystem.FileSystem, (fs) =>
-        fs.writeFileString(
-          `${project}/notes.txt`,
-          contents.replace("Line 2\n", "First change\n").replace("Line 22\n", "Second change\n"),
-        ),
-      ),
-    );
 
     await t3.open(thread);
     await screen.getByRole("button", "Toggle right panel").tap();
@@ -56,7 +53,7 @@ test(
     await browser.keyboard.type("Please review both changes.");
     await screen.getByRole("button", "Comment", { exact: true }).tap();
     await screen.getByRole("button", "Submit message").tap();
-    await screen.getByRole("button", "Review comment, notes.txt 2 to 22. Show details").tap();
+    await screen.getByRole("button", "Review comment, notes.txt L2 to L22. Show details").tap();
 
     const displayedLine = () =>
       browser.evaluate(() => {

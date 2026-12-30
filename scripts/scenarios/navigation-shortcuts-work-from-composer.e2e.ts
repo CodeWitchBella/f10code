@@ -2,7 +2,6 @@ import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Stream from "effect/Stream";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { rpcClient, runPromise, test, WEB } from "./t3.ts";
@@ -12,27 +11,6 @@ test(
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("shortcut-work");
-    await runPromise(
-      Effect.gen(function* () {
-        const client = yield* rpcClient(T3_HOME, app.baseUrl);
-        yield* client.subscribeServerConfig({}).pipe(
-          Stream.filter((event) => {
-            const providers =
-              event.type === "snapshot"
-                ? event.config.providers
-                : event.type === "providerStatuses"
-                  ? event.payload.providers
-                  : [];
-            return providers.some(
-              (provider) =>
-                provider.instanceId === "devReplay" &&
-                provider.models?.some((model) => model.slug === "multi-turn"),
-            );
-          }),
-          Stream.runHead,
-        );
-      }).pipe(Effect.scoped, Effect.timeout("30 seconds")),
-    );
     await t3.thread({ project, title: "Third work", messages: ["Third task"] });
     await t3.thread({ project, title: "Second work", messages: ["Second task"] });
     const first = await t3.thread({ project, title: "First work", messages: ["First task"] });

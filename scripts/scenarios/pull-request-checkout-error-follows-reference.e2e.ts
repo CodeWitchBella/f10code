@@ -70,13 +70,13 @@ test(
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first()
       .click();
-    await screen.getByPlaceholder("Search refs...").fill("#42");
+    await screen.getByPlaceholder("Search branches...").fill("#42");
     const checkoutLabel = /Checkout (?:pull|change) request/i;
     await screen.getByRole("option", checkoutLabel).tap();
 
     const dialog = screen.getByRole("dialog", checkoutLabel);
     await dialog.getByText("Update the release notes", { exact: true }).waitFor();
-    await dialog.getByRole("button", "Local", { exact: true }).tap();
+    await dialog.getByRole("button", "New thread", { exact: true }).tap();
     const previousError = dialog.getByText(/before checking out pull request #42 here/);
     await previousError.waitFor();
     await dialog.getByRole("textbox").fill("#43");

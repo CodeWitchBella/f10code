@@ -21,27 +21,23 @@ test(
       if (address === null || typeof address === "string") throw new Error("No page port.");
       const host = `127.0.0.1:${address.port}`;
       const origin = `http://${host}`;
-      const project = await t3.project("demo");
-      const first = await t3.thread({ project, title: "First browser", messages: ["first"] });
-      const second = await t3.thread({ project, title: "Second browser", messages: ["second"] });
-      const history = await t3.thread({ project, title: "History check", messages: ["third"] });
-      await t3.open(first);
+      // Only a new-thread draft has a Browser, so both apps show the project's draft.
+      await t3.project("demo");
+      await t3.open("/");
+      await screen.getByRole("combobox", "demo", { exact: true }).waitFor();
 
       // Load the second app before either visit, with an independent store and shared storage.
-      await browser.evaluate((threadId) => {
+      await browser.evaluate(() => {
         const frame = document.createElement("iframe");
         frame.id = "second-client";
-        frame.src = location.pathname.replace(/[^/]+$/, threadId);
+        frame.src = location.pathname;
         frame.style.cssText =
           "position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647";
         document.body.append(frame);
         return null;
-      }, second.threadId);
+      });
       const other = browser.frameLocator("#second-client");
-      await other.getByRole("button", "Toggle right panel").tap();
-      await other.getByRole("button", "Browser B").tap();
-      const otherAddress = other.getByRole("textbox", "Search or enter URL");
-      await otherAddress.waitFor();
+      await other.getByRole("combobox", "demo", { exact: true }).waitFor();
       await browser.evaluate(() => {
         document.querySelector<HTMLIFrameElement>("#second-client")!.style.display = "none";
         return null;
@@ -53,19 +49,21 @@ test(
       await browser.keyboard.press("Enter");
       await screen.getByText("First preview visit", { exact: true }).waitFor();
 
+      // The draft's Browser is shared, and only its controller can navigate it.
+      await screen.getByRole("button", "Release control").tap();
       await browser.evaluate(() => {
         document.querySelector<HTMLIFrameElement>("#second-client")!.style.display = "";
         return null;
       });
-      await otherAddress.fill(`${origin}/second`);
+      await other.getByRole("button", "Toggle right panel").tap();
+      await other.getByText("You have control", { exact: true }).waitFor();
+      await other.getByRole("textbox", "Search or enter URL").fill(`${origin}/second`);
       await browser.keyboard.press("Enter");
       await other.getByText("Second preview visit", { exact: true }).waitFor();
 
-      const historyUrl = new URL(await browser.url());
-      historyUrl.pathname = historyUrl.pathname.replace(/[^/]+$/, history.threadId);
-      await app.open(historyUrl.pathname);
-      await screen.getByRole("button", "Toggle right panel").tap();
-      await screen.getByRole("button", "Browser B").tap();
+      await app.open(new URL(await browser.url()).pathname);
+      await screen.getByRole("button", "Add panel surface").tap();
+      await screen.getByRole("menuitem", /^Browser/).tap();
       await screen.getByText(`${host}/second`, { exact: false }).waitFor();
       await app.screenshot("browser-history-after-both-visits");
       await expect(screen.getByText(`${host}/first`, { exact: false })).toBeVisible();

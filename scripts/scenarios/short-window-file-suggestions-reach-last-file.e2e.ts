@@ -20,10 +20,10 @@ test(
     await wheelSuggestions(browser, "down");
     await app.screenshot("scrolled-to-bottom");
     const last = await findHittableRow(browser, "last-file");
-    expect(last.label).toBe("README.md");
+    expect(last.label).toBe("entry-40.ts");
     expect(last.point).not.toBeNull();
 
     await clickAt(browser, last.point!);
-    await expect(screen.getByRole("textbox")).toContainText("README.md");
+    await expect(screen.getByRole("textbox")).toContainText("entry-40.ts");
   },
 );

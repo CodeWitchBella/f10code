@@ -14,6 +14,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcess from "effect/process/ChildProcess";
 
+import { harnessMetroEnv } from "../lib/harness-metro.ts";
 import { APP_ID, DeviceError, makeDevice, SCHEME, type ProbeState } from "./device.ts";
 import {
   freePort,
@@ -84,6 +85,7 @@ export const startMetro = Effect.fn("session.startMetro")(function* (input: {
           EXPO_NO_METRO_LAZY: "1",
           EXPO_PUBLIC_T3_BEHAVIOR_PROBE: "1",
           REACT_NATIVE_PACKAGER_HOSTNAME: input.host,
+          ...(release ? {} : harnessMetroEnv(NodePath.join(checkout, "apps/mobile"))),
           ...input.env,
         },
         forceKillAfter: "10 seconds",

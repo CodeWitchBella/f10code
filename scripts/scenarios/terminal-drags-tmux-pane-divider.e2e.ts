@@ -22,7 +22,7 @@ const paneWidths = async () =>
 
 test(
   "Dragging a tmux pane divider in the web terminal resizes the panes",
-  WEB,
+  { ...WEB, skip: "The VM image has no tmux." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     const thread = await t3.thread({ project, title: "Panes", messages: ["hello"] });

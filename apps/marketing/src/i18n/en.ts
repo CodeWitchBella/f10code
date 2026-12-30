@@ -14,7 +14,6 @@ export const en = {
     githubStars: "{stars} GitHub stars",
     language: "Language",
     mitLicensed: "MIT licensed",
-    iosApp: "iOS app",
     androidApp: "Android app",
     terms: "Terms",
     privacy: "Privacy",
@@ -29,7 +28,6 @@ export const en = {
     downloadForMac: "Download for macOS",
     downloadForWindows: "Download for Windows",
     downloadForLinux: "Download for Linux",
-    downloadForIos: "Download for iOS",
     downloadForAndroid: "Download for Android",
     desktop: "Desktop",
     heroSource: "Steal our code",
@@ -72,7 +70,7 @@ export const en = {
   download: {
     title: "Download T3 Code for macOS, Windows, and Linux | T3 Code",
     description:
-      "Download the official T3 Code desktop app for macOS, Windows, or Linux, or get the iOS and Android apps. t3.codes is the only official download site.",
+      "Download the official T3 Code desktop app for macOS, Windows, or Linux, or get the Android app. t3.codes is the only official download site.",
     breadcrumb: "Download",
     heading: "Download T3 Code",
     channelLabel: "Release channel",
@@ -83,7 +81,6 @@ export const en = {
     linuxNote:
       "For in-app updates, install the .deb or run the AppImage directly. Extracted copies cannot update themselves.",
     mobile: "Mobile",
-    iphoneIpad: "iPhone & iPad",
     terminal: "Terminal",
     tryOnce: "Or try it once without installing:",
     allBuilds: "All builds are on the {link}",

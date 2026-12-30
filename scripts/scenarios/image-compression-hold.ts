@@ -39,6 +39,14 @@ export const holdImageCompression = (browser: Browser) =>
       inFlight: 0,
     };
     window.compressionHold = hold;
+    // Compression runs in a worker this script cannot reach; without it the app compresses here.
+    const PageWorker = window.Worker;
+    window.Worker = class extends PageWorker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        if (String(url).includes("imageCompression.worker")) throw new Error("Held in the page");
+        super(url, options);
+      }
+    };
     const track = async <T>(work: () => Promise<T>) => {
       hold.inFlight++;
       try {

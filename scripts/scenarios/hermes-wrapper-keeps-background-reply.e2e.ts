@@ -49,7 +49,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "Hermes sends its background completion reply when launched through a wrapper",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo");
     const script = NodePath.join(project, "hermes-acp.mjs");

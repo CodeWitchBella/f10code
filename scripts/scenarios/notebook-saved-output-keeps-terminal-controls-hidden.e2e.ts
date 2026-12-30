@@ -27,14 +27,11 @@ const notebook = JSON.stringify({
 test(
   "A notebook preview shows saved display text without terminal title controls",
   WEB,
-  async ({ t3, app, browser, screen }) => {
-    await t3.project("demo", { "analysis.ipynb": notebook });
+  async ({ t3, app, browser }) => {
+    await t3.project("demo");
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
 
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("analysis.ipynb");
-    await screen.getByRole("option", "analysis.ipynb", { exact: false }).tap();
+    await t3.previewAttachment("analysis.ipynb", notebook);
     const result = browser
       .locator("pre")
       .filter({ hasText: "Finished", hasNotText: "display(" })

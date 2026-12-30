@@ -21,7 +21,6 @@ test(
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
-    const owner = await t3.thread({ project, title: "Browser owner", messages: ["first"] });
     await t3.thread({
       project,
       title: "Newer conversation",
@@ -73,7 +72,8 @@ test(
       };
     });
 
-    await t3.open(owner);
+    // Only a new-thread draft has a Browser.
+    await t3.open("/");
     await screen.getByRole("button", "Toggle right panel").tap();
     await screen.getByRole("button", "Browser B").tap();
     await screen.getByRole("button", "Close Browser", { exact: true }).tap();

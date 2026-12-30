@@ -6,7 +6,7 @@ import { run } from "./shell.ts";
 import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "Worktree checkout from a nested project leaves the shared checkout alone",
+  "A new VM on a pull request from a nested project leaves the shared checkout alone",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("monorepo", {
@@ -85,19 +85,20 @@ test(
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first()
       .click();
-    await screen.getByPlaceholder("Search refs...").fill("#42");
+    await screen.getByPlaceholder("Search branches...").fill("#42");
     const checkout = /Checkout (?:merge|pull|change) request/i;
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("Changes in the package", { exact: true }).waitFor();
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
-    const refusal = dialog.getByText(/already checked out in the main repo/);
-    await expect
-      .poll(async () => (await dialog.count()) === 0 || (await refusal.count()) > 0)
-      .toBe(true);
+    await dialog.getByRole("button", "New thread", { exact: true }).tap();
+    await dialog.waitFor({ state: "hidden" });
     const currentHead = (await git("rev-parse", "HEAD")).stdout.trim();
     await app.screenshot("nested-project-worktree-checkout");
-    expect((await refusal.count()) > 0).toBe(true);
+    await expect(
+      browser
+        .locator('[data-slot="combobox-trigger"][aria-label="Branch: review-source"]:visible')
+        .first(),
+    ).toBeVisible();
     expect(currentHead).toBe(originalHead);
   },
 );

@@ -9,7 +9,7 @@ import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "The worktree checklist excludes a repository that has no commits",
-  WEB,
+  { ...WEB, skip: "The draft has no Repositories picker since every thread runs in a VM." },
   async ({ t3, app, browser, screen }) => {
     const folder = await runPromise(
       Effect.gen(function* () {

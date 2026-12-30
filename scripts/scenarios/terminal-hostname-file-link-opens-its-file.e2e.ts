@@ -21,7 +21,10 @@ const readLines = (file: string) =>
 
 test(
   "Ctrl+click on a GNU ls --hyperlink filename, whose file URI names this machine, opens that file",
-  WEB,
+  {
+    ...WEB,
+    skip: "The app looks up a path in the terminal on its own machine, so a file in a VM is never a link.",
+  },
   async ({ t3, app, browser, screen }) => {
     await runPromise(
       Effect.flatMap(FileSystem.FileSystem, (fs) => fs.remove(EDITOR_ARGS, { force: true })),

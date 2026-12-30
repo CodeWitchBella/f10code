@@ -11,7 +11,10 @@ const LINES = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`);
 
 test(
   "The diff expands unchanged lines beside a Git ident keyword",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's Diff panel shows its turns, not the changes in a folder on this machine.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
       ".gitattributes": "notes.txt ident\n",

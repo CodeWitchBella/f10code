@@ -48,14 +48,14 @@ test(
     const newTask = screen.getByRole("button", "New task");
     await newTask.waitFor({ timeout: 60_000 });
     await newTask.click();
-    await screen.getByRole("combobox", "Base branch").tap();
-    const search = browser.locator('input[placeholder="Search refs..."]');
+    await screen.getByRole("combobox", "Branch").tap();
+    const search = browser.locator('input[placeholder="Search branches..."]');
     await screen.getByRole("option", "feature-000").waitFor();
     await search.fill("feature-omega");
     await browser.locator('html[data-branch-search="pending"]').waitFor({ state: "attached" });
     const matchingRef = screen.getByRole("option", "feature-omega");
-    const emptyMessage = screen.getByText("No refs found.", { exact: true });
-    const loadingMessage = screen.getByText("Loading refs...", { exact: true });
+    const emptyMessage = screen.getByText("No branches found.", { exact: true });
+    const loadingMessage = screen.getByText("Loading branches...", { exact: true });
     try {
       await app.screenshot("pending-base-branch-search");
       await expect(emptyMessage).toBeHidden();

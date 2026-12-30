@@ -9,6 +9,7 @@ test(
     await t3.project("demo");
     await t3.open("/settings/labs");
 
+    await screen.getByRole("button", "I understand", { exact: true }).tap();
     await screen.getByRole("switch", "Boring sidebar (group by project)").check();
     await expect(screen.getByRole("switch", "Two-line folder rows")).toBeVisible();
 

@@ -20,12 +20,11 @@ test(
     const thread = await t3.thread({
       project,
       title: "Source notes",
-      messages: ['See :codex-file-citation{path="sources.md"}'],
+      messages: ["Start"],
     });
     await t3.open(thread);
 
-    await screen.getByRole("button", /^Agent See/).tap();
-    await screen.getByRole("link", /^sources\.md/).tap();
+    await t3.openFile("sources.md");
     await screen.getByRole("button", "Show rendered markdown").tap();
     await screen.getByText("See the source", { exact: false }).waitFor();
     await app.screenshot("quoted-footnote-definition");

@@ -63,6 +63,8 @@
         // The server reads these scripts as text and embeds them in the CLI bundle.
         "src/**/*.raw.{js,mjs,cjs}!",
         "scripts/cli.ts",
+        // The skill scripts (rtc-up.sh, pair-client.sh) run it.
+        "scripts/dev-gateway-state.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
@@ -112,18 +114,25 @@
     },
     "apps/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
-      // fixtures run under node.
+      // fixtures run under node. The browser loads the Service Worker by URL.
       "entry": [
         "src/epubPreviewMain.tsx!",
         "src/components/wrapped/mobileWrappedEntry.tsx!",
         "src/components/wrapped/mobileWrappedUtilsShim.ts!",
+        "public/f10-sw.js!",
         "scripts/warm-dep-cache.ts",
+        // scripts/scenarios/start-app.ts passes it to the dev server by path.
+        "vite.scenarios.config.ts",
         "test/fixtures/**/*.mjs",
       ],
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
-      "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
+      "ignoreIssues": {
+        "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
+        // Upstream's sign-in icons, unused here and kept so its edits to the file merge.
+        "src/components/Icons.tsx": ["exports"],
+      },
     },
     "apps/docs": {
       // The blume CLI loads its config and component overrides by file name.
@@ -143,10 +152,14 @@
       "entry": [
         "index.ts!",
         "fingerprint.config.js",
+        // scripts/lib/harness-metro.ts passes it to Metro by path.
+        "metro.harness.config.js",
         "plugins/*.cjs",
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
         "src/features/browser/preview-stream.browser.ts!",
+        // metro.config.js resolves the app's `gt-react-native` imports to it by path.
+        "src/i18n/gt/productNameGT.ts!",
       ],
       // Fonts are configured as asset paths; Expo autolinks the native packages.
       "ignoreDependencies": [
@@ -156,6 +169,10 @@
       ],
     },
     "apps/mobile/modules/t3-highlights": {
+      // Nitrogen discovers HybridObject specifications by filename.
+      "entry": ["src/*.nitro.ts!"],
+    },
+    "apps/mobile/modules/f10-rtc": {
       // Nitrogen discovers HybridObject specifications by filename.
       "entry": ["src/*.nitro.ts!"],
     },
@@ -194,6 +211,11 @@
       "entry": [
         "src/htmlRender/{bootstrap,escape,filePreviewScroll,nativeOpenImage,selection}.js!",
       ],
+    },
+    "packages/vm-firecracker": {
+      "includeEntryExports": true,
+      // The gateway's fence test runs it as Node behind the fence.
+      "entry": ["src/fenceChecks.testkit.ts"],
     },
     "packages/effect-acp": {
       "includeEntryExports": true,

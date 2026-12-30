@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it, vi } from "@effect/vitest";
+import { hostGitConfig, refusedInspection } from "@t3tools/shared/hostGit";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -213,7 +214,7 @@ it.layer(layer)("cascadeRebaseStack", (it) => {
       yield* run("commit", "--quiet", "-am", "Conflict");
       yield* run("push", "--quiet", "origin", "main");
 
-      const error = yield* Effect.flip(
+      const rebase = Effect.flip(
         cascadeRebaseStack({
           host: "github.com",
           repository: "acme/web",
@@ -222,11 +223,40 @@ it.layer(layer)("cascadeRebaseStack", (it) => {
           remote: repo.remote,
         }),
       );
-      expect(error).toMatchObject({
+      expect(yield* rebase).toMatchObject({
         _tag: "GitHubStackRebaseConflictError",
         number: 1,
         completed: 0,
       });
+
+      // The user's merge driver, which the server's Git replaces.
+      const refusal = { reason: "command-blocked", setting: "merge.own.driver" } as const;
+      const config = hostGitConfig({
+        ...refusedInspection(refusal),
+        blocked: [{ key: refusal.setting, refusal }],
+      });
+      const host = yield* SourceControlHost.SourceControlHost;
+      const blocked = yield* rebase.pipe(
+        Effect.provideService(SourceControlHost.SourceControlHost, {
+          ...host,
+          process: {
+            ...process,
+            run: (input) =>
+              process.run({
+                ...input,
+                args: [
+                  ...[["merge.default", "own"], ...config].flatMap((entry) => [
+                    "-c",
+                    entry.join("="),
+                  ]),
+                  ...input.args,
+                ],
+              }),
+          },
+        }),
+      );
+      expect(blocked).toMatchObject({ _tag: "GitHubStackRebaseGitError", number: 1, completed: 0 });
+      expect(blocked.message).toContain("sets merge.own.driver to a command");
       expect(yield* repo.head("feat/answer-42")).toBe(repo.layers[0]!.headSha);
     }),
   );

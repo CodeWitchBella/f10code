@@ -3,15 +3,19 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 const utf16 = (text: string) => Buffer.from(`\ufeff${text}`, "utf16le");
 
 test(
   "The commit dialog refuses a merge whose UTF-16 file still has conflict markers",
-  WEB,
+  {
+    ...WEB,
+    skip: "new threads no longer offer the project folder's commit and push; see vm-fork/hidden.md",
+  },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", {
+      ...DRAFT_IN_FOLDER,
       ".gitattributes": "README.md text working-tree-encoding=UTF-16\n",
       "README.md": utf16("base\n"),
     });
@@ -36,9 +40,8 @@ test(
     await git(["checkout", "--quiet", "main"]);
     await commitReadme("main version\n");
     await git(["merge", "--quiet", "feature"], [1]);
-    const thread = await t3.thread({ project, title: "Merge", messages: ["merge"] });
 
-    await t3.open(thread, { threadDetailsItems: { gitActions: true } });
+    await t3.open("/", { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit").tap();
     await screen.getByPlaceholder("Leave empty to auto-generate").fill("Finish merge");

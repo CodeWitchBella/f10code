@@ -1,12 +1,13 @@
 /// <reference lib="dom" />
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB, requireVm } from "./t3.ts";
 
 test(
   "A newly added project takes the draft when the project list updates late",
   WEB,
   async ({ t3, app, screen, browser }) => {
+    await requireVm();
     const workspace = await t3.project("demo", { "next/README.md": "" });
     await browser.addInitScript(() => {
       let creating: { requestId: string; projectId: string } | undefined;

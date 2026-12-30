@@ -21,13 +21,9 @@ test(
         },
       ],
     };
-    await t3.project("demo", { "calculations.ipynb": JSON.stringify(notebook) });
+    await t3.project("demo");
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await screen.getByTestId("composer-editor").waitFor();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("calculations.ipynb");
-    await screen.getByRole("option", "calculations.ipynb", { exact: false }).tap();
+    await t3.previewAttachment("calculations.ipynb", JSON.stringify(notebook));
     const cell = screen.getByRole("region", "Cell 1");
     const languageLabel = cell.getByText(/^.+ · 1$/);
     await languageLabel.waitFor({ timeout: 120_000 });

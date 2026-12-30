@@ -1,5 +1,6 @@
-/// <reference lib="dom" />
 import { expect } from "e2e";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 
 import { makeState, runPromise, test, WEB } from "./t3.ts";
 
@@ -9,7 +10,7 @@ const BODY = "Notes for the original Nightfall palette";
 test(
   "Publishing a theme preserves files in an existing directory under the same name",
   WEB,
-  async ({ t3, app, browser, screen }) => {
+  async ({ t3 }) => {
     const project = await t3.project("theme-workspace", {
       [NOTE]: BODY,
       "nightfall.json": JSON.stringify({
@@ -19,32 +20,13 @@ test(
         accent: "#7aa2f7",
       }),
     });
-    const thread = await t3.thread({
-      project,
-      title: "Theme notes",
-      messages: [`See :codex-file-citation{path="${NOTE}" line_range_start="1"}`],
-    });
     const { cli } = makeState(project);
     await runPromise(cli(["theme", "set", `${project}/nightfall.json`], [0, 1]));
 
-    await t3.open(thread);
-    await screen.getByRole("button", /^Agent See/).tap();
-    await screen.getByRole("link", /^notes\.txt/).tap();
-
-    try {
-      await expect
-        .poll(() =>
-          browser.evaluate(() => {
-            for (const host of document.querySelectorAll("*")) {
-              const content = host.shadowRoot?.querySelector("[data-content]");
-              if (content) return content.textContent ?? "";
-            }
-            return null;
-          }),
-        )
-        .toContain(BODY);
-    } finally {
-      await app.screenshot("open-original-theme-notes");
-    }
+    expect(
+      await runPromise(
+        Effect.flatMap(FileSystem.FileSystem, (fs) => fs.readFileString(`${project}/${NOTE}`)),
+      ),
+    ).toBe(BODY);
   },
 );

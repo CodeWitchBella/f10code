@@ -127,6 +127,29 @@
       ]
     },
     {
+      "bundles": ["gateway"],
+      "includeInBundles": ["web"],
+      "license": "Apache-2.0, BSD-3-Clause, CDLA-Permissive-2.0, ISC, MIT, MIT-0, Unlicense",
+      "name": "f10-gateway (str0m, aws-lc-rs, rustls and other Rust crates)",
+      "noticeFile": "third-party-licenses/gateway/NOTICES.txt",
+      "sourceUrl": "https://github.com/CodeWitchBella/f10code/tree/main/nix/f10-rtc-native/gateway"
+    },
+    {
+      "bundles": ["vm"],
+      "includeInBundles": ["web"],
+      "license": "0BSD, Apache-2.0, BSD-2-Clause, BSD-3-Clause, GPL-2.0-only, ISC, LGPL-2.1-or-later, LLVM-exception, Linux-syscall-note, MIT, MIT-0, Unlicense, Zlib, libselinux-1.0",
+      "name": "VM files: Linux kernel, Firecracker, bwrap, f10-vm-launch (and what they link)",
+      "noticeFile": "third-party-licenses/vm/NOTICES.txt",
+      "sourceUrl": "https://github.com/CodeWitchBella/f10code/tree/main/nix"
+    },
+    {
+      "bundles": ["android", "mobile"],
+      "license": "Apache-2.0, BSD-3-Clause, ISC, MIT, MIT-0, Unlicense",
+      "name": "F10 RTC native library (str0m, aws-lc-rs and other Rust crates)",
+      "noticeFile": "apps/mobile/modules/f10-rtc/NOTICES.txt",
+      "sourceUrl": "https://github.com/CodeWitchBella/f10code/tree/main/nix/f10-rtc-native"
+    },
+    {
       "bundles": ["android", "assets", "ios", "mobile", "web"],
       "license": "MIT",
       "name": "libghostty-vt",
@@ -149,6 +172,27 @@
         {
           "licenseId": "Apache-2.0",
           "copyrights": ["Copyright 2009, 2010, 2013 Andr\u00e9 Berg"]
+        }
+      ]
+    },
+    {
+      "bundles": ["android", "mobile"],
+      "license": "Apache-2.0 AND BSD-3-Clause",
+      "name": "zxing-cpp",
+      "version": "3.2.2",
+      "sourceUrl": "https://github.com/zxing-cpp/zxing-cpp",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "copyrights": [
+            "Copyright 2016 Nu-book Inc.",
+            "Copyright 2016 ZXing authors",
+            "Copyright 2019 Axel Waggershauser"
+          ]
+        },
+        {
+          "licenseId": "BSD-3-Clause",
+          "copyrights": ["Copyright (C) 2022 gitlost (libzueci)"]
         }
       ]
     },

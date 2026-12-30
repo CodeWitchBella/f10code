@@ -7,7 +7,10 @@ import { runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Refreshing a merge request worktree leaves a branch switched during the refresh alone",
-  WEB,
+  {
+    ...WEB,
+    skip: "A pull request checkout starts a new VM, so it never refreshes a worktree that is already there.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
       "t3.json": JSON.stringify({ defaultThreadEnvMode: "local" }),
@@ -86,7 +89,7 @@ test(
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first()
       .click();
-    await screen.getByPlaceholder("Search refs...").fill("#42");
+    await screen.getByPlaceholder("Search branches...").fill("#42");
     const checkout = /Checkout (?:merge|pull|change) request/i;
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);

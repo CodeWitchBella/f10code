@@ -1,8 +1,9 @@
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB, requireVm } from "./t3.ts";
 
 test("Enter restores the highlighted saved prompt", WEB, async ({ t3, app, screen, browser }) => {
+  await requireVm();
   await t3.project("demo");
   await t3.open();
 

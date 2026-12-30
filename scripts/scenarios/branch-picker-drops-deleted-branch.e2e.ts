@@ -2,13 +2,13 @@
 import { expect } from "e2e";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { DRAFT_IN_FOLDER, runPromise, test, WEB } from "./t3.ts";
 
 test(
   "Reopening the branch picker drops a branch deleted outside T3 Code",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    const project = await t3.project("demo");
+    const project = await t3.project("demo", DRAFT_IN_FOLDER);
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: project }));
     await git("branch", "old-feature");
 
@@ -19,7 +19,7 @@ test(
       WebSocket.prototype.send = function (data) {
         if (typeof data === "string") {
           for (const request of [JSON.parse(data)].flat()) {
-            if (request?.tag === "vcs.listRefs" && request.payload?.refresh === true) {
+            if (request?.tag === "vcs.listRefs" && request.payload?.fetch === true) {
               refreshRequests.add(String(request.id));
             }
           }

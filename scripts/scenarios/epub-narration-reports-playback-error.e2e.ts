@@ -48,13 +48,9 @@ test(
   "An EPUB narration decoding error after playback starts is shown in the preview",
   WEB,
   async ({ t3, app, screen, browser }) => {
-    const project = await t3.project("demo", { "read-along.epub": await readAlongBook() });
-    const thread = await t3.thread({ project, title: "Read a book", messages: ["Start"] });
-    await t3.open(thread);
-    await screen.getByText("fixture turn complete", { exact: false }).waitFor();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("read-along.epub");
-    await screen.getByRole("option", "read-along.epub", { exact: false }).tap();
+    await t3.project("demo");
+    await t3.open();
+    await t3.previewAttachment("read-along.epub", await readAlongBook());
     const read = screen.getByRole("button", "Read aloud");
     // Cold dev servers can reload while optimizing the EPUB worker.
     await read.waitFor({ timeout: 120_000 });

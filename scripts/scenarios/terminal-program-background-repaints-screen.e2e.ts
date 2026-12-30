@@ -1,10 +1,8 @@
 /// <reference lib="dom" />
 // The DOM lib types the function this scenario runs in the page.
 import { expect } from "e2e";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 
-import { runPromise, test, WEB } from "./t3.ts";
+import { readGuestFile, test, WEB } from "./t3.ts";
 
 // A raw-mode process prints rows, then on `b` sets the default background with OSC 11.
 const PROGRAM = String.raw`import { writeFileSync } from "node:fs";
@@ -32,13 +30,7 @@ test(
     await browser.emulateMedia({ colorScheme: "dark" });
     const project = await t3.project("colors", { "program.mjs": PROGRAM });
     const thread = await t3.thread({ project, title: "Colors", messages: ["hello"] });
-    const read = (file: string) =>
-      runPromise(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          return yield* fs.readFileString(`${project}/${file}`);
-        }).pipe(Effect.orElseSucceed(() => "")),
-      );
+    const read = (file: string) => readGuestFile(app.baseUrl ?? "", thread, file);
     await t3.open(thread);
     await screen.getByRole("button", "Toggle terminal drawer").tap();
     const terminal = screen.getByLabel("Terminal input");
@@ -48,7 +40,7 @@ test(
       .poll(
         async () => {
           await terminal.focus();
-          await browser.keyboard.type(`echo ready > '${project}/shell-ready'`);
+          await browser.keyboard.type("echo ready > shell-ready");
           await browser.keyboard.press("Enter");
           return read("shell-ready");
         },
@@ -57,7 +49,7 @@ test(
       .toBe("ready\n");
 
     await terminal.focus();
-    await browser.keyboard.type(`'${process.execPath}' '${project}/program.mjs'`);
+    await browser.keyboard.type("node program.mjs");
     await browser.keyboard.press("Enter");
     await expect.poll(() => read("state"), { timeout: 15_000 }).toBe("ready");
     await app.screenshot("before-background");

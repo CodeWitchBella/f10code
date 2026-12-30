@@ -12,7 +12,7 @@ declare global {
 
 test(
   "Closing an editor retries the newest draft if its first write fails",
-  WEB,
+  { ...WEB, skip: "The Files panel only reads a VM's files, so there is no editor that saves." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", { "notes.txt": "Original notes" });
     const thread = await t3.thread({ project, title: "Edit notes", messages: ["Start"] });

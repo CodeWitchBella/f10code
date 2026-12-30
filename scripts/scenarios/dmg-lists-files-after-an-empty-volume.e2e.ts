@@ -97,13 +97,10 @@ ${table.toString("base64")}
 test(
   "A disk image preview finds files after an empty HFS+ volume",
   WEB,
-  async ({ t3, app, browser, screen }) => {
-    await t3.project("demo", { "installer.dmg": diskImage() });
+  async ({ t3, app, screen }) => {
+    await t3.project("demo");
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("installer.dmg");
-    await screen.getByRole("option", "installer.dmg", { exact: false }).tap();
+    await t3.previewAttachment("installer.dmg", diskImage());
 
     try {
       await expect(screen.getByRole("button", "Demo.app", { exact: true })).toBeVisible();

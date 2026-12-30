@@ -6,7 +6,10 @@ const FILE = "quarterly-figures.md";
 
 test(
   "The file citation tooltip shows the size even after workspace search finds the file",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread's chat shows file links and citations as plain labels, so none can open a file.",
+  },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", { [FILE]: "x".repeat(2048) });
     const thread = await t3.thread({

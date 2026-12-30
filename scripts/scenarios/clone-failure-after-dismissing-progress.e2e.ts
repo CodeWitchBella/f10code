@@ -34,6 +34,8 @@ test(
           ),
         ),
       );
+      // Left behind, its failure notification covers the next scenario's window.
+      t3.trackProject(projectId);
       const name = "pending-clone";
       const origin = app.baseUrl ?? "";
       await t3.open(thread);

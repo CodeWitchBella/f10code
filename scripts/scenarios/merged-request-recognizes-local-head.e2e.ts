@@ -7,7 +7,7 @@ import { run } from "./shell.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
 test(
-  "A merged request recognizes a local branch already at its recorded head",
+  "A merged request recognizes a branch still at its recorded head",
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo", {
@@ -40,10 +40,8 @@ test(
       );
     await commit("Head at merge");
     const mergeRequestHead = (await git("rev-parse", "HEAD")).stdout.trim();
-    await git("switch", "-c", "later-work");
-    await commit("Work after merge");
     // The host no longer advertises refs/merge-requests/42/head.
-    await git("push", upstream, "HEAD:refs/heads/review-source");
+    await git("push", upstream, "review-source");
     await git("switch", "main");
     await git("merge", "--ff-only", "review-source");
     await git("push", upstream, "main");
@@ -71,7 +69,7 @@ test(
       .locator('[data-slot="combobox-trigger"][aria-label^="Branch:"]:visible')
       .first()
       .click();
-    await screen.getByPlaceholder("Search refs...").fill("#42");
+    await screen.getByPlaceholder("Search branches...").fill("#42");
     const checkout = /Checkout (?:merge|pull|change) request/i;
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
@@ -84,12 +82,12 @@ test(
       }).observe(document.body, { childList: true, characterData: true, subtree: true });
       return null;
     });
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
+    await dialog.getByRole("button", "New thread", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
-    const checkedOut = (await git("worktree", "list", "--porcelain")).stdout;
-    if (!checkedOut.includes(`HEAD ${mergeRequestHead}\nbranch refs/heads/review-source\n`)) {
-      throw new Error("The new worktree did not check out the recorded merge request head");
+    const branch = (await git("rev-parse", "refs/heads/review-source")).stdout.trim();
+    if (branch !== mergeRequestHead) {
+      throw new Error("The branch is not at the recorded merge request head");
     }
     await app.screenshot("merged-request-head-already-local");
     expect(await browser.evaluate(() => "offHeadWarning" in document.body.dataset)).toBe(false);

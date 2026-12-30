@@ -84,7 +84,9 @@ test(
     const restore = await runPromise(exhaustFileDescriptors(pid));
     try {
       await toggle.tap();
-      await expect.poll(terminalText, { timeout: 15_000 }).toContain("Failed to spawn PTY process");
+      await expect
+        .poll(terminalText, { timeout: 15_000 })
+        .toMatch(/exec in the VM for thread .* failed/);
     } finally {
       await runPromise(restore);
     }
@@ -93,7 +95,9 @@ test(
     await toggle.tap();
     await expect(terminal).toBeHidden();
     await toggle.tap();
-    await expect.poll(terminalText, { timeout: 15_000 }).toContain("Failed to spawn PTY process");
+    await expect
+      .poll(terminalText, { timeout: 15_000 })
+      .toMatch(/exec in the VM for thread .* failed/);
     await app.screenshot("after-reopen");
   },
 );

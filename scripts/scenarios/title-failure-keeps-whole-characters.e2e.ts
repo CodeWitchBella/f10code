@@ -16,7 +16,10 @@ exit 1
 
 test(
   "A long title regeneration failure ends without a broken character",
-  WEB,
+  {
+    ...WEB,
+    skip: "A VM thread is titled by its own model in the VM, so a failing Codex on this machine is never asked.",
+  },
   async ({ t3, app, browser, screen }) => {
     const { fakeCodex, settingsPath, originalSettings } = await runPromise(
       Effect.gen(function* () {

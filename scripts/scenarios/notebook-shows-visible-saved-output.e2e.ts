@@ -28,16 +28,20 @@ const lastOutput = '[data-notebook-output="0-16"]';
 test(
   "A visible saved notebook output renders when earlier outputs have scrolled above it",
   WEB,
-  async ({ t3, app, screen, browser }) => {
-    const project = await t3.project("demo", { "results.ipynb": JSON.stringify(notebook) });
+  async ({ t3, app, browser, screen }) => {
+    const project = await t3.project("demo");
     const thread = await t3.thread({ project, title: "Review results", messages: ["Start"] });
     await browser.setViewport({ width: 1440, height: 1080 });
     await t3.open(thread);
-    await screen.getByText("fixture turn complete", { exact: false }).waitFor();
 
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("results.ipynb");
-    await screen.getByRole("option", "results.ipynb", { exact: false }).tap();
+    // Only a sent attachment opens in the panel, which is as tall as the window.
+    await t3.attachFile("results.ipynb", JSON.stringify(notebook));
+    await screen.getByTestId("composer-editor").tap();
+    await browser.keyboard.press("Enter");
+    await screen
+      .getByText("second fixture turn complete", { exact: false })
+      .waitFor({ timeout: 120_000 });
+    await screen.getByRole("button", "Preview results.ipynb").tap();
     await browser.locator(lastOutput).waitFor({ state: "attached", timeout: 120_000 });
 
     // Leave room for the final output and fewer than sixteen preceding outputs.

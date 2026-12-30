@@ -11,7 +11,7 @@ const chmod = (path: string, mode: number) =>
 
 test(
   "A saved file shows a later external edit after its post-save read failed",
-  WEB,
+  { ...WEB, skip: "The Files panel only reads a VM's files, so there is no editor that saves." },
   async ({ t3, app, browser, screen }) => {
     // Logs each file RPC's outcome in order, so the test can wait for the read after the save.
     await browser.addInitScript(() => {

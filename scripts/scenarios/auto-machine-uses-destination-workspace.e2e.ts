@@ -2,23 +2,21 @@ import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { run } from "./shell.ts";
-import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { addSshRemote, SSH_ORIGIN } from "./ssh-remote.ts";
+import { DRAFT_IN_FOLDER, makeState, rpcClient, runPromise, test, WEB, requireVm } from "./t3.ts";
 
 test(
   "Automatic machine selection uses the chosen project's workspace default",
   WEB,
   async ({ t3, app, screen, browser }) => {
-    const repository = {
-      ".git/config": '[remote "origin"]\n\turl = https://github.com/scenario/demo.git\n',
-    };
-    await t3.project("demo", repository);
+    await requireVm();
+    await addSshRemote(await t3.project("demo", { ...SSH_ORIGIN, ...DRAFT_IN_FOLDER }));
     const second = makeState(SECOND_HOME);
     const server = startSecondServer(app.baseUrl ?? "");
     try {
       const { host, token } = await server.ready;
-      const remoteProject = await second.state.project("demo", repository);
-      await runPromise(run("git", ["branch", "-m", "remote-base"], { cwd: remoteProject }));
+      const remoteProject = await second.state.project("demo", SSH_ORIGIN);
+      await addSshRemote(remoteProject);
       await runPromise(
         Effect.scoped(
           Effect.gen(function* () {
@@ -30,7 +28,7 @@ test(
 
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
-      await workspace.getByText("Current checkout").waitFor({ timeout: 60_000 });
+      await workspace.getByText("Existing branch").waitFor({ timeout: 60_000 });
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
       await app.open("/settings/connections");
@@ -48,12 +46,8 @@ test(
       await app.open(draftPath);
       const runOn = screen.getByRole("combobox", "Run on", { exact: true });
       await runOn.getByText("Auto balance", { exact: true }).waitFor({ timeout: 60_000 });
-      await screen
-        .getByRole("combobox", /^Branch: (From )?remote-base/)
-        .first()
-        .waitFor({ timeout: 60_000 });
+      await expect(workspace).toHaveText("New branch", { timeout: 60_000 });
       await app.screenshot("workspace-after-auto-machine-selection");
-      await expect(workspace).toHaveText("New worktree");
     } finally {
       await server.stop();
     }

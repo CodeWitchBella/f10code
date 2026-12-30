@@ -5,7 +5,7 @@ import { test, WEB } from "./t3.ts";
 
 test(
   "Finishing a workspace move leaves another thread's move dialog open",
-  WEB,
+  { ...WEB, skip: '"Move to project" is not available in VM threads.' },
   async ({ t3, app, browser, screen }) => {
     const source = await t3.project("Source");
     await t3.project("Destination");

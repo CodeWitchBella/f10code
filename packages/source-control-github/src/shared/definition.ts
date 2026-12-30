@@ -1,5 +1,6 @@
 import { makeProviderSettingsSchema } from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,
@@ -59,6 +60,30 @@ export const APP_SIGN_IN: SourceControlAppSignIn = {
   revokeUrl: "https://github.com/settings/apps/authorizations",
 };
 
+/** Pre-fills GitHub's fine-grained token form. It has no parameter for repository access. */
+const NEW_TOKEN_PARAMS = new URLSearchParams({
+  name: PRODUCT_NAME,
+  description: `Pull requests, issues and checks in ${PRODUCT_NAME}`,
+  expires_in: "none",
+  contents: "write",
+  pull_requests: "write",
+  issues: "write",
+  // Write covers re-running jobs and approving workflow runs.
+  actions: "write",
+  statuses: "read",
+  // GitHub refuses to merge pull requests that edit workflow files without it.
+  workflows: "write",
+  // Creates repositories.
+  administration: "write",
+}).toString();
+
+// `repo` covers contents, pull requests, issues, statuses, Actions and creating repositories;
+// `read:org` lets gh list organization repositories and teams.
+const NEW_CLASSIC_TOKEN_PARAMS = new URLSearchParams({
+  description: PRODUCT_NAME,
+  scopes: "repo,workflow,read:org",
+}).toString();
+
 export const settings = makeProviderSettingsSchema(hostCredentialSettingsFields);
 export type GitHubSettings = typeof settings.Type;
 
@@ -74,7 +99,9 @@ export const definition = defineSourceControl({
     loginCommand: "gh auth login",
     tokenEnvVar: "GH_TOKEN",
     tokenAccess: "read and write access to pull requests and contents",
-    newTokenUrl: (host) => `https://${host}/settings/personal-access-tokens/new`,
+    newTokenUrl: (host) =>
+      `https://${host}/settings/personal-access-tokens/new?${NEW_TOKEN_PARAMS}`,
+    newClassicTokenUrl: (host) => `https://${host}/settings/tokens/new?${NEW_CLASSIC_TOKEN_PARAMS}`,
     appSignIn: APP_SIGN_IN,
     accountRules: true,
   },

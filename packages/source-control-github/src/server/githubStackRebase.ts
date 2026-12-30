@@ -1,3 +1,5 @@
+import { blockedGitCommand } from "@t3tools/shared/hostGit";
+import { hostGitRefusalEnglish } from "@t3tools/shared/hostGitRefusal";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Redacted from "effect/Redacted";
@@ -24,10 +26,17 @@ export class GitHubStackRebaseConflictError extends Schema.TaggedError<GitHubSta
 
 export class GitHubStackRebaseGitError extends Schema.TaggedError<GitHubStackRebaseGitError>()(
   "GitHubStackRebaseGitError",
-  { step: Schema.String, number: Schema.Int, completed: Schema.Int, cause: Schema.Defect() },
+  {
+    step: Schema.String,
+    number: Schema.Int,
+    completed: Schema.Int,
+    /** Why, when the user can do something about it. */
+    reason: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {
   override get message(): string {
-    return `Stack rebase stopped at PR #${this.number} while ${this.step}. ${this.completed} layers were rebased.`;
+    return `Stack rebase stopped at PR #${this.number} while ${this.step}. ${this.completed} layers were rebased.${this.reason === undefined ? "" : ` ${this.reason}`}`;
   }
 }
 
@@ -137,6 +146,15 @@ export const cascadeRebaseStack = Effect.fn("cascadeRebaseStack")(function* (inp
         Effect.orElseSucceed(() => false),
       );
       yield* git(["rebase", "--abort"], true).pipe(Effect.ignore);
+      const blocked = blockedGitCommand(rebase.stderr);
+      if (blocked !== undefined) {
+        return yield* new GitHubStackRebaseGitError({
+          step: "rebasing",
+          number: layer.number,
+          completed: index,
+          reason: hostGitRefusalEnglish(blocked),
+        });
+      }
       if (unmerged)
         return yield* new GitHubStackRebaseConflictError({
           number: layer.number,

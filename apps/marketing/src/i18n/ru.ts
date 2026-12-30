@@ -14,7 +14,6 @@ export const ru: Messages = {
     githubStars: "{stars} звёзд на GitHub",
     language: "Язык",
     mitLicensed: "Лицензия MIT",
-    iosApp: "Приложение для iOS",
     androidApp: "Приложение для Android",
     terms: "Условия",
     privacy: "Конфиденциальность",
@@ -29,7 +28,6 @@ export const ru: Messages = {
     downloadForMac: "Скачать для macOS",
     downloadForWindows: "Скачать для Windows",
     downloadForLinux: "Скачать для Linux",
-    downloadForIos: "Скачать для iOS",
     downloadForAndroid: "Скачать для Android",
     desktop: "Компьютер",
     heroSource: "Украдите наш код",
@@ -72,7 +70,7 @@ export const ru: Messages = {
   download: {
     title: "Скачать T3 Code для macOS, Windows и Linux | T3 Code",
     description:
-      "Скачайте официальное десктопное приложение T3 Code для macOS, Windows или Linux либо приложения для iOS и Android. Единственный официальный сайт для загрузки: t3.codes.",
+      "Скачайте официальное десктопное приложение T3 Code для macOS, Windows или Linux либо приложение для Android. Единственный официальный сайт для загрузки: t3.codes.",
     breadcrumb: "Скачать",
     heading: "Скачать T3 Code",
     channelLabel: "Канал релизов",
@@ -83,7 +81,6 @@ export const ru: Messages = {
     linuxNote:
       "Для обновления из приложения установите пакет .deb или запускайте файл AppImage напрямую. Распакованные копии не могут обновляться самостоятельно.",
     mobile: "Мобильные приложения",
-    iphoneIpad: "iPhone и iPad",
     terminal: "Терминал",
     tryOnce: "Или попробуйте без установки:",
     allBuilds: "Все сборки на {link}",

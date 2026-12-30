@@ -31,7 +31,10 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "ACP sign-in errors keep whole characters when shortened",
-  WEB,
+  {
+    ...WEB,
+    skip: "Settings lists an ACP agent as unavailable, because threads run only Claude, in a VM.",
+  },
   async ({ t3, app, screen }) => {
     const instanceId = ProviderInstanceId.make("demo-sign-in-agent");
     const project = await t3.project("demo", { "sign-in-agent.mjs": ACP });

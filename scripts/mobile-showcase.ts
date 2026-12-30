@@ -29,6 +29,7 @@ import showcaseConfig, {
   SHOWCASE_THEMES,
   type ShowcaseTheme,
 } from "./mobile-showcase.config.ts";
+import { harnessMetroEnv } from "./lib/harness-metro.ts";
 import {
   SHOWCASE_ENVIRONMENTS,
   SHOWCASE_PROJECTS,
@@ -38,8 +39,8 @@ import {
 
 const REPO_ROOT = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 const MOBILE_ROOT = NodePath.join(REPO_ROOT, "apps/mobile");
-const ANDROID_PACKAGE = "com.t3tools.t3code";
-const APP_SCHEME = "t3code";
+const ANDROID_PACKAGE = "app.f10code.mobile";
+const APP_SCHEME = "f10code";
 // Manifest flags update expo-dev-launcher preferences before loading, hiding dev chrome in captures.
 const DEV_CLIENT_LAUNCH_FLAGS = "disableOnboarding=1&disableFab=1&disableAutoLaunch=1";
 const IOS_READY_FILENAME = "T3ShowcaseReadyScene";
@@ -750,6 +751,7 @@ function startMetro(config: ShowcaseConfig): NodeChildProcess.ChildProcess {
       env: {
         ...MOBILE_BUILD_ENV,
         EXPO_PUBLIC_SHOWCASE: "1",
+        ...harnessMetroEnv(MOBILE_ROOT),
       },
     },
   );

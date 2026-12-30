@@ -40,7 +40,7 @@ const transcript = [
 
 test(
   "An ACP answer still shows after the agent continues and the turn collapses",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, screen }) => {
     const replayAgent = await NodeFSP.readFile(
       new URL("../../apps/server/scripts/dev-replay-agent.ts", import.meta.url),

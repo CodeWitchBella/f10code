@@ -8,11 +8,16 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
-import * as Path from "effect/Path";
 
 import { APP_DIR, T3_HOME } from "../e2e.config.ts";
 import { ScenarioError } from "./shell.ts";
-import { prepareHome, SCENARIO_MACHINE_ENV, start } from "./start-app.ts";
+import {
+  copyVmImage,
+  prepareHome,
+  SCENARIO_MACHINE_ENV,
+  scenarioCommandEnv,
+  start,
+} from "./start-app.ts";
 
 export const SECOND_HOME = `${T3_HOME}-second-environment`;
 
@@ -22,11 +27,11 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
   devUrl: string,
   paired: (target: { readonly host: string; readonly token: string }) => void,
 ) {
-  const path = yield* Path.Path;
   const node = yield* HostProcess.ExecutablePath;
   const hostEnvironment = yield* HostProcess.Environment;
   const port = yield* (yield* NetService.NetService).reserveLoopbackPort();
   yield* prepareHome(SECOND_HOME);
+  yield* copyVmImage(T3_HOME, SECOND_HOME);
   const token = yield* Deferred.make<string>();
   const server = yield* start({
     cwd: APP_DIR,
@@ -44,8 +49,11 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
       devUrl,
     ],
     env: {
-      PATH: `${path.join(SECOND_HOME, "bin")}:${hostEnvironment.PATH ?? ""}`,
+      ...(yield* scenarioCommandEnv(SECOND_HOME)),
       HOME: hostEnvironment.HOME,
+      // Its VMs are units of the user's systemd.
+      XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+      DBUS_SESSION_BUS_ADDRESS: hostEnvironment.DBUS_SESSION_BUS_ADDRESS,
       T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
       ...SCENARIO_MACHINE_ENV,
     },

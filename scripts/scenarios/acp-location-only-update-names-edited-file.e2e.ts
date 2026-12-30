@@ -41,7 +41,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 
 test(
   "A running ACP edit names the file a location-only tool_call_update reports",
-  WEB,
+  { ...WEB, skip: "Its thread needs an ACP agent, and threads run only Claude, in a VM." },
   async ({ t3, app, screen }) => {
     const project = await t3.project("demo", { [`src/${FILE}`]: "export {};\n" });
     const script = NodePath.join(project, "location-acp.mjs");

@@ -40,7 +40,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
 test(
   "A failed history import protects the native session once its T3 thread exists",
-  WEB,
+  {
+    ...WEB,
+    skip: "Settings lists an ACP agent as unavailable, because threads run only Claude, in a VM.",
+  },
   async ({ t3, app, screen }) => {
     const instanceId = ProviderInstanceId.make("scenario-failed-import-agent");
     const project = await t3.project("demo", { "session-agent.mjs": ACP });

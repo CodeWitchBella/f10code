@@ -9,13 +9,10 @@ Closing note\par}`;
 test(
   "An empty RTF formatting group does not start another page",
   WEB,
-  async ({ t3, app, screen, browser }) => {
-    await t3.project("demo", { "chapters.rtf": CHAPTERS });
+  async ({ t3, app, browser }) => {
+    await t3.project("demo");
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("chapters.rtf");
-    await screen.getByRole("option", "chapters.rtf", { exact: false }).tap();
+    await t3.previewAttachment("chapters.rtf", CHAPTERS);
 
     const document = browser.frameLocator('iframe[title^="chapters.rtf"]');
     const body = document.locator("body");

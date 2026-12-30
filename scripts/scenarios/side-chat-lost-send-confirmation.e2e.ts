@@ -12,7 +12,7 @@ declare global {
 
 test(
   "An accepted side chat does not come back as an unsent prompt after reconnecting",
-  WEB,
+  { ...WEB, skip: "Side chats are not available in VM threads." },
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
     await t3.open();

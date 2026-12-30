@@ -35,7 +35,7 @@ test(
   "A slow DOCX contents link stays cancelled after scrolling away and back",
   WEB,
   async ({ t3, app, browser, screen }) => {
-    await t3.project("demo", { "guide.docx": await documentWithContents() });
+    await t3.project("demo");
     await browser.addInitScript(() => {
       const postMessage = Worker.prototype.postMessage;
       let worker: Worker | undefined;
@@ -71,10 +71,7 @@ test(
       };
     });
     await t3.open();
-    await screen.getByRole("button", "New thread in demo", { exact: true }).tap();
-    await browser.keyboard.press("Control+p");
-    await screen.getByPlaceholder("Search files…").fill("guide.docx");
-    await screen.getByRole("option", "guide.docx", { exact: false }).tap();
+    await t3.previewAttachment("guide.docx", await documentWithContents());
     await browser.locator('html[data-docx-layout-held="true"]').waitFor({
       state: "attached",
       timeout: 40_000,
