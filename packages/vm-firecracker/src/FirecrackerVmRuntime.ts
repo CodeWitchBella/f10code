@@ -62,6 +62,7 @@ import {
   sendCtrlAltDel,
   setVmPaused,
   SETUP_BUILD_BOOT_ARGS,
+  SETUP_HOME_BOOT_ARG,
   SETUP_LAYER_BOOT_ARGS,
   startGuest,
   type VmSnapshotFiles,
@@ -94,6 +95,7 @@ import {
 import {
   makeProjectLayers,
   ProjectLayerError,
+  type ProjectSetupScript,
   sanitizeGuestOutput,
   THREAD_LAYER_FILE,
   THREAD_SETUP_FILE,
@@ -217,7 +219,8 @@ const OPEN_PTY_TIMEOUT = Duration.seconds(10);
 const SETUP_OUTPUT_TAIL = 4096;
 // The setup VM's agent runs commands as root (`t3-setup-generator`).
 const SETUP_ENV: Readonly<Record<string, string>> = {
-  HOME: "/root",
+  // The agent's: what a setup installs or caches there is where the agent's tools look.
+  HOME: VM_GUEST_HOME,
   USER: "root",
   LOGNAME: "root",
   SHELL: "/bin/bash",
@@ -276,6 +279,7 @@ const IN_DIRECTORY = {
   userConfig: "user-config.sqfs",
   layer: THREAD_LAYER_FILE,
   setup: THREAD_SETUP_FILE,
+  setupHome: "home.img",
   dataDisk: "data.ext4",
   run: "run",
   vsock: `run/${RUN_SOCKETS.vsock}`,
@@ -288,7 +292,7 @@ const IN_DIRECTORY = {
 
 /**
  * What an isolated VM's uid gets in its directory while it runs. Never its boot links, layer or
- * setup image: those are store files other VMs link too, readable by anyone who can reach them.
+ * setup images: those are store files other VMs link too, readable by anyone who can reach them.
  */
 export const vmFilesIn = (directory: string): VmFiles => {
   const inDirectory = (relative: string) => `${directory}/${relative}`;
@@ -316,6 +320,7 @@ const IN_VM = {
   userConfig: inVm(IN_DIRECTORY.userConfig),
   layer: inVm(IN_DIRECTORY.layer),
   setup: inVm(IN_DIRECTORY.setup),
+  setupHome: inVm(IN_DIRECTORY.setupHome),
   dataDisk: inVm(IN_DIRECTORY.dataDisk),
   vsock: inVm(IN_DIRECTORY.vsock),
   serialLog: inVm(IN_DIRECTORY.serialLog),
@@ -367,6 +372,11 @@ interface ThreadPaths {
   readonly layer: string;
   /** The thread's setup image, made over the image the VM boots; absent without a setup. */
   readonly setup: string;
+  /**
+   * The setup image its disk was made with, whose home folder the disk's own is an overlay over.
+   * Like the layer it never changes while the disk is there, whatever becomes of `setup`.
+   */
+  readonly setupHome: string;
   readonly bootLinks: Readonly<Record<(typeof BOOT_LINKS)[number], string>>;
   readonly serialLog: string;
   readonly firecrackerLog: string;
@@ -477,12 +487,15 @@ const setupMissing = (cause: unknown): VmSetupMissing => {
   if (cause.step === "fetch") return { reason: "repository-unavailable" };
   if (cause.step !== "setup") return { reason: "other" };
   const reason = cause.setupProblem ?? "other";
+  // Without output of the setup's own, what the host found says more than the reason alone.
+  const output =
+    cause.output || (reason === "file-invalid" || reason === "other" ? cause.reason : undefined);
   return {
     reason,
     ...(reason === "script-failed" && cause.exitCode !== undefined
       ? { exitCode: cause.exitCode }
       : {}),
-    ...(cause.output ? { output: cause.output } : {}),
+    ...(output ? { output } : {}),
   };
 };
 
@@ -779,6 +792,7 @@ const make = Effect.gen(function* () {
       dataDisk: inDirectory(IN_DIRECTORY.dataDisk),
       layer: inDirectory(IN_DIRECTORY.layer),
       setup: inDirectory(IN_DIRECTORY.setup),
+      setupHome: inDirectory(IN_DIRECTORY.setupHome),
       bootLinks: {
         kernel: inDirectory(IN_DIRECTORY.kernel),
         rootfs: inDirectory(IN_DIRECTORY.rootfs),
@@ -1766,10 +1780,9 @@ const make = Effect.gen(function* () {
   }, Effect.scoped);
 
   /**
-   * Makes a project's setup image in a VM of its own, never on the host: as root over the image
-   * and `workspace`, a checkout of one commit, with `vmId`'s allowlist and credentials.
-   * The guest writes the image of what it changed to a drive of its own; the host only cuts that
-   * file to the length the guest reports and hands it, unread, to the project's later guests.
+   * Makes a project's setup image in a VM of its own, with `vmId`'s allowlist and credentials. The
+   * guest writes it to a drive of its own; the host cuts that file to the length the guest reports
+   * and never reads it.
    */
   const runSetup = Effect.fn("VmRuntime.runSetup")(function* (input: {
     readonly vmId: VmId;
@@ -1780,7 +1793,7 @@ const make = Effect.gen(function* () {
     readonly launch: VmLaunch;
     /** In the store's build directory, as `output` is. */
     readonly workspace: string;
-    readonly script: string | undefined;
+    readonly scripts: ReadonlyArray<ProjectSetupScript>;
     readonly output: string;
   }) {
     const { home, settings } = input;
@@ -1918,22 +1931,22 @@ const make = Effect.gen(function* () {
       if (version !== GuestAgent.GUEST_AGENT_PROTOCOL) return yield* notBooted;
 
       yield* Effect.logInfo("Running a project's VM setup", { vmId: input.vmId });
-      const ran = yield* runAsRoot(
-        agent,
-        ["/usr/local/sbin/t3-setup", "run"],
-        input.script ?? "",
+      const running = yield* Effect.forEach(
+        input.scripts,
+        ({ name, script }) =>
+          runAsRoot(agent, ["/usr/local/sbin/t3-setup", "run", name], script).pipe(
+            Effect.filterOrFail(
+              ({ code }) => code === 0,
+              ({ code, output }) =>
+                failed({ setupProblem: "script-failed", output, exitCode: code }),
+            ),
+          ),
+        { discard: true },
       ).pipe(Effect.timeoutOption(SETUP_TIMEOUT));
-      if (Option.isNone(ran)) {
+      if (Option.isNone(running)) {
         return yield* failed({
           setupProblem: "timed-out",
           reason: `it was still running after ${Duration.format(SETUP_TIMEOUT)}`,
-        });
-      }
-      if (ran.value.code !== 0) {
-        return yield* failed({
-          setupProblem: "script-failed",
-          output: ran.value.output,
-          exitCode: ran.value.code,
         });
       }
       const capturing = yield* runAsRoot(agent, ["/usr/local/sbin/t3-setup", "capture"], "").pipe(
@@ -2120,10 +2133,9 @@ const make = Effect.gen(function* () {
     );
     /** The image an existing disk's setup must be made over before the disk's next cold boot. */
     let remakeOver: string | undefined;
-    // The layer link first: an overlay is only valid over the layer it was made over, so a disk
-    // never exists without its link, and the link never changes while the disk does. The setup
-    // image is the root's lower layer, whose overlay keeps nothing: it can change at a cold boot,
-    // and must when the image did, since it is only valid over the image it was made over.
+    // An overlay is only valid over the lower layer it was made over. So a disk never exists without
+    // its links to the layer and to the setup under its home, and they stay as long as it does.
+    // `setup` is under the root, whose overlay keeps nothing: it changes with the image it is over.
     if (createdDisk || hasSetup) {
       yield* Effect.gen(function* () {
         const image = yield* imageIdentity(files.rootfs);
@@ -2131,6 +2143,9 @@ const make = Effect.gen(function* () {
           const from = yield* repository;
           yield* home.layers.link({ repository: from, target: paths.layer, tools });
           yield* linkSetup(from, image);
+          // Left by a disk creation that never finished: no disk uses it.
+          yield* fs.remove(paths.setupHome, { force: true });
+          if (yield* exists(paths.setup)) yield* fs.link(paths.setup, paths.setupHome);
           yield* createDisk(paths, tools, settings.diskGib);
         } else if (!(yield* home.layers.setupMadeOver({ target: paths.setup, image }))) {
           remakeOver = image;
@@ -2156,7 +2171,13 @@ const make = Effect.gen(function* () {
       Effect.map((linked) => (linked ? paths.setup : undefined)),
     );
     let setup = remakeOver === undefined ? yield* linkedSetup : undefined;
-    const bootArgs = () => (setup === undefined ? BOOT_ARGS : SETUP_LAYER_BOOT_ARGS);
+    // A disk from before setups' homes were shared has none, and a copy of its own.
+    const setupHome = (yield* exists(paths.setupHome)) ? paths.setupHome : undefined;
+    const bootArgs = () =>
+      [
+        setup === undefined ? BOOT_ARGS : SETUP_LAYER_BOOT_ARGS,
+        ...(setupHome === undefined ? [] : [SETUP_HOME_BOOT_ARG]),
+      ].join(" ");
     const startFailure = (cause: { readonly message: string }) =>
       new VmBootError({ vmId, stage: "start", cause, detail: cause.message });
     const agentDrive = yield* agentDrives
@@ -2185,6 +2206,7 @@ const make = Effect.gen(function* () {
         ...bootFiles,
         layer: paths.layer,
         setup,
+        setupHome,
         dataDisk: IN_VM.dataDisk,
         vsockPath: IN_VM.vsock,
         bootArgs: bootArgs(),
@@ -2348,6 +2370,7 @@ const make = Effect.gen(function* () {
             layer: IN_VM.layer,
             agent: IN_VM.agent,
             setup: setup === undefined ? undefined : { path: IN_VM.setup, writable: false },
+            setupHome: setupHome === undefined ? undefined : IN_VM.setupHome,
             claude: claude === undefined ? undefined : IN_VM.claude,
             userConfig: userConfig === undefined ? undefined : IN_VM.userConfig,
             bootArgs: bootArgs(),

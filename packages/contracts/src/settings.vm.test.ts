@@ -147,18 +147,17 @@ describe("ServerSettings VM isolation", () => {
 
   it("keeps per-project VM setup, which only provider managers change since it runs as root", () => {
     const project = ProjectId.make("vm-project");
-    expect(decodeServerSettings({}).vmSetupScript).toBe("");
+    const vmSetup = { copy: ["*.lock"], run: "true" };
+    expect(decodeServerSettings({}).vmSetup).toEqual({ copy: [], run: "" });
     expect(
       decodeServerSettings({
-        projectSettingsOverrides: { [project]: { vmSetupScript: "  apt-get install -y jq\n" } },
-      }).projectSettingsOverrides[project]?.vmSetupScript,
-    ).toBe("apt-get install -y jq");
-    expect(requiredScopesForServerSettingsPatch({ vmSetupScript: "true" })).toEqual([
-      AuthProvidersManageScope,
-    ]);
+        projectSettingsOverrides: { [project]: { vmSetup: { ...vmSetup, run: "  true\n" } } },
+      }).projectSettingsOverrides[project]?.vmSetup,
+    ).toEqual(vmSetup);
+    expect(requiredScopesForServerSettingsPatch({ vmSetup })).toEqual([AuthProvidersManageScope]);
     expect(
       requiredScopesForServerSettingsPatch({
-        projectSettingsOverrides: { [project]: { vmSetupScript: "true" } },
+        projectSettingsOverrides: { [project]: { vmSetup } },
       }),
     ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
   });

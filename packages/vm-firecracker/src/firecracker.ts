@@ -19,10 +19,13 @@ const WRITEBACK_ARGS =
 export const BOOT_ARGS = `console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/lib/systemd/systemd SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=100 ${WRITEBACK_ARGS}`;
 
 /**
- * A VM over its project's setup image (vde, Claude then vdf): `t3-init` makes the root a read-only
+ * A VM over its project's setup image (vde): `t3-init` makes the root a read-only
  * overlay of the image's changes over the image, then starts systemd.
  */
 export const SETUP_LAYER_BOOT_ARGS = `${BOOT_ARGS.replace("init=/lib/systemd/systemd", "init=/usr/local/sbin/t3-init")} t3.setup=layer`;
+
+/** With the drive a disk's home folder starts from, which `t3-claude-generator` lays under it. */
+export const SETUP_HOME_BOOT_ARG = "t3.home=overlay";
 
 /** The VM that runs a project's setup: vde is the writable drive its image goes to. */
 export const SETUP_BUILD_BOOT_ARGS = `${BOOT_ARGS} t3.setup=build`;
@@ -212,6 +215,8 @@ export interface VmBootConfig {
   readonly agent: string;
   /** The project's setup image, or the setup build's writable output; `bootArgs` must say which. */
   readonly setup?: { readonly path: string; readonly writable: boolean } | undefined;
+  /** The setup image the disk was made with, for its home folder; `bootArgs` must say it is there. */
+  readonly setupHome?: string | undefined;
   readonly claude: string | undefined;
   /** The user's Claude config; only after Claude's, whose drive the guest finds it by. */
   readonly userConfig?: string | undefined;
@@ -268,6 +273,9 @@ export const configureVm = Effect.fn("VmRuntime.configureVm")(
               { ...drive("setup", config.setup.path), is_read_only: !config.setup.writable },
             ] as const,
           ]),
+      ...(config.setupHome === undefined
+        ? []
+        : [["/drives/setup_home", drive("setup_home", config.setupHome)] as const]),
       ...(config.claude === undefined
         ? []
         : [["/drives/claude", drive("claude", config.claude)] as const]),

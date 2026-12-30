@@ -37,6 +37,7 @@ describe("hibernationInputs", () => {
           layer: file("layer"),
           agent: file("agent.sqfs"),
           setup: undefined,
+          setupHome: undefined,
           claude: file("2.1.0.sqfs"),
           userConfig: undefined,
           dataDisk: file("data.ext4"),
@@ -70,8 +71,13 @@ describe("hibernationInputs", () => {
           yield* changed({ ...input, setup: file("layer"), bootArgs: SETUP_LAYER_BOOT_ARGS }),
           ["setup", "bootArgs"],
         );
-        // Recorded before setup images and user config drives: booted without them.
-        const { setup: _setup, userConfig: _userConfig, ...older } = JSON.parse(recorded);
+        // Recorded before setup images, their homes and user config drives: booted without them.
+        const {
+          setup: _setup,
+          setupHome: _setupHome,
+          userConfig: _userConfig,
+          ...older
+        } = JSON.parse(recorded);
         assert.deepStrictEqual(
           yield* changedHibernationInputs(JSON.stringify(older), yield* hibernationInputs(input)),
           [],

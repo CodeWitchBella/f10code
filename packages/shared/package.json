@@ -283,6 +283,10 @@
       "types": "./src/projectSettings.ts",
       "import": "./src/projectSettings.ts"
     },
+    "./f10ProjectFile": {
+      "types": "./src/f10ProjectFile.ts",
+      "import": "./src/f10ProjectFile.ts"
+    },
     "./t3ProjectFile": {
       "types": "./src/t3ProjectFile.ts",
       "import": "./src/t3ProjectFile.ts"

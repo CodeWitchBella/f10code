@@ -1672,14 +1672,22 @@ describe("FirecrackerVmRuntime project setup", () => {
         );
         const hostEnv = { PATH: HOST_PATH, HOME: baseDir, GIT_CONFIG_NOSYSTEM: "1" };
         const project = path.join(baseDir, "project");
-        yield* fs.makeDirectory(path.join(project, ".f10"), { recursive: true });
+        const projectFile = path.join(project, ".f10code.yaml");
+        const setupFile = (...run: ReadonlyArray<string>) =>
+          `vmSetup:\n  copy: ["lock/**"]\n  run: |\n${run.map((line) => `    ${line}\n`).join("")}`;
+        yield* fs.makeDirectory(path.join(project, "lock"), { recursive: true });
+        yield* fs.writeFileString(path.join(project, "lock", "a"), "locked");
+        yield* fs.writeFileString(path.join(project, "not-named"), "");
         yield* fs.writeFileString(
-          path.join(project, ".f10", "vm-setup.sh"),
-          // A deleted file and a replaced folder must stay so in the threads' overlay.
-          "echo committed > /usr/local/share/t3-committed\nrm /usr/bin/yes\n" +
-            "rm -r /etc/skel\nmkdir /etc/skel\ntouch /etc/skel/.only\n" +
+          projectFile,
+          setupFile(
+            // A deleted file and a replaced folder must stay so in the threads' overlay.
+            "echo committed > /usr/local/share/t3-committed",
+            "rm /usr/bin/yes",
+            "rm -r /etc/skel; mkdir /etc/skel; touch /etc/skel/.only",
             // It replaces the system bundle, which must stay the link to T3 Code's.
-            "update-ca-certificates >/dev/null\n",
+            "update-ca-certificates >/dev/null",
+          ),
         );
         const git = Effect.fnUntraced(function* (...args: ReadonlyArray<string>) {
           const result = yield* runGit(
@@ -1691,18 +1699,18 @@ describe("FirecrackerVmRuntime project setup", () => {
         });
         const origin = path.join(baseDir, "origin.git");
         yield* git("init", "-q", "-b", "main", project);
-        yield* git("-C", project, "add", ".f10");
+        yield* git("-C", project, "add", ".");
         yield* git("-C", project, "commit", "-q", "-m", "init");
         yield* git("init", "-q", "--bare", "-b", "main", origin);
         yield* git("-C", project, "push", "-q", origin, "main");
-        // One branch on origin changes the script, which nobody fetched yet. So does the project
+        // One branch on origin changes the setup, which nobody fetched yet. So does the project
         // folder's, which nobody pushed and no VM may run.
         for (const [branch, script] of [
-          ["t3/vm-setup", "echo branch > /usr/local/share/t3-committed\n"],
-          ["unpushed", "exit 1\n"],
+          ["t3/vm-setup", "echo branch > /usr/local/share/t3-committed"],
+          ["unpushed", "exit 1"],
         ] as const) {
           yield* git("-C", project, "switch", "-q", "-c", branch, "main");
-          yield* fs.writeFileString(path.join(project, ".f10", "vm-setup.sh"), script);
+          yield* fs.writeFileString(projectFile, setupFile(script));
           yield* git("-C", project, "commit", "-q", "-am", branch);
         }
         yield* git("-C", project, "push", "-q", origin, "t3/vm-setup");
@@ -1730,7 +1738,7 @@ describe("FirecrackerVmRuntime project setup", () => {
               mcp: () => Effect.undefined,
               setup: {
                 projectId: "project-vm",
-                script: setupScripts.get(VmId.make(threadId)) ?? "",
+                settings: { copy: [], run: setupScripts.get(VmId.make(threadId)) ?? "" },
               },
             }),
           hostEnv,
@@ -1749,7 +1757,10 @@ describe("FirecrackerVmRuntime project setup", () => {
           first,
           [
             "id -u > /opt/t3-setup-uid",
-            "echo from-setup > /home/agent/.from-setup",
+            "cat /usr/local/share/t3-committed lock/a > /opt/t3-saw",
+            "find . -mindepth 1 | sort | tr '\\n' ' ' >> /opt/t3-saw",
+            'mkdir -p "$HOME/.cache/store"',
+            'echo from-setup > "$HOME/.cache/store/file"',
             "echo in-checkout > /workspace/from-setup",
             "curl -s -o /dev/null -w '%{http_code}\\n' http://git.t3.internal/ > /opt/t3-git-route",
           ].join("\n"),
@@ -1759,25 +1770,36 @@ describe("FirecrackerVmRuntime project setup", () => {
           command: [
             "sh",
             "-c",
-            "cat /usr/local/share/t3-committed /opt/t3-setup-uid /opt/t3-git-route /home/agent/.from-setup; " +
+            "cat /opt/t3-saw; echo; cat /opt/t3-setup-uid /opt/t3-git-route; " +
               "test -e /usr/bin/yes && echo yes-left; test -e /workspace/from-setup && echo checkout-changed; " +
               "touch /usr/t3-probe 2>/dev/null && echo root-writable; ls -A /etc/skel; stat -f -c %T /; " +
-              "readlink /etc/ssl/certs/ca-certificates.crt",
+              "readlink /etc/ssl/certs/ca-certificates.crt; " +
+              // The home is the setup's, the agent's to change, and what it holds takes no disk.
+              "cd /home/agent; ls .bashrc; stat -c '%U %a' . .cache/store/file; " +
+              "mv .cache/store .cache/moved && cat .cache/moved/file; " +
+              "stat -f -c %T .; cat /proc/mounts | grep -c ' /mnt/home squashfs ro,'",
           ],
         });
         assert.deepEqual(seen.stdout.trim().split("\n"), [
           "committed",
+          "locked./lock ./lock/a ",
           "0",
           "403",
-          "from-setup",
           ".only",
           "overlayfs",
           "/run/t3/ca-certificates.crt",
+          ".bashrc",
+          "agent 755",
+          "agent 644",
+          "from-setup",
+          "overlayfs",
+          "1",
         ]);
         const threadDirectory = vmDirectory(baseDir, first);
+        // In the store, and twice in the thread's folder: under its root, and under its home.
         assert.equal(
           Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
-          2n,
+          3n,
         );
         // Nothing of the setup VM is left: its directory, unit or runtime link.
         assert.deepEqual(yield* fs.readDirectory(path.dirname(threadDirectory)), [
@@ -1790,7 +1812,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         yield* runtime.ensure(second);
         assert.equal(
           Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
-          3n,
+          5n,
         );
         // A branch that changes the setup gets its own, and takes nothing from the shared one.
         setupScripts.set(branched, setupScripts.get(first) ?? "");
@@ -1799,7 +1821,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         assert.equal(committed.stdout, "branch\n");
         assert.equal(
           Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
-          3n,
+          5n,
         );
         // A branch the host doesn't have yet makes no disk with another's setup, and the next start
         // makes one with its own.
@@ -1818,7 +1840,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         assert.include(failed.message, "setup broke here");
 
         // A disk that exists boots regardless, without an image that was made over another VM image,
-        // and gets its setup back once that can be made.
+        // and gets its setup back once that can be made. Its home stays the one it was made with.
         yield* (yield* runtime.ensure(first)).exec({ command: ["touch", "/workspace/work"] });
         yield* runtime.stop(first);
         const setupImage = path.join(threadDirectory, "setup.img");
@@ -1826,31 +1848,41 @@ describe("FirecrackerVmRuntime project setup", () => {
         yield* fs.writeFileString(setupImage, "of another image");
         const lsIn = Effect.fnUntraced(function* (vm: VmHandle) {
           const listed = yield* vm.exec({
-            command: ["sh", "-c", "ls /workspace/work /usr/local/share/t3-committed 2>/dev/null"],
+            command: [
+              "sh",
+              "-c",
+              "ls /workspace/work /usr/local/share/t3-committed 2>/dev/null; " +
+                "cat /home/agent/.cache/moved/file; ls -A /home/agent/.cache",
+            ],
           });
           return listed.stdout.trim().split("\n");
         });
-        const working = setupScripts.get(first) ?? "";
+        const homeLeft = ["from-setup", "moved"];
+        // Another setup by the time it can be made.
+        const working = (setupScripts.get(first) ?? "").replace("from-setup", "changed");
         setupScripts.set(first, "echo setup broke again\nexit 3");
         const remakes = yield* Queue.unbounded<VmSetupRemake>();
         yield* runtime.setupRemakes.pipe(
           Stream.runForEach((remake) => Queue.offer(remakes, remake)),
           Effect.forkScoped({ startImmediately: true }),
         );
-        assert.deepEqual(yield* lsIn(yield* runtime.ensure(first)), ["/workspace/work"]);
+        assert.deepEqual(yield* lsIn(yield* runtime.ensure(first)), [
+          "/workspace/work",
+          ...homeLeft,
+        ]);
         assert.deepEqual(yield* Queue.take(remakes), {
           vmId: first,
           missing: {
             reason: "script-failed",
             exitCode: 3,
-            output: "==> .f10/vm-setup.sh\n==> Project settings setup\nsetup broke again",
+            output: "==> Project settings setup\nsetup broke again",
           },
         });
         yield* runtime.stop(first);
         setupScripts.set(first, working);
         yield* fs.rename(project, `${project}-gone`);
         const without = yield* runtime.ensure(first);
-        assert.deepEqual(yield* lsIn(without), ["/workspace/work"]);
+        assert.deepEqual(yield* lsIn(without), ["/workspace/work", ...homeLeft]);
         assert.deepEqual(yield* Queue.take(remakes), {
           vmId: first,
           missing: { reason: "repository-unavailable" },
@@ -1866,7 +1898,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         const restarted = yield* runtimeIn(next);
         const resumed = yield* restarted.ensure(first);
         assert.equal((yield* resumed.exec({ command: ["kill", "-0", pid] })).exitCode, 0);
-        assert.deepEqual(yield* lsIn(resumed), ["/workspace/work"]);
+        assert.deepEqual(yield* lsIn(resumed), ["/workspace/work", ...homeLeft]);
         yield* restarted.stop(first);
         const remade = yield* restarted.setupRemakes.pipe(
           Stream.runHead,
@@ -1875,6 +1907,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         assert.deepEqual(yield* lsIn(yield* restarted.ensure(first)), [
           "/usr/local/share/t3-committed",
           "/workspace/work",
+          ...homeLeft,
         ]);
         assert.deepEqual(Option.getOrUndefined(yield* Fiber.join(remade)), { vmId: first });
         yield* Scope.close(next, Exit.void);

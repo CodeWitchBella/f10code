@@ -3411,6 +3411,7 @@
   ],
   "f0a751d75923d7e5": "虚拟机启动时没有项目的初始化设置：无法读取仓库。",
   "ed947b66b9d94b9a": "虚拟机启动时没有项目的初始化设置：找不到该会话的分支。",
+  "167383b3a89141a0": "虚拟机启动时没有项目的初始化设置：其 .f10code.yaml 有错误。",
   "08de5b7fadf5bf6c": "虚拟机启动时没有项目的初始化设置：设置脚本失败。",
   "a560af26d2567c45": [
     "虚拟机启动时没有项目的初始化设置：设置脚本失败（退出代码 ",
@@ -22697,10 +22698,28 @@
   "2e77d41b8cc1dfbb": "不在允许列表中",
   "2463f10582673beb": "没有凭据。请求离开虚拟机时只带有智能体发送的内容。",
   "c9a5690f9bdb362e": "初始化设置",
-  "24070513e006c0f1": "用于安装本项目虚拟机会话所需内容（例如工具链）的 shell 命令。它们会在会话分支上已提交的 .f10/vm-setup.sh 之后，以 root 身份在虚拟机中、在虚拟机镜像之上运行，并使用本项目的网络允许列表。更改后或虚拟机镜像更新后启动的虚拟机会话会获得新的结果。",
+  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
   "8ca5db8a141d5598": "清除虚拟机初始化设置",
-  "b68342837036c965": "虚拟机初始化设置命令",
   "286c606af7eedb35": "各不相同。输入命令后将应用到所有所选目标。",
+  "1a58a6fef6e933fd": "要复制的文件",
+  "5eee9bd50851f218": [
+    "Not saved. Name at most ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " paths or patterns, each from the repository's root and without . or .. as a folder."
+  ],
+  "8ffe00dff354f248": [
+    "One path or pattern per line, such as ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "**/Cargo.toml"
+    },
+    ". The commands start in a folder with only these files. When one changes, the setup runs again."
+  ],
+  "5a5d9be1bd5e6980": "命令",
   "f2dc2c9bd24f25d9": "同时运行的任务",
   "cc84de5aae856d4e": "不限制",
   "7cc196592d705429": "更高的任务上限",
@@ -22777,8 +22796,8 @@
   "53caf51c715dc85c": "虚拟机 vm 主机 主机名 域名 允许 阻止 网络 互联网 https 通配符",
   "43ab3d34f0c526f2": "虚拟机网络凭据",
   "bc473db2ac584880": "虚拟机 vm 令牌 token 密码 密钥 请求头 header 授权 凭据 pypi 仓库 索引 代理 proxy",
+  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "虚拟机初始化设置",
-  "7723a1669036b6df": "虚拟机 vm 安装 工具链 软件包 apt 脚本 root 镜像 初始化 setup",
   "c7969c9cda3fb9bb": "虚拟机同时运行的任务",
   "8e871ff1301d2cc3": "虚拟机每小时启动的任务数",
   "d60de1eca6d2e38c": "虚拟机任务深度",

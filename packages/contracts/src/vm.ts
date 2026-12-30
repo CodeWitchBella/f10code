@@ -207,26 +207,54 @@ export const VmTaskVms = Schema.Int.check(
 );
 
 export const VM_SETUP_SCRIPT_MAX_LENGTH = 65_536;
+export const VM_SETUP_MAX_PATTERNS = 100;
+export const VM_SETUP_PATTERN_MAX_LENGTH = 256;
 
 /**
- * Shell commands run as root over the VM image when a project's setup image is made, after the
- * repository's own `.f10/vm-setup.sh`; empty runs nothing. Never in t3.json: the guest can edit
- * and push repository files.
+ * Files a project's setup gets a copy of, as a Git glob pathspec from the repository's root: `*`
+ * stays in one folder, `**` crosses folders, and a folder's name takes all of it. Git would match
+ * nothing for the paths refused here, or everything for `.`.
  */
-export const VmSetupScript = TrimmedString.check(Schema.isMaxLength(VM_SETUP_SCRIPT_MAX_LENGTH));
+export const VmSetupPattern = Schema.String.check(
+  Schema.isNonEmpty(),
+  Schema.isMaxLength(VM_SETUP_PATTERN_MAX_LENGTH),
+  Schema.isPattern(/^(?!\/)(?!.*\/\/)(?!(?:.*\/)?\.{1,2}(?:\/|$))[^\0-\x1f\x7f]+$/u, {
+    message: 'Expected a path from the repository\'s root, without "." or ".." as a folder',
+  }),
+);
+
+/**
+ * A project settings' part of its VM setup, after the `vmSetup` of the repository's `.f10code.yaml`:
+ * `run` runs as root over the VM image when the setup image is made, in a folder with only the files
+ * `copy` names. An empty `run` is no setup. Never in t3.json: the guest can edit and push
+ * repository files.
+ */
+export const VmSetup = Schema.Struct({
+  copy: Schema.Array(VmSetupPattern)
+    .check(Schema.isMaxLength(VM_SETUP_MAX_PATTERNS))
+    .pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  run: TrimmedString.check(Schema.isMaxLength(VM_SETUP_SCRIPT_MAX_LENGTH)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+});
+export type VmSetup = typeof VmSetup.Type;
 
 /** Why an existing VM disk booted without its project's setup. */
 export const VmSetupMissing = Schema.Struct({
   reason: Schema.Literals([
     "repository-unavailable",
     "branch-missing",
+    "file-invalid",
     "script-failed",
     "timed-out",
     "other",
   ]),
   /** With `script-failed`. */
   exitCode: Schema.optional(Schema.Number),
-  /** The bounded end of the setup's output: a guest wrote it, so show it as plain text only. */
+  /**
+   * The bounded end of the setup's output, or with `file-invalid` what is wrong in the branch's
+   * `.f10code.yaml`: a guest or a branch wrote it, so show it as plain text only.
+   */
   output: Schema.optional(Schema.String),
 });
 export type VmSetupMissing = typeof VmSetupMissing.Type;

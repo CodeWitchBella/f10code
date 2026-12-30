@@ -3948,6 +3948,7 @@
   ],
   "f0a751d75923d7e5": "La VM a démarré sans la configuration du projet : le dépôt n'a pas pu être lu.",
   "ed947b66b9d94b9a": "La VM a démarré sans la configuration du projet : la branche du fil est introuvable.",
+  "167383b3a89141a0": "La VM a démarré sans la configuration du projet : son .f10code.yaml contient une erreur.",
   "08de5b7fadf5bf6c": "La VM a démarré sans la configuration du projet : le script de configuration a échoué.",
   "a560af26d2567c45": [
     "La VM a démarré sans la configuration du projet : le script de configuration a échoué (code de sortie ",
@@ -24495,10 +24496,28 @@
   "2e77d41b8cc1dfbb": "Absent de la liste d’autorisation",
   "2463f10582673beb": "Aucun identifiant. Les requêtes quittent la VM avec uniquement ce que l’agent envoie.",
   "c9a5690f9bdb362e": "Installation",
-  "24070513e006c0f1": "Commandes shell qui installent ce dont les fils en VM de ce projet ont besoin, comme des toolchains. Elles s’exécutent en root dans une VM par-dessus l’image de la VM, après le .f10/vm-setup.sh commité sur la branche du fil, et avec la liste d’autorisation réseau de ce projet. Les fils en VM démarrés après une modification, ou après une mise à jour de l’image de la VM, reçoivent le nouveau résultat.",
+  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
   "8ca5db8a141d5598": "Effacer l’installation de la VM",
-  "b68342837036c965": "Commandes d’installation de la VM",
   "286c606af7eedb35": "Mixte. Saisissez des commandes à appliquer à toutes les cibles sélectionnées.",
+  "1a58a6fef6e933fd": "Fichiers à copier",
+  "5eee9bd50851f218": [
+    "Not saved. Name at most ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " paths or patterns, each from the repository's root and without . or .. as a folder."
+  ],
+  "8ffe00dff354f248": [
+    "One path or pattern per line, such as ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "**/Cargo.toml"
+    },
+    ". The commands start in a folder with only these files. When one changes, the setup runs again."
+  ],
+  "5a5d9be1bd5e6980": "Commandes",
   "f2dc2c9bd24f25d9": "Tâches simultanées",
   "cc84de5aae856d4e": "Sans limite",
   "7cc196592d705429": "Limite de tâches plus élevée",
@@ -24579,8 +24598,8 @@
   "53caf51c715dc85c": "machine virtuelle hôte nom d’hôte domaine autoriser bloquer réseau internet https caractère générique wildcard",
   "43ab3d34f0c526f2": "Identifiants réseau des VM",
   "bc473db2ac584880": "machine virtuelle jeton token mot de passe secret en-tête autorisation pypi registre index proxy",
+  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "Installation de la VM",
-  "7723a1669036b6df": "machine virtuelle installer toolchain paquets apt script root image setup installation",
   "c7969c9cda3fb9bb": "Tâches simultanées dans les VM",
   "8e871ff1301d2cc3": "Lancements de tâches par heure dans les VM",
   "d60de1eca6d2e38c": "Profondeur des tâches dans les VM",

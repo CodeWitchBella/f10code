@@ -36,7 +36,7 @@ import {
   VmForgeAccess,
   VmReadableProjects,
   VmRunningTasks,
-  VmSetupScript,
+  VmSetup,
   VmTaskDepth,
   VmTaskStartsPerHour,
   VmTaskVms,
@@ -1304,7 +1304,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "disabledSkills",
   "vmNetworkAllowlist",
   "vmNetworkCredentials",
-  "vmSetupScript",
+  "vmSetup",
   "vmForgeAccess",
   "vmReadableProjects",
   "vmRunningTasks",
@@ -1360,7 +1360,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Replaces the environment's whole set, like the allowlist; secrets are stored per project.
   vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
   // Runs as root in the project's VMs, so it changes what they hold; never in t3.json either.
-  vmSetupScript: Schema.optionalKey(VmSetupScript),
+  vmSetup: Schema.optionalKey(VmSetup),
   // What its VM threads may do on the forge and read here; the same rule as their network.
   vmForgeAccess: Schema.optionalKey(VmForgeAccess),
   vmReadableProjects: Schema.optionalKey(VmReadableProjects),
@@ -1804,7 +1804,7 @@ export const ServerSettings = Schema.Struct({
   vm: VmSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   vmNetworkAllowlist: VmNetworkAllowlist.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   vmNetworkCredentials: VmNetworkCredentials.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  vmSetupScript: VmSetupScript.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  vmSetup: VmSetup.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   vmForgeAccess: VmForgeAccess.pipe(
     Schema.withDecodingDefault(Effect.succeed("open-pull-requests" as const)),
   ),
@@ -2543,7 +2543,7 @@ export const ServerSettingsPatch = Schema.Struct({
   vm: Schema.optionalKey(VmSettingsPatch),
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
   vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
-  vmSetupScript: Schema.optionalKey(VmSetupScript),
+  vmSetup: Schema.optionalKey(VmSetup),
   vmForgeAccess: Schema.optionalKey(VmForgeAccess),
   vmReadableProjects: Schema.optionalKey(VmReadableProjects),
   vmRunningTasks: Schema.optionalKey(VmRunningTasks),
@@ -2606,7 +2606,7 @@ export function requiredScopesForServerSettingsPatch(
       // Every VM thread's requests to these hosts carry them.
       key === "vmNetworkCredentials" ||
       // Runs as root in the VM that makes a project's setup image.
-      key === "vmSetupScript" ||
+      key === "vmSetup" ||
       // What every VM thread may do on the forge, and whose threads it may read.
       key === "vmForgeAccess" ||
       key === "vmReadableProjects" ||
@@ -2634,7 +2634,7 @@ export function requiredScopesForServerSettingsPatch(
       (entry) =>
         entry?.vmNetworkAllowlist !== undefined ||
         entry?.vmNetworkCredentials !== undefined ||
-        entry?.vmSetupScript !== undefined ||
+        entry?.vmSetup !== undefined ||
         entry?.vmForgeAccess !== undefined ||
         entry?.vmReadableProjects !== undefined ||
         entry?.vmRunningTasks !== undefined ||

@@ -20,6 +20,8 @@ const HibernationInputs = Schema.Struct({
   agent: Schema.String,
   // Recorded only since setup images exist; a record without it booted without one.
   setup: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  // Recorded only since disks share their setup's home; a record without it booted without one.
+  setupHome: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   claude: Schema.NullOr(Schema.String),
   // Recorded only since user config drives exist; a record without it booted without one.
   userConfig: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -74,6 +76,7 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
   readonly layer: string;
   readonly agent: string;
   readonly setup: string | undefined;
+  readonly setupHome: string | undefined;
   readonly claude: string | undefined;
   readonly userConfig: string | undefined;
   readonly dataDisk: string;
@@ -90,6 +93,7 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
     layer: yield* fileIdentity(fs, input.layer),
     agent: yield* fileIdentity(fs, input.agent),
     setup: input.setup === undefined ? null : yield* fileIdentity(fs, input.setup),
+    setupHome: input.setupHome === undefined ? null : yield* fileIdentity(fs, input.setupHome),
     claude: input.claude === undefined ? null : yield* fileIdentity(fs, input.claude),
     userConfig: input.userConfig === undefined ? null : yield* fileIdentity(fs, input.userConfig),
     dataDisk: input.dataDisk,

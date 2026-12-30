@@ -4645,6 +4645,7 @@
   ],
   "f0a751d75923d7e5": "VM uruchomiła się bez konfiguracji projektu: nie udało się odczytać repozytorium.",
   "ed947b66b9d94b9a": "VM uruchomiła się bez konfiguracji projektu: nie znaleziono gałęzi wątku.",
+  "167383b3a89141a0": "VM uruchomiła się bez konfiguracji projektu: jego plik .f10code.yaml zawiera błąd.",
   "08de5b7fadf5bf6c": "VM uruchomiła się bez konfiguracji projektu: skrypt konfiguracji zakończył się błędem.",
   "a560af26d2567c45": [
     "VM uruchomiła się bez konfiguracji projektu: skrypt konfiguracji zakończył się błędem (kod wyjścia ",
@@ -26091,10 +26092,28 @@
   "2e77d41b8cc1dfbb": "Nie ma na liście dozwolonych",
   "2463f10582673beb": "Brak poświadczeń. Żądania opuszczają VM tylko z tym, co wysyła agent.",
   "c9a5690f9bdb362e": "Konfiguracja",
-  "24070513e006c0f1": "Polecenia powłoki, które instalują to, czego potrzebują wątki VM tego projektu, np. toolchainy. Uruchamiane jako root w VM na obrazie VM, po .f10/vm-setup.sh zacommitowanym na gałęzi wątku, z listą dozwolonych hostów tego projektu. Wątki VM uruchomione po zmianie lub po aktualizacji obrazu VM dostają nowy wynik.",
+  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
   "8ca5db8a141d5598": "Wyczyść konfigurację VM",
-  "b68342837036c965": "Polecenia konfiguracji VM",
   "286c606af7eedb35": "Mieszane. Wprowadź polecenia, które mają obowiązywać dla wszystkich wybranych celów.",
+  "1a58a6fef6e933fd": "Pliki do skopiowania",
+  "5eee9bd50851f218": [
+    "Not saved. Name at most ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " paths or patterns, each from the repository's root and without . or .. as a folder."
+  ],
+  "8ffe00dff354f248": [
+    "One path or pattern per line, such as ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "**/Cargo.toml"
+    },
+    ". The commands start in a folder with only these files. When one changes, the setup runs again."
+  ],
+  "5a5d9be1bd5e6980": "Polecenia",
   "f2dc2c9bd24f25d9": "Zadania naraz",
   "cc84de5aae856d4e": "Bez limitu",
   "7cc196592d705429": "Wyższy limit zadań",
@@ -26175,8 +26194,8 @@
   "53caf51c715dc85c": "maszyna wirtualna host nazwa hosta domena zezwól blokuj sieć internet https symbol wieloznaczny wildcard",
   "43ab3d34f0c526f2": "Poświadczenia sieciowe VM",
   "bc473db2ac584880": "maszyna wirtualna token hasło sekret nagłówek autoryzacja poświadczenia pypi rejestr indeks proxy",
+  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "Konfiguracja VM",
-  "7723a1669036b6df": "maszyna wirtualna instaluj toolchain pakiety apt skrypt root obraz setup konfiguracja",
   "c7969c9cda3fb9bb": "Zadania naraz w VM",
   "8e871ff1301d2cc3": "Uruchomienia zadań na godzinę w VM",
   "d60de1eca6d2e38c": "Głębokość zadań w VM",

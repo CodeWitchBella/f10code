@@ -3906,6 +3906,7 @@
   ],
   "f0a751d75923d7e5": "VM:en startade utan projektets konfiguration: repot kunde inte läsas.",
   "ed947b66b9d94b9a": "VM:en startade utan projektets konfiguration: trådens gren hittades inte.",
+  "167383b3a89141a0": "VM:en startade utan projektets konfiguration: dess .f10code.yaml innehåller ett fel.",
   "08de5b7fadf5bf6c": "VM:en startade utan projektets konfiguration: konfigurationsskriptet misslyckades.",
   "a560af26d2567c45": [
     "VM:en startade utan projektets konfiguration: konfigurationsskriptet misslyckades (slutkod ",
@@ -24233,10 +24234,28 @@
   "2e77d41b8cc1dfbb": "Inte i tillåtelselistan",
   "2463f10582673beb": "Inga autentiseringsuppgifter. Begäranden lämnar VM:en med bara det som agenten skickar.",
   "c9a5690f9bdb362e": "Installation",
-  "24070513e006c0f1": "Skalkommandon som installerar det som projektets VM-trådar behöver, till exempel verktygskedjor. De körs som root i en VM ovanpå VM-avbilden, efter den .f10/vm-setup.sh som är incheckad på trådens gren, och med projektets tillåtelselista för nätverk. VM-trådar som startas efter en ändring, eller efter en uppdatering av VM-avbilden, får det nya resultatet.",
+  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
   "8ca5db8a141d5598": "Rensa VM-installationen",
-  "b68342837036c965": "Kommandon för VM-installation",
   "286c606af7eedb35": "Blandat. Ange kommandon som ska gälla för alla valda mål.",
+  "1a58a6fef6e933fd": "Filer att kopiera",
+  "5eee9bd50851f218": [
+    "Not saved. Name at most ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " paths or patterns, each from the repository's root and without . or .. as a folder."
+  ],
+  "8ffe00dff354f248": [
+    "One path or pattern per line, such as ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "**/Cargo.toml"
+    },
+    ". The commands start in a folder with only these files. When one changes, the setup runs again."
+  ],
+  "5a5d9be1bd5e6980": "Kommandon",
   "f2dc2c9bd24f25d9": "Uppgifter samtidigt",
   "cc84de5aae856d4e": "Ingen gräns",
   "7cc196592d705429": "Högre uppgiftsgräns",
@@ -24317,8 +24336,8 @@
   "53caf51c715dc85c": "virtuell maskin värd värdnamn domän tillåt blockera nätverk internet https jokertecken wildcard",
   "43ab3d34f0c526f2": "Autentiseringsuppgifter för VM-nätverk",
   "bc473db2ac584880": "virtuell maskin token lösenord hemlighet rubrik header auktorisering autentiseringsuppgifter pypi register index proxy",
+  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "VM-installation",
-  "7723a1669036b6df": "virtuell maskin installera verktygskedja paket apt skript root avbild setup installation",
   "c7969c9cda3fb9bb": "Uppgifter samtidigt i VM",
   "8e871ff1301d2cc3": "Uppgiftsstarter per timme i VM",
   "d60de1eca6d2e38c": "Uppgiftsdjup i VM",

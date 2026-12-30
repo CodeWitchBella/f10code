@@ -1,12 +1,43 @@
 #!/bin/sh
-# Mounts Claude's drive (vde, or vdf after a setup drive) at /opt/claude, before local-fs.target
-# and the guest agent. A VM made without Claude (the runtime's own tests) has none; a .mount unit
-# would hold its boot until the device timed out. The kernel has probed every drive before
-# systemd starts.
-case " $(cat /proc/cmdline) " in
-*" t3.setup="*) drive=vdf user=vdg ;;
-*) drive=vde user=vdf ;;
+# Mounts the drives whose place depends on which others the VM has: after vdd come the project's
+# setup (`t3.setup=`, mounted by `t3-init` or written by `t3-setup`), the home folder its disk
+# started with (`t3.home=overlay`), Claude's and the user's Claude config. All before
+# local-fs.target and the guest agent. A VM made without Claude (the runtime's own tests) has no
+# drive for it; a .mount unit would hold its boot until the device timed out. The kernel has probed
+# every drive before systemd starts.
+units=$1
+arguments=" $(cat /proc/cmdline) "
+set -- vde vdf vdg vdh
+case "$arguments" in
+*" t3.setup="*) shift ;;
 esac
+case "$arguments" in
+*" t3.home=overlay "*)
+  cat >"$units/mnt-home.mount" <<UNIT
+[Mount]
+What=/dev/$1
+Where=/mnt/home
+Type=squashfs
+Options=ro,nosuid,nodev
+UNIT
+  # The setup's home folder, shared by every disk made with it, under the disk's own changes.
+  # Without redirect_dir a folder of the setup's can't be renamed (EXDEV), as rustup does.
+  mkdir -p "$units/home-agent.mount.d"
+  cat >"$units/home-agent.mount.d/t3-home.conf" <<UNIT
+[Unit]
+RequiresMountsFor=/mnt/home
+
+[Mount]
+What=overlay
+Type=overlay
+Options=
+Options=nosuid,nodev,redirect_dir=on,lowerdir=/mnt/home/home/agent,upperdir=/mnt/data/home,workdir=/mnt/data/home-work
+UNIT
+  shift
+  ;;
+esac
+drive=$1 user=$2
+set -- "$units"
 [ -e "/sys/block/$drive" ] || exit 0
 cat >"$1/opt-claude.mount" <<UNIT
 [Unit]

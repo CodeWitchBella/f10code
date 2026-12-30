@@ -25,6 +25,7 @@ import {
   vmHostMatches,
   vmHostReach,
   type VmReachableHosts,
+  type VmSetup,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isLocalAddress } from "@t3tools/shared/localAddress";
@@ -86,7 +87,7 @@ export interface VmNetworkPolicy extends VmReachableHosts {
    */
   readonly setup?: {
     readonly projectId: string;
-    readonly script: string;
+    readonly settings: VmSetup;
     /** The thread's network or credentials differ from its project's settings. */
     readonly ownAccess?: boolean;
   };
@@ -1375,7 +1376,7 @@ export const make = Effect.fnUntraced(function* (
       setup: {
         projectId: setup.projectId,
         commits: gitRoute.setupCommits(vmId, git, gitDirectory),
-        ...(setup.script ? { script: setup.script } : {}),
+        ...(setup.settings.run === "" ? {} : { settings: setup.settings }),
         access: Effect.map(options.policy(threadId), (current) => {
           const key = setupAccessKey(current);
           const askedAt = setupRequests;

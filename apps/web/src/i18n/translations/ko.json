@@ -3531,6 +3531,7 @@
   ],
   "f0a751d75923d7e5": "프로젝트 설정 없이 VM이 시작되었습니다. 저장소를 읽을 수 없었습니다.",
   "ed947b66b9d94b9a": "프로젝트 설정 없이 VM이 시작되었습니다. 스레드의 브랜치를 찾을 수 없었습니다.",
+  "167383b3a89141a0": "프로젝트 설정 없이 VM이 시작되었습니다. .f10code.yaml에 오류가 있습니다.",
   "08de5b7fadf5bf6c": "프로젝트 설정 없이 VM이 시작되었습니다. 설정 스크립트가 실패했습니다.",
   "a560af26d2567c45": [
     "프로젝트 설정 없이 VM이 시작되었습니다. 설정 스크립트가 실패했습니다(종료 코드 ",
@@ -23157,10 +23158,28 @@
   "2e77d41b8cc1dfbb": "허용 목록에 없음",
   "2463f10582673beb": "자격 증명이 없습니다. 요청은 에이전트가 보낸 내용만 담아 VM을 나갑니다.",
   "c9a5690f9bdb362e": "설정",
-  "24070513e006c0f1": "이 프로젝트의 VM 스레드에 필요한 것(예: 툴체인)을 설치하는 셸 명령입니다. 스레드의 브랜치에 커밋된 .f10/vm-setup.sh 다음에, VM 안에서 VM 이미지 위에 root로, 이 프로젝트의 네트워크 허용 목록과 함께 실행됩니다. 변경 후 또는 VM 이미지 업데이트 후에 시작된 VM 스레드는 새 결과를 받습니다.",
+  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
   "8ca5db8a141d5598": "VM 설정 지우기",
-  "b68342837036c965": "VM 설정 명령",
   "286c606af7eedb35": "혼합. 선택한 모든 대상에 적용할 명령을 입력하세요.",
+  "1a58a6fef6e933fd": "복사할 파일",
+  "5eee9bd50851f218": [
+    "Not saved. Name at most ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " paths or patterns, each from the repository's root and without . or .. as a folder."
+  ],
+  "8ffe00dff354f248": [
+    "One path or pattern per line, such as ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "**/Cargo.toml"
+    },
+    ". The commands start in a folder with only these files. When one changes, the setup runs again."
+  ],
+  "5a5d9be1bd5e6980": "명령어",
   "f2dc2c9bd24f25d9": "동시 작업 수",
   "cc84de5aae856d4e": "제한 없음",
   "7cc196592d705429": "더 높은 작업 한도",
@@ -23241,8 +23260,8 @@
   "53caf51c715dc85c": "가상 머신 호스트 호스트 이름 도메인 허용 차단 네트워크 인터넷 https 와일드카드 허용 목록",
   "43ab3d34f0c526f2": "VM 네트워크 자격 증명",
   "bc473db2ac584880": "가상 머신 토큰 비밀번호 시크릿 헤더 인증 권한 자격 증명 pypi 레지스트리 인덱스 프록시 proxy",
+  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "VM 설정",
-  "7723a1669036b6df": "가상 머신 설치 툴체인 패키지 apt 스크립트 root 이미지 설정 setup",
   "c7969c9cda3fb9bb": "VM 동시 작업 수",
   "8e871ff1301d2cc3": "VM 시간당 작업 시작 수",
   "d60de1eca6d2e38c": "VM 작업 깊이",

@@ -8391,6 +8391,7 @@
   ],
   "f0a751d75923d7e5": "La VM a démarré sans la configuration du projet : le dépôt n'a pas pu être lu.",
   "ed947b66b9d94b9a": "La VM a démarré sans la configuration du projet : la branche du fil est introuvable.",
+  "167383b3a89141a0": "La VM a démarré sans la configuration du projet : son .f10code.yaml contient une erreur.",
   "08de5b7fadf5bf6c": "La VM a démarré sans la configuration du projet : le script de configuration a échoué.",
   "a560af26d2567c45": [
     "La VM a démarré sans la configuration du projet : le script de configuration a échoué (code de sortie ",

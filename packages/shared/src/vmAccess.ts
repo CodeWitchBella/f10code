@@ -21,6 +21,7 @@ import {
   type VmForgeAccess,
   type VmNetworkCredential,
 } from "@t3tools/contracts";
+import * as Equal from "effect/Equal";
 
 import { applyThreadToolOverrides } from "./agentTools.ts";
 import { resolveProjectSettings } from "./projectSettings.ts";
@@ -630,7 +631,9 @@ export function widensVmAccess(
         vmServerCommand(before, name) !== vmServerCommand(after, name)
       );
     }) ||
-    resolveProjectSettings(before, projectId).settings.vmSetupScript !==
-      resolveProjectSettings(after, projectId).settings.vmSetupScript
+    !Equal.equals(
+      resolveProjectSettings(before, projectId).settings.vmSetup,
+      resolveProjectSettings(after, projectId).settings.vmSetup,
+    )
   );
 }

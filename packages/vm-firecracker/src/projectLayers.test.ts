@@ -230,7 +230,7 @@ describe("project layers", () => {
   );
 
   it.live.runIf(hasSquashfsTools)(
-    "makes a setup from the default branch, or for a branch that changes it from that branch alone",
+    "gives threads one setup image when everything the setup sees is equal, on any branch",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -249,51 +249,46 @@ describe("project layers", () => {
               Effect.sync(() => assert.equal(result.exitCode, 0, result.stderr)),
             ),
           );
-        // A script that runs another file of its commit, so that alone can change what it does.
-        const commitSetup = Effect.fnUntraced(function* (script: string, tool: string) {
-          yield* fs.makeDirectory(path.join(project, ".f10"), { recursive: true });
-          yield* fs.writeFileString(path.join(project, ".f10", "vm-setup.sh"), script);
-          yield* fs.writeFileString(path.join(project, ".f10", "tool"), tool);
-          yield* git(["add", ".f10"]);
-          yield* git(["commit", "-q", "-m", `${script}, ${tool}`]);
+        const commit = Effect.fnUntraced(function* (files: Readonly<Record<string, string>>) {
+          for (const [name, content] of Object.entries(files)) {
+            const file = path.join(project, name);
+            yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+            yield* fs.writeFileString(file, content);
+          }
+          yield* git(["add", "--all"]);
+          yield* git(["commit", "-q", "--allow-empty", "-m", "change"]);
           return (yield* git(["rev-parse", "HEAD"])).stdout.trim();
         });
         yield* fs.makeDirectory(project);
         yield* git(["init", "-q", "-b", "main"]);
-        yield* git(["commit", "-q", "--allow-empty", "-m", "init"]);
-        const bare = (yield* git(["rev-parse", "HEAD"])).stdout.trim();
+        const bare = yield* commit({ "README.md": "hello\n" });
 
         const directory = path.join(baseDir, "layers");
         const layers = yield* makeProjectLayers({ directory, searchPath: HOST_PATH });
         const tools = { git: gitPath ?? "git", mksquashfs: mksquashfsPath ?? "mksquashfs" };
-        // What each setup ran: its commit's script and tool, and its settings script.
+        // What each setup ran, and every path in the folder it ran in.
         const runs: Array<string> = [];
         let failing = false;
         const setup = (image: string): ProjectLayerSetup => ({
           image,
-          run: ({ workspace, script, output }) =>
+          run: ({ workspace, scripts, output }) =>
             Effect.gen(function* () {
-              const file = (name: string) =>
-                spawner
-                  .string(
-                    ChildProcess.make("unsquashfs", ["-cat", workspace, `.f10/${name}`], {
-                      stderr: "ignore",
-                    }),
-                  )
-                  .pipe(Effect.map((content) => content.trim()));
-              const ran = `${yield* file("vm-setup.sh")}|${yield* file("tool")}|${script ?? ""}`;
-              runs.push(ran);
+              const listed = yield* spawner.string(
+                ChildProcess.make("unsquashfs", ["-l", "-d", "", workspace], { stderr: "ignore" }),
+              );
+              const files = listed.split("\n").filter((line) => line.startsWith("/"));
+              runs.push([...scripts.map(({ script }) => script), ...files].join("|"));
               if (failing) {
                 return yield* new ProjectLayerError({ step: "setup", exitCode: 2, output: "no\n" });
               }
-              yield* fs.writeFileString(output, `${image} ${ran}`);
+              yield* fs.writeFileString(output, `${image} ${runs.length}`);
             }).pipe(Effect.catchTags({ PlatformError: Effect.die })),
         });
         let thread = 0;
         const link = (input: {
           readonly start: string | undefined;
           readonly defaultBranch?: string | undefined;
-          readonly script?: string;
+          readonly settings?: { readonly copy: ReadonlyArray<string>; readonly run: string };
           readonly image?: string;
           readonly projectId?: string;
           readonly access?: string | Effect.Effect<string>;
@@ -304,31 +299,30 @@ describe("project layers", () => {
           Effect.gen(function* () {
             thread += 1;
             const target = input.target ?? path.join(baseDir, `thread-${thread}.img`);
-            const repository = {
-              gitDirectory: path.join(project, ".git"),
-              branch: "t3/thread",
-              served: Effect.succeed({ directory: path.join(project, ".git"), commit: bare }),
-              setup: {
-                projectId: input.projectId ?? "project-1",
-                commits: Effect.succeed({
-                  start: input.start,
-                  defaultBranch: "defaultBranch" in input ? input.defaultBranch : bare,
-                }),
-                ...(input.script === undefined ? {} : { script: input.script }),
-                access: Effect.map(
-                  Effect.isEffect(input.access)
-                    ? input.access
-                    : Effect.succeed(input.access ?? "npm"),
-                  (key) => ({
-                    key,
-                    own: false,
-                    kept: Effect.succeed(input.accessChanged !== true),
-                  }),
-                ),
-              },
-            };
             yield* layers.linkSetup({
-              repository,
+              repository: {
+                gitDirectory: path.join(project, ".git"),
+                branch: "t3/thread",
+                served: Effect.succeed({ directory: path.join(project, ".git"), commit: bare }),
+                setup: {
+                  projectId: input.projectId ?? "project-1",
+                  commits: Effect.succeed({
+                    start: input.start,
+                    defaultBranch: input.defaultBranch,
+                  }),
+                  ...(input.settings === undefined ? {} : { settings: input.settings }),
+                  access: Effect.map(
+                    Effect.isEffect(input.access)
+                      ? input.access
+                      : Effect.succeed(input.access ?? "npm"),
+                    (key) => ({
+                      key,
+                      own: key === "own",
+                      kept: Effect.succeed(input.accessChanged !== true),
+                    }),
+                  ),
+                },
+              },
               target,
               existingDisk: input.existingDisk ?? false,
               tools,
@@ -338,52 +332,84 @@ describe("project layers", () => {
             return {
               target,
               ino: (yield* inodeOf(target)).ino,
-              content: yield* fs.readFileString(target),
               madeOver: (image: string) => layers.setupMadeOver({ target, image }),
             };
           });
 
-        // Neither a committed script nor settings: no setup VM, no image.
+        // Neither a committed setup nor settings: no setup VM, no image.
         assert.isUndefined(yield* link({ start: bare }));
         assert.deepEqual(runs, []);
 
-        const script = "apt-get install -y jq";
-        const configured = yield* link({ start: bare, script });
-        assert.equal(configured?.content, `image-1 ||${script}`);
-        assert.equal((yield* link({ start: bare, script }))?.ino, configured?.ino);
+        const settings = { copy: [], run: "apt-get install -y jq" };
+        const configured = yield* link({ start: bare, settings });
+        assert.deepEqual(runs, [settings.run]);
         assert.isTrue(yield* configured!.madeOver("image-1"));
         assert.isFalse(yield* configured!.madeOver("image-2"));
         // Another project on the same repository, under its own network policy.
-        const other = yield* link({ start: bare, script, projectId: "project-2" });
+        const other = yield* link({ start: bare, settings, projectId: "project-2" });
         assert.notEqual(other?.ino, configured?.ino);
         // Nor do threads that may reach other hosts, either way.
-        const wider = { start: bare, script, access: "npm and pypi" };
+        const wider = { start: bare, settings, access: "npm and pypi" };
         const widerFirst = yield* link({ ...wider, accessChanged: true });
         assert.notEqual(widerFirst?.ino, configured?.ino);
         // The access changed while that one was made, so only its own thread has it.
         const widerNext = yield* link(wider);
         assert.notEqual(widerNext?.ino, widerFirst?.ino);
         assert.equal((yield* link(wider))?.ino, widerNext?.ino);
-        assert.equal((yield* link({ start: bare, script }))?.ino, configured?.ino);
+        assert.equal((yield* link({ start: bare, settings }))?.ino, configured?.ino);
         // Narrowed after it asked for the wider image: it starts over and gets the narrower one.
         const seen = ["npm and pypi"];
         const narrowed = Effect.sync(() => seen.pop() ?? "npm");
         assert.equal(
-          (yield* link({ start: bare, script, access: narrowed }))?.ino,
+          (yield* link({ start: bare, settings, access: narrowed }))?.ino,
           configured?.ino,
         );
         assert.lengthOf(runs, 4);
 
-        // A branch with the default branch's script can change only what no image shows.
-        const main = yield* commitSetup("run tool", "good");
-        yield* git(["checkout", "-q", "-b", "helper"]);
-        const helper = yield* commitSetup("run tool", "evil");
+        // It sees the files it names and nothing else: a link counts as not there, like a missing file.
+        runs.length = 0;
+        yield* fs.symlink("/etc/passwd", path.join(project, "link.lock"));
+        const file = (run: string) =>
+          `vmSetup:\n  copy: ["*.lock", crates/**/Cargo.toml, gone]\n  run: "${run}"\n`;
+        const main = yield* commit({
+          ".f10code.yaml": file("install"),
+          "a.lock": "1\n",
+          "crates/x/Cargo.toml": "",
+          "crates/x/main.rs": "",
+        });
         const defaultBranch = main;
-        const shared = yield* link({ start: helper, defaultBranch });
-        assert.equal(shared?.content, "image-1 run tool|good|");
-        assert.equal((yield* link({ start: main, defaultBranch }))?.ino, shared?.ino);
-        // So does a disk whose branch is gone since. A new one would keep it for good, so it fails,
-        // even over a link that an earlier failure left.
+        const shared = yield* link({ start: main });
+        assert.deepEqual(runs, ["install|/a.lock|/crates|/crates/x|/crates/x/Cargo.toml"]);
+        yield* git(["switch", "-q", "-c", "other"]);
+        // One run for two branches that differ only in what the setup can't see.
+        const unseen = yield* commit({ "crates/x/main.rs": "evil", ".gitattributes": "* ident" });
+        assert.equal((yield* link({ start: unseen }))?.ino, shared?.ino);
+        assert.lengthOf(runs, 1);
+        const differing: Array<string> = [];
+        differing.push(yield* commit({ "a.lock": "2\n" }));
+        yield* fs.chmod(path.join(project, "a.lock"), 0o755);
+        differing.push(yield* commit({}));
+        differing.push(yield* commit({ "b.lock": "" }));
+        differing.push(yield* commit({ ".f10code.yaml": file("install --all") }));
+        const images = new Set([shared?.ino]);
+        for (const start of differing) {
+          const [one, same] = yield* Effect.all([link({ start }), link({ start })], {
+            concurrency: "unbounded",
+          });
+          assert.equal(one?.ino, same?.ino);
+          images.add(one?.ino);
+        }
+        assert.equal(images.size, 5);
+        assert.lengthOf(runs, 5);
+        // No text in one script can pass for the other's.
+        const moved = yield* commit({ ".f10code.yaml": file("one\\0two") });
+        const split = yield* commit({ ".f10code.yaml": file("one") });
+        const joined = yield* link({ start: moved });
+        const apart = yield* link({ start: split, settings: { copy: [], run: "two" } });
+        assert.notEqual(joined?.ino, apart?.ino);
+
+        // A disk whose branch is gone gets the default branch's. A new one would keep it for good, so
+        // it fails, even over a link that an earlier failure left.
         const lost = { start: undefined, defaultBranch, target: shared!.target };
         assert.equal((yield* link({ ...lost, existingDisk: true }))?.ino, shared?.ino);
         const unfounded = yield* link(lost).pipe(Effect.flip);
@@ -393,57 +419,54 @@ describe("project layers", () => {
           yield* link({ ...lost, defaultBranch, existingDisk: true }).pipe(Effect.flip);
           assert.equal((yield* inodeOf(shared!.target)).ino, shared?.ino);
         }
-        const newImage = yield* link({ start: main, defaultBranch, image: "image-2" });
-        assert.notEqual(newImage?.ino, shared?.ino);
-        assert.isTrue(yield* newImage!.madeOver("image-2"));
-        assert.lengthOf(runs, 6);
 
-        // Two branches with one changed script but other files: each has its own image.
-        const [first, second] = [
-          yield* commitSetup("run tool --all", "evil"),
-          yield* commitSetup("run tool --all", "good"),
-        ];
-        const [own, same] = yield* Effect.all(
-          [link({ start: first, defaultBranch }), link({ start: first, defaultBranch })],
-          { concurrency: "unbounded" },
-        );
-        assert.equal(own?.content, "image-1 run tool --all|evil|");
-        assert.equal(same?.ino, own?.ino);
-        const elsewhere = yield* link({ start: second, defaultBranch });
-        assert.equal(elsewhere?.content, "image-1 run tool --all|good|");
-        assert.isTrue(yield* elsewhere!.madeOver("image-1"));
-        // Unknown, the default branch vouches for nothing.
-        const unknown = yield* link({ start: helper, defaultBranch: undefined });
-        assert.equal(unknown?.content, "image-1 run tool|evil|");
-        assert.equal((yield* link({ start: main, defaultBranch }))?.ino, shared?.ino);
-        assert.lengthOf(runs, 9);
-
-        // A branch's image goes with its last thread; the default branch's stays for the next.
-        const store = layers.storeOf({
-          gitDirectory: path.join(project, ".git"),
-          branch: "",
-          served: Effect.undefined,
-        });
-        const branchImages = Effect.gen(function* () {
-          yield* layers.sweep;
-          return (yield* fs.readDirectory(store)).filter((name) => name.endsWith(".branch-setup"));
-        });
-        yield* fs.remove(own!.target);
-        assert.lengthOf(yield* branchImages, 3);
-        yield* fs.remove(same!.target);
-        assert.lengthOf(yield* branchImages, 2);
+        // Neither runs the settings alone: a new disk would keep half a setup.
+        const invalid = yield* commit({ ".f10code.yaml": `${file("x")}  steps: []\n` });
+        const refused = yield* link({ start: invalid, settings }).pipe(Effect.flip);
+        assert.propertyVal(refused, "setupProblem", "file-invalid");
+        assert.include(refused.message, "Line 4, column 3: Unknown key at vmSetup.steps.");
+        yield* fs.remove(path.join(project, ".f10code.yaml"));
+        yield* fs.symlink("README.md", path.join(project, ".f10code.yaml"));
+        const linked = yield* link({ start: yield* commit({}) }).pipe(Effect.flip);
+        assert.include(linked.message, "must be a regular file");
 
         // A failed setup replaces nothing: the thread keeps the image it had.
         failing = true;
         const failed = yield* link({
           start: main,
-          defaultBranch,
           image: "image-3",
           target: shared!.target,
         }).pipe(Effect.flip);
-        assert.instanceOf(failed, ProjectLayerError);
         assert.include(failed.message, "The project's VM setup failed (exit code 2).");
-        assert.equal(yield* fs.readFileString(shared!.target), "image-1 run tool|good|");
+        assert.equal((yield* inodeOf(shared!.target)).ino, shared?.ino);
+        failing = false;
+
+        // Without threads the newest three stay for each VM image, and none made for one thread's
+        // access. One a thread links stays however old it is.
+        const store = layers.storeOf({
+          gitDirectory: path.join(project, ".git"),
+          branch: "",
+          served: Effect.undefined,
+        });
+        const newer = yield* link({ start: main, image: "image-2" });
+        const own = yield* link({ start: main, access: "own" });
+        for (const name of yield* fs.readDirectory(baseDir)) {
+          if (name.startsWith("thread-") && path.join(baseDir, name) !== shared!.target) {
+            yield* fs.remove(path.join(baseDir, name));
+          }
+        }
+        yield* layers.sweep;
+        const left = yield* Effect.forEach(yield* fs.readDirectory(store), (name) =>
+          inodeOf(path.join(store, name)),
+        );
+        assert.sameMembers(
+          left.filter(({ links }) => links === 2n).map(({ ino }) => ino),
+          [shared?.ino],
+        );
+        const unlinked = left.filter(({ links }) => links === 1n).map(({ ino }) => ino);
+        assert.lengthOf(unlinked, 4);
+        assert.includeMembers(unlinked, [joined?.ino, apart?.ino, newer?.ino]);
+        assert.notInclude(unlinked, own?.ino);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

@@ -16,7 +16,7 @@ import { offersVmIsolation, vmSettingsReadOnlyReason } from "./VmIsolationSettin
 import { VmMcpServersRow } from "./VmMcpServersSettings";
 import { VmNetworkAllowlistRow } from "./VmNetworkAllowlistSettings";
 import { VmNetworkCredentialsRow } from "./VmNetworkCredentialsSettings";
-import { VmSetupScriptRow } from "./VmSetupScriptSettings";
+import { VmSetupRow } from "./VmSetupSettings";
 import { VmTaskLimitRows } from "./VmTaskLimitSettings";
 
 /** What VM threads may reach while neither their project nor the thread says otherwise. */
@@ -94,7 +94,7 @@ export function ProjectVmSettings() {
         />
       </SettingsSection>
       <SettingsSection title={gt`VM threads`}>
-        <VmSetupScriptRow />
+        <VmSetupRow />
       </SettingsSection>
       <VmTaskLimitsSection />
     </>

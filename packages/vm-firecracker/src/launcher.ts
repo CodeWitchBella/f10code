@@ -39,7 +39,7 @@ const LAUNCHER_PACKAGE_SOURCE = `The ${LAUNCHER_PACKAGE} package comes from F10 
  * Root-installed launcher versions (their Cargo version) this server drives. Bumping the Cargo
  * version is how a launcher change becomes incompatible with servers that predate it.
  */
-export const COMPATIBLE_LAUNCHER_VERSIONS: ReadonlySet<string> = new Set(["0.1.0"]);
+export const COMPATIBLE_LAUNCHER_VERSIONS: ReadonlySet<string> = new Set(["0.2.0"]);
 
 /**
  * Host VM broker protocols (its hello's `protocol`) a sandboxed server speaks. The broker holds no

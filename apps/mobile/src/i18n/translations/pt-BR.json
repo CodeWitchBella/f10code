@@ -8370,6 +8370,7 @@
   ],
   "f0a751d75923d7e5": "A VM iniciou sem a configuração inicial do projeto: não foi possível ler o repositório.",
   "ed947b66b9d94b9a": "A VM iniciou sem a configuração inicial do projeto: a branch da thread não foi encontrada.",
+  "167383b3a89141a0": "A VM iniciou sem a configuração inicial do projeto: o .f10code.yaml dele tem um erro.",
   "08de5b7fadf5bf6c": "A VM iniciou sem a configuração inicial do projeto: o script de configuração falhou.",
   "a560af26d2567c45": [
     "A VM iniciou sem a configuração inicial do projeto: o script de configuração falhou (código de saída ",

@@ -14,6 +14,10 @@ function setupMissingText(missing: SetupMissing, resolve: M): string {
       return resolve(
         msg("The VM started without the project's setup: the thread's branch wasn't found."),
       );
+    case "file-invalid":
+      return resolve(
+        msg("The VM started without the project's setup: its .f10code.yaml has an error."),
+      );
     case "script-failed":
       return missing.exitCode === undefined
         ? resolve(msg("The VM started without the project's setup: the setup script failed."))

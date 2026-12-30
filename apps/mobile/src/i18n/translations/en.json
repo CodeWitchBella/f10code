@@ -8222,6 +8222,7 @@
   ],
   "f0a751d75923d7e5": "The VM started without the project's setup: the repository couldn't be read.",
   "ed947b66b9d94b9a": "The VM started without the project's setup: the thread's branch wasn't found.",
+  "167383b3a89141a0": "The VM started without the project's setup: its .f10code.yaml has an error.",
   "08de5b7fadf5bf6c": "The VM started without the project's setup: the setup script failed.",
   "a560af26d2567c45": [
     "The VM started without the project's setup: the setup script failed (exit code ",

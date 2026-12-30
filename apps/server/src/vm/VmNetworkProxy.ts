@@ -326,7 +326,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
           Option.isNone(userMcp) ? Effect.undefined : userMcp.value.handler(threadId, name),
         setup: {
           projectId: thread.projectId,
-          script: settings.vmSetupScript,
+          settings: settings.vmSetup,
           ownAccess: [...access.view.network, ...access.view.credentials].some(
             ({ source }) => source === "thread",
           ),

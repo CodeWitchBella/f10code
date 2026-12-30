@@ -13,7 +13,7 @@ use crate::sys;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grant {
-    /// Boot links, layer and setup image: store files other VMs link too.
+    /// Boot links, layer and setup images: store files other VMs link too.
     Read,
     /// Its disk and logs.
     ReadWrite,
@@ -24,7 +24,7 @@ pub enum Grant {
 }
 
 /// What Firecracker gets in the slot directory, by name; anything else there it can't reach.
-pub fn layout(writable_setup: bool) -> [(&'static CStr, Grant); 12] {
+pub fn layout(writable_setup: bool) -> [(&'static CStr, Grant); 13] {
     [
         (c"vmlinux", Grant::Read),
         (c"rootfs.ext4", Grant::Read),
@@ -41,6 +41,7 @@ pub fn layout(writable_setup: bool) -> [(&'static CStr, Grant); 12] {
                 Grant::Read
             },
         ),
+        (c"home.img", Grant::Read),
         (c"data.ext4", Grant::ReadWrite),
         (c"firecracker.log", Grant::ReadWrite),
         (c"serial.log", Grant::ReadWrite),

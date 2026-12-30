@@ -517,7 +517,11 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/projects",
     scope: "project",
     vmIsolationOnly: true,
-    searchTerms: [msg("virtual machine install toolchain packages apt script root image")],
+    searchTerms: [
+      msg(
+        "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
+      ),
+    ],
   },
   {
     id: "vm-running-tasks",

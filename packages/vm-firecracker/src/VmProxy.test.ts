@@ -1762,7 +1762,7 @@ const gitFixture = Effect.gen(function* () {
                 Effect.map(({ exitCode }) => exitCode === 0),
               ),
           },
-          setup: { projectId: "project", script: "" },
+          setup: { projectId: "project", settings: { copy: [], run: "" } },
         })),
       ),
     hostEnv: {

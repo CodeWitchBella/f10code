@@ -8300,6 +8300,7 @@
   ],
   "f0a751d75923d7e5": "VM:en startade utan projektets konfiguration: repot kunde inte läsas.",
   "ed947b66b9d94b9a": "VM:en startade utan projektets konfiguration: trådens gren hittades inte.",
+  "167383b3a89141a0": "VM:en startade utan projektets konfiguration: dess .f10code.yaml innehåller ett fel.",
   "08de5b7fadf5bf6c": "VM:en startade utan projektets konfiguration: konfigurationsskriptet misslyckades.",
   "a560af26d2567c45": [
     "VM:en startade utan projektets konfiguration: konfigurationsskriptet misslyckades (slutkod ",

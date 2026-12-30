@@ -96,7 +96,7 @@ describe("VmNetworkProxy", () => {
         assert.isFalse(yield* policy.git!.guestHasCommit("0".repeat(40)));
         assert.deepEqual(policy.setup, {
           projectId: project,
-          script: "apt-get install -y jq",
+          settings: { copy: ["*.lock"], run: "apt-get install -y jq" },
           ownAccess: false,
         });
         assert.deepEqual(yield* policy.mcp(), { authorization: "Bearer vm-token" });
@@ -160,7 +160,7 @@ describe("VmNetworkProxy", () => {
                 projectSettingsOverrides: {
                   [project]: {
                     vmNetworkAllowlist: ["registry.npmjs.org"],
-                    vmSetupScript: "apt-get install -y jq",
+                    vmSetup: { copy: ["*.lock"], run: "apt-get install -y jq" },
                     vmNetworkCredentials: {
                       "pypi.example.com": {
                         scheme: "basic",

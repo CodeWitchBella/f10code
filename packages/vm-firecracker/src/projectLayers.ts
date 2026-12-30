@@ -7,6 +7,8 @@
  */
 import * as NodeCrypto from "node:crypto";
 
+import { F10_PROJECT_FILE_MAX_SIZE, F10_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import { parseF10ProjectFile } from "@t3tools/shared/f10ProjectFile";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -15,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Random from "effect/Random";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -27,9 +30,6 @@ import { shortHash, type VmThreadRepository } from "./VmRuntime.ts";
 export const THREAD_LAYER_FILE = "layer.sqfs";
 /** In a thread's directory: the hard link to its project's setup image, when it has one. */
 export const THREAD_SETUP_FILE = "setup.img";
-/** The repository's own setup, read at the commit its image is made from. */
-export const COMMITTED_SETUP_SCRIPT = ".f10/vm-setup.sh";
-
 /** A new disk gets its project's newest layer while it is younger than this, or a new one. */
 export const LAYER_REUSE_TIME = Duration.days(7);
 // A build directory this old was left by a server that stopped mid-build: longer than a setup
@@ -37,10 +37,21 @@ export const LAYER_REUSE_TIME = Duration.days(7);
 const ABANDONED_BUILD_AGE = Duration.hours(2);
 const BUILD_PREFIX = ".build-";
 const LAYER_NAME = /^(\d{13})-[0-9a-f]{6}\.sqfs$/u;
-// Built at, a random suffix, the image it was made over, its key, and whether it is a branch's own.
-const SETUP_NAME = /^(\d{13})-[0-9a-f]{6}-([0-9a-f]{64})-([0-9a-f]{64})\.(?:branch-)?setup$/u;
-const BRANCH_SETUP_SUFFIX = ".branch-setup";
+// Built at, a random suffix, the image it was made over, its key, and whether only the threads it
+// was made for get it (`branch-` before keys said what is copied).
+const SETUP_NAME = /^(\d{13})-[0-9a-f]{6}-([0-9a-f]{64})-([0-9a-f]{64})\.((?:own|branch)-)?setup$/u;
+/** Images of setups no thread links that a sweep leaves for new disks, for each VM image. */
+const MAX_UNLINKED_SETUPS = 3;
+/** Bump when the host stages files for a setup, or runs it, another way than its key says. */
+const SETUP_KEY_VERSION = 1;
+const MAX_COPIED_FILES = 5_000;
+const MAX_COPIED_MIB = 100;
+// A branch chooses the patterns, and Git's matcher backtracks.
+const READ_TIMEOUT = Duration.seconds(30);
+const MAX_READ_OUTPUT = 32 * 1024 * 1024;
 const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+// As JSON, since scripts and paths can hold any separator.
+const setupKey = (parts: ReadonlyArray<unknown>) => sha256(JSON.stringify(parts));
 // The guest image's `agent`, who owns the files of a clone it makes itself.
 const GUEST_UID = "1000";
 const GUEST_CONFIG = [
@@ -79,7 +90,7 @@ export class ProjectLayerError extends Schema.TaggedError<ProjectLayerError>()(
     exitCode: Schema.optional(Schema.Number),
     /** Set when a `setup` step failed for the project's own reasons, not the host's. */
     setupProblem: Schema.optional(
-      Schema.Literals(["branch-missing", "script-failed", "timed-out"]),
+      Schema.Literals(["branch-missing", "file-invalid", "script-failed", "timed-out"]),
     ),
     /** The end of the failed command's output; for `setup`, the guest's. */
     output: Schema.optional(Schema.String),
@@ -103,17 +114,31 @@ export class ProjectLayerError extends Schema.TaggedError<ProjectLayerError>()(
   }
 }
 
+/** One of a setup's scripts, under the name its output says it by. */
+export interface ProjectSetupScript {
+  readonly name: string;
+  readonly script: string;
+}
+
+/** A file a setup gets a copy of. */
+interface CopiedFile {
+  readonly mode: string;
+  readonly blob: string;
+  /** Its bytes, a character each: Git's paths need not be text. */
+  readonly path: string;
+}
+
 /** How a store gets a project's setup image: made in a VM over the image, never on the host. */
 export interface ProjectLayerSetup {
   /** What the setup runs over, the VM image: a new one means a new setup image. */
   readonly image: string;
   /**
-   * Runs the committed script in `workspace`, then `script`, in a VM over the image, and leaves
-   * the image of what they changed at `output`, which the host never reads.
+   * Runs `scripts` in turn in a VM over the image, in a copy of `workspace`, and leaves the image
+   * of what they changed at `output`, which the host never reads.
    */
   readonly run: (input: {
     readonly workspace: string;
-    readonly script: string | undefined;
+    readonly scripts: ReadonlyArray<ProjectSetupScript>;
     readonly output: string;
   }) => Effect.Effect<void, ProjectLayerError>;
 }
@@ -122,6 +147,12 @@ export interface ProjectLayerTools {
   readonly git: string;
   readonly mksquashfs: string;
 }
+
+const COPIED_MODES: ReadonlySet<string> = new Set(["100644", "100755"]);
+const tooManyFiles = new ProjectLayerError({
+  step: "setup",
+  reason: `The files it copies are more than ${MAX_COPIED_FILES} or larger than ${MAX_COPIED_MIB} MiB together. Name fewer of them`,
+});
 
 const isNotFound = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
 
@@ -137,6 +168,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     PATH: options.searchPath || DEFAULT_PATH,
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_ATTR_NOSYSTEM: "1",
     GIT_TERMINAL_PROMPT: "0",
     ...configEnv(BUILD_CONFIG),
   };
@@ -163,7 +195,10 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       .filter((name) => pattern.test(name))
       .sort()
       .reverse();
-  const setupKeyOf = (name: string) => SETUP_NAME.exec(name)?.[3];
+  const parseSetupName = (name: string) => {
+    const [, , image = "", key = "", own] = SETUP_NAME.exec(name) ?? [];
+    return { image, key, own: own !== undefined };
+  };
 
   const capture = Effect.fnUntraced(
     function* (
@@ -214,69 +249,34 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
   const storeError = (cause: PlatformError.PlatformError) =>
     new ProjectLayerError({ step: "store", cause });
 
-  /**
-   * A squashfs, in a scoped build directory of `store`: of what the git route serves, checked out at
-   * its default branch, or of only the commit `at` and its history.
-   */
-  const stage = Effect.fnUntraced(function* (
-    repository: VmThreadRepository,
-    store: string,
-    tools: ProjectLayerTools,
-    at?: string,
-  ) {
-    yield* fs
-      .makeDirectory(store, { recursive: true, mode: 0o700 })
-      .pipe(Effect.mapError(storeError));
-    const staging = yield* fs
-      .makeTempDirectoryScoped({ directory: store, prefix: BUILD_PREFIX })
-      .pipe(Effect.mapError(storeError));
-    const checkout = path.join(staging, "workspace");
-    const image = path.join(staging, "layer.sqfs");
-    yield* run("init", tools.git, ["init", "--quiet", "--template=", checkout], staging);
-    yield* run("init", tools.git, ["remote", "add", "origin", VM_GIT_REMOTE_URL], checkout);
+  const servedBy = Effect.fnUntraced(function* (repository: VmThreadRepository) {
     const served = yield* repository.served.pipe(
       Effect.mapError((cause) => new ProjectLayerError({ step: "fetch", cause })),
     );
-    if (served === undefined) return yield* new ProjectLayerError({ step: "fetch" });
-    const commit = at ?? served.commit;
-    yield* run(
-      "fetch",
-      tools.git,
-      [
-        "fetch",
-        "--quiet",
-        "--no-tags",
-        served.directory,
-        // A setup's image may be for other branches than those served, so it sees none of them.
-        at ?? "+refs/heads/*:refs/remotes/origin/*",
-      ],
-      checkout,
-    ).pipe(
-      Effect.mapError((error) =>
-        served.partial === true
-          ? new ProjectLayerError({ step: "fetch", reason: PARTIAL_CLONE, cause: error })
-          : error,
-      ),
-    );
-    // Detached, with no local branch: each thread checks out its own branch over it.
-    yield* run("checkout", tools.git, ["checkout", "--quiet", "--detach", commit], checkout);
-    // The guest sees other inodes, owners and ctimes, and whole-second mtimes: checked by size
-    // and mtime, refreshed a second after the files, the index stays valid there. squashfs
-    // caches few metadata blocks, which git's parallel index preload thrashes (10x slower).
-    for (const [key, value] of GUEST_CONFIG) {
-      yield* run("checkout", tools.git, ["config", key, value], checkout);
-    }
-    yield* Effect.sleep("1100 millis");
-    yield* run("checkout", tools.git, ["update-index", "-q", "--refresh"], checkout);
-    // It names the host repository.
-    yield* fs
-      .remove(path.join(checkout, ".git", "FETCH_HEAD"), { force: true })
-      .pipe(Effect.mapError(storeError));
+    return served ?? (yield* new ProjectLayerError({ step: "fetch" }));
+  });
+
+  /** A scoped build directory of `store`. */
+  const makeStaging = (store: string) =>
+    fs
+      .makeDirectory(store, { recursive: true, mode: 0o700 })
+      .pipe(
+        Effect.andThen(fs.makeTempDirectoryScoped({ directory: store, prefix: BUILD_PREFIX })),
+        Effect.mapError(storeError),
+      );
+
+  /** A squashfs of `directory`, whose files are the guest's `agent`'s. */
+  const squash = Effect.fnUntraced(function* (
+    tools: ProjectLayerTools,
+    directory: string,
+    staging: string,
+  ) {
+    const image = path.join(staging, "layer.sqfs");
     yield* run(
       "squash",
       tools.mksquashfs,
       [
-        checkout,
+        directory,
         image,
         "-noappend",
         "-no-xattrs",
@@ -289,7 +289,46 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       staging,
     );
     yield* fs.chmod(image, 0o444).pipe(Effect.mapError(storeError));
-    return { staging, image };
+    return image;
+  });
+
+  /** A layer: what the git route serves, checked out at its default branch. */
+  const stageLayer = Effect.fnUntraced(function* (
+    repository: VmThreadRepository,
+    staging: string,
+    tools: ProjectLayerTools,
+  ) {
+    const checkout = path.join(staging, "workspace");
+    yield* run("init", tools.git, ["init", "--quiet", "--template=", checkout], staging);
+    yield* run("init", tools.git, ["remote", "add", "origin", VM_GIT_REMOTE_URL], checkout);
+    const served = yield* servedBy(repository);
+    yield* run(
+      "fetch",
+      tools.git,
+      ["fetch", "--quiet", "--no-tags", served.directory, "+refs/heads/*:refs/remotes/origin/*"],
+      checkout,
+    ).pipe(
+      Effect.mapError((error) =>
+        served.partial === true
+          ? new ProjectLayerError({ step: "fetch", reason: PARTIAL_CLONE, cause: error })
+          : error,
+      ),
+    );
+    // Detached, with no local branch: each thread checks out its own branch over it.
+    yield* run("checkout", tools.git, ["checkout", "--quiet", "--detach", served.commit], checkout);
+    // The guest sees other inodes, owners and ctimes, and whole-second mtimes: checked by size
+    // and mtime, refreshed a second after the files, the index stays valid there. squashfs
+    // caches few metadata blocks, which git's parallel index preload thrashes (10x slower).
+    for (const [key, value] of GUEST_CONFIG) {
+      yield* run("checkout", tools.git, ["config", key, value], checkout);
+    }
+    yield* Effect.sleep("1100 millis");
+    yield* run("checkout", tools.git, ["update-index", "-q", "--refresh"], checkout);
+    // It names the host repository.
+    yield* fs
+      .remove(path.join(checkout, ".git", "FETCH_HEAD"), { force: true })
+      .pipe(Effect.mapError(storeError));
+    return yield* squash(tools, checkout, staging);
   });
 
   // Built at, then a random suffix, so names sort by age.
@@ -304,42 +343,156 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     store: string,
     tools: ProjectLayerTools,
   ) {
-    const { image } = yield* stage(repository, store, tools);
+    const image = yield* stageLayer(repository, yield* makeStaging(store), tools);
     const layer = path.join(store, yield* newName(".sqfs"));
     yield* fs.rename(image, layer).pipe(Effect.mapError(storeError));
     return layer;
   }, Effect.scoped);
 
-  /** The commit's setup script, as its content's id; undefined when it has none. */
-  const committedScript = Effect.fnUntraced(function* (
-    repository: VmThreadRepository,
+  /**
+   * All a Git command in `served` prints, a character for each byte. That is a repository of only
+   * the project's objects: no config, hooks or attributes of the project folder or the user.
+   */
+  const readGit = Effect.fnUntraced(
+    function* (
+      tools: ProjectLayerTools,
+      served: { readonly directory: string; readonly partial?: boolean },
+      args: ReadonlyArray<string>,
+      input: { readonly stdin?: string; readonly cwd?: string; readonly env?: typeof env } = {},
+    ) {
+      const child = yield* spawner.spawn(
+        ChildProcess.make(tools.git, ["--git-dir", served.directory, ...args], {
+          cwd: input.cwd ?? served.directory,
+          env: { ...env, ...input.env },
+          extendEnv: false,
+          stdin: Stream.make(Buffer.from(input.stdin ?? "", "latin1")),
+          stderr: "ignore",
+        }),
+      );
+      const chunks: Array<Uint8Array> = [];
+      let size = 0;
+      yield* Stream.runForEach(child.stdout, (chunk) => {
+        size += chunk.length;
+        chunks.push(chunk);
+        return size > MAX_READ_OUTPUT ? tooManyFiles : Effect.void;
+      });
+      const exitCode = yield* child.exitCode;
+      if (exitCode !== 0) {
+        return yield* new ProjectLayerError({
+          step: "fetch",
+          exitCode,
+          ...(served.partial === true ? { reason: PARTIAL_CLONE } : {}),
+        });
+      }
+      return Buffer.concat(chunks).toString("latin1");
+    },
+    Effect.scoped,
+    Effect.catchTags({
+      PlatformError: (cause) => new ProjectLayerError({ step: "setup", cause }),
+    }),
+    Effect.timeoutOrElse({
+      duration: READ_TIMEOUT,
+      orElse: () =>
+        Effect.fail(
+          new ProjectLayerError({
+            step: "setup",
+            reason: "Finding the files it copies took too long. Use fewer or simpler patterns",
+          }),
+        ),
+    }),
+  );
+
+  const invalidFile = (problem: string) =>
+    new ProjectLayerError({
+      step: "setup",
+      setupProblem: "file-invalid",
+      reason: `${F10_PROJECT_FILE_NAME} on the thread's branch: ${problem.replace(/\.$/u, "")}`,
+    });
+
+  /** The `vmSetup` of the commit's `.f10code.yaml`, which anyone who can push a branch writes. */
+  const committedSetup = Effect.fnUntraced(function* (
     tools: ProjectLayerTools,
+    served: Effect.Success<ReturnType<typeof servedBy>>,
     commit: string,
   ) {
-    const { exitCode, output } = yield* capture(
-      "setup",
-      tools.git,
-      [
-        "--git-dir",
-        repository.gitDirectory,
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        `${commit}:${COMMITTED_SETUP_SCRIPT}`,
-      ],
-      "/",
+    const listed = yield* readGit(tools, served, [
+      "ls-tree",
+      "-z",
+      "-l",
+      "--full-tree",
+      commit,
+      "--",
+      F10_PROJECT_FILE_NAME,
+    ]);
+    if (listed === "") return undefined;
+    const [, mode = "", blob = "", size = ""] = /^(\d+) \w+ (\w+) +(\S+)\t/u.exec(listed) ?? [];
+    if (!COPIED_MODES.has(mode)) return yield* invalidFile("It must be a regular file");
+    if (Number(size) > F10_PROJECT_FILE_MAX_SIZE) {
+      return yield* invalidFile("The file is too large");
+    }
+    const bytes = Buffer.from(yield* readGit(tools, served, ["cat-file", "blob", blob]), "latin1");
+    const text = yield* Effect.try({
+      try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      catch: () => invalidFile("It isn't UTF-8 text"),
+    });
+    const parsed = parseF10ProjectFile(text);
+    if (Result.isFailure(parsed)) return yield* invalidFile(parsed.failure);
+    return parsed.success.vmSetup;
+  });
+
+  /** The commit's files that `patterns` name; links and submodules count as not there. */
+  const copiedFiles = Effect.fnUntraced(function* (
+    tools: ProjectLayerTools,
+    served: Effect.Success<ReturnType<typeof servedBy>>,
+    commit: string,
+    patterns: ReadonlySet<string>,
+  ): Effect.fn.Return<ReadonlyArray<CopiedFile>, ProjectLayerError> {
+    // Without a pathspec Git lists every file.
+    if (patterns.size === 0) return [];
+    const emptyTree = (yield* readGit(tools, served, [
+      "hash-object",
+      "-t",
+      "tree",
+      "--stdin",
+    ])).trim();
+    const listed = yield* readGit(tools, served, [
+      "diff-tree",
+      "-r",
+      "--raw",
+      "--no-renames",
+      "--no-abbrev",
+      "-z",
+      emptyTree,
+      commit,
+      "--",
+      ...Array.from(patterns, (pattern) => `:(top,glob)${pattern}`),
+    ]);
+    const files = Array.from(
+      listed.matchAll(/:\d+ (\d+) \w+ (\w+) A\0([^\0]+)\0/gu),
+      ([, mode = "", blob = "", file = ""]) => ({ mode, blob, path: file }),
+    ).filter(({ mode }) => COPIED_MODES.has(mode));
+    if (files.length > MAX_COPIED_FILES) return yield* tooManyFiles;
+    if (files.length === 0) return files;
+    const sizes = yield* readGit(
+      tools,
+      served,
+      ["cat-file", "--batch-check=%(objectsize)", "--buffer"],
+      { stdin: files.map(({ blob }) => `${blob}\n`).join("") },
     );
-    if (exitCode === 0) return output.trim();
-    // `--verify --quiet` exits 1, silently, for a path the commit doesn't have.
-    if (exitCode === 1) return undefined;
-    return yield* new ProjectLayerError({ step: "fetch", exitCode, output });
+    const total = sizes
+      .trimEnd()
+      .split("\n")
+      .reduce((sum, size) => sum + Number(size), 0);
+    // `<id> missing`: a partial clone's.
+    if (Number.isNaN(total)) {
+      return yield* new ProjectLayerError({ step: "fetch", reason: PARTIAL_CLONE });
+    }
+    return total > MAX_COPIED_MIB * 1024 ** 2 ? yield* tooManyFiles : files;
   });
 
   /**
-   * The setup a thread's branch starts with. With the default branch's script it is made from that
-   * branch's commit, and shared. Any other is only for threads that start at its very commit: a
-   * script can run other files, so itself it doesn't say what is in the image. Where the branch is
-   * nowhere to be found, an existing disk gets the default branch's, if that has one.
+   * The setup a thread's branch starts with. Its key must name everything the setup can see of the
+   * thread or its commit: equal keys share an image between any branches, a pull request's included.
    */
   const setupOf = Effect.fnUntraced(function* (
     repository: VmThreadRepository,
@@ -359,27 +512,66 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     });
     const start = found ?? (existingDisk ? defaultBranch : undefined);
     if (start === undefined) return yield* lost;
-    const script = yield* committedScript(repository, tools, start);
-    if (script === undefined && !setup.script) return found === undefined ? yield* lost : undefined;
-    const shared =
-      defaultBranch !== undefined &&
-      (yield* committedScript(repository, tools, defaultBranch)) === script;
+    const served = yield* servedBy(repository);
+    const committed = yield* committedSetup(tools, served, start);
+    const { settings } = setup;
+    if (committed === undefined && settings === undefined) {
+      return found === undefined ? yield* lost : undefined;
+    }
+    const files = yield* copiedFiles(
+      tools,
+      served,
+      start,
+      new Set([...(committed?.copy ?? []), ...(settings?.copy ?? [])]),
+    );
     const access = yield* setup.access;
     return {
       access,
-      commit: shared ? defaultBranch : start,
-      suffix: shared && !access.own ? ".setup" : BRANCH_SETUP_SUFFIX,
-      key: sha256(
-        [
-          setup.projectId,
-          image,
-          script ?? "",
-          setup.script ?? "",
-          shared ? "" : start,
-          access.key,
-        ].join("\0"),
-      ),
+      files,
+      scripts: [
+        ...(committed === undefined
+          ? []
+          : [{ name: F10_PROJECT_FILE_NAME, script: committed.run }]),
+        ...(settings === undefined
+          ? []
+          : [{ name: "Project settings setup", script: settings.run }]),
+      ],
+      suffix: access.own ? ".own-setup" : ".setup",
+      key: setupKey([
+        SETUP_KEY_VERSION,
+        setup.projectId,
+        image,
+        access.key,
+        committed?.run ?? null,
+        settings?.run ?? null,
+        files.map(({ mode, blob, path: file }) => [file, mode, blob]),
+      ]),
     };
+  }, Effect.scoped);
+
+  /** What a setup gets as its `/workspace`: `files` at their paths, and nothing else. */
+  const stageFiles = Effect.fnUntraced(function* (
+    repository: VmThreadRepository,
+    staging: string,
+    tools: ProjectLayerTools,
+    files: ReadonlyArray<CopiedFile>,
+  ) {
+    const workspace = path.join(staging, "workspace");
+    yield* fs.makeDirectory(workspace).pipe(Effect.mapError(storeError));
+    if (files.length > 0) {
+      const served = yield* servedBy(repository);
+      const there = {
+        cwd: workspace,
+        env: { ...env, GIT_WORK_TREE: workspace, GIT_INDEX_FILE: path.join(staging, "index") },
+      };
+      // Git leaves out paths that would lead out of the folder or into a `.git`.
+      yield* readGit(tools, served, ["update-index", "-z", "--index-info"], {
+        ...there,
+        stdin: files.map(({ mode, blob, path: file }) => `${mode} ${blob}\t${file}\0`).join(""),
+      });
+      yield* readGit(tools, served, ["checkout-index", "--all", "--quiet"], there);
+    }
+    return yield* squash(tools, workspace, staging);
   });
 
   /** Makes a setup image, linked at `target` before the store has it, so no sweep takes it first. */
@@ -388,12 +580,19 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     store: string,
     tools: ProjectLayerTools,
     setup: ProjectLayerSetup,
-    { access, commit, key, suffix }: NonNullable<Effect.Success<ReturnType<typeof setupOf>>>,
+    {
+      access,
+      files,
+      scripts,
+      key,
+      suffix,
+    }: NonNullable<Effect.Success<ReturnType<typeof setupOf>>>,
     target: string,
   ) {
-    const { staging, image } = yield* stage(repository, store, tools, commit);
+    const staging = yield* makeStaging(store);
+    const workspace = yield* stageFiles(repository, staging, tools, files);
     const output = path.join(staging, "setup.img");
-    yield* setup.run({ workspace: image, script: repository.setup?.script, output }).pipe(
+    yield* setup.run({ workspace, scripts, output }).pipe(
       Effect.andThen(fs.chmod(output, 0o444).pipe(Effect.mapError(storeError))),
       Effect.andThen(
         fs
@@ -408,40 +607,43 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     yield* fs.rename(output, stored).pipe(Effect.mapError(storeError));
   }, Effect.scoped);
 
-  const removeUnlinked = (file: string) =>
-    fs
-      .stat(file)
-      .pipe(
-        Effect.flatMap((info) =>
-          Option.getOrUndefined(info.nlink) === 1n ? fs.remove(file) : Effect.void,
-        ),
-      );
+  /** Only one name, the store's own: no thread links it. */
+  const isUnlinked = (file: string) =>
+    fs.stat(file).pipe(Effect.map((info) => Option.getOrUndefined(info.nlink) === 1n));
 
   /**
    * Removes a repository's layers and setup images that no thread links and no new disk would
-   * get (all but the newest fresh layer, and the newest fresh image of each shared setup), and
-   * builds a stopped server left behind. A setup's key holds the image it runs over, so servers
-   * sharing the home with other images keep their own.
+   * get, and builds a stopped server left behind. Kept without a thread are the newest fresh layer,
+   * and for each VM image, as servers sharing the home can have other ones, the newest few fresh
+   * setup images: every change to a copied file makes another.
    */
   const sweepRepository = Effect.fn("ProjectLayers.sweepRepository")(function* (store: string) {
     const now = yield* Clock.currentTimeMillis;
     const names = yield* fs.readDirectory(store);
-    const kept = new Set<string | undefined>();
     // One entry failing (another server removed it first) leaves the rest to sweep.
-    for (const [pattern, keyOf] of [
-      [LAYER_NAME, () => undefined],
-      [SETUP_NAME, setupKeyOf],
-    ] as const) {
-      kept.clear();
-      for (const name of newestFirst(names, pattern)) {
-        const key = keyOf(name);
-        if (!kept.has(key)) {
-          kept.add(key);
-          // A branch's own image goes with the last thread on it: few others would ever get it.
-          if (isFresh(name, now) && !name.endsWith(BRANCH_SETUP_SUFFIX)) continue;
+    for (const [index, name] of newestFirst(names, LAYER_NAME).entries()) {
+      if (index === 0 && isFresh(name, now)) continue;
+      const file = path.join(store, name);
+      yield* isUnlinked(file).pipe(
+        Effect.flatMap((unlinked) => (unlinked ? fs.remove(file) : Effect.void)),
+        Effect.ignore,
+      );
+    }
+    const keys = new Set<string>();
+    const kept = new Map<string, number>();
+    for (const name of newestFirst(names, SETUP_NAME)) {
+      const file = path.join(store, name);
+      const { image, key, own } = parseSetupName(name);
+      yield* Effect.gen(function* () {
+        if (yield* isUnlinked(file)) {
+          const others = kept.get(image) ?? 0;
+          // One made with a thread's own access goes with its last thread: few others would get it.
+          const reusable = isFresh(name, now) && !own && !keys.has(key);
+          if (!reusable || others >= MAX_UNLINKED_SETUPS) return yield* fs.remove(file);
+          kept.set(image, others + 1);
         }
-        yield* removeUnlinked(path.join(store, name)).pipe(Effect.ignore);
-      }
+        keys.add(key);
+      }).pipe(Effect.ignore);
     }
     for (const name of names.filter((entry) => entry.startsWith(BUILD_PREFIX))) {
       const build = path.join(store, name);
@@ -570,7 +772,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
                   .readDirectory(store)
                   .pipe(Effect.catchIf(isNotFound, () => Effect.succeed([]))),
                 SETUP_NAME,
-              ).find((name) => setupKeyOf(name) === setup.key);
+              ).find((name) => parseSetupName(name).key === setup.key);
               if (newest === undefined || !isFresh(newest, now)) return false;
               yield* fs.link(path.join(store, newest), pending);
               return true;
@@ -622,7 +824,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
         const name = yield* storedNameOf(path.join(options.directory, store), input.target).pipe(
           Effect.orElseSucceed(() => undefined),
         );
-        if (name !== undefined) return SETUP_NAME.exec(name)?.[2] === sha256(input.image);
+        if (name !== undefined) return parseSetupName(name).image === sha256(input.image);
       }
       return false;
     }),

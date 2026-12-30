@@ -3939,6 +3939,7 @@
   ],
   "f0a751d75923d7e5": "La VM se inició sin la configuración inicial del proyecto: no se pudo leer el repositorio.",
   "ed947b66b9d94b9a": "La VM se inició sin la configuración inicial del proyecto: no se encontró la rama del hilo.",
+  "167383b3a89141a0": "La VM se inició sin la configuración inicial del proyecto: su .f10code.yaml tiene un error.",
   "08de5b7fadf5bf6c": "La VM se inició sin la configuración inicial del proyecto: el script de configuración falló.",
   "a560af26d2567c45": [
     "La VM se inició sin la configuración inicial del proyecto: el script de configuración falló (código de salida ",
@@ -24398,10 +24399,28 @@
   "2e77d41b8cc1dfbb": "No está en la lista de permitidos",
   "2463f10582673beb": "Sin credenciales. Las solicitudes salen de la VM solo con lo que envía el agente.",
   "c9a5690f9bdb362e": "Configuración inicial",
-  "24070513e006c0f1": "Comandos de shell que instalan lo que necesitan los hilos en VM de este proyecto, como toolchains. Se ejecutan como root en una VM sobre la imagen de la VM, después del .f10/vm-setup.sh confirmado en la rama del hilo, y con la lista de permitidos de red de este proyecto. Los hilos en VM iniciados después de un cambio, o después de una actualización de la imagen de la VM, obtienen el nuevo resultado.",
+  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
   "8ca5db8a141d5598": "Borrar la configuración inicial de la VM",
-  "b68342837036c965": "Comandos de configuración inicial de la VM",
   "286c606af7eedb35": "Mixto. Introduce comandos para aplicarlos a todos los destinos seleccionados.",
+  "1a58a6fef6e933fd": "Archivos que copiar",
+  "5eee9bd50851f218": [
+    "Not saved. Name at most ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " paths or patterns, each from the repository's root and without . or .. as a folder."
+  ],
+  "8ffe00dff354f248": [
+    "One path or pattern per line, such as ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "**/Cargo.toml"
+    },
+    ". The commands start in a folder with only these files. When one changes, the setup runs again."
+  ],
+  "5a5d9be1bd5e6980": "Comandos",
   "f2dc2c9bd24f25d9": "Tareas a la vez",
   "cc84de5aae856d4e": "Sin límite",
   "7cc196592d705429": "Límite de tareas más alto",
@@ -24482,8 +24501,8 @@
   "53caf51c715dc85c": "máquina virtual host nombre de host dominio permitir bloquear red internet https comodín wildcard",
   "43ab3d34f0c526f2": "Credenciales de red de VM",
   "bc473db2ac584880": "máquina virtual token contraseña secreto encabezado cabecera autorización pypi registro índice proxy",
+  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "Configuración inicial de la VM",
-  "7723a1669036b6df": "máquina virtual instalar toolchain paquetes apt script root imagen setup configuración",
   "c7969c9cda3fb9bb": "Tareas a la vez en VM",
   "8e871ff1301d2cc3": "Inicios de tareas por hora en VM",
   "d60de1eca6d2e38c": "Profundidad de tareas en VM",

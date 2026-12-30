@@ -9,6 +9,7 @@ import {
   type VmAvailability,
   type VmFreshStart,
   type VmSettings,
+  type VmSetup,
   type VmSetupMissing,
   type VmState,
   VmSetupRemoveError,
@@ -379,10 +380,10 @@ export interface VmSetupCommits {
 export interface VmProjectSetup {
   /** Keys its images, so projects on one repository never share one. */
   readonly projectId: string;
-  /** One of them has the committed script and the setup's `/workspace`. Read when it is linked. */
+  /** One of them has the committed setup and every file a setup copies. Read when it is linked. */
   readonly commits: Effect.Effect<VmSetupCommits>;
-  /** The project settings' setup, run after the committed one. */
-  readonly script?: string;
+  /** The project settings' setup, whose script runs after the committed one. */
+  readonly settings?: VmSetup;
   /** What the setup may reach for this thread now; it can change while one is made. */
   readonly access: Effect.Effect<VmSetupAccess>;
 }

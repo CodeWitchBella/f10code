@@ -3613,6 +3613,7 @@
   ],
   "f0a751d75923d7e5": "プロジェクトのセットアップなしで VM が起動しました: リポジトリを読み取れませんでした。",
   "ed947b66b9d94b9a": "プロジェクトのセットアップなしで VM が起動しました: スレッドのブランチが見つかりませんでした。",
+  "167383b3a89141a0": "プロジェクトのセットアップなしで VM が起動しました: .f10code.yaml に誤りがあります。",
   "08de5b7fadf5bf6c": "プロジェクトのセットアップなしで VM が起動しました: セットアップスクリプトが失敗しました。",
   "a560af26d2567c45": [
     "プロジェクトのセットアップなしで VM が起動しました: セットアップスクリプトが失敗しました（終了コード ",
@@ -23307,10 +23308,28 @@
   "2e77d41b8cc1dfbb": "許可リストにありません",
   "2463f10582673beb": "資格情報はありません。リクエストはエージェントが送信した内容のみで VM から送出されます。",
   "c9a5690f9bdb362e": "セットアップ",
-  "24070513e006c0f1": "このプロジェクトの VM スレッドに必要なもの (ツールチェーンなど) をインストールするシェルコマンドです。スレッドのブランチにコミットされた .f10/vm-setup.sh の後、VM 内で VM イメージの上に root として、このプロジェクトのネットワーク許可リストのもとで実行されます。変更後、または VM イメージの更新後に開始された VM スレッドには新しい結果が反映されます。",
+  "2c0327abd2e6658e": "Installs what this project's VM threads need, once for all of them. Runs as root in a VM of its own, with this project's network allowlist, after the vmSetup section of the .f10code.yaml committed on the thread's branch. New VM threads get the result.",
   "8ca5db8a141d5598": "VM のセットアップを消去",
-  "b68342837036c965": "VM のセットアップコマンド",
   "286c606af7eedb35": "混在しています。選択したすべての対象に適用するコマンドを入力してください。",
+  "1a58a6fef6e933fd": "コピーするファイル",
+  "5eee9bd50851f218": [
+    "Not saved. Name at most ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " paths or patterns, each from the repository's root and without . or .. as a folder."
+  ],
+  "8ffe00dff354f248": [
+    "One path or pattern per line, such as ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "**/Cargo.toml"
+    },
+    ". The commands start in a folder with only these files. When one changes, the setup runs again."
+  ],
+  "5a5d9be1bd5e6980": "コマンド",
   "f2dc2c9bd24f25d9": "同時に実行するタスク",
   "cc84de5aae856d4e": "無制限",
   "7cc196592d705429": "タスク制限の引き上げ",
@@ -23391,8 +23410,8 @@
   "53caf51c715dc85c": "仮想マシン ホスト ホスト名 ドメイン 許可 ブロック ネットワーク インターネット https ワイルドカード 許可リスト virtual machine hostname allowlist",
   "43ab3d34f0c526f2": "VM ネットワーク資格情報",
   "bc473db2ac584880": "仮想マシン トークン パスワード シークレット ヘッダー 認証 資格情報 pypi レジストリ インデックス プロキシ virtual machine token password secret header authorization registry index proxy",
+  "9aebc6859cbb0b4a": "virtual machine install toolchain packages apt script root image cache dependencies lockfile pnpm cargo uv f10code.yaml",
   "f567b3efb05117ce": "VM のセットアップ",
-  "7723a1669036b6df": "仮想マシン インストール ツールチェーン パッケージ apt スクリプト root イメージ セットアップ virtual machine setup",
   "c7969c9cda3fb9bb": "VM で同時に実行するタスク",
   "8e871ff1301d2cc3": "VM での 1 時間あたりのタスク開始数",
   "d60de1eca6d2e38c": "VM でのタスクの深さ",

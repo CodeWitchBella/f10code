@@ -9163,6 +9163,7 @@
   ],
   "f0a751d75923d7e5": "VM uruchomiła się bez konfiguracji projektu: nie udało się odczytać repozytorium.",
   "ed947b66b9d94b9a": "VM uruchomiła się bez konfiguracji projektu: nie znaleziono gałęzi wątku.",
+  "167383b3a89141a0": "VM uruchomiła się bez konfiguracji projektu: jego plik .f10code.yaml zawiera błąd.",
   "08de5b7fadf5bf6c": "VM uruchomiła się bez konfiguracji projektu: skrypt konfiguracji zakończył się błędem.",
   "a560af26d2567c45": [
     "VM uruchomiła się bez konfiguracji projektu: skrypt konfiguracji zakończył się błędem (kod wyjścia ",

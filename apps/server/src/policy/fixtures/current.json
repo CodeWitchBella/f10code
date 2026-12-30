@@ -151,7 +151,7 @@
     "vmNetworkCredentials": { "value": {}, "locked": true },
     "vmReadableProjects": { "value": [], "locked": true },
     "vmRunningTasks": { "value": 4, "locked": true },
-    "vmSetupScript": { "value": "", "locked": true },
+    "vmSetup": { "value": { "copy": [], "run": "" }, "locked": true },
     "vmTaskDepth": { "value": 2, "locked": true },
     "vmTaskStartsPerHour": { "value": 30, "locked": true },
     "vmTaskVms": { "value": 2, "locked": true },
