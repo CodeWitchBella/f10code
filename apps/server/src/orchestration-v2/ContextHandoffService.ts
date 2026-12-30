@@ -68,6 +68,8 @@ export interface ContextHandoffServiceV2Shape {
   readonly prepareForkDelta: (input: {
     readonly sourceThreadId: ThreadId;
     readonly targetThreadId: ThreadId;
+    /** Whether the target thread runs in a VM. */
+    readonly inVm: boolean;
     readonly targetRunId: RunId;
     readonly transferId: OrchestrationV2ContextHandoff["transferId"];
     readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
@@ -80,6 +82,8 @@ export interface ContextHandoffServiceV2Shape {
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
   readonly prepareProviderHandoff: (input: {
     readonly threadId: ThreadId;
+    /** The agent works in a VM, whose thread tools take no environment. */
+    readonly inVm: boolean;
     readonly targetRunId: RunId;
     readonly transferId: OrchestrationV2ContextHandoff["transferId"];
     readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
@@ -273,6 +277,8 @@ function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {
 function makeForkDeltaSummary(input: {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
+  /** Whether the target thread runs in a VM. */
+  readonly inVm: boolean;
   readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
   readonly deltaItems: ReadonlyArray<OrchestrationV2TurnItem>;
 }): string {
@@ -456,6 +462,7 @@ function escapeHandoffJson(value: Record<string, string>): string {
 function withContextSources(
   item: OrchestrationV2TurnItem,
   attachmentsDir: string,
+  inVm: boolean,
 ): OrchestrationV2TurnItem {
   if (item.type !== "user_message" || (!item.context && item.attachments.length === 0)) return item;
 
@@ -472,17 +479,22 @@ function withContextSources(
     if (!referenced.has(key) || emitted.has(key)) continue;
     if (record.kind === "response" && "citation" in record) {
       const { threadId, environmentId } = record.citation;
-      const source = escapeHandoffJson({ threadId, environmentId, itemId: record.itemId });
+      const source = escapeHandoffJson({
+        threadId,
+        ...(inVm ? {} : { environmentId }),
+        itemId: record.itemId,
+      });
       text += `\n[Reply ${record.contextId}: t3_thread_read(${source})]`;
       emitted.add(key);
     } else if (record.kind === "thread" && "threadId" in record) {
       const { threadId, environmentId } = record;
-      const source = escapeHandoffJson({ threadId, environmentId });
+      const source = escapeHandoffJson({ threadId, ...(inVm ? {} : { environmentId }) });
       text += `\n[Thread ${record.contextId}: t3_thread_read(${source})]`;
       emitted.add(key);
     }
   }
-  text += pastedTextSources(item, attachmentsDir);
+  // The path is the host's: it names the user and opens nothing in a guest.
+  if (!inVm) text += pastedTextSources(item, attachmentsDir);
   return text === item.text ? item : { ...item, text };
 }
 
@@ -579,6 +591,8 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       function* (input: {
         readonly sourceThreadId: ThreadId;
         readonly targetThreadId: ThreadId;
+        /** Whether the target thread runs in a VM. */
+        readonly inVm: boolean;
         readonly targetRunId: RunId;
         readonly transferId: OrchestrationV2ContextHandoff["transferId"];
         readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
@@ -615,7 +629,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         const selected = selectHistory({
           messages: input.deltaItems.flatMap((item) => {
             const message = historicalMessage(
-              limitCommandOutput(withContextSources(item, attachmentsDir)),
+              limitCommandOutput(withContextSources(item, attachmentsDir, input.inVm)),
             );
             return message === null ? [] : [message];
           }),
@@ -652,6 +666,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       "orchestrationV2.contextHandoff.prepareProviderHandoff",
     )(function* (input: {
       readonly threadId: ThreadId;
+      readonly inVm: boolean;
       readonly targetRunId: RunId;
       readonly transferId: OrchestrationV2ContextHandoff["transferId"];
       readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
@@ -696,7 +711,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         messages: input.items.flatMap((item) => {
           if ("skipped" in item || "unread" in item) return [];
           const message = historicalMessage(
-            limitCommandOutput(withContextSources(item, attachmentsDir)),
+            limitCommandOutput(withContextSources(item, attachmentsDir, input.inVm)),
           );
           if (message === null) return [];
           const run = item.runId === null ? undefined : runsById.get(item.runId);

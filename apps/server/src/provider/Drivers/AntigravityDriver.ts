@@ -4,7 +4,7 @@ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { type ProviderInstallState, ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { AntigravitySettings } from "@t3tools/contracts/settings";
+import { allowsProviderUpdateChecks, AntigravitySettings } from "@t3tools/contracts/settings";
 import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
 import {
   createProviderVersionAdvisory,
@@ -504,7 +504,7 @@ export const AntigravityDriver: ProviderDriver<
       Effect.map((state) => (settings.binaryPath.trim() === "" ? state : undefined)),
     );
     const updateChecksEnabled = host.settings.get.pipe(
-      Effect.map((current) => current.enableProviderUpdateChecks),
+      Effect.map(allowsProviderUpdateChecks),
       Effect.orElseSucceed(() => true),
     );
     const updateManagedRuntime: ProviderMaintenanceManagedAction["run"] = Effect.fn(
@@ -1140,7 +1140,7 @@ export const AntigravityDriver: ProviderDriver<
           installation.latestVersionChanges.pipe(Stream.changes),
         ),
         host.settings.changes.pipe(
-          Stream.map((current) => current.enableProviderUpdateChecks),
+          Stream.map(allowsProviderUpdateChecks),
           Stream.changes,
           Stream.tap((checksEnabled) =>
             checksEnabled

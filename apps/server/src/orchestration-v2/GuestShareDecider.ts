@@ -7,6 +7,7 @@ import {
   GUEST_PENDING_ATTACHMENT_BYTES_LIMIT,
   GUEST_PENDING_MESSAGE_LIMIT,
   GUEST_RESOLVED_MESSAGE_LIMIT,
+  pendingGuestMessageCount,
   type ThreadGuestMessage,
   type ThreadGuestShare,
 } from "@t3tools/contracts/guestShare";
@@ -24,6 +25,8 @@ export type GuestShareCommand = Extract<
       | "thread.guest-share.open"
       | "thread.guest-share.redeem"
       | "thread.guest-share.close"
+      | "thread.guest-share.close-link"
+      | "thread.guest-share.expire"
       | "thread.guest-message.submit"
       | "thread.guest-message.dismiss";
   }
@@ -32,13 +35,22 @@ export type GuestShareCommand = Extract<
 /** Failures a guest may be told about. Any other dispatch failure reaches them as "rejected". */
 export const GUEST_FAILURE = {
   inactive: "This guest link is no longer active.",
-  used: "This guest link was already used.",
   busy: "Wait for the owner to answer your earlier messages.",
   filesBusy: "Wait for the owner to answer your earlier messages before you attach more files.",
 } as const;
 
 const isExpired = (share: ThreadGuestShare, now: DateTime.Utc) =>
   DateTime.toEpochMillis(now) >= Date.parse(share.expiresAt);
+
+/** Why a guest's next message can't wait beside the ones that do, or null. */
+export function guestMessageRefusal(share: ThreadGuestShare, attachmentBytes: number) {
+  if (pendingGuestMessageCount(share) >= GUEST_PENDING_MESSAGE_LIMIT) return GUEST_FAILURE.busy;
+  const waitingBytes = pendingAttachments(share).reduce((sum, { sizeBytes }) => sum + sizeBytes, 0);
+  return attachmentBytes > 0 &&
+    waitingBytes + attachmentBytes > GUEST_PENDING_ATTACHMENT_BYTES_LIMIT
+    ? GUEST_FAILURE.filesBusy
+    : null;
+}
 
 const pendingAttachments = (share: ThreadGuestShare | null) =>
   share?.messages.flatMap((message) =>
@@ -102,7 +114,7 @@ const resolveMessage = (
 
 /**
  * Applies a guest share command to the thread. The orchestrator runs commands one at a time, so
- * checking state here is what makes a link redeem once and a message send once.
+ * checking state here is what lets only the first browser name the guest and a message send once.
  */
 export function decideGuestShareCommand(input: {
   readonly thread: OrchestrationV2AppThread;
@@ -117,12 +129,13 @@ export function decideGuestShareCommand(input: {
   switch (command.type) {
     case "thread.guest-share.open": {
       if (thread.archivedAt !== null) return Result.fail("Archived threads cannot be shared.");
-      if (share?.messages.some((message) => message.status === "pending")) {
+      if (pendingGuestMessageCount(share) > 0) {
         return Result.fail("Answer or dismiss waiting guest messages before replacing this link.");
       }
       return withShare({
         id: command.shareId,
-        host: command.host,
+        linkOpen: true,
+        host: "f10-gateway",
         createdAt: DateTime.formatIso(now),
         expiresAt: command.expiresAt,
         guestName: null,
@@ -130,7 +143,18 @@ export function decideGuestShareCommand(input: {
       });
     }
     case "thread.guest-share.close":
-      return share === null ? Result.succeed(thread) : withShare(null);
+      return share === null || (command.shareId !== undefined && share.id !== command.shareId)
+        ? Result.succeed(thread)
+        : withShare(null);
+    case "thread.guest-share.close-link":
+      return share?.id === command.shareId && share.linkOpen
+        ? withShare({ ...share, linkOpen: false })
+        : Result.succeed(thread);
+    case "thread.guest-share.expire":
+      if (share?.id !== command.shareId || !isExpired(share, now)) return Result.succeed(thread);
+      // Losing a guest's last message because the owner was away is worse than keeping the share.
+      if (pendingGuestMessageCount(share) === 0) return withShare(null);
+      return share.linkOpen ? withShare({ ...share, linkOpen: false }) : Result.succeed(thread);
     case "thread.guest-share.redeem": {
       if (
         thread.archivedAt !== null ||
@@ -141,8 +165,9 @@ export function decideGuestShareCommand(input: {
       ) {
         return Result.fail(GUEST_FAILURE.inactive);
       }
-      if (share.guestName !== null) return Result.fail(GUEST_FAILURE.used);
-      return withShare({ ...share, guestName: command.guestName });
+      return share.guestName === null
+        ? withShare({ ...share, guestName: command.guestName })
+        : Result.succeed(thread);
     }
     case "thread.guest-message.submit": {
       if (
@@ -155,20 +180,12 @@ export function decideGuestShareCommand(input: {
       ) {
         return Result.fail(GUEST_FAILURE.inactive);
       }
-      if (
-        share.messages.filter((message) => message.status === "pending").length >=
-        GUEST_PENDING_MESSAGE_LIMIT
-      ) {
-        return Result.fail(GUEST_FAILURE.busy);
-      }
       const attachments = command.attachments ?? [];
-      const pendingBytes = [...pendingAttachments(share), ...attachments].reduce(
-        (total, attachment) => total + attachment.sizeBytes,
-        0,
+      const refusal = guestMessageRefusal(
+        share,
+        attachments.reduce((sum, { sizeBytes }) => sum + sizeBytes, 0),
       );
-      if (attachments.length > 0 && pendingBytes > GUEST_PENDING_ATTACHMENT_BYTES_LIMIT) {
-        return Result.fail(GUEST_FAILURE.filesBusy);
-      }
+      if (refusal !== null) return Result.fail(refusal);
       const guestShare: ThreadGuestShare = {
         ...share,
         messages: trimResolved([

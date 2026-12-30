@@ -60,6 +60,8 @@ import { projectFolders } from "../workspace/WorkspaceFolders.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import type * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import { makeVmCreationAction } from "../vm/VmCreationAction.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -485,6 +487,7 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | WorktreeSetupTracker.WorktreeSetupTracker
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
@@ -513,6 +516,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const vmCreationAction = yield* makeVmCreationAction();
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1023,6 +1027,7 @@ export const layer: Layer.Layer<
         readonly willRetry?: boolean;
       },
       captureStartingRun: (run: OrchestrationV2Run) => void,
+      vmSetup: { ran: boolean },
       admissionValid: Effect.Effect<boolean> | undefined,
       sharedPaths: ReadonlySet<string> | undefined,
     ) {
@@ -1036,7 +1041,11 @@ export const layer: Layer.Layer<
         return;
       }
       const resolvePolicy = runtimePolicy
-        .resolve({ thread: projection.thread, modelSelection: run.modelSelection })
+        .resolve({
+          thread: projection.thread,
+          modelSelection: run.modelSelection,
+          awaitProviderCheck: true,
+        })
         .pipe(Effect.result);
       // A project can gain folders while queued. Check the actual grants before any startup
       // writes and use that same policy so a removed folder stays revoked.
@@ -1345,6 +1354,7 @@ export const layer: Layer.Layer<
                 text: projectComposerContextForProvider({
                   text: providerMessage.text,
                   records: providerMessage.context?.records ?? [],
+                  inVm: projection.thread.isolation === "vm",
                 }),
                 hasAttachments: false,
                 // A scheduled delivery keeps its task author's createdBy.
@@ -1563,17 +1573,66 @@ export const layer: Layer.Layer<
       const resolvedPolicy = sharedPolicy ?? (yield* resolvePolicy);
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
-        if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
-        yield* settleStartFailure({
-          signal: "runtime-mode-above-ceiling",
-          title: "Thread mode is above the policy limit",
-          error,
-          message: error.message,
-        });
+        if (error._tag === "RuntimePolicyResolveError") return yield* error;
+        yield* settleStartFailure(
+          error._tag === "RuntimePolicyVmUnsupportedError"
+            ? {
+                signal: "vm-provider-unsupported",
+                title: "This provider can't run in a VM",
+                error,
+                message: error.message,
+              }
+            : error._tag === "RuntimePolicyHostThreadRefusedError"
+              ? {
+                  signal: "host-thread-refused",
+                  title: "This server runs agents only in VMs",
+                  error,
+                  message: error.message,
+                }
+              : {
+                  signal: "runtime-mode-above-ceiling",
+                  title: "Thread mode is above the policy limit",
+                  error,
+                  message: error.message,
+                },
+        );
         return;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
+      const creationAction = vmSetup.ran
+        ? undefined
+        : yield* vmCreationAction.pending(projection.thread);
+      if (creationAction !== undefined) {
+        return {
+          worktreeSetup: Effect.gen(function* () {
+            vmSetup.ran = true;
+            const result = yield* Effect.result(creationAction.run);
+            if (result._tag === "Success") return true;
+            const error = result.failure;
+            // Without an action the session's start would be tried again after the same VM failure.
+            if (
+              input.willRetry === true &&
+              error._tag !== "VmCreationActionFailedError" &&
+              error._tag !== "VmCreationActionCancelledError"
+            ) {
+              return yield* error;
+            }
+            yield* settleStartFailure({
+              signal: "vm-setup-failure",
+              title:
+                error._tag === "VmCreationActionCancelledError"
+                  ? "VM setup cancelled"
+                  : error._tag === "VmCreationActionFailedError"
+                    ? `${creationAction.action.name} failed`
+                    : "Couldn't set up the VM",
+              error,
+              message: error.message,
+            });
+            return false;
+          }),
+        };
+      }
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
       );
@@ -1975,6 +2034,7 @@ export const layer: Layer.Layer<
         providerMessage: promptMessage,
         manualResume,
         session,
+        inVm: projection.thread.isolation === "vm",
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
@@ -2328,6 +2388,7 @@ export const layer: Layer.Layer<
               : [
                   yield* contextHandoffService.prepareProviderHandoff({
                     threadId: projection.thread.id,
+                    inVm: projection.thread.isolation === "vm",
                     targetRunId: run.id,
                     transferId: null,
                     fromProviderThreadIds: [providerThread.id],
@@ -2425,6 +2486,7 @@ export const layer: Layer.Layer<
           const createdAt = yield* DateTime.now;
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
+            inVm: projection.thread.isolation === "vm",
             targetRunId: run.id,
             transferId,
             fromProviderThreadIds: [providerThread.id],
@@ -2646,6 +2708,7 @@ export const layer: Layer.Layer<
           const createdAt = yield* DateTime.now;
           const handoff = yield* contextHandoffService.prepareProviderHandoff({
             threadId: projection.thread.id,
+            inVm: projection.thread.isolation === "vm",
             targetRunId: run.id,
             transferId: nativeForkTransfer.id,
             fromProviderThreadIds: [sourceProviderThread.id],
@@ -3872,9 +3935,12 @@ export const layer: Layer.Layer<
               );
             }
           }
+          // Once per start, whatever came of it: the agent goes on, or the start failed.
+          const vmSetup = { ran: false };
           const admissionValid = admission?.valid;
           let policyPaths: ReadonlyArray<string> = [];
           const withLease = Effect.gen(function* () {
+            const inVm = thread.isolation === "vm";
             const project =
               thread.worktreePath === null
                 ? yield* projects
@@ -3882,10 +3948,18 @@ export const layer: Layer.Layer<
                     .pipe(Effect.map(Option.getOrUndefined))
                 : undefined;
             const cwd = thread.worktreePath ?? project?.workspaceRoot;
-            const shared = project ? yield* sharedCheckoutRoots(project, policyPaths) : undefined;
+            // A VM thread works in its guest, not in the project's checkout.
+            const shared =
+              project && !inVm ? yield* sharedCheckoutRoots(project, policyPaths) : undefined;
             // Settling a turn a restart cut off, or moving to a compacted session, changes what a
             // start reads, so it starts again; each can happen once.
-            const startAttempt = start(input, captureStartingRun, admissionValid, shared?.paths);
+            const startAttempt = start(
+              input,
+              captureStartingRun,
+              vmSetup,
+              admissionValid,
+              shared?.paths,
+            );
             const startSettled = startAttempt.pipe(
               Effect.filterOrElse(
                 (started) => started !== CUT_TURN_SETTLED,
@@ -3903,7 +3977,9 @@ export const layer: Layer.Layer<
               fileSystem,
               path,
               resolvedCwd,
-              withTurnStartLeases(shared?.roots ?? [resolvedCwd], startSettled),
+              inVm
+                ? startSettled
+                : withTurnStartLeases(shared?.roots ?? [resolvedCwd], startSettled),
             );
           });
           // Keep the checkout's queue position across setup, without holding the git lease.
@@ -3924,6 +4000,8 @@ export const layer: Layer.Layer<
             providerTurn = yield* withLease;
           }
           if (providerTurn !== undefined) {
+            // Before the turn, which a restart can cut off: the agent has the disk from here on.
+            if (!vmSetup.ran) yield* vmCreationAction.passedOver(thread);
             // Run execution owns finalization after the running write. A later
             // failure must not settle a replacement attempt committed by steering.
             yield* providerTurn.pipe(

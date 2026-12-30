@@ -26,7 +26,7 @@ export function runtimeModeRank(mode: RuntimeMode): number {
 }
 
 /** How much an interaction mode allows: plan, then default. */
-export function interactionModeRank(mode: ProviderInteractionMode): number {
+function interactionModeRank(mode: ProviderInteractionMode): number {
   return mode === "plan" ? 0 : 1;
 }
 
@@ -147,12 +147,29 @@ export const providerOptionDescriptors = (
 ): ReadonlyArray<ProviderOptionDescriptor> =>
   provider?.models.flatMap((model) => model.capabilities?.optionDescriptors ?? []) ?? [];
 
+/** What a child is told that works in its parent's own folder, where nothing else keeps them apart. */
+const SHARED_FOLDER =
+  "You work in the folder of the agent that gave you this task, and others may edit its files meanwhile: don't stash, reset, or switch branches.";
+
+/** What a child is told that got a VM of its own. */
+const OWN_VM =
+  "You work in a VM of your own, on a branch of your own. It started from the files of the agent that gave you this task, with what they had uncommitted. That agent gets your final answer and your files as you leave them, so commit or push only if the task says so.";
+
 /** The task as its child receives it, with the role the caller asked for. */
-export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {
-  // Providers run a native slash command only when the prompt starts with one.
-  return input.role === undefined ||
+export function taskPrompt(
+  input: OrchestratorMcpDelegateTaskInput,
+  vmPlace?: "shared" | "worktree" | "own-vm",
+): string {
+  return [
+    // Providers run a native slash command only when the prompt starts with one.
+    input.role === undefined ||
     input.role === "general" ||
     SLASH_COMMAND_PATTERN.test(input.task.trimStart())
-    ? input.task
-    : `Act as the ${input.role} sub-agent for this task.\n\n${input.task}`;
+      ? undefined
+      : `Act as the ${input.role} sub-agent for this task.`,
+    input.task,
+    vmPlace === "shared" ? SHARED_FOLDER : vmPlace === "own-vm" ? OWN_VM : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join("\n\n");
 }

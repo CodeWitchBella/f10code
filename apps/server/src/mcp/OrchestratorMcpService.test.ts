@@ -44,6 +44,7 @@ import type { Project } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { VmId } from "@t3tools/contracts/vm";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -87,6 +88,7 @@ import {
 } from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadLaunchVmErrors from "../orchestration-v2/ThreadLaunchVmErrors.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -508,6 +510,10 @@ const layerIsolatedMcpEnvironment = (options: {
     real: RemoteDelegation.RemoteDelegation["Service"],
     orchestrator: Orchestrator.OrchestratorV2["Service"],
   ) => RemoteDelegation.RemoteDelegation["Service"];
+  readonly wrapThreadLaunch?: (
+    real: ThreadLaunchService.ThreadLaunchService["Service"],
+    orchestrator: Orchestrator.OrchestratorV2["Service"],
+  ) => ThreadLaunchService.ThreadLaunchService["Service"];
 }) => {
   const layerConfig = ServerConfig.layerTest(process.cwd(), {
     prefix: `t3-${options.name}-`,
@@ -583,7 +589,19 @@ const layerIsolatedMcpEnvironment = (options: {
             return options.wrapRemoteDelegation!(real, orchestrator);
           }),
         );
+  const layerLaunch =
+    options.wrapThreadLaunch === undefined
+      ? Layer.empty
+      : Layer.effect(
+          ThreadLaunchService.ThreadLaunchService,
+          Effect.gen(function* () {
+            const real = yield* ThreadLaunchService.ThreadLaunchService;
+            const orchestrator = yield* Orchestrator.OrchestratorV2;
+            return options.wrapThreadLaunch!(real, orchestrator);
+          }),
+        );
   return OrchestratorMcpService.layer.pipe(
+    Layer.provide(layerLaunch),
     Layer.provide(layerProviders),
     Layer.provide(layerAdapters),
     Layer.provide(layerThreads),
@@ -1324,6 +1342,79 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
                   stopDescendants(() => Effect.die("No remote descendants in this test")).pipe(
                     Effect.andThen(Ref.update(dispatched, (commands) => [...commands, command])),
                   ),
+              }),
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("lets a VM thread message only the threads of its own tasks", () =>
+    Effect.gen(function* () {
+      const callerId = ThreadId.make("thread:vm-caller");
+      const vmId = VmId.make(callerId);
+      const shell = (id: ThreadId, parentThreadId: ThreadId | null, vm: VmId | "host") => {
+        const base = liveThreadShell(id);
+        return {
+          ...base,
+          ...(vm === "host" ? {} : { isolation: "vm" as const, vmId: vm }),
+          lineage: {
+            ...base.lineage,
+            parentThreadId,
+            relationshipToParent: parentThreadId === null ? null : ("subagent" as const),
+          },
+        };
+      };
+      const others = [
+        shell(
+          ThreadId.make("thread:sibling-vm-task"),
+          ThreadId.make("thread:sibling"),
+          VmId.make("vm:other"),
+        ),
+        shell(ThreadId.make("thread:host"), callerId, "host"),
+        shell(ThreadId.make("thread:sibling"), null, vmId),
+        shell(ThreadId.make("thread:sibling-task"), ThreadId.make("thread:sibling"), vmId),
+      ];
+      const missing = ThreadId.make("thread:missing");
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:vm-send"),
+        requestNamespace: "provider-session:vm-send",
+        thread: {
+          threadId: callerId,
+          providerSessionId: "provider-session:vm-send",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          vm: true,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        for (const threadId of [missing, callerId, ...others.map(({ id }) => id)]) {
+          const error = yield* service
+            .sendToVmTask(scope, { threadId, message: "hello", mode: "auto" })
+            .pipe(Effect.flip);
+          assert.equal(error.code, "thread_not_found", threadId);
+          assert.include(error.message, "is not the thread of a task you delegated");
+        }
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(
+                    makeThreadProjection(threadId, { thread: { isolation: "vm", vmId } }),
+                  ),
+                getThreadShell: (threadId) =>
+                  Effect.succeed(
+                    threadId === callerId
+                      ? shell(callerId, null, vmId)
+                      : (others.find(({ id }) => id === threadId) ?? null),
+                  ),
+                dispatch: () => Effect.die("Nothing may be sent"),
               }),
           }),
         ),
@@ -2656,6 +2747,125 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  it.effect.each([
+    { name: "a VM task", isolation: "vm", refusal: null },
+    {
+      name: "a worktree task, which becomes a VM task",
+      isolation: "worktree",
+      refusal: null,
+    },
+    {
+      name: "a VM task this server cannot start",
+      isolation: "vm",
+      refusal: 'Provider instance "codex" cannot run VM threads. Choose one that can.',
+    },
+  ] as const)("delegates $name through the launch's VM checks", (testCase) =>
+    Effect.gen(function* () {
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const checked: Array<unknown> = [];
+      const task = makeSubagent({
+        id: taskId,
+        threadId: parentThreadId,
+        childThreadId,
+        providerInstanceId: codexInstanceId,
+      });
+      const layerService = layerOrchestratorMcp({
+        providers: [
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5.4",
+          }),
+        ],
+        adapterInstanceIds: [codexInstanceId],
+        wrapThreads: (real) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...real,
+            hasReceipt: () => Effect.succeed(false),
+            getThreadRecords: (threadId) =>
+              Effect.sync(() =>
+                threadId === parentThreadId
+                  ? parentProjection(commands.length > 0 ? [task] : [])
+                  : childProjection,
+              ),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                commands.push(command);
+                return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+              }),
+          }),
+        wrapProjects: (real) =>
+          ProjectService.ProjectService.of({
+            ...real,
+            getById: () =>
+              Effect.succeedSome(
+                makeProject({ id: projectId, title: "parent", workspaceRoot: "/repo" }),
+              ),
+          }),
+        wrapThreadLaunch: (real) =>
+          ThreadLaunchService.ThreadLaunchService.of({
+            ...real,
+            isNonGitProject: () => Effect.succeed(false),
+            childWorktreeRepositories: () => Effect.undefined,
+            resolveWorkspaceIsolation: (input) =>
+              Effect.sync(() => checked.push(input)).pipe(
+                Effect.andThen(
+                  testCase.refusal !== null
+                    ? Effect.fail(
+                        new ThreadLaunchVmErrors.ThreadLaunchVmProviderUnsupportedError({
+                          projectId,
+                          providerInstanceId: input.instanceId,
+                        }),
+                      )
+                    : Effect.succeed(
+                        testCase.isolation === "worktree"
+                          ? { ...input.workspaceStrategy, isolation: "vm" as const }
+                          : input.workspaceStrategy,
+                      ),
+                ),
+              ),
+          }),
+        wrapGit: (real) =>
+          GitVcsDriver.GitVcsDriver.of({
+            ...real,
+            resolveCommit: () => Effect.succeed({ commitSha: "base-sha" }),
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const result = yield* service
+          .delegateTask(scope, {
+            task: "Try the risky migration.",
+            isolation: testCase.isolation,
+            mode: "async",
+            clientRequestId: `delegate-${testCase.isolation}`,
+          })
+          .pipe(Effect.result);
+        const requested = {
+          type: "worktree",
+          baseRef: "base-sha",
+          startFromOrigin: false,
+          ...(testCase.isolation === "vm" ? { isolation: "vm" } : {}),
+        };
+        assert.deepInclude(checked[0], {
+          instanceId: codexInstanceId,
+          workspaceStrategy: requested,
+        });
+        if (testCase.refusal !== null) {
+          assert.isTrue(Result.isFailure(result));
+          assert.include(Result.isFailure(result) ? result.failure.message : "", testCase.refusal);
+          assert.deepEqual(commands, []);
+          return;
+        }
+        assert.isTrue(Result.isSuccess(result));
+        assert.deepEqual((commands[0] as { workspaceStrategy?: unknown }).workspaceStrategy, {
+          ...requested,
+          isolation: "vm",
+        });
+      }).pipe(Effect.provide(layerService));
+    }),
+  );
+
   // docs/user/multi-repo-projects.md: each repository branches from the thread's base branch.
   it.effect(
     "starts a worktree child of a multi-repository project from the parent task folder's branch",
@@ -3351,6 +3561,104 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
   );
 
+  // A sandboxed server's launch seam turns the parent's folder into a VM; a sibling then launches.
+  it.effect(
+    "creates a sibling through the launch path when the parent's workspace becomes a VM",
+    () =>
+      Effect.gen(function* () {
+        const driver = ProviderDriverKind.make("codex");
+        const cwd = yield* checkpointWorkspace("mcp-create-vm");
+        const launches: Array<ThreadLaunchService.ThreadLaunchInput> = [];
+        const layerTest = layerIsolatedMcpEnvironment({
+          name: "mcp-create-vm",
+          runtimePolicyOverride: { cwd },
+          adapters: [makeStubAdapter(codexInstanceId, driver)],
+          settings: {
+            providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
+          },
+          providers: [providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" })],
+          wrapThreadLaunch: (real, orchestrator) =>
+            ThreadLaunchService.ThreadLaunchService.of({
+              ...real,
+              resolveWorkspaceIsolation: ({ workspaceStrategy }) =>
+                Effect.succeed(
+                  workspaceStrategy.type === "root"
+                    ? { ...workspaceStrategy, isolation: "vm" }
+                    : workspaceStrategy,
+                ),
+              // Records the launch and creates the thread the rest of the tool reads back.
+              launch: (input) =>
+                Effect.gen(function* () {
+                  launches.push(input);
+                  yield* orchestrator.dispatch({
+                    type: "thread.create",
+                    createdBy: input.createdBy,
+                    creationSource: input.creationSource,
+                    commandId: input.commandId,
+                    threadId: input.threadId!,
+                    projectId: input.projectId,
+                    title: input.title,
+                    modelSelection: input.modelSelection,
+                    runtimeMode: input.runtimeMode,
+                    interactionMode: input.interactionMode,
+                    branch: null,
+                    worktreePath: null,
+                  });
+                  return {
+                    threadId: input.threadId!,
+                    projection: yield* orchestrator.getThreadProjection(input.threadId!),
+                    resumed: false,
+                  };
+                }).pipe(Effect.orDie),
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:create"),
+            threadId: parentThreadId,
+            projectId,
+            title: "MCP parent",
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            branch: "t3/parent",
+            worktreePath: null,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:start"),
+            threadId: parentThreadId,
+            messageId: MessageId.make("parent:message"),
+            text: "Create a thread.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+
+          const created = yield* service.createThreads(scope, {
+            threads: [{ target: { driverKind: driver, model: "gpt-5.4" }, prompt: "Start work." }],
+            clientRequestId: "create-vm",
+          });
+
+          assert.equal(launches.length, 1);
+          assert.deepEqual(launches[0]?.workspaceStrategy, {
+            type: "root",
+            branch: "t3/parent",
+            isolation: "vm",
+          });
+          assert.equal(launches[0]?.initialMessage?.text, "Start work.");
+          assert.include(launches[0], { createdBy: "agent", creationSource: "mcp" });
+          assert.equal(created.threads[0]?.threadId, launches[0]?.threadId);
+        }).pipe(Effect.provide(layerTest));
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect.each(["local", "remote"] as const)(
     "a blocking %s delegation cancelled mid-wait wakes its parent like an async task",
     (placement) =>
@@ -3732,7 +4040,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       runCount: 0,
       webhook: {
         path: "/hooks/scheduled-task/secret",
-        url: "https://t3.example/hooks/secret",
+        url: null,
         hasSecret: false,
       },
       ...overrides,
@@ -3758,12 +4066,15 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       created?: Ref.Ref<ReadonlyArray<ScheduledTask>>,
     ) =>
       layerOrchestratorMcp({
-        wrapGit: (real) =>
-          GitVcsDriver.GitVcsDriver.of({
+        wrapThreadLaunch: (real) =>
+          ThreadLaunchService.ThreadLaunchService.of({
             ...real,
-            resolvePrimaryRemoteName: () => Effect.succeed("origin"),
-            resolveDefaultBranchName: () => Effect.succeed("main"),
-            resolveCommit: () => Effect.succeed({ commitSha: "abc123" }),
+            resolveClientWorkspaceStrategy: () =>
+              Effect.succeed({
+                type: "worktree",
+                baseRef: "origin/main",
+                startFromOrigin: true,
+              }),
           }),
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({
@@ -3810,19 +4121,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           }),
       });
 
-    it.effect("lists a webhook task without its URL to a caller that may run it", () =>
-      Effect.gen(function* () {
-        const listed = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) => mcp.listScheduledTasks(supervisedClient, { projectId })),
-          Effect.provide(service([task({})], null)),
-        );
-        assert.deepEqual(
-          listed.tasks.map((summary) => [summary.webhookUrl, summary.webhookSignature]),
-          [[undefined, "none"]],
-        );
-      }),
-    );
-
     it.effect("lists tasks without their prompts unless one task is named", () =>
       Effect.gen(function* () {
         const named = task({});
@@ -3842,37 +4140,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
-    it.effect("returns a webhook URL when creating a task, not when updating it", () =>
-      Effect.gen(function* () {
-        const hook = task({});
-        const timer = task({
-          schedule: { type: "interval", everyMs: 3_600_000 },
-          webhook: undefined,
-        });
-        const created = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) =>
-            mcp.scheduleTask(supervisedClient, {
-              projectId,
-              prompt: hook.prompt,
-              schedule: { type: "webhook" },
-            }),
-          ),
-          Effect.provide(service([hook], null)),
-        );
-        assert.equal(created.webhookUrl, "https://t3.example/hooks/secret");
-        const converted = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.flatMap((mcp) =>
-            mcp.updateScheduledTask(supervisedClient, {
-              scheduledTaskId: timer.id,
-              schedule: { type: "webhook" },
-            }),
-          ),
-          Effect.provide(service([timer], null, undefined, hook)),
-        );
-        assert.equal(converted.webhookUrl, undefined);
-      }),
-    );
-
     it.effect("checks a bound task against its thread's current modes", () =>
       Effect.gen(function* () {
         const upserted = yield* Ref.make(0);
@@ -3885,8 +4152,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
           Effect.provide(layer),
         );
-        const listed = yield* mcp.listScheduledTasks(supervisedClient, { projectId });
-        assert.equal(listed.tasks[0]?.webhookUrl, undefined);
         const error = yield* mcp
           .updateScheduledTask(supervisedClient, {
             scheduledTaskId: bound.id,
@@ -3971,18 +4236,27 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       issuedAt: 1,
     };
     const service = (
-      git: Partial<GitVcsDriver.GitVcsDriver["Service"]>,
       saved: Ref.Ref<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>,
       inputs?: Ref.Ref<ReadonlyArray<ScheduledTaskUpsertInput>>,
       defaults: {
         readonly project: ScheduledTask["modelSelection"] | null;
         readonly environment?: ScheduledTask["modelSelection"];
       } = { project: existing.modelSelection },
+      task: ScheduledTask = existing,
     ) =>
       layerOrchestratorMcp({
         settings:
           defaults.environment === undefined ? {} : { defaultModelSelection: defaults.environment },
-        wrapGit: (real) => GitVcsDriver.GitVcsDriver.of({ ...real, ...git }),
+        wrapThreadLaunch: (real) =>
+          ThreadLaunchService.ThreadLaunchService.of({
+            ...real,
+            resolveClientWorkspaceStrategy: () =>
+              Effect.succeed({
+                type: "worktree",
+                baseRef: "origin/master",
+                startFromOrigin: true,
+              }),
+          }),
         wrapThreads: (real) =>
           ThreadManagementService.ThreadManagementService.of({
             ...real,
@@ -4003,29 +4277,23 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         wrapScheduledTasks: (real) =>
           ScheduledTaskService.ScheduledTaskService.of({
             ...real,
-            list: () => Effect.succeed({ tasks: [existing] }),
+            list: () => Effect.succeed({ tasks: [task] }),
             upsert: (input) =>
               Ref.update(saved, (strategies) => [...strategies, input.workspaceStrategy]).pipe(
                 Effect.andThen(
                   inputs === undefined ? Effect.void : Ref.update(inputs, (all) => [...all, input]),
                 ),
-                Effect.as({ task: existing }),
+                Effect.as({ task }),
               ),
           }),
       });
-    const masterRepository: Partial<GitVcsDriver.GitVcsDriver["Service"]> = {
-      resolvePrimaryRemoteName: () => Effect.succeed("origin"),
-      resolveDefaultBranchName: (cwd, remoteName) =>
-        Effect.succeed(cwd === workspaceRoot && remoteName === "origin" ? "master" : null),
-      resolveCommit: () => Effect.succeed({ commitSha: "abc123" }),
-    };
     const schedule = { type: "interval", everyMs: 3_600_000 } as const;
 
     it.effect("starts from the project's default branch", () =>
       Effect.gen(function* () {
         const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
-          Effect.provide(service(masterRepository, saved)),
+          Effect.provide(service(saved)),
         );
         yield* mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule });
         assert.deepEqual(yield* Ref.get(saved), [
@@ -4039,11 +4307,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
           Effect.provide(
-            service(
-              masterRepository,
-              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
-              inputs,
-            ),
+            service(yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]), inputs),
           ),
         );
         yield* mcp.scheduleTask(client, {
@@ -4068,7 +4332,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
           Effect.provide(
             service(
-              masterRepository,
               yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
               inputs,
               { project: null, environment: environmentDefault },
@@ -4083,62 +4346,85 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
+    const vmWorktree = {
+      type: "worktree",
+      baseRef: "origin/master",
+      startFromOrigin: true,
+      isolation: "vm",
+    } as const;
     it.effect.each([
       {
-        name: "no remote, only master",
-        remote: null,
-        remoteDefault: null,
-        refs: ["refs/heads/master"],
-        baseRef: "master",
+        name: "a new task asked to run in a VM starts its runs as VM threads",
+        task: existing,
+        call: "create",
+        isolation: "vm",
+        saved: vmWorktree,
       },
       {
-        name: "no recorded HEAD, remote main and a stale local master",
-        remote: "origin",
-        remoteDefault: null,
-        refs: ["refs/heads/master", "refs/remotes/origin/main"],
-        baseRef: "origin/main",
+        name: "an edit that does not name isolation keeps a VM task in its VM",
+        task: { ...existing, workspaceStrategy: vmWorktree },
+        call: "update",
+        isolation: undefined,
+        saved: vmWorktree,
       },
       {
-        name: "a recorded HEAD whose branch is gone",
-        remote: "origin",
-        remoteDefault: "main",
-        refs: ["refs/heads/main", "refs/remotes/origin/master"],
-        baseRef: "origin/master",
+        name: "an edit moves a worktree task into a VM",
+        task: {
+          ...existing,
+          workspaceStrategy: { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
+        },
+        call: "update",
+        isolation: "vm",
+        saved: vmWorktree,
       },
       {
-        name: "a remote not called origin",
-        remote: "upstream",
-        remoteDefault: "develop",
-        refs: ["refs/remotes/upstream/develop"],
-        baseRef: "upstream/develop",
+        name: "an edit moves a VM task back to a worktree",
+        task: { ...existing, workspaceStrategy: vmWorktree },
+        call: "update",
+        isolation: "worktree",
+        saved: { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
       },
-    ])("$name starts from $baseRef", ({ remote, remoteDefault, refs, baseRef }) =>
+    ] as const)("$name", ({ task, call, isolation, saved: expected }) =>
       Effect.gen(function* () {
         const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
-        const gitFailure = (cwd: string, detail: string) =>
-          new GitCommandError({ operation: "GitVcsDriver.test", command: "git", cwd, detail });
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service(saved, undefined, undefined, task)),
+        );
+        if (call === "create") {
+          yield* mcp.scheduleTask(client, {
+            projectId,
+            prompt: "Check the build",
+            schedule,
+            ...(isolation === undefined ? {} : { isolation }),
+          });
+        } else {
+          yield* mcp.updateScheduledTask(client, {
+            scheduledTaskId: task.id,
+            prompt: "Check the build again",
+            ...(isolation === undefined ? {} : { isolation }),
+          });
+        }
+        assert.deepEqual(yield* Ref.get(saved), [expected]);
+      }),
+    );
+
+    it.effect("refuses a VM for a task whose runs post in one thread", () =>
+      Effect.gen(function* () {
+        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
           Effect.provide(
-            service(
-              {
-                resolvePrimaryRemoteName: (cwd) =>
-                  remote === null
-                    ? Effect.fail(gitFailure(cwd, "No git remote is configured."))
-                    : Effect.succeed(remote),
-                resolveDefaultBranchName: () => Effect.succeed(remoteDefault),
-                resolveCommit: ({ cwd, revision }) =>
-                  refs.includes(revision)
-                    ? Effect.succeed({ commitSha: "abc123" })
-                    : Effect.fail(gitFailure(cwd, "Needed a single revision")),
-              },
-              saved,
-            ),
+            service(saved, undefined, undefined, {
+              ...existing,
+              threadId: ThreadId.make("thread:scheduled-base"),
+              threadMode: "continue",
+            }),
           ),
         );
-        yield* mcp.scheduleTask(client, { projectId, prompt: "Check the build", schedule });
-        assert.deepEqual(yield* Ref.get(saved), [
-          { type: "worktree", baseRef, startFromOrigin: true },
-        ]);
+        const refused = yield* mcp
+          .updateScheduledTask(client, { scheduledTaskId: existing.id, isolation: "vm" })
+          .pipe(Effect.flip);
+        assert.include(refused.message, "bindToCurrentThread: false");
+        assert.deepEqual(yield* Ref.get(saved), []);
       }),
     );
   });

@@ -29,6 +29,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { HostThreads } from "../hostThreads.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
 import {
@@ -37,6 +38,7 @@ import {
   restartStopRequested,
 } from "./RestartContinuation.ts";
 import { isBufferedProviderNotification, isUnreadSteer } from "./NotificationMailbox.ts";
+import { cancelledRunCard, isWaitingRunCard, runCardStatus } from "./waitingRunCards.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   endOrphanedNativeSubagent,
@@ -181,8 +183,8 @@ const cancelledItem = (
   item: OrchestrationV2ThreadProjection["turnItems"][number],
   now: DateTime.Utc,
 ): OrchestrationV2ThreadProjection["turnItems"][number] =>
-  item.type === "secret_request" && item.secretStatus === "pending"
-    ? { ...item, status: "cancelled", secretStatus: "cancelled", completedAt: now, updatedAt: now }
+  isWaitingRunCard(item) && runCardStatus(item) === "pending"
+    ? cancelledRunCard(item, now)
     : {
         ...item,
         ...("streaming" in item ? { streaming: false } : {}),
@@ -199,6 +201,7 @@ export const make = Effect.gen(function* () {
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
   const sql = yield* SqlClient.SqlClient;
+  const hostThreads = yield* HostThreads;
   type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
@@ -1332,8 +1335,10 @@ export const make = Effect.gen(function* () {
                 }),
             ),
           );
+          // A host thread takes no turn, and one left waiting for it could not be archived.
           const enabled =
             continueAfterRestart !== null &&
+            (hostThreads || projection.thread.isolation === "vm") &&
             resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate;
           const result = yield* reconcileProjection(projection, trigger, enabled, stoppedThisPass);

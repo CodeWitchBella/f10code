@@ -2,6 +2,7 @@ import type { ResolvedTarget } from "../pullRequest/pullRequestTarget.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import {
@@ -13,8 +14,13 @@ import {
   type ScheduledTaskId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import type { GitCommandError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  type OrchestrationV2LaunchLocalChanges,
+  isVmWorkspaceStrategy,
+} from "@t3tools/contracts/orchestrationV2";
 import type {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
@@ -28,8 +34,10 @@ import type {
   OrchestrationV2ThreadLaunchInput,
   ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
-import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { type VmAccessChange, VmId } from "@t3tools/contracts/vm";
 import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   TaskFolderError,
@@ -68,6 +76,7 @@ import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -81,14 +90,45 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import {
+  ThreadLaunchHostThreadRefusedError,
+  type ThreadLaunchVmError,
+  ThreadLaunchVmBranchMissingError,
+  ThreadLaunchVmNoDefaultBranchError,
+  ThreadLaunchVmNoProjectError,
+  ThreadLaunchVmNotRepositoryError,
+  ThreadLaunchVmProviderNotReadyError,
+  ThreadLaunchVmProviderUnsupportedError,
+  ThreadLaunchVmRepositoriesError,
+  ThreadLaunchVmUnavailableError,
+  isThreadLaunchVmError,
+} from "./ThreadLaunchVmErrors.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { VmBranches } from "../vm/VmBranches.ts";
+import { VmLocalChangesError } from "../vm/VmLocalChanges.ts";
+import { HostThreads } from "../hostThreads.ts";
+
+// Only Claude runs in a VM. When it can't run at all, the launch says why rather than that it
+// can't run in a VM; any other provider is unsupported, set up or not.
+const vmProviderNotReady = (provider: ServerProvider | undefined): provider is ServerProvider =>
+  provider?.driver === "claudeAgent" &&
+  (!provider.enabled ||
+    !provider.installed ||
+    provider.status === "error" ||
+    provider.status === "disabled" ||
+    provider.auth.status === "unauthenticated");
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
 
 export type ThreadLaunchWorkspaceStrategy =
-  | { readonly type: "root"; readonly branch?: string | undefined }
+  | {
+      readonly type: "root";
+      readonly branch?: string | undefined;
+      readonly isolation?: "vm" | undefined;
+    }
   | {
       readonly type: "existing_worktree";
       readonly worktreePath: string;
@@ -101,7 +141,19 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
+      readonly isolation?: "vm" | undefined;
     };
+
+/** The strategy of a launch that starts from the project folder: at the commit the user was shown. */
+export const launchFromFolder = (
+  strategy: ThreadLaunchWorkspaceStrategy,
+  shown: OrchestrationV2LaunchLocalChanges | undefined,
+): ThreadLaunchWorkspaceStrategy =>
+  shown === undefined || strategy.type === "existing_worktree"
+    ? strategy
+    : strategy.type === "root"
+      ? { ...strategy, branch: strategy.branch ?? shown.branch }
+      : { ...strategy, baseRef: shown.head };
 
 export interface ThreadLaunchInitialMessage {
   readonly messageId?: MessageId;
@@ -132,6 +184,13 @@ export interface ThreadLaunchInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
+  /**
+   * What the VM thread's access changes over its project's settings. The caller checks who chose
+   * it: a person allowed to, or the thread an agent launches from.
+   */
+  readonly vmAccess?: VmAccessChange | undefined;
+  /** Bring the project folder's commit and uncommitted files into the new VM, as the user was shown. */
+  readonly localChanges?: OrchestrationV2LaunchLocalChanges | undefined;
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
@@ -231,7 +290,7 @@ export class ThreadLaunchBaseRefRequiredError extends Schema.TaggedError<ThreadL
   {},
 ) {
   override get message(): string {
-    return "Select a base branch before sending in New worktree mode.";
+    return "The project has no default branch to start from. Select a base branch.";
   }
 }
 
@@ -296,8 +355,24 @@ export class ThreadLaunchService extends Context.Service<
       input: ThreadLaunchInput,
     ) => Effect.Effect<
       ThreadLaunchResult,
-      ThreadLaunchError | ThreadManagement.ThreadManagementProviderInstanceDisabledError
+      | ThreadLaunchError
+      | ThreadLaunchVmError
+      | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
+    /**
+     * The strategy a launch runs with: the project folder and a new worktree become VM launches.
+     * Fails when a VM launch cannot start here, or for an existing worktree, which a VM can't use;
+     * never falls back to a host checkout.
+     */
+    readonly resolveWorkspaceIsolation: (input: {
+      readonly projectId: ProjectId;
+      readonly instanceId: ProviderInstanceId;
+      readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+      /** The branch comes from the project folder, so the remote needn't have it. */
+      readonly fromFolder?: boolean;
+      /** Skips the checks when this launch was already accepted, so its retry replays. */
+      readonly commandId?: CommandId;
+    }) => Effect.Effect<ThreadLaunchWorkspaceStrategy, ThreadLaunchVmError>;
     /** Check a new worktree's base ref and branch name before creation for early errors; launch otherwise accepts and reports these failures inside the thread. */
     readonly checkWorktreeBase: (
       input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy"> & {
@@ -365,6 +440,7 @@ const make = Effect.gen(function* () {
   const checkpointStore = yield* CheckpointStore.CheckpointStore;
   const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
@@ -376,14 +452,45 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  // A project-folder launch that names no branch records the folder's checkout, as the composer does.
+  const vmRuntime = yield* VmRuntime;
+  const vmBranches = yield* VmBranches;
+  // From looking whether a thread is taken until it is, so that no launch replaces another's.
+  const folderCaptures = yield* KeyedLock.make<ThreadId>();
+  const hostThreads = yield* HostThreads;
+  // A launch on an existing branch that names none gets the default one in a VM, and records the
+  // folder's checkout outside of one.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
-      ? git.currentBranch(workspaceRoot).pipe(Effect.orElseSucceed(() => null))
+      ? (isVmWorkspaceStrategy(strategy)
+          ? vmBranches
+              .defaultBranch(workspaceRoot)
+              .pipe(Effect.map((found) => found?.branch ?? null))
+          : git.currentBranch(workspaceRoot)
+        ).pipe(Effect.orElseSucceed(() => null))
       : Effect.succeed(strategy.branch ?? null);
   const preparationScope = yield* Scope.make("sequential");
   const scheduledLaunches = yield* Ref.make<ReadonlySet<CommandId>>(new Set());
   yield* Effect.addFinalizer(() => Scope.close(preparationScope, Exit.void));
+
+  // Refs with the user's files, left by a server that ended between recording them and starting the
+  // thread. Read before any launch can add its own.
+  const unclaimedFolders = yield* vmBranches.unclaimedFolders;
+  yield* Effect.forEach(
+    unclaimedFolders,
+    ({ vmId, cwd }) => {
+      const threadId = ThreadId.make(vmId);
+      // By its events, not its projection, which may be behind. A deleted thread's refs go with it.
+      const settle = threads
+        .getThreadEventSequence(threadId)
+        .pipe(
+          Effect.flatMap((sequence) =>
+            sequence > 0 ? vmBranches.keepFolder(vmId) : vmBranches.dropFolder({ vmId, cwd }),
+          ),
+        );
+      return folderCaptures.withLock(threadId, settle).pipe(Effect.ignoreCause({ log: true }));
+    },
+    { discard: true },
+  ).pipe(Effect.forkIn(preparationScope));
 
   const mapError =
     (input: PreparationInput, operation: ThreadLaunchError["operation"], threadId?: ThreadId) =>
@@ -561,14 +668,21 @@ const make = Effect.gen(function* () {
         ? new ThreadLaunchRepositoryUnusableError({ ...attributes, cause: unusable.value })
         : new ThreadLaunchNotRepositoryError(attributes);
     }
+    const startsFromOrigin =
+      strategy.startFromOrigin === true || !hostThreads || isVmWorkspaceStrategy(strategy);
     const resolvesIn = Effect.fnUntraced(function* (repository: string) {
-      if (strategy.startFromOrigin === true) {
+      if (startsFromOrigin) {
         const remote = yield* git.resolveWorktreeBaseRemote({ cwd: repository, refName: baseRef });
         // The remote may have deleted the branch; ask it rather than trusting the name.
         if (
           remote !== null &&
           (yield* git.fetchWorktreeBaseCommit({ cwd: repository, refName: baseRef, remote })) !==
             null
+        )
+          return true;
+        if (
+          isVmWorkspaceStrategy(strategy) &&
+          (yield* vmBranches.fetchedElsewhere({ cwd: repository, branch: baseRef })) !== null
         )
           return true;
       }
@@ -632,16 +746,140 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const resolveWorkspaceIsolation: ThreadLaunchService["Service"]["resolveWorkspaceIsolation"] =
+    Effect.fn("ThreadLaunchService.resolveWorkspaceIsolation")(function* (input) {
+      const requested = input.workspaceStrategy;
+      const converted: ThreadLaunchWorkspaceStrategy =
+        !hostThreads && requested.type !== "existing_worktree" && requested.isolation === undefined
+          ? { ...requested, isolation: "vm" }
+          : requested;
+      // A VM checks out the project's repository only. Nobody chose discovered ones, so drop them.
+      const strategy: ThreadLaunchWorkspaceStrategy =
+        converted.type === "worktree" &&
+        converted.discoveredOptional === true &&
+        isVmWorkspaceStrategy(converted)
+          ? { ...converted, repositories: undefined, discoveredOptional: undefined }
+          : converted;
+      if (!isVmWorkspaceStrategy(strategy)) {
+        if (!hostThreads) {
+          return yield* new ThreadLaunchHostThreadRefusedError({ projectId: input.projectId });
+        }
+        return strategy;
+      }
+      const receipt =
+        input.commandId === undefined
+          ? Option.none()
+          : yield* receipts
+              .getByCommandId(input.commandId)
+              .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isSome(receipt) && receipt.value.status === "accepted") return strategy;
+      const { projectId } = input;
+      if (strategy.type === "worktree" && (strategy.repositories ?? []).length > 0) {
+        return yield* new ThreadLaunchVmRepositoriesError({ projectId });
+      }
+      const availability = yield* vmRuntime.availability;
+      if (!availability.available) {
+        return yield* new ThreadLaunchVmUnavailableError({
+          projectId,
+          ...(availability.reason === undefined ? {} : { reason: availability.reason }),
+          ...((availability.broker?.detail ?? availability.detail) === undefined
+            ? {}
+            : { detail: availability.broker?.detail ?? availability.detail }),
+          ...(availability.kvmFix === undefined ? {} : { kvmFix: availability.kvmFix }),
+          installable:
+            availability.broker?.installBranch !== undefined || availability.kvmFix !== undefined,
+        });
+      }
+      const project = Option.getOrUndefined(
+        yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+      );
+      if (project !== undefined && (yield* managedFolders.isScratchProject(project.id))) {
+        return yield* new ThreadLaunchVmNoProjectError({ projectId });
+      }
+      const repository =
+        project === undefined
+          ? Result.succeed(false)
+          : yield* checkpointStore.isGitRepository(project.workspaceRoot).pipe(Effect.result);
+      if (Result.isFailure(repository) || !repository.success) {
+        return yield* new ThreadLaunchVmNotRepositoryError({
+          projectId,
+          ...(project === undefined ? {} : { projectTitle: project.title }),
+          ...(Result.isFailure(repository) ? { cause: repository.failure } : {}),
+        });
+      }
+      const provider = yield* ProviderInstanceRegistry.checkedSnapshot(input.instanceId).pipe(
+        Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providerInstances),
+      );
+      if (provider?.supportsVmIsolation !== true) {
+        return yield* vmProviderNotReady(provider)
+          ? new ThreadLaunchVmProviderNotReadyError({
+              projectId,
+              providerInstanceId: input.instanceId,
+              ...(provider.message === undefined ? {} : { detail: provider.message }),
+            })
+          : new ThreadLaunchVmProviderUnsupportedError({
+              projectId,
+              providerInstanceId: input.instanceId,
+            });
+      }
+      if (strategy.type === "root" && project !== undefined) {
+        const branch = yield* launchBranch(strategy, project.workspaceRoot);
+        if (branch === null) {
+          return yield* new ThreadLaunchVmNoDefaultBranchError({
+            projectId,
+            projectTitle: project.title,
+          });
+        }
+        if (input.fromFolder === true) return { ...strategy, branch };
+        const found = yield* (
+          vmBranches
+            .find({ cwd: project.workspaceRoot, branch })
+            // Git can't say; preparing the VM will, with Git's own reason.
+            .pipe(
+              Effect.orElseSucceed(() => ({
+                remote: "remote" as const,
+                served: true,
+                asked: false,
+              })),
+            )
+        );
+        if (!found.served) {
+          return yield* new ThreadLaunchVmBranchMissingError({
+            projectId,
+            branch,
+            remote: found.remote,
+          });
+        }
+        // The default branch can be another by the time the launch is prepared.
+        return { ...strategy, branch };
+      }
+      return strategy;
+    });
+
   /**
-   * A recorded worktree strategy can outlive the ref it names: tasks saved before
-   * the base followed the repo's default branch kept `"main"`, and a base branch
-   * can be deleted after it was recorded. Re-base on the remote's default branch,
-   * then on the checked-out commit, instead of failing every launch.
+   * A base can be deleted after a scheduled task recorded it, which must not fail every launch.
+   * A VM takes nothing from the folder of a project with a remote, so for it only the remote's
+   * default branch will do.
    */
   const worktreeFallbackBase = Effect.fn("ThreadLaunchService.worktreeFallbackBase")(function* (
     cwd: string,
     remoteName: string | null,
+    vm: boolean,
   ) {
+    if (vm && remoteName !== null) {
+      const found = yield* vmBranches.defaultBranch(cwd);
+      if (found?.remote == null) return null;
+      const remote = { remoteName: found.remote, branchName: found.branch };
+      const refName = `${found.remote}/${found.branch}`;
+      const base = yield* git.fetchWorktreeBaseCommit({ cwd, refName, remote }).pipe(
+        Effect.map((fetched) => fetched?.commitSha ?? null),
+        // Offline, the last fetch, as its guest will get it.
+        Effect.catch(() =>
+          vmBranches.lastFetched({ cwd, remote: found.remote!, branch: found.branch }),
+        ),
+      );
+      return base === null ? null : { startRef: base, baseRefName: `refs/remotes/${refName}` };
+    }
     if (remoteName !== null) {
       const defaultBranch = yield* git.resolveDefaultBranchName(cwd, remoteName);
       if (defaultBranch !== null) {
@@ -715,6 +953,9 @@ const make = Effect.gen(function* () {
 
     const reused = input.reusedWorktree;
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
+    // A VM thread gets no branch or checkout in the project's repository, only a record of where
+    // its new branch starts; its guest makes the branch when its first turn boots the VM.
+    const vm = isVmWorkspaceStrategy(input.workspaceStrategy);
     let createdWorktreePath: string | null = null;
     let createdBranch: string | null = null;
     let createdTaskFolder: string | null = null;
@@ -725,7 +966,9 @@ const make = Effect.gen(function* () {
     // Stop background renames before forgetting worktrees; completed renames record them again.
     let branchRename: Fiber.Fiber<unknown> | null = null;
     let stopBranchName: Effect.Effect<void> = Effect.void;
-    if (input.workspaceStrategy.type === "worktree") {
+    if (vm) {
+      // Nothing to show yet: its disk is made at the turn's start, and the action on creation runs there.
+    } else if (input.workspaceStrategy.type === "worktree") {
       yield* setupTracker.begin({
         threadId,
         branch: input.workspaceStrategy.branch ?? null,
@@ -772,8 +1015,17 @@ const make = Effect.gen(function* () {
               };
             }
           }
-          const modelSelection =
-            settings.sourceControlWriterModelSelection === null
+          // A VM thread's name comes from its own model, in its guest.
+          const vmShell = vm ? yield* threads.getThreadShell(threadId) : null;
+          if (vm && vmShell === null) {
+            return yield* new TextGenerationError({
+              operation: "generateBranchName",
+              detail: "The VM thread to name a branch for can't be read.",
+            });
+          }
+          const modelSelection = vmShell
+            ? vmShell.modelSelection
+            : settings.sourceControlWriterModelSelection === null
               ? settings.textGenerationModelSelection
               : ServerSettings.resolveSourceControlWriterModelSelection(
                   settings,
@@ -793,6 +1045,7 @@ const make = Effect.gen(function* () {
             modelSelection,
             projectId: input.projectId,
             responseTimeout: BRANCH_NAME_TIMEOUT,
+            ...(vmShell ? { vmThread: vmShell } : {}),
           });
         },
       );
@@ -823,7 +1076,9 @@ const make = Effect.gen(function* () {
           ? input.workspaceStrategy.worktreePath
           : null;
       // The agent waits for this LLM call; start it now so it overlaps fetch, checkout and setup.
+      // A VM thread's runs in its guest, which needs the branch recorded below to boot.
       const branchName =
+        !vm &&
         reused === undefined &&
         initialMessage !== undefined &&
         (input.workspaceStrategy.type === "worktree" || worktreePath !== null) &&
@@ -835,16 +1090,20 @@ const make = Effect.gen(function* () {
             ).pipe(Effect.forkIn(preparationScope))
           : null;
       if (branchName !== null) stopBranchName = Fiber.interrupt(branchName);
-      if (input.workspaceStrategy.type === "worktree") {
-        const taskPlan = yield* taskFolders
-          .plan({
-            projectId: project.id,
-            repositories: input.workspaceStrategy.repositories,
-            // Nobody is there to choose repositories for a scheduled run.
-            uncapped: input.initialMessage?.scheduledTaskId !== undefined,
-            discoveredOptional: input.workspaceStrategy.discoveredOptional,
-          })
-          .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+      // A retried VM preparation keeps the branch the thread already has.
+      if (input.workspaceStrategy.type === "worktree" && !(vm && reused !== undefined)) {
+        const taskPlan = vm
+          ? null
+          : yield* taskFolders
+              .plan({
+                projectId: project.id,
+                repositories: input.workspaceStrategy.repositories,
+                // Nobody is there to choose repositories for a scheduled run.
+                uncapped: input.initialMessage?.scheduledTaskId !== undefined,
+                discoveredOptional: input.workspaceStrategy.discoveredOptional,
+              })
+              .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+
         // A plain project folder has no branch of its own to fetch or start from.
         const projectIsRepository = taskPlan === null || taskPlan.projectIsRepository;
         if (runId !== null) {
@@ -862,7 +1121,7 @@ const make = Effect.gen(function* () {
         let startRef = requestedBaseRef;
         let baseRefName = requestedBaseRef;
         const remote =
-          input.workspaceStrategy.startFromOrigin === true && projectIsRepository
+          (vm || input.workspaceStrategy.startFromOrigin === true) && projectIsRepository
             ? yield* git
                 .resolveWorktreeBaseRemote({
                   cwd: project.workspaceRoot,
@@ -876,7 +1135,7 @@ const make = Effect.gen(function* () {
         // Closed once the worktree exists: the setup script this waits for can run for minutes.
         const checkoutScope = yield* Scope.fork(yield* Effect.scope);
         const preparedCheckout =
-          remote !== null && taskPlan === null
+          !vm && remote !== null && taskPlan === null
             ? yield* git
                 .prepareWorktreeCheckout(project.workspaceRoot, requestedBaseRef)
                 .pipe(Scope.provide(checkoutScope))
@@ -888,11 +1147,42 @@ const make = Effect.gen(function* () {
               refName: input.workspaceStrategy.baseRef,
               remote,
             })
-            .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+            .pipe(
+              Effect.catch((error) =>
+                vm
+                  ? // Offline, a VM starts from the last fetch, as its guest will get it.
+                    vmBranches
+                      .lastFetched({
+                        cwd: project.workspaceRoot,
+                        remote: remote.remoteName,
+                        branch: remote.branchName,
+                      })
+                      .pipe(
+                        Effect.flatMap((commitSha) =>
+                          commitSha === null
+                            ? Effect.fail(error)
+                            : Effect.succeed({
+                                commitSha,
+                                remoteRefName: `${remote.remoteName}/${remote.branchName}`,
+                              }),
+                        ),
+                      )
+                  : Effect.fail(error),
+              ),
+              Effect.mapError(mapError(input, "provision-worktree", threadId)),
+            );
           if (remoteBase !== null) {
             startRef = remoteBase.commitSha;
             baseRefName = `refs/remotes/${remoteBase.remoteRefName}`;
             fetchedBase = true;
+          } else if (vm) {
+            const elsewhere = yield* vmBranches
+              .fetchedElsewhere({ cwd: project.workspaceRoot, branch: requestedBaseRef })
+              .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+            if (elsewhere !== null) {
+              startRef = elsewhere;
+              fetchedBase = true;
+            }
           }
         }
         if (shouldFetch) yield* setupTracker.stageStatus(threadId, "fetch", "done");
@@ -915,7 +1205,7 @@ const make = Effect.gen(function* () {
             (yield* git
               .resolvePrimaryRemoteName(project.workspaceRoot)
               .pipe(Effect.orElseSucceed(() => null)));
-          const fallback = yield* worktreeFallbackBase(project.workspaceRoot, remoteName).pipe(
+          const fallback = yield* worktreeFallbackBase(project.workspaceRoot, remoteName, vm).pipe(
             Effect.orElseSucceed(() => null),
           );
           if (fallback !== null) {
@@ -928,6 +1218,7 @@ const make = Effect.gen(function* () {
           }
         }
         if (
+          !vm &&
           branch !== null &&
           projectIsRepository &&
           (generatedTemporaryBranch || isTemporaryWorktreeBranch(branch))
@@ -992,8 +1283,21 @@ const make = Effect.gen(function* () {
               ok ? undefined : (detail ?? "submodule checkout failed"),
             ),
         };
-        const worktree =
-          taskPlan === null
+        const worktree = vm
+          ? yield* vmBranches
+              .start({
+                vmId: VmId.make(threadId),
+                cwd: project.workspaceRoot,
+                branch: branch!,
+                startPoint: startRef,
+                fromFolder: true,
+                anyName: generatedTemporaryBranch || isTemporaryWorktreeBranch(branch!),
+              })
+              .pipe(
+                Effect.map((started) => ({ path: null, refName: started.branch })),
+                Effect.mapError(mapError(input, "provision-worktree", threadId)),
+              )
+          : taskPlan === null
             ? (yield* git
                 .createWorktree(
                   {
@@ -1097,6 +1401,7 @@ const make = Effect.gen(function* () {
             threadId,
             branch: recordedBranch,
             worktreePath,
+            ...(vm ? { isolation: "vm" } : {}),
           })
           .pipe(
             Effect.mapError(mapError(input, "update-thread", threadId)),
@@ -1111,9 +1416,14 @@ const make = Effect.gen(function* () {
         workspaceRecorded = true;
       }
 
+      // A new VM's branch has no checkout, only its recorded start. A VM on an existing branch
+      // keeps that branch's name.
+      const renameCwd =
+        worktreePath ??
+        (vm && input.workspaceStrategy.type === "worktree" ? project.workspaceRoot : null);
       if (
         reused === undefined &&
-        worktreePath !== null &&
+        renameCwd !== null &&
         branch !== null &&
         initialMessage !== undefined &&
         (generatedTemporaryBranch || isTemporaryWorktreeBranch(branch))
@@ -1122,7 +1432,7 @@ const make = Effect.gen(function* () {
         const worktreeCwd = worktreePath;
         const generatedName =
           branchName === null
-            ? generateBranchNameFor(worktreeCwd, initialMessage)
+            ? generateBranchNameFor(renameCwd, initialMessage)
             : Fiber.join(branchName);
         branchRename = yield* generatedName.pipe(
           Effect.flatMap(({ branch: newBranch }) =>
@@ -1132,31 +1442,31 @@ const make = Effect.gen(function* () {
               const existingFolder =
                 createdTaskFolder === null && input.workspaceStrategy.type === "existing_worktree"
                   ? yield* taskFolders
-                      .find(worktreeCwd)
+                      .find(renameCwd)
                       .pipe(
                         Effect.map((taskFolder) =>
                           taskFolder !== null &&
-                          path.resolve(taskFolder.projectPath) === path.resolve(worktreeCwd)
+                          path.resolve(taskFolder.projectPath) === path.resolve(renameCwd)
                             ? taskFolder
                             : null,
                         ),
                       )
                   : null;
               const taskFolderRoot = createdTaskFolder ?? existingFolder?.root ?? null;
-              const renamed =
-                taskFolderRoot === null
-                  ? yield* git.renameBranch({ cwd: worktreeCwd, oldBranch, newBranch })
+              const renamed = vm
+                ? yield* vmBranches.rename({
+                    vmId: VmId.make(threadId),
+                    cwd: renameCwd,
+                    oldBranch,
+                    newBranch,
+                  })
+                : taskFolderRoot === null
+                  ? yield* git.renameBranch({ cwd: renameCwd, oldBranch, newBranch })
                   : yield* taskFolders.renameBranch({
                       root: taskFolderRoot,
                       oldBranch,
                       newBranch,
                     });
-              const sharedPaths = [
-                worktreeCwd,
-                ...(existingFolder?.repositories ?? [])
-                  .map((repository) => repository.worktreePath)
-                  .filter((checkout) => checkout !== worktreeCwd),
-              ];
               createdBranch = renamed.branch;
               yield* threads
                 .dispatch({
@@ -1167,6 +1477,7 @@ const make = Effect.gen(function* () {
                   worktreePath: worktreeCwd,
                   expectedBranch: oldBranch,
                   expectedWorktreePath: worktreeCwd,
+                  ...(vm ? { isolation: "vm" } : {}),
                 })
                 .pipe(
                   Effect.catchCause((cause) =>
@@ -1176,6 +1487,14 @@ const make = Effect.gen(function* () {
                     }),
                   ),
                 );
+              // A VM thread has no host worktree for other threads to share.
+              if (worktreeCwd === null) return;
+              const sharedPaths = [
+                worktreeCwd,
+                ...(existingFolder?.repositories ?? [])
+                  .map((repository) => repository.worktreePath)
+                  .filter((checkout) => checkout !== worktreeCwd),
+              ];
               // Update parents first so children inherit names; reread each pass for newly updated descendants.
               const visited = new Set([threadId]);
               while (true) {
@@ -1446,6 +1765,27 @@ const make = Effect.gen(function* () {
               ),
             );
           }
+          const abandonedVmBranch = createdBranch;
+          if (
+            vm &&
+            abandonedVmBranch !== null &&
+            ((cancelled && !workspaceReleased) || !workspaceRecorded)
+          ) {
+            if (branchRename !== null) yield* Fiber.interrupt(branchRename);
+            yield* stopBranchName;
+            // Where it started stays recorded until the thread goes: a retry may take the name again.
+            if (workspaceRecorded) {
+              yield* threads
+                .dispatch({
+                  type: "thread.metadata.update",
+                  commandId: CommandId.make(`${input.commandId}:cancel-workspace`),
+                  threadId,
+                  expectedBranch: abandonedVmBranch,
+                  branch: null,
+                })
+                .pipe(Effect.ignore);
+            }
+          }
         }),
       ),
     );
@@ -1600,7 +1940,7 @@ const make = Effect.gen(function* () {
             input,
             threadId,
             runId,
-            Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
+            Cause.hasInterruptsOnly(cause) ? "VM setup cancelled." : Cause.squash(cause),
           ),
         ),
       ),
@@ -1610,15 +1950,55 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * What a VM's launch brings from the project folder, recorded before the thread exists: a refusal
+   * then starts nothing, and a retry of the accepted launch gets what the user was shown.
+   */
+  const captureFolder = Effect.fn("ThreadLaunchService.captureFolder")(function* (
+    vmId: VmId,
+    cwd: string,
+    strategy: ThreadLaunchWorkspaceStrategy,
+    shown: OrchestrationV2LaunchLocalChanges | undefined,
+  ) {
+    if (shown === undefined) return yield* vmBranches.dropFolder({ vmId, cwd });
+    const state = yield* Stream.runHead(vmRuntime.state(vmId));
+    if (Option.isSome(state) && state.value.status !== "absent") {
+      return yield* new VmLocalChangesError({ reason: "vm-exists" });
+    }
+    if (strategy.type === "root" && strategy.branch !== shown.branch) {
+      return yield* new VmLocalChangesError({ reason: "moved" });
+    }
+    yield* vmBranches.captureFolder({ vmId, cwd, shown, existing: strategy.type === "root" });
+  });
+
   const launch: ThreadLaunchService["Service"]["launch"] = Effect.fn("ThreadLaunchService.launch")(
     function* (request) {
+      const { localChanges } = request;
+      const requestedStrategy = yield* resolveWorkspaceIsolation({
+        projectId: request.projectId,
+        instanceId: request.modelSelection.instanceId,
+        workspaceStrategy: launchFromFolder(request.workspaceStrategy, localChanges),
+        fromFolder: localChanges !== undefined,
+        commandId: request.commandId,
+      });
+      const vm = isVmWorkspaceStrategy(requestedStrategy);
+      if (
+        localChanges !== undefined &&
+        (!vm ||
+          request.createdBy !== "user" ||
+          request.linkOrigin !== undefined ||
+          request.initialMessage?.scheduledTaskId !== undefined)
+      ) {
+        return yield* new VmLocalChangesError({ reason: "not-allowed" });
+      }
       // Scratch has no Git repository. Normalize before folder allocation so
       // durable preparation and retries use the thread's own Scratch folder.
       const input: ThreadLaunchInput =
-        request.workspaceStrategy.type === "worktree" &&
+        requestedStrategy.type === "worktree" &&
+        !vm &&
         (yield* managedFolders.isScratchProject(request.projectId))
           ? { ...request, workspaceStrategy: { type: "root" } }
-          : request;
+          : { ...request, workspaceStrategy: requestedStrategy };
       yield* ProjectCloneTracker.rejectCommandsDuringClone(cloneTracker, {
         type: "thread.create",
         projectId: input.projectId,
@@ -1639,7 +2019,16 @@ const make = Effect.gen(function* () {
         )("Reusing an existing thread requires a thread id.");
       }
 
-      const launchReceipt = yield* readReceipt(input, input.commandId);
+      let launchReceipt = yield* readReceipt(input, input.commandId);
+      if (
+        input.reuseExistingThread === true &&
+        Option.isNone(launchReceipt) &&
+        (yield* setupTracker.workspaceIsHeld(input.threadId!))
+      ) {
+        // The empty thread's own launch still has to record its branch, which must not come last.
+        yield* Effect.interruptible(setupTracker.awaitWorkspaceRelease(input.threadId!));
+        launchReceipt = yield* readReceipt(input, input.commandId);
+      }
       yield* threads.assertProviderInstanceEnabled({
         projectId: input.projectId,
         commandId: input.commandId,
@@ -1653,6 +2042,12 @@ const make = Effect.gen(function* () {
         launchReceipt.value.commandType === "thread.create"
           ? launchReceipt.value
           : undefined;
+      if (input.vmAccess !== undefined && !vm) {
+        return yield* mapError(
+          input,
+          "create-thread",
+        )("Only a VM thread has its own access, and this launch starts no VM.");
+      }
       const candidateThreadId =
         input.threadId ??
         reusableLaunchReceipt?.threadId ??
@@ -1681,7 +2076,7 @@ const make = Effect.gen(function* () {
       }
 
       const workspaceStrategy: ThreadLaunchWorkspaceStrategy =
-        input.workspaceStrategy.type === "root" && Option.isNone(launchReceipt)
+        input.workspaceStrategy.type === "root" && !vm && Option.isNone(launchReceipt)
           ? Option.match(
               yield* managedFolders
                 .folderForThread({
@@ -1696,9 +2091,12 @@ const make = Effect.gen(function* () {
               },
             )
           : input.workspaceStrategy;
-      const initialBranch = yield* Effect.interruptible(
-        launchBranch(workspaceStrategy, project.workspaceRoot),
-      );
+      // A VM thread that has a branch counts as prepared, and an empty thread's old branch would
+      // take the run after a failed launch. So a new branch is recorded only once it is made.
+      const initialBranch =
+        vm && workspaceStrategy.type === "worktree"
+          ? null
+          : yield* Effect.interruptible(launchBranch(workspaceStrategy, project.workspaceRoot));
       const initialWorktreePath =
         workspaceStrategy.type === "existing_worktree" ? workspaceStrategy.worktreePath : null;
       const initialMessage =
@@ -1734,6 +2132,10 @@ const make = Effect.gen(function* () {
               commandId: input.commandId,
               threadId: candidateThreadId,
               expectedEmpty: true,
+              ...(vm ? { isolation: "vm", branch: initialBranch } : {}),
+              ...(input.vmAccess === undefined
+                ? {}
+                : { vmAccess: { ...input.vmAccess, reset: true } }),
             })
           : threads.dispatch({
               type: "thread.create",
@@ -1751,6 +2153,8 @@ const make = Effect.gen(function* () {
                 ? {}
                 : { reviewPullRequest: input.reviewPullRequest }),
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
+              ...(vm ? { isolation: "vm" } : {}),
+              ...(input.vmAccess === undefined ? {} : { vmAccess: input.vmAccess }),
               ...(input.group === undefined ? {} : { group: input.group }),
               ...(input.importedNativeThread === undefined
                 ? {}
@@ -1765,7 +2169,7 @@ const make = Effect.gen(function* () {
                 ? {}
                 : { initialMessage: { ...initialMessage, workspaceStrategy } }),
             });
-      const claimed = yield* claimDispatch.pipe(
+      const claim = claimDispatch.pipe(
         Effect.mapError(
           mapError(
             input,
@@ -1774,75 +2178,136 @@ const make = Effect.gen(function* () {
           ),
         ),
       );
-      const threadId =
-        claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
-          .threadId ?? candidateThreadId;
-      const claimIncludesMessage = claimed.storedEvents.some(
-        (stored) => stored.event.type === "run.created",
-      );
-      // Only a fresh claim carrying the message owns this attempt's attachment copies.
-      const verificationError = mapError(
-        input,
-        claimIncludesMessage && !claimed.replayed ? "verify-thread" : "resolve-project",
-        threadId,
-      );
-      const committedThread = yield* threads
-        .getThreadShell(threadId)
-        .pipe(Effect.mapError(verificationError));
-      if (committedThread?.projectId !== input.projectId) {
-        return yield* verificationError("Project identity changed.");
-      }
-      let runId: RunId | null = null;
-      let messageSequence: number | undefined;
-      let messageWasAlreadyAccepted = false;
-      if (initialMessage !== undefined) {
-        // A new thread's claim carries its first message. A reused thread, or a replayed
-        // claim that carried none, takes it in a command of its own.
-        let accepted = claimed;
-        if (!claimIncludesMessage) {
-          const messageCommandId = initialMessageCommandId(input.commandId);
-          const messageReceipt = yield* readReceipt(input, messageCommandId);
-          messageWasAlreadyAccepted = Option.isSome(messageReceipt);
-          accepted = yield* threads
-            .dispatch({
-              ...initialMessage,
-              type: "message.dispatch",
-              commandId: messageCommandId,
-              threadId,
-              modelSelection: input.modelSelection,
-              dispatchMode: { type: "defer_start", workspaceStrategy },
-              createdBy: input.createdBy,
-              creationSource: input.creationSource,
-            })
-            .pipe(
-              // An agent's launch can land on a thread that a replay, or a concurrent
-              // launch with the same key, created with broader modes. The orchestrator
-              // refuses the message under the thread's lock; the user's own clients
-              // launch into their own drafts, whatever modes those hold.
-              input.createdBy === "agent"
-                ? Effect.provideService(DispatchModeLimit, {
-                    runtimeMode: input.runtimeMode,
-                    interactionMode: input.interactionMode,
-                  })
-                : (effect) => effect,
-              Effect.mapError(mapError(input, "dispatch-message", threadId)),
-            );
+      const claimWithFolder = Effect.gen(function* () {
+        // What is recorded for a thread that exists is its own launch's, whose VM may still need it:
+        // a client that got no answer sends the thread again, and the claim refuses that.
+        const isTaken =
+          input.reuseExistingThread === true
+            ? Option.isSome(yield* readReceipt(input, input.commandId))
+            : (yield* threads
+                .getThreadShell(candidateThreadId)
+                .pipe(Effect.mapError(mapError(input, "create-thread", candidateThreadId)))) !==
+              null;
+        if (isTaken) return yield* claim;
+        if (input.reuseExistingThread === true) {
+          // Another launch into it may have been claimed since the check above.
+          yield* validateReusableThread(input, candidateThreadId);
         }
-        // A concurrent retry can read no receipt and still replay the dispatch.
-        messageWasAlreadyAccepted ||= accepted.replayed === true;
-        messageSequence = accepted.sequence;
-        const runCreated = accepted.storedEvents.find(
+        const vmId = VmId.make(candidateThreadId);
+        yield* captureFolder(vmId, project.workspaceRoot, workspaceStrategy, localChanges).pipe(
+          Effect.catchIf(
+            (error) => !isThreadLaunchVmError(error),
+            (error) => Effect.fail(mapError(input, "provision-worktree", candidateThreadId)(error)),
+          ),
+          Effect.interruptible,
+        );
+        if (localChanges === undefined) return yield* claim;
+        return yield* claim.pipe(
+          Effect.tap(() => vmBranches.keepFolder(vmId)),
+          Effect.onError(() =>
+            readReceipt(input, input.commandId).pipe(
+              Effect.flatMap((receipt) =>
+                // An accepted claim's retry still needs what was recorded.
+                Option.isSome(receipt) && receipt.value.status === "accepted"
+                  ? vmBranches.keepFolder(vmId)
+                  : vmBranches.dropFolder({ vmId, cwd: project.workspaceRoot }),
+              ),
+              Effect.ignore,
+            ),
+          ),
+        );
+      });
+      const send = Effect.gen(function* () {
+        const claimed = yield* vm && Option.isNone(launchReceipt) ? claimWithFolder : claim;
+        const threadId =
+          claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
+            .threadId ?? candidateThreadId;
+        const claimIncludesMessage = claimed.storedEvents.some(
           (stored) => stored.event.type === "run.created",
         );
-        runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
-        if (runId === null) {
-          return yield* mapError(
-            input,
-            "dispatch-message",
-            threadId,
-          )("Initial message was accepted without a durable run.");
+        // Only a fresh claim carrying the message owns this attempt's attachment copies.
+        const verificationError = mapError(
+          input,
+          claimIncludesMessage && !claimed.replayed ? "verify-thread" : "resolve-project",
+          threadId,
+        );
+        const committedThread = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError(verificationError));
+        if (committedThread?.projectId !== input.projectId) {
+          return yield* verificationError("Project identity changed.");
         }
-      }
+        let runId: RunId | null = null;
+        let messageSequence: number | undefined;
+        let messageWasAlreadyAccepted = false;
+        if (initialMessage !== undefined) {
+          // A new thread's claim carries its first message. A reused thread, or a replayed
+          // claim that carried none, takes it in a command of its own.
+          let accepted = claimed;
+          if (!claimIncludesMessage) {
+            const messageCommandId = initialMessageCommandId(input.commandId);
+            const messageReceipt = yield* readReceipt(input, messageCommandId);
+            messageWasAlreadyAccepted = Option.isSome(messageReceipt);
+            accepted = yield* threads
+              .dispatch({
+                ...initialMessage,
+                type: "message.dispatch",
+                commandId: messageCommandId,
+                threadId,
+                modelSelection: input.modelSelection,
+                dispatchMode: { type: "defer_start", workspaceStrategy },
+                createdBy: input.createdBy,
+                creationSource: input.creationSource,
+              })
+              .pipe(
+                // An agent's launch can land on a thread that a replay, or a concurrent
+                // launch with the same key, created with broader modes. The orchestrator
+                // refuses the message under the thread's lock; the user's own clients
+                // launch into their own drafts, whatever modes those hold.
+                input.createdBy === "agent"
+                  ? Effect.provideService(DispatchModeLimit, {
+                      runtimeMode: input.runtimeMode,
+                      interactionMode: input.interactionMode,
+                    })
+                  : (effect) => effect,
+                Effect.mapError(mapError(input, "dispatch-message", threadId)),
+              );
+          }
+          // A concurrent retry can read no receipt and still replay the dispatch.
+          messageWasAlreadyAccepted ||= accepted.replayed === true;
+          messageSequence = accepted.sequence;
+          const runCreated = accepted.storedEvents.find(
+            (stored) => stored.event.type === "run.created",
+          );
+          runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
+          if (runId === null) {
+            return yield* mapError(
+              input,
+              "dispatch-message",
+              threadId,
+            )("Initial message was accepted without a durable run.");
+          }
+        }
+        return {
+          claimed,
+          threadId,
+          committedThread,
+          runId,
+          messageSequence,
+          messageWasAlreadyAccepted,
+        };
+      });
+      // Through the message: a reused thread is empty until it has one.
+      const {
+        claimed,
+        threadId,
+        committedThread,
+        runId,
+        messageSequence,
+        messageWasAlreadyAccepted,
+      } = yield* vm && Option.isNone(launchReceipt)
+        ? folderCaptures.withLock(candidateThreadId, send)
+        : send;
 
       // Fork preparation before the full projection read; it is only part of the reply.
       // An empty launch has no run to resume: its retry prepares the worktree again
@@ -2029,18 +2494,31 @@ const make = Effect.gen(function* () {
     });
     const message = messages.find((candidate) => candidate.id === run.userMessageId);
     const reuse =
-      workspacePreparation.type === "worktree" &&
-      thread.worktreePath !== null &&
-      thread.branch !== null
-        ? {
-            strategy: {
-              type: "existing_worktree" as const,
-              worktreePath: thread.worktreePath,
-              branch: thread.branch,
-            },
-            reusedWorktree: { baseRef: workspacePreparation.baseRef },
-          }
-        : null;
+      thread.branch === null
+        ? null
+        : workspacePreparation.type === "root" && isVmWorkspaceStrategy(workspacePreparation)
+          ? // The project folder may have switched branches since; the thread keeps its own.
+            {
+              strategy: { ...workspacePreparation, branch: thread.branch },
+              reusedWorktree: undefined,
+            }
+          : workspacePreparation.type !== "worktree"
+            ? null
+            : isVmWorkspaceStrategy(workspacePreparation)
+              ? {
+                  strategy: { ...workspacePreparation, branch: thread.branch },
+                  reusedWorktree: { baseRef: workspacePreparation.baseRef },
+                }
+              : thread.worktreePath !== null
+                ? {
+                    strategy: {
+                      type: "existing_worktree" as const,
+                      worktreePath: thread.worktreePath,
+                      branch: thread.branch,
+                    },
+                    reusedWorktree: { baseRef: workspacePreparation.baseRef },
+                  }
+                : null;
     return yield* schedulePreparation(
       {
         commandId: input.commandId,
@@ -2048,7 +2526,7 @@ const make = Effect.gen(function* () {
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
         ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
         ...askedByAgent(thread, message),
-        ...(reuse === null ? {} : { reusedWorktree: reuse.reusedWorktree }),
+        ...(reuse?.reusedWorktree === undefined ? {} : { reusedWorktree: reuse.reusedWorktree }),
         ...(message === undefined
           ? {}
           : {
@@ -2076,7 +2554,8 @@ const make = Effect.gen(function* () {
       const hasSelectedRepositories = (worktree.repositories?.length ?? 0) > 0;
       if (baseRef !== undefined && hasSelectedRepositories) return { ...worktree, baseRef };
       if (yield* isNonGitProject(input.projectId)) {
-        if (!hasSelectedRepositories) {
+        // A VM launch never quietly runs in the folder; the launch refuses it instead.
+        if (!hasSelectedRepositories && hostThreads && !isVmWorkspaceStrategy(strategy)) {
           const taskPlan = yield* taskFolders
             .plan({ projectId: input.projectId })
             .pipe(Effect.orElseSucceed(() => undefined));
@@ -2101,7 +2580,19 @@ const make = Effect.gen(function* () {
           return { ...worktree, baseRef: plainProjectBaseRef ?? "HEAD" };
         }
       }
-      return yield* new ThreadLaunchBaseRefRequiredError();
+      const project = Option.getOrUndefined(
+        yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+      );
+      const defaultBranch =
+        project === undefined
+          ? null
+          : yield* vmBranches
+              .defaultBranch(project.workspaceRoot)
+              .pipe(Effect.orElseSucceed(() => null));
+      if (defaultBranch === null) return yield* new ThreadLaunchBaseRefRequiredError();
+      // With its remote, since the folder's own branch of the name can track another one.
+      const { remote, branch } = defaultBranch;
+      return { ...worktree, baseRef: remote === null ? branch : `${remote}/${branch}` };
     });
 
   const childWorktreeRepositories: ThreadLaunchService["Service"]["childWorktreeRepositories"] =
@@ -2119,6 +2610,7 @@ const make = Effect.gen(function* () {
         );
         return repositories;
       }
+      if (!hostThreads) return undefined;
       // delegate_task cannot name repositories, so the agent cannot choose them for its child.
       const plan = yield* taskFolders.plan({ projectId: input.projectId, uncapped: true });
       yield* TaskFolders.requireSomeRepository(plan);
@@ -2133,6 +2625,7 @@ const make = Effect.gen(function* () {
 
   return ThreadLaunchService.of({
     launch,
+    resolveWorkspaceIsolation,
     checkWorktreeBase,
     isNonGitProject,
     childWorktreeRepositories,

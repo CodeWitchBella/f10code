@@ -3,6 +3,7 @@ import { assert, it } from "@effect/vitest";
 import { type CommandId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { threadMoveMessageId } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { HostThreads } from "../hostThreads.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -59,7 +60,11 @@ const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
   openSession: () => Effect.die("ThreadImportService test does not run the effect worker"),
 };
 
-const layerFor = (dispatched: Ref.Ref<ReadonlyArray<CommandId>>, rejectContinuation = false) => {
+const layerFor = (
+  dispatched: Ref.Ref<ReadonlyArray<CommandId>>,
+  rejectContinuation = false,
+  hostThreads = true,
+) => {
   const baseRuntime = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-import-service" },
     ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
@@ -100,7 +105,11 @@ const layerFor = (dispatched: Ref.Ref<ReadonlyArray<CommandId>>, rejectContinuat
   return Layer.mergeAll(
     baseRuntime,
     ThreadImportService.layer.pipe(
-      Layer.provide(Layer.mergeAll(baseRuntime, decoratedThreads, NodeCrypto.layer)),
+      Layer.provide(
+        Layer.mergeAll(baseRuntime, decoratedThreads, NodeCrypto.layer).pipe(
+          Layer.merge(Layer.succeed(HostThreads, hostThreads)),
+        ),
+      ),
     ),
   );
 };
@@ -178,5 +187,21 @@ it.effect("a continuation failure still confirms the imported thread", () =>
       const retried = yield* imports.importThread(request);
       assert.deepEqual(retried, { ...first, created: false });
     }).pipe(Effect.provide(layerFor(dispatched, true)));
+  }),
+);
+
+it.effect("writes nothing for a move into a server that runs agents only in VMs", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const refused = yield* imports.importThread(request).pipe(Effect.flip);
+      assert.equal(refused._tag, "ThreadImportHostThreadError");
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      assert.isNull(
+        yield* projections.getThreadShell((refused as { readonly threadId: ThreadId }).threadId),
+      );
+      assert.deepEqual(yield* Ref.get(dispatched), []);
+    }).pipe(Effect.provide(layerFor(dispatched, false, false)));
   }),
 );

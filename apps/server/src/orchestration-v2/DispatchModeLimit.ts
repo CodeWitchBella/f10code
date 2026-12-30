@@ -28,6 +28,12 @@ export const DispatchModeLimit = Context.Reference<DispatchModeLimitValue | unde
   { defaultValue: () => undefined },
 );
 
+/** The caller has no place for another turn, so its message joins the running one or is refused. */
+export const SteerOnly = Context.Reference<{ readonly refused: Ref.Ref<boolean> } | undefined>(
+  "t3/orchestration-v2/SteerOnly",
+  { defaultValue: () => undefined },
+);
+
 const interactionModeRank: Record<ProviderInteractionMode, number> = { plan: 0, default: 1 };
 
 export const exceededDispatchModeLimit = (

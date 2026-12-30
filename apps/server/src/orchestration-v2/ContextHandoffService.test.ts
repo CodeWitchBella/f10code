@@ -181,6 +181,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
       ];
       const handoff = yield* service.prepareProviderHandoff({
         threadId: ThreadId.make("thread:legacy-context"),
+        inVm: false,
         targetRunId: RunId.make("run:handoff"),
         transferId: null,
         fromProviderThreadIds: [ProviderThreadId.make("provider-thread:source")],
@@ -195,6 +196,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
       const mergeBack = yield* service.prepareForkDelta({
         sourceThreadId: ThreadId.make("thread:legacy-context"),
         targetThreadId: ThreadId.make("thread:parent"),
+        inVm: false,
         targetRunId: RunId.make("run:merge-back"),
         transferId: null,
         fromProviderThreadIds: [ProviderThreadId.make("provider-thread:source")],
@@ -220,6 +222,64 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         expected,
       );
       assert.equal(handoff.history?.omittedItems, 0);
+    }),
+  );
+
+  it.effect("names a pasted text's host path to an agent on the host, never to one in a VM", () =>
+    Effect.gen(function* () {
+      const service = yield* ContextHandoffService.ContextHandoffServiceV2;
+      const pasted = importedItem({ role: "user", id: "pasted", text: "See the log", ordinal: 1 });
+      if (pasted.type !== "user_message") return assert.fail("Expected a user message");
+      const items = [
+        {
+          ...pasted,
+          attachments: [
+            {
+              type: "file",
+              id: "thread-legacy-context-00000000-0000-4000-8000-000000000001",
+              name: "pasted-text.txt",
+              mimeType: "text/plain",
+              sizeBytes: 3,
+              source: { _tag: "pasted-text" },
+            } as const,
+          ],
+        },
+      ];
+      const handover = {
+        targetRunId: RunId.make("run:pasted"),
+        transferId: null,
+        fromProviderThreadIds: [ProviderThreadId.make("provider-thread:source")],
+        toProviderThreadId: ProviderThreadId.make("provider-thread:target"),
+        fromProviderInstanceId: ProviderInstanceId.make("codex"),
+        toProviderInstanceId: ProviderInstanceId.make("claude"),
+        coveredRunOrdinals: { from: 1, to: 1 },
+        createdAt: DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"),
+      };
+      const texts = (inVm: boolean) =>
+        Effect.map(
+          Effect.all([
+            service.prepareProviderHandoff({
+              ...handover,
+              threadId: pasted.threadId,
+              inVm,
+              strategy: "full_thread_summary",
+              items,
+            }),
+            service.prepareForkDelta({
+              ...handover,
+              sourceThreadId: pasted.threadId,
+              targetThreadId: ThreadId.make("thread:parent"),
+              inVm,
+              deltaItems: items,
+            }),
+          ]),
+          (handoffs) => handoffs.flatMap(({ history }) => history?.messages ?? []),
+        );
+      for (const { text } of yield* texts(false)) assert.include(text, "[Pasted text: ");
+      assert.deepEqual(
+        (yield* texts(true)).map(({ text }) => text),
+        ["See the log", "See the log"],
+      );
     }),
   );
 
@@ -263,6 +323,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         ];
         const handoff = yield* service.prepareProviderHandoff({
           threadId: ThreadId.make("thread:legacy-context"),
+          inVm: false,
           targetRunId: RunId.make("run:handoff-thread-context"),
           transferId: null,
           fromProviderThreadIds: [ProviderThreadId.make("provider-thread:source")],
@@ -277,6 +338,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         const mergeBack = yield* service.prepareForkDelta({
           sourceThreadId: ThreadId.make("thread:legacy-context"),
           targetThreadId: ThreadId.make("thread:parent"),
+          inVm: false,
           targetRunId: RunId.make("run:merge-back-thread-context"),
           transferId: null,
           fromProviderThreadIds: [ProviderThreadId.make("provider-thread:source")],

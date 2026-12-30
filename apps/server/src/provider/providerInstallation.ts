@@ -5,7 +5,12 @@ import {
   type ProviderSetupInput,
   ProviderSetupError,
 } from "@t3tools/contracts/providerSetup";
-import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
+import {
+  allowsProviderUpdateChecks,
+  AntigravitySettings,
+  ClaudeSettings,
+  CodexSettings,
+} from "@t3tools/contracts/settings";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import type { VendorCliInstallDriver } from "@t3tools/shared/vendorCliInstall";
 import * as Context from "effect/Context";
@@ -17,6 +22,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { claudeHostEnvironment } from "./Drivers/ClaudeHome.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
@@ -222,7 +228,10 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
       });
     // The vendor scripts install into these folders, so their verify step must look there too.
     const env = yield* withVendorCliInstallPath(
-      yield* mergeProviderInstanceEnvironment(entry?.environment),
+      yield* mergeProviderInstanceEnvironment(
+        entry?.environment,
+        driver === CLAUDE ? yield* claudeHostEnvironment(process.env) : process.env,
+      ),
     );
     if (driver === CODEX) {
       const config = yield* decodeCodexSettings(entry?.config ?? {}).pipe(
@@ -339,7 +348,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
         Effect.tap(({ route }) =>
           settings.getSettings.pipe(
             Effect.flatMap((current) =>
-              current.enableProviderUpdateChecks
+              allowsProviderUpdateChecks(current)
                 ? Effect.forkDetach(route.checkForUpdate)
                 : Effect.void,
             ),

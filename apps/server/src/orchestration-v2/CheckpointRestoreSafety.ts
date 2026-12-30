@@ -6,13 +6,16 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { vmThreadFolder } from "@t3tools/contracts/vm";
 import type { TaskFolder } from "@t3tools/contracts/workspaceFolders";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
-import type { ProjectionStoreV2, RestoreIsolationThread } from "./ProjectionStore.ts";
+import { ProjectionStoreV2 } from "./ProjectionStore.ts";
+import type { RestoreIsolationThread } from "./ProjectionStore.ts";
 import type * as ProjectStore from "./ProjectStore.ts";
+import { vmMembersBeside } from "../vm/VmMembers.ts";
 
 const UNFINISHED_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running", "waiting"]);
 // Failed stays out: errored sessions can keep streaming into the worktree.
@@ -21,10 +24,16 @@ const STOPPED_SUBAGENT_STATUSES = new Set(["completed", "interrupted", "cancelle
 export const SHARED_WORKSPACE_RESTORE_MESSAGE =
   "File restore requires an isolated worktree. This workspace may contain changes from another thread or a side chat. Rewind the conversation without restoring files instead, or delete side chats you no longer need.";
 
+export const SHARED_VM_RESTORE_MESSAGE =
+  "Other threads work in this thread's folder in the VM, so restoring files would undo their changes too. Rewind the conversation without restoring files instead.";
+
 // Check isolation at admission and rollback; checkpoints restore whole checkouts, which may become shared.
 export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpointRestoreIsolated")(
   function* (
-    thread: Pick<OrchestrationV2AppThread, "id" | "worktreePath">,
+    thread: Pick<
+      OrchestrationV2AppThread,
+      "id" | "worktreePath" | "isolation" | "vmId" | "vmWorktreePath"
+    >,
     scope: Pick<OrchestrationV2CheckpointScope, "cwd">,
     /** The task folder the thread works in: a file restore reaches its repository worktrees too. */
     taskFolder: Pick<TaskFolder, "repositories"> | null,
@@ -36,6 +45,13 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
     },
   ) {
     const { fileSystem, projections, projects, path } = dependencies;
+    // Threads of one VM that work in the same folder of it can't be told apart there.
+    if (thread.isolation === "vm") {
+      const beside = yield* vmMembersBeside(thread).pipe(
+        Effect.provideService(ProjectionStoreV2, projections),
+      );
+      return !beside.some((other) => vmThreadFolder(other) === vmThreadFolder(thread));
+    }
     const contains = (parent: string, child: string) => {
       const relative = path.relative(parent, child);
       return (

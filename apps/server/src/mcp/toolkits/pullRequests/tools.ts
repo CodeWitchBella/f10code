@@ -170,16 +170,7 @@ const FORGE_FAILURE_CODES = {
 
 /** Why a call failed on this machine, not at the host: from this toolkit, GitManager, or Git. */
 export const PullRequestLocalFailure = Schema.Union([
-  Schema.Literals([
-    "project-unreadable",
-    "several-repositories",
-    "unknown-host",
-    "push-hooks-declined",
-    "push-hooks-unconfirmed",
-    "push-hooks-changing",
-    "push-hooks-unapproved",
-    "git-failed",
-  ]),
+  Schema.Literals(["project-unreadable", "several-repositories", "unknown-host", "git-failed"]),
   GitManagerFailureReason,
   GitCommandFailureReason,
 ]);
@@ -190,10 +181,6 @@ const LOCAL_FAILURE_CODES = {
   "project-unreadable": "PullRequestProjectUnreadable",
   "several-repositories": "PullRequestSeveralRepositories",
   "unknown-host": "PullRequestUnknownHost",
-  "push-hooks-declined": "PullRequestPushHooksDeclined",
-  "push-hooks-unconfirmed": "PullRequestPushHooksUnconfirmed",
-  "push-hooks-changing": "PullRequestPushHooksChanging",
-  "push-hooks-unapproved": "PullRequestPushHooksUnapproved",
   "git-failed": "PullRequestGitFailed",
   "branch-missing": "PullRequestBranchMissing",
   "branch-not-checked-out": "PullRequestBranchNotCheckedOut",
@@ -205,7 +192,6 @@ const LOCAL_FAILURE_CODES = {
   "unpushed-commits": "PullRequestUnpushedCommits",
   "push-failed": "PullRequestPushFailed",
   "upstream-not-recorded": "PullRequestUpstreamNotRecorded",
-  "push-hooks-unreadable": "PullRequestPushHooksUnreadable",
   "private-unsupported": "PullRequestPrivateUnsupported",
   "body-not-written": "PullRequestBodyNotWritten",
   authentication_failed: "PullRequestGitAuthenticationFailed",

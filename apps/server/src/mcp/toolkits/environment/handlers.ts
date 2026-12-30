@@ -2,13 +2,17 @@ import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
 
 import type {
   McpServerConfig,
+  McpServerName,
   McpServerProjectOverride,
   McpServerVariable,
 } from "@t3tools/contracts/agentTools";
-import type { ProjectId, SecretRef } from "@t3tools/contracts/baseSchemas";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { SecretRef } from "@t3tools/contracts/baseSchemas";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ServerSettings } from "@t3tools/contracts/settings";
+import { setProjectMcpServer } from "@t3tools/shared/serverSettings";
+import { widensVmAccess } from "@t3tools/shared/vmAccess";
 import { mcpServerStartsEagerly } from "@t3tools/shared/agentTools";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -33,7 +37,6 @@ export function preferences(settings: ServerSettings) {
   const {
     environmentName,
     defaultThreadEnvMode,
-    newWorktreesStartFromOrigin,
     enableProviderUpdateChecks,
     backgroundActivity,
     sourceControlWritingStyle,
@@ -42,7 +45,6 @@ export function preferences(settings: ServerSettings) {
   return {
     environmentName,
     defaultThreadEnvMode,
-    newWorktreesStartFromOrigin,
     enableProviderUpdateChecks,
     backgroundActivity: { profile: backgroundActivity.profile },
     sourceControlWritingStyle: {
@@ -69,38 +71,42 @@ function mcpServersView(settings: ServerSettings, projectId: ProjectId | undefin
     );
   return {
     servers: Object.fromEntries(
-      Object.entries(servers).map(([name, { enabled, transport }]) => [
-        name,
-        transport === undefined
-          ? { enabled }
-          : transport.type === "stdio"
-            ? {
-                enabled,
-                command: transport.command,
-                args: transport.args,
-                ...(mcpServerStartsEagerly(settings, projectId, name) ? { eager: true } : {}),
-                env: values(transport.env),
-              }
-            : {
-                enabled,
-                url: transport.url,
-                headers: values(transport.headers),
-                ...(transport.oauth === undefined
-                  ? {}
-                  : {
-                      oauth: {
-                        clientId: transport.oauth.clientId,
-                        ...(transport.oauth.clientSecret === undefined
-                          ? {}
-                          : {
-                              clientSecret: transport.oauth.clientSecret.sensitive
-                                ? { stored: transport.oauth.clientSecret.value !== "" }
-                                : transport.oauth.clientSecret.value,
-                            }),
-                      },
-                    }),
-              },
-      ]),
+      Object.entries(servers).map(([name, entry]) => {
+        const { enabled, transport } = entry;
+        return [
+          name,
+          transport === undefined
+            ? { enabled }
+            : transport.type === "stdio"
+              ? {
+                  enabled,
+                  ...("vmThreads" in entry && entry.vmThreads === true ? { vmThreads: true } : {}),
+                  command: transport.command,
+                  args: transport.args,
+                  ...(mcpServerStartsEagerly(settings, projectId, name) ? { eager: true } : {}),
+                  env: values(transport.env),
+                }
+              : {
+                  enabled,
+                  url: transport.url,
+                  headers: values(transport.headers),
+                  ...(transport.oauth === undefined
+                    ? {}
+                    : {
+                        oauth: {
+                          clientId: transport.oauth.clientId,
+                          ...(transport.oauth.clientSecret === undefined
+                            ? {}
+                            : {
+                                clientSecret: transport.oauth.clientSecret.sensitive
+                                  ? { stored: transport.oauth.clientSecret.value !== "" }
+                                  : transport.oauth.clientSecret.value,
+                              }),
+                        },
+                      }),
+                },
+        ];
+      }),
     ),
   };
 }
@@ -111,6 +117,7 @@ type McpValue =
   | { readonly stored: true };
 interface McpServerInput {
   readonly enabled?: boolean;
+  readonly vmThreads?: boolean;
   readonly command?: string;
   readonly args?: ReadonlyArray<string>;
   readonly env?: { readonly [name: string]: McpValue };
@@ -141,6 +148,9 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   }
   if (server.command !== undefined && server.oauth !== undefined) {
     return yield* invalid("`oauth` goes with `url`.");
+  }
+  if (server.vmThreads === true && server.command === undefined) {
+    return yield* invalid("Only a `command` server can be used in VM threads.");
   }
   const entries = Object.entries(
     (server.command === undefined ? server.headers : server.env) ?? {},
@@ -221,6 +231,7 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
         };
   return {
     enabled: server.enabled ?? true,
+    ...(server.vmThreads === true ? { vmThreads: true } : {}),
     transport:
       server.command === undefined
         ? { type: "http" as const, url: server.url!, headers: variables, ...oauth }
@@ -240,6 +251,9 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
   inherited: McpServerConfig | undefined,
   projectId: ProjectId | undefined,
 ) {
+  if (server.vmThreads !== undefined) {
+    return yield* invalid("`vmThreads` is set on the environment's server, not a project's.");
+  }
   if (server.command !== undefined || server.url !== undefined) {
     const config = yield* mcpServerConfig(server, existing, projectId);
     return server.eager === undefined ? config : { ...config, eager: server.eager };
@@ -258,6 +272,70 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
     return yield* invalid("The environment has no server by that name to switch.");
   }
   return { enabled: server.enabled ?? true } satisfies McpServerProjectOverride;
+});
+
+/**
+ * What VM threads may use is the user's to widen, with a permission no MCP caller has. Checked
+ * before any `secretRef` is used up; an entry that isn't valid is refused later.
+ */
+const refuseVmWidening = Effect.fn("EnvironmentToolkit.refuseVmWidening")(function* (
+  current: ServerSettings,
+  projectId: ProjectId | undefined,
+  name: McpServerName,
+  server: McpServerInput | null,
+) {
+  const enabled = server?.enabled ?? true;
+  const saved = current.mcpServers[name]?.transport;
+  const savedEnv = saved?.type === "stdio" ? saved.env : [];
+  const env = Object.entries(server?.env ?? {}).map(([variable, value]): McpServerVariable => {
+    if (typeof value === "string") return { name: variable, value, sensitive: false };
+    const kept =
+      "stored" in value
+        ? savedEnv.find((entry) => entry.name === variable && entry.sensitive)
+        : undefined;
+    // No saved variable holds a NUL, so a value not known yet always differs.
+    return kept ?? { name: variable, value: "\0", sensitive: true };
+  });
+  const transport =
+    server?.command !== undefined
+      ? { type: "stdio" as const, command: server.command, args: server.args ?? [], env }
+      : server?.url !== undefined
+        ? { type: "http" as const, url: server.url, headers: [] }
+        : undefined;
+  let next: ServerSettings;
+  if (projectId !== undefined) {
+    next = setProjectMcpServer(
+      current,
+      projectId,
+      name,
+      server === null ? null : { enabled, ...(transport === undefined ? {} : { transport }) },
+    );
+  } else {
+    const { [name]: _replaced, ...others } = current.mcpServers;
+    next = {
+      ...current,
+      mcpServers:
+        transport === undefined
+          ? others
+          : {
+              ...others,
+              [name]: {
+                enabled,
+                ...(server?.vmThreads === true && { vmThreads: true }),
+                transport,
+              },
+            },
+    };
+  }
+  const projects = [
+    null,
+    ...Object.keys(current.projectSettingsOverrides).map((id) => ProjectId.make(id)),
+  ];
+  if (!projects.some((project) => widensVmAccess(current, next, project))) return;
+  return yield* new OrchestratorMcpFailure({
+    code: "capability_denied",
+    message: `Nothing was saved: this would let VM threads use ${name} where they can't now, or change what it runs for them. Only the user can do that, in T3 Code's Settings.${server?.vmThreads === true ? " Without `vmThreads`, it can be saved for other threads." : ""}`,
+  });
 });
 
 const requireProject = Effect.fn("EnvironmentToolkit.requireProject")(function* (
@@ -359,8 +437,9 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           isManagedSettingPath(settings.managedPolicy, "eagerMcpServers")
         )
           return yield* invalid("A policy sets which servers start with every session.");
+        if (projectId !== undefined) yield* requireProject(projectId);
+        yield* refuseVmWidening(current, projectId, name, server);
         if (projectId !== undefined) {
-          yield* requireProject(projectId);
           const entry =
             server === null
               ? null

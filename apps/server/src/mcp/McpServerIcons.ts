@@ -18,6 +18,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { parse } from "tldts";
 
+import * as ServerSettings from "../serverSettings.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 
 /** Kept small: every icon travels with each listing. */
@@ -115,6 +116,7 @@ export class McpServerIcons extends Context.Service<
 
 const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const cache = new Map<string, { readonly at: number; readonly icon: string | undefined }>();
 
   const get = (url: string, headers?: Readonly<Record<string, string>>) =>
@@ -230,6 +232,11 @@ const make = Effect.gen(function* () {
     url: string,
     headers?: Readonly<Record<string, string>>,
   ) {
+    const allowed = yield* settings.getSettings.pipe(
+      Effect.map((value) => value.allowNonEssentialConnections),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!allowed) return undefined;
     const now = yield* Clock.currentTimeMillis;
     // Signed in or not finds a different icon, so each has its own entry.
     const key = `${headers === undefined ? "public" : "signed-in"}\n${url}`;

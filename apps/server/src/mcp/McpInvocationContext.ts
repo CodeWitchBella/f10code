@@ -12,12 +12,13 @@ import {
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import { VM_THREAD_TOOLS } from "@t3tools/contracts/vm";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
-import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 
 const ALL_MCP_CAPABILITIES = [
   "preview",
@@ -36,6 +37,8 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /** A VM thread: it lists and calls only `VM_THREAD_TOOLS`. */
+  readonly vm?: boolean;
 }
 
 export interface McpClientCaller {
@@ -56,8 +59,6 @@ export interface McpClientCaller {
   readonly narrowedTo?: ClientModes | undefined;
   /** A linked environment's thread this request is made for (`T3-Sender-Thread`). */
   readonly senderThread?: OrchestrationV2LinkedSender | undefined;
-  /** An outside client's thread links go through this hosted app, as Copy thread's do. */
-  readonly hostedAppUrl?: string | undefined;
 }
 
 /**
@@ -166,7 +167,7 @@ export interface McpInvocationScope {
   readonly requestNamespace: string;
   readonly thread: McpThreadCaller | undefined;
   readonly client: McpClientCaller | undefined;
-  /** False while a managed policy turns links off here. */
+  /** False while links are off here. */
   readonly linkedEnvironments?: boolean;
   /** The Agent feedback mode here; `/mcp` reads it per request. Unset is off. */
   readonly agentFeedback?: AgentFeedbackMode;
@@ -177,7 +178,7 @@ export interface McpInvocationScope {
   /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
   readonly threadGroups?: boolean;
   /**
-   * The origin this `/mcp` request reached, e.g. a T3 Connect tunnel. Hosted clients cannot
+   * The origin this `/mcp` request reached, e.g. a Tailscale Serve name. Hosted clients cannot
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
    */
   readonly origin?: string | undefined;
@@ -194,21 +195,15 @@ export const callerThread = (
   scope.thread === undefined ? scope.client?.senderThread : { threadId: scope.thread.threadId };
 
 /**
- * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
- * they get the hosted link Copy thread copies, which opens the thread in either app or a browser.
+ * T3 Code renders `t3-thread://` links as thread chips. Outside MCP clients get the same link:
+ * F10 Code has no hosted app to open threads from, and upstream's would leak environment ids.
  * A known `title` labels the chip for clients that cannot load this environment's threads.
  */
 export const threadLinkFor = (
   scope: Pick<McpInvocationScope, "environmentId" | "client">,
   threadId: ThreadId,
   title?: string,
-): string => {
-  const hostedAppUrl = scope.client?.hostedAppUrl;
-  const ref = { environmentId: scope.environmentId, threadId };
-  return hostedAppUrl === undefined
-    ? formatThreadLink(ref, title)
-    : hostedThreadLink(ref, hostedAppUrl);
-};
+): string => formatThreadLink({ environmentId: scope.environmentId, threadId }, title);
 
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
@@ -217,6 +212,10 @@ export class McpInvocationContext extends Context.Service<
 
 export const pendingUploadOwner = (scope: McpInvocationScope): string =>
   scope.thread?.threadId ?? scope.requestNamespace;
+
+/** Whether the caller may list or call a tool: any, unless it is a VM thread. */
+export const allowsTool = (scope: McpInvocationScope | undefined, name: string): boolean =>
+  scope?.thread?.vm !== true || VM_THREAD_TOOLS.has(name);
 
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.
@@ -248,6 +247,13 @@ export const hiddenWithoutBackgroundWait = (): boolean => {
   );
 };
 
+/** `McpSchema.EnabledWhen` for tools that only threads in a VM have. */
+export const hiddenOutsideVms = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread?.vm === true;
+};
+
 /** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */
 export const hiddenFromThreads = (): boolean => {
   const fiber = Fiber.getCurrent();
@@ -265,7 +271,7 @@ export const linkedCallersOnly = (): boolean => {
   return scope?.client?.linked === true;
 };
 
-/** `McpSchema.EnabledWhen` for tools that only serve links, hidden while a policy turns them off. */
+/** `McpSchema.EnabledWhen` for tools that only serve links, hidden while links are off. */
 export const hiddenWhileLinksOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);

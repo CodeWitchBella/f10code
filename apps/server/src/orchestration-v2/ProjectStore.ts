@@ -9,6 +9,7 @@ import {
   ProjectTrackedFolders,
 } from "@t3tools/contracts/project";
 import * as Context from "effect/Context";
+import { addHostGitProject } from "@t3tools/shared/hostGit";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
@@ -109,6 +110,12 @@ export class ProjectStoreV2 extends Context.Service<
   }
 >()("t3/orchestration-v2/ProjectStore/ProjectStoreV2") {}
 
+/** Git on this computer starts no program out of any of these. */
+const addHostGitProjects = ({ workspaceRoot, trackedFolders }: ProjectRow) => {
+  addHostGitProject(workspaceRoot);
+  for (const { path } of trackedFolders) addHostGitProject(path);
+};
+
 /** @public */
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -158,7 +165,8 @@ export const make = Effect.gen(function* () {
   });
 
   const upsertRow = (row: ProjectRow) =>
-    encodeRow(row).pipe(
+    Effect.sync(() => addHostGitProjects(row)).pipe(
+      Effect.andThen(encodeRow(row)),
       Effect.flatMap(
         (encoded) => sql`
           INSERT INTO projection_projects (
@@ -318,6 +326,11 @@ export const make = Effect.gen(function* () {
         updatedAt: payload.updatedAt,
       }).pipe(mapError("apply"));
     },
+  );
+
+  yield* list().pipe(
+    Effect.map((rows) => rows.forEach(addHostGitProjects)),
+    Effect.ignore({ log: "Warn" }),
   );
 
   return ProjectStoreV2.of({

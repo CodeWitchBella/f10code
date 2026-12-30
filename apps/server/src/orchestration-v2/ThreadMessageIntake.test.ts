@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import {
   CommandId,
   EventId,
@@ -46,6 +47,7 @@ import {
   threadCreatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { VmTaskAccess } from "../vm/VmTaskAccess.ts";
 
 const dispatchCommand = (command: OrchestrationV2Command, sender = { managesProviders: true }) =>
   ThreadMessageIntake.dispatchCommand(command, sender);
@@ -55,6 +57,7 @@ const layerIntakeTest = ServerConfig.layerTest(process.cwd(), {
 }).pipe(
   Layer.provideMerge(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(ServerSettings.layerTest()),
+  Layer.provideMerge(Layer.succeed(VmTaskAccess, { changing: (change) => change })),
 );
 
 function makeIntakeRuntime(captured: Array<OrchestrationV2ServerCommand>) {
@@ -200,7 +203,7 @@ it.effect("sends a guest message with the guest's files, never ones the client n
     const guestThread = makeThread(threadId, now, {
       guestShare: {
         id: GuestShareId.make("share:guest-files"),
-        host: "guest.example.test",
+        linkOpen: true,
         createdAt: nowIso,
         expiresAt: DateTime.formatIso(DateTime.add(now, { hours: 24 })),
         guestName: "Guest",
@@ -374,6 +377,23 @@ it.effect("a queued /logout edit without provider management must keep an attach
       ]);
       expect(captured[1]).not.toHaveProperty("attachments");
       expect(captured[2]).not.toHaveProperty("attachments");
+
+      // Switching an MCP server takes the permission too; switching only skills doesn't.
+      const setTools = (toolOverrides: ThreadToolOverrides) =>
+        dispatchCommand(
+          {
+            type: "thread.tool-overrides.set",
+            commandId: CommandId.make("set-tools"),
+            threadId,
+            toolOverrides,
+          },
+          { managesProviders: false },
+        ).pipe(Effect.flip);
+      const refused = yield* setTools({ skills: { review: false }, mcpServers: { docs: false } });
+      expect(refused._tag).toBe("EnvironmentAuthorizationError");
+      expect(captured).toHaveLength(3);
+      yield* setTools({ skills: { review: false } });
+      expect(captured).toHaveLength(4);
     }).pipe(Effect.provide(makeIntakeRuntime(captured)));
   }).pipe(Effect.provide(layerIntakeTest)),
 );

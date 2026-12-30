@@ -17,13 +17,17 @@ import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   liveQuestionRequestIds,
+  isVmWorkspaceStrategy,
   type OrchestrationV2ForceStopThreadResult,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
+  type OrchestrationV2ServerCommand,
+  isProviderNativeSubagentThread,
 } from "@t3tools/contracts/orchestrationV2";
 import {
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
@@ -37,10 +41,17 @@ import {
   type OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpCreatedThread,
   type OrchestratorMcpDelegateTaskInput,
+  type OrchestratorMcpVmDelegateTaskInput,
+  type OrchestratorMcpVmThreadSendInput,
   type OrchestratorMcpDelegateTaskResult,
+  type OrchestratorMcpVmDelegateTaskResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
+  type OrchestratorMcpVmRequestSecretInput,
+  type OrchestratorMcpVmRequestSecretResult,
+  type OrchestratorMcpVmRequestTaskLimitInput,
+  type OrchestratorMcpVmRequestTaskLimitResult,
   type OrchestratorMcpDeleteScheduledTaskResult,
   type OrchestratorMcpListScheduledTasksResult,
   type OrchestratorMcpScheduledTask,
@@ -92,6 +103,14 @@ import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValues,
 } from "@t3tools/contracts/settings";
+import {
+  threadVmId,
+  isVmRequestedCredentialName,
+  isVmRequestedHeaderName,
+  vmRequestedCredentialHost,
+  vmRequestReason,
+  VmId,
+} from "@t3tools/contracts/vm";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   getProviderOptionCurrentValue,
@@ -138,6 +157,7 @@ import {
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
+  SteerOnly,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import type {
   ProjectionRecordField,
@@ -149,6 +169,7 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
+import type { OrchestratorV2DispatchResult } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -161,6 +182,13 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
+import { VmCredentialRefusedError, VmCredentials } from "../vm/VmCredentials.ts";
+import { VmDelegation, VmDelegationRefusedError, type VmTaskPlace } from "../vm/VmDelegation.ts";
+import { sendsVmFiles, vmSentFilesNote, VmTaskFiles } from "../vm/VmTaskFiles.ts";
+import { VmTaskLimitRefusedError, VmTaskLimitRequests } from "../vm/VmTaskLimitRequests.ts";
+import type { WAITING_RUN_CARD_TYPES } from "../orchestration-v2/waitingRunCards.ts";
+import { vmTaskLimitAnswer } from "./vmTaskLimitCard.ts";
 import {
   callerThread,
   clientModeCeiling,
@@ -170,14 +198,13 @@ import {
   threadLinkFor,
 } from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
+import { vmCredentialAnswer, vmCredentialCard } from "./vmCredentialCard.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as HistoryReads from "../diagnostics/HistoryReads.ts";
 import {
-  interactionModeRank,
   refuseAgentModePick,
   resolveInteractionMode,
   resolveRuntimeMode,
-  runtimeModeRank,
   taskPrompt,
   withoutAgentModePicks,
 } from "./delegatedTaskModes.ts";
@@ -214,7 +241,7 @@ const DEFAULT_THREAD_LIST_LIMIT = 10;
 const DEFAULT_THREAD_READ_LIMIT = 10;
 const DEFAULT_THREAD_RUN_LIMIT = 1;
 const DEFAULT_THREAD_ITEM_MAX_CHARS = 500;
-const THREAD_READ_TRUNCATED_NOTE =
+export const THREAD_READ_TRUNCATED_NOTE =
   "Some items are cut off (`textTruncated`). For the rest, raise `maxCharsPerItem`, or read again with that `itemId` and `textOffset=nextTextOffset`.";
 const THREAD_PULL_REQUEST_PREVIEW_LIMIT = 5;
 // Claude Code saves MCP results over ~25k tokens to a file instead of showing them. Bytes, not
@@ -223,6 +250,23 @@ const THREAD_RESULT_MAX_BYTES = 30_000;
 
 function promptTitle(prompt: string): string {
   return graphemePrefix(firstLineTitle(prompt) ?? "", 80);
+}
+
+const SCHEDULED_VM_NEEDS_NEW_THREADS =
+  'isolation "vm" runs each in a new thread, and this task posts in one. Pass bindToCurrentThread: false, or omit isolation.';
+
+/** A task's threads would follow the project, and may be given access later its author never had. */
+const VM_THREADS_SCHEDULE_NOTHING =
+  "A VM thread can't schedule or change tasks: what they start may reach more than this thread. Ask the user to do it.";
+
+/** Applies `schedule_task`'s `isolation` to a new-thread task's worktree; absent keeps it. */
+function withScheduledTaskIsolation(
+  strategy: ScheduledTask["workspaceStrategy"],
+  isolation: "worktree" | "vm" | undefined,
+): ScheduledTask["workspaceStrategy"] {
+  if (strategy.type !== "worktree" || isolation === undefined) return strategy;
+  const { isolation: _isolation, ...worktree } = strategy;
+  return isolation === "vm" ? { ...worktree, isolation } : worktree;
 }
 
 interface ResolvedTarget {
@@ -243,11 +287,16 @@ export interface OrchestratorMcpServiceShape {
   readonly delegateTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
-  ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  ) => Effect.Effect<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure>;
+  /** `delegateTask` for a VM thread, whose tasks run in the same VM. */
+  readonly delegateInVm: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpVmDelegateTaskInput,
+  ) => Effect.Effect<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
     taskId: NodeId,
-  ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  ) => Effect.Effect<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure>;
   readonly cancelTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpTaskCancelInput,
@@ -277,6 +326,16 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpRequestSecretInput,
   ) => Effect.Effect<OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure>;
+  /** `requestSecret` for a VM thread: the answer goes to its VM's proxy, for one host. */
+  readonly requestSecretInVm: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpVmRequestSecretInput,
+  ) => Effect.Effect<OrchestratorMcpVmRequestSecretResult, OrchestratorMcpFailure>;
+  /** Asks the user to let the agents of a VM thread's tree of VMs delegate more. */
+  readonly requestTaskLimitInVm: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpVmRequestTaskLimitInput,
+  ) => Effect.Effect<OrchestratorMcpVmRequestTaskLimitResult, OrchestratorMcpFailure>;
   readonly listThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadListInput,
@@ -289,6 +348,20 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadSendInput,
   ) => Effect.Effect<OrchestratorMcpThreadSendResult, OrchestratorMcpFailure>;
+  /** `sendToThread` for a VM thread, to the threads of its own tasks. */
+  readonly sendToVmTask: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpVmThreadSendInput,
+  ) => Effect.Effect<OrchestratorMcpThreadSendResult, OrchestratorMcpFailure>;
+  /** The thread of one of a VM caller's own tasks; fails for any other as for none. */
+  readonly vmTaskThread: (
+    scope: McpInvocationScope,
+    tool: string,
+    threadId: ThreadId,
+  ) => Effect.Effect<
+    { readonly parent: OrchestrationV2AppThread; readonly target: OrchestrationV2ThreadShell },
+    OrchestratorMcpFailure
+  >;
   readonly waitForThread: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadWaitInput,
@@ -351,7 +424,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): OrchestratorMcpScheduledTask {
+function scheduledTaskSummary(task: ScheduledTask): OrchestratorMcpScheduledTask {
   return {
     scheduledTaskId: task.id,
     title: task.title,
@@ -369,9 +442,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
         ? "running"
         : task.lastRunStatus,
     ...(task.lastRunQueued ? { lastRunQueued: true } : {}),
-    ...(task.webhook?.url == null || !mayRun || task.blockedByPolicy !== undefined
-      ? {}
-      : { webhookUrl: task.webhook.url }),
+
     ...(task.webhook === undefined
       ? {}
       : { webhookSignature: task.webhook.hasSecret ? "set" : "none" }),
@@ -446,7 +517,12 @@ function listCapabilityModels(input: {
 }
 
 /** Names advertised slugs to retry with: same last `/` segment first, else a short list. */
-function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, requested: string) {
+function advertisedModelsHint(
+  models: ReadonlyArray<ServerProviderModel>,
+  requested: string,
+  /** A VM thread's agent can't search for the rest. */
+  inVm: boolean,
+) {
   const lastSegment = (slug: string) => slug.slice(slug.lastIndexOf("/") + 1).toLowerCase();
   const wanted = lastSegment(requested);
   const close = models.filter((model) => lastSegment(model.slug) === wanted);
@@ -461,7 +537,9 @@ function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, reques
     .slice(0, LISTED_MODEL_LIMIT);
   const omitted = models.length - listed.length;
   return `Advertised models: ${listed.map((model) => model.slug).join(", ")}${
-    omitted > 0 ? ` and ${omitted} more; orchestrator_capabilities with search finds them` : ""
+    omitted === 0
+      ? ""
+      : ` and ${omitted} more${inVm ? "" : "; orchestrator_capabilities with search finds them"}`
   }.`;
 }
 
@@ -553,7 +631,7 @@ export const modelCatalogSwitchedByOptions = (
 };
 
 /** A provider that lists no models accepts any slug. */
-export const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
+export const requireAdvertisedModel = (provider: ServerProvider, model: string, inVm = false) => {
   if (provider.models.length === 0 || advertisedModel(provider, model) !== undefined) {
     return Effect.void;
   }
@@ -565,7 +643,7 @@ export const requireAdvertisedModel = (provider: ServerProvider, model: string) 
     failure(
       "model_unavailable",
       updateRequired === undefined
-        ? `Model ${model} is not advertised by provider ${provider.instanceId}. ${advertisedModelsHint(provider.models, model)}`
+        ? `Model ${model} is not advertised by provider ${provider.instanceId}. ${advertisedModelsHint(provider.models, model, inVm)}`
         : `Model ${model} needs provider ${provider.instanceId} at ${withV(updateRequired.minVersion)} or newer, but the detected CLI is ${detectedVersion === null ? "an unknown version" : withV(detectedVersion)}. Ask the user to update it or point the provider's binary path at a newer install.`,
     ),
   );
@@ -793,6 +871,9 @@ function endsTaskWait(result: OrchestratorMcpDelegateTaskResult): boolean {
   );
 }
 
+const isVmDelegationRefused = Schema.is(VmDelegationRefusedError);
+const isVmCredentialRefused = Schema.is(VmCredentialRefusedError);
+const isVmTaskLimitRefused = Schema.is(VmTaskLimitRefusedError);
 const isApprovalRequestKind = Schema.is(ProviderRequestKind);
 
 function pendingTaskApproval(
@@ -1165,7 +1246,9 @@ function threadPullRequests(
 }
 
 // Awaited background work keeps a thread live after its turn ends, as auto-settle and the sidebar treat it.
-function threadStatus(shell: OrchestrationV2ThreadShell): OrchestratorMcpThreadListItem["status"] {
+export function threadStatus(
+  shell: OrchestrationV2ThreadShell,
+): OrchestratorMcpThreadListItem["status"] {
   if (shell.activityRunStatus != null) return shell.activityRunStatus;
   if (shell.status === "failed") return shell.status;
   return backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])
@@ -1555,6 +1638,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Created thread ${item.targetThreadId} with ${item.targetProviderInstanceId} (${item.targetModel}).`;
     case "secret_request":
       return `Asked the user for ${item.label}: ${item.secretStatus}.`;
+    case "vm_task_limit_request":
+      return `Asked the user for a higher task limit: ${item.limitStatus}.`;
     case "feedback_request":
       return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject} for the T3 team: ${item.feedbackStatus}.`;
     case "handoff_request":
@@ -1722,11 +1807,13 @@ function timelineItemWithin(
  * THREAD_RESULT_MAX_BYTES as `pageFor` returns it; `start` is the first kept index. Never empty
  * for a non-empty page.
  */
-function timelineItemsWithinBudget(
-  envelope: Omit<OrchestratorMcpThreadReadResult, "items">,
+export function timelineItemsWithinBudget<Envelope extends object>(
+  envelope: Envelope,
   inputs: ReadonlyArray<Parameters<typeof timelineItem>[0]>,
   newestFirst: boolean,
-  pageFor: (read: OrchestratorMcpThreadReadResult) => OrchestratorMcpThreadReadPage,
+  pageFor: (read: Envelope & { readonly items: Array<OrchestratorMcpThreadTimelineItem> }) => {
+    readonly items: ReadonlyArray<unknown>;
+  },
 ): { readonly items: Array<OrchestratorMcpThreadTimelineItem>; readonly start: number } {
   // An oversized envelope (say, a huge thread title) must not starve items to one char per read.
   const emptyBytes = jsonBytes(pageFor({ ...envelope, items: [] }));
@@ -1786,6 +1873,10 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const vmDelegation = yield* VmDelegation;
+  const vmTaskFiles = yield* VmTaskFiles;
+  const vmCredentials = yield* VmCredentials;
+  const vmTaskLimitRequests = yield* VmTaskLimitRequests;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2285,7 +2376,7 @@ const make = Effect.gen(function* () {
         ? undefined
         : modelCatalogSwitchedByOptions(provider, model, input.target?.options);
     if (requestedModel !== undefined && optionCatalogModel === undefined) {
-      yield* requireAdvertisedModel(provider, model);
+      yield* requireAdvertisedModel(provider, model, input.parent.thread.isolation === "vm");
     }
     const advertised = advertisedModel(provider, model);
     const descriptors = (advertised ?? optionCatalogModel)?.capabilities?.optionDescriptors;
@@ -2358,7 +2449,8 @@ const make = Effect.gen(function* () {
     const owner = yield* threadManagement
       .findAppOwnedTaskThreadId(taskId)
       .pipe(Effect.mapError(threadManagementFailure));
-    if (owner !== null && owner !== scope.thread.threadId) {
+    // A VM's agent learns nothing of tasks that aren't its own.
+    if (owner !== null && owner !== scope.thread.threadId && scope.thread.vm !== true) {
       return yield* failure(
         "task_not_found",
         `Delegated task ${taskId} belongs to thread ${owner}, not thread ${scope.thread.threadId}. ` +
@@ -2394,7 +2486,7 @@ const make = Effect.gen(function* () {
     waitTimedOut = false,
     acknowledgeTerminal = false,
     acknowledgementOperation = "task-status-acknowledge",
-  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  ): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
     yield* requireCapability(scope);
     const task = (yield* loadTasks(scope.thread.threadId, [taskId])).find(
       (candidate) =>
@@ -2437,12 +2529,19 @@ const make = Effect.gen(function* () {
           : delegatedTaskAwaitsWork(followupRuns, childControls)
             ? "waiting_for_children"
             : "result_available";
-    const heldForRestart =
+    const held =
       task.result === null &&
       taskWorkState === "result_available" &&
-      (yield* threadManagement
-        .delegatedTaskResultPending(task.childThreadId, childRun?.delegatedTaskId)
-        .pipe(Effect.mapError(threadManagementFailure)));
+      // Its files are still on their way, and the result says how to get them.
+      ((task.cancelledRunId === undefined &&
+        task.completionDelivery?.state !== "disposed" &&
+        taskResultRun?.status === "completed" &&
+        scope.thread.vm === true &&
+        childControls.thread.vmId === undefined &&
+        childControls.thread.branch !== null) ||
+        (yield* threadManagement
+          .delegatedTaskResultPending(task.childThreadId, childRun?.delegatedTaskId)
+          .pipe(Effect.mapError(threadManagementFailure))));
     const recoveredQuestion =
       taskResultRun !== undefined &&
       (yield* threadManagement
@@ -2451,10 +2550,9 @@ const make = Effect.gen(function* () {
     const terminalRun = latestTerminalResultRun(
       childControls,
       childRun,
-      heldForRestart ? taskResultRun : undefined,
+      held ? taskResultRun : undefined,
     );
-    const workState =
-      task.result !== null ? "result_available" : heldForRestart ? "working" : taskWorkState;
+    const workState = task.result !== null ? "result_available" : held ? "working" : taskWorkState;
     const runStatus = taskStatusForRun(taskResultRun ?? childRun);
     const status =
       task.result !== null
@@ -2551,6 +2649,15 @@ const make = Effect.gen(function* () {
         { environmentId: scope.environmentId, threadId: task.childThreadId },
         childControls.thread.title,
       ),
+      ...(childControls.thread.vmWorktreePath === undefined
+        ? {}
+        : { worktreePath: childControls.thread.vmWorktreePath }),
+      // One that shares its parent's folder works on its parent's branch.
+      ...(scope.thread.vm === true &&
+      childControls.thread.branch !== null &&
+      (childControls.thread.vmWorktreePath !== undefined || childControls.thread.vmId === undefined)
+        ? { branch: childControls.thread.branch }
+        : {}),
       childRunId: childRun?.id ?? null,
       childNodeId: task.id,
       status,
@@ -2561,6 +2668,7 @@ const make = Effect.gen(function* () {
       executedModel: runExecutedModel(childControls, executionRun),
       options: modelSelection.options ?? [],
       summary: derivedResult,
+      ...(task.resultFiles === undefined ? {} : { files: task.resultFiles }),
       resultContextTransferId,
       latestTerminalRunId: terminalRun?.id ?? null,
       latestTerminalStatus:
@@ -2584,8 +2692,8 @@ const make = Effect.gen(function* () {
           ? null
           : pendingTaskApproval(childControls, task.id, childRun),
       waitTimedOut,
-    } satisfies OrchestratorMcpDelegateTaskResult;
-    const response: OrchestratorMcpDelegateTaskResult =
+    } satisfies OrchestratorMcpVmDelegateTaskResult;
+    const response: OrchestratorMcpVmDelegateTaskResult =
       endsTaskWait(result) || task.completionDelivery?.state === "disposed"
         ? result
         : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
@@ -2638,7 +2746,7 @@ const make = Effect.gen(function* () {
     requestedTimeoutMs: number | undefined,
     restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> = (effect) =>
       effect,
-  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  ): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
     const timeoutMs = Math.min(
       MAX_WAIT_TIMEOUT_MS,
       Math.max(1, requestedTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
@@ -2674,7 +2782,7 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-    const delivered = (waited: Option.Option<OrchestratorMcpDelegateTaskResult>) =>
+    const delivered = (waited: Option.Option<OrchestratorMcpVmDelegateTaskResult>) =>
       Option.isSome(waited) && isTerminalTaskStatus(waited.value.status);
     // The finalizer runs uninterruptibly, and only the wait and the fallback read are
     // restored, so a cancel just before or after the wait still upgrades without the read
@@ -2688,6 +2796,133 @@ const make = Effect.gen(function* () {
     return yield* restore(readTask(scope, taskId, Option.isNone(waited), true));
   });
 
+  const delegatingRun = Effect.fn("OrchestratorMcpService.delegatingRun")(function* (
+    scope: McpThreadInvocationScope,
+    parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
+  ) {
+    const run =
+      ThreadManagementService.latestActiveRun(parent) ??
+      (yield* backgroundSubagentRun(scope, parent.thread.id));
+    if (
+      run === undefined ||
+      run.rootNodeId === null ||
+      run.providerInstanceId !== scope.thread.providerInstanceId
+    ) {
+      return yield* failure(
+        "parent_not_active",
+        "Delegated tasks require an active run owned by this MCP provider session.",
+      );
+    }
+    return { ...run, rootNodeId: run.rootNodeId };
+  });
+
+  /** Commits the task and its child's first run, then waits for it or answers as it is now. */
+  const startTask = Effect.fn("OrchestratorMcpService.startTask")(function* ({
+    scope,
+    parentRun,
+    key,
+    commandId,
+    input,
+    title,
+    modelSelection,
+    runtimeMode,
+    interactionMode,
+    workspaceStrategy,
+    admitInVm,
+  }: {
+    readonly scope: McpThreadInvocationScope;
+    readonly parentRun: Effect.Success<ReturnType<typeof delegatingRun>>;
+    readonly key: string;
+    readonly commandId: CommandId;
+    readonly input: Pick<OrchestratorMcpDelegateTaskInput, "task" | "role" | "mode" | "timeoutMs">;
+    readonly title: string | undefined;
+    readonly modelSelection: ModelSelection;
+    readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: ProviderInteractionMode;
+    readonly workspaceStrategy?: OrchestrationV2ThreadLaunchWorkspaceStrategy;
+    /** For a VM thread's task: starts it within the VM's limits, in the place it is given. */
+    readonly admitInVm?: (
+      start: (
+        place: VmTaskPlace,
+      ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorMcpFailure>,
+    ) => Effect.Effect<OrchestratorV2DispatchResult, OrchestratorMcpFailure>;
+  }): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
+    const parentNodeId = parentRun.rootNodeId;
+    // The command commits the child's preparing run, which only this call
+    // prepares, so a caller that goes away must not stop it in between.
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        // ThreadManagementService.dispatch is the chokepoint for this command
+        // type's own enablement check, using the same command id and its
+        // receipt-replay exemption, so no separate assert runs here.
+        const dispatchTask = (place?: VmTaskPlace) =>
+          threadManagement
+            .dispatch({
+              type: "delegated_task.request",
+              createdBy: "agent",
+              creationSource: "mcp",
+              commandId,
+              parentThreadId: scope.thread.threadId,
+              parentRunId: parentRun.id,
+              parentNodeId,
+              task: taskPrompt(input, place?.type),
+              ...(title === undefined ? {} : { title }),
+              modelSelection,
+              runtimeMode,
+              interactionMode,
+              ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+              ...(place?.type === "worktree" ? { vmWorktree: place.worktree } : {}),
+              ...(place?.type === "own-vm" ? { ownVmBranch: place.branch } : {}),
+              // Async delegations wake the parent on every child terminal; wait
+              // delegations deliver through the blocking tool call until `awaitTask`
+              // gives up the wait (timeout, cancelled call) and upgrades the wake.
+              completionWake: input.mode === "wait" ? "settled_only" : "always",
+            })
+            .pipe(
+              Effect.mapError((error) =>
+                error._tag === "ThreadManagementProviderInstanceDisabledError"
+                  ? threadManagementFailure(error)
+                  : failure(
+                      "orchestration_error",
+                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                    ),
+              ),
+            );
+        const result = yield* admitInVm?.(dispatchTask) ?? dispatchTask();
+        const taskEvent = result.storedEvents.find(
+          (stored) =>
+            stored.event.type === "subagent.updated" && stored.event.payload.origin === "app_owned",
+        );
+        if (taskEvent?.event.type !== "subagent.updated") {
+          return yield* failure(
+            "orchestration_error",
+            "Delegated task command did not produce a task projection.",
+          );
+        }
+        const taskId = taskEvent.event.payload.id;
+        const childThreadId = taskEvent.event.payload.childThreadId;
+        const childRunEvent = result.storedEvents.find(
+          (stored) =>
+            stored.event.type === "run.created" && stored.event.threadId === childThreadId,
+        );
+        if (
+          childThreadId !== null &&
+          childRunEvent?.event.type === "run.created" &&
+          childRunEvent.event.payload.workspacePreparation !== undefined
+        ) {
+          yield* threadLaunch.prepareRun({
+            commandId,
+            threadId: childThreadId,
+            runId: childRunEvent.event.payload.id,
+          });
+        }
+        return yield* input.mode === "wait"
+          ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
+          : restore(readTask(scope, taskId, false, true));
+      }),
+    );
+  });
+
   /**
    * A task that runs in a linked environment, answered from its row here:
    * the follower records its result once its thread there ends.
@@ -2697,7 +2932,7 @@ const make = Effect.gen(function* () {
     task: OrchestrationV2Subagent,
     waitTimedOut: boolean,
     acknowledgeTerminal: boolean,
-  ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
+  ): Effect.fn.Return<OrchestratorMcpVmDelegateTaskResult, OrchestratorMcpFailure> {
     const status: OrchestratorMcpDelegateTaskResult["status"] =
       task.result === null
         ? workingTaskStatus(
@@ -2831,50 +3066,17 @@ const make = Effect.gen(function* () {
       effect.pipe(Effect.timeoutOption(Duration.millis(timeoutMs)), Effect.map(Option.flatten)),
   );
 
-  const refExists = (cwd: string, revision: string) =>
-    gitDriver.resolveCommit({ cwd, revision }).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
-
-  const resolveScheduledTaskBaseRef = Effect.fn(
-    "OrchestratorMcpService.resolveScheduledTaskBaseRef",
-  )(function* (cwd: string) {
-    const remoteName = yield* gitDriver
-      .resolvePrimaryRemoteName(cwd)
-      .pipe(Effect.orElseSucceed(() => null));
-    const conventional = ["main", "master"];
-    if (remoteName !== null) {
-      const remoteDefault = yield* gitDriver
-        .resolveDefaultBranchName(cwd, remoteName)
-        .pipe(Effect.orElseSucceed(() => null));
-      // Fetch does not update a recorded HEAD, so it can outlive the branch it names.
-      for (const branch of remoteDefault === null
-        ? conventional
-        : [remoteDefault, ...conventional]) {
-        // Launch resolves a bare name through a local branch's upstream, or else assumes `origin`.
-        if (yield* refExists(cwd, `refs/remotes/${remoteName}/${branch}`)) {
-          return `${remoteName}/${branch}`;
-        }
-      }
-    }
-    // Local-only repositories, or a remote with neither a usable HEAD nor a conventional branch.
-    for (const branch of conventional) {
-      if (yield* refExists(cwd, `refs/heads/${branch}`)) return branch;
-    }
-    return "main";
-  });
-
   const scheduledTaskWorkspaceStrategy = Effect.fn(
     "OrchestratorMcpService.scheduledTaskWorkspaceStrategy",
   )(function* (boundToThread: boolean, projectId: ProjectId) {
     if (boundToThread) return { type: "root" as const };
-    const { workspaceRoot } = yield* requireProject(projectId);
-    return {
-      type: "worktree" as const,
-      baseRef: yield* resolveScheduledTaskBaseRef(workspaceRoot),
-      startFromOrigin: true,
-    };
+    yield* requireProject(projectId);
+    return yield* threadLaunch
+      .resolveClientWorkspaceStrategy({
+        projectId,
+        workspaceStrategy: { type: "worktree", startFromOrigin: true },
+      })
+      .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
   });
 
   const scheduledTaskRunModes = Effect.fn("OrchestratorMcpService.scheduledTaskRunModes")(
@@ -2885,46 +3087,6 @@ const make = Effect.gen(function* () {
         .getThreadShell(task.threadId)
         .pipe(Effect.mapError(threadManagementFailure));
       return bound === null || bound.deletedAt !== null ? modes : [...modes, bound];
-    },
-  );
-
-  const withinLimits = (
-    limits: {
-      readonly runtimeMode: RuntimeMode;
-      readonly interactionMode: ProviderInteractionMode;
-    },
-    modes: { readonly runtimeMode: RuntimeMode; readonly interactionMode: ProviderInteractionMode },
-  ) =>
-    runtimeModeRank(modes.runtimeMode) <= runtimeModeRank(limits.runtimeMode) &&
-    interactionModeRank(modes.interactionMode) <= interactionModeRank(limits.interactionMode);
-
-  /**
-   * Creation returns a webhook URL only to callers allowed to start its runs: never a read-only
-   * client, and a thread caller only with a live turn at modes covering every mode the task runs at.
-   */
-  const summarizeScheduledTask = Effect.fn("OrchestratorMcpService.summarizeScheduledTask")(
-    function* (
-      scope: McpInvocationScope,
-      caller: {
-        readonly parent: Pick<OrchestrationV2ThreadProjection, "thread" | "runs"> | undefined;
-        readonly limits: {
-          readonly runtimeMode: RuntimeMode;
-          readonly interactionMode: ProviderInteractionMode;
-        };
-      },
-      task: ScheduledTask,
-    ) {
-      const live =
-        caller.parent === undefined
-          ? scope.client?.access !== "read-only"
-          : Exit.isSuccess(yield* Effect.exit(assertLiveCaller(scope, caller.parent)));
-      const modes = yield* scheduledTaskRunModes(task).pipe(Effect.option);
-      return scheduledTaskSummary(
-        task,
-        live &&
-          Option.isSome(modes) &&
-          modes.value.every((mode) => withinLimits(caller.limits, mode)),
-      );
     },
   );
 
@@ -2970,9 +3132,461 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  const sendToThread: OrchestratorMcpService["Service"]["sendToThread"] = Effect.fn(
+    "OrchestratorMcpService.sendToThread",
+  )(function* (scope, input) {
+    const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
+    yield* assertLiveCallerForOtherThread(scope, parent, target);
+    yield* assertTargetWithinLimits(limits, target.thread, scope.client);
+    yield* assertSendableThread(target.thread, parent?.thread.id);
+
+    const mode = input.mode ?? "auto";
+    const key = yield* requestKey(input.clientRequestId);
+    const messageId = stableOperationMessageId({
+      scope,
+      requestKey: key,
+      operation: "thread-send",
+    });
+    const result = yield* threadManagement
+      .sendToThread({
+        projectId: target.thread.projectId,
+        commandId: stableCommandId({
+          scope,
+          requestKey: key,
+          operation: "thread-send",
+        }),
+        threadId: input.threadId,
+        ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
+        // A linked environment's agent has no thread here; the link names it.
+        ...(parent === undefined && scope.client?.senderThread !== undefined
+          ? { linkedSender: scope.client.senderThread }
+          : {}),
+        messageId,
+        text: input.message,
+        attachments: [],
+        mode,
+        ...(input.freshContext ? { freshContext: true } : {}),
+        ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+        createdBy: "agent",
+        creationSource: "mcp",
+      })
+      .pipe(
+        Effect.mapError((error) =>
+          isThreadManagementError(error)
+            ? threadManagementFailure(error)
+            : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
+                error._tag === "OrchestratorSubagentThreadReadOnlyError"
+              ? failure("thread_not_sendable", error.message)
+              : failure(
+                  "orchestration_error",
+                  `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                ),
+        ),
+      );
+    // The key alone names the send, so a replay under it would drop a different message unseen.
+    // Compare with what the first send stored, not the message a user may since have edited;
+    // with its events pruned, the replay stands.
+    const sent = result.dispatch.storedEvents.find(
+      ({ event }) => event.type === "message.updated" && event.payload.id === messageId,
+    )?.event;
+    if (
+      result.dispatch.replayed === true &&
+      sent?.type === "message.updated" &&
+      sent.payload.text !== input.message
+    ) {
+      return yield* failure(
+        "invalid_request",
+        `clientRequestId ${input.clientRequestId} was already used for a different message, so this message was not sent. Use a new clientRequestId.`,
+      );
+    }
+    return {
+      threadId: input.threadId,
+      link: threadLinkFor(scope, input.threadId, target.thread.title),
+      messageId,
+      runId: result.run.id,
+      ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
+      status: result.run.status,
+      delivery: result.delivery,
+      ...(result.read === undefined ? {} : { read: result.read }),
+    } satisfies OrchestratorMcpThreadSendResult;
+  });
+
+  interface OpenRunCardInput {
+    readonly scope: McpInvocationScope;
+    readonly threadId: ThreadId;
+    readonly run: OrchestrationV2Run & { readonly rootNodeId: NodeId };
+    readonly key: string;
+    readonly timeoutMs: number | undefined;
+  }
+
+  /** Shows a card in the caller's run and waits for its answer. */
+  const openRunCard = Effect.fn("OrchestratorMcpService.openRunCard")(function* <
+    Answer extends string,
+  >(
+    input: OpenRunCardInput & {
+      readonly itemType: (typeof WAITING_RUN_CARD_TYPES)[number];
+      /** Names the card in ids, and in what the agent hears when it fails. */
+      readonly name: "secret" | "task-limit";
+      readonly card: (
+        status: "pending" | "cancelled",
+        ids: {
+          readonly commandId: CommandId;
+          readonly threadId: ThreadId;
+          readonly runId: OrchestrationV2Run["id"];
+          readonly nodeId: NodeId;
+          readonly turnItemId: TurnItemId;
+        },
+      ) => OrchestrationV2ServerCommand;
+      readonly statusOf: (
+        item: OrchestrationV2TurnItem,
+      ) => Answer | "pending" | "cancelled" | undefined;
+    },
+  ) {
+    const { scope, threadId, run } = input;
+    const runId = run.id;
+    const nodeId = run.rootNodeId;
+    const key = `${runId}:${input.key}`;
+    const turnItemId = TurnItemId.make(
+      `turn-item:${input.name}-request:${stablePart(threadId)}:${stablePart(key)}`,
+    );
+    const noun = `${input.name.replace("-", " ")} request`;
+    const answerIn = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
+      const item = items.find((candidate) => candidate.id === turnItemId);
+      return item === undefined ? undefined : input.statusOf(item);
+    };
+    const record = (status: "pending" | "cancelled") =>
+      threadManagement
+        .dispatch(
+          input.card(status, {
+            commandId: stableCommandId({
+              scope,
+              requestKey: key,
+              operation: `${input.name}-${status}`,
+            }),
+            threadId,
+            runId,
+            nodeId,
+            turnItemId,
+          }),
+        )
+        .pipe(
+          Effect.mapError((error) =>
+            failure("orchestration_error", `Could not record the ${noun}: ${errorMessage(error)}`),
+          ),
+        );
+    // Only this call can hand the agent its answer, so the card must not
+    // outlive it: a timeout, a failed wait or an aborted call closes it as
+    // cancelled.
+    const closeCard = record("cancelled").pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Could not close a request card", { error: error.message }),
+      ),
+    );
+
+    const answered = yield* Effect.acquireUseRelease(
+      record("pending"),
+      () =>
+        Effect.gen(function* () {
+          while (true) {
+            const projection = yield* threadManagement
+              .getThreadRecords(threadId, ["runs", "turnItems"], {
+                runIds: [runId],
+                turnItemTypes: [input.itemType],
+                messageRoles: [],
+              })
+              .pipe(
+                Effect.mapError((error) =>
+                  failure(
+                    "orchestration_error",
+                    `Unable to read the ${noun}: ${errorMessage(error)}`,
+                  ),
+                ),
+              );
+            const status = answerIn(projection.turnItems);
+            const current = projection.runs.find((candidate) => candidate.id === runId);
+            if (status !== undefined && status !== "pending") {
+              if (status !== "cancelled") {
+                return { kind: "answered" as const, status: status as Answer };
+              }
+              return current !== undefined &&
+                !ThreadManagementService.isTerminalRunStatus(current.status) &&
+                current.rootNodeId === nodeId
+                ? { kind: "cancelled_in_run" as const }
+                : { kind: "cancelled" as const };
+            }
+            if (
+              current === undefined ||
+              ThreadManagementService.isTerminalRunStatus(current.status)
+            ) {
+              yield* record("cancelled");
+              return { kind: "cancelled" as const };
+            }
+            // A steering restart replaced the run's root, so this request belonged to
+            // the superseded attempt: its card can never be answered into that attempt,
+            // and the call must stop blocking the agent's turn.
+            if (current.rootNodeId !== nodeId) {
+              yield* record("cancelled");
+              return { kind: "cancelled" as const };
+            }
+            yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
+          }
+        }).pipe(
+          Effect.timeoutOption(
+            Duration.millis(
+              Math.min(
+                input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
+                MAX_SECRET_REQUEST_TIMEOUT_MS,
+              ),
+            ),
+          ),
+        ),
+      (_, exit) => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Effect.void : closeCard),
+    );
+    if (Option.isSome(answered) && answered.value.kind === "cancelled_in_run") {
+      // Let fast steers reach the provider before returning cancelled; bounded so adapters
+      // whose steer waits on tool return (ACP, Cursor) never stall.
+      yield* threadManagement
+        .awaitActiveSteerDelivery(threadId)
+        .pipe(Effect.timeoutOption(Duration.millis(SECRET_REQUEST_STEER_DELIVERY_WAIT_MS)));
+    }
+    const status = Option.isSome(answered)
+      ? answered.value.kind === "answered"
+        ? answered.value.status
+        : ("cancelled" as const)
+      : yield* threadManagement
+          .getThreadRecords(threadId, ["turnItems"], {
+            turnItemTypes: [input.itemType],
+            messageRoles: [],
+          })
+          .pipe(
+            Effect.map((records) => {
+              const late = answerIn(records.turnItems);
+              return late === undefined || late === "pending" || late === "cancelled"
+                ? ("timed_out" as const)
+                : (late as Answer);
+            }),
+            Effect.orElseSucceed(() => "timed_out" as const),
+          );
+    yield* Effect.annotateCurrentSpan({ "run_card.status": status });
+    return { status, turnItemId };
+  });
+
+  /** The caller never gets the answer from here. */
+  const openSecretCard = Effect.fn("OrchestratorMcpService.openSecretCard")(function* (
+    input: OpenRunCardInput & {
+      readonly card: Pick<
+        Extract<OrchestrationV2ServerCommand, { readonly type: "secret_request.record" }>,
+        "label" | "reason" | "url" | "placeholder" | "delivery" | "fields" | "vmCredential"
+      >;
+    },
+  ) {
+    const opened = yield* openRunCard({
+      ...input,
+      itemType: "secret_request",
+      name: "secret",
+      card: (secretStatus, ids) => ({
+        type: "secret_request.record",
+        ...ids,
+        ...input.card,
+        secretStatus,
+      }),
+      statusOf: (item) => (item.type === "secret_request" ? item.secretStatus : undefined),
+    });
+    yield* Effect.annotateCurrentSpan({ "secret_request.status": opened.status });
+    yield* Metrics.increment(Metrics.secretRequestsTotal, { status: opened.status });
+    return opened;
+  });
+
+  /** The caller's active run, which a card belongs to. */
+  const activeCardRun = Effect.fnUntraced(function* (
+    scope: McpThreadInvocationScope,
+    parent: Pick<OrchestrationV2ThreadProjection, "runs">,
+  ) {
+    const run = ThreadManagementService.latestActiveRun(parent);
+    if (
+      run === undefined ||
+      run.rootNodeId === null ||
+      run.providerInstanceId !== scope.thread.providerInstanceId
+    ) {
+      return yield* failure(
+        "parent_not_active",
+        "Asking the user requires an active run owned by this MCP provider session.",
+      );
+    }
+    return { ...run, rootNodeId: run.rootNodeId };
+  });
+
+  const vmRefusal = Effect.mapError((error: VmDelegationRefusedError | OrchestratorMcpFailure) =>
+    isVmDelegationRefused(error) ? failure("invalid_request", error.message) : error,
+  );
+
+  /**
+   * Delegates in the caller's VM, or to a new one that starts with its access. The child has the
+   * caller's modes and provider instance.
+   */
+  const delegateInVm: OrchestratorMcpService["Service"]["delegateInVm"] = Effect.fn(
+    "OrchestratorMcpService.delegateInVm",
+  )(function* (callerScope, input) {
+    const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+    if (parent.thread.isolation !== "vm") {
+      return yield* failure("invalid_request", "This thread doesn't run in a VM.");
+    }
+    const parentRun = yield* delegatingRun(scope, parent);
+    const key = yield* requestKey(input.clientRequestId);
+    // Hashed: a new VM's refs and folder are named for it, and the caller can choose a long key.
+    const commandId = yield* launchCommandId(scope.requestNamespace, `delegate-task:${key}`).pipe(
+      Effect.provideService(Digest.Digest, digest),
+    );
+    const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+    // No probe for a model that isn't known: any process in the VM could ask for one after another.
+    const target = yield* resolveTarget({
+      parent,
+      target: input.model === undefined ? undefined : { model: input.model },
+      providers: yield* loadProviders,
+      skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
+      skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+    });
+    // Named after the task alone: the prompt the child gets also says where it works.
+    const title = firstLineTitle(input.title) ?? (promptTitle(input.task) || undefined);
+    const branchTitle = title ?? "task";
+    return yield* startTask({
+      scope,
+      parentRun,
+      key,
+      commandId,
+      input,
+      title,
+      modelSelection: target.modelSelection,
+      runtimeMode: yield* resolveRuntimeMode(parent.thread.runtimeMode, undefined, target),
+      interactionMode: yield* resolveInteractionMode(parent.thread.interactionMode, undefined),
+      admitInVm: (start) =>
+        vmDelegation
+          .delegate(
+            parent.thread,
+            {
+              isolation:
+                input.isolation === "worktree"
+                  ? { type: "worktree", title: branchTitle }
+                  : input.isolation === "vm"
+                    ? {
+                        type: "own-vm",
+                        title: branchTitle,
+                        vmId: VmId.make(deriveIds.delegatedTaskThread({ commandId })),
+                      }
+                    : { type: "shared" },
+              isRetry: threadManagement.hasReceipt(commandId),
+            },
+            start,
+          )
+          .pipe(vmRefusal),
+    });
+  });
+
+  /** The thread of one of a VM caller's own tasks, and no other. */
+  const vmTaskThread: OrchestratorMcpService["Service"]["vmTaskThread"] = Effect.fn(
+    "OrchestratorMcpService.vmTaskThread",
+  )(function* (callerScope, tool, threadId) {
+    const { parent } = yield* loadThreadCaller(callerScope, tool);
+    const target = yield* threadManagement
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError(threadManagementFailure));
+    // One answer for a thread that doesn't exist and one that isn't the caller's to reach.
+    if (
+      target === null ||
+      target.deletedAt !== null ||
+      target.isolation !== "vm" ||
+      parent.thread.isolation !== "vm" ||
+      target.lineage.relationshipToParent !== "subagent" ||
+      target.lineage.parentThreadId !== parent.thread.id ||
+      isProviderNativeSubagentThread(target)
+    ) {
+      return yield* failure(
+        "thread_not_found",
+        `${threadId} is not the thread of a task you delegated. Pass the \`childThreadId\` of one.`,
+      );
+    }
+    return { parent: parent.thread, target };
+  });
+
+  /** What of the parent's files a message to a child in another VM goes with. */
+  const filesForVmTask = Effect.fn("OrchestratorMcpService.filesForVmTask")(function* (
+    parent: OrchestrationV2AppThread,
+    target: Parameters<typeof sendsVmFiles>[1],
+  ) {
+    if (!sendsVmFiles(parent, target)) return undefined;
+    return yield* vmTaskFiles.send({ from: parent, to: threadVmId(target) }).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.map(
+        (sent) => sent && { note: vmSentFilesNote(sent, "the sender's"), undo: sent.undo },
+      ),
+      // The message matters more, and says what it lacks.
+      Effect.catch((error) =>
+        Effect.logWarning("Could not send a VM thread's files with its message", { error }).pipe(
+          Effect.as({
+            note: "The files in the sender's VM could not be sent along. If you need them, say so.",
+            undo: Effect.void,
+          }),
+        ),
+      ),
+    );
+  });
+
+  /** A message to the thread of one of the caller's own tasks, and to no other. */
+  const sendToVmTask: OrchestratorMcpService["Service"]["sendToVmTask"] = Effect.fn(
+    "OrchestratorMcpService.sendToVmTask",
+  )(function* (callerScope, input) {
+    const { parent, target } = yield* vmTaskThread(callerScope, "t3_thread_send", input.threadId);
+    // One key for the send and the check, or a send without one could never be a retry of itself.
+    const key = yield* requestKey(input.clientRequestId);
+    const isRetry = threadManagement.hasReceipt(
+      stableCommandId({ scope: callerScope, requestKey: key, operation: "thread-send" }),
+    );
+    // Once for a steer and the turn it may need instead.
+    const files = yield* Effect.cached(
+      Effect.flatMap(isRetry, (sent) => (sent ? Effect.undefined : filesForVmTask(parent, target))),
+    );
+    const send = Effect.flatMap(files, (attached) =>
+      sendToThread(callerScope, {
+        ...input,
+        message: attached === undefined ? input.message : `${input.message}\n\n${attached.note}`,
+        clientRequestId: key,
+      }),
+    );
+    const steer = Effect.gen(function* () {
+      const refused = yield* Ref.make(false);
+      return yield* send.pipe(
+        Effect.provideService(SteerOnly, { refused }),
+        Effect.asSome,
+        Effect.catch((error) =>
+          Effect.flatMap(Ref.get(refused), (needsTurn) =>
+            needsTurn ? Effect.succeedNone : Effect.fail(error),
+          ),
+        ),
+      );
+    });
+    return yield* vmDelegation
+      .followUp(
+        parent,
+        target,
+        {
+          steer: input.mode === "queue" || input.mode === "restart" ? undefined : steer,
+          isRetry,
+        },
+        send,
+      )
+      .pipe(
+        // The child isn't told of them, so the next message has to.
+        Effect.onError(() => Effect.flatMap(files, (attached) => attached?.undo ?? Effect.void)),
+        vmRefusal,
+      );
+  });
+
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+      if (parent?.thread.isolation === "vm") {
+        return yield* failure("capability_denied", VM_THREADS_SCHEDULE_NOTHING);
+      }
       const projectId = yield* resolveProjectTarget(scope, parent, input.projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
@@ -2986,6 +3600,9 @@ const make = Effect.gen(function* () {
             ? "bindToCurrentThread needs an agent running inside a T3 thread."
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
+      }
+      if (input.isolation === "vm" && bindToCurrentThread) {
+        return yield* failure("invalid_request", SCHEDULED_VM_NEEDS_NEW_THREADS);
       }
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
@@ -3015,7 +3632,10 @@ const make = Effect.gen(function* () {
           : bindToCurrentThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+        workspaceStrategy: withScheduledTaskIsolation(
+          yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+          input.isolation,
+        ),
         modelSelection,
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
@@ -3046,7 +3666,7 @@ const make = Effect.gen(function* () {
             failure("orchestration_error", `Could not schedule task: ${error.message}`),
           ),
         );
-      return yield* summarizeScheduledTask(scope, { parent, limits }, task);
+      return scheduledTaskSummary(task);
     }),
     listScheduledTasks: Effect.fn("OrchestratorMcpService.listScheduledTasks")(
       function* (scope, input) {
@@ -3067,7 +3687,7 @@ const make = Effect.gen(function* () {
                 (input.scheduledTaskId === undefined || task.id === input.scheduledTaskId),
             )
             .map((task) => {
-              const summary = scheduledTaskSummary(task, false);
+              const summary = scheduledTaskSummary(task);
               if (input.scheduledTaskId !== undefined) return summary;
               const { prompt: _prompt, ...row } = summary;
               return row;
@@ -3078,6 +3698,9 @@ const make = Effect.gen(function* () {
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+        if (parent?.thread.isolation === "vm") {
+          return yield* failure("capability_denied", VM_THREADS_SCHEDULE_NOTHING);
+        }
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         if (
@@ -3109,11 +3732,16 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
+        if (input.isolation === "vm" && threadId !== null) {
+          return yield* failure("invalid_request", SCHEDULED_VM_NEEDS_NEW_THREADS);
+        }
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
-        const workspaceStrategy =
+        const workspaceStrategy = withScheduledTaskIsolation(
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
-            : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+            : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId),
+          input.isolation,
+        );
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -3151,7 +3779,7 @@ const make = Effect.gen(function* () {
               failure("orchestration_error", `Could not update scheduled task: ${error.message}`),
             ),
           );
-        return scheduledTaskSummary(task, false);
+        return scheduledTaskSummary(task);
       },
     ),
     deleteScheduledTask: Effect.fn("OrchestratorMcpService.deleteScheduledTask")(
@@ -3172,17 +3800,7 @@ const make = Effect.gen(function* () {
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
       const threadId = threadScope.thread.threadId;
-      const run = ThreadManagementService.latestActiveRun(parent);
-      if (
-        run === undefined ||
-        run.rootNodeId === null ||
-        run.providerInstanceId !== threadScope.thread.providerInstanceId
-      ) {
-        return yield* failure(
-          "parent_not_active",
-          "Asking for a secret requires an active run owned by this MCP provider session.",
-        );
-      }
+      const run = yield* activeCardRun(threadScope, parent);
       if (
         input.fields !== undefined &&
         (input.value !== undefined || input.delivery === "secretRef")
@@ -3213,137 +3831,21 @@ const make = Effect.gen(function* () {
         yield* Metrics.increment(Metrics.secretRequestsTotal, { status: "saved_pasted" });
         return { status: "saved" as const, file };
       }
-      const runId = run.id;
-      const nodeId = run.rootNodeId;
-      const key = `${runId}:${yield* requestKey(input.clientRequestId)}`;
-      const turnItemId = TurnItemId.make(
-        `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
-      );
-      const record = (secretStatus: "pending" | "cancelled") =>
-        threadManagement
-          .dispatch({
-            type: "secret_request.record",
-            commandId: stableCommandId({
-              scope,
-              requestKey: key,
-              operation: `secret-${secretStatus}`,
-            }),
-            threadId: threadId,
-            runId,
-            nodeId,
-            turnItemId,
-            label: input.label,
-            reason: input.reason,
-            ...(input.url === undefined ? {} : { url: input.url }),
-            ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
-            ...(delivery === "file" ? { delivery: "file" as const } : {}),
-            ...(input.fields === undefined ? {} : { fields: input.fields }),
-            secretStatus,
-          })
-          .pipe(
-            Effect.mapError((error) =>
-              failure(
-                "orchestration_error",
-                `Could not record the secret request: ${errorMessage(error)}`,
-              ),
-            ),
-          );
-      // Only this call can hand the agent its ref, so the card must not
-      // outlive it: a timeout, a failed wait or an aborted call closes it as
-      // cancelled.
-      const closeCard = record("cancelled").pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Could not close a secret request card", { error: error.message }),
-        ),
-      );
-
-      const answered = yield* Effect.acquireUseRelease(
-        record("pending"),
-        () =>
-          Effect.gen(function* () {
-            while (true) {
-              const projection = yield* threadManagement
-                .getThreadRecords(threadId, ["runs", "turnItems"], {
-                  runIds: [runId],
-                  turnItemTypes: ["secret_request"],
-                  messageRoles: [],
-                })
-                .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to read the secret request: ${errorMessage(error)}`,
-                    ),
-                  ),
-                );
-              const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-              const current = projection.runs.find((candidate) => candidate.id === runId);
-              if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-                if (item.secretStatus !== "cancelled") {
-                  return { kind: "answered" as const, status: item.secretStatus };
-                }
-                return current !== undefined &&
-                  !ThreadManagementService.isTerminalRunStatus(current.status) &&
-                  current.rootNodeId === nodeId
-                  ? { kind: "cancelled_in_run" as const }
-                  : { kind: "cancelled" as const };
-              }
-              if (
-                current === undefined ||
-                ThreadManagementService.isTerminalRunStatus(current.status)
-              ) {
-                yield* record("cancelled");
-                return { kind: "cancelled" as const };
-              }
-              // A steering restart replaced the run's root, so this request belonged to
-              // the superseded attempt: its card can never be answered into that attempt,
-              // and the call must stop blocking the agent's turn.
-              if (current.rootNodeId !== nodeId) {
-                yield* record("cancelled");
-                return { kind: "cancelled" as const };
-              }
-              yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
-            }
-          }).pipe(
-            Effect.timeoutOption(
-              Duration.millis(
-                Math.min(
-                  input.timeoutMs ?? DEFAULT_SECRET_REQUEST_TIMEOUT_MS,
-                  MAX_SECRET_REQUEST_TIMEOUT_MS,
-                ),
-              ),
-            ),
-          ),
-        (_, exit) => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Effect.void : closeCard),
-      );
-      if (Option.isSome(answered) && answered.value.kind === "cancelled_in_run") {
-        // Let fast steers reach the provider before returning cancelled; bounded so adapters
-        // whose steer waits on tool return (ACP, Cursor) never stall.
-        yield* threadManagement
-          .awaitActiveSteerDelivery(threadId)
-          .pipe(Effect.timeoutOption(Duration.millis(SECRET_REQUEST_STEER_DELIVERY_WAIT_MS)));
-      }
-      const status = Option.isSome(answered)
-        ? answered.value.kind === "answered"
-          ? answered.value.status
-          : ("cancelled" as const)
-        : yield* threadManagement
-            .getThreadRecords(threadId, ["turnItems"], {
-              turnItemTypes: ["secret_request"],
-              messageRoles: [],
-            })
-            .pipe(
-              Effect.map((records) => {
-                const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
-                return item?.type === "secret_request" &&
-                  (item.secretStatus === "saved" || item.secretStatus === "declined")
-                  ? item.secretStatus
-                  : ("timed_out" as const);
-              }),
-              Effect.orElseSucceed(() => "timed_out" as const),
-            );
-      yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
-      yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
+      const { status, turnItemId } = yield* openSecretCard({
+        scope,
+        threadId,
+        run,
+        key: yield* requestKey(input.clientRequestId),
+        timeoutMs: input.timeoutMs,
+        card: {
+          label: input.label,
+          reason: input.reason,
+          ...(input.url === undefined ? {} : { url: input.url }),
+          ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
+          ...(delivery === "file" ? { delivery: "file" as const } : {}),
+          ...(input.fields === undefined ? {} : { fields: input.fields }),
+        },
+      });
       if (status !== "saved") return { status, note: SECRET_REQUEST_UNSAVED_NOTE[status] };
       if (delivery === "file") {
         const saved = yield* secretRequests
@@ -3360,6 +3862,112 @@ const make = Effect.gen(function* () {
       }
       return { status, secretRef: secretRef.value };
     }),
+
+    requestSecretInVm: Effect.fn("OrchestratorMcpService.requestSecretInVm")(
+      function* (callerScope, input) {
+        const { scope, parent } = yield* loadThreadCaller(callerScope, "request_secret");
+        if (parent.thread.isolation !== "vm") {
+          return yield* failure("invalid_request", "This thread doesn't run in a VM.");
+        }
+        const run = yield* activeCardRun(scope, parent);
+        const host = vmRequestedCredentialHost(input.host);
+        if (host === null) {
+          return yield* failure(
+            "invalid_request",
+            "`host` is one exact host name such as api.example.com, in ASCII: no scheme, port, path, wildcard or IP address.",
+          );
+        }
+        const { scheme, name } = input;
+        if (!isVmRequestedCredentialName(scheme, name)) {
+          return yield* failure(
+            "invalid_request",
+            scheme === "header"
+              ? "With `scheme: 'header'`, `name` is the header's name, such as X-API-Key."
+              : scheme === "basic"
+                ? "`name` is a user name without spaces or a colon. Leave it out and the user enters it."
+                : "A bearer token has no `name`. Leave it out.",
+          );
+        }
+        if (scheme === "header" && !isVmRequestedHeaderName(name ?? "")) {
+          return yield* failure(
+            "invalid_request",
+            "Not asked: T3 Code opens a card only for headers known to carry credentials, such as Authorization, X-API-Key or PRIVATE-TOKEN, since a host may send others back to the VM. If this host needs this header, tell the user, who can add the credential under Network credentials in Settings, with any header.",
+          );
+        }
+        const vmCredential = {
+          host,
+          scheme,
+          ...(name === undefined ? {} : { name }),
+          reason: vmRequestReason(input.reason),
+        };
+        const status = yield* vmCredentials
+          .ask(
+            parent.thread,
+            host,
+            openSecretCard({
+              scope,
+              threadId: parent.thread.id,
+              run,
+              // Never the caller's: a card answered before would answer this one too.
+              key: yield* requestKey(undefined),
+              timeoutMs: input.timeoutMs,
+              card: vmCredentialCard(vmCredential),
+            }).pipe(Effect.map((card) => card.status)),
+          )
+          .pipe(
+            Effect.mapError((error) =>
+              isVmCredentialRefused(error) ? failure("invalid_request", error.message) : error,
+            ),
+          );
+        return vmCredentialAnswer(status, vmCredential);
+      },
+    ),
+
+    requestTaskLimitInVm: Effect.fn("OrchestratorMcpService.requestTaskLimitInVm")(
+      function* (callerScope, input) {
+        const { scope, parent } = yield* loadThreadCaller(callerScope, "request_task_limit");
+        if (parent.thread.isolation !== "vm") {
+          return yield* failure("invalid_request", "This thread doesn't run in a VM.");
+        }
+        const run = yield* activeCardRun(scope, parent);
+        const { running, startsPerHour } = input;
+        if (running === undefined && startsPerHour === undefined) {
+          return yield* failure(
+            "invalid_request",
+            "Pass `running`, `startsPerHour` or both: how many your plan needs.",
+          );
+        }
+        const reason = vmRequestReason(input.reason);
+        const key = yield* requestKey(undefined);
+        const { status, limits } = yield* vmTaskLimitRequests
+          .ask(parent.thread, { running, startsPerHour }, (wishes) =>
+            openRunCard({
+              scope,
+              threadId: parent.thread.id,
+              run,
+              key,
+              timeoutMs: input.timeoutMs,
+              itemType: "vm_task_limit_request",
+              name: "task-limit",
+              card: (limitStatus, ids) => ({
+                type: "vm_task_limit_request.record",
+                ...ids,
+                limits: wishes,
+                reason,
+                limitStatus,
+              }),
+              statusOf: (item) =>
+                item.type === "vm_task_limit_request" ? item.limitStatus : undefined,
+            }).pipe(Effect.map((card) => card.status)),
+          )
+          .pipe(
+            Effect.mapError((error) =>
+              isVmTaskLimitRefused(error) ? failure("invalid_request", error.message) : error,
+            ),
+          );
+        return vmTaskLimitAnswer(status, limits);
+      },
+    ),
 
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
       const { parent, limits } = yield* loadCaller(scope, []);
@@ -3565,19 +4173,7 @@ const make = Effect.gen(function* () {
           "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
         );
       }
-      const parentRun =
-        ThreadManagementService.latestActiveRun(parent) ??
-        (yield* backgroundSubagentRun(scope, parent.thread.id));
-      if (
-        parentRun === undefined ||
-        parentRun.rootNodeId === null ||
-        parentRun.providerInstanceId !== scope.thread.providerInstanceId
-      ) {
-        return yield* failure(
-          "parent_not_active",
-          "Delegated tasks require an active run owned by this MCP provider session.",
-        );
-      }
+      const parentRun = yield* delegatingRun(scope, parent);
       const providers = yield* loadProviders;
       const key = yield* requestKey(input.clientRequestId);
       const commandId = stableCommandId({
@@ -3638,7 +4234,10 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...repositories,
         };
-      } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
+      } else if (
+        (input.isolation === "worktree" || input.isolation === "vm") &&
+        !isRetryOfAcceptedDelegation
+      ) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
           .resolveCommit({
@@ -3682,81 +4281,36 @@ const make = Effect.gen(function* () {
           startFromOrigin: false,
           // Past its cap the launch's default selection takes no nested repository. A parent in a
           // worktree keeps the launch default: its saved selection may name untracked folders.
-          ...(parent.thread.worktreePath === null ? yield* childRepositories() : {}),
+          ...(parent.thread.worktreePath === null && input.isolation !== "vm"
+            ? yield* childRepositories()
+            : {}),
+          ...(input.isolation === "vm" ? { isolation: "vm" } : {}),
         };
       }
-      const parentNodeId = parentRun.rootNodeId;
-      // The command commits the child's preparing run, which only this call
-      // prepares, so a caller that goes away must not stop it in between.
-      return yield* Effect.uninterruptibleMask((restore) =>
-        Effect.gen(function* () {
-          // ThreadManagementService.dispatch is the chokepoint for this command
-          // type's own enablement check, using the same command id and its
-          // receipt-replay exemption, so no separate assert runs here.
-          const result = yield* threadManagement
-            .dispatch({
-              type: "delegated_task.request",
-              createdBy: "agent",
-              creationSource: "mcp",
-              commandId,
-              parentThreadId: scope.thread.threadId,
-              parentRunId: parentRun.id,
-              parentNodeId,
-              task: taskPrompt(input),
-              ...(title === undefined ? {} : { title }),
-              modelSelection: target.modelSelection,
-              runtimeMode,
-              interactionMode,
-              ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              // Async delegations wake the parent on every child terminal; wait
-              // delegations deliver through the blocking tool call until `awaitTask`
-              // gives up the wait (timeout, cancelled call) and upgrades the wake.
-              completionWake: input.mode === "wait" ? "settled_only" : "always",
-            })
-            .pipe(
-              Effect.mapError((error) =>
-                error._tag === "ThreadManagementProviderInstanceDisabledError"
-                  ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-              ),
-            );
-          const taskEvent = result.storedEvents.find(
-            (stored) =>
-              stored.event.type === "subagent.updated" &&
-              stored.event.payload.origin === "app_owned",
-          );
-          if (taskEvent?.event.type !== "subagent.updated") {
-            return yield* failure(
-              "orchestration_error",
-              "Delegated task command did not produce a task projection.",
-            );
-          }
-          const taskId = taskEvent.event.payload.id;
-          const childThreadId = taskEvent.event.payload.childThreadId;
-          const childRunEvent = result.storedEvents.find(
-            (stored) =>
-              stored.event.type === "run.created" && stored.event.threadId === childThreadId,
-          );
-          if (
-            childThreadId !== null &&
-            childRunEvent?.event.type === "run.created" &&
-            childRunEvent.event.payload.workspacePreparation !== undefined
-          ) {
-            yield* threadLaunch.prepareRun({
-              commandId,
-              threadId: childThreadId,
-              runId: childRunEvent.event.payload.id,
-            });
-          }
-          return yield* input.mode === "wait"
-            ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
-            : restore(readTask(scope, taskId, false, true));
-        }),
-      );
+      if (workspaceStrategy !== undefined) {
+        // "Worktree means VM" applies here as at every launch, and a VM must be able to start.
+        workspaceStrategy = yield* threadLaunch
+          .resolveWorkspaceIsolation({
+            projectId: parent.thread.projectId,
+            instanceId: target.modelSelection.instanceId,
+            workspaceStrategy,
+          })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+      }
+      return yield* startTask({
+        scope,
+        parentRun,
+        key,
+        commandId,
+        input,
+        title,
+        modelSelection: target.modelSelection,
+        runtimeMode,
+        interactionMode,
+        ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+      });
     }),
+    delegateInVm,
     taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(function* (callerScope, taskId) {
       const scope = yield* requireThreadScope(callerScope, "task_status");
       return yield* readTask(scope, taskId, false, true);
@@ -4072,94 +4626,152 @@ const make = Effect.gen(function* () {
                       text: request.prompt,
                       attachments: [],
                     };
-              const created = yield* threadManagement
-                .dispatch({
-                  type: "thread.create",
-                  createdBy: "agent",
-                  creationSource: "mcp",
-                  commandId,
-                  threadId,
+              const branch = parent.thread.branch ?? undefined;
+              // The parent's workspace, as a launch would take it: a VM of the sibling's own.
+              const workspaceStrategy = yield* threadLaunch
+                .resolveWorkspaceIsolation({
                   projectId: parent.thread.projectId,
-                  title,
-                  ...(request.title?.trim() ? { titleRenamed: true } : {}),
-                  modelSelection: target.modelSelection,
-                  runtimeMode,
-                  interactionMode,
-                  branch: parent.thread.branch,
-                  worktreePath: parent.thread.worktreePath,
-                  ...(parent.thread.toolOverrides === undefined
-                    ? {}
-                    : { toolOverrides: parent.thread.toolOverrides }),
-                  ...(parent.thread.linkOrigin === undefined
-                    ? {}
-                    : { linkOrigin: parent.thread.linkOrigin }),
-                  launchedFrom: { threadId: scope.thread.threadId },
-                  ...(initialMessage === undefined ? {} : { initialMessage }),
+                  instanceId: target.modelSelection.instanceId,
+                  workspaceStrategy:
+                    parent.thread.worktreePath === null
+                      ? { type: "root", ...(branch === undefined ? {} : { branch }) }
+                      : {
+                          type: "existing_worktree",
+                          worktreePath: parent.thread.worktreePath,
+                          ...(branch === undefined ? {} : { branch }),
+                        },
+                  commandId,
                 })
-                .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-                  ),
-                );
-              // A receipt can appear after target resolution; use the committed thread's selection.
-              const resolvedModelSelection = (yield* threadManagement
-                .getThreadRecords(threadId, [])
-                .pipe(Effect.mapError(threadManagementFailure))).thread.modelSelection;
-              // A replayed creation that carried no prompt has no run yet.
-              if (
-                initialMessage !== undefined &&
-                !created.storedEvents.some(({ event }) => event.type === "run.created")
-              ) {
-                const currentParent = (yield* loadThreadRecords(scope.thread.threadId, [])).thread;
-                const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
-                yield* threadManagement
-                  .dispatch({
-                    ...initialMessage,
-                    type: "message.dispatch",
+                .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
+              let replayed: boolean;
+              if (isVmWorkspaceStrategy(workspaceStrategy)) {
+                // Of the VM the parent works in, which can be another thread's.
+                const access = yield* threadManagement
+                  .withVmAccess(parent.thread)
+                  .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
+                replayed = (yield* threadLaunch
+                  .launch({
+                    commandId,
+                    threadId,
+                    projectId: parent.thread.projectId,
+                    title,
+                    ...(request.title?.trim() ? { titleRenamed: true } : {}),
+                    modelSelection: target.modelSelection,
+                    runtimeMode,
+                    interactionMode,
+                    workspaceStrategy,
+                    ...(access.toolOverrides === undefined
+                      ? {}
+                      : { toolOverrides: access.toolOverrides }),
+                    ...(access.vmAccess === undefined ? {} : { vmAccess: access.vmAccess }),
+                    ...(parent.thread.linkOrigin === undefined
+                      ? {}
+                      : { linkOrigin: parent.thread.linkOrigin }),
+                    launchedFrom: { threadId: scope.thread.threadId },
+                    ...(initialMessage === undefined ? {} : { initialMessage }),
                     createdBy: "agent",
                     creationSource: "mcp",
-                    commandId: stableCommandId({
-                      scope,
-                      requestKey: key,
-                      operation: "dispatch-thread",
-                      index,
-                    }),
-                    threadId,
-                    modelSelection: resolvedModelSelection,
-                    dispatchMode: { type: "start_immediately" },
                   })
                   .pipe(
-                    Effect.provideService(DispatchModeLimit, {
-                      runtimeMode: currentParent.runtimeMode,
-                      interactionMode: currentParent.interactionMode,
-                      refused,
-                    }),
                     Effect.mapError((error) =>
-                      error._tag === "ThreadManagementProviderInstanceDisabledError"
-                        ? threadManagementFailure(error)
-                        : failure(
-                            "orchestration_error",
-                            `Unable to start thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                          ),
+                      failure(
+                        "orchestration_error",
+                        `Unable to create thread ${index + 1}: ${error.message}`,
+                      ),
                     ),
-                    Effect.catch((error) =>
-                      Effect.flatMap(Ref.get(refused), (refusal) =>
-                        Effect.fail(
-                          refusal === undefined
-                            ? error
-                            : failure(
-                                refusal.mode === "runtime"
-                                  ? "runtime_mode_escalation_denied"
-                                  : "interaction_mode_escalation_denied",
-                                `Thread ${refusal.threadId} now runs in ${refusal.runtimeMode}/${refusal.interactionMode} mode, above this thread's.`,
-                              ),
-                        ),
+                  )).resumed;
+              } else {
+                const created = yield* threadManagement
+                  .dispatch({
+                    type: "thread.create",
+                    createdBy: "agent",
+                    creationSource: "mcp",
+                    commandId,
+                    threadId,
+                    projectId: parent.thread.projectId,
+                    title,
+                    ...(request.title?.trim() ? { titleRenamed: true } : {}),
+                    modelSelection: target.modelSelection,
+                    runtimeMode,
+                    interactionMode,
+                    branch: parent.thread.branch,
+                    worktreePath: parent.thread.worktreePath,
+                    ...(parent.thread.toolOverrides === undefined
+                      ? {}
+                      : { toolOverrides: parent.thread.toolOverrides }),
+                    ...(parent.thread.linkOrigin === undefined
+                      ? {}
+                      : { linkOrigin: parent.thread.linkOrigin }),
+                    launchedFrom: { threadId: scope.thread.threadId },
+                    ...(initialMessage === undefined ? {} : { initialMessage }),
+                  })
+                  .pipe(
+                    Effect.mapError((error) =>
+                      failure(
+                        "orchestration_error",
+                        `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
                       ),
                     ),
                   );
+                replayed = created.replayed === true;
+                // A receipt can appear after target resolution; use the committed thread's selection.
+                const resolvedModelSelection = (yield* threadManagement
+                  .getThreadRecords(threadId, [])
+                  .pipe(Effect.mapError(threadManagementFailure))).thread.modelSelection;
+                // A replayed creation that carried no prompt has no run yet.
+                if (
+                  initialMessage !== undefined &&
+                  !created.storedEvents.some(({ event }) => event.type === "run.created")
+                ) {
+                  const currentParent = (yield* loadThreadRecords(scope.thread.threadId, []))
+                    .thread;
+                  const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
+                  yield* threadManagement
+                    .dispatch({
+                      ...initialMessage,
+                      type: "message.dispatch",
+                      createdBy: "agent",
+                      creationSource: "mcp",
+                      commandId: stableCommandId({
+                        scope,
+                        requestKey: key,
+                        operation: "dispatch-thread",
+                        index,
+                      }),
+                      threadId,
+                      modelSelection: resolvedModelSelection,
+                      dispatchMode: { type: "start_immediately" },
+                    })
+                    .pipe(
+                      Effect.provideService(DispatchModeLimit, {
+                        runtimeMode: currentParent.runtimeMode,
+                        interactionMode: currentParent.interactionMode,
+                        refused,
+                      }),
+                      Effect.mapError((error) =>
+                        error._tag === "ThreadManagementProviderInstanceDisabledError"
+                          ? threadManagementFailure(error)
+                          : failure(
+                              "orchestration_error",
+                              `Unable to start thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                            ),
+                      ),
+                      Effect.catch((error) =>
+                        Effect.flatMap(Ref.get(refused), (refusal) =>
+                          Effect.fail(
+                            refusal === undefined
+                              ? error
+                              : failure(
+                                  refusal.mode === "runtime"
+                                    ? "runtime_mode_escalation_denied"
+                                    : "interaction_mode_escalation_denied",
+                                  `Thread ${refusal.threadId} now runs in ${refusal.runtimeMode}/${refusal.interactionMode} mode, above this thread's.`,
+                                ),
+                          ),
+                        ),
+                      ),
+                    );
+                }
               }
               const projection = yield* loadThreadRecords(threadId, ["runs"]);
               const run = projection.runs.at(-1);
@@ -4188,7 +4800,7 @@ const make = Effect.gen(function* () {
                 );
               // A retry leaves the thread's group to the user. One that raced the first call
               // only shows as a replay.
-              if (!isRetryOfAcceptedCreation && !created.replayed)
+              if (!isRetryOfAcceptedCreation && !replayed)
                 yield* SpawnGroup.groupSpawnedThread(
                   scope,
                   threadManagement,
@@ -4206,8 +4818,8 @@ const make = Effect.gen(function* () {
                 title: projection.thread.title,
                 createdBy: projection.thread.createdBy,
                 creationSource: projection.thread.creationSource,
-                providerInstanceId: resolvedModelSelection.instanceId,
-                model: resolvedModelSelection.model,
+                providerInstanceId: projection.thread.modelSelection.instanceId,
+                model: projection.thread.modelSelection.model,
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },
@@ -4550,82 +5162,9 @@ const make = Effect.gen(function* () {
         ...(items.some((item) => item.textTruncated) ? { note: THREAD_READ_TRUNCATED_NOTE } : {}),
       });
     }),
-    sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
-      const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
-      yield* assertLiveCallerForOtherThread(scope, parent, target);
-      yield* assertTargetWithinLimits(limits, target.thread, scope.client);
-      yield* assertSendableThread(target.thread, parent?.thread.id);
-
-      const mode = input.mode ?? "auto";
-      const key = yield* requestKey(input.clientRequestId);
-      const messageId = stableOperationMessageId({
-        scope,
-        requestKey: key,
-        operation: "thread-send",
-      });
-      const result = yield* threadManagement
-        .sendToThread({
-          projectId: target.thread.projectId,
-          commandId: stableCommandId({
-            scope,
-            requestKey: key,
-            operation: "thread-send",
-          }),
-          threadId: input.threadId,
-          ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
-          // A linked environment's agent has no thread here; the link names it.
-          ...(parent === undefined && scope.client?.senderThread !== undefined
-            ? { linkedSender: scope.client.senderThread }
-            : {}),
-          messageId,
-          text: input.message,
-          attachments: [],
-          mode,
-          ...(input.freshContext ? { freshContext: true } : {}),
-          ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
-          createdBy: "agent",
-          creationSource: "mcp",
-        })
-        .pipe(
-          Effect.mapError((error) =>
-            isThreadManagementError(error)
-              ? threadManagementFailure(error)
-              : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
-                  error._tag === "OrchestratorSubagentThreadReadOnlyError"
-                ? failure("thread_not_sendable", error.message)
-                : failure(
-                    "orchestration_error",
-                    `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                  ),
-          ),
-        );
-      // The key alone names the send, so a replay under it would drop a different message unseen.
-      // Compare with what the first send stored, not the message a user may since have edited;
-      // with its events pruned, the replay stands.
-      const sent = result.dispatch.storedEvents.find(
-        ({ event }) => event.type === "message.updated" && event.payload.id === messageId,
-      )?.event;
-      if (
-        result.dispatch.replayed === true &&
-        sent?.type === "message.updated" &&
-        sent.payload.text !== input.message
-      ) {
-        return yield* failure(
-          "invalid_request",
-          `clientRequestId ${input.clientRequestId} was already used for a different message, so this message was not sent. Use a new clientRequestId.`,
-        );
-      }
-      return {
-        threadId: input.threadId,
-        link: threadLinkFor(scope, input.threadId, target.thread.title),
-        messageId,
-        runId: result.run.id,
-        ...(result.run.delegatedTaskId === undefined ? {} : { taskId: result.run.delegatedTaskId }),
-        status: result.run.status,
-        delivery: result.delivery,
-        ...(result.read === undefined ? {} : { read: result.read }),
-      } satisfies OrchestratorMcpThreadSendResult;
-    }),
+    sendToThread,
+    sendToVmTask,
+    vmTaskThread,
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);
       // Older linked peers send 50 s wait slices and treat invalid_request as terminal.

@@ -11,6 +11,7 @@ import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { NO_PORT_ORIGIN } from "../serverRuntimeState.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -22,6 +23,7 @@ export interface McpCredentialRequest {
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
   readonly subagent?: boolean;
+  readonly vm?: boolean;
 }
 
 export interface McpIssuedCredential {
@@ -118,7 +120,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
   const endpoint = NetAddress.isInetAddress(httpServer.address)
     ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
-    : "http://127.0.0.1/mcp";
+    : `${NO_PORT_ORIGIN}/mcp`;
 
   const hashToken = (token: string) =>
     digest
@@ -140,6 +142,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerSessionId,
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
           subagent: request.subagent === true,
+          vm: request.vm === true,
         },
         client: undefined,
         capabilities: new Set<McpInvocationContext.McpCapability>([

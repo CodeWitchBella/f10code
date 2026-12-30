@@ -2,6 +2,7 @@ import * as NodeOS from "node:os";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -28,6 +29,17 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         expect(yield* makeClaudeCapabilitiesCacheKey({ binaryPath: "claude", homePath })).toBe(
           `claude\0${resolved}\0`,
         );
+      }),
+    );
+
+    // In the sandbox the server's home holds the persisted ~/.claude a VM's user config comes from.
+    it.effect("defaults to the .claude folder of the server's own home, and nowhere else", () =>
+      Effect.gen(function* () {
+        const resolved = yield* resolveClaudeHomePath({ homePath: "" }, {}).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, "/sandbox/home"),
+        );
+
+        expect(resolved).toBe("/sandbox/home/.claude");
       }),
     );
 
@@ -63,7 +75,7 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
   );
 
   it.effect(
-    "drops the launching Claude session and Electron's run-as-Node flag, and labels processes t3-code unless overridden, without reading settings while turned off",
+    "drops the launching Claude session and Electron's run-as-Node flag, gives Claude its own home in the Flatpak, and labels processes t3-code unless overridden, without reading settings while turned off",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -98,6 +110,17 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           CLAUDE_EFFORT: "low",
           KEEP: "1",
         });
+
+        const sandboxed = yield* mergeClaudeProcessEnvironment(
+          { homePath, enabled: true },
+          undefined,
+          { HOME: "/home/u", PATH: "/app/bin", XDG_DATA_HOME: "/app-data" },
+        ).pipe(
+          Effect.provideService(HostProcess.InFlatpak, true),
+          Effect.provideService(HostProcess.Platform, "linux"),
+        );
+        expect(sandboxed.HOME).toBe("/app-data/claude");
+        expect(sandboxed.PATH).toBe("/app/bin:/app-data/claude/.local/bin");
 
         yield* fileSystem.writeFileString(
           path.join(homePath, "settings.json"),

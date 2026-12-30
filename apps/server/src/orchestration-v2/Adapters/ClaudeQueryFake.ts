@@ -506,6 +506,7 @@ export interface FakeClaudeQueryOptions {
   readonly onRenameSession?: QueryHook<string>;
   readonly onStopTask?: QueryHook<string>;
   readonly onBackgroundTasks?: QueryHook<string, boolean>;
+  readonly vm?: ClaudeAdapter.ClaudeAgentSdkQuerySession["vm"];
   readonly onForkSession?: ClaudeAdapter.ClaudeAgentSdkQueryRunnerShape["forkSession"];
   readonly hasListeningServer?: ClaudeAdapter.ClaudeAgentSdkQuerySession["hasListeningServer"];
   readonly mcp?: Partial<
@@ -875,6 +876,7 @@ export const makeFakeClaudeQueryRunner = Effect.fn("ClaudeQueryFake.make")(funct
 
       const querySession: ClaudeAdapter.ClaudeAgentSdkQuerySession = {
         messages,
+        ...(options.vm === undefined ? {} : { vm: options.vm }),
         offer: Effect.fn("ClaudeQueryFake.offer")(function* (message, onQueued) {
           offers.push(message);
           if (options.onOffer !== undefined) {

@@ -5,6 +5,7 @@ import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { CommandId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import { threadVmId } from "@t3tools/contracts/vm";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
@@ -13,6 +14,10 @@ import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { stageVmAttachment } from "../vm/VmAttachments.ts";
+import { VmTaskAccess } from "../vm/VmTaskAccess.ts";
+import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
+import { isThreadLaunchVmError } from "./ThreadLaunchVmErrors.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
 import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
@@ -37,6 +42,7 @@ function dispatchWasNotAccepted(
     case "OrchestratorProviderSelectionBusyError":
     case "OrchestratorRuntimeModeAboveCeilingError":
     case "OrchestratorSteerBlockedByQuestionError":
+    case "OrchestratorSteerNeedsTurnError":
     case "ThreadManagementProviderInstanceDisabledError":
     case "ThreadManagementWorktreeRestoreError":
       return true;
@@ -133,10 +139,23 @@ export const withQueuedAttachmentsOnSignOutText = Effect.fn(
   return { ...command, attachments };
 });
 
+/** For a caller without `providers:manage`: skill switches are its to set, MCP servers' are not. */
+const requireMcpSwitchesKept = Effect.fn("ThreadMessageIntake.requireMcpSwitchesKept")(function* (
+  command: Extract<OrchestrationV2Command, { readonly type: "thread.tool-overrides.set" }>,
+) {
+  const threads = yield* ThreadManagement.ThreadManagementService;
+  const { thread } = yield* threads.getThreadRecords(command.threadId, []);
+  const kept = new Map(Object.entries(thread.toolOverrides?.mcpServers ?? {}));
+  const next = Object.entries(command.toolOverrides.mcpServers ?? {});
+  if (next.length !== kept.size || next.some(([name, on]) => kept.get(name) !== on)) {
+    return yield* rpcAuthorizationError(AuthProvidersManageScope);
+  }
+});
+
 /**
  * `sender.managesProviders` is whether the caller holds `providers:manage`. RPC authorization
- * has already checked every command whose payload shows a provider sign-out; a queued edit
- * that keeps its attachments is the one case decided here.
+ * has already checked what a payload alone shows; decided here are a queued edit that keeps its
+ * attachments and tool switches that may keep the MCP servers' as they are.
  */
 export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(function* (
   incoming: OrchestrationV2Command,
@@ -148,9 +167,13 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       : incoming.type === "queued-run.edit" && !sender.managesProviders
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
+  if (command.type === "thread.tool-overrides.set" && !sender.managesProviders) {
+    yield* requireMcpSwitchesKept(command);
+  }
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
+    const vmWorkspace = yield* VmThreadWorkspace;
     const incomingByQuestionId = command.attachmentsByQuestionId;
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
@@ -169,7 +192,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         });
       }
       // An answer by message carries its files as message attachments, not paths in its text.
-      const { runtimeRequests } = yield* threads
+      const { thread, runtimeRequests } = yield* threads
         .getThreadRecords(command.threadId, ["runtimeRequests"], {
           runtimeRequestStatuses: ["pending"],
         })
@@ -191,6 +214,14 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
             answers: command.answers ?? {},
             attachmentsByQuestionId,
             attachmentsDir: config.attachmentsDir,
+            ...(thread.isolation === "vm"
+              ? {
+                  stage: (staged) =>
+                    vmWorkspace
+                      .boot(threadVmId(thread))
+                      .pipe(Effect.flatMap((handle) => stageVmAttachment({ handle, ...staged }))),
+                }
+              : {}),
           }).pipe(
             Effect.mapError(
               (cause) => new AttachmentClaims.AttachmentClaimError({ message: cause.issue }),
@@ -237,7 +268,9 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     command.type !== "message.dispatch" &&
     (command.type !== "queued-run.edit" || command.attachments === undefined)
   )
-    return yield* threads.dispatch(command);
+    return yield* command.type === "thread.tool-overrides.set"
+      ? (yield* VmTaskAccess).changing(threads.dispatch(command))
+      : threads.dispatch(command);
   // An accepted edit's retry replays its receipt even if a later cleanup removed its files.
   if (command.type === "queued-run.edit") {
     if (yield* threads.hasReceipt(command.commandId)) {
@@ -402,6 +435,9 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
         ),
       ),
       Effect.tapError((error) => {
+        if (isThreadLaunchVmError(error)) {
+          return AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths);
+        }
         if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
           return AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths);
         }

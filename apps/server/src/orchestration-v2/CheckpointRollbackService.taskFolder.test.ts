@@ -25,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -45,6 +46,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { makeProviderThread, makeRun, makeThread } from "../../testkit/PersistenceFixtures.ts";
@@ -60,11 +62,16 @@ const branch = "feature/rewind";
 interface Options {
   /** The project folder is a repository, so the task folder checks it out; otherwise it is linked. */
   readonly projectIsRepository: boolean;
+  /** False: as F10 Code runs it, with threads only in VMs. */
+  readonly hostThreads?: boolean;
 }
 
 /** What the test supplies before the layer is built; the last commit's events land in `committed`. */
 interface State extends TaskFoldersTestState {
+  readonly hostThreads: boolean;
   readonly committed: Array<OrchestrationV2DomainEvent>;
+  /** `awaitProviderCheck` of each policy the rewind resolves. */
+  readonly awaitedChecks: Array<boolean | undefined>;
 }
 
 const layerFor = (state: State) => {
@@ -153,6 +160,18 @@ const layerFor = (state: State) => {
       });
     }),
   ).pipe(Layer.provide(layerRuntime));
+  const layerRuntimePolicy = Layer.effect(
+    RuntimePolicy.RuntimePolicyV2,
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      return RuntimePolicy.RuntimePolicyV2.of({
+        resolve: (input) => {
+          state.awaitedChecks.push(input.awaitProviderCheck);
+          return policy.resolve(input);
+        },
+      });
+    }),
+  ).pipe(Layer.provide(layerRuntime));
   const layerWorkflow = GitWorkflow.layerGitOnly.pipe(
     Layer.provide(layerVcs),
     Layer.provide(layerGit),
@@ -181,13 +200,14 @@ const layerFor = (state: State) => {
           layerRuntime,
           layerCheckpoints,
           layerEventSink,
+          layerRuntimePolicy,
           layerWorkflow,
           IdAllocator.layer,
           layerProjects,
           layerTaskFolders,
           layerConfig,
           layerNode,
-          ServerSettings.layerTest(),
+          Layer.merge(ServerSettings.layerTest(), Layer.succeed(HostThreads, state.hostThreads)),
           ThreadCommandExecutor.layer,
         ),
       ),
@@ -438,6 +458,7 @@ const taskFolderThread = Effect.fn(function* (state: State, options: Options) {
     taskFolder,
     turn,
     rewind,
+    awaitedChecks: state.awaitedChecks,
     recorded,
     records,
     apply,
@@ -450,13 +471,36 @@ const withThread = <A, E>(
     thread: Effect.Success<ReturnType<typeof taskFolderThread>>,
   ) => Effect.Effect<A, E, Layer.Success<ReturnType<typeof layerFor>>>,
 ) => {
-  const state: State = { workspaceRoot: "/unset", trackedFolders: [], thread: null, committed: [] };
+  const state: State = {
+    workspaceRoot: "/unset",
+    trackedFolders: [],
+    thread: null,
+    committed: [],
+    awaitedChecks: [],
+    hostThreads: options.hostThreads ?? true,
+  };
   return taskFolderThread(state, options).pipe(
     Effect.flatMap(test),
     Effect.provide(layerFor(state)),
     Effect.scoped,
   );
 };
+
+it.live("a host thread's rewind is refused before its missing worktree is recreated", () =>
+  withThread({ projectIsRepository: true, hostThreads: false }, (thread) =>
+    Effect.gen(function* () {
+      const { fileSystem, folders, path, write } = thread;
+      yield* thread.turn(1, write(path.join(folders.shop, "a.txt"), "1"));
+      yield* fileSystem.remove(thread.taskFolder.root, { recursive: true });
+      const refused = yield* thread.rewind(0).pipe(Effect.flip);
+      assert.equal(
+        CheckpointRollbackService.rollbackFailureClientMessage(refused),
+        HOST_THREADS_REFUSED,
+      );
+      assert.isFalse(yield* fileSystem.exists(thread.taskFolder.root));
+    }),
+  ),
+);
 
 it.live("rewinds the project folder and every repository a discarded turn changed", () =>
   withThread({ projectIsRepository: true }, (thread) =>
@@ -480,6 +524,8 @@ it.live("rewinds the project folder and every repository a discarded turn change
 
       yield* thread.rewind(1);
 
+      // Right after a restart the provider may be unchecked; the session must not open before it is.
+      assert.deepEqual(thread.awaitedChecks, [true]);
       assert.deepEqual(
         yield* Effect.all([
           read(file("shop")),

@@ -87,6 +87,7 @@ export class ThreadSearchError extends Schema.TaggedError<ThreadSearchError>()(
 
 // Token lists bind as JSON arrays, so any number of them is one parameter.
 const TokenList = Schema.fromJsonString(Schema.Array(Schema.String));
+const RowIdList = Schema.fromJsonString(Schema.Array(Schema.Number));
 const SearchRequest = Schema.Struct({
   /** The trigram index's FTS5 query, or null when it cannot serve the query. */
   match: Schema.NullOr(Schema.String),
@@ -110,6 +111,8 @@ const SearchRequest = Schema.Struct({
   projectIds: Schema.NullOr(TokenList),
   /** Threads the caller already lists, left out before the hit limit. */
   excludedThreadIds: TokenList,
+  /** The rowids of the only messages to search, or null for the newest of all. */
+  onlyMessages: Schema.NullOr(RowIdList),
 });
 const SearchRow = Schema.Struct({
   messageId: MessageId,
@@ -146,6 +149,17 @@ const MESSAGE_CANDIDATE_LIMIT = 10_000;
 const HIT_THREAD_PROBE_LIMIT = 200;
 // Without the index, how many of the newest messages a search scans.
 const MESSAGE_SCAN_LIMIT = 20_000;
+/**
+ * What a search of chosen threads reads: an agent in a VM can call it at will, and fill the threads
+ * itself. So it reads the newest messages and not the index, whose time grows with all it holds.
+ */
+export const SCOPED_SEARCH_LIMITS = {
+  messages: 5000,
+  messageBytes: 256 * 1024,
+  totalBytes: 4 * 1024 * 1024,
+};
+/** How much text such a search matches before others get their turn. */
+const YIELD_AFTER = 256 * 1024;
 const NON_ASCII = /[\u0080-\uffff]/;
 
 /** SQLite's lower() folds ASCII only, so a short word is checked as each spelling it can match. */
@@ -216,7 +230,7 @@ function buildMessageSearch(
   query: string,
   hasIndex: boolean,
   hasCjkIndex: boolean,
-): Omit<typeof SearchRequest.Type, "projectIds" | "excludedThreadIds"> | null {
+): Omit<typeof SearchRequest.Type, "projectIds" | "excludedThreadIds" | "onlyMessages"> | null {
   const { long, short, words, exact } = messageSearchTokens(query);
   if (long.length === 0) return null;
   const quoted = (tokens: ReadonlyArray<string>) =>
@@ -483,6 +497,7 @@ export const messageHitsQuery = (
     hitLimit,
     projectIds,
     excludedThreadIds,
+    onlyMessages,
   }: typeof SearchRequest.Encoded,
 ) => {
   const index = sql.literal(
@@ -571,9 +586,13 @@ export const messageHitsQuery = (
           INNER JOIN eligible ON eligible.thread_id = messages.thread_id
           WHERE ${indexedMessageCondition(sql)}
             -- A scan reads every message it passes, so it stops at the newest ones.
-            AND messages.rowid > (
+            AND ${
+              onlyMessages === null
+                ? sql`messages.rowid > (
               SELECT coalesce(max(rowid), 0) FROM orchestration_v2_projection_messages
-            ) - ${MESSAGE_SCAN_LIMIT}
+            ) - ${MESSAGE_SCAN_LIMIT}`
+                : sql`messages.rowid IN (SELECT value FROM json_each(${onlyMessages}))`
+            }
         `
         : sql`,
           fts_hits AS (
@@ -694,8 +713,19 @@ export class ThreadSearch extends Context.Service<
      * palette ranks them, then message matches for the remaining threads.
      */
     readonly searchThreads: (
-      input: OrchestrationSearchThreadsInput & { readonly projectId?: ProjectId | undefined },
-    ) => Effect.Effect<{ readonly matches: ReadonlyArray<ThreadSearchHit> }, ThreadSearchError>;
+      input: OrchestrationSearchThreadsInput & {
+        readonly projectId?: ProjectId | undefined;
+        /** The only threads to search, within `SCOPED_SEARCH_LIMITS`. */
+        readonly threadIds?: ReadonlyArray<ThreadId> | undefined;
+      },
+    ) => Effect.Effect<
+      {
+        readonly matches: ReadonlyArray<ThreadSearchHit>;
+        /** `SCOPED_SEARCH_LIMITS` kept messages out of the search. */
+        readonly incomplete: boolean;
+      },
+      ThreadSearchError
+    >;
     /**
      * The settled threads before `before` that clients omitting older settled threads should
      * receive for a query: the best title, branch, pull request and project matches, ranked as
@@ -877,6 +907,25 @@ export const make = Effect.gen(function* () {
     execute: (request) => messageHitsQuery(sql, request),
   });
 
+  // By size alone: SQLite tells that without reading a text.
+  const newestMessagesOf = SqlSchema.findAll({
+    Request: Schema.Struct({ threadIds: TokenList, excludedThreadIds: TokenList }),
+    Result: Schema.Struct({ rowid: Schema.Number, bytes: Schema.Number }),
+    execute: ({ threadIds, excludedThreadIds }) => sql`
+      SELECT messages.rowid AS rowid, octet_length(messages.payload_json) AS bytes
+      FROM orchestration_v2_projection_messages AS messages
+      WHERE messages.thread_id IN (
+          SELECT threads.thread_id FROM orchestration_v2_projection_threads AS threads
+          WHERE threads.thread_id IN (SELECT value FROM json_each(${threadIds}))
+            AND threads.thread_id NOT IN (SELECT value FROM json_each(${excludedThreadIds}))
+            AND ${searchableThreadCondition(sql, "threads")}
+        )
+        AND messages.role IN ('user', 'assistant')
+      ORDER BY messages.rowid DESC
+      LIMIT ${SCOPED_SEARCH_LIMITS.messages + 1}
+    `,
+  });
+
   const threadOpens = SqlSchema.findAll({
     Request: Schema.Struct({ threadIds: TokenList }),
     Result: ThreadOpensRow,
@@ -911,9 +960,12 @@ export const make = Effect.gen(function* () {
   // One multi-path extract returns the scored fields in decodeTitleCandidateFields order. A
   // payload that is not JSON yields NULL, which fails to decode as the whole payload did.
   const titleCandidates = SqlSchema.findAll({
-    Request: Schema.Struct({ projectId: Schema.NullOr(ProjectId) }),
+    Request: Schema.Struct({
+      projectId: Schema.NullOr(ProjectId),
+      threadIds: Schema.NullOr(TokenList),
+    }),
     Result: TitleCandidateRow,
-    execute: ({ projectId }) => sql`
+    execute: ({ projectId, threadIds }) => sql`
       SELECT
         threads.thread_id AS id,
         CASE WHEN json_valid(threads.payload_json) THEN json_extract(
@@ -929,6 +981,7 @@ export const make = Effect.gen(function* () {
       WHERE ${searchableThreadCondition(sql, "threads")}
         AND projects.deleted_at IS NULL
         ${projectId === null ? sql`` : sql`AND threads.project_id = ${projectId}`}
+        ${threadIds === null ? sql`` : sql`AND threads.thread_id IN (SELECT value FROM json_each(${threadIds}))`}
     `,
   });
 
@@ -979,6 +1032,7 @@ export const make = Effect.gen(function* () {
       readonly projectIds: ReadonlyArray<ProjectId> | null;
       /** Threads the caller already lists, which must not use up the limit. */
       readonly excludedThreadIds?: ReadonlySet<ThreadId>;
+      readonly threadIds?: ReadonlyArray<ThreadId> | undefined;
       /** Off for an agent's search, which has no use for the user's picks. */
       readonly picks?: boolean;
     },
@@ -994,8 +1048,31 @@ export const make = Effect.gen(function* () {
       readonly offset: number;
     };
     const limit = input.limit ?? 50;
+    const excludedThreadIds = [...(input.excludedThreadIds ?? [])];
+    let incomplete = false;
     const rows = yield* read(
       Effect.gen(function* () {
+        if (input.threadIds !== undefined) {
+          const messageSearch = buildMessageSearch(input.query, false, false);
+          if (messageSearch === null) return [];
+          const newest = yield* newestMessagesOf({ threadIds: input.threadIds, excludedThreadIds });
+          const onlyMessages: Array<number> = [];
+          let left = SCOPED_SEARCH_LIMITS.totalBytes;
+          for (const { rowid, bytes } of newest.slice(0, SCOPED_SEARCH_LIMITS.messages)) {
+            if (bytes > SCOPED_SEARCH_LIMITS.messageBytes) continue;
+            if (bytes > left) break;
+            left -= bytes;
+            onlyMessages.push(rowid);
+          }
+          incomplete = onlyMessages.length < newest.length;
+          return yield* searchRows({
+            ...messageSearch,
+            hitLimit: SCOPED_SEARCH_LIMITS.messages,
+            projectIds: input.projectIds,
+            excludedThreadIds,
+            onlyMessages,
+          });
+        }
         const indexes = yield* sql<{ readonly name: string }>`
           SELECT name FROM sqlite_master
           WHERE name IN ('orchestration_v2_message_search', 'orchestration_v2_message_cjk_search')
@@ -1010,7 +1087,8 @@ export const make = Effect.gen(function* () {
         return yield* searchRows({
           ...messageSearch,
           projectIds: input.projectIds,
-          excludedThreadIds: [...(input.excludedThreadIds ?? [])],
+          excludedThreadIds,
+          onlyMessages: null,
         });
       }),
     );
@@ -1021,7 +1099,12 @@ export const make = Effect.gen(function* () {
     const hitCounts = new Map<ThreadId, number>();
     const hitCount = (threadId: ThreadId) => hitCounts.get(threadId) ?? 1;
     const matchMessage = messageMatcher(input.query);
+    let matchedLength = 0;
     for (const row of rows) {
+      if (input.threadIds !== undefined && (matchedLength += row.text.length) > YIELD_AFTER) {
+        matchedLength = 0;
+        yield* Effect.yieldNow;
+      }
       // A thread shows a link as its text, so messages are matched as they read. Webhook URL
       // tokens are withheld before matching, so a snippet cut inside the URL has none.
       // search_text is already the readable text; streaming rows have none yet.
@@ -1085,6 +1168,7 @@ export const make = Effect.gen(function* () {
       { picks: input.picks ?? true },
     );
     return {
+      incomplete,
       matches: ranked.slice(0, limit).map(({ row, text, quality, offset }) => ({
         hits: hitCount(row.threadId),
         threadId: row.threadId,
@@ -1099,7 +1183,9 @@ export const make = Effect.gen(function* () {
   });
 
   const search: ThreadSearch["Service"]["search"] = (input) =>
-    searchMessages({ ...input, projectIds: input.projectIds ?? null });
+    searchMessages({ ...input, projectIds: input.projectIds ?? null }).pipe(
+      Effect.map(({ matches }) => ({ matches })),
+    );
 
   const rankTitles = Effect.fn("ThreadSearch.rankTitles")(function* <
     Row extends CachedSubject,
@@ -1203,14 +1289,17 @@ export const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     // Agents call this rarely, and a project has hundreds of threads, not
     // millions, so ranking every active thread in memory stays cheap.
-    const rows = yield* read(titleCandidates({ projectId: input.projectId ?? null }));
+    const rows = yield* read(
+      titleCandidates({ projectId: input.projectId ?? null, threadIds: input.threadIds ?? null }),
+    );
     const { subjects: candidates, kept } = yield* reuseSubjects(
       rows,
       titleCandidateSubjects,
       () => true,
       titleCandidateSubject,
     );
-    titleCandidateSubjects = kept;
+    // A search limited to some threads must not drop what is kept of the rest.
+    if (input.threadIds === undefined) titleCandidateSubjects = kept;
     const titleById = new Map(
       candidates.map((subject) => [subject.base.id, subject.title] as const),
     );
@@ -1230,11 +1319,12 @@ export const make = Effect.gen(function* () {
     // The message slots are for threads the titles miss: a weaker title match
     // found again by its messages would push out a better one.
     const shown = new Set(titleRanked.map(({ item }) => item.base.id));
-    const { matches } = yield* searchMessages({
+    const { matches, incomplete } = yield* searchMessages({
       query: input.query,
       limit: 50,
       projectIds: input.projectId === undefined ? null : [input.projectId],
       excludedThreadIds: shown,
+      threadIds: input.threadIds,
       picks: false,
     });
     const messageHits = matches
@@ -1247,6 +1337,7 @@ export const make = Effect.gen(function* () {
     // as the palette keeps its "In messages" section.
     const messageSlots = Math.min(messageHits.length, Math.floor(limit / 5));
     return {
+      incomplete,
       matches: [...titleHits.slice(0, limit - messageSlots), ...messageHits].slice(0, limit),
     };
   });

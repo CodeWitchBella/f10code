@@ -813,15 +813,20 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 
-  it.effect.each(["forgejo", "github"] as const)(
-    "polls running checks only without a live feed, even with cached PR detail: %s",
-    (kind) =>
+  // A feed that ends at once is GitHub's without the app sign-in, as with a `gh` login.
+  it.effect.each([
+    ["forgejo", "no"],
+    ["github", "an ended"],
+    ["github", "a live"],
+  ] as const)(
+    "polls running checks only without a live feed, even with cached PR detail: %s with %s feed",
+    ([kind, feed]) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-        const threadId = ThreadId.make(`watch-${kind}-checks`);
-        const projectId = ProjectId.make(`watch-${kind}-project`);
-        const live = kind === "github";
+        const threadId = ThreadId.make(`watch-${kind}-${feed.replace(" ", "-")}-checks`);
+        const projectId = ProjectId.make(`watch-${kind}-${feed.replace(" ", "-")}-project`);
+        const github = kind === "github";
         const at = "2026-10-01T00:00:00.000Z";
         const project = {
           title: "Watched checks",
@@ -845,11 +850,11 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           worktreePath: null,
         });
         const key = {
-          host: live ? "github.com" : "forge.example",
+          host: github ? "github.com" : "forge.example",
           repository: "team/repo",
           number: 470,
         };
-        const url = `https://${key.host}/${key.repository}/${live ? "pull" : "pulls"}/${key.number}`;
+        const url = `https://${key.host}/${key.repository}/${github ? "pull" : "pulls"}/${key.number}`;
         const setWatching = (watching: boolean) =>
           orchestrator.dispatch({
             type: "thread.pull-request.watch",
@@ -878,7 +883,9 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         let probes = 0;
         let details = 0;
         const provider = fakePullRequestProvider(kind, {
-          ...(live && { changeRequestEvents: () => Stream.never }),
+          ...(github && {
+            changeRequestEvents: () => (feed === "a live" ? Stream.never : Stream.empty),
+          }),
           getChangeRequest: () => {
             details++;
             return Effect.succeed({
@@ -933,23 +940,28 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         // A watch started between sweeps sees a review and a still-running job.
         yield* TestClock.adjust("10 seconds");
         yield* setWatching(true);
+        if (feed === "a live") {
+          // The next sweep connects the feed, so only what came before it was polled.
+          yield* TestClock.adjust("115 seconds");
+          const polled = probes;
+          yield* TestClock.adjust("90 seconds");
+          assert.equal(probes, polled);
+          return yield* setWatching(false);
+        }
         yield* TestClock.adjust("33 seconds");
         yield* worker.drain();
         assert.isTrue((yield* watch)?.checksPending);
         assert.deepEqual(yield* summaries, ["#470: new comments"]);
-        assert.equal(probes, live ? 0 : 1);
+        assert.equal(probes, 1);
         assert.equal(details, 1);
         // Only the commit status changes. At t=60 the detail cached at t=10 is still valid.
         status = "success";
         yield* TestClock.adjust("17 seconds");
         yield* worker.drain();
-        assert.equal((yield* watch)?.checksPending, live);
-        assert.deepEqual(
-          yield* summaries,
-          live ? ["#470: new comments"] : ["#470: new comments", "#470: checks passed"],
-        );
+        assert.isFalse((yield* watch)?.checksPending);
+        assert.deepEqual(yield* summaries, ["#470: new comments", "#470: checks passed"]);
         yield* TestClock.adjust("30 seconds");
-        assert.equal(probes, live ? 0 : 2);
+        assert.equal(probes, 2);
         yield* setWatching(false);
       }),
   );
@@ -1772,3 +1784,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     }),
   );
 });
+
+import "./PullRequestWatchReactor.vm.testkit.ts";
+export { layerWatchSource, modelSelection, orchestrationAdapter, watchedPullRequestDetail };

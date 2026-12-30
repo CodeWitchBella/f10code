@@ -17,6 +17,7 @@ import type {
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { WAITING_RUN_CARD_TYPES } from "./waitingRunCards.ts";
 import {
   type BackgroundWorkLossCause,
   awaitingProviderThreadId,
@@ -213,7 +214,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     const projection = yield* threads.getThreadRecords(
       input.threadId,
       ["messages", "runs", "providerTurns", "attempts", "runtimeRequests", "turnItems"],
-      { messageIds: [messageId], turnItemTypes: ["secret_request"] },
+      { messageIds: [messageId], turnItemTypes: WAITING_RUN_CARD_TYPES },
     );
     if (
       !resolveProjectSettings(enabled, projection.thread.projectId).settings

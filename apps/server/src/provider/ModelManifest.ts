@@ -1,6 +1,7 @@
 import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { ModelCapabilities } from "@t3tools/contracts/model";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { allowsProviderUpdateChecks } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -14,6 +15,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { MODEL_MANIFEST_URL } from "@t3tools/shared/distribution";
 import { ServerConfig } from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { hasValidClaudeManifestAdapters } from "./ClaudeModelManifest.ts";
@@ -24,12 +26,9 @@ import {
 } from "./providerCompatibility.ts";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 
-const MODEL_MANIFEST_URL =
-  "https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json";
-
 const MANIFEST_TTL_MS = 60 * 60 * 1000;
 
-/** GitHub's raw CDN caches about this long, so a shorter window buys nothing. */
+/** The feed is cached this long, so a shorter window buys nothing. */
 const MANIFEST_ON_DEMAND_TTL_MS = 5 * 60 * 1000;
 
 /** Back off failed fetches so offline health checks do not each wait on the network. */
@@ -104,7 +103,7 @@ const ModelManifestSchema = ModelManifestEnvelopeSchema.pipe(
 );
 export type ModelManifestData = typeof ModelManifestSchema.Type;
 
-const decodeManifest = Schema.decodeUnknownEffect(ModelManifestSchema);
+export const decodeManifest = Schema.decodeUnknownEffect(ModelManifestSchema);
 
 export const BUNDLED_MODEL_MANIFEST: ModelManifestData =
   Schema.decodeUnknownSync(ModelManifestSchema)(bundledManifestJson);
@@ -250,7 +249,7 @@ export const make = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.catchCause(() => Effect.succeed(null)),
     );
-    if (settings !== null && !settings.enableProviderUpdateChecks) return manifest;
+    if (settings !== null && !allowsProviderUpdateChecks(settings)) return manifest;
 
     lastAttemptMs = now;
     const fetched = yield* httpClient.get(MODEL_MANIFEST_URL).pipe(

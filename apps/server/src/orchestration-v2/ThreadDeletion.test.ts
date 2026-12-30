@@ -363,3 +363,6 @@ it.effect("ends the running provider turn and thread of a run it cancels", () =>
     assert.equal(deleted.providerThreads[0]?.status, "idle");
   }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)))),
 );
+
+import "./ThreadDeletion.vm.testkit.ts";
+export { deletedAt, command, makeProjection };

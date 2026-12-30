@@ -1,5 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import { OrchestratorToolkit } from "./tools.ts";
+import { answerPendingRequest, readPendingRequests } from "../thread/handlers.ts";
+import { OrchestratorToolkit, VmOnlyToolkit, VmOrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -136,6 +137,7 @@ const handlers = {
         freshSession,
         bindToCurrentThread,
         sendMode,
+        isolation,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -150,6 +152,7 @@ const handlers = {
             freshSession,
             bindToCurrentThread,
             sendMode,
+            isolation,
           });
         }),
     ),
@@ -335,3 +338,50 @@ const handlers = {
 } satisfies McpToolAccess.Handlers<typeof OrchestratorToolkit.tools>;
 
 export const layer = McpToolAccess.toLayer(OrchestratorToolkit, handlers);
+
+const vmHandlers = {
+  delegate_task: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.delegateInVm(scope, input);
+    }),
+  ),
+  task_status: handlers.task_status,
+  t3_thread_send: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.sendToVmTask(scope, input);
+    }),
+  ),
+  t3_pending_request: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      yield* service.vmTaskThread(scope, "t3_pending_request", input.threadId);
+      return yield* input.action === "respond"
+        ? answerPendingRequest(input)
+        : readPendingRequests(input);
+    }),
+  ),
+  request_secret: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.requestSecretInVm(scope, input);
+    }),
+  ),
+} satisfies McpToolAccess.Handlers<typeof VmOrchestratorToolkit.tools>;
+
+export const layerVm = McpToolAccess.toLayer(VmOrchestratorToolkit, vmHandlers);
+
+export const layerVmOnly = McpToolAccess.toLayer(VmOnlyToolkit, {
+  request_task_limit: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.requestTaskLimitInVm(scope, input);
+    }),
+  ),
+});

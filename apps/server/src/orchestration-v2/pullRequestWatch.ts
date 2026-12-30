@@ -22,6 +22,8 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { VM_WATCHING_CLOSING } from "../vm/vmPullRequestWatch.ts";
+
 /** Bounds consecutive comment-only wakes to stop bot reply loops; check, conflict, or push news resets it. */
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
@@ -658,6 +660,7 @@ export function combinePullRequestWatchWakes(
   const closings = [
     [`\n\n${PULL_REQUEST_ENDED_CLOSING}`, PULL_REQUEST_ENDED_CLOSING],
     [`\n\n${WATCHING_CLOSING}`, WATCHING_CLOSING_PLURAL],
+    [`\n\n${VM_WATCHING_CLOSING}`, VM_WATCHING_CLOSING],
   ] as const;
   const outcomes = wakes.map((wake) => wake.notification.outcome);
   return {

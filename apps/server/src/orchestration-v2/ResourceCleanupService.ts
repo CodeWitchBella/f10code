@@ -1,8 +1,14 @@
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
+import { threadVmId, VmId } from "@t3tools/contracts/vm";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import { VmRuntime, vmMirrorDirectory } from "@t3tools/vm-firecracker/runtime";
 import * as Schema from "effect/Schema";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
@@ -10,17 +16,34 @@ import {
   parseAttachmentFileExtension,
   removeAttachmentFiles,
   resolveAttachmentPathById,
+  storedHtmlRenderIds,
 } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { VmBranches } from "../vm/VmBranches.ts";
+import { VmGivenCredentials } from "../vm/VmGivenCredentials.ts";
+import { VmTaskRaises } from "../vm/VmTaskRaises.ts";
+import { vmDiskMarkFiles, VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
+import { writeVmNotice } from "../vm/threadNotice.ts";
+import { vmMembers, vmTreeOf } from "../vm/VmMembers.ts";
+import * as EventSink from "./EventSink.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 
 export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupError>()(
   "ResourceCleanupError",
   {
-    operation: Schema.Literals(["terminal", "preview", "device", "attachment", "scheduled-tasks"]),
+    operation: Schema.Literals([
+      "terminal",
+      "preview",
+      "device",
+      "attachment",
+      "scheduled-tasks",
+      "vm",
+    ]),
     threadId: Schema.optional(Schema.String),
     attachmentId: Schema.optional(Schema.String),
     cause: Schema.Defect(),
@@ -36,6 +59,15 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupAttachments: (
     attachmentIds: ReadonlyArray<string>,
   ) => Effect.Effect<void, ResourceCleanupError>;
+  /** The `html_render` pages on disk that are named for the thread. */
+  readonly listHtmlRenderIds: (
+    threadId: ThreadId,
+  ) => Effect.Effect<ReadonlyArray<string>, ResourceCleanupError>;
+  /**
+   * Deletes the VM of a deleted thread, its transcript mirror and its refs in the project's
+   * repository, once no other thread works there.
+   */
+  readonly cleanupVm: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
     cleanupScheduledTasks: () => Effect.void,
@@ -43,6 +75,8 @@ export class ResourceCleanupService extends Context.Reference<{
     cleanupPreviews: () => Effect.void,
     cleanupDevices: () => Effect.void,
     cleanupAttachments: () => Effect.void,
+    listHtmlRenderIds: () => Effect.succeed([]),
+    cleanupVm: () => Effect.void,
   }),
 }) {}
 
@@ -55,7 +89,124 @@ export const layer = Layer.effect(
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
+    const vmRuntime = yield* VmRuntime;
+    const vmGivenCredentials = yield* VmGivenCredentials;
+    const vmTaskRaises = yield* VmTaskRaises;
+    const vmBranches = yield* VmBranches;
+    const vmWorkspace = yield* VmThreadWorkspace;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    const path = yield* Path.Path;
+    const noticeServices = Context.make(ProjectionStore.ProjectionStoreV2, projections).pipe(
+      Context.add(EventSink.EventSinkV2, yield* EventSink.EventSinkV2),
+      Context.add(IdAllocator.IdAllocatorV2, yield* IdAllocator.IdAllocatorV2),
+    );
     return {
+      cleanupVm: Effect.fn("ResourceCleanupService.cleanupVm")(
+        function* (threadId: ThreadId) {
+          const thread = yield* projections.findThread(threadId);
+          // A native subagent's work is its parent's, whose VM may still be in use. One from before
+          // those named that VM can have one of its own, made by a terminal.
+          if (thread?.vmId !== undefined && isProviderNativeSubagentThread(thread)) return;
+          const vmId = thread === null ? VmId.make(threadId) : threadVmId(thread);
+          // Read after the deletion was recorded, so of threads deleted together the last one sees
+          // that no other is left.
+          const members = yield* vmMembers(vmId);
+          const last = members.length === 0;
+          const folder = thread?.vmWorktreePath;
+          if (
+            !last &&
+            folder !== undefined &&
+            !members.some(({ vmWorktreePath }) => vmWorktreePath === folder)
+          ) {
+            yield* Effect.gen(function* () {
+              const kept = yield* vmWorkspace.removeWorktree({ vmId, folder }).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Couldn't remove a deleted thread's Git worktree from its VM", {
+                    threadId,
+                    cause,
+                  }).pipe(Effect.as(Option.some("other" as const))),
+                ),
+              );
+              if (Option.isNone(kept)) return;
+              const parent = members.find(({ id }) => id === thread?.lineage.parentThreadId);
+              yield* writeVmNotice((parent ?? members[0]!).id, {
+                id: TurnItemId.make(`turn-item:vm-worktree-kept:${threadId}`),
+                title: "Kept a deleted thread's folder",
+                message: `A deleted thread's work is still in this VM. The folder of "${thread?.title ?? threadId}": ${folder}`,
+                vmWorktreeKept: {
+                  title: thread?.title ?? threadId,
+                  path: folder,
+                  branch: thread?.branch ?? null,
+                  reason: kept.value,
+                },
+              });
+            }).pipe(Effect.ignoreCause({ log: true }));
+          }
+          if (last) {
+            yield* vmGivenCredentials.forget(vmId);
+            yield* vmRuntime.delete(vmId, { forget: true });
+            yield* fileSystem.remove(vmMirrorDirectory(path, config.baseDir, vmId), {
+              recursive: true,
+              force: true,
+            });
+            yield* Effect.forEach(
+              vmDiskMarkFiles(path, config.baseDir, vmId),
+              (file) => fileSystem.remove(file, { force: true }),
+              { discard: true },
+            );
+            // Shared by all VMs of the tree, so it stays until no thread is left in any of them.
+            const { root, vmIds } = yield* vmTreeOf(vmId);
+            const left = yield* Effect.forEach([root, ...vmIds], vmMembers);
+            if (left.every(({ length }) => length === 0)) {
+              yield* vmTaskRaises.update(root, () => ({}));
+            }
+          }
+          // The project folder may be gone; its refs then went with it.
+          yield* Effect.gen(function* () {
+            if (thread === null) return;
+            const project = yield* projects.get(thread.projectId, { includeDeleted: true });
+            if (Option.isNone(project)) return;
+            const { branch } = thread;
+            const others = yield* projections.listVmThreadIds().pipe(
+              Effect.flatMap((ids) =>
+                Effect.forEach(
+                  ids.filter((id) => id !== threadId),
+                  projections.findThread,
+                ),
+              ),
+            );
+            // Of any project, since several can be in one repository. A ref kept too long is harmless.
+            const shared = others.some((other) => other?.branch === branch);
+            yield* vmBranches.forget({
+              ...(last ? { vmId } : {}),
+              cwd: project.value.workspaceRoot,
+              unusedBranch: branch === null || shared ? undefined : branch,
+            });
+          }).pipe(Effect.ignoreCause({ log: true }));
+        },
+        Effect.provide(noticeServices),
+        (effect, threadId) =>
+          effect.pipe(
+            Effect.mapError(
+              (cause) => new ResourceCleanupError({ operation: "vm", threadId, cause }),
+            ),
+          ),
+      ),
+      listHtmlRenderIds: Effect.fn("ResourceCleanupService.listHtmlRenderIds")(function (
+        threadId: ThreadId,
+      ) {
+        return fileSystem.readDirectory(config.attachmentsDir).pipe(
+          Effect.map((names) => storedHtmlRenderIds(threadId, names)),
+          Effect.catchIf(
+            (cause) => cause.reason._tag === "NotFound",
+            () => Effect.succeed([]),
+          ),
+          Effect.mapError(
+            (cause) => new ResourceCleanupError({ operation: "attachment", threadId, cause }),
+          ),
+        );
+      }),
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
       ) {

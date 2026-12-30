@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import type * as ServerConfig from "../config.ts";
+import { HostThreads } from "../hostThreads.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -32,6 +33,7 @@ import {
 } from "../workspace/workspaceLease.ts";
 import {
   isCheckpointRestoreIsolated,
+  SHARED_VM_RESTORE_MESSAGE,
   SHARED_WORKSPACE_RESTORE_MESSAGE,
 } from "./CheckpointRestoreSafety.ts";
 import { CheckpointRestoreError, CheckpointServiceV2 } from "./CheckpointService.ts";
@@ -42,8 +44,13 @@ import { GIT_INDEX_LOCKED_DETAIL } from "../vcs/VcsProcess.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
-import { RuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
+import {
+  RuntimePolicyAboveCeilingError,
+  RuntimePolicyHostThreadRefusedError,
+  RuntimePolicyV2,
+} from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { vmCheckpointScope } from "../vm/VmCheckpointStore.ts";
 
 export const ROLLBACK_FAILED_MESSAGE =
   "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";
@@ -57,6 +64,7 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
       "provider-turn-unavailable",
       "unexpected-failure",
       "shared-workspace",
+      "shared-vm",
     ]),
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
@@ -74,6 +82,8 @@ export class CheckpointRollbackExecutionError extends Schema.TaggedError<Checkpo
         return `Provider turn for rollback target ${this.checkpointId} is unavailable on provider thread ${this.providerThreadId}.`;
       case "shared-workspace":
         return SHARED_WORKSPACE_RESTORE_MESSAGE;
+      case "shared-vm":
+        return SHARED_VM_RESTORE_MESSAGE;
       case "unexpected-failure":
         return ROLLBACK_FAILED_MESSAGE;
     }
@@ -84,6 +94,7 @@ const isCheckpointRollbackExecutionError = Schema.is(CheckpointRollbackExecution
 const isVcsProcessExitError = Schema.is(VcsProcessExitError);
 const isCheckpointRestoreError = Schema.is(CheckpointRestoreError);
 const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingError);
+const isRuntimePolicyHostThreadRefusedError = Schema.is(RuntimePolicyHostThreadRefusedError);
 
 /**
  * The message clients see when a rollback fails. Only a held Git index lock
@@ -91,7 +102,12 @@ const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingErro
  * output, so they fall back to the generic message.
  */
 export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionError): string {
-  if (isRuntimePolicyAboveCeilingError(error.cause)) return error.cause.message;
+  if (
+    isRuntimePolicyAboveCeilingError(error.cause) ||
+    isRuntimePolicyHostThreadRefusedError(error.cause)
+  ) {
+    return error.cause.message;
+  }
   const restoreCause = isCheckpointRestoreError(error.cause) ? error.cause.cause : undefined;
   return isVcsProcessExitError(restoreCause) && restoreCause.detail === GIT_INDEX_LOCKED_DETAIL
     ? GIT_INDEX_LOCKED_DETAIL
@@ -148,6 +164,7 @@ export const layer: Layer.Layer<
     const taskFolders = yield* TaskFolders.TaskFolders;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
     const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
+    const hostThreads = yield* HostThreads;
 
     // Merges `from` into `to` by renaming; an entry `to` already has stays as it is there.
     const moveMissingEntries = Effect.fn("orchestrationV2.checkpointRollback.moveMissingEntries")(
@@ -210,6 +227,8 @@ export const layer: Layer.Layer<
       const { providerThread, checkpoint, scope, targetAttempt, runsToRollback } = context;
       const restoreFiles = input.restoreFiles !== false;
       const { worktreePath, branch } = context.thread;
+      // A VM thread's checkpoints are in its guest, and it reaches no host repositories.
+      const vmThread = context.thread.isolation === "vm";
       const taskFolder = worktreePath === null ? null : yield* taskFolders.find(worktreePath);
       // A linked project folder is not a repository: it has no snapshot, by design.
       const linkedProjectFolder = taskFolder !== null && !taskFolder.projectIsWorktree;
@@ -303,7 +322,7 @@ export const layer: Layer.Layer<
       });
       const sharedWorkspace = () =>
         new CheckpointRollbackExecutionError({
-          reason: "shared-workspace",
+          reason: vmThread ? "shared-vm" : "shared-workspace",
           threadId: input.threadId,
           providerThreadId: input.providerThreadId,
           checkpointId: input.checkpointId,
@@ -437,8 +456,9 @@ export const layer: Layer.Layer<
           repositories: unrestorable.map((repository) => repository.cwd),
         });
       }
+      const restoreScope = vmThread ? vmCheckpointScope(scope, input.threadId) : scope;
       const restoreTargets = [
-        ...(checkpoint.status === "ready" ? [{ scope, checkpoint }] : []),
+        ...(checkpoint.status === "ready" ? [{ scope: restoreScope, checkpoint }] : []),
         ...repositoryTargets,
       ];
       if (restoreFiles && restoreTargets.length === 0) return yield* invalidTarget();
@@ -447,6 +467,7 @@ export const layer: Layer.Layer<
       const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
         thread: context.thread,
         modelSelection,
+        awaitProviderCheck: true,
       });
       const existingSession = context.providerSession;
       const session = yield* sessions.open({
@@ -503,7 +524,10 @@ export const layer: Layer.Layer<
               providerThreadTurns,
             });
       if (restoreFiles) {
-        yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
+        yield* checkpoints.restore({
+          targets: restoreTargets,
+          scopes: [restoreScope, ...repositories],
+        });
       }
       // Lock against full-row thread writes that could restore the old native session after rollback.
       const committed = yield* threadCommands.withLock(
@@ -675,20 +699,24 @@ export const layer: Layer.Layer<
         (stale) => stale.scopeId === scope.id && stale.status !== "missing",
       );
       if (staleScopeCheckpoints.length > 0) {
-        yield* checkpoints.deleteStaleRefs({ scope, checkpoints: staleScopeCheckpoints }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Edit from here kept stale checkpoint refs", {
-              threadId: input.threadId,
-              cause,
-            }),
-          ),
-        );
+        yield* checkpoints
+          .deleteStaleRefs({ scope: restoreScope, checkpoints: staleScopeCheckpoints })
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Edit from here kept stale checkpoint refs", {
+                threadId: input.threadId,
+                cause,
+              }),
+            ),
+          );
       }
-      yield* checkpoints.discardRepositorySnapshots({
-        rootScope: scope,
-        thread: committed.thread,
-        ordinals: committed.runsToRollback.map((run) => run.ordinal),
-      });
+      if (!vmThread) {
+        yield* checkpoints.discardRepositorySnapshots({
+          rootScope: scope,
+          thread: committed.thread,
+          ordinals: committed.runsToRollback.map((run) => run.ordinal),
+        });
+      }
     }, Effect.scoped);
 
     return CheckpointRollbackServiceV2.of({
@@ -697,6 +725,10 @@ export const layer: Layer.Layer<
         function* (input) {
           // Storage cleanup removes worktrees under the same lease.
           const thread = yield* projections.getThread(input.threadId);
+          // The runtime policy refuses host threads too, but only after a missing worktree is back.
+          if (!hostThreads && thread.isolation !== "vm" && thread.deletedAt === null) {
+            return yield* new RuntimePolicyHostThreadRefusedError({ threadId: input.threadId });
+          }
           if (thread.worktreePath === null) return yield* execute(input);
           const worktreePath = path.resolve(thread.worktreePath);
           const rollback = withWorkspaceLease(worktreePath, execute(input));

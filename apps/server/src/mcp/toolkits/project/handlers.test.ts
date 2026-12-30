@@ -38,7 +38,8 @@ const clientLaunchHarness = (input: {
   readonly pullRequests?: boolean;
   readonly linked?: boolean;
   readonly defaultRuntimeMode?: RuntimeMode;
-  readonly defaultThreadEnvMode?: "local" | "worktree";
+  /** Defaults to local, for tests that don't look at the branch. */
+  readonly defaultThreadEnvMode?: "local" | "worktree" | null;
   readonly fallbackModel?: ModelSelection;
   readonly providers?: readonly ServerProvider[];
   /** Where Settings saves a project's model; the legacy project field stays null. */
@@ -47,13 +48,15 @@ const clientLaunchHarness = (input: {
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
-  readonly hostedAppUrl?: string;
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
   readonly callerThread?: OrchestrationV2ThreadShell;
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
+  readonly projects?: (
+    real: Project.ProjectService["Service"],
+  ) => Partial<Project.ProjectService["Service"]>;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
 }) => {
   const projectId = ProjectId.make("project:client-target");
@@ -80,9 +83,8 @@ const clientLaunchHarness = (input: {
       ...(input.defaultRuntimeMode === undefined
         ? {}
         : { defaultRuntimeMode: input.defaultRuntimeMode }),
-      ...(input.defaultThreadEnvMode === undefined
-        ? {}
-        : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
+      defaultThreadEnvMode:
+        input.defaultThreadEnvMode === undefined ? "local" : input.defaultThreadEnvMode,
       ...(input.overrideModel === undefined
         ? {}
         : {
@@ -151,6 +153,12 @@ const clientLaunchHarness = (input: {
       ThreadLaunch.ThreadLaunchService.of({
         ...real,
         checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
+        resolveClientWorkspaceStrategy: ({ workspaceStrategy }) =>
+          Effect.succeed(
+            workspaceStrategy.type === "worktree"
+              ? { ...workspaceStrategy, baseRef: workspaceStrategy.baseRef ?? "trunk" }
+              : workspaceStrategy,
+          ),
         launch: (launch) => {
           input.launched.push(launch);
           if (input.refusedByCeiling) {
@@ -203,6 +211,7 @@ const clientLaunchHarness = (input: {
                   input.onDeleteProject!(deleteInput.projectId);
                 }).pipe(Effect.andThen(real.delete(deleteInput))),
             }),
+        ...input.projects?.(real),
       }),
     ),
   ).pipe(Layer.provide(layerSupport));
@@ -257,7 +266,6 @@ const clientLaunchHarness = (input: {
               label: "Claude Code",
               access: input.runtimeModeCeiling,
               ...(input.linked ? { linked: true } : {}),
-              hostedAppUrl: input.hostedAppUrl,
             }
           : undefined,
       issuedAt: 0,
@@ -302,11 +310,10 @@ it.effect(
           readonly runtimeMode?: RuntimeMode;
           readonly targeted?: false;
           readonly overrideModel?: ModelSelection;
-          readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
         },
       ) {
-        const { targeted, overrideModel, hostedAppUrl, refusedByCeiling, ...input } = params;
+        const { targeted, overrideModel, refusedByCeiling, ...input } = params;
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         return yield* Effect.scoped(
           Effect.gen(function* () {
@@ -315,7 +322,6 @@ it.effect(
               defaultRuntimeMode,
               launched,
               ...(overrideModel === undefined ? {} : { overrideModel }),
-              ...(hostedAppUrl === undefined ? {} : { hostedAppUrl }),
               ...(refusedByCeiling === undefined ? {} : { refusedByCeiling }),
             });
             const result = yield* call(
@@ -375,11 +381,10 @@ it.effect(
 
       const aboveCeiling = yield* launchWith("auto-accept-edits", "full-access", {
         title: "Fix",
-        hostedAppUrl: "https://t3.example.com",
       });
       expect(aboveCeiling.launched[0]?.runtimeMode).toBe("auto-accept-edits");
       expect(aboveCeiling.result).toMatchObject({
-        link: `https://t3.example.com/threads/environment/${encodeURIComponent(aboveCeiling.launched[0]?.threadId ?? "")}`,
+        link: expect.stringContaining("t3-thread://"),
       });
 
       const requested = yield* launchWith("full-access", "approval-required", {
@@ -723,25 +728,22 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
   ),
 );
 
-it.effect("a launch binds only an existing checkout that is one of the project's worktrees", () =>
+it.effect("an import binds only a checkout that is one of the project's worktrees", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    // Git registers resolved paths, and a launch keeps the registered one.
+    // Git registers resolved paths, and a thread keeps the registered one.
     const root = yield* fileSystem.realPath(
       yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-worktree-" }),
     );
     const repo = path.join(root, "repo");
     const worktree = path.join(root, "feature");
-    const outside = path.join(root, "outside");
     const alias = path.join(root, "alias");
     yield* fileSystem.makeDirectory(repo);
-    yield* fileSystem.makeDirectory(outside);
 
-    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
     const { projectId, modelSelection, built, call } = yield* clientLaunchHarness({
       runtimeModeCeiling: "auto",
-      launched,
+      launched: [],
       workspaceRoot: repo,
       linked: true,
       importThread: (input) => {
@@ -762,52 +764,26 @@ it.effect("a launch binds only an existing checkout that is one of the project's
     ]) {
       yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
     }
-    const launchInto = (worktreePath: string, clientRequestId?: string) =>
-      call("t3_thread_launch", {
-        title: "Fix",
-        projectId,
-        ...(clientRequestId === undefined ? {} : { clientRequestId }),
-        workspaceStrategy: { type: "existing_worktree", worktreePath },
-      });
-
-    expect((yield* launchInto(worktree, "existing-checkout")).at(-1)?.result).toMatchObject({
-      projectId,
-    });
-    expect((yield* launchInto(outside, "existing-checkout")).at(-1)?.result).toMatchObject({
-      code: "invalid_request",
-    });
-    expect((yield* launchInto(repo)).at(-1)?.result).toMatchObject({ projectId });
-    for (const elsewhere of [outside, path.join(worktree, "..", "outside"), "/"]) {
-      expect((yield* launchInto(elsewhere)).at(-1)?.result).toMatchObject({
-        code: "invalid_request",
-      });
-    }
-    // The thread keeps the registered worktree path when launched through a link to it.
+    // The thread keeps the registered worktree path when it is named through a link to it.
     yield* Effect.promise(() => NodeFSP.symlink(worktree, alias, "junction"));
-    expect((yield* launchInto(alias)).at(-1)?.result).toMatchObject({ projectId });
-    expect(launched.map((launch) => launch.workspaceStrategy)).toEqual([
-      { type: "existing_worktree", worktreePath: worktree },
-      { type: "existing_worktree", worktreePath: repo },
-      { type: "existing_worktree", worktreePath: worktree },
-    ]);
-
-    const imported = yield* call("t3_thread_import", {
-      source: {
-        environmentId: EnvironmentId.make("elsewhere"),
-        threadId: ThreadId.make("thread-there"),
-        handoffId: "handoff-alias",
-      },
-      projectId,
-      title: "Moved",
-      modelSelection,
-      messages: [],
-      worktreePath: alias,
-    });
-    expect(imported.at(-1)?.result).toMatchObject({ projectId, created: true });
+    const importInto = (worktreePath: string) =>
+      call("t3_thread_import", {
+        source: {
+          environmentId: EnvironmentId.make("elsewhere"),
+          threadId: ThreadId.make("thread-there"),
+          handoffId: "handoff-alias",
+        },
+        projectId,
+        title: "Moved",
+        modelSelection,
+        messages: [],
+        worktreePath,
+      });
+    expect((yield* importInto(alias)).at(-1)?.result).toMatchObject({ projectId, created: true });
 
     yield* fileSystem.remove(worktree, { recursive: true });
     yield* fileSystem.makeDirectory(worktree);
-    expect((yield* launchInto(worktree)).at(-1)?.result).toMatchObject({
+    expect((yield* importInto(worktree)).at(-1)?.result).toMatchObject({
       code: "invalid_request",
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -858,7 +834,7 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
       expect(refused).toMatchObject({
         code: "invalid_request",
         message: expect.stringContaining(
-          'Base ref "t3/renamed" does not resolve to a commit in project "Client target" (/projects/client-target). No thread was created. Pass a branch, tag, or commit that exists there',
+          'Base ref "t3/renamed" does not resolve to a commit in project "Client target" (/projects/client-target). No thread was created. Pass a branch, tag, or commit that is on the project\'s Git remote',
         ),
       });
       expect((yield* launchFrom("main", "feature/taken")).at(-1)?.result).toMatchObject({
@@ -874,97 +850,29 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
   ),
 );
 
-it.effect("a launch that omits its workspace follows the new-threads-in-a-worktree default", () =>
+it.effect("a launch that omits its workspace follows the new-thread default", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     for (const source of ["setting", "t3.json"] as const) {
       const repo = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-env-mode-" });
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, built, call } = yield* clientLaunchHarness({
+      const { projectId, call } = yield* clientLaunchHarness({
         runtimeModeCeiling: "auto",
         launched,
         workspaceRoot: repo,
-        ...(source === "setting" ? { defaultThreadEnvMode: "worktree" as const } : {}),
+        defaultThreadEnvMode: source === "setting" ? "local" : null,
       });
-      const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provideContext(built));
-      for (const args of [
-        ["init", "-b", "main"],
-        ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "init"],
-      ]) {
-        yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
-      }
       if (source === "t3.json")
         yield* fileSystem.writeFileString(
           `${repo}/t3.json`,
           JSON.stringify({ defaultThreadEnvMode: "worktree" }),
         );
-      for (const workspaceStrategy of [undefined, { type: "root" as const }]) {
-        yield* call("t3_thread_launch", {
-          title: "Fix",
-          projectId,
-          ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-        });
-      }
+      yield* call("t3_thread_launch", { title: "Fix", projectId });
 
       expect(
-        launched.map((launch) => launch.workspaceStrategy.type),
+        launched.map((launch) => launch.workspaceStrategy),
         source,
-      ).toEqual(["worktree", "root"]);
-    }
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.effect("a defaulted worktree launch stays shared only when Git says HEAD has no commit", () =>
-  Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const commitArgs = ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty"];
-    for (const [checkout, expected] of [
-      ["not a repository", "root"],
-      ["no commit yet", "root"],
-      ["branch tip object missing", "worktree"],
-      ["git refuses the repository", "refused"],
-    ] as const) {
-      const repo = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-launch-head-" });
-      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, built, call } = yield* clientLaunchHarness({
-        runtimeModeCeiling: "auto",
-        launched,
-        workspaceRoot: repo,
-        defaultThreadEnvMode: "worktree",
-      });
-      const git = yield* GitVcsDriver.GitVcsDriver.pipe(Effect.provideContext(built));
-      if (checkout !== "not a repository")
-        yield* git.execute({
-          operation: "test.setupRepo",
-          cwd: repo,
-          args: ["init", "-b", "main"],
-        });
-      if (checkout === "branch tip object missing")
-        yield* fileSystem.writeFileString(`${repo}/.git/refs/heads/main`, `${"1".repeat(40)}\n`);
-      if (checkout === "git refuses the repository") {
-        yield* git.execute({
-          operation: "test.setupRepo",
-          cwd: repo,
-          args: [...commitArgs, "-m", "init"],
-        });
-        // Git quotes the broken file's path in its refusal; that path must not read as "not a repository".
-        yield* fileSystem.writeFileString(`${repo}/not a git repository`, "[core\n");
-        yield* fileSystem.writeFileString(
-          `${repo}/.git/config`,
-          `[include]\n\tpath = ${repo}/not a git repository\n`,
-        );
-      }
-      const result = (yield* call("t3_thread_launch", { title: "Fix", projectId })).at(-1)?.result;
-
-      if (expected === "refused") {
-        expect(result, checkout).toMatchObject({ code: "orchestration_error" });
-        expect(launched, checkout).toHaveLength(0);
-      } else {
-        expect(
-          launched.map((launch) => launch.workspaceStrategy.type),
-          checkout,
-        ).toEqual([expected]);
-      }
+      ).toEqual([source === "setting" ? { type: "root" } : { type: "worktree", baseRef: "trunk" }]);
     }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -1060,6 +968,49 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   ),
 );
 
+it.effect("an agent gets a sandboxed server's host folder commands from create and delete", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const grantCommand =
+        "flatpak override --user --filesystem=/home/ada/code app.f10code.F10Code";
+      const revokeCommand =
+        "flatpak override --user --nofilesystem=/home/ada/code app.f10code.F10Code";
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        projects: (real) => ({
+          create: (input) =>
+            Effect.fail(
+              new Project.ProjectHostFolderNotVisibleError({
+                projectId: input.projectId,
+                override: { kind: "command", path: "/home/ada/code", grantCommand, revokeCommand },
+              }),
+            ),
+          delete: (input) =>
+            real
+              .delete(input)
+              .pipe(
+                Effect.map((deleted) => ({ ...deleted, hostFolderRevokeCommand: revokeCommand })),
+              ),
+        }),
+      });
+
+      const created = yield* call("t3_project_create", {
+        title: "Code",
+        workspaceRoot: "/home/ada/code",
+      });
+      expect(created.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining(grantCommand),
+      });
+      const deleted = yield* call("t3_project_delete", { projectId });
+      expect(deleted.at(-1)?.encodedResult).toMatchObject({
+        hostFolderRevokeCommand: revokeCommand,
+      });
+    }),
+  ),
+);
+
 it.effect("a project read reports the automatic pull that Settings applies", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1075,3 +1026,6 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
     }),
   ),
 );
+
+import "./handlers.vm.testkit.ts";
+export { clientLaunchHarness };

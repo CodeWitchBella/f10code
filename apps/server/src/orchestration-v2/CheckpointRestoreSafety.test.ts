@@ -19,6 +19,7 @@ import type {
   OrchestrationV2Subagent,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { threadVmId } from "@t3tools/contracts/vm";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -84,7 +85,7 @@ const makeIsolationStoreLayer = () => {
 };
 
 const checkIsolated = (
-  thread: { readonly id: ThreadId; readonly worktreePath: string | null },
+  thread: Parameters<typeof isCheckpointRestoreIsolated>[0],
   scope: { readonly cwd: string },
   taskFolder: {
     readonly repositories: ReadonlyArray<{
@@ -562,6 +563,31 @@ it.effect("counts a task folder's repository worktrees as part of what a restore
 
     assert.isTrue(yield* isolated([]));
     assert.isFalse(yield* isolated([path.join(named, "web")]));
+  }).pipe(Effect.scoped, Effect.provide(makeIsolationStoreLayer())),
+);
+
+it.effect("restores files in a VM only while no other thread works in the folder", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const own = makeThread(ThreadId.make("restore-vm"), NOW, { isolation: "vm" });
+    const other = makeThread(ThreadId.make("restore-vm-other"), NOW, {
+      isolation: "vm",
+      vmId: threadVmId(own),
+    });
+    const isolated = (thread: typeof own) => checkIsolated(thread, { cwd: "/workspace" });
+    yield* projections.apply(threadCreatedEvent("restore-vm-created", own));
+    assert.isTrue(yield* isolated(own));
+    const worktree = makeThread(ThreadId.make("restore-vm-worktree"), NOW, {
+      isolation: "vm",
+      vmId: threadVmId(own),
+      vmWorktreePath: "/home/agent/worktrees/f10-fix",
+    });
+    yield* projections.apply(threadCreatedEvent("restore-vm-worktree-created", worktree));
+    assert.isTrue(yield* isolated(own));
+    assert.isTrue(yield* isolated(worktree));
+    yield* projections.apply(threadCreatedEvent("restore-vm-other-created", other));
+    assert.isFalse(yield* isolated(own));
+    assert.isFalse(yield* isolated(other));
   }).pipe(Effect.scoped, Effect.provide(makeIsolationStoreLayer())),
 );
 

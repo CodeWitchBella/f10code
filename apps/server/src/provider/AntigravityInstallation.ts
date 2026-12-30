@@ -8,6 +8,7 @@ import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ProviderInstallState } from "@t3tools/contracts/providerSetup";
 import type { ServerProviderCompatibilityAdvisory } from "@t3tools/contracts/server";
+import { allowsProviderUpdateChecks } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@t3tools/shared/nodeRuntime";
 import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -161,7 +162,7 @@ export class AntigravityInstallation extends Context.Service<
       return yield* makeAntigravityInstallation({
         baseDir: config.baseDir,
         updateChecksEnabled: settings.getSettings.pipe(
-          Effect.map((value) => value.enableProviderUpdateChecks),
+          Effect.map(allowsProviderUpdateChecks),
           Effect.orElseSucceed(() => false),
         ),
       });

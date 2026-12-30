@@ -1,3 +1,4 @@
+import type { SettingSource } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderInstanceEnvironment } from "@t3tools/contracts/providerInstance";
 import type { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
@@ -14,6 +15,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
+
+/**
+ * What Claude Code may load when T3 runs it on the host outside a thread. A project's settings can
+ * run commands (`apiKeyHelper`) and redirect the login (`env`), and a VM thread can write them.
+ */
+export const CLAUDE_HOST_SETTING_SOURCES = ["user"] as const satisfies ReadonlyArray<SettingSource>;
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
@@ -50,6 +57,18 @@ export const makeClaudeEnvironment = Effect.fn("makeClaudeEnvironment")(function
   };
 });
 
+/**
+ * The server's env for Claude Code itself: its installer, its updater and the CLI must agree on HOME.
+ * In the Flatpak the gateway's fence refuses new entries in $HOME, where the installer makes
+ * `.claude/downloads`, so Claude's home is the data folder the gateway makes for it.
+ */
+export const claudeHostEnvironment = Effect.fnUntraced(function* (environment: NodeJS.ProcessEnv) {
+  const dataHome = environment.XDG_DATA_HOME;
+  return (yield* HostProcess.InFlatpak) && dataHome
+    ? { ...environment, HOME: `${dataHome}/claude` }
+    : environment;
+});
+
 // A Claude Code session that launched T3 exports these. A claude spawned with them acts as part of
 // that session: its session id, messaging socket and token, and effort.
 const CLAUDE_HOST_SESSION_VARIABLES = [
@@ -77,7 +96,7 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   hostEnvironment: NodeJS.ProcessEnv,
 ) {
   const baseEnvironment: NodeJS.ProcessEnv = {
-    ...hostEnvironment,
+    ...(yield* claudeHostEnvironment(hostEnvironment)),
     CLAUDE_CODE_ENTRYPOINT: "t3-code",
     // Undocumented. Without it Claude Code does not declare MCP Apps support to MCP servers, and
     // servers that check for it leave out their app-only tools.
@@ -182,14 +201,36 @@ export const makeClaudeCapabilitiesCacheKey = Effect.fn("makeClaudeCapabilitiesC
   },
 );
 
-/** Separate spawn env from login commands to preserve literal paths, including relative inherited values. */
-export const claudeSignedOutMessage = (input: {
-  readonly configDir: string | undefined;
-  readonly cwd: string;
-}): string => {
-  const configuration =
-    input.configDir !== undefined
-      ? ` from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}`
-      : "";
-  return `Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run \`claude auth login\` on this environment's machine${configuration}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
+/**
+ * A sandboxed app's paths mean nothing on the host, nor does a VM guest's cwd (pass `cwd` undefined).
+ * Separate spawn env from login commands to preserve literal paths, including relative inherited values.
+ */
+export const claudeSignedOutMessage = (
+  input:
+    | {
+        readonly runsIn: "host";
+        readonly configDir: string | undefined;
+        readonly cwd: string | undefined;
+      }
+    | {
+        readonly runsIn: "sandbox";
+        readonly flatpakAppId: string;
+        /** Set only for an instance whose config folder isn't the app's default one. */
+        readonly configDir: string | undefined;
+      },
+): string => {
+  const command =
+    input.runsIn === "host"
+      ? `\`claude auth login\` on this environment's machine${
+          input.cwd !== undefined && input.configDir !== undefined
+            ? ` from ${quotePath(input.cwd)}`
+            : ""
+        }${input.configDir !== undefined ? `, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}` : ""}`
+      : // The sandbox PATH lacks the in-app install, which lives in claudeHostEnvironment's HOME.
+        `\`flatpak run --command="$HOME/.var/app/${input.flatpakAppId}/data/claude/.local/bin/claude"${
+          input.configDir !== undefined
+            ? ` --env=CLAUDE_CONFIG_DIR=${quotePath(input.configDir)}`
+            : ""
+        } ${input.flatpakAppId} auth login\` in a terminal on this environment's machine`;
+  return `Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run ${command}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
 };

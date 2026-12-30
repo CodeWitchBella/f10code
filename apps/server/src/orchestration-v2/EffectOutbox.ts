@@ -129,6 +129,14 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("preview.cleanup"),
   }),
+  /** Deletes the thread's VM and its transcript mirror. */
+  Schema.Struct({
+    type: Schema.Literal("vm.delete"),
+  }),
+  /** Stops an archived thread's VM and drops its hibernation snapshot; the disk stays. */
+  Schema.Struct({
+    type: Schema.Literal("vm.stop"),
+  }),
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
     attachmentIds: Schema.Array(Schema.String),
@@ -159,6 +167,8 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "scheduled-tasks.cleanup",
   "terminal.cleanup",
   "preview.cleanup",
+  "vm.delete",
+  "vm.stop",
   "attachment.cleanup",
   "thread-content.purge",
   "thread-title.generate",
@@ -196,6 +206,8 @@ const EFFECT_LANE_BY_TYPE: Record<OrchestrationEffectRequestV2["type"], EffectLa
   "scheduled-tasks.cleanup": "housekeeping",
   "terminal.cleanup": "housekeeping",
   "preview.cleanup": "housekeeping",
+  "vm.delete": "housekeeping",
+  "vm.stop": "housekeeping",
   "attachment.cleanup": "housekeeping",
   "thread-content.purge": "housekeeping",
 };

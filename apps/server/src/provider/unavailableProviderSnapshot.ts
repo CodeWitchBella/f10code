@@ -1,3 +1,4 @@
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
@@ -20,7 +21,8 @@ export const buildUnavailableProviderSnapshot = Effect.fn(
   "unavailableProviderSnapshot.buildUnavailableProviderSnapshot",
 )(function* (input: UnavailableProviderSnapshotInput): Effect.fn.Return<ServerProvider> {
   const checkedAt = input.checkedAt ?? (yield* nowIso);
-  const displayName = input.displayName?.trim() || (input.driverKind as string);
+  const driver = ProviderDriverKind.make(input.driverKind);
+  const displayName = input.displayName?.trim() || PROVIDER_DISPLAY_NAMES[driver] || driver;
 
   // No driver ran, so its setup capabilities are still unknown.
   const { setup: _setup, ...base } = buildServerProvider({
@@ -42,10 +44,7 @@ export const buildUnavailableProviderSnapshot = Effect.fn(
     ...base,
     instanceId: input.instanceId,
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
-    driver:
-      typeof input.driverKind === "string"
-        ? ProviderDriverKind.make(input.driverKind)
-        : input.driverKind,
+    driver,
     availability: "unavailable",
     unavailableReason: input.reason,
   };

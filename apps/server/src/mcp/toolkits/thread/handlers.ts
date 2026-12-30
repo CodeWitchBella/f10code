@@ -170,6 +170,56 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
+type PendingRequestInput = typeof ThreadToolkit.tools.t3_pending_request.parametersSchema.Type;
+
+/** `t3_pending_request` for `list` and `read`. */
+export const readPendingRequests = Effect.fn("mcp.readPendingRequests")(function* (
+  input: PendingRequestInput,
+) {
+  if (input.action === "list") {
+    const { projection } = yield* readThread(input.threadId, ["runtimeRequests"], {
+      runtimeRequestStatuses: ["pending"],
+    });
+    return {
+      requestIds: projection.runtimeRequests
+        .filter((request) => request.kind === "user_input" && request.status === "pending")
+        .map((request) => request.id),
+    };
+  }
+  const requestId = yield* required(input.requestId, "requestId");
+  const { item } = yield* readQuestion({ threadId: input.threadId, requestId });
+  return { requestId, questions: item.questions };
+});
+
+/** `t3_pending_request` for `respond`. */
+export const answerPendingRequest = Effect.fn("mcp.answerPendingRequest")(function* (
+  input: PendingRequestInput,
+) {
+  const requestId = yield* required(input.requestId, "requestId");
+  const answers = yield* required(input.answers, "answers");
+  const answeredBy = McpInvocationContext.callerThread(
+    yield* McpInvocationContext.McpInvocationContext,
+  );
+  const { threads, projection, item } = yield* readQuestion({
+    threadId: input.threadId,
+    requestId,
+  });
+  const questionIds = new Set(item.questions.map((question) => question.id));
+  const result = yield* threads
+    .dispatch({
+      type: "runtime-request.respond",
+      threadId: projection.thread.id,
+      commandId: yield* newCommandId(),
+      requestId,
+      answers: normalizeAnswerKeys(answers, questionIds),
+      createdBy: "agent",
+      creationSource: "mcp",
+      ...(answeredBy === undefined ? {} : { answeredBy }),
+    })
+    .pipe(Effect.mapError(dispatchFailure));
+  return { sequence: result.sequence };
+});
+
 // The tool is hidden while the setting is off. A call that still arrives is refused here too.
 const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
   Effect.flatMap((scope) =>
@@ -342,50 +392,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_pending_request: McpToolAccess.either(
     (input) => input.action !== "respond",
-    McpToolAccess.reads((input) =>
-      Effect.gen(function* () {
-        if (input.action === "list") {
-          const { projection } = yield* readThread(input.threadId, ["runtimeRequests"], {
-            runtimeRequestStatuses: ["pending"],
-          });
-          return {
-            requestIds: projection.runtimeRequests
-              .filter((request) => request.kind === "user_input" && request.status === "pending")
-              .map((request) => request.id),
-          };
-        }
-        const requestId = yield* required(input.requestId, "requestId");
-        const { item } = yield* readQuestion({ threadId: input.threadId, requestId });
-        return { requestId, questions: item.questions };
-      }),
-    ),
-    writesThread((input) =>
-      Effect.gen(function* () {
-        const requestId = yield* required(input.requestId, "requestId");
-        const answers = yield* required(input.answers, "answers");
-        const answeredBy = McpInvocationContext.callerThread(
-          yield* McpInvocationContext.McpInvocationContext,
-        );
-        const { threads, projection, item } = yield* readQuestion({
-          threadId: input.threadId,
-          requestId,
-        });
-        const questionIds = new Set(item.questions.map((question) => question.id));
-        const result = yield* threads
-          .dispatch({
-            type: "runtime-request.respond",
-            threadId: projection.thread.id,
-            commandId: yield* newCommandId(),
-            requestId,
-            answers: normalizeAnswerKeys(answers, questionIds),
-            createdBy: "agent",
-            creationSource: "mcp",
-            ...(answeredBy === undefined ? {} : { answeredBy }),
-          })
-          .pipe(Effect.mapError(dispatchFailure));
-        return { sequence: result.sequence };
-      }),
-    ),
+    McpToolAccess.reads(readPendingRequests),
+    writesThread(answerPendingRequest),
   ),
   t3_submit_output: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {

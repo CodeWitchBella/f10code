@@ -1,7 +1,8 @@
-import type {
-  OrchestrationV2Command,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2ThreadProjection,
+import {
+  isProviderNativeSubagentThread,
+  type OrchestrationV2Command,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -276,6 +277,16 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     threadId: command.threadId,
     request: { type: "preview.cleanup" },
   });
+  // After the agent is detached and the VM's terminals are closed, so nothing still uses the disk.
+  // A native subagent has no VM: it worked in its parent's.
+  if (projection.thread.isolation === "vm" && !isProviderNativeSubagentThread(projection.thread)) {
+    effects.push({
+      id: `effect:${command.commandId}:vm.delete`,
+      commandId: command.commandId,
+      threadId: command.threadId,
+      request: { type: "vm.delete" },
+    });
+  }
   const attachmentIds = Array.from(new Set(input.attachmentIds));
   if (attachmentIds.length > 0) {
     effects.push({

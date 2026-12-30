@@ -26,6 +26,7 @@ import {
 import {
   PROJECT_TRACKED_FOLDERS_MAX,
   Project,
+  ProjectMutationResult,
   ProjectCreatePayload,
   ProjectUpdatePayload,
 } from "@t3tools/contracts/project";
@@ -36,6 +37,7 @@ import {
   SourceControlCloneRepositoryResult,
 } from "@t3tools/contracts/sourceControl";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -116,6 +118,13 @@ const ProjectReadTool = Tool.make("t3_project_read", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+/** For the tools that name a folder on this computer. */
+const hostFolderDependencies = [
+  ...shared.dependencies,
+  FileSystem.FileSystem,
+  Path.Path,
+  ServerConfig.ServerConfig,
+];
 const ProjectCreateTool = Tool.make("t3_project_create", {
   ...shared,
   description:
@@ -127,7 +136,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
   success: Schema.Struct({ ...Project.fields, commitError: Schema.optional(Schema.String) }),
-  dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
+  dependencies: [...hostFolderDependencies, ManagedProjectFolders.ManagedProjectFolders],
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...shared,
@@ -138,10 +147,12 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     ...ProjectUpdatePayload.fields,
     defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
+  dependencies: hostFolderDependencies,
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
   ...shared,
   description: "Delete one project. Nonempty needs `force: true`. Folder on disk stays.",
+  success: ProjectMutationResult,
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
@@ -163,25 +174,22 @@ const ProjectCloneTool = Tool.make("t3_project_clone", {
   }),
   success: SourceControlCloneRepositoryResult,
   dependencies: [
-    ...shared.dependencies,
+    ...hostFolderDependencies,
     SourceControlRepositoryService.SourceControlRepositoryService,
   ],
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+// No VM runs in an existing worktree, so a launch there is always refused.
 const ThreadLaunchWorkspaceStrategy = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("existing_worktree"),
-    worktreePath: TrimmedNonEmptyString,
-    branch: Schema.optional(GitRefName),
+    isolation: Schema.optional(Schema.Literal("vm")),
   }),
   Schema.Struct({
     type: Schema.Literal("worktree"),
-    baseRef: Schema.optional(GitRefName),
+    baseRef: Schema.optionalKey(GitRefName),
     branch: Schema.optional(GitRefName),
     startFromOrigin: Schema.optional(Schema.Boolean),
     repositories: Schema.optional(
@@ -191,7 +199,15 @@ const ThreadLaunchWorkspaceStrategy = Schema.Union([
           description: "Tracked Git folders to give a worktree. Default: all, or none above 8.",
         }),
     ),
-  }),
+    isolation: Schema.optional(Schema.Literal("vm")),
+  }).check(
+    Schema.makeFilter(
+      (strategy) =>
+        strategy.isolation !== "vm" ||
+        (strategy.repositories ?? []).length === 0 ||
+        "A VM thread checks out the project's repository only; it takes no repositories.",
+    ),
+  ),
 ]);
 const ThreadLaunchTool = Tool.make("t3_thread_launch", {
   ...shared,
@@ -219,7 +235,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     workspaceStrategy: Schema.optional(
       ThreadLaunchWorkspaceStrategy.annotate({
         description:
-          "worktree: from baseRef. Honor a requested base; else independent work: remote/branch (e.g. origin/main), startFromOrigin true; no remote: local default. Stacked/unpublished: local base, startFromOrigin false. existing_worktree: bind worktreePath. root (default): project checkout, not yours. Uncommitted edits not copied.",
+          "Each thread runs in its own VM from the project's Git remote; push commits it needs first. worktree (usual default): new branch from baseRef, else the remote's default branch. root: work on `branch`, which must exist there, else the default branch.",
       }),
     ),
     message: Schema.optional(

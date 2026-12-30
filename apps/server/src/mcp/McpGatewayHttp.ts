@@ -142,6 +142,15 @@ const makeHandler = Effect.gen(function* () {
         },
       );
     }
+    // A VM thread's guest stays off the user's own MCP servers, whatever its proxy forwards.
+    if (scope.thread.vm === true) {
+      yield* Effect.logWarning("mcp-gateway.refused", {
+        threadId: scope.thread.threadId,
+        server: name,
+        reason: "vm_thread",
+      });
+      return HttpServerResponse.empty({ status: 404 });
+    }
     const { threadId, providerSessionId } = scope.thread;
     const route = name.startsWith("~")
       ? (yield* gateway.stdio(threadId, providerSessionId))?.get(name)

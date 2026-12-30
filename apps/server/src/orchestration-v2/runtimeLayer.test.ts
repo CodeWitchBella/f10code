@@ -73,12 +73,13 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
-import { createAttachmentId } from "../attachmentStore.ts";
+import { createAttachmentId, createHtmlRenderAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import * as VmTaskRaises from "../vm/VmTaskRaises.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -117,6 +118,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -274,6 +276,9 @@ const claudeProviderInstance = {
   driverKind: claudeDriver,
   continuationIdentity: { driverKind: claudeDriver, continuationKey: "claude:test" },
   displayName: "Claude test",
+  snapshot: {
+    getSnapshot: Effect.succeed({ supportsVmIsolation: true }),
+  } as unknown as ProviderInstance["snapshot"],
   orchestrationAdapter: {
     ...orchestrationAdapter,
     instanceId: claudeInstanceId,
@@ -529,8 +534,10 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provideMerge(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
-      Layer.provide(PreviewManager.layer),
+      Layer.provide(PreviewManager.layer.pipe(Layer.provide(ProjectionStore.layer))),
       Layer.provide(layerTerminalManagerTest),
+      Layer.provide(Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, IdAllocator.layer)),
+      Layer.provide(RuntimeLayer.layerEventSink),
     ),
   ),
   Layer.provideMerge(
@@ -540,6 +547,8 @@ const layerProjectDeletionTest = Layer.mergeAll(
     ),
   ),
   Layer.provideMerge(layerProjectServiceTest),
+  Layer.provideMerge(VmTaskRaises.layer),
+  Layer.provideMerge(VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer))),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(McpProviderSessions.layer),
@@ -1030,6 +1039,122 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           }),
         ),
       );
+    }),
+  );
+
+  it.effect("deleting a VM thread takes the pages its guest stored past every turn", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const projectId = ProjectId.make("vm-pages-project");
+      yield* projects.create({
+        commandId: CommandId.make("vm-pages-project"),
+        projectId,
+        title: "VM pages",
+        workspaceRoot: "/work/vm-pages",
+      });
+      const createThread = (id: string, isolation?: "vm") => {
+        const threadId = ThreadId.make(id);
+        return orchestrator
+          .dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`vm-pages-create:${id}`),
+            threadId,
+            projectId,
+            title: id,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+            ...(isolation === undefined ? {} : { isolation }),
+          })
+          .pipe(Effect.as(threadId));
+      };
+      const store = (name: string) => {
+        const file = path.join(attachmentsDir, name);
+        return fileSystem.writeFileString(file, "<p>Page</p>").pipe(Effect.as(file));
+      };
+      const storePage = (threadId: ThreadId) =>
+        store(`${createHtmlRenderAttachmentId(threadId)!}.html`);
+      const deleteThread = (threadId: ThreadId) =>
+        orchestrator
+          .dispatch({
+            type: "thread.delete",
+            commandId: CommandId.make(`vm-pages-delete:${threadId}`),
+            threadId,
+          })
+          .pipe(Effect.andThen(worker.drain()));
+      const onDisk = (files: ReadonlyArray<string>) =>
+        Effect.forEach(files, (file) => fileSystem.exists(file));
+
+      const source = yield* createThread("vm-pages-source");
+      const shown = yield* writeHtmlRenderRun({ threadId: source, key: "vm-shown", ordinal: 1 });
+      yield* orchestrator.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("vm-pages-fork"),
+        sourceThreadId: source,
+        targetThreadId: ThreadId.make("vm-pages-fork"),
+        sourcePoint: { type: "run", runId: shown.runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      // VM threads can't be forked yet; this one becomes one after its fork.
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make("vm-pages-isolate"),
+            type: "thread.metadata-updated",
+            threadId: source,
+            occurredAt: now,
+            payload: {
+              ...(yield* orchestrator.getThreadProjection(source)).thread,
+              isolation: "vm",
+            },
+          },
+        ],
+      });
+      const later = yield* writeHtmlRenderRun({ threadId: source, key: "vm-later", ordinal: 2 });
+      // A subagent's or fork's own turn may name a page that was stored for this thread.
+      const elsewhere = createHtmlRenderAttachmentId(source)!;
+      yield* writeHtmlRenderRun({
+        threadId: ThreadId.make("vm-pages-fork"),
+        key: "vm-elsewhere",
+        ordinal: 1,
+        attachmentId: elsewhere,
+      });
+      const unnamed = yield* storePage(source);
+      const upload = yield* store(`${createAttachmentId(source, "html")!}.html`);
+      const neighbor = yield* storePage(yield* createThread("vm-pages-source-2", "vm"));
+      yield* deleteThread(source);
+      assert.deepEqual(
+        yield* onDisk([
+          unnamed,
+          later.pagePath,
+          shown.pagePath,
+          path.join(attachmentsDir, `${elsewhere}.html`),
+          upload,
+          neighbor,
+        ]),
+        [false, false, true, true, true, true],
+      );
+
+      // The names on disk can't tell these two apart, and a host thread has no guest.
+      const shared = yield* createThread("vm-pages:shared", "vm");
+      yield* createThread("vm-pages-shared", "vm");
+      const host = yield* createThread("vm-pages-host");
+      const kept = [yield* storePage(shared), yield* storePage(host)];
+      yield* deleteThread(shared);
+      yield* deleteThread(host);
+      assert.deepEqual(yield* onDisk(kept), [true, true]);
     }),
   );
 
@@ -3034,12 +3159,13 @@ const writeHtmlRenderRun = Effect.fn("test.writeHtmlRenderRun")(function* (input
   readonly threadId: ThreadId;
   readonly key: string;
   readonly ordinal: number;
+  readonly attachmentId?: string;
 }) {
   const eventSink = yield* EventSink.EventSinkV2;
   const now = yield* DateTime.now;
   const runId = RunId.make(`html-fork-run:${input.key}`);
   const messageId = MessageId.make(`html-fork-message:${input.key}`);
-  const attachmentId = createAttachmentId(input.threadId, "html")!;
+  const attachmentId = input.attachmentId ?? createHtmlRenderAttachmentId(input.threadId)!;
   const fileSystem = yield* FileSystem.FileSystem;
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
   const pagePath = (yield* Path.Path).join(attachmentsDir, `${attachmentId}.html`);
@@ -5087,6 +5213,8 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
           project: kind === "new" ? projectId : undefined,
           environment: undefined,
           thread: kind !== "new" ? continuedThreadId : undefined,
+          // F10 Code starts a new step in a VM, and this server has none.
+          launch: kind === "new" ? { workspace: { type: "root" as const } } : undefined,
         };
         yield* store.runStarted({
           runId,
@@ -6960,3 +7088,6 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
     );
   },
 );
+
+import "./runtimeLayer.vm.testkit.ts";
+export { modelSelection, layerProjectDeletionTest };

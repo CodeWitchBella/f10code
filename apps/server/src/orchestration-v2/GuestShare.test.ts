@@ -68,7 +68,6 @@ const setup = Effect.gen(function* () {
     commandId: CommandId.make("open-guest-share"),
     threadId,
     shareId,
-    host: "env.t3.test",
     expiresAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 24 })),
   });
   return orchestrator;
@@ -88,20 +87,27 @@ const sendGuestMessage = (orchestrator: Orchestrator.OrchestratorV2["Service"], 
     creationSource: "web",
   });
 
-it.effect("redeems a guest link once and sends each guest message once, with its turn", () =>
+it.effect("names a guest once and sends each guest message once, with its turn", () =>
   Effect.gen(function* () {
     const orchestrator = yield* setup;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const redeem = (id: string) =>
+    const redeem = (id: string, guestName: string) =>
       orchestrator.dispatch({
         type: "thread.guest-share.redeem",
         commandId: CommandId.make(id),
         threadId,
         shareId,
-        guestName: "Sam",
+        guestName,
       });
-    yield* redeem("redeem-1");
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(redeem("redeem-2"))));
+    // Versions up to 0.1.17 require it, or their thread list stops loading after a downgrade.
+    assert.isNotEmpty((yield* projections.getThread(threadId)).guestShare?.host);
+    yield* redeem("redeem-1", "Sam");
+    yield* redeem("redeem-2", "Eve");
+    assert.deepInclude((yield* projections.getThreadShell(threadId))?.guestShare, {
+      id: shareId,
+      linkOpen: true,
+      guestName: "Sam",
+    });
 
     yield* orchestrator.dispatch({
       type: "thread.guest-message.submit",
@@ -119,7 +125,6 @@ it.effect("redeems a guest link once and sends each guest message once, with its
       commandId: CommandId.make("replace-pending-share"),
       threadId,
       shareId: GuestShareId.make("share:replacement"),
-      host: "env.t3.test",
       expiresAt: DateTime.formatIso(DateTime.add(now, { hours: 24 })),
     });
     assert.isTrue(Exit.isFailure(yield* Effect.exit(replacement)));
@@ -152,7 +157,7 @@ it.effect("redeems a guest link once and sends each guest message once, with its
   }).pipe(Effect.provide(layerTest)),
 );
 
-it.effect("rejects guest messages until the link is redeemed and after archive", () =>
+it.effect("rejects guest messages until the guest has a name and after archive", () =>
   Effect.gen(function* () {
     const orchestrator = yield* setup;
     const projections = yield* ProjectionStore.ProjectionStoreV2;

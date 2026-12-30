@@ -5234,3 +5234,6 @@ it.effect("a wake reads a delegated child's history only to join an open follow-
     assert.lengthOf(yield* tasks, 4);
   }).pipe(Effect.provide(layerTest)),
 );
+
+import "./Orchestrator.control-reads.vm.testkit.ts";
+export { modelSelection, adapter, layerDatabase, layerTest };

@@ -42,6 +42,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import * as EventSink from "./EventSink.ts";
+import { VmForge } from "../vm/VmForge.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -804,6 +805,11 @@ describe("PullRequestSyncReactor", () => {
             settledAt: DateTime.makeUnsafe("2026-08-21T00:00:00.000Z"),
             pullRequests: [makeLink(42)],
           }),
+          // Claimed by a guest whose VM may add no more links, as without a VmForge.
+          makeSyncThread("vm", {
+            isolation: "vm",
+            pullRequests: [makeLink(42, null, { source: "created" })],
+          }),
         ],
         stack: () => Effect.succeed(stack),
       });
@@ -817,6 +823,7 @@ describe("PullRequestSyncReactor", () => {
           [
             [ThreadId.make("one"), { kind: "native", ...stack }],
             [ThreadId.make("settled"), { kind: "native", ...stack }],
+            [ThreadId.make("vm"), { kind: "native", ...stack }],
           ],
         );
         assert.deepStrictEqual(
@@ -979,6 +986,91 @@ describe("PullRequestSyncReactor", () => {
           [[7, "merged"]],
         );
       }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+  it.effect("reads links for a VM thread's commands only as often as its VM may prompt it", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const fixture = yield* makeHarness({
+        threads: [
+          makeSyncThread("in-vm", {
+            isolation: "vm",
+            pullRequests: [makeLink(7, { state: "open" })],
+          }),
+          makeSyncThread("on-host", { pullRequests: [makeLink(9, { state: "open" })] }),
+        ],
+      });
+      const prompts = [true, false, false, false];
+      yield* Effect.gen(function* () {
+        const reactor = yield* startAndSweep(fixture);
+        yield* Ref.set(fixture.summaryCalls, []);
+        const inVm = ThreadId.make("in-vm");
+        yield* Queue.offerAll(fixture.domainEvents, [
+          ...["a", "b", "c"].map((id) => commandRan(inVm, "gh pr merge 7", undefined, id)),
+          runUpdated(inVm, "completed"),
+        ]);
+        // One for each command and the run's end, and one for the only sync they prompt.
+        for (let read = 0; read < 5; read++) yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        yield* Queue.offer(
+          fixture.domainEvents,
+          commandRan(ThreadId.make("on-host"), "gh pr merge 9"),
+        );
+        for (let read = 0; read < 2; read++) yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        assert.deepStrictEqual(
+          (yield* Ref.get(fixture.summaryCalls)).map((call) => call.number),
+          [7, 9],
+        );
+      }).pipe(
+        Effect.provide(fixture.layer),
+        Effect.updateService(VmForge, (forge) => ({
+          ...forge,
+          promptRead: () => Effect.sync(() => prompts.shift() ?? false),
+        })),
+      );
+    }),
+  );
+
+  it.effect("links what a VM thread's command made in any repository, but only so many", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse(NOW));
+      const inVm = ThreadId.make("in-vm");
+      const onHost = ThreadId.make("on-host");
+      const fixture = yield* makeHarness({
+        threads: [makeSyncThread("in-vm", { isolation: "vm" }), makeSyncThread("on-host", {})],
+      });
+      const urls = Array.from(
+        { length: 7 },
+        (_, index) => `https://gitlab.com/other/repo/-/merge_requests/${index + 1}`,
+      );
+      const command = urls.map(() => "glab mr create").join("\n");
+      yield* Effect.gen(function* () {
+        const reactor = yield* startAndSweep(fixture);
+        yield* Queue.offerAll(
+          fixture.domainEvents,
+          // Each thread's merge command marks that its links were made.
+          [inVm, onHost].flatMap((threadId) => [
+            commandRan(threadId, command, urls.join("\n"), "create"),
+            commandRan(threadId, "gh pr merge 1", undefined, "merge"),
+          ]),
+        );
+        yield* Queue.take(fixture.snapshotReads);
+        yield* Queue.take(fixture.snapshotReads);
+        yield* reactor.drain;
+        const links = yield* Ref.get(fixture.linkCommands);
+        const numbers = (threadId: ThreadId) =>
+          links.flatMap((link) => (link.threadId === threadId ? [link.number] : []));
+        assert.deepStrictEqual(numbers(inVm).toSorted(), [1, 3, 4, 5]);
+        assert.lengthOf(numbers(onHost), 7);
+      }).pipe(
+        Effect.provide(fixture.layer),
+        Effect.updateService(VmForge, (forge) => ({
+          ...forge,
+          mayLink: (_threadId, { number }) => Effect.succeed(number !== 2),
+        })),
+      );
     }),
   );
 

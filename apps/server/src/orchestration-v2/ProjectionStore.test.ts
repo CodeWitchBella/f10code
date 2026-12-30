@@ -2315,7 +2315,7 @@ const guestShareLookupUsesAnIndex = Effect.gen(function* () {
               ? null
               : {
                   id: GuestShareId.make(shareId),
-                  host: "guest.example.test",
+                  linkOpen: true,
                   createdAt: DateTime.formatIso(now),
                   expiresAt: DateTime.formatIso(now),
                   guestName: null,
@@ -3775,7 +3775,7 @@ it.effect("a new settlement of a worktree thread queues its settle script in the
     const sql = yield* SqlClient.SqlClient;
     const now = yield* DateTime.now;
     const at = (day: number) => DateTime.makeUnsafe(Date.UTC(2026, 9, day));
-    const create = (name: string, worktreePath: string | null) =>
+    const create = (name: string, worktreePath: string | null, isolation?: "vm") =>
       store.apply(
         threadCreatedEvent(
           `event:settle-script:${name}:created`,
@@ -3783,6 +3783,7 @@ it.effect("a new settlement of a worktree thread queues its settle script in the
             projectId: ProjectId.make("project:a"),
             title: name,
             worktreePath,
+            ...(isolation === undefined ? {} : { isolation }),
             snoozedUntil: null,
           }),
         ),
@@ -3805,10 +3806,13 @@ it.effect("a new settlement of a worktree thread queues its settle script in the
       `;
     yield* create("worktree", "/worktrees/a");
     yield* create("local", null);
+    yield* create("vm", null, "vm");
 
     yield* settle("worktree", 1);
     yield* settle("local", 1);
+    yield* settle("vm", 1);
     assert.deepEqual(yield* queued(), [
+      { threadId: "thread:settle-script:vm", settledAt: DateTime.formatIso(at(1)) },
       { threadId: "thread:settle-script:worktree", settledAt: DateTime.formatIso(at(1)) },
     ]);
 

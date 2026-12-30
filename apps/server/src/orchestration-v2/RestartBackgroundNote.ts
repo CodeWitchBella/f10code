@@ -21,6 +21,8 @@ import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2Pe
 import * as DateTime from "effect/DateTime";
 import { latestRootProviderFailure, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 
+import { isWaitingRunCard, runCardStatus } from "./waitingRunCards.ts";
+
 type Work = OrchestrationV2RestartCancelledBackgroundWork;
 type Attempt = Pick<OrchestrationV2RunAttempt, "id" | "runId">;
 
@@ -755,10 +757,10 @@ export function restartContinuationBlockReason(
   if (waitingRequest) return "runtime-request";
   const waitingSecret = projection.turnItems.some(
     (item) =>
-      item.type === "secret_request" &&
+      isWaitingRunCard(item) &&
       item.runId === source.id &&
-      (item.secretStatus === "pending" ||
-        (item.secretStatus === "cancelled" &&
+      (runCardStatus(item) === "pending" ||
+        (runCardStatus(item) === "cancelled" &&
           item.completedAt !== null &&
           source.completedAt !== null &&
           DateTime.Equivalence(item.completedAt, source.completedAt))),

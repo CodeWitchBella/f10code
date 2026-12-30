@@ -1,4 +1,5 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
+import * as GuestShareReconciler from "../guest/GuestShareReconciler.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
@@ -21,6 +22,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
@@ -75,6 +77,10 @@ import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
+import * as VmBranches from "../vm/VmBranches.ts";
+import * as VmCredentials from "../vm/VmCredentials.ts";
+import * as VmTaskLimitRequests from "../vm/VmTaskLimitRequests.ts";
+import * as VmTaskRaises from "../vm/VmTaskRaises.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
   OrchestrationEventStore.layer,
@@ -197,6 +203,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerProviderAuthServiceProvided,
       layerRunExecutionServiceProvided,
       TurnItemPositionStore.layer,
+      WorktreeSetupTracker.layer,
     ),
   ),
 );
@@ -253,6 +260,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       ProviderSwitchService.layer,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
+      VmTaskRaises.layer,
     ),
   ),
 );
@@ -321,7 +329,17 @@ const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(PeerMcpClient.layer.pipe(Layer.provideMerge(PeerLinks.layer))),
 );
 const layerSecretRequestsProvided = SecretRequests.layer.pipe(
-  Layer.provide(layerThreadManagementProvided),
+  Layer.provide(
+    // Layers memoize by reference, so this is the one that asked.
+    VmCredentials.layer.pipe(
+      Layer.provide(Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, VmBranches.layer)),
+      Layer.provideMerge(layerThreadManagementProvided),
+    ),
+  ),
+);
+const layerVmTaskLimitRequestsProvided = VmTaskLimitRequests.layer.pipe(
+  Layer.provide(Layer.mergeAll(VmTaskRaises.layer, layerThreadManagementProvided)),
+  Layer.provide(ProjectionStore.layer),
 );
 // Cards are shown from /mcp and answered over WebSocket; one instance serializes both.
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
@@ -456,8 +474,12 @@ export const layerProduction = Layer.mergeAll(
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
+  layerVmTaskLimitRequestsProvided,
   layerFeedbackStoreProvided,
-  GuestShareService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
+  GuestShareService.layer.pipe(
+    Layer.provide(GuestShareReconciler.layer),
+    Layer.provide(Layer.merge(layerOrchestratorProvided, layerEventSink)),
+  ),
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
@@ -465,7 +487,20 @@ export const layerProduction = Layer.mergeAll(
   layerAgentSessionImporterProvided,
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
-  Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
+  Layer.provide(
+    ResourceCleanupService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          layerScheduledTaskProvided,
+          ProjectStore.layer,
+          layerEventSink,
+          IdAllocator.layer,
+        ),
+      ),
+    ),
+  ),
+  Layer.provide(VmBranches.layer),
+  Layer.provideMerge(VmTaskRaises.layer),
   Layer.provideMerge(layerLeaves),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
