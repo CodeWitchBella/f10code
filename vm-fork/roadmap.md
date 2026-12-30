@@ -6,17 +6,24 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 ## Next, in order
 
 1. **Rebase onto upstream's v0.1.18.**
-2. **Codex in VM threads.** It needs one app-server per VM, and one login for the proxy to add.
-3. **Agents can control a VM thread's preview.** Previews are for the user only; this lets the thread's
+2. **Test what a VM can do through Zed.** Zed's source suggests that the machine it connects to can start
+   programs on the user's own computer (a project's MCP servers run locally, and the remote side can mark a
+   folder as trusted). Nobody has tried that. **Open VM in Zed** is already on in other builds, so the
+   result decides whether it stays on there too.
+3. **Codex in VM threads.** It needs one app-server per VM, and one login for the proxy to add.
+4. **ACP providers in VM threads.** Each agent has its own login for the proxy to add.
+5. **Agents can control a VM thread's preview.** Previews are for the user only; this lets the thread's
    agent open, read and click in one.
-4. **Run Git in a VM instead of on the host.** Status, diffs, checkpoints, commits, fetches and pushes
+6. **MCP apps in the Linux releases.** They don't show there today: the desktop app and paired devices
+   use the encrypted connection, which doesn't carry them. Asked for on 2026-12-24.
+7. **Run Git in a VM instead of on the host.** Status, diffs, checkpoints, commits, fetches and pushes
    run host Git on project folders that a VM thread's push can change, so every Git feature that runs
    a program (hooks, included config, filters, `core.fsmonitor`) has to be closed one by one. Git in a
    VM would close them together, and a project's hooks could run again for commits made in the app.
    To work out: which VM does it for projects without a running thread, speed on large repositories,
    and how to give it the user's own files, Git identity, signing keys and remote logins. Asked for on
    2026-12-22.
-5. **Machine linking over WebRTC.** Linking is off until then (`MachineLinking` in
+8. **Machine linking over WebRTC.** Linking is off until then (`MachineLinking` in
    `apps/server/src/machineLinking.ts`). Before turning it on, settle VM launches on a linked
    machine: MCP refuses them (`McpToolAccess.routed`), because a peer that predates VM threads would
    start a host worktree, and allowing them needs a peer capability check.
@@ -26,7 +33,6 @@ download-only hosts. They need an API key.
 
 ## Later
 
-- **ACP providers in VM threads.** Each agent has its own login for the proxy to add.
 - **Untested surfaces.** In the Flatpak on Ubuntu, a real Claude turn.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
@@ -67,12 +73,7 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   its own security review first.
 
 - **Open VM in Zed in the Flatpak and the `.deb`.** Off there: the gateway's fence needs a port in the
-  gateway for it. Zed's source also suggests that the machine it connects to can start programs on the
-  user's own computer (a project's MCP servers run locally, and the remote side can mark a folder as
-  trusted). Nobody has tried that. Settle it first, or wait for Zed to change it.
-
-- **MCP apps in the Linux releases.** They don't show there today: the desktop app and paired devices
-  use the encrypted connection, which doesn't carry them. Asked for on 2026-12-24.
+  gateway for it. Wait for the result of the Zed test under Next.
 
 - **Named access presets** for VM threads, like the environments in Claude Code's cloud, on top of
   project defaults and per-thread changes.
