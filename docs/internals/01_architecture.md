@@ -19,6 +19,12 @@ but its renderer follows the same boundary.
 - **Providers (`packages/provider-*`).** Provider-specific protocols and quirks stay behind an
   adapter. Orchestration and clients read capabilities, never provider names. See
   [providers](./03_providers.md).
+- **VM runtime (`packages/vm-firecracker`).** The Firecracker VMs of VM threads and the proxy that
+  is their only way out. The server still owns the thread, its repository and its credentials. See
+  [VM threads](./18_vm-threads.md).
+- **Host files (`packages/host-files`).** The binaries the fork builds with Nix (VM host files,
+  which servers download at first use, and `f10-gateway`, which releases bundle): their manifest,
+  the bundle's sha256 pins and the pinned downloader.
 
 ## Settings ownership
 
@@ -55,6 +61,16 @@ feature must not depend on an old step or its output, and a reader must not trea
 an error. Output that has to last belongs in a message, an attachment, or a row flagged
 `inline_work_output`. The same pass drops a finished step's execution node, because it repeats the
 step's item, so follow a step to its attempt through the item.
+
+## Fork schema
+
+Upstream's migration ids belong to upstream: the migrator skips every id up to the highest
+recorded, and refuses a database whose recorded id has another name, so a fork migration in
+upstream's numbering bricks databases at the next merge. F10-only schema goes in
+[ForkMigrations](../../apps/server/src/persistence/ForkMigrations.ts), with its own ledger
+(`f10_migrations`) and numbering, run after upstream's. A fork migration may only create tables
+and indexes named `f10_*`; it never alters an upstream table. Hang fork data off upstream rows by
+key (as `f10_rtc_devices` does from `auth_sessions`) and write both in one transaction.
 
 ## Turn completion and checkpoints
 

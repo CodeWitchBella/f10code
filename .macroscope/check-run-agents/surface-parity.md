@@ -25,7 +25,7 @@ conclusion: neutral
 
 # Surface parity review
 
-Read `docs/internals/18_client-parity.md` first and hold the PR to it: which clients exist, what may stay on one client, where shared logic lives, and when a capability needs an MCP tool. This check catches a change that reaches some clients and skips another. Unlike the other checks, it reviews the whole PR: what matters is which clients the diff does not touch.
+Read `docs/internals/19_client-parity.md` first and hold the PR to it: which clients exist, what may stay on one client, where shared logic lives, and when a capability needs an MCP tool. This check catches a change that reaches some clients and skips another. Unlike the other checks, it reviews the whole PR: what matters is which clients the diff does not touch.
 
 Read the PR description next. Its **Surfaces** section may give a reason a client is left out. Accept only the reasons the page lists, and only for the omission it names: platform-bound work, or, for a change to an existing feature (never a new one), a client that lacks that feature entirely, which you verify with `browse_code`. A missing **Surfaces** section, a blank, "N/A", a follow-up or stacked-PR link, "deferred", "later", "separate PR", "out of scope", or a reason that names no client and feature is not a reason: flag the omission as if nothing were said.
 

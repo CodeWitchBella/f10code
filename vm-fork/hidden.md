@@ -91,3 +91,37 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **To bring it back:** the desktop app's main process asks the portal for the server, and checks each path
   first, since the server isn't trusted with the user's session.
 - **Where:** `isPortalReachable` in `apps/server/src/process/portalLauncher.ts`.
+
+## Telemetry levels and client error reports
+
+- **What:** T3 Code's **Off**, **Minimal** and **Full** levels in Settings, its notice on the Welcome page, the clients'
+  error reports, and the client details (surface, device, a hashed device ID) on the connection's address.
+- **Why:** F10 Code sends no usage data and no crash reports, so there is no level to choose.
+- **To bring it back:** a server that receives the events, and the user's consent. Then set its address, render
+  `TelemetrySettings` again and start the reporting in `apps/web/src/appInit.tsx`.
+- **Where:** `ingestHost` is empty in `apps/server/src/telemetry/AnalyticsService.ts`, which locks the level to off.
+  `AnalyticsDevice` in `packages/client-runtime/src/platform/capabilities.ts` is off by default.
+
+## A worktree prepared while typing
+
+- **What:** T3 Code's **Fast worktree checkout** prepares a new thread's worktree on Windows and Linux while the first
+  message is being typed.
+- **Why:** threads run in VMs, so it would check out a copy on the host that no thread uses.
+- **To bring it back:** start the VM and its checkout while typing instead.
+- **Where:** the server doesn't announce `createWorktreeAhead` (`apps/server/src/environment/ServerEnvironment.ts`), and
+  the clients don't ask for it.
+
+## Access switches for all environments
+
+- **What:** in **Settings → Sharing & access**, the switches that change every environment at once: device approval, the
+  managed tunnel and the preview tunnel.
+- **Why:** the first two are T3 Connect's. The preview tunnel has its switch on each environment's own page.
+- **To bring it back:** only the preview tunnel's makes sense: add its row to `AccessSettingsSection`.
+- **Where:** `AccessSettingsSection` in `apps/web/src/components/settings`, and the access pages of both mobile apps.
+
+## Rate T3 Code
+
+- **What:** the rows in both mobile apps' settings that open the store to rate the app.
+- **Why:** they rate T3 Code, not F10 Code.
+- **To bring it back:** point them at F10 Code's own listing once it's public.
+- **Where:** removed from the settings screens of `apps/mobile` and `apps/mobile-nitro`.

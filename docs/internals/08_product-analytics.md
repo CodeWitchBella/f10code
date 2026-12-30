@@ -1,5 +1,7 @@
 # Product analytics
 
+**F10 Code sends none of this.** It has no ingest host: [`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts) reports an effective tier of `off`, locked, unless `T3CODE_TELEMETRY_HOST` names one, and the clients leave their analytics fields off the socket URL and never start error reporting. The telemetry settings are [hidden](../../vm-fork/hidden.md#telemetry-levels-and-client-error-reports). The rest of this page is upstream's design, kept because the code is.
+
 The server owns delivery and tier enforcement for usage events. The web and desktop clients also enforce their own tier before sending analytics fields to a host. The mobile apps have no tier on purpose: a phone can connect to several computers and each computer sends the events, so each computer's level decides. Clients never load an analytics browser SDK, and visiting hosted web without an authenticated connection does not count as product use.
 
 ## Identity
@@ -16,8 +18,8 @@ The server owns delivery and tier enforcement for usage events. The web and desk
 - Client dimensions (`surface`, etc.) belong to the event's WebSocket connection, never a
   server-global "current client". Keep client and server dimensions separate, and leave missing
   client metadata unknown rather than backfilling from server properties.
-- Active-use reports count `client.turn.requested` (deduplicated by command ID), not connections
-  (T3 Connect sessions renew hourly).
+- Active-use reports count `client.turn.requested` (deduplicated by command ID), not connections,
+  which reconnect and renew on their own schedule.
 
 ## Tiers, precedence, and fleet sync
 
@@ -46,11 +48,7 @@ The server owns delivery and tier enforcement for usage events. The web and desk
 - **Feedback rides analytics.** `agent.feedback` ([`FeedbackService.ts`](../../apps/server/src/feedback/FeedbackService.ts)) scrubs paths, private values, URL queries, and secret-shaped strings with the [shared scrubber](../../packages/shared/src/telemetryScrub.ts), and attaches bounded conversation text only when the user previews and sends it. The default mode sends a report only after the user approves it; Automatic sends short reports without a card. Reports go out without `installId` or host context. At `off` an approved report stays local and its card settles as not sent. Rate limits and daily dedupe live in [`FeedbackStore.ts`](../../apps/server/src/feedback/FeedbackStore.ts).
 - A declared tool failure reaches the MCP result as its message alone. Its code is only known where the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
 - Delivery backs off on failure and drops batches after bounded retries.
-- Dev-runner servers and servers on CI runners turn telemetry and relay tracing off by default so they do not inflate install counts. An explicit `T3CODE_TELEMETRY_ENABLED=true` or `T3CODE_TELEMETRY_TIER` overrides both defaults; a managed policy that denies telemetry overrides everything.
-
-## Relay traces
-
-- [`relayTracing.ts`](../../packages/shared/src/relayTracing.ts) splits consent into numbered intervals, with one exporter per interval. An interval ends for good when consent is withdrawn, so spans queued or waiting for a retry never leave, also when consent returns before the exporter would have sent them. Call `consent.update()` right after an input of the consent changes.
+- Dev-runner servers and servers on CI runners turn telemetry off by default so they do not inflate install counts. An explicit `T3CODE_TELEMETRY_ENABLED=true` or `T3CODE_TELEMETRY_TIER` overrides both defaults; a managed policy that denies telemetry overrides everything.
 
 ## Rollout and rollback
 

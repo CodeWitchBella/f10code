@@ -49,17 +49,18 @@ Verify every result is 1024×1024 and has the classic macOS safe area: an 824×8
 
 Do not edit the generated PNG or ICO files directly.
 
-## Android launcher artwork
+## Mobile app artwork
 
-Android masks the central 72dp of a 108dp adaptive canvas, so the Icon Composer exports cannot be
-used directly: their rounded-square silhouette gets framed again and the wordmark is cropped. The
-Android artwork is instead rendered from the same Icon Composer SVG sources by
-`vp run icons:export:android`:
+The mobile app carries F10 Code's icons, rendered from `f10/icon.svg` and `f10-nightly/icon.svg` by
+`vp run icons:export:mobile` into `apps/mobile/assets`:
 
-- `apps/mobile/assets/android-icon-foreground.png` and `android-icon-mark.png`: the shared
-  transparent wordmark, sized to stay inside the safe zone for both the adaptive foreground and
-  Android's monochrome themed icon
-- `apps/mobile/assets/android-icon-background-dev.png` and `-nightly.png`: full-bleed variant
-  artwork (blueprint grid and annotations; night sky and clouds). Production uses a solid color.
+- `ios-icon.png`, `ios-icon-nightly.png`, `ios-icon-dev.png`: full-bleed, opaque app icons (iOS
+  rounds the corners itself)
+- `android-icon-foreground.png` and `android-icon-mark.png`: the transparent "f10" glyph, inside the
+  72dp safe zone of Android's 108dp adaptive canvas, also used as the monochrome themed icon
+- `android-icon-background-nightly.png`: the nightly sky without the glyph. Production and
+  development use a solid color.
+- `android-notification-icon.png` and `widget/T3Mark.svg`: the glyph alone for the status bar and
+  the iOS widgets
 
-Rerun the export after changing a layer SVG.
+Rerun the export after changing either `icon.svg`.
