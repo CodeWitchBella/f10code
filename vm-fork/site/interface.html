@@ -3,19 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>One place for the whole job · F10 Code</title>
+    <title>An inbox for Claude's work · F10 Code</title>
     <meta
       name="description"
-      content="Send Claude whatever you need, and check, click and merge the result in the same app. And when a terminal is enough."
+      content="F10 Code is a Linux app for Claude Code. Hand off tasks, each in its own VM, and check them when they're done or need you."
     />
     <link rel="canonical" href="https://f10code.app/interface" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="F10 Code" />
     <meta property="og:url" content="https://f10code.app/interface" />
-    <meta property="og:title" content="Send it. It gets done." />
+    <meta property="og:title" content="An inbox for Claude's work" />
     <meta
       property="og:description"
-      content="One app for the whole job, from your request to the merged pull request."
+      content="Hand off tasks and check them when they're done or need you."
     />
     <meta property="og:image" content="https://f10code.app/img/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -39,15 +39,12 @@
         --red: #aa0000;
         --black: #000000;
         --page: var(--blue);
-        --band: var(--page);
-        --ink: var(--white);
         --accent: var(--yellow);
         --shadow: #00004a;
         --bar: var(--grey);
         --bar-ink: var(--black);
-        --vm: var(--cyan);
-        --vm-ink: var(--black);
-        --terminal: var(--black);
+        --box: var(--black);
+        --code: var(--black);
         --window: var(--grey);
         --window-ink: var(--black);
         --display: "Jersey 10", ui-monospace, monospace;
@@ -58,12 +55,11 @@
         :root {
           --dim: #b4b4b4;
           --page: var(--black);
-          --vm: #004f4f;
-          --vm-ink: var(--white);
-          --terminal: #1a1a1a;
           --shadow: #2e2e2e;
           --bar: #262626;
           --bar-ink: #dddddd;
+          --box: var(--blue);
+          --code: #1a1a1a;
           --window: var(--blue);
           --window-ink: var(--white);
         }
@@ -135,9 +131,9 @@
         text-wrap: balance;
       }
       h1 {
-        margin: 0 0 40px;
-        font-size: min((100vw - 40px) / 3.5, 150px);
-        line-height: 0.8;
+        margin: 0 0 32px;
+        font-size: min((100vw - 40px) / 6.2, 120px);
+        line-height: 0.85;
       }
       h1 span {
         display: block;
@@ -148,8 +144,8 @@
       }
       h2 {
         margin-bottom: 24px;
-        font-size: clamp(46px, 8vw, 88px);
-        line-height: 0.85;
+        font-size: clamp(42px, 6vw, 64px);
+        line-height: 0.9;
       }
       h3 {
         margin-bottom: 8px;
@@ -164,82 +160,46 @@
         max-width: 62ch;
         font-size: 19px;
       }
-      .date {
-        color: var(--yellow);
-      }
       .lede {
         margin-bottom: 0;
       }
       section {
-        position: relative;
-        /* The next band's dithered edge covers the last 32px. */
-        padding: 64px 0 88px;
-        background: var(--band);
-        color: var(--ink);
+        padding: 64px 0;
       }
-      section:not(.intro)::before {
+      section:not(.intro) .wrap::before {
         content: "";
-        position: absolute;
-        inset: -32px 0 auto;
-        height: 32px;
-        pointer-events: none;
-        background: repeating-conic-gradient(var(--band) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+        display: block;
+        margin-bottom: 64px;
+        border-top: 2px solid var(--cyan);
       }
-      #decide {
-        --band: var(--black);
-        --shadow: #2e2e2e;
-      }
-      #send {
-        --band: var(--yellow);
-        --ink: var(--black);
-        --accent: var(--black);
-      }
-      #work {
-        --band: var(--vm);
-        --ink: var(--vm-ink);
-        --accent: var(--vm-ink);
-        --shadow: rgb(0 0 0 / 0.4);
-      }
-      #check {
-        --band: var(--grey);
-        --ink: var(--black);
-        --accent: var(--blue);
-        --shadow: #8a8a8a;
-      }
-      @media (prefers-color-scheme: dark) {
-        #decide {
-          --band: var(--blue);
-          --shadow: #00004a;
-        }
-        #check {
-          --band: #262626;
-          --ink: var(--white);
-          --accent: var(--yellow);
-          --terminal: var(--black);
-          --shadow: #111111;
-        }
+      section:not(.intro) {
+        padding-top: 0;
       }
       .intro {
-        padding: 56px 0 96px;
-      }
-      h1 {
-        margin-bottom: 32px;
-        font-size: min((100vw - 40px) / 4.9, 178px);
+        padding-top: 56px;
       }
 
-      .two {
+      .points {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 40px 56px;
         margin-top: 40px;
       }
-      .two h3 {
-        color: var(--accent);
+      .points h3 {
+        color: var(--yellow);
       }
-      .two p:last-child {
+      .points p:last-child {
         margin-bottom: 0;
       }
-
+      .points .lede {
+        margin-bottom: 16px;
+      }
+      .points .card.ask {
+        background: var(--box);
+      }
+      .points .shadow {
+        margin-bottom: 36px;
+      }
       /* The app, drawn in text mode. The radio buttons pick the thread; it works without scripts. */
       .app {
         --fill: var(--window);
@@ -273,6 +233,20 @@
         margin: 0;
         opacity: 0;
         cursor: pointer;
+      }
+      .threads .group {
+        margin: 0;
+        padding: 0 14px;
+        font-size: 14px;
+      }
+      .threads .group:not(:first-child) {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid;
+      }
+      .threads .row {
+        margin: 0;
+        padding: 4px 14px;
       }
       .threads b,
       .threads small {
@@ -358,7 +332,7 @@
       .steps {
         margin: 0;
         padding: 20px 28px 20px 60px;
-        background: var(--black);
+        background: var(--box);
         color: var(--white);
       }
       .steps li {
@@ -370,6 +344,21 @@
       }
       .steps b {
         color: var(--yellow);
+      }
+      .times {
+        margin: 0;
+        padding: 12px 28px;
+        background: var(--box);
+        color: var(--white);
+      }
+      .times div {
+        padding: 12px 0;
+      }
+      .times dt {
+        color: var(--yellow);
+      }
+      .times dd {
+        margin: 0;
       }
       .card strong {
         color: var(--yellow);
@@ -401,7 +390,7 @@
         margin: 0;
         padding: 16px 0;
         overflow-x: auto;
-        background: var(--black);
+        background: var(--code);
         color: var(--grey);
         font: 15px/1.7 var(--mono);
       }
@@ -443,13 +432,6 @@
         color: var(--black);
         font-size: 14px;
       }
-      #check .browser .bar {
-        background: var(--black);
-        color: var(--white);
-      }
-      #check .shadow {
-        margin-bottom: 36px;
-      }
       .browser .doc {
         padding: 20px 24px 24px;
         font-family: system-ui, sans-serif;
@@ -475,35 +457,20 @@
         margin-right: -14px;
       }
 
-      .doors {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px;
-        margin: 32px 0;
-        padding: 0;
-        list-style: none;
-      }
-      .doors li {
-        padding: 12px 22px;
-        background: var(--black);
-        color: var(--white);
-        font: 32px/1 var(--display);
-      }
       .qa {
         margin-top: 40px;
-        border-bottom: 2px solid var(--cyan);
+        border-bottom: 1px solid var(--cyan);
       }
       .qa > div {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
         gap: 12px 40px;
         padding: 28px 0;
-        border-top: 2px solid var(--cyan);
+        border-top: 1px solid var(--cyan);
       }
       .qa h3 {
         margin: 0;
         color: var(--yellow);
-        font-size: 40px;
       }
       .qa p:last-child {
         margin: 0;
@@ -537,11 +504,6 @@
       .btn:active {
         transform: translate(6px, 6px);
         box-shadow: none;
-      }
-      .wrong {
-        margin: 56px 0 0;
-        text-align: center;
-        color: var(--dim);
       }
       .keys {
         position: sticky;
@@ -587,12 +549,15 @@
       }
       @media (max-width: 760px) {
         section {
-          padding: 48px 0 72px;
+          padding-bottom: 48px;
+        }
+        section:not(.intro) .wrap::before {
+          margin-bottom: 48px;
         }
         .intro {
-          padding: 40px 0 72px;
+          padding-top: 40px;
         }
-        .two,
+        .points,
         .qa > div,
         .app {
           grid-template-columns: minmax(0, 1fr);
@@ -635,16 +600,21 @@
       <section class="intro">
         <div class="wrap">
           <h1>
-            <span>Send it.</span> <span><em>It gets done.</em></span>
+            <span>An inbox for</span> <span><em>Claude's work</em></span>
           </h1>
           <p class="lede">
-            F10 Code is one place for the whole job. Send Claude whatever you need, from your desk
-            or your phone. It does the work in a VM, and the result comes back to the same window,
-            ready to read, click through or merge.
+            F10 Code is a Linux app for Claude Code. Give Claude a task and do something else. When
+            it's done or has a question, it comes back to the top of the list. Check it, answer or
+            settle it, and go to the next one.
           </p>
-          <div class="app" role="group" aria-label="Four example requests and their results">
-            <p class="title">Four requests, one window</p>
+          <div
+            class="app"
+            role="group"
+            aria-label="An example thread list with four threads to go through"
+          >
+            <p class="title">Threads</p>
             <fieldset class="threads" aria-label="Pick a thread">
+              <p class="group">Active</p>
               <label
                 ><input type="radio" name="thread" id="t-pr" checked /><b>Fix the CSV export</b
                 ><small>pull request ready</small></label
@@ -661,6 +631,10 @@
                 ><input type="radio" name="thread" id="t-login" /><b>Sync with billing</b
                 ><small>needs a login</small></label
               >
+              <p class="group">Working</p>
+              <p class="row"><b>Update dependencies</b><small>running the tests</small></p>
+              <p class="group">Settled</p>
+              <p class="row"><b>Rename the config file</b><small>merged</small></p>
             </fieldset>
             <div class="pane p-pr">
               <p class="you">
@@ -720,90 +694,99 @@
               </div>
               <p>Claude can use the login on that host, but never sees it.</p>
             </div>
-            <p class="so">Pick a request. It's a drawing, so the buttons inside don't work.</p>
+            <p class="so">
+              Pick an active thread. It's a drawing, so the buttons inside don't work.
+            </p>
           </div>
         </div>
       </section>
 
-      <section id="send">
+      <section id="hand-off">
         <div class="wrap">
-          <h2>Send it however you have it</h2>
+          <h2>Hand it off and look away</h2>
           <p class="lede">
-            A sentence, a screenshot, a log, a PDF, a spreadsheet. Drop it in and say what you want.
-            You don't have to turn it into a neat prompt first.
+            Claude works in a VM, without your files or logins. So it doesn't ask before every
+            command, and you don't have to sit and watch.
           </p>
-          <ul class="doors">
-            <li>Desktop app</li>
-            <li>Browser</li>
-            <li>Android app</li>
-          </ul>
-          <div class="two">
+          <div class="points">
             <div>
-              <h3>Or just say it</h3>
+              <h3>Start the next one</h3>
               <p>
-                Press the microphone and talk. Your words land in the message, so you can fix them
-                before you send.
+                Each task gets a VM and a Git branch of its own. Files, ports and databases don't
+                clash, even with several tasks in the same project.
               </p>
             </div>
             <div>
-              <h3>Don't wait for your turn</h3>
+              <h3>Send it as it is</h3>
               <p>
-                Thought of something else? Send it while Claude is still working, and it takes that
-                into account. You can also queue it for later, or start another thread for a
-                separate job.
+                Type it or say it. Add a screenshot, a log or a PDF. Thought of something else? Send
+                another message while Claude works.
               </p>
             </div>
             <div>
-              <h3>Pick it up elsewhere</h3>
+              <h3>Put it on a schedule</h3>
               <p>
-                Every device shows the same threads. The computer with the VMs has to stay on, but
-                if that's <a href="/#server">a server</a>, you can close your laptop.
-                <a href="/remote">How the connection works</a>.
+                Some work is the same every week. Write it down once, and each run starts in a VM. A
+                check that finds nothing settles by itself, so you only see the ones that found
+                something.
               </p>
             </div>
-            <div>
-              <h3>Send it once, get it every week</h3>
-              <p>
-                Put a request on a schedule, like updating dependencies every Monday. Each run gets
-                a VM too.
-              </p>
-            </div>
+            <dl class="times shadow">
+              <div>
+                <dt>Every Monday, 7:00</dt>
+                <dd>Update the dependencies and open a pull request</dd>
+              </div>
+              <div>
+                <dt>Every day, 8:30</dt>
+                <dd>Look for new failures in last night's tests</dd>
+              </div>
+              <div>
+                <dt>Tomorrow, 9:00</dt>
+                <dd>Remove the old feature flag</dd>
+              </div>
+            </dl>
           </div>
         </div>
       </section>
 
-      <section id="work">
+      <section id="come-back">
         <div class="wrap">
-          <h2>It does the whole job</h2>
-          <div class="two">
+          <h2>It comes back when it needs you</h2>
+          <p class="lede">
+            Threads that are still running wait in their own part of the list. A thread moves back
+            to the top when it's done, fails or has a question.
+          </p>
+          <div class="points">
             <div>
-              <p class="lede">
-                Claude has a computer of its own to work on, so it doesn't stop to ask before every
-                command. You don't set up a branch, copy errors back and forth or keep an eye on CI.
+              <div
+                class="card shadow"
+                role="img"
+                aria-label="A blocked request to paste.evil.example"
+              >
+                <p><strong>Network request blocked</strong></p>
+                <p>paste.evil.example</p>
+                <span class="fake">Allow host</span>
+              </div>
+              <h3>A host it can't reach</h3>
+              <p>
+                F10 Code blocks requests to hosts you haven't allowed and shows you the real address
+                in the thread. Allow it, or leave it blocked.
               </p>
             </div>
-            <ol class="steps shadow">
-              <li>Starts a VM with your project in it</li>
-              <li>Writes the code and runs the tests</li>
-              <li>Pushes a branch and opens a pull request</li>
-              <li>Waits for the checks, and gets back to work if one fails</li>
-              <li><b>You</b> review it and merge</li>
-            </ol>
-          </div>
-          <div class="two">
             <div>
-              <h3>Too big for one?</h3>
+              <div
+                class="card ask shadow"
+                role="img"
+                aria-label="A request for a credential for api.billing.example"
+              >
+                <p><strong>Code in this VM asks for a credential</strong></p>
+                <p>api.billing.example</p>
+                <span class="fake main">Give to this VM</span><span class="fake">Decline</span>
+              </div>
+              <h3>A login it needs</h3>
               <p>
-                Claude can split a job between subagents, each on its own branch or in its own VM,
-                and put the results together. You can open each one and see what it's doing.
-              </p>
-            </div>
-            <div>
-              <h3>Where it stops</h3>
-              <p>
-                Ask Claude to open the pull request and see it through the checks, and it does.
-                Merging is yours, and you can do that in the app too. This works with GitHub.
-                Elsewhere, Claude pushes the branch and you take it from there.
+                Paste the key into the app, not the chat. F10 Code adds it to requests for that
+                host, outside the VM. Claude can use it but never sees it.
               </p>
             </div>
           </div>
@@ -814,10 +797,10 @@
         <div class="wrap">
           <h2>Check it right there</h2>
           <p class="lede">
-            Done doesn't mean right. So the result opens beside the chat, and what you'd like
-            changed goes back the same way.
+            Claude says it's done. Is it? The diff, the page and the files open beside the
+            conversation, so you can look without switching windows.
           </p>
-          <div class="two">
+          <div class="points">
             <div>
               <div class="code shadow" role="img" aria-label="A diff with a comment on one line">
                 <span>&nbsp;&nbsp;export function toCsv(rows) {</span
@@ -828,10 +811,10 @@
                 <span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.map(toLine).join("\n");</span
                 ><span>&nbsp;&nbsp;}</span>
               </div>
-              <h3>Read the change</h3>
+              <h3>Comment on the code</h3>
               <p>
-                Every turn that changes files has a diff. Select the lines you don't like and write
-                what's wrong. Your comments from all the files go to Claude in one message.
+                Select lines in the diff and write what's wrong. Your comments from all the files go
+                to Claude in one message.
               </p>
             </div>
             <div>
@@ -861,116 +844,148 @@
               </div>
               <h3>Try the page</h3>
               <p>
-                Open the VM's dev server and click around. The tests can pass with the total out of
-                line, and you notice that by looking. There's no port to forward.
+                Open the dev server running in the VM and click around. You don't have to forward a
+                port. Here the total is out of line, which a test can easily miss.
               </p>
             </div>
             <div>
-              <h3>See the answer</h3>
+              <h3>Look at the chart</h3>
               <p>
-                Not every job ends in code. Claude can put a chart, a diagram or a mockup right in
-                the chat. Images, PDFs and videos from the VM open there too.
+                Ask which plan sells best and Claude can answer with a chart. Diagrams, mockups,
+                images and PDFs show up in the thread too.
               </p>
             </div>
             <div>
-              <h3>Still use your own tools</h3>
+              <h3>Open a terminal</h3>
               <p>
-                It's an ordinary Git branch. Review it on GitHub, or fetch it and open it in the
-                editor you like.
+                Every VM has one, in the folder Claude works in. Run the tests yourself, or
+                <a href="/isolation">try to break out</a>.
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      <section id="decide">
+      <section id="settle">
         <div class="wrap">
-          <h2>It asks when it matters</h2>
-          <div class="two">
-            <div>
-              <p class="lede">
-                Claude is locked in a VM, and the app stands outside it. When something needs to get
-                in or out, you answer in the same thread.
-              </p>
-            </div>
-            <div class="card">
-              <p><strong>Network request blocked</strong></p>
-              <p>paste.evil.example</p>
-              <span class="fake">Allow host</span>
-            </div>
-          </div>
-          <div class="two">
-            <div>
-              <h3>A blocked host</h3>
-              <p>
-                When Claude, or a script it ran, tries to reach a host you haven't allowed, F10 Code
-                stops it and shows you the address the request was really for. Allow the host, or
-                leave it blocked.
-              </p>
-            </div>
-            <div>
-              <h3>A login</h3>
-              <p>
-                Claude can ask for a login for a host you've allowed. You paste it into the app, not
-                the chat, and F10 Code adds it to requests outside the VM. The reason on the card is
-                the agent's own words, so go by the host.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section id="terminal">
-        <div class="wrap">
-          <h2>When a terminal is enough</h2>
+          <h2>Settle it and move on</h2>
           <p class="lede">
-            Claude Code works well in one. If you don't want VMs, you may not need us.
+            You open a thread to finish with it. Answer the question, ask for a change or merge the
+            pull request, then go to the next one.
           </p>
+          <div class="points">
+            <div>
+              <h3>From request to merge</h3>
+              <p>
+                Claude can push its branch, open a pull request on GitHub and wait for the checks.
+                If one fails, it reads the log and fixes the problem. You review and merge, in the
+                app or on GitHub.
+              </p>
+              <p>On other Git hosts it pushes the branch, and you open the pull request.</p>
+            </div>
+            <ol class="steps shadow">
+              <li>Claude writes the code and runs the tests</li>
+              <li>It opens a pull request</li>
+              <li>It waits for the checks and fixes what fails</li>
+              <li><b>You</b> review and merge</li>
+              <li>The thread settles by itself</li>
+            </ol>
+            <div>
+              <h3>Settled threads stay out of the way</h3>
+              <p>
+                They move to the bottom, where you can still find them by title, branch or anything
+                written in them. Send a message and the thread is open again.
+              </p>
+            </div>
+            <div>
+              <h3>Not now? Snooze it</h3>
+              <p>It comes back at the time you pick, or earlier if Claude has a question.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="devices">
+        <div class="wrap">
+          <h2>Bring the list with you</h2>
+          <p class="lede">
+            There's a desktop app for Linux and an app for Android, and it works in a browser. They
+            all show the same threads.
+          </p>
+          <div class="points">
+            <div>
+              <h3>Close your laptop</h3>
+              <p>
+                Run F10 Code on <a href="/#server">a server</a> and the work goes on without you.
+                Without a server, the computer with the VMs has to stay on.
+              </p>
+            </div>
+            <div>
+              <h3>Connect without an account</h3>
+              <p>
+                Pair your devices once. The connection between them is encrypted end to end.
+                <a href="/remote">How it works, and on which networks</a>.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="questions">
+        <div class="wrap">
+          <h2>Questions</h2>
           <div class="qa">
             <div>
-              <h3>Can't Claude Code show many sessions?</h3>
+              <h3>Can't a terminal show many sessions?</h3>
               <p>
                 It can. <a href="https://code.claude.com/docs/en/agent-view">claude agents</a> lists
-                them on one screen, with the ones that need you on top. A list alone is no reason to
-                switch. The page, the chart and the pull request beside it might be.
-              </p>
-            </div>
-            <div>
-              <h3>Doesn't Claude have an app?</h3>
-              <p>
-                <a href="https://code.claude.com/docs/en/desktop">It does</a>, also with diffs you
-                can comment on and a preview of your app. Claude can even click through that preview
-                itself, which it can't do in ours yet. But its local sessions run right on your
-                computer, and we want each one in a VM.
-                <a href="https://code.claude.com/docs/en/desktop-linux">On Linux</a> it's in beta,
-                for Ubuntu and Debian.
-              </p>
-            </div>
-            <div>
-              <h3>Do I lose the terminal?</h3>
-              <p>
-                No. Each thread can open one in its VM, in the same folder Claude works in. Run the
-                tests, look around, or <a href="/isolation">try to break out</a>.
+                them and shows which need you. F10 Code puts the diff, the page and the pull request
+                beside each one, and runs each in a VM. You can also open a terminal in every VM.
               </p>
             </div>
             <div>
               <h3>Is it still Claude Code?</h3>
               <p>
-                Yes, the real one from Anthropic, with your own Claude subscription or API key. We
-                only replace the screen.
+                Yes, the real one from Anthropic, with your own Claude subscription or API key. Your
+                CLAUDE.md, skills and plugins come along. Your settings.json doesn't.
+              </p>
+            </div>
+            <div>
+              <h3>What do I need?</h3>
+              <p>
+                A Linux computer that can run VMs, and a project in Git.
+                <a href="/#install">Install it</a>, and the app tells you if something is missing.
+              </p>
+            </div>
+            <div>
+              <h3>What if Claude misunderstands me?</h3>
+              <p>
+                On desktop or in a browser, edit your earlier message and continue from there. You
+                can keep the changes to the files, or undo them too.
+              </p>
+            </div>
+            <div>
+              <h3>How is it different from Claude's own app?</h3>
+              <p>
+                <a href="https://code.claude.com/docs/en/desktop">Claude's app</a> has diffs and
+                previews too. Its local sessions run right on your computer. Here, each one runs in
+                a VM.
               </p>
             </div>
             <div>
               <h3>Did you make all this?</h3>
               <p>
-                No. Most of the interface comes from <a href="https://t3.codes">T3 Code</a>, a
-                popular open-source app for coding agents. We added the VMs, and the parts of the
-                app that hold the door. <a href="/differences">See how they differ</a>.
+                No. Most of the interface comes from <a href="https://t3.codes">T3 Code</a>, an
+                open-source app for coding agents. Its maker Theo
+                <a href="https://x.com/theo/status/2079892861689254129"
+                  >calls the thread list an inbox</a
+                >, and we agree. We added the VMs and the controls around them.
+                <a href="/differences">See the differences</a>.
               </p>
             </div>
           </div>
           <p class="checked">
-            Claude's own apps checked against Anthropic's docs in December 2026.
+            Claude Code and Claude's app checked against Anthropic's docs in December 2026.
           </p>
           <div class="ctas">
             <a class="btn primary" href="/#install">Install F10 Code</a
@@ -988,11 +1003,12 @@
       </div>
     </footer>
     <nav class="keys" aria-label="Sections">
-      <a href="#send"><kbd>1</kbd><span>Send</span></a>
-      <a href="#work"><kbd>2</kbd><span>Work</span></a>
+      <a href="#hand-off"><kbd>1</kbd><span>Hand off</span></a>
+      <a href="#come-back"><kbd>2</kbd><span>Come back</span></a>
       <a href="#check"><kbd>3</kbd><span>Check</span></a>
-      <a href="#decide"><kbd>4</kbd><span>Decide</span></a>
-      <a href="#terminal"><kbd>5</kbd><span>Terminal</span></a>
+      <a href="#settle"><kbd>4</kbd><span>Settle</span></a>
+      <a href="#devices"><kbd>5</kbd><span>Devices</span></a>
+      <a href="#questions"><kbd>6</kbd><span>Questions</span></a>
       <a href="/#install"><kbd>F10</kbd><span>Install</span></a>
     </nav>
     <script>
