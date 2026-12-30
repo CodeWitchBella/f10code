@@ -84,6 +84,7 @@ import {
 } from "./features/threads/ThreadRouteScreen";
 import { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
 import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
+import { OFFERS_WRAPPED } from "@t3tools/shared/distribution";
 import { WrappedRouteScreen } from "./features/wrapped/WrappedRouteScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
@@ -999,7 +1000,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     Wrapped: createNativeStackScreen({
       screen: WrappedRouteScreen,
-      linking: "wrapped",
+      ...(OFFERS_WRAPPED ? { linking: "wrapped" } : {}),
       options: modalRoute({ header: "none" }),
     }),
     Connections: createNativeStackScreen({

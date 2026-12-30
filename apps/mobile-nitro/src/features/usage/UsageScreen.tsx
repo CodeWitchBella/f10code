@@ -16,6 +16,7 @@ import {
   makeWindow,
 } from "@t3tools/shared/usageFormat";
 import { formatCacheSavings, usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
+import { OFFERS_WRAPPED } from "@t3tools/shared/distribution";
 import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
 import { collectExternalUsageLinks } from "@t3tools/shared/usageLimitsCopy";
 import {
@@ -281,49 +282,51 @@ export function UsageScreen() {
       </Text>,
     );
 
-  add(
-    "wrapped",
-    <View layout={{ paddingBottom: 12 }}>
-      <Pressable
-        onPress={() => navigation.navigate("Wrapped")}
-        layout={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingLeft: 16,
-          paddingRight: 16,
-          paddingTop: 14,
-          paddingBottom: 14,
-          gap: 12,
-        }}
-        style={{
-          background: theme.groupedCard,
-          cornerRadius: 24,
-          cornerCurve: "continuous",
-        }}
-      >
-        <View layout={{ flex: 1, gap: 2 }}>
-          <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Text fontSize={12} fontWeight="semibold" color={theme.primary}>
-              {m(msg("Wrapped 2026"))}
+  if (OFFERS_WRAPPED) {
+    add(
+      "wrapped",
+      <View layout={{ paddingBottom: 12 }}>
+        <Pressable
+          onPress={() => navigation.navigate("Wrapped")}
+          layout={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingLeft: 16,
+            paddingRight: 16,
+            paddingTop: 14,
+            paddingBottom: 14,
+            gap: 12,
+          }}
+          style={{
+            background: theme.groupedCard,
+            cornerRadius: 24,
+            cornerCurve: "continuous",
+          }}
+        >
+          <View layout={{ flex: 1, gap: 2 }}>
+            <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Text fontSize={12} fontWeight="semibold" color={theme.primary}>
+                {m(msg("Wrapped 2026"))}
+              </Text>
+              {isWrappedUnopened ? (
+                <View
+                  layout={{ width: 8, height: 8 }}
+                  style={{ background: theme.primary, cornerRadius: 4 }}
+                />
+              ) : null}
+            </View>
+            <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
+              {m(msg("See your year across connected machines"))}
             </Text>
-            {isWrappedUnopened ? (
-              <View
-                layout={{ width: 8, height: 8 }}
-                style={{ background: theme.primary, cornerRadius: 4 }}
-              />
-            ) : null}
           </View>
-          <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
-            {m(msg("See your year across connected machines"))}
+          <Text fontSize={14} fontWeight="medium" color={theme.tertiary}>
+            ›
           </Text>
-        </View>
-        <Text fontSize={14} fontWeight="medium" color={theme.tertiary}>
-          ›
-        </Text>
-      </Pressable>
-    </View>,
-  );
+        </Pressable>
+      </View>,
+    );
+  }
 
   const viewBlock = useMemo(
     () => (

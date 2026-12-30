@@ -36,6 +36,7 @@ import {
   rankMessageMatches,
   threadRecentUse,
 } from "@t3tools/shared/paletteSearch";
+import { OFFERS_WRAPPED } from "@t3tools/shared/distribution";
 import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@t3tools/shared/textDirection";
 import { T3UIKit } from "app-t3uikit";
@@ -501,13 +502,17 @@ function OpenCommandPaletteContent() {
         searchTerms: ["widget"],
         run: () => openAppLink({ kind: "settings", screen: { name: "HomeWidgets" } }),
       },
-      {
-        key: "wrapped",
-        kind: "action",
-        title: m(msg("Open Wrapped 2026")),
-        searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
-        run: () => openTabDetail("UsageTab", "Wrapped"),
-      },
+      ...(OFFERS_WRAPPED
+        ? ([
+            {
+              key: "wrapped",
+              kind: "action",
+              title: m(msg("Open Wrapped 2026")),
+              searchTerms: ["wrapped", "year", "recap", "review", "stats", "share"],
+              run: () => openTabDetail("UsageTab", "Wrapped"),
+            },
+          ] as const)
+        : []),
       {
         key: "usage",
         kind: "action",

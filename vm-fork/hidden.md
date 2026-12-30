@@ -125,3 +125,14 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **Why:** they rate T3 Code, not F10 Code.
 - **To bring it back:** point them at F10 Code's own listing once it's public.
 - **Where:** removed from the settings screens of `apps/mobile` and `apps/mobile-nitro`.
+
+## Wrapped
+
+- **What:** T3 Code's year in review: the gift in the sidebar, the card on **Usage** in the mobile apps, **Open Wrapped 2026** in
+  the command palette, `/wrapped` in the composer, and the page's address and link.
+- **Why:** its ranking compares with T3 Code's users, which our renaming would call F10 Code's. The start page and the
+  card people share carry T3's logo. It counts only prompts from before 2026-12-22, so a new user has no year to see.
+- **To bring it back:** F10 Code's own logo, no ranking (F10 Code collects no usage data to rank with) or one that says it
+  is T3 Code's, and a new year's dates. Take upstream's fixes first, generate the mobile bundle again, and restore its section in
+  `docs/user/usage.md`.
+- **Where:** `OFFERS_WRAPPED` in `packages/shared/src/distribution.ts`, which every client checks.

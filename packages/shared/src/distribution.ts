@@ -140,6 +140,12 @@ export const APP_LINK_PROTOCOL = /^(?:f10code|t3code)(?:-[a-z]+)?:$/;
 /** Upstream's command where it opens a quoted string or code span: `t3 up`, "t3 pair", `t3`. */
 const UPSTREAM_CLI_REFERENCE = new RegExp(`(?<=[\`"'])${UPSTREAM_CLI_COMMAND}(?= |\\\\?\`)`, "g");
 
+/**
+ * Upstream's year in review. Its ranking describes T3 Code's users and its card carries T3's logo;
+ * see vm-fork/hidden.md.
+ */
+export const OFFERS_WRAPPED: boolean = false;
+
 /** Replaces upstream's product name and command in user-facing text. */
 export const withProductName = (text: string): string =>
   text

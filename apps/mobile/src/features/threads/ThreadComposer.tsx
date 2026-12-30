@@ -27,6 +27,7 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
+import { OFFERS_WRAPPED } from "@t3tools/shared/distribution";
 import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
@@ -517,7 +518,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
     onOpenModelPicker: settingsSheetPresentation.open,
-    onOpenWrapped: () => (navigation as { navigate: (name: string) => void }).navigate("Wrapped"),
+    ...(OFFERS_WRAPPED
+      ? {
+          onOpenWrapped: () =>
+            (navigation as { navigate: (name: string) => void }).navigate("Wrapped"),
+        }
+      : {}),
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
