@@ -3,9 +3,10 @@
 # guest agent runs commands as root). `run <name>` runs one script from stdin, as root in a root
 # that is an overlay over the image, keeping what it changes on the scratch disk: the next `run`
 # goes on from there. It starts in /workspace, which holds only the files the project copies, with
-# the agent's home as its own, so that caches are where the agent's tools look. `capture` writes the
-# changes as squashfs onto the output drive (vde) and prints its length: the host only cuts the
-# drive's file to it and never reads it.
+# the agent's home as its own, so that caches are where the agent's tools look, and a command that
+# fails ends it, or a setup without what failed would be shared. `capture` writes the changes as
+# squashfs onto the output drive (vde) and prints its length: the host only cuts the drive's file to
+# it and never reads it.
 set -eu
 CHANGES=/mnt/data/t3-setup
 ROOT=/mnt/t3-root
@@ -38,7 +39,7 @@ run)
     mount --bind /workspace "$2/workspace"
     cp "$1/script.sh" "$2/tmp/t3-setup.sh"
     echo "==> $3"
-    exec chroot "$2" /bin/bash -c "cd /workspace && exec bash /tmp/t3-setup.sh"
+    exec chroot "$2" /bin/bash -c "cd /workspace && exec bash -e /tmp/t3-setup.sh"
   ' sh "$CHANGES" "$ROOT" "${2:-setup}"
   # Every thread mounts this folder as the lower layer of its home.
   if [ ! -d "$AGENT_HOME" ] || [ -L "$AGENT_HOME" ]; then

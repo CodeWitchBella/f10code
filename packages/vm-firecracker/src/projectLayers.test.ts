@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -269,6 +270,7 @@ describe("project layers", () => {
         // What each setup ran, and every path in the folder it ran in.
         const runs: Array<string> = [];
         let failing = false;
+        const contents: Array<string> = [];
         const setup = (image: string): ProjectLayerSetup => ({
           image,
           run: ({ workspace, scripts, output }) =>
@@ -277,9 +279,21 @@ describe("project layers", () => {
                 ChildProcess.make("unsquashfs", ["-l", "-d", "", workspace], { stderr: "ignore" }),
               );
               const files = listed.split("\n").filter((line) => line.startsWith("/"));
+              if (files.includes("/.gitattributes")) {
+                contents.push(
+                  yield* spawner.string(
+                    ChildProcess.make("unsquashfs", ["-cat", workspace, "a.lock"]),
+                  ),
+                );
+              }
               runs.push([...scripts.map(({ script }) => script), ...files].join("|"));
               if (failing) {
-                return yield* new ProjectLayerError({ step: "setup", exitCode: 2, output: "no\n" });
+                return yield* new ProjectLayerError({
+                  step: "setup",
+                  setupProblem: "script-failed",
+                  exitCode: 2,
+                  output: "no\n",
+                });
               }
               yield* fs.writeFileString(output, `${image} ${runs.length}`);
             }).pipe(Effect.catchTags({ PlatformError: Effect.die })),
@@ -430,6 +444,39 @@ describe("project layers", () => {
         const linked = yield* link({ start: yield* commit({}) }).pipe(Effect.flip);
         assert.include(linked.message, "must be a regular file");
 
+        // On a disk whose own branch is gone, the file is the default branch's.
+        const fallback = { start: undefined, defaultBranch: invalid, existingDisk: true };
+        const refusedDefault = yield* link(fallback).pipe(Effect.flip);
+        assert.include(refusedDefault.message, ".f10code.yaml on the default branch:");
+        // A copied .gitattributes changes no file: others could make one many times larger.
+        yield* fs.remove(path.join(project, ".f10code.yaml"));
+        const encoded = yield* commit({
+          ".gitattributes": "* ident eol=crlf",
+          "a.lock": "$Id$\n",
+        });
+        runs.length = 0;
+        contents.length = 0;
+        yield* link({ start: encoded, settings: { copy: ["a.lock", ".gitattributes"], run: "x" } });
+        assert.deepEqual(runs, ["x|/.gitattributes|/a.lock"]);
+        assert.deepEqual(contents, ["$Id$\n"]);
+        // A few small trees that repeat each other name more files than Git can hold in memory.
+        let tree = (yield* git(["rev-parse", "HEAD^{tree}"])).stdout.trim();
+        for (let depth = 0; depth < 10; depth++) {
+          const entries = Array.from(
+            { length: 30 },
+            (_, index) => `040000 tree ${tree}\tf${index}\n`,
+          );
+          const mktree = ChildProcess.make("git", ["-C", project, "mktree"], {
+            stdin: Stream.encodeText(Stream.make(entries.join(""))),
+          });
+          tree = (yield* spawner.string(mktree)).trim();
+        }
+        const bomb = (yield* git(["commit-tree", tree, "-m", "bomb"])).stdout.trim();
+        const refusedBomb = yield* link({ start: bomb, settings: { copy: ["**"], run: "x" } }).pipe(
+          Effect.flip,
+        );
+        assert.include(refusedBomb.message, "too many files");
+
         // A failed setup replaces nothing: the thread keeps the image it had.
         failing = true;
         const failed = yield* link({
@@ -438,6 +485,7 @@ describe("project layers", () => {
           target: shared!.target,
         }).pipe(Effect.flip);
         assert.include(failed.message, "The project's VM setup failed (exit code 2).");
+        assert.include(failed.message, "No file to copy matched: gone\nno");
         assert.equal((yield* inodeOf(shared!.target)).ino, shared?.ino);
         failing = false;
 

@@ -49,6 +49,12 @@ const MAX_COPIED_MIB = 100;
 // A branch chooses the patterns, and Git's matcher backtracks.
 const READ_TIMEOUT = Duration.seconds(30);
 const MAX_READ_OUTPUT = 32 * 1024 * 1024;
+// The whole tree of a commit, about 600,000 files. `diff-tree` holds every match in memory before it
+// prints one, and a few KiB of trees that repeat each other name more files than fit there.
+const MAX_TREE_OUTPUT = 64 * 1024 * 1024;
+// Git's exit code for an option it doesn't know.
+const GIT_USAGE = 129;
+const MAX_UNMATCHED_LENGTH = 1000;
 const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
 // As JSON, since scripts and paths can hold any separator.
 const setupKey = (parts: ReadonlyArray<unknown>) => sha256(JSON.stringify(parts));
@@ -153,6 +159,8 @@ const tooManyFiles = new ProjectLayerError({
   step: "setup",
   reason: `The files it copies are more than ${MAX_COPIED_FILES} or larger than ${MAX_COPIED_MIB} MiB together. Name fewer of them`,
 });
+
+const pathspecOf = (pattern: string) => `:(top,glob)${pattern}`;
 
 const isNotFound = (error: PlatformError.PlatformError) => error.reason._tag === "NotFound";
 
@@ -358,8 +366,15 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       tools: ProjectLayerTools,
       served: { readonly directory: string; readonly partial?: boolean },
       args: ReadonlyArray<string>,
-      input: { readonly stdin?: string; readonly cwd?: string; readonly env?: typeof env } = {},
+      input: {
+        readonly stdin?: string;
+        readonly cwd?: string;
+        readonly env?: typeof env;
+        /** Fails with `error` past `bytes` of output, and returns none of it. */
+        readonly within?: { readonly bytes: number; readonly error: ProjectLayerError };
+      } = {},
     ) {
+      const { bytes, error } = input.within ?? { bytes: MAX_READ_OUTPUT, error: tooManyFiles };
       const child = yield* spawner.spawn(
         ChildProcess.make(tools.git, ["--git-dir", served.directory, ...args], {
           cwd: input.cwd ?? served.directory,
@@ -373,8 +388,8 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       let size = 0;
       yield* Stream.runForEach(child.stdout, (chunk) => {
         size += chunk.length;
-        chunks.push(chunk);
-        return size > MAX_READ_OUTPUT ? tooManyFiles : Effect.void;
+        if (input.within === undefined) chunks.push(chunk);
+        return size > bytes ? error : Effect.void;
       });
       const exitCode = yield* child.exitCode;
       if (exitCode !== 0) {
@@ -402,19 +417,19 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     }),
   );
 
-  const invalidFile = (problem: string) =>
-    new ProjectLayerError({
-      step: "setup",
-      setupProblem: "file-invalid",
-      reason: `${F10_PROJECT_FILE_NAME} on the thread's branch: ${problem.replace(/\.$/u, "")}`,
-    });
-
   /** The `vmSetup` of the commit's `.f10code.yaml`, which anyone who can push a branch writes. */
   const committedSetup = Effect.fnUntraced(function* (
     tools: ProjectLayerTools,
     served: Effect.Success<ReturnType<typeof servedBy>>,
     commit: string,
+    branch: "the thread's branch" | "the default branch",
   ) {
+    const invalidFile = (problem: string) =>
+      new ProjectLayerError({
+        step: "setup",
+        setupProblem: "file-invalid",
+        reason: `${F10_PROJECT_FILE_NAME} on ${branch}: ${problem.replace(/\.$/u, "")}`,
+      });
     const listed = yield* readGit(tools, served, [
       "ls-tree",
       "-z",
@@ -440,6 +455,15 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     return parsed.success.vmSetup;
   });
 
+  /** Git's empty tree, which every repository has, of whichever hash it uses. */
+  const emptyTreeOf = (
+    tools: ProjectLayerTools,
+    served: Effect.Success<ReturnType<typeof servedBy>>,
+  ) =>
+    readGit(tools, served, ["hash-object", "-t", "tree", "--stdin"]).pipe(
+      Effect.map((tree) => tree.trim()),
+    );
+
   /** The commit's files that `patterns` name; links and submodules count as not there. */
   const copiedFiles = Effect.fnUntraced(function* (
     tools: ProjectLayerTools,
@@ -449,12 +473,15 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
   ): Effect.fn.Return<ReadonlyArray<CopiedFile>, ProjectLayerError> {
     // Without a pathspec Git lists every file.
     if (patterns.size === 0) return [];
-    const emptyTree = (yield* readGit(tools, served, [
-      "hash-object",
-      "-t",
-      "tree",
-      "--stdin",
-    ])).trim();
+    yield* readGit(tools, served, ["ls-tree", "-r", "-t", "-z", commit], {
+      within: {
+        bytes: MAX_TREE_OUTPUT,
+        error: new ProjectLayerError({
+          step: "setup",
+          reason: "The branch has too many files for a setup that copies some of them",
+        }),
+      },
+    });
     const listed = yield* readGit(tools, served, [
       "diff-tree",
       "-r",
@@ -462,10 +489,10 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       "--no-renames",
       "--no-abbrev",
       "-z",
-      emptyTree,
+      yield* emptyTreeOf(tools, served),
       commit,
       "--",
-      ...Array.from(patterns, (pattern) => `:(top,glob)${pattern}`),
+      ...Array.from(patterns, pathspecOf),
     ]);
     const files = Array.from(
       listed.matchAll(/:\d+ (\d+) \w+ (\w+) A\0([^\0]+)\0/gu),
@@ -513,20 +540,22 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     const start = found ?? (existingDisk ? defaultBranch : undefined);
     if (start === undefined) return yield* lost;
     const served = yield* servedBy(repository);
-    const committed = yield* committedSetup(tools, served, start);
+    const committed = yield* committedSetup(
+      tools,
+      served,
+      start,
+      found === undefined ? "the default branch" : "the thread's branch",
+    );
     const { settings } = setup;
     if (committed === undefined && settings === undefined) {
       return found === undefined ? yield* lost : undefined;
     }
-    const files = yield* copiedFiles(
-      tools,
-      served,
-      start,
-      new Set([...(committed?.copy ?? []), ...(settings?.copy ?? [])]),
-    );
+    const patterns = new Set([...(committed?.copy ?? []), ...(settings?.copy ?? [])]);
+    const files = yield* copiedFiles(tools, served, start, patterns);
     const access = yield* setup.access;
     return {
       access,
+      patterns,
       files,
       scripts: [
         ...(committed === undefined
@@ -549,6 +578,15 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     };
   }, Effect.scoped);
 
+  const inStaging = (staging: string) => {
+    const workspace = path.join(staging, "workspace");
+    const index = path.join(staging, "index");
+    return {
+      cwd: workspace,
+      env: { ...env, GIT_WORK_TREE: workspace, GIT_INDEX_FILE: index },
+    };
+  };
+
   /** What a setup gets as its `/workspace`: `files` at their paths, and nothing else. */
   const stageFiles = Effect.fnUntraced(function* (
     repository: VmThreadRepository,
@@ -556,22 +594,64 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     tools: ProjectLayerTools,
     files: ReadonlyArray<CopiedFile>,
   ) {
-    const workspace = path.join(staging, "workspace");
-    yield* fs.makeDirectory(workspace).pipe(Effect.mapError(storeError));
+    const there = inStaging(staging);
+    yield* fs.makeDirectory(there.cwd).pipe(Effect.mapError(storeError));
     if (files.length > 0) {
       const served = yield* servedBy(repository);
-      const there = {
-        cwd: workspace,
-        env: { ...env, GIT_WORK_TREE: workspace, GIT_INDEX_FILE: path.join(staging, "index") },
-      };
       // Git leaves out paths that would lead out of the folder or into a `.git`.
       yield* readGit(tools, served, ["update-index", "-z", "--index-info"], {
         ...there,
         stdin: files.map(({ mode, blob, path: file }) => `${mode} ${blob}\t${file}\0`).join(""),
       });
-      yield* readGit(tools, served, ["checkout-index", "--all", "--quiet"], there);
+      // A copied `.gitattributes` would have Git rewrite the files, to many times their counted size.
+      yield* readGit(
+        tools,
+        served,
+        [
+          `--attr-source=${yield* emptyTreeOf(tools, served)}`,
+          "checkout-index",
+          "--all",
+          "--quiet",
+        ],
+        there,
+      ).pipe(
+        Effect.mapError((error) =>
+          error.exitCode === GIT_USAGE
+            ? new ProjectLayerError({
+                step: "setup",
+                reason: "Copying files for it needs Git 2.41 or later on this computer",
+              })
+            : error,
+        ),
+      );
     }
-    return yield* squash(tools, workspace, staging);
+    return yield* squash(tools, there.cwd, staging);
+  });
+
+  /** For a failed setup's output: its patterns that no file of the commit matched, often a typo. */
+  const unmatchedPatterns = Effect.fnUntraced(function* (
+    repository: VmThreadRepository,
+    staging: string,
+    tools: ProjectLayerTools,
+    patterns: ReadonlySet<string>,
+  ) {
+    const served = yield* servedBy(repository);
+    const unmatched = yield* Effect.filter(
+      patterns,
+      (pattern) =>
+        readGit(
+          tools,
+          served,
+          ["ls-files", "-z", "--", pathspecOf(pattern)],
+          inStaging(staging),
+        ).pipe(Effect.map((files) => files === "")),
+      { concurrency: 4 },
+    );
+    if (unmatched.length === 0) return "";
+    const names = sanitizeGuestOutput(unmatched.join(", "));
+    const shown =
+      names.length > MAX_UNMATCHED_LENGTH ? `${names.slice(0, MAX_UNMATCHED_LENGTH)}…` : names;
+    return `No file to copy matched: ${shown}\n`;
   });
 
   /** Makes a setup image, linked at `target` before the store has it, so no sweep takes it first. */
@@ -582,6 +662,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     setup: ProjectLayerSetup,
     {
       access,
+      patterns,
       files,
       scripts,
       key,
@@ -593,6 +674,24 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
     const workspace = yield* stageFiles(repository, staging, tools, files);
     const output = path.join(staging, "setup.img");
     yield* setup.run({ workspace, scripts, output }).pipe(
+      Effect.catchIf(
+        ({ setupProblem }) => setupProblem === "script-failed" || setupProblem === "timed-out",
+        (error) =>
+          unmatchedPatterns(repository, staging, tools, patterns).pipe(
+            Effect.orElseSucceed(() => ""),
+            Effect.flatMap((unmatched) =>
+              Effect.fail(
+                new ProjectLayerError({
+                  step: error.step,
+                  setupProblem: error.setupProblem,
+                  exitCode: error.exitCode,
+                  reason: error.reason,
+                  output: `${unmatched}${error.output ?? ""}`,
+                }),
+              ),
+            ),
+          ),
+      ),
       Effect.andThen(fs.chmod(output, 0o444).pipe(Effect.mapError(storeError))),
       Effect.andThen(
         fs

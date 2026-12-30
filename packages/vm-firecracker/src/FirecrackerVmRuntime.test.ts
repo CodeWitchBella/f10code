@@ -1833,7 +1833,7 @@ describe("FirecrackerVmRuntime project setup", () => {
         const earlySetup = yield* found.exec({ command: ["cat", "/usr/local/share/t3-committed"] });
         assert.equal(earlySetup.stdout, "branch\n");
         const broken = VmId.make("vm-setup-broken");
-        setupScripts.set(broken, "echo setup broke here\nexit 3");
+        setupScripts.set(broken, "echo setup broke here\n(exit 3)\ntrue");
         const failed = yield* runtime.ensure(broken).pipe(Effect.flip);
         assert.equal(failed._tag, "VmBootError");
         assert.include(failed.message, "exit code 3");

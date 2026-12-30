@@ -20,7 +20,7 @@ export const F10_PROJECT_FILE_MAX_SIZE = 128 * 1024;
 
 const script = Schema.String.annotate({
   description:
-    "Shell script that installs what the project's VM threads need. It runs with bash as root, with HOME=/home/agent, in a folder that has only the copied files. What it writes to that folder is dropped; everything else it changes, caches in the home folder included, is there in new threads.",
+    "Shell script that installs what the project's VM threads need. It runs with bash -e as root, so a command that fails fails the setup, with HOME=/home/agent, in a folder that has only the copied files. What it writes to that folder is dropped; everything else it changes, caches in the home folder included, is there in new threads.",
 }).check(Schema.isNonEmpty(), Schema.isMaxLength(VM_SETUP_SCRIPT_MAX_LENGTH));
 
 export const F10ProjectFile = Schema.Struct({
@@ -34,7 +34,7 @@ export const F10ProjectFile = Schema.Struct({
       copy: Schema.optionalKey(
         Schema.Array(
           VmSetupPattern.annotate({
-            description: `A path or pattern from the repository's root, at most ${VM_SETUP_PATTERN_MAX_LENGTH} characters: * stays in one folder, ** crosses folders. Quote one that starts with *.`,
+            description: `A path or pattern from the repository's root, at most ${VM_SETUP_PATTERN_MAX_LENGTH} characters: * stays in one folder, ** crosses folders, so packages/** is all of a folder. Quote one that starts with *.`,
           }),
         )
           .annotate({

@@ -160,6 +160,11 @@ export const replaceF10VmSetup = (
         const lineEnd = text.indexOf("\n", end);
         end = lineEnd < 0 ? text.length : lineEnd + 1;
       }
+      // After a comment inside a list, the parser counts comments that are no longer in it to the list.
+      const lines = text.slice(keyEnd, end).match(/[^\n]*\n|[^\n]+$/gu) ?? [];
+      const last = lines.findLastIndex((line) => !line.startsWith("#") && line.trim() !== "");
+      const trailing = lines.slice(Math.max(last, 0) + 1);
+      if (trailing.some((line) => line.startsWith("#"))) end -= trailing.join("").length;
       next = `${text.slice(0, start)}${section}${text.slice(end)}`;
     }
     const after = Result.getOrUndefined(parseF10ProjectFile(next));

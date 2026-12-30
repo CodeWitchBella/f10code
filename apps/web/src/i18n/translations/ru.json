@@ -25941,16 +25941,32 @@
     },
     " paths or patterns, each from the repository's root and without . or .. as a folder."
   ],
-  "8ffe00dff354f248": [
+  "afc819fbe91ea43b": [
     "One path or pattern per line, such as ",
     {
       "t": "code",
       "i": 1,
       "c": "**/Cargo.toml"
     },
-    ". The commands start in a folder with only these files. When one changes, the setup runs again."
+    ", or",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "packages/**"
+    },
+    " for all of a folder. The commands start in a folder with only these files. When one changes, the setup runs again."
   ],
   "5a5d9be1bd5e6980": "Команды",
+  "d3740d9634369f5f": [
+    "A command that fails stops the setup, as with ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "bash -e"
+    },
+    "."
+  ],
   "f2dc2c9bd24f25d9": "Задач одновременно",
   "cc84de5aae856d4e": "Без ограничений",
   "7cc196592d705429": "Более высокий лимит задач",

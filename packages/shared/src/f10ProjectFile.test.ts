@@ -47,6 +47,12 @@ describe(".f10code.yaml", () => {
       ],
       ["vmSetup: {run: old} # c\n\n# next\n$schema: a\n", `${section}\n# next\n$schema: a\n`],
       ["# top\r\nvmSetup:\r\n  run: old\r\n$schema: a\r\n", `# top\r\n${crlf}$schema: a\r\n`],
+      // The parser counts the comments after an indented one to the list.
+      [
+        "vmSetup:\n  run: old\n  copy:\n    - a\n    # c\n\n# next\n$schema: a\n",
+        `${section}\n# next\n$schema: a\n`,
+      ],
+      ["vmSetup:\r\n  run: old\r\n  copy:\r\n    - a\r\n    # c\r\n# last", `${crlf}# last`],
     ] as const) {
       expect(replaceF10VmSetup(before, vmSetup)).toEqual(Result.succeed(after));
     }
