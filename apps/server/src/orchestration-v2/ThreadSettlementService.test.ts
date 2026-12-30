@@ -1,14 +1,38 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
+  EventId,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2ThreadShell,
+  VmId,
 } from "@t3tools/contracts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 
-import type * as ProjectionStore from "./ProjectionStore.ts";
+import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
+import * as GitManager from "../git/GitManager.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as PendingSettleScripts from "./PendingSettleScripts.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
 
 const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
@@ -486,3 +510,132 @@ describe("worktreeUsedByOtherThread", () => {
     expect(used([childOf(archivedParent.id)], [archivedParent])).toBe(false);
   });
 });
+
+it.effect("runs a shared VM's settle action once, whoever is left, and not behind a stuck VM", () =>
+  Effect.gen(function* () {
+    const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+    const ran = yield* Queue.unbounded<string>();
+    const layer = Layer.mergeAll(
+      ProjectionStore.layer,
+      ProjectStore.layer,
+      PendingSettleScripts.layer,
+      ServerSettings.layerTest({
+        sidebarAutoSettleOnMerge: false,
+        sidebarAutoSettleAfterDays: null,
+      }),
+      Layer.succeed(Orchestrator.OrchestratorV2, {
+        streamDomainEvents: Stream.fromQueue(events),
+      } as never),
+      Layer.succeed(PullRequestService.PullRequestService, {
+        subscribeMerges: Effect.succeed(Stream.never),
+        subscribeRefreshes: Stream.never,
+      } as never),
+      Layer.succeed(TerminalManager.TerminalManager, { closeOnSettle: () => Effect.void } as never),
+      Layer.succeed(GitManager.GitManager, {} as never),
+      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {} as never),
+      Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
+        runForThread: ({ threadId }) =>
+          Queue.offer(ran, threadId).pipe(
+            Effect.andThen(
+              threadId === "stuck"
+                ? Effect.never
+                : Effect.succeed({
+                    status: "started" as const,
+                    scriptId: "clean",
+                    scriptName: "Clean",
+                    scriptCommand: "true",
+                    terminalId: "settle-clean",
+                    cwd: "/workspace",
+                    async: true,
+                    completion: Effect.succeed({ exitCode: 0, durationMs: 1 }),
+                  }),
+            ),
+          ),
+      }),
+      VmRuntimeFake.layer(),
+    ).pipe(
+      Layer.provideMerge(SqlitePersistence.layerMemory),
+      Layer.provideMerge(
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom),
+      ),
+    );
+
+    yield* Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const vms = yield* VmRuntime;
+      yield* (yield* ThreadSettlementService.make).start();
+      const now = yield* DateTime.now;
+      const create = (id: string, parent?: string) =>
+        store.apply(
+          threadCreatedEvent(
+            `${id}-created`,
+            makeThread(ThreadId.make(id), now, {
+              isolation: "vm",
+              branch: "t3/vm",
+              ...(parent !== undefined && {
+                vmId: VmId.make(parent),
+                lineage: {
+                  parentThreadId: ThreadId.make(parent),
+                  relationshipToParent: "fork",
+                  rootThreadId: ThreadId.make(parent),
+                },
+              }),
+            }),
+          ),
+        );
+      const createAlone = (id: string) =>
+        vms.ensure(VmId.make(id)).pipe(Effect.andThen(create(id)));
+      const createPair = (parent: string, child: string) =>
+        createAlone(parent).pipe(Effect.andThen(create(child, parent)));
+      const change = Effect.fnUntraced(function* (
+        id: string,
+        type: "thread.settled" | "thread.archived" | "thread.deleted",
+        patch: Partial<OrchestrationV2AppThread>,
+      ) {
+        const thread = yield* store.getThread(ThreadId.make(id));
+        const event: OrchestrationV2DomainEvent = {
+          id: EventId.make(`${id}-${type}`),
+          type,
+          threadId: thread.id,
+          occurredAt: now,
+          payload: { ...thread, ...patch },
+        };
+        yield* store.apply(event);
+        yield* Queue.offer(events, event);
+      });
+      const settle = (id: string) =>
+        change(id, "thread.settled", { settledOverride: "settled", settledAt: now });
+      const archive = (id: string) => change(id, "thread.archived", { archivedAt: now });
+
+      yield* createPair("parent", "child");
+      yield* settle("parent");
+      yield* settle("child");
+      expect(yield* Queue.take(ran)).toBe("parent");
+
+      yield* createPair("archived", "outlives-archived");
+      yield* settle("archived");
+      yield* archive("archived");
+      yield* settle("outlives-archived");
+      expect(yield* Queue.take(ran)).toBe("outlives-archived");
+
+      yield* createPair("archived-last", "waited");
+      yield* settle("waited");
+      yield* archive("archived-last");
+      expect(yield* Queue.take(ran)).toBe("waited");
+
+      yield* createPair("deleted", "outlives-deleted");
+      yield* change("deleted", "thread.deleted", { deletedAt: now });
+      yield* settle("outlives-deleted");
+      expect(yield* Queue.take(ran)).toBe("outlives-deleted");
+
+      yield* createAlone("stuck");
+      yield* createAlone("next");
+      yield* settle("stuck");
+      yield* settle("next");
+      expect(yield* Queue.take(ran)).toBe("stuck");
+      yield* TestClock.adjust("5 minutes");
+      expect(yield* Queue.take(ran)).toBe("next");
+      expect(yield* Queue.size(ran)).toBe(0);
+    }).pipe(Effect.provide(layer));
+  }),
+);

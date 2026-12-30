@@ -1521,6 +1521,14 @@ export const layer: Layer.Layer<
             const result = yield* Effect.result(creationAction.run);
             if (result._tag === "Success") return true;
             const error = result.failure;
+            // Without an action the session's start would be tried again after the same VM failure.
+            if (
+              input.willRetry === true &&
+              error._tag !== "VmCreationActionFailedError" &&
+              error._tag !== "VmCreationActionCancelledError"
+            ) {
+              return yield* error;
+            }
             yield* settleStartFailure({
               signal: "vm-setup-failure",
               title:
@@ -3658,6 +3666,8 @@ export const layer: Layer.Layer<
             providerTurn = yield* withLease;
           }
           if (providerTurn !== undefined) {
+            // Before the turn, which a restart can cut off: the agent has the disk from here on.
+            if (!vmSetup.ran) yield* vmCreationAction.passedOver(thread);
             // Run execution owns finalization after the running write. A later
             // failure must not settle a replacement attempt committed by steering.
             yield* providerTurn.pipe(
@@ -3671,7 +3681,6 @@ export const layer: Layer.Layer<
                   ),
               ),
             );
-            if (!vmSetup.ran) yield* vmCreationAction.passedOver(thread);
           }
         }).pipe(
           Effect.scoped,

@@ -212,6 +212,8 @@ const SETUP_TIMEOUT = Duration.minutes(30);
 const CAPTURE_TIMEOUT = Duration.minutes(10);
 // The guest runs the other end, and a pull that never ends would keep the VM's next ones waiting.
 const PULL_TIMEOUT = Duration.minutes(2);
+/** For a guest to start a terminal's shell. Whoever opens one can't give up on it sooner. */
+const OPEN_PTY_TIMEOUT = Duration.seconds(10);
 const SETUP_OUTPUT_TAIL = 4096;
 // The setup VM's agent runs commands as root (`t3-setup-generator`).
 const SETUP_ENV: Readonly<Record<string, string>> = {
@@ -2814,8 +2816,8 @@ const make = Effect.gen(function* () {
       const released = Effect.suspend(() => releaseLease(entry, vm));
       const scope = yield* Scope.make();
       const closed = Scope.close(scope, Exit.void).pipe(Effect.andThen(released));
+      yield* awaitRunning(entry, vm).pipe(Effect.onError(() => closed));
       const opened = Effect.gen(function* () {
-        yield* awaitRunning(entry, vm);
         const child = yield* agentOpen(
           vm,
           {
@@ -2860,7 +2862,21 @@ const make = Effect.gen(function* () {
           );
         return yield* makeGuestPty(child, provideHost(closed), scope, hasChildren, canonicalInput);
       });
-      return yield* opened.pipe(Effect.onError(() => closed));
+      // The guest's agent can take the connection and never answer.
+      return yield* opened.pipe(
+        Effect.timeoutOrElse({
+          duration: OPEN_PTY_TIMEOUT,
+          orElse: () =>
+            Effect.fail(
+              new VmCommandError({
+                vmId: vm.vmId,
+                operation: "openPty",
+                cause: new Error("The guest didn't answer in time."),
+              }),
+            ),
+        }),
+        Effect.onError(() => closed),
+      );
     }, provideHost),
     copyIn: Effect.fn("VmRuntime.copyIn")(function* (input: Parameters<VmHandle["copyIn"]>[0]) {
       const data =

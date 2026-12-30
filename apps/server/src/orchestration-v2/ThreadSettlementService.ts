@@ -9,6 +9,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   CommandId,
   isDelegatedAppThread,
+  isProviderNativeSubagentThread,
   isOrchestrationV2WorkActive,
   type RunId,
   type ThreadId,
@@ -24,6 +25,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -64,7 +66,7 @@ import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor
 type SettlementPullRequest = Pick<ThreadPullRequestSnapshot, "state" | "closedAt" | "mergedAt">;
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-const SETTLE_SCRIPT_SLOT_TIMEOUT = "5 minutes";
+const SETTLE_SCRIPT_SLOT_TIMEOUT = Duration.minutes(5);
 
 function toMillis(value: DateTime.Utc | null | undefined): number | null {
   return value == null ? null : DateTime.toEpochMillis(value);
@@ -867,6 +869,8 @@ export const make = Effect.gen(function* () {
   // creation ran none either.
   const workplaceOf = (thread: OrchestrationV2AppThread): string | null => {
     if (thread.isolation !== "vm") return thread.worktreePath;
+    // Part of its parent's work, as in `vmMembers`.
+    if (isProviderNativeSubagentThread(thread)) return null;
     const { vmId, folder } = vmThreadPlace(thread);
     return folder === VM_WORKSPACE_PATH ? vmId : null;
   };
@@ -945,14 +949,24 @@ export const make = Effect.gen(function* () {
       // The run that started this settlement's script dequeues it once its command is written.
       if (settleActionRunAt.get(threadId) === settledAtMs) return;
       // The parent's worktree belongs to the parent; shared-worktree children
-      // (subagents, forks, side chats) skip duplicate cleanup there.
+      // (subagents, forks, side chats) skip duplicate cleanup there. In a VM only while the parent's
+      // own script waits: an archived or deleted parent runs none, though the child used the VM.
       if (thread.lineage.parentThreadId !== null) {
         const parent = yield* projections.getThread(thread.lineage.parentThreadId).pipe(
           Effect.catchTags({
             ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
           }),
         );
-        if (parent !== null && workplaceOf(parent) === workplace) return yield* dequeue;
+        const parentRunsIt =
+          !inVm ||
+          (parent !== null &&
+            parent.deletedAt === null &&
+            parent.archivedAt === null &&
+            parent.settledAt !== null &&
+            pendingSettleScripts.isQueued(parent.id, parent.settledAt));
+        if (parent !== null && workplaceOf(parent) === workplace && parentRunsIt) {
+          return yield* dequeue;
+        }
       }
       const worktree = yield* threadsIn(thread, workplace);
       // Stays queued: the last thread to leave the worktree retries it.
@@ -966,7 +980,7 @@ export const make = Effect.gen(function* () {
         heldSettleScripts.set(threadId, { workplace, settledAt: queuedAt });
         return;
       }
-      const run = yield* projectScripts.runForThread({
+      const start = projectScripts.runForThread({
         threadId,
         projectId: thread.projectId,
         worktreePath: workplace,
@@ -987,6 +1001,10 @@ export const make = Effect.gen(function* () {
             }
           : {}),
       });
+      // A VM may never come up, and its start holds the slot too.
+      const [startTook, run] = yield* (
+        inVm ? start.pipe(Effect.timeout(SETTLE_SCRIPT_SLOT_TIMEOUT)) : start
+      ).pipe(Effect.timed);
       settleActionRunAt.set(threadId, settledAtMs);
       yield* (
         run.status === "started"
@@ -1002,14 +1020,9 @@ export const make = Effect.gen(function* () {
                   Effect.forEach(
                     [...worktree.threads, ...worktree.archivedThreads],
                     (other) => {
-                      if (
-                        other.id === threadId ||
-                        other.settledAt === null ||
-                        !pendingSettleScripts.isQueued(other.id, other.settledAt)
-                      ) {
-                        return Effect.void;
-                      }
-                      // Covered like its own run: a repeated settle event must not queue it again.
+                      if (other.id === threadId || other.settledAt === null) return Effect.void;
+                      // Covered like its own run: neither its settle event, which may still be on
+                      // its way, nor a repeated one queues it again.
                       settleActionRunAt.set(other.id, DateTime.toEpochMillis(other.settledAt));
                       heldSettleScripts.delete(other.id);
                       return pendingSettleScripts.settle(other.id, other.settledAt);
@@ -1032,7 +1045,11 @@ export const make = Effect.gen(function* () {
         // settlements. In a VM it would keep the VM running, so it ends there.
         const completion = yield* run.completion.pipe(Effect.forkDetach);
         const finished = yield* Fiber.await(completion).pipe(
-          Effect.timeoutOption(SETTLE_SCRIPT_SLOT_TIMEOUT),
+          Effect.timeoutOption(
+            inVm
+              ? Duration.subtract(SETTLE_SCRIPT_SLOT_TIMEOUT, startTook)
+              : SETTLE_SCRIPT_SLOT_TIMEOUT,
+          ),
         );
         const details = { threadId, workplace, terminalId: run.terminalId };
         if (Option.isNone(finished)) {
