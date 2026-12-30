@@ -33,17 +33,6 @@ The code behind each entry is still there; **Where** names the condition that hi
   `diffAvailable` in `apps/web/src/components/ChatView.tsx`. The mobile apps never had this on a new
   thread.
 
-## Project scripts that run by themselves
-
-- **What:** the action editor's "Run automatically on worktree creation", "Wait for it to finish before
-  the agent starts" and "Run in the thread's worktree when the thread settles", with their badges and the
-  "(setup)" and "(on settle)" in menus. Saving an action keeps the values it has.
-- **Why:** they run in a thread's worktree on the host. No new thread has one, and old threads that ran
-  on the host can only be read.
-- **To bring it back:** run them in the thread's VM, once its branch is checked out and when it
-  settles.
-- **Where:** `THREADS_RUN_PROJECT_SCRIPTS` in `packages/shared/src/projectScripts.ts`.
-
 ## Files before the VM has the branch
 
 - **What:** the Files panel, "Go to file" and content search, their shortcuts on mobile, and files in the

@@ -7,9 +7,7 @@ commit records how. What F10 hides from T3 Code and could bring back is in [hidd
 
 **Threads that start ready**, agreed on 2026-12-30:
 
-1. **Project scripts run in the VM.** A project's action that runs on creation, or when a thread settles, runs in
-   the thread's VM, and the agent can wait for it. The options are hidden today ([hidden.md](hidden.md)).
-2. **A project's setup can fill package caches.** The VM setup no longer sees the repository, only the files the
+1. **A project's setup can fill package caches.** The VM setup no longer sees the repository, only the files the
    project names, such as lockfiles, and is made again when one of them changes. It suggests commands
    for pnpm, Cargo and uv that fill the cache and install nothing into the checkout.
 

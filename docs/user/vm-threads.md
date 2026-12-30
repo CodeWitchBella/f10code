@@ -79,6 +79,22 @@ apt-get install -y build-essential python3-dev
 
 The agent can push to the default branch unless your remote protects it from you, since pushes use your login, and a changed script there runs for the project's next VM threads. It runs in a VM either way, but review changes to it like any other code you run.
 
+## Actions that run by themselves
+
+A [project action](./t3-json.md#project-actions-scripts) can prepare each thread's checkout, or clean up after it. Turn that on in the action's editor, or in `t3.json`:
+
+- **Run when a new thread's VM is ready** runs it in `/workspace` when the VM has the thread's branch, for example to install dependencies or build. The agent starts right away, or after the action with **Wait for it to finish before the agent starts**.
+- **Run in the thread's VM when the thread settles** runs it each time, for example to stop a service or upload a report.
+
+Use **Setup** for tools: it runs once for the project, as root. An action runs in every new VM, as the user `agent`.
+
+- The action on creation runs once per VM. Stopping, hibernating or restarting doesn't bring it back; after **Delete VM**, the next message runs it again in the new VM. Threads that work in the same checkout don't run it again, and one with a worktree of its own there runs neither kind.
+- The conversation shows its progress and last lines, with **Open terminal** for the rest and **Cancel** while the agent waits for it.
+- If the agent waits and the action fails or is cancelled, the turn fails with the exit code. Fix it, then send another message to run it again in the same VM. If the agent doesn't wait, it carries on, and the thread shows that the action failed.
+- If the VM or F10 Code stops in the middle, the action starts over, so write it to work on files a first try left behind.
+- It has the project's [network allowlist](#network-allowlist) and [credentials](#network-credentials), and only files that are in the repository: a `.env` from your computer isn't there. `T3CODE_PROJECT_ROOT` and `T3CODE_WORKTREE_PATH` are both the thread's folder in the VM.
+- A settling thread starts its stopped or hibernated VM for the action, which is ended after 5 minutes. Threads that share a VM run it once all of them are settled. Archived threads and deleted VMs skip it.
+
 ## Isolated VMs on Ubuntu
 
 VMs need a small package on Ubuntu, `f10code-vm-launcher`. It needs Ubuntu 26.04 or newer; 24.04 isn't supported.
@@ -141,7 +157,7 @@ Threads that ran on your machine, including ones imported from T3 Code, are in *
 
 ## Terminal
 
-A VM thread's [terminals](./terminal.md) open `bash` inside its VM, as the user `agent` in `/workspace`, and start the VM if needed. Project actions run there too. Use it to inspect the agent's work or to test the isolation yourself. An open terminal keeps the VM running.
+A VM thread's [terminals](./terminal.md) open `bash` inside its VM, as the user `agent` in `/workspace`, and start the VM if needed. Project actions run there too. Use it to inspect the agent's work or to test the isolation yourself. An open terminal keeps the VM running, until you settle the thread: that closes terminals in which nothing runs.
 
 Commits you make in the terminal of a thread nobody has written to yet stay in its VM on the branch you made them on. If the first message starts a new branch, find them with `git branch` and merge them.
 
@@ -394,9 +410,9 @@ These features act on files or processes on the host, so web and desktop mark th
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor other than [Zed](#open-a-vm-in-zed).
 - **Move to project…**.
 
-A VM thread's **Files** panel, and its file search, appear once its VM has the thread's branch. A new thread's Git actions and [action editor](./t3-json.md#project-actions-scripts) also leave out what only worked for threads on your machine.
+A VM thread's **Files** panel, and its file search, appear once its VM has the thread's branch. A new thread's Git actions also leave out what only worked for threads on your machine.
 
-VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
+The agent of a VM thread can't use T3 Code tools other than [those above](#what-a-vm-thread-isolates), or MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
 The mobile app can change a thread's [access](#access), but VM settings and the other VM controls are on web and desktop. Threads you start from it run in VMs like any other. It shows VM threads without the VM badge. Its **Files** view, `@` search and terminals are the VM's, and like web it offers no commits, pushes or branch switching for them. Editing a VM scheduled task there keeps it a VM task.
 

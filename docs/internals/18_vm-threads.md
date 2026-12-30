@@ -1112,6 +1112,26 @@ too, under the same lock but deliberately without the refusal, since the archive
 the turn and waiting on it would leave the VM running. Thread deletion queues
 a `vm.delete` outbox effect, which is safe to replay after process loss.
 
+### What a new disk still lacks
+
+Two things about a disk can't be derived, so `VmThreadWorkspace` keeps a file per VM in the T3 home for
+each: the checkout isn't done (`vm/unfinished`), and the project's action on creation still has to
+run (`vm/project-setup`). They say what is pending on this disk, not what state the VM is in, and are
+made with the disk. They are on the host because the guest could otherwise claim the action ran.
+
+- **The action is part of a turn's start** (`VmCreationAction`), not of the launch, where upstream runs it
+  for a host worktree. The disk is made at the start, and after **Delete VM** by a message that no launch
+  goes with. A terminal can make the disk first, and the mark waits for the next turn.
+- **The mark goes with any outcome after which the agent works on the disk**, a failure it didn't wait for
+  included. Rerunning then would change files under the agent's work. A script with no exit code
+  leaves it: the VM or the server stopped, and the disk may have half of its work.
+- **Project scripts never use a caller's path or a host shell for a VM thread.**
+  `ProjectSetupScriptRunner` reads the thread's record for the folder and opens the shell with
+  `TerminalPtyOverride`. Without the VM layers it fails.
+- **An open guest shell holds a lease**, so the runner closes a script's shell when it ends, whatever its
+  exit code. A creation script's history stays for the next time its terminal is opened.
+- **A settle script may start a VM but never makes a disk**: `ensure` with `needs: "disk"`.
+
 ## Proving a change
 
 `vp run vm:prove` starts a throwaway server, runs a real Claude turn in a VM thread, then probes
