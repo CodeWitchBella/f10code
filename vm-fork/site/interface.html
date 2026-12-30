@@ -50,8 +50,6 @@
         --terminal: var(--black);
         --window: var(--grey);
         --window-ink: var(--black);
-        --window-head: var(--blue);
-        --window-warn: var(--red);
         --display: "Jersey 10", ui-monospace, monospace;
         --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
       }
@@ -68,8 +66,6 @@
           --bar-ink: #dddddd;
           --window: var(--blue);
           --window-ink: var(--white);
-          --window-head: var(--yellow);
-          --window-warn: #ff9c9c;
         }
       }
       * {
@@ -189,8 +185,7 @@
         pointer-events: none;
         background: repeating-conic-gradient(var(--band) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
       }
-      #decide,
-      #limits {
+      #decide {
         --band: var(--black);
         --shadow: #2e2e2e;
       }
@@ -212,8 +207,7 @@
         --shadow: #8a8a8a;
       }
       @media (prefers-color-scheme: dark) {
-        #decide,
-        #limits {
+        #decide {
           --band: var(--blue);
           --shadow: #00004a;
         }
@@ -519,76 +513,12 @@
         color: var(--dim);
         font-size: 14px;
       }
-      .frame {
-        position: relative;
-        padding: 32px;
-      }
-      .frame::before {
-        content: "";
-        position: absolute;
-        inset: 8px;
-        border: 6px double;
-        pointer-events: none;
-      }
-      .frame > .title {
-        position: relative;
-        width: fit-content;
-        margin: -32px auto 16px;
-        padding: 0 12px;
-        background: var(--fill);
-        font: 700 16px/22px var(--mono);
-      }
-      .frame ul {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .frame li {
-        padding: 3px 0;
-      }
-      .dialog {
-        --fill: var(--window);
-        max-width: 820px;
-        margin: 0 auto;
-        padding: 48px 56px;
-        background: var(--fill);
-        box-shadow: 16px 16px 0 var(--shadow);
-        color: var(--window-ink);
-      }
-      .dialog > .title {
-        margin-top: -48px;
-        margin-bottom: 40px;
-      }
-      .dialog h2 {
-        text-align: center;
-      }
-      .dialog .checks {
-        margin: 32px 0;
-      }
-      .dialog .checks li {
-        position: relative;
-        margin-bottom: 16px;
-        padding: 0 0 0 5ch;
-      }
-      .dialog .checks li::before {
-        content: "[x]";
-        content: "[x]" / "";
-        position: absolute;
-        left: 0;
-        color: var(--window-warn);
-        font-weight: 700;
-      }
-      .dialog strong {
-        color: var(--window-head);
-      }
-      .dialog :focus-visible {
-        outline-color: var(--window-ink);
-      }
       .ctas {
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
         gap: 16px;
+        margin-top: 56px;
       }
       .btn {
         padding: 10px 18px;
@@ -676,12 +606,6 @@
         .pane {
           min-height: 340px;
           padding: 16px;
-        }
-        .frame {
-          padding-inline: 24px;
-        }
-        .dialog {
-          padding: 48px 24px 32px;
         }
       }
     </style>
@@ -1048,44 +972,9 @@
           <p class="checked">
             Claude's own apps checked against Anthropic's docs in December 2026.
           </p>
-        </div>
-      </section>
-
-      <section id="limits">
-        <div class="wrap">
-          <div class="frame dialog">
-            <p class="title">Before you switch</p>
-            <h2>What stays behind</h2>
-            <ul class="checks">
-              <li>
-                <strong>Work without a project.</strong> A thread starts from a Git project, so even
-                a quick question about a spreadsheet needs one.
-              </li>
-              <li>
-                <strong>Your Claude settings.</strong> CLAUDE.md, skills and plugins come along.
-                settings.json doesn't, so your own hooks, permissions and status line don't either.
-              </li>
-              <li>
-                <strong>Your old conversations.</strong> Threads start fresh. What you did in the
-                terminal stays there.
-              </li>
-              <li>
-                <strong>The whole branch in one diff.</strong> The app shows what each turn changed.
-                For everything at once, use a pull request or git diff.
-              </li>
-            </ul>
-            <p>
-              The Flatpak has its own Claude folder and login. To use your CLAUDE.md and skills
-              there,
-              <a
-                href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/flatpak.md#claude"
-                >copy them over</a
-              >.
-            </p>
-            <div class="ctas">
-              <a class="btn primary" href="/#install">Install F10 Code</a
-              ><a class="btn" href="/isolation">See the isolation</a>
-            </div>
+          <div class="ctas">
+            <a class="btn primary" href="/#install">Install F10 Code</a
+            ><a class="btn" href="/isolation">See the isolation</a>
           </div>
         </div>
       </section>
@@ -1104,7 +993,6 @@
       <a href="#check"><kbd>3</kbd><span>Check</span></a>
       <a href="#decide"><kbd>4</kbd><span>Decide</span></a>
       <a href="#terminal"><kbd>5</kbd><span>Terminal</span></a>
-      <a href="#limits"><kbd>6</kbd><span>You lose</span></a>
       <a href="/#install"><kbd>F10</kbd><span>Install</span></a>
     </nav>
     <script>
