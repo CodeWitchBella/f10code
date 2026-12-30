@@ -717,18 +717,39 @@ it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/
   compacted on the host (no `e2fsck`, `debugfs`, or hole punching). The guest gives back what it
   deletes itself: it mounts the disk with `discard`, and Firecracker punches the holes in the file.
 
-A project's setup (the repository's `.f10/vm-setup.sh`, then the project settings'
-`vmSetupScript`) changes the guest's root, not `/workspace`, so its result is an image of its own in the
-same store, apart from the layers (`setup.img` in the thread directory), which threads mount at
-`vde` and `t3-init` lays over the image's root before systemd starts.
+A project's setup (`vmSetup` in the repository's `.f10code.yaml`, then the project settings' own)
+names files to copy and has a script to run. What the script changes in the guest's root, never in
+`/workspace`, becomes an image in the same store, apart from the layers. A thread links it twice:
+`setup.img`, which `t3-init` lays over the image's root before systemd starts, and `home.img`, whose
+`/home/agent` is under the thread's own home.
 
 - **Setup runs in a VM, never on the host.** A setup image is made in a VM of its own
   (`runSetup`), booted with `t3.setup=build`: its guest agent runs commands as root, and `t3-setup`
-  runs both scripts in a chroot over an overlay whose upper is on a scratch disk, then writes that
+  runs the scripts in a chroot over an overlay whose upper is on a scratch disk, then writes that
   upper as squashfs onto a raw writable drive. Its proxy connections carry `setup`: the thread's
   own allowlist and credentials, and no route but the CA's, since the result is shared and must hold
-  nothing of the thread that built it. The settings script comes from the server's settings only,
+  nothing of the thread that built it. The settings' setup comes from the server's settings only,
   like the allowlist.
+- **A setup sees only the files it copies.** Its `/workspace` holds what the patterns match in the
+  thread's starting commit, without a `.git`. So the image can be shared by every branch where those
+  files are the same, and a change to any other file makes no new one. Whatever else a setup gets to
+  see of its thread or commit (the branch's name, the commit, a tag) must go into the image's key, or
+  one branch's result reaches another where it doesn't belong. Git matches the patterns, on the host, in the mirror's
+  object store: nobody's config, hooks or attributes apply, and links and submodules are left out.
+- **`.f10code.yaml` is a stranger's input.** Anyone who can push a branch, a pull request's author
+  included, writes the file the host parses. It is bounded in size and refuses aliases, tags and unknown
+  keys ([`f10ProjectFile.ts`](../../packages/shared/src/f10ProjectFile.ts)); the patterns, and what they
+  copy, have limits too. The YAML library's own duplicate check and pretty errors are off because they take
+  seconds on a hostile file.
+- **The home is shared, not copied.** Package stores and toolchains are several GB, in hundreds of
+  thousands of files. Copied to each new disk they cost that much disk and most of a minute, so the disk
+  holds only an overlay's upper. That overlay is only valid over the home it was made over, so
+  `home.img` stays for the disk's life, like the layer, while `setup.img` changes with the VM image: after that the
+  root has the new setup and the home the old one with the thread's changes. `redirect_dir=on` lets the
+  agent rename folders that came from the setup, as `rustup` does. The setup runs with the agent's `HOME`,
+  or its caches would be where no tool looks, and `t3-setup` gives the home to the agent once, before the
+  image is written: a `chown` in a thread would copy every file up. A disk without `home.img` has its whole
+  home on it.
 - **The host never boots a thread's VM as a setup build.** Only the host sets `t3.setup=build` on
   the kernel command line, and only for `runSetup`'s VM; that boot alone runs the guest agent as
   root. The chroot gets none of `/run` but the CA bundle, so systemd's and D-Bus's sockets can't
@@ -736,27 +757,20 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
 - **A setup build holds only its setup's lock.** It runs for up to the setup's and the capture's
   timeouts, so other disks of the repository, and Delete VM's sweep, don't wait for it; the
   repository's lock covers only listing, linking and sweeping.
-- **A branch's setup never reaches another branch's VM.** A thread gets the setup of the commit its
-  branch starts from in a new VM, so a new branch has its base's. That commit is a pull request's from a
-  fork too, and a setup runs as root. The script can run other files of its commit, so an equal script
-  alone doesn't make two setups equal. Hence one rule: with the default branch's script, a thread
-  shares the image made from the default branch's commit; with any other, it gets one made from its
-  starting commit, for threads whose branch was at that commit when it was linked. The guest fetches
-  only after that, so its branch can have moved on by then. A commit names all of its content,
-  which a branch's name doesn't: names repeat across forks, move with a force-push and are used again.
-  The price is a new build for each new VM once such a branch has moved on.
-- **What a setup is made from comes from the mirror, never the project folder.** Both commits are read
-  as the git route has them for the thread, after a fetch, or offline from the last one. The default branch
+- **Equal setups share an image, whichever branch they come from.** That includes a pull request's
+  from a fork: with the same files, scripts and access, its setup is the one the default branch would run,
+  and its author has no other way into the image. A thread gets the setup of the commit its branch starts
+  from in a new VM, so a new branch has its base's.
+- **What a setup is made from comes from the mirror, never the project folder.** The commit is read
+  as the git route has it for the thread, after a fetch, or offline from the last one. The default branch,
+  which an existing disk falls back to when its own branch is gone,
   is the commit the remote's own `HEAD` named, which the mirror's fetch keeps in
   `refs/t3/remote-head` by the remote's address, so that another remote under the same name starts
   without an answer. Beside it is the branch that `HEAD` names, the one answer for what the picker, a launch
   and a scheduled task take as the default: a commit alone can't tell it from another branch at that commit. Never take it from the user's `origin/HEAD`, which goes stale when the branch is
   renamed, or from a usual name: anyone who can push, a guest included, could then push a `main` that
-  every thread's setup is made from. Until the remote has said, no image is shared. Without a remote it
-  is the branch checked out in the project folder, so there checking out an agent's branch is what
-  trusts it. The build's
-  `/workspace` has one commit and its history, and no other branch, since the thread that happens to
-  build a shared image must leave nothing in it.
+  other threads start from. Without a remote it
+  is the branch checked out in the project folder.
 - **A setup image is untrusted guest output, for its project's guests only.** The host never mounts
   or reads it: it cuts the file to the length the guest reports and hands it to later guests of
   the same project as a read-only drive. A project's setup can change anything in its own guests,
@@ -775,13 +789,13 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   disks after an allowlist edit or a rotated token. A disk keeps the setup it was made with.
 - **What a setup image is made of is its name.** It is named with SHA-256 hashes of the image it
   was made over (its inputs and the file's identity, which a local rebuild changes) and of the
-  project, that image, the committed script's blob, the settings script, the access and, for a
-  branch's own, its commit; a new disk gets the newest fresh one with its hash, so a change to any of them makes a new
-  one. The default branch moving on without a change to the script doesn't: its image is then made again
-  only once it is a week old. A thread with neither script gets no setup VM, no extra drive and the plain boot
-  arguments. Its store, link count and sweep work as a layer's do, per setup key: servers sharing a
-  T3 home with other images each keep the newest fresh setup image over their own. A branch's own image
-  is removed with the last disk that links it, however fresh.
+  project, that image, the access, both scripts, and the path, mode and blob of each copied file; a new
+  disk gets the newest fresh one with its hash. The commit is not in it, and neither are the patterns:
+  only what they match counts. A thread without a setup gets no setup VM, no extra drives and the plain
+  boot arguments. Its store and link count work as a layer's do. Since each change to a lockfile makes
+  another image, a sweep keeps only the newest few that no thread links, for each VM image, as servers
+  sharing a T3 home can have different ones. An image made with a thread's own access is removed with
+  the last disk that links it, however fresh.
 - **A setup image is only booted over the image it was made over.** Unlike `/workspace`, the
   root's overlay keeps nothing, so a disk is not bound to its setup image: a cold boot over an
   updated image first links the thread's setup image for it, made then if needed. A resume from
@@ -789,9 +803,9 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   at its next cold boot. The image a
   thread's link was made over is found from its name in the store, so a thread whose project is
   gone still boots while the image is unchanged. Otherwise a disk keeps the setup it was made
-  with, and `/home/agent`, seeded from it on its first boot.
-- **A failed setup fails only a new disk's start.** A nonzero exit or the timeout stores nothing, and
-  the start fails with the end of the setup's output, so no disk is created without the setup its
+  with.
+- **A failed setup fails only a new disk's start.** An invalid `.f10code.yaml`, a nonzero exit or the
+  timeout stores nothing, and the start fails with what is wrong in the file or the end of the setup's output, so no disk is created without the setup its
   project asks for. An existing disk has work on it that nothing else does, so it must boot whatever
   became of Git, the remote or the setup. When its branch is gone, it gets the default branch's setup
   over an updated image; when that has none or no setup can be made, it boots without one, a notice in
@@ -854,8 +868,8 @@ folder an interrupted download left half-made is completed, never booted.
 
 Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
 holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
-([`guestAgentDrive.ts`](../../packages/vm-firecracker/src/guestAgentDrive.ts)), and one (`vde`,
-or `vdf` after a setup image) for one Claude version from `<T3 home>/vm/claude`
+([`guestAgentDrive.ts`](../../packages/vm-firecracker/src/guestAgentDrive.ts)), and one
+for one Claude version from `<T3 home>/vm/claude`
 ([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Claude update, or a T3 Code update that
 changes only the agent, needs no new image, and the agent a VM runs is always the server's own.
 A VM with Claude may get one more, after Claude's: the user's config ([Fail closed](#fail-closed)),
@@ -878,8 +892,8 @@ the guest agent starts.
   were checked have the old name (`<version>.sqfs`, now `<version>.verified.sqfs`); sweeps remove
   them, so none is ever booted.
 - **The agent's drive comes before Claude's.** The guest's mount units name drives by order: a
-  setup image comes between them, and the kernel's `t3.setup=` argument tells the guest it is
-  there. VMs without Claude (the runtime's own tests) have no drive for it.
+  setup image and its home come between them, and the kernel's `t3.setup=` and `t3.home=` arguments
+  tell the guest they are there (`t3-claude-generator`). VMs without Claude (the runtime's own tests) have no drive for it.
 - **The user config drive is made at each boot and named by its files' hash.** It sits beside
   Claude's drives, and a changed file is a new drive, so
   hibernation's inputs cold-boot a VM whose config changed. The guest's binds are read-only and
