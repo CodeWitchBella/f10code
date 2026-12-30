@@ -23,6 +23,8 @@ export const pipeUpstream = (
 ) => {
   // Without these, a reset mid-stream on either side is an uncaught error in the server.
   answer.on("error", () => response.destroy());
+  // A guest that left before the answer came has closed already.
+  if (response.destroyed) return void answer.destroy();
   response.once("close", () => answer.destroy());
   answer.pipe(response);
 };

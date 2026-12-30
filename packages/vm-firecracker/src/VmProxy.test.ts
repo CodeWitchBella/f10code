@@ -1312,7 +1312,7 @@ describe("VmProxy", () => {
       const ask = (method: string, target: string) =>
         guestRequest(
           socketPath,
-          `${method} http://codex.t3.internal${target} HTTP/1.1\r\nHost: codex.t3.internal\r\nAuthorization: Bearer guest\r\nChatGPT-Account-Id: guest\r\nOpenAI-Organization: guest\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+          `${method} http://codex.t3.internal${target} HTTP/1.1\r\nHost: codex.t3.internal\r\nAuthorization: Bearer guest\r\nChatGPT-Account-Id: guest\r\nX-Codex-Turn-State: kept\r\nX-New-Header: guest\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
         );
 
       const answered = yield* ask("POST", "/backend-api/codex/responses");
@@ -1322,7 +1322,8 @@ describe("VmProxy", () => {
       const sent = yield* Queue.take(upstream.requests);
       assert.equal(sent.headers.authorization, "Bearer host-access");
       assert.equal(sent.headers["chatgpt-account-id"], "host-account");
-      assert.isUndefined(sent.headers["openai-organization"]);
+      assert.equal(sent.headers["x-codex-turn-state"], "kept");
+      assert.isUndefined(sent.headers["x-new-header"]);
 
       for (const [method, target] of [
         ["GET", "/backend-api/codex/responses"],

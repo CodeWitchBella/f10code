@@ -43,15 +43,49 @@ const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
 const SIGNED_OUT_MESSAGE =
   "T3 Code has no ChatGPT sign-in on its host for this thread's provider, or ChatGPT refused it. Sign in to Codex on the T3 Code host, then try again.";
 
-// Whose account a request is for is the host's to say.
-const ACCOUNT_HEADERS = [
-  "chatgpt-account-id",
-  "openai-organization",
-  "openai-project",
-  "x-openai-account-routing-override",
-  "x-openai-fedramp",
-  "forwarded",
-];
+/**
+ * The headers Codex's model requests are made of. Any other stays with the guest: whose account a
+ * request is for, and where ChatGPT routes it, is the host's to say.
+ */
+const FORWARDED_HEADERS: ReadonlySet<string> = new Set([
+  "accept",
+  "content-encoding",
+  "content-type",
+  "openai-beta",
+  "originator",
+  "session-id",
+  "session_id",
+  "thread-id",
+  "user-agent",
+  "version",
+  "x-client-request-id",
+  "x-codex-beta-features",
+  "x-codex-exclude",
+  "x-codex-exclude-stream-fields",
+  "x-codex-guardian",
+  "x-codex-installation-id",
+  "x-codex-parent-thread-id",
+  "x-codex-routing-hint",
+  "x-codex-turn-metadata",
+  "x-codex-turn-state",
+  "x-codex-window-id",
+  "x-openai-internal-codex-responses-lite",
+  "x-openai-memgen-request",
+  "x-openai-subagent",
+  "x-responsesapi-include-timing-metrics",
+]);
+/** Dropped without a word, since every guest sends them: they are the proxy's own to set. */
+const EXPECTED_HEADERS: ReadonlySet<string> = new Set([
+  ...GUEST_REQUEST_HEADERS,
+  "accept-encoding",
+  "connection",
+  "proxy-authorization",
+  "proxy-connection",
+]);
+/** A guest picks the names, so only so many are worth a line. */
+const MAX_LOGGED_HEADERS = 50;
+/** How long a tunnel for a WebSocket may be silent, in which there is nothing to do but refuse. */
+const WEBSOCKET_TUNNEL_IDLE_MS = 10_000;
 
 const errorJson = (message: string) => JSON.stringify({ error: { message } });
 const answerJson = (response: NodeHttp.ServerResponse, status: number, message: string) =>
@@ -83,6 +117,19 @@ export const makeCodexRoute = Effect.fnUntraced(function* (options: {
 }) {
   const upstream = yield* makeProviderUpstream(options.origin ?? CHATGPT_ORIGIN);
 
+  const loggedHeaders = new Set<string>();
+  const forwardedHeaders = Effect.fnUntraced(function* (request: NodeHttp.IncomingMessage) {
+    const all = Object.entries(withoutHopByHop(request.headers, [...EXPECTED_HEADERS]));
+    const dropped = all.flatMap(([name]) =>
+      FORWARDED_HEADERS.has(name) || loggedHeaders.has(name) ? [] : [name.slice(0, 100)],
+    );
+    if (dropped.length > 0 && loggedHeaders.size < MAX_LOGGED_HEADERS) {
+      for (const name of dropped) loggedHeaders.add(name);
+      yield* Effect.logWarning("Left headers out of a request from Codex in a VM", { dropped });
+    }
+    return Object.fromEntries(all.filter(([name]) => FORWARDED_HEADERS.has(name)));
+  });
+
   const route: Route = Effect.fn("VmProxy.codexRoute")(
     function* ({ threadId, request, response, target, deny }: RouteRequest) {
       const asked = `${request.method ?? ""} ${target.pathname}`;
@@ -101,10 +148,7 @@ export const makeCodexRoute = Effect.fnUntraced(function* (options: {
       const credential = yield* credentialNow(false);
       if (credential === undefined) return yield* answerJson(response, 403, SIGNED_OUT_MESSAGE);
       const path = asked === MODELS ? `${target.pathname}${target.search}` : target.pathname;
-      const guestHeaders = withoutHopByHop(request.headers, [
-        ...GUEST_REQUEST_HEADERS,
-        ...ACCOUNT_HEADERS,
-      ]);
+      const guestHeaders = yield* forwardedHeaders(request);
       const send = (login: VmChatGptCredential) =>
         upstream.send({
           method: request.method ?? "",
@@ -153,6 +197,7 @@ export const makeCodexRoute = Effect.fnUntraced(function* (options: {
   );
 
   const webSockets = NodeHttp.createServer((_request, response) => answerUpgradeRequired(response));
+  webSockets.setTimeout(WEBSOCKET_TUNNEL_IDLE_MS);
   return {
     route,
     /** Accepts a tunnel for a WebSocket, in which every request is answered 426. */
