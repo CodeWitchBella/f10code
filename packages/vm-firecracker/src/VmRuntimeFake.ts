@@ -165,7 +165,8 @@ export const layer = (
           ...input,
           ...(persistent === undefined ? {} : { persistent }),
         });
-        const stdin = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+        // Like a pipe, it fills up when the test doesn't read it.
+        const stdin = yield* Queue.bounded<Uint8Array, Cause.Done>(64);
         const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
         const stderr = yield* Queue.unbounded<Uint8Array, Cause.Done>();
         const exited = yield* Deferred.make<number>();

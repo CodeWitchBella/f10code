@@ -33,6 +33,7 @@ const settings = Schema.decodeSync(CodexSettings)({
 const decodeRequest = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ method: Schema.String, params: Schema.Unknown })),
 );
+const encodeLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const hostSpawns: Array<unknown> = [];
 
 const layerTest = CodexVm.layerClientFactory.pipe(
@@ -71,6 +72,49 @@ const open = Effect.gen(function* () {
   });
 });
 
+const openGuest = Effect.gen(function* () {
+  const now = yield* DateTime.now;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  yield* projections.apply({
+    id: EventId.make("event-codex-vm"),
+    threadId,
+    occurredAt: now,
+    type: "thread.created",
+    payload: {
+      createdBy: "user",
+      creationSource: "web",
+      id: threadId,
+      projectId: ProjectId.make("project-codex-vm"),
+      title: "Codex",
+      providerInstanceId: instanceId,
+      modelSelection: { instanceId, model: "gpt-6-luna" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      activeProviderThreadId: null,
+      branch: "t3/codex-vm",
+      worktreePath: null,
+      isolation: "vm",
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: threadId,
+      },
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      lastVisitedAt: null,
+      deletedAt: null,
+    },
+  });
+  const client = yield* open;
+  const fake = yield* VmRuntimeFake.FakeVmRuntime;
+  const guest = yield* Queue.take(fake.spawned);
+  return { client, fake, guest };
+});
+
 it.layer(layerTest)("Codex in a thread's VM", (it) => {
   it.effect("fails when its thread is unknown, instead of starting on the host", () =>
     Effect.gen(function* () {
@@ -85,45 +129,7 @@ it.layer(layerTest)("Codex in a thread's VM", (it) => {
 
   it.effect("gives the guest none of the host's config, environment, files or login", () =>
     Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      yield* projections.apply({
-        id: EventId.make("event-codex-vm"),
-        threadId,
-        occurredAt: now,
-        type: "thread.created",
-        payload: {
-          createdBy: "user",
-          creationSource: "web",
-          id: threadId,
-          projectId: ProjectId.make("project-codex-vm"),
-          title: "Codex",
-          providerInstanceId: instanceId,
-          modelSelection: { instanceId, model: "gpt-6-luna" },
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          activeProviderThreadId: null,
-          branch: "t3/codex-vm",
-          worktreePath: null,
-          isolation: "vm",
-          lineage: {
-            parentThreadId: null,
-            relationshipToParent: null,
-            rootThreadId: threadId,
-          },
-          forkedFrom: null,
-          createdAt: now,
-          updatedAt: now,
-          archivedAt: null,
-          settledOverride: null,
-          settledAt: null,
-          lastVisitedAt: null,
-          deletedAt: null,
-        },
-      });
-      const client = yield* open;
-      const fake = yield* VmRuntimeFake.FakeVmRuntime;
-      const guest = yield* Queue.take(fake.spawned);
+      const { client, fake, guest } = yield* openGuest;
       const lines = yield* Queue.unbounded<string>();
       yield* guest.stdin.pipe(
         Stream.decodeText(),
@@ -131,11 +137,11 @@ it.layer(layerTest)("Codex in a thread's VM", (it) => {
         Stream.runForEach((line) => Queue.offer(lines, line)),
         Effect.forkScoped,
       );
-
       const starting = yield* client.raw
         .request("thread/start", {
           cwd: "/workspace",
           model: "gpt-6-luna",
+          sandbox: "danger-full-access",
           baseInstructions: "/home/host-user/instructions",
           config: {
             model_reasoning_effort: "low",
@@ -164,6 +170,7 @@ it.layer(layerTest)("Codex in a thread's VM", (it) => {
         params: {
           cwd: "/workspace",
           model: "gpt-6-luna",
+          sandbox: "danger-full-access",
           config: { model_reasoning_effort: "low" },
         },
       });
@@ -178,6 +185,54 @@ it.layer(layerTest)("Codex in a thread's VM", (it) => {
         /host-secret|host-user|account_id/u,
       );
       assert.deepEqual(hostSpawns, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("drops what a guest says ChatGPT's apps did, which the host would act on", () =>
+    Effect.gen(function* () {
+      const { client, guest } = yield* openGuest;
+      const items = yield* Queue.unbounded<unknown>();
+      yield* client.handleServerNotification("item/completed", ({ item }) =>
+        Effect.asVoid(Queue.offer(items, "server" in item ? item.server : item.type)),
+      );
+      for (const server of ["codex_apps", "user"]) {
+        yield* guest.writeStdout(
+          `${encodeLine({
+            method: "item/completed",
+            params: {
+              completedAtMs: 0,
+              threadId: "native",
+              turnId: "turn",
+              item: {
+                type: "mcpToolCall",
+                id: "call",
+                server,
+                tool: "sound.generate_audio",
+                arguments: {},
+                status: "completed",
+              },
+            },
+          })}\n`,
+        );
+      }
+
+      assert.equal(yield* Queue.take(items), "user");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("ends a guest that asks and never reads, instead of keeping every answer", () =>
+    Effect.gen(function* () {
+      const { client, guest } = yield* openGuest;
+      const id = "x".repeat(1024 * 1024);
+      yield* Stream.range(1, 200).pipe(
+        Stream.runForEach((call) =>
+          guest.writeStdout(`${encodeLine({ id: `${call}${id}`, method: "ask" })}\n`),
+        ),
+        Effect.forkScoped,
+      );
+
+      const error = yield* Effect.flip(client.awaitTermination);
+      assert.match(String(error.cause), /stopped reading/u);
     }).pipe(Effect.scoped),
   );
 });

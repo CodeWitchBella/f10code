@@ -22,16 +22,20 @@ import {
 } from "@t3tools/vm-firecracker/runtime";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
+import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { HOST_THREADS_REFUSED, HostThreads } from "../../hostThreads.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
@@ -44,6 +48,18 @@ import {
 } from "./CodexAdapterSupport.ts";
 
 const GUEST_CODEX_HOME = `${VM_GUEST_HOME}/.codex`;
+
+/** Why Codex can't do something in a VM thread, in words for its user. */
+export class CodexVmRefusedError extends Schema.TaggedError<CodexVmRefusedError>()(
+  "CodexVmRefusedError",
+  { reason: Schema.Literals(["attachments", "host"]) },
+) {
+  override get message(): string {
+    return this.reason === "host"
+      ? HOST_THREADS_REFUSED
+      : "Codex can't open attachments in a VM thread yet. Remove the attachment and send the message again.";
+  }
+}
 
 class CodexVmThreadMissingError extends Schema.TaggedError<CodexVmThreadMissingError>()(
   "CodexVmThreadMissingError",
@@ -127,70 +143,101 @@ const GUEST_CONFIG_KEYS: ReadonlySet<string> = new Set([
   "model_reasoning_effort",
   `shell_environment_policy.set.${AGENT_THREAD_ENV}`,
 ]);
-/** And of the rest of a request that loads one. */
-const GUEST_THREAD_KEYS: ReadonlySet<string> = new Set([
+
+const LOAD_PARAMS = [
   "threadId",
   "cwd",
   "model",
   "threadSource",
   "excludeTurns",
   "lastTurnId",
-]);
-
-const pickKeys = (value: object, keys: ReadonlySet<string>) =>
-  Object.fromEntries(Object.entries(value).filter(([key]) => keys.has(key)));
-
-const guestThreadParams = (params: object) => ({
-  ...pickKeys(params, GUEST_THREAD_KEYS),
-  config: pickKeys(
-    "config" in params && Predicate.isObject(params.config) ? params.config : {},
-    GUEST_CONFIG_KEYS,
-  ),
-});
-
-const LOADS_THREAD: ReadonlySet<string> = new Set(["thread/start", "thread/resume", "thread/fork"]);
+  "approvalPolicy",
+  "approvalsReviewer",
+  "sandbox",
+  "config",
+];
+/**
+ * What a guest is asked, and the parameters it gets. What is left out acts on a login
+ * (`account/*`, `mcpServer/oauth/login`) or sends files to OpenAI (`feedback/upload`).
+ */
+const GUEST_REQUESTS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  Object.entries({
+    initialize: ["clientInfo", "capabilities"],
+    "config/read": ["cwd", "includeLayers"],
+    "configRequirements/read": [],
+    "config/mcpServer/reload": [],
+    "skills/list": ["cwds"],
+    "mcpServer/resource/read": ["threadId", "server", "uri"],
+    "mcpServer/tool/call": ["threadId", "server", "tool", "arguments"],
+    "mcpServerStatus/list": ["threadId", "serverName", "detail"],
+    "thread/start": LOAD_PARAMS,
+    "thread/resume": LOAD_PARAMS,
+    "thread/fork": LOAD_PARAMS,
+    "thread/archive": ["threadId"],
+    "thread/backgroundTerminals/list": ["threadId", "cursor"],
+    "thread/backgroundTerminals/terminate": ["threadId", "processId"],
+    "thread/compact/start": ["threadId"],
+    "thread/goal/clear": ["threadId"],
+    "thread/goal/get": ["threadId"],
+    "thread/goal/set": ["threadId", "objective", "status"],
+    "thread/inject_items": ["threadId", "items"],
+    "thread/list": ["archived", "includedThreadIds", "modelProviders", "useStateDbOnly", "limit"],
+    "thread/name/set": ["threadId", "name"],
+    "thread/read": ["threadId", "includeTurns"],
+    "thread/revert": ["threadId", "beforeTurnId"],
+    "thread/sample": ["threadId", "expectedTurnId", "turnTrigger", "prompt", "effort"],
+    "thread/settings/update": ["threadId", "serviceTier"],
+    "thread/turns/list": ["threadId", "cursor", "limit", "sortDirection", "itemsView"],
+    "thread/unarchive": ["threadId"],
+    "thread/unsubscribe": ["threadId"],
+    "turn/interrupt": ["threadId", "turnId"],
+    "turn/start": [
+      "threadId",
+      "input",
+      "additionalContext",
+      "cwd",
+      "model",
+      "summary",
+      "approvalPolicy",
+      "approvalsReviewer",
+      "sandboxPolicy",
+      "effort",
+      "serviceTier",
+      "cyberAccessProgram",
+      "collaborationMode",
+      "turnTrigger",
+      "clientUserMessageId",
+    ],
+    "turn/steer": ["threadId", "expectedTurnId", "input", "clientUserMessageId"],
+  }).map(([method, params]) => [method, new Set(params)]),
+);
 /** Work that the VM must stay awake for; the session's `sleep` lets go of it. */
 const HOLDS_VM: ReadonlySet<string> = new Set([
-  ...LOADS_THREAD,
+  "thread/start",
+  "thread/resume",
+  "thread/fork",
   "turn/start",
   "turn/steer",
   "thread/compact/start",
   "thread/goal/set",
 ]);
-/**
- * Every other method a guest is asked. What is left out acts on a login (`account/*`,
- * `mcpServer/oauth/login`) or sends files to OpenAI (`feedback/upload`).
- */
-const GUEST_METHODS: ReadonlySet<string> = new Set([
-  ...HOLDS_VM,
-  "initialize",
-  "config/read",
-  "configRequirements/read",
-  "config/mcpServer/reload",
-  "skills/list",
-  "mcpServer/resource/read",
-  "mcpServer/tool/call",
-  "mcpServerStatus/list",
-  "thread/archive",
-  "thread/backgroundTerminals/list",
-  "thread/backgroundTerminals/terminate",
-  "thread/goal/clear",
-  "thread/goal/get",
-  "thread/inject_items",
-  "thread/list",
-  "thread/name/set",
-  "thread/read",
-  "thread/sample",
-  "thread/settings/update",
-  "thread/unarchive",
-  "thread/unsubscribe",
-  "turn/interrupt",
-]);
+
+const pickKeys = (value: object, keys: ReadonlySet<string>) =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => keys.has(key)));
 
 type Client = CodexClient.CodexAppServerClient["Service"];
 
 const invalidRequest = (errorMessage: string) =>
   new CodexErrors.CodexAppServerRequestError({ code: -32600, errorMessage });
+
+/**
+ * An item of ChatGPT's apps, which are off in a guest. The host downloads what one of their sounds
+ * links to, so a guest that made one up would have the host make a request for it.
+ */
+const isAppItem = (payload: unknown) =>
+  Predicate.hasProperty(payload, "item") &&
+  Predicate.hasProperty(payload.item, "server") &&
+  payload.item.server === "codex_apps";
 
 /** A client that asks a guest only what it may be asked, and with nothing of the host's in it. */
 const guestClient = (client: Client, process: VmPersistentProcess): Client => {
@@ -199,18 +246,33 @@ const guestClient = (client: Client, process: VmPersistentProcess): Client => {
     params: unknown,
     send: (params: unknown) => Effect.Effect<A, E>,
   ) {
-    if (!GUEST_METHODS.has(method)) {
+    const allowed = GUEST_REQUESTS.get(method);
+    if (allowed === undefined) {
+      yield* Effect.logWarning("Codex in a VM was not sent a request it may not get", { method });
       return yield* CodexErrors.CodexAppServerRequestError.methodNotFound(method);
     }
     let guestParams = params;
-    if (LOADS_THREAD.has(method)) {
-      guestParams = guestThreadParams(Predicate.isObject(params) ? params : {});
-    } else if (method === "turn/start" || method === "turn/steer") {
-      const input = Predicate.hasProperty(params, "input") ? params.input : undefined;
-      // Any other kind can name a file on the host.
+    if (Predicate.isObject(params)) {
+      const { config, ...picked } = pickKeys(params, allowed);
+      const dropped = Object.keys(params).filter((key) => !allowed.has(key));
+      if (dropped.length > 0) {
+        yield* Effect.logWarning("Left parameters out of a request to Codex in a VM", {
+          method,
+          dropped,
+        });
+      }
+      guestParams = Predicate.isObject(config)
+        ? { ...picked, config: pickKeys(config, GUEST_CONFIG_KEYS) }
+        : picked;
+      // Any other kind of input can name a file on the host.
       if (
-        !Array.isArray(input) ||
-        input.some((item: unknown) => !Predicate.hasProperty(item, "type") || item.type !== "text")
+        allowed.has("input") &&
+        !(
+          Array.isArray(picked.input) &&
+          picked.input.every(
+            (item: unknown) => Predicate.hasProperty(item, "type") && item.type === "text",
+          )
+        )
       ) {
         return yield* invalidRequest("Codex takes only text in a VM thread.");
       }
@@ -240,11 +302,13 @@ const guestClient = (client: Client, process: VmPersistentProcess): Client => {
       request: (method, params) =>
         guarded(method, params, (guestParams) => client.raw.request(method, guestParams)),
     },
-    // They would become the account's limits for every thread, and a guest can say anything.
     handleServerNotification: (method, handler) =>
+      // They would become the account's limits for every thread, and a guest can say anything.
       method === "account/rateLimits/updated"
         ? Effect.void
-        : client.handleServerNotification(method, handler),
+        : client.handleServerNotification(method, (payload) =>
+            isAppItem(payload) ? Effect.void : handler(payload),
+          ),
   };
 };
 
@@ -257,13 +321,57 @@ const processError = (cause: VmCommandError) =>
     cause,
   });
 
-/** The guest process as the protocol client takes one. The host knows no process id for it. */
-const processHandle = (process: VmPersistentProcess) => {
+/**
+ * What may wait for a guest that is slow to read, well above any prompt. The client answers every
+ * request a guest makes, so one that never read its answers would fill the server's memory.
+ */
+const MAX_WAITING_INPUT_BYTES = 16 * 1024 * 1024;
+/** The longest message a guest may send. The client holds each until its line ends. */
+const MAX_OUTPUT_LINE_BYTES = 32 * 1024 * 1024;
+
+const endedByLimit = (description: string) =>
+  PlatformError.systemError({
+    _tag: "InvalidData",
+    module: "CodexVm",
+    method: "limit",
+    description,
+  });
+
+/**
+ * The guest process as the protocol client takes one, ended once it passes either limit. The host
+ * knows no process id for it.
+ */
+const processHandle = Effect.fn("CodexVm.processHandle")(function* (process: VmPersistentProcess) {
+  const waiting = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+  const broken = yield* Deferred.make<never, PlatformError.PlatformError>();
+  let waitingBytes = 0;
+  yield* Stream.fromQueue(waiting).pipe(
+    Stream.mapEffect((chunk) =>
+      Effect.sync(() => {
+        waitingBytes -= chunk.length;
+        return chunk;
+      }),
+    ),
+    Stream.run(process.stdin.pipe(Sink.mapError(processError))),
+    Effect.catch((cause) => Deferred.fail(broken, cause)),
+    Effect.forkScoped,
+  );
+  let lineBytes = 0;
   const exitCode = process.exitCode.pipe(
     Effect.map(ChildProcessSpawner.ExitCode),
     Effect.mapError(processError),
   );
-  const stdout = process.stdout.pipe(Stream.mapError(processError));
+  const stdout = process.stdout.pipe(
+    Stream.mapError(processError),
+    Stream.mapEffect((chunk) => {
+      const newline = chunk.lastIndexOf(0x0a);
+      lineBytes = newline === -1 ? lineBytes + chunk.length : chunk.length - newline - 1;
+      return lineBytes > MAX_OUTPUT_LINE_BYTES
+        ? Effect.fail(endedByLimit("Codex in this VM sent a message that is too long."))
+        : Effect.succeed(chunk);
+    }),
+    Stream.interruptWhen(Deferred.await(broken)),
+  );
   const stderr = process.stderr.pipe(Stream.mapError(processError));
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(0),
@@ -271,7 +379,18 @@ const processHandle = (process: VmPersistentProcess) => {
     exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code }) as const),
     isRunning: Effect.succeed(true),
     kill: () => process.kill().pipe(Effect.mapError(processError)),
-    stdin: process.stdin.pipe(Sink.mapError(processError)),
+    stdin: Sink.forEach((chunk: Uint8Array) => {
+      if (waitingBytes > 0 && waitingBytes + chunk.length > MAX_WAITING_INPUT_BYTES) {
+        return Queue.shutdown(waiting).pipe(
+          Effect.andThen(
+            Deferred.fail(broken, endedByLimit("Codex in this VM stopped reading what it gets.")),
+          ),
+          Effect.asVoid,
+        );
+      }
+      waitingBytes += chunk.length;
+      return Effect.asVoid(Queue.offer(waiting, chunk));
+    }).pipe(Sink.mapEffect(() => Effect.asVoid(Queue.end(waiting)))),
     stdout,
     stderr,
     all: Stream.merge(stdout, stderr),
@@ -279,7 +398,14 @@ const processHandle = (process: VmPersistentProcess) => {
     getOutputFd: () => Stream.empty,
     unref: Effect.succeed(Effect.void),
   });
-};
+});
+
+const openError = (input: CodexAppServerClientOpenInput, cause: unknown) =>
+  new ProviderAdapter.ProviderAdapterOpenSessionError({
+    driver: CODEX_DRIVER_KIND,
+    providerSessionId: input.providerSessionId,
+    cause,
+  });
 
 const makeOpenInVm = Effect.gen(function* () {
   const workspace = yield* VmThreadWorkspace;
@@ -311,23 +437,13 @@ const makeOpenInVm = Effect.gen(function* () {
       });
       const context = yield* Layer.build(
         CodexClient.layerChildProcess(
-          processHandle(process),
+          yield* processHandle(process),
           logger === undefined ? {} : { logIncoming: true, logOutgoing: true, logger },
         ),
       );
       return guestClient(Context.get(context, CodexClient.CodexAppServerClient), process);
     },
-    (effect, input) =>
-      effect.pipe(
-        Effect.mapError(
-          (cause) =>
-            new ProviderAdapter.ProviderAdapterOpenSessionError({
-              driver: CODEX_DRIVER_KIND,
-              providerSessionId: input.providerSessionId,
-              cause,
-            }),
-        ),
-      ),
+    (effect, input) => effect.pipe(Effect.mapError((cause) => openError(input, cause))),
   );
 });
 
@@ -337,9 +453,14 @@ export const layerClientFactory = Layer.effect(
   Effect.gen(function* () {
     const onHost = yield* CodexAppServerClientFactory;
     const openInVm = yield* makeOpenInVm;
+    const hostThreads = yield* HostThreads;
     return CodexAppServerClientFactory.of({
       open: (input): ReturnType<CodexAppServerClientFactoryShape["open"]> =>
-        input.runtimePolicy.isolation === "vm" ? openInVm(input) : onHost.open(input),
+        input.runtimePolicy.isolation === "vm"
+          ? openInVm(input)
+          : hostThreads
+            ? onHost.open(input)
+            : Effect.fail(openError(input, new CodexVmRefusedError({ reason: "host" }))),
     });
   }),
 ).pipe(Layer.provide(Layer.merge(layerAppServerClientFactory, ProjectionStore.layer)));
@@ -368,6 +489,30 @@ const adapterInVm = (adapter: Adapter): Adapter => ({
       .pipe(Effect.provideService(CodexVmSession, process));
     return {
       ...runtime,
+      startTurn: (turn) =>
+        turn.message.attachments.length === 0
+          ? runtime.startTurn(turn)
+          : Effect.fail(
+              new ProviderAdapter.ProviderAdapterTurnStartError({
+                driver: CODEX_DRIVER_KIND,
+                threadId: turn.threadId,
+                providerThreadId: turn.providerThread.id,
+                runId: turn.runId,
+                cause: new CodexVmRefusedError({ reason: "attachments" }),
+                refusedBeforePrompt: true,
+              }),
+            ),
+      steerTurn: (turn) =>
+        turn.message.attachments.length === 0
+          ? runtime.steerTurn(turn)
+          : Effect.fail(
+              new ProviderAdapter.ProviderAdapterSteerRunError({
+                driver: CODEX_DRIVER_KIND,
+                providerThreadId: turn.providerThread.id,
+                providerTurnId: turn.providerTurnId,
+                cause: new CodexVmRefusedError({ reason: "attachments" }),
+              }),
+            ),
       get providerSession() {
         return oneThread(runtime.providerSession);
       },
