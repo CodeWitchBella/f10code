@@ -49,7 +49,8 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
 /** A host credential that a VM thread's network proxy adds to provider API requests. */
 export type ProviderVmApiCredential =
   | { readonly type: "oauth"; readonly accessToken: string }
-  | { readonly type: "apiKey"; readonly apiKey: string };
+  | { readonly type: "apiKey"; readonly apiKey: string }
+  | { readonly type: "chatgpt"; readonly accessToken: string; readonly accountId?: string };
 
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;

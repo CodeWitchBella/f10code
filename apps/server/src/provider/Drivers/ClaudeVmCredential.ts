@@ -152,7 +152,7 @@ export const makeClaudeVmCredential = Effect.fn("makeClaudeVmCredential")(functi
     }
   });
 
-  const guestAuth: Effect.Effect<ProviderVmApiCredential["type"]> = source.pipe(
+  const guestAuth: Effect.Effect<Exclude<ProviderVmApiCredential["type"], "chatgpt">> = source.pipe(
     Effect.map((current) => (current === "apiKey" ? "apiKey" : "oauth")),
   );
   return { get, guestAuth };

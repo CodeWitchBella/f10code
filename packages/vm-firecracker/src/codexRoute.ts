@@ -1,0 +1,165 @@
+// oxlint-disable effecttsgo/node-builtin-import -- the proxy's routes work on Node's HTTP server.
+/**
+ * `codex.t3.internal`: what a guest's Codex may ask of ChatGPT with the host's login, by exact
+ * method and path, since that login can do far more. Codex holds a placeholder login and must never
+ * see a 401: it would ask auth.openai.com to renew that placeholder. It tries a WebSocket
+ * first and goes on with HTTP at once when that is answered 426.
+ */
+import * as NodeHttp from "node:http";
+import type * as NodeStream from "node:stream";
+
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
+
+import { withoutReflectedCredential } from "./credentialRedaction.ts";
+import {
+  GUEST_REQUEST_HEADERS,
+  MAX_COMPARED_BODY_BYTES,
+  pipeUpstream,
+  readBody,
+  withoutHopByHop,
+} from "./http.ts";
+import {
+  makeProviderUpstream,
+  type VmChatGptCredential,
+  type VmProviderOrigin,
+} from "./providerUpstream.ts";
+import type { Route, RouteRequest, VmNetworkPolicy } from "./VmProxy.ts";
+
+export const VM_CODEX_ROUTE_HOST = "codex.t3.internal";
+/** What Codex asks its proxy to connect to for a WebSocket, although it is plain HTTP. */
+export const CODEX_WEBSOCKET_AUTHORITY = `${VM_CODEX_ROUTE_HOST}:80`;
+/** Codex's `chatgpt_base_url` in a guest. */
+export const VM_CODEX_CHATGPT_URL = `http://${VM_CODEX_ROUTE_HOST}/backend-api/`;
+/** Codex's `openai_base_url` in a guest. */
+export const VM_CODEX_OPENAI_URL = `${VM_CODEX_CHATGPT_URL}codex`;
+
+const CHATGPT_ORIGIN: VmProviderOrigin = { host: "chatgpt.com", port: 443 };
+const RESPONSES = "POST /backend-api/codex/responses";
+const MODELS = "GET /backend-api/codex/models";
+// Codex asks for these by itself and does without: no notice in the thread.
+const REFUSED_QUIETLY = new Set(["GET /backend-api/wham/settings/user"]);
+const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
+const SIGNED_OUT_MESSAGE =
+  "T3 Code has no ChatGPT sign-in on its host for this thread's provider, or ChatGPT refused it. Sign in to Codex on the T3 Code host, then try again.";
+
+// Whose account a request is for is the host's to say.
+const ACCOUNT_HEADERS = [
+  "chatgpt-account-id",
+  "openai-organization",
+  "openai-project",
+  "x-openai-account-routing-override",
+  "x-openai-fedramp",
+  "forwarded",
+];
+
+const errorJson = (message: string) => JSON.stringify({ error: { message } });
+const answerJson = (response: NodeHttp.ServerResponse, status: number, message: string) =>
+  Effect.sync(() => {
+    if (response.headersSent) return void response.destroy();
+    const text = errorJson(message);
+    response.shouldKeepAlive = false;
+    response.writeHead(status, {
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(text),
+    });
+    response.end(text);
+  });
+
+const answerUpgradeRequired = (response: NodeHttp.ServerResponse) => {
+  response.shouldKeepAlive = false;
+  response.writeHead(426, { "content-length": 0 });
+  response.end();
+};
+
+const credentialHeaders = ({ accessToken, accountId }: VmChatGptCredential) => [
+  { name: "authorization", value: `Bearer ${accessToken}` },
+  ...(accountId === undefined ? [] : [{ name: "chatgpt-account-id", value: accountId }]),
+];
+
+export const makeCodexRoute = Effect.fnUntraced(function* (options: {
+  readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
+  readonly origin?: VmProviderOrigin;
+}) {
+  const upstream = yield* makeProviderUpstream(options.origin ?? CHATGPT_ORIGIN);
+
+  const route: Route = Effect.fn("VmProxy.codexRoute")(
+    function* ({ threadId, request, response, target, deny }: RouteRequest) {
+      const asked = `${request.method ?? ""} ${target.pathname}`;
+      if (request.headers.upgrade !== undefined) return answerUpgradeRequired(response);
+      if (REFUSED_QUIETLY.has(asked)) return yield* answerJson(response, 404, "Not found.");
+      if (asked !== RESPONSES && asked !== MODELS) {
+        return yield* deny(`${target.hostname} only answers Codex's model requests`);
+      }
+      const body = yield* readBody(request, MAX_REQUEST_BYTES);
+      if (body === undefined) return yield* answerJson(response, 413, "The request is too large.");
+      const policy = yield* options.policy(threadId);
+      const credentialNow = (refresh: boolean) =>
+        Effect.map(policy.providerCredential({ refresh }), (credential) =>
+          credential?.type === "chatgpt" ? credential : undefined,
+        );
+      const credential = yield* credentialNow(false);
+      if (credential === undefined) return yield* answerJson(response, 403, SIGNED_OUT_MESSAGE);
+      const path = asked === MODELS ? `${target.pathname}${target.search}` : target.pathname;
+      const guestHeaders = withoutHopByHop(request.headers, [
+        ...GUEST_REQUEST_HEADERS,
+        ...ACCOUNT_HEADERS,
+      ]);
+      const send = (login: VmChatGptCredential) =>
+        upstream.send({
+          method: request.method ?? "",
+          path,
+          headers: {
+            ...guestHeaders,
+            "content-length": body.length,
+            ...Object.fromEntries(credentialHeaders(login).map(({ name, value }) => [name, value])),
+          },
+          body,
+        });
+      let sent = credential;
+      let answer = yield* send(credential);
+      // A 401 means the request was not processed, so it is safe to send again once.
+      if (answer.statusCode === 401) {
+        const renewed = yield* credentialNow(true);
+        if (renewed !== undefined && renewed.accessToken !== credential.accessToken) {
+          answer.resume();
+          sent = renewed;
+          answer = yield* send(renewed);
+        }
+      }
+      if (answer.statusCode === 401) {
+        answer.resume();
+        return yield* answerJson(response, 403, SIGNED_OUT_MESSAGE);
+      }
+      const { statusMessage, headers } = credentialHeaders(sent).reduce(
+        (cleaned, header) =>
+          withoutReflectedCredential(cleaned, header, {
+            path,
+            headers: guestHeaders,
+            body: body.subarray(0, MAX_COMPARED_BODY_BYTES),
+          }),
+        {
+          statusMessage: answer.statusMessage,
+          headers: withoutHopByHop(answer.headers, ["set-cookie"]),
+        },
+      );
+      response.writeHead(answer.statusCode ?? 502, statusMessage, headers);
+      pipeUpstream(answer, response);
+    },
+    (effect, { response }) =>
+      effect.pipe(
+        Effect.catch(() => answerJson(response, 502, "T3 Code could not reach ChatGPT.")),
+      ),
+  );
+
+  const webSockets = NodeHttp.createServer((_request, response) => answerUpgradeRequired(response));
+  return {
+    route,
+    /** Accepts a tunnel for a WebSocket, in which every request is answered 426. */
+    refuseWebSocket: (socket: NodeStream.Duplex, head: Buffer) => {
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length > 0) socket.unshift(head);
+      webSockets.emit("connection", socket);
+    },
+  };
+});

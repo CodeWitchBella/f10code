@@ -1289,6 +1289,88 @@ describe("VmProxy", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("sends Codex's model requests alone to ChatGPT, as the host's account", () =>
+    Effect.gen(function* () {
+      const credential = yield* Ref.make<VmProxy.VmProviderCredential>({
+        type: "chatgpt",
+        accessToken: "host-access",
+        accountId: "host-account",
+      });
+      const upstream = yield* fakeUpstream(() => ({
+        status: 200,
+        headers: { "set-cookie": "session=host", "x-echo": "Bearer host-access" },
+        chunks: ["answered"],
+      }));
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            providerCredential: () => Ref.get(credential),
+          }),
+        codexOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+      });
+      const ask = (method: string, target: string) =>
+        guestRequest(
+          socketPath,
+          `${method} http://codex.t3.internal${target} HTTP/1.1\r\nHost: codex.t3.internal\r\nAuthorization: Bearer guest\r\nChatGPT-Account-Id: guest\r\nOpenAI-Organization: guest\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+        );
+
+      const answered = yield* ask("POST", "/backend-api/codex/responses");
+      assert.equal(statusLine(answered), "HTTP/1.1 200 OK");
+      assert.include(body(answered), "answered");
+      assert.notMatch(answered, /host-access|session=host/u);
+      const sent = yield* Queue.take(upstream.requests);
+      assert.equal(sent.headers.authorization, "Bearer host-access");
+      assert.equal(sent.headers["chatgpt-account-id"], "host-account");
+      assert.isUndefined(sent.headers["openai-organization"]);
+
+      for (const [method, target] of [
+        ["GET", "/backend-api/codex/responses"],
+        ["POST", "/backend-api/codex/responses/compact"],
+        ["POST", "/backend-api/codex/../me"],
+        ["POST", "/backend-api/codex/%72esponses"],
+        ["GET", "/backend-api/accounts/check"],
+      ] as const) {
+        assert.equal(statusLine(yield* ask(method, target)), "HTTP/1.1 403 Forbidden", target);
+        assert.equal((yield* Queue.take(blocked)).hostname, "codex.t3.internal");
+      }
+      // Another provider's login never goes to ChatGPT.
+      yield* Ref.set(credential, OAUTH);
+      assert.equal(
+        statusLine(yield* ask("POST", "/backend-api/codex/responses")),
+        "HTTP/1.1 403 Forbidden",
+      );
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Codex answers a 401 by renewing its placeholder at auth.openai.com, and waits for a WebSocket.
+  it.live("tells Codex neither to renew its login nor to wait for a WebSocket", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 401, chunks: ["expired"] }));
+      const { socketPath } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            providerCredential: () =>
+              Effect.succeed({ type: "chatgpt" as const, accessToken: "host-access" }),
+          }),
+        codexOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+      });
+      const request =
+        "POST http://codex.t3.internal/backend-api/codex/responses HTTP/1.1\r\nHost: codex.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+
+      assert.equal(statusLine(yield* guestRequest(socketPath, request)), "HTTP/1.1 403 Forbidden");
+      const tunneled = yield* guestRequest(
+        socketPath,
+        "CONNECT codex.t3.internal:80 HTTP/1.1\r\nHost: codex.t3.internal:80\r\n\r\nGET /backend-api/codex/responses HTTP/1.1\r\nHost: codex.t3.internal\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+      );
+      assert.include(tunneled, "HTTP/1.1 426 Upgrade Required");
+      yield* Queue.take(upstream.requests);
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   // Claude's lease covers its MCP traffic, so its open subscription stream can't pin a sleeping VM.
   it.live("lets an idle VM hibernate through an open MCP stream, but not other traffic", () =>
     Effect.gen(function* () {

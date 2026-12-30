@@ -57,7 +57,7 @@ const claudeVmCommand = (command: string, args: ReadonlyArray<string>) => [
 const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
 
 /** Which placeholder the guest CLI sends: it must match the credential the proxy injects. */
-export type ClaudeVmGuestAuth = ProviderVmApiCredential["type"];
+export type ClaudeVmGuestAuth = Exclude<ProviderVmApiCredential["type"], "chatgpt">;
 
 /** Where a VM thread's Claude runs: its VM comes from `VmRuntime` and `VmThreadWorkspace`. */
 export interface ClaudeVmExecution {

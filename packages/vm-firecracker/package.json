@@ -31,6 +31,10 @@
       "types": "./src/claudeDrives.ts",
       "import": "./src/claudeDrives.ts"
     },
+    "./codex": {
+      "types": "./src/codexDrives.ts",
+      "import": "./src/codexDrives.ts"
+    },
     "./claude-user-config": {
       "types": "./src/claudeUserConfig.ts",
       "import": "./src/claudeUserConfig.ts"

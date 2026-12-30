@@ -42,21 +42,37 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { withoutReflectedCredential } from "./credentialRedaction.ts";
-import { answerText, pipeUpstream } from "./http.ts";
+import { CODEX_WEBSOCKET_AUTHORITY, makeCodexRoute, VM_CODEX_ROUTE_HOST } from "./codexRoute.ts";
+import {
+  answerText,
+  GUEST_REQUEST_HEADERS,
+  MAX_COMPARED_BODY_BYTES,
+  pipeUpstream,
+  readBody,
+  withoutHopByHop,
+} from "./http.ts";
 import { GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
+import {
+  makeProviderUpstream,
+  type VmChatGptCredential,
+  type VmClaudeCredential,
+  type VmProviderOrigin,
+  VmProxyUpstreamError,
+} from "./providerUpstream.ts";
 import { generateLeafKey, issueLeaf, makeCa, type VmProxyCa } from "./proxyCa.ts";
 import type { VmProxyConnection, VmThreadRepository } from "./VmRuntime.ts";
 
+export { VM_CODEX_CHATGPT_URL, VM_CODEX_OPENAI_URL } from "./codexRoute.ts";
 export { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
 export { loadOrCreateCa, type VmProxyCa } from "./proxyCa.ts";
 
 // Defined in every server bundle, so only a server run from source keeps the replay branch.
 declare const __F10_SERVER_BUNDLE__: true | undefined;
 
-/** A host credential the provider route adds to the guest's API requests. It never reaches the guest. */
-export type VmProviderCredential =
-  | { readonly type: "oauth"; readonly accessToken: string }
-  | { readonly type: "apiKey"; readonly apiKey: string };
+export type { VmProviderOrigin } from "./providerUpstream.ts";
+
+/** A host credential for the thread's own provider. Each provider's route takes only its own kind. */
+export type VmProviderCredential = VmClaudeCredential | VmChatGptCredential;
 
 /** What a thread's guest may reach with `CONNECT host:443` and more, read again for every request. */
 export interface VmNetworkPolicy extends VmReachableHosts {
@@ -161,13 +177,6 @@ export interface VmResolvedAddress {
   readonly family: number;
 }
 
-export interface VmProviderOrigin {
-  readonly host: string;
-  readonly port: number;
-  /** The CA certificate (PEM) to trust instead of the system's. */
-  readonly ca?: string;
-}
-
 export interface VmProxyOptions {
   /**
    * The thread a request from a VM counts as: the one it claims to be from, or without a claim the
@@ -187,6 +196,8 @@ export interface VmProxyOptions {
   readonly lookup?: (hostname: string) => Effect.Effect<ReadonlyArray<VmResolvedAddress>>;
   /** Where the provider route sends requests. Defaults to the Anthropic API; tests use a local server. */
   readonly providerOrigin?: VmProviderOrigin;
+  /** The same for Codex's route. Defaults to ChatGPT. */
+  readonly codexOrigin?: VmProviderOrigin;
   /** Opens a CONNECT tunnel's upstream to the addresses already checked. */
   readonly dial?: (input: {
     readonly hostname: string;
@@ -220,19 +231,6 @@ export interface VmProxy {
   readonly recheck: Effect.Effect<void>;
   /** Fetches the branches of a project's remote, unless that just happened; waits a while at most. */
   readonly refreshBranches: (workspaceRoot: string) => Effect.Effect<void>;
-}
-
-/** Forwarding a guest's request to where the proxy sends it failed; the guest gets a 502. */
-class VmProxyUpstreamError extends Schema.TaggedError<VmProxyUpstreamError>()(
-  "VmProxyUpstreamError",
-  {
-    upstream: Schema.Literals(["provider", "tunnel"]),
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `The VM proxy could not reach its ${this.upstream} upstream.`;
-  }
 }
 
 export class VmPageProxyError extends Schema.TaggedError<VmPageProxyError>()("VmPageProxyError", {
@@ -469,42 +467,7 @@ const MAX_PROVIDER_REQUEST_BYTES = 32 * 1024 * 1024;
 const SIGNED_OUT_MESSAGE =
   "T3 Code has no Claude sign-in on its host for this thread's provider. Sign in to Claude on the T3 Code host, or check the provider's credentials, then try again.";
 
-const HOP_BY_HOP_HEADERS = [
-  "connection",
-  "keep-alive",
-  "proxy-authenticate",
-  "proxy-authorization",
-  "proxy-connection",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade",
-];
-// Besides hop-by-hop headers: the guest's own (placeholder) auth, its cookies, and what Node sets.
-const GUEST_REQUEST_HEADERS = ["authorization", "x-api-key", "cookie", "host", "content-length"];
-
-const withoutHopByHop = (
-  headers: NodeHttp.IncomingHttpHeaders,
-  also: ReadonlyArray<string> = [],
-): NodeHttp.OutgoingHttpHeaders => {
-  const connection = headers.connection ?? "";
-  const dropped = new Set([
-    ...HOP_BY_HOP_HEADERS,
-    ...also,
-    ...connection
-      .split(",")
-      .map((name) => name.trim().toLowerCase())
-      // Without its length, the host would read a body that is passed on as a new request.
-      .filter((name) => name !== "content-length"),
-  ]);
-  const kept: NodeHttp.OutgoingHttpHeaders = {};
-  for (const [name, value] of Object.entries(headers)) {
-    if (value !== undefined && !dropped.has(name)) kept[name] = value;
-  }
-  return kept;
-};
-
-const providerCredentialHeader = (credential: VmProviderCredential) =>
+const providerCredentialHeader = (credential: VmClaudeCredential) =>
   credential.type === "apiKey"
     ? { name: "x-api-key", value: credential.apiKey }
     : { name: "authorization", value: `Bearer ${credential.accessToken}` };
@@ -512,7 +475,7 @@ const providerCredentialHeader = (credential: VmProviderCredential) =>
 const providerRequestHeaders = (
   request: NodeHttp.IncomingMessage,
   body: Buffer,
-  credential: VmProviderCredential,
+  credential: VmClaudeCredential,
 ): NodeHttp.OutgoingHttpHeaders => {
   const headers = withoutHopByHop(request.headers, GUEST_REQUEST_HEADERS);
   headers["content-length"] = body.length;
@@ -526,29 +489,10 @@ const providerRequestHeaders = (
   return headers;
 };
 
-const sameCredential = (left: VmProviderCredential, right: VmProviderCredential) =>
+const sameCredential = (left: VmClaudeCredential, right: VmClaudeCredential) =>
   left.type === "oauth"
     ? right.type === "oauth" && left.accessToken === right.accessToken
     : right.type === "apiKey" && left.apiKey === right.apiKey;
-
-/** The whole request body, or undefined once it passes `limit`. */
-const readBody = (request: NodeHttp.IncomingMessage, limit: number) =>
-  Effect.callback<Buffer<ArrayBuffer> | undefined>((resume) => {
-    const chunks: Array<Buffer> = [];
-    let size = 0;
-    request.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > limit) {
-        request.removeAllListeners("data");
-        resume(Effect.undefined);
-      } else chunks.push(chunk);
-    });
-    request.on("end", () => resume(Effect.succeed(Buffer.concat(chunks))));
-    request.on("error", () => resume(Effect.undefined));
-  });
-
-// How much of a request's body is compared with the answer's headers.
-const MAX_COMPARED_BODY_BYTES = 64 * 1024;
 
 const DOWNLOAD_ONLY_STATUS = "Download-only host in T3 Code";
 // Requests to a private registry have a path before it. No escape, parameter, dot segment or empty
@@ -788,38 +732,19 @@ export const make = Effect.fnUntraced(function* (
     input.response.end(text);
   });
 
-  const providerOrigin = options.providerOrigin ?? ANTHROPIC_API_ORIGIN;
-  const providerAgent = new NodeHttps.Agent({
-    keepAlive: true,
-    ...(providerOrigin.ca === undefined ? {} : { ca: providerOrigin.ca }),
-  });
-  yield* Effect.addFinalizer(() => Effect.sync(() => providerAgent.destroy()));
-
-  const sendToProvider = Effect.fn("VmProxy.sendToProvider")(function* (input: {
+  const provider = yield* makeProviderUpstream(options.providerOrigin ?? ANTHROPIC_API_ORIGIN);
+  const sendToProvider = (input: {
     readonly request: NodeHttp.IncomingMessage;
     readonly target: URL;
     readonly body: Buffer;
-    readonly credential: VmProviderCredential;
-  }) {
-    return yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>((resume) => {
-      const upstream = NodeHttps.request(
-        {
-          host: providerOrigin.host,
-          port: providerOrigin.port,
-          method: "POST",
-          path: `${input.target.pathname}${input.target.search}`,
-          headers: providerRequestHeaders(input.request, input.body, input.credential),
-          agent: providerAgent,
-        },
-        (answer) => resume(Effect.succeed(answer)),
-      );
-      upstream.on("error", (cause) =>
-        resume(Effect.fail(new VmProxyUpstreamError({ upstream: "provider", cause }))),
-      );
-      upstream.end(input.body);
-      return Effect.sync(() => upstream.destroy());
+    readonly credential: VmClaudeCredential;
+  }) =>
+    provider.send({
+      method: "POST",
+      path: `${input.target.pathname}${input.target.search}`,
+      headers: providerRequestHeaders(input.request, input.body, input.credential),
+      body: input.body,
     });
-  });
 
   // Plain HTTP from the guest, re-sent over TLS with the host's credential. Only the Messages API:
   // the token the host holds can also mint API keys and read the account.
@@ -852,7 +777,11 @@ export const make = Effect.fnUntraced(function* (
         }
       }
       const policy = yield* options.policy(threadId);
-      const credential = yield* policy.providerCredential({ refresh: false });
+      const credentialNow = (refresh: boolean) =>
+        Effect.map(policy.providerCredential({ refresh }), (credential) =>
+          credential?.type === "chatgpt" ? undefined : credential,
+        );
+      const credential = yield* credentialNow(false);
       if (credential === undefined) {
         return yield* answerJson(response, 401, "authentication_error", SIGNED_OUT_MESSAGE);
       }
@@ -860,7 +789,7 @@ export const make = Effect.fnUntraced(function* (
       let answer = yield* sendToProvider({ request, target, body, credential });
       // A 401 means the request was not processed, so it is safe to send again once.
       if (answer.statusCode === 401) {
-        const renewed = yield* policy.providerCredential({ refresh: true });
+        const renewed = yield* credentialNow(true);
         if (renewed !== undefined && !sameCredential(renewed, credential)) {
           answer.resume();
           sent = renewed;
@@ -970,8 +899,13 @@ export const make = Effect.fnUntraced(function* (
 
   const hostEnv = options.hostEnv ?? (yield* HostProcess.Environment);
   const gitRoute = yield* makeGitRoute({ policy: options.policy, hostEnv });
+  const codexRoute = yield* makeCodexRoute({
+    policy: options.policy,
+    ...(options.codexOrigin === undefined ? {} : { origin: options.codexOrigin }),
+  });
   const routes = new Map<string, Route>([
     [PROVIDER_ROUTE_HOST, providerRoute],
+    [VM_CODEX_ROUTE_HOST, codexRoute.route],
     [GIT_ROUTE_HOST, gitRoute.route],
     [MCP_ROUTE_HOST, mcpRoute],
   ]);
@@ -1269,6 +1203,9 @@ export const make = Effect.fnUntraced(function* (
     const setupOf = setup ? vmId : undefined;
     const threadId = yield* requestThread(vmId, setup, request);
     if (threadId === undefined) return void socket.end(rawResponse("403 Forbidden", NOT_A_MEMBER));
+    if (!setup && request.url === CODEX_WEBSOCKET_AUTHORITY) {
+      return codexRoute.refuseWebSocket(socket, head);
+    }
     const readAt = rechecks;
     const checked = yield* checkConnect({
       authority: request.url ?? "",
