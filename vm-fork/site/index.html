@@ -739,6 +739,10 @@
         margin-bottom: 40px;
       }
 
+      #install .two {
+        row-gap: 0;
+        margin-top: 0;
+      }
       #install h3 {
         margin: 48px 0 16px;
         font-size: 40px;
@@ -1914,51 +1918,87 @@ f10 pair</pre>
           </p>
 
           <!-- The web app's QR codes link to #android (MOBILE_APP_URL). -->
-          <h3 id="android">On your Android phone</h3>
-          <p>
-            The phone controls agents that run on your computer or server. You need a 64-bit ARM
-            phone, which nearly all are.
-            <a
-              href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/install.md#android-app"
-              >How to install and pair it</a
-            >.
-          </p>
-          <p>
-            <a class="btn primary" id="android-download" hidden
-              >Download the APK<span id="android-size"></span
-            ></a>
-            <span id="android-missing" hidden
-              >Couldn't get the download link. Check your connection and reload the page.</span
-            >
-          </p>
-          <p>
-            Once installed, the app updates itself to the current version. It starts on
-            <b>Stable</b>. For <b>Nightly</b>, open <span class="keep">Settings → About</span> in
-            the app and choose Nightly under Update track. Nightly gets changes about a week before
-            Stable and can break.
-          </p>
-          <h3 id="google-play">From Google Play</h3>
-          <p>
-            The app is in closed testing there, so Google wants you to sign up first. Use the Google
-            account your phone's Play Store uses for all three steps:
-          </p>
-          <ol>
-            <li>
-              <a href="https://groups.google.com/g/f10code-testers">Join the testers group</a>.
-            </li>
-            <li>
-              <a href="https://play.google.com/apps/testing/app.f10code.mobile">Become a tester</a>.
-            </li>
-            <li>
-              <a href="https://play.google.com/store/apps/details?id=app.f10code.mobile"
-                >Install F10 Code from Google Play</a
-              >. If it can't find the app, try again in a few hours.
-            </li>
-          </ol>
-          <p>
-            Please stay in the test for at least two weeks. Google lets us release the app to
-            everyone only after 12 people have.
-          </p>
+          <div class="two">
+            <div>
+              <h3 id="android">On your Android phone</h3>
+              <p>
+                Controls agents on your computer or server.
+                <a
+                  href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/install.md#android-app"
+                  >How to install and pair it</a
+                >.
+              </p>
+              <p>
+                <a class="btn primary" id="android-download" hidden
+                  >Download the APK<span id="android-size"></span
+                ></a>
+                <span id="android-missing" hidden
+                  >Couldn't get the download link. Check your connection and reload the page.</span
+                >
+              </p>
+              <p>
+                <label class="note" for="android-nightly-note"
+                  >You can switch to Nightly in
+                  <span
+                    >settings<button
+                      id="android-nightly-note"
+                      class="note-ref"
+                      type="button"
+                      popovertarget="about-android-nightly"
+                      aria-label="Note about Nightly on Android"
+                    >
+                      [*]
+                    </button></span
+                  ></label
+                >
+              </p>
+              <div
+                class="win popup"
+                id="about-android-nightly"
+                popover
+                role="dialog"
+                aria-labelledby="about-android-nightly-title"
+              >
+                <h2 class="title" id="about-android-nightly-title">Nightly on Android</h2>
+                <p>
+                  Open <span class="keep">Settings → About</span> in the app and choose Nightly
+                  under Update track. It gets changes about a week before Stable and can break.
+                </p>
+                <button
+                  class="btn"
+                  type="button"
+                  popovertarget="about-android-nightly"
+                  popovertargetaction="hide"
+                  autofocus
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+            <div>
+              <h3 id="google-play">From Google Play</h3>
+              <p>It's in closed testing, so you have to sign up first:</p>
+              <ol>
+                <li>
+                  <a href="https://groups.google.com/g/f10code-testers">Join the testers group</a>
+                </li>
+                <li>
+                  <a href="https://play.google.com/apps/testing/app.f10code.mobile"
+                    >Become a tester</a
+                  >
+                </li>
+                <li>
+                  <a href="https://play.google.com/store/apps/details?id=app.f10code.mobile"
+                    >Install the app</a
+                  >
+                </li>
+              </ol>
+              <p>
+                Please stay for two weeks. Google wants 12 testers for that long before a public
+                release.
+              </p>
+            </div>
+          </div>
           <p class="spaced">
             There is no iPhone app; on an iPhone, open your computer's pairing link in the browser.
           </p>
