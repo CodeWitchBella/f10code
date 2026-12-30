@@ -59,6 +59,7 @@ const trimPrices = (document: Readonly<Record<string, unknown>>) =>
       const fields: Record<string, unknown> = Object.fromEntries(
         Object.entries(entry).filter(([field]) => PRICE_FIELD.test(field)),
       );
+      if (typeof entry["alias_of"] === "string") fields["alias_of"] = entry["alias_of"];
       if (Object.keys(fields).length === 0) return [];
       const specific = entry["provider_specific_entry"];
       if (isObject(specific) && "fast" in specific)
