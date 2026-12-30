@@ -1,0 +1,487 @@
+{
+  "about": "Written by gateway/tests/vectors.rs (F10_WRITE_GATEWAY_FIXTURES=1); read by packages/shared/src/rtc/gatewayFixtures.test.ts.",
+  "code": "23456789ABCD",
+  "env": "6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b",
+  "frames": {
+    "answer": "AQSrYIeH-S9EveYWQnVN8SwKKbSwJ4C7m0LqQFY1WPwKTE5_MHufOgNr4t9yA2HkESMhKKUNS1JSvgA7Et_fdH7U6h_35TKNHSpdRpX7kgiLfssuGDiKU8ISq-SL9_xzwczPP-8LYRG6FRAWastt9qoY9qbe8JI6ZzPQq5GrRcxJtTGMOZAZ5jAUdbve3A0jhXAp1FQv_DrfGC3kG-2zwOrYzK4q9Ei33qsRvQnNSG3JvsSjyjYM-_0wu3MGmDHnMahZlEs2Lf1PO4p_4DUv0C_DiT-o6zMghwpeqZ2sZK4fJQmsdF1ufwfU1ia8ZD9PCkl-Ytg-16X_dvdO4690TDkx9bdRzKqElqCGQm34ZnwNoTXpi2VH6sVlgpi7WpdsWoLkLMnwyiMz-svJmfJz19ACmZJ4OGCgfYvdOtAtDyteVYZXgtO-HLCKAH5Cjw8ExLPDoRp3PX4_PivCBf-YeMLe0JWStDGTdhHvJW_cNuTVeN2t7LitdbP8TocFcnKlYduDbYaMxiVauK8Qs0p76ziFOefYm0dxvwgutkaj_q5cbD88L6dvpAZg9h7LDziSpxlBhlfvFMGiUdIL-jsTZ-ZuDMsyZSim_QoBQmpbufe-9k1-wFPIeT7au8ts2edlL_I5X-0x-53cnhOE6Ytw0n3Yo4I__uo",
+    "pairAnswer": "AQSKFbs8a6bJJ4B8wPPdfmMufcsxkRhiGWOcpi6ZHuqEZBSI-qegFNAND5whkcAlY62LECnUMJ0btcIfaw5ha1NvxID5k3ft9znlqOjsH2svvhBz_bhpy-8WXaUwJSPHCV3sWDWuO56_AF3kIl7K-WeT4MV5TeMULN3f5oog-NDQQ8dOP1lfj4T0RzJJFEW8znnGtFI7Y5SIVF3U6HQqv5XiGmaPFQ6kpu0LQrVGmVGl2GLE1ZU57eV9KUcxGtQB0y6l-Nr18ElyJqzzhl1rpyUzTfuwVMGJaSMYli4AaMsSOwJsIe9hHWDZi-4Sv877CxUZW65LTib8tpmQjb3oIq0elDhif-NcMLZvXM-wFXjxf0FaREiESew6UkaA82C8VGpycCttYCJcv0iOAIOfKa0RNgn6Xl1f9IFvVZZ2LqrHQVGiutjihvRupEDQcWmAfZi0tS9vSU3N-wWx5_lUZ4U0aV0EtO5oRwtbJ7e19A3EjbOWuIbf0deiFR_LTR96ymuqDzsnGe00illolsZGvIb67Za368hB3EqZVngEpyRR3rgf0ouFHgrXNmwHAMeFZ4tXk1HTAQurV3lnS6uAa2b2AVYMOGNjslBLkKDxtpt6MwFXKH-m54BYdWSOy4qjcNG-EUZ2r3l7cggNJW3rRHpT7EOunhe3JYbqGvd58f8gWXttTQipFncYmXriBFNXIQrebS7-63gmbvgwMuqKfnMDOq5TcIGcAXOiWMWf81YImoa7gGTgWdTT38DcS-y4MQrCNB4GhLm53gD6e21UVncW4r-fU31sU-aWgjinQmsKYvgpUOLgpSsPA6Cqr0NlNdGEDp6DbL4ov0p4YQ00IyA11oT8Mw_AyZegQSyAuI6tORS2KdeQYpsz5GezArTPwAtGuqvHZm7JMZ09mpA_dPFbn96Uj8Amo-AQEzFCZvXPWZdjsiIMspFMKapC0hIg2twr765rm0TIZjRZWKJUHsm14NmcXLqoj2b2Hwt2oVogqIRBTvwL7m5tonro75zCFRVcqAUA9Pkenn3oyegPU_ZMZMmREoVGBGKDiAoF2KDprMaTcoaLPcZcPZI8_RBBnc7dYfKAETM34PVlz7E7mSsAHg-w4CS9y4vrKKvdD9lKkx07Nc54UyiJ5M1SY0iedBgxFNeDCNZ9v6LOZqK_yWH-B_jpbpjDB5S76r28QtHm8vQPDQca",
+    "pairRefusal": "AQQKTrkUX6CsRuQcxeZf2PV49wYoUk1WR09TXRtG9LHjitWvUFyy_ozAnHupAg85FAU5pfjINAHhrdnkiUY0SD-hRTuAhlhDJmCfkugV3NseAkcpqHpD-IPeQL-uOqeHMweGVxwboi-5O5Ok72-jnFBhzUzrZgB4AAWMTpBL068gkgjWAyWRntzgF7ChcPNn7tZLymgiamJYllr9PZJPy0QA4-f-kxlRvsH-YScOqmo9XH-QEydUBAHMBrVowPZ1ck8SsFRL2TYrg48XVO-2hK2bxix5vz3P37l6E9oCBdlC5VOVCKJJYQTzCtFDfU73heIVFeuFEL6o7UrKogwifLAaYx7MhdsQ-gPzAza2JmMjryoFwlk_W_6WkII1PLE3Ezb2S99RRLtRM3dDCGrZy6kD-E7lN6Vft_gPArpjKx8QUjovYz9rPzAiJ0hC0eDko6earY0OeONBeqn40DCZ1ZCDU6SMGe_Mm7t-gR73AiSJM31uHPutMTHxgp2WqOEGaPqNl8uaAGLMCl8g32nBLYfsCyZjL9elExI_SKPj_LPp7gdYj3dM_nmrSTK4KwN720bgF93Der842LhiX3H67ZdZMrUVNGXB7xK592EFw5QsCE3I88wNVhWiX7Hn7pKsCHk1F9mwOFTAmNJjXK50a3gYg3XxY03rDQ",
+    "revoked": "AQRH5UUPOqfJmXnT1h-Ewl4XfFikV3UC4Et2f5F71VfLcY7cBNwcSf3dJnk1aHejWazTnBnvhcOZ1hsFs0UMwiKF9C_fMlK5LAufRN4gkT7u9sqdz2bJqgHc3qjvOcfWxvUHjhoxL4iYDENvE-4f9n-U-anrDRBbmu2tsLL-EMa8tjF_wz6V3CU1Db6IsSdf85frI2_5FAG_Hcq9fyOWwLxTf7S7Li4aCHFhQTGqF1FIZuSIdmnD6rMVMGn2rFDBLiqVhZ81DoCFoTTxePVdsgdnq1Rb2wYsPuE-0NuS7_eneKwtMrz2wkQMOow-8w1JQbOMePe5-iB6D5zBWUmJrJRg4ef5ZcY2gUtcDZl4vd4xv3ieM_qNs4gVZBAIcUEh9SRxsbmlsRoBTDJhKtwhFV67XWzlkIFqToXyAENYOr8WUMGzi5-KaEM1QwMlLAZ36aYNJYEQxh4Rhm79aLbH1m3IPj5-0X8WmqGQ0a8UhzfpCy5tDtHuGgfS9VYG5wgfD1JaiU2sTHWsvhIynTed8OnNWKqcGEuCvywKVOJs4kL2l1NnU2jVw3q6cv2rZ0Ceamo6mcwsVFwMnPJcr6aZXwQGqNBhNRBUFuOjpm9ViSan2ISy2B9H_A"
+  },
+  "guestLink": {
+    "shareId": "q83vEjRWeJASNFZ4kBI0Vg",
+    "url": "https://example.org/f10/guest#token=23456789ABCD&env=6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b&sig=A-zfx0H7ZjRFXAJMtWgHHotEJAhYby0rua3lgb5Y7hQQk5IzUdBtgb0tHO-1Xry46w&kem=A4jKRirh1JOg0q8dbuoJ0exzjEomw_5kXkuOea4pRSFXYfVw4X2X8z1Rw2OQLNXJ-Q&nt=https://ntfy.example.org/&mb=f10-in-test-AbCdEfGhIjKlMnOpQrStUv&g=q83vEjRWeJASNFZ4kBI0Vg"
+  },
+  "hostPorts": [
+    {
+      "input": "127.0.0.1:8787",
+      "ok": true
+    },
+    {
+      "input": "[::1]:8787",
+      "ok": true
+    },
+    {
+      "input": "0.0.0.0:80",
+      "ok": true
+    },
+    {
+      "input": "hooks.example.org:443",
+      "ok": true
+    },
+    {
+      "input": "127.0.0.1",
+      "ok": false
+    },
+    {
+      "input": "127.0.0.1:0",
+      "ok": false
+    },
+    {
+      "input": "127.0.0.1:65536",
+      "ok": false
+    },
+    {
+      "input": "[::1]",
+      "ok": false
+    },
+    {
+      "input": ":8080",
+      "ok": false
+    },
+    {
+      "input": "host:08",
+      "ok": false
+    },
+    {
+      "input": "a b:80",
+      "ok": false
+    }
+  ],
+  "keys": {
+    "client": {
+      "kem": {
+        "crv": "P-384",
+        "d": "2GjyNmdDKFTqqTPErMivoGCP-iC51nhEB3B9hMaxjGXS8CfWsgf4iBgeBwEQcGFH",
+        "kty": "EC",
+        "x": "6AYurrXNq6PAo0LBc9otdUEuP4XK4cPrBGmFGHpsr3JovCLN-vTtENkNWLepfxog",
+        "y": "fFPWOkXldKemWKXDVkW3gqOZ_lwX6zdw2r7d9C5CpZTh_1EC_NKQcSnPpfQ0sDFS"
+      },
+      "sig": {
+        "crv": "P-384",
+        "d": "LJwo5p0Z6dkIR4RWCeyCQY7BKZ2KWClnxIU6peaQsud8Z6d6Vh4FUv-RiQbZnBDG",
+        "kty": "EC",
+        "x": "X_v7coohhYWOYG0QLWNj7ofcZ6nkBQbIL9_uBqSCaQ_luIYq9Ql1NuBuBtkbOaED",
+        "y": "O1WVgk3HiJdonCQjIWH2WKhykW4VKRJMLpcdw_I37YXgBdFlkITdeIdITzKrRGrt"
+      }
+    },
+    "environment": {
+      "kem": {
+        "crv": "P-384",
+        "d": "ZBafUKCggrdllI15Dw5qp9cmY0CBP87XmBK4Ztx6_tJLcN06VRzhSKefqcu8lAfd",
+        "kty": "EC",
+        "x": "iMpGKuHUk6DSrx1u6gnR7HOMSibD_mReS455rilFIVdh9XDhfZfzPVHDY5As1cn5",
+        "y": "bqMCEuFQcKuVJexQzVXWuy1wvMOoKN-MtR0TW7xUH63FTiSXg28bjQ4Mqmyynmm7"
+      },
+      "sig": {
+        "crv": "P-384",
+        "d": "NcNRhZiK-X2iHNkHBLrH68Vbe2rYJOT-73R6XhlM4ZzKmcVwYo2534PiwDYUrOTk",
+        "kty": "EC",
+        "x": "7N_HQftmNEVcAky1aAcei0QkCFhvLSu5reWBvljuFBCTkjNR0G2BvS0c77VevLjr",
+        "y": "F-TEAiLBzKGVNwedifkByj09j15KiZgrrowA8LNkr3-2Cit6AGj-s-tU5Ssc1Gnx"
+      }
+    }
+  },
+  "labels": [
+    {
+      "input": "Pixel 9",
+      "label": "Pixel 9"
+    },
+    {
+      "input": "  padded ",
+      "label": "padded"
+    },
+    {
+      "input": "　ideographic space﻿",
+      "label": "ideographic space"
+    },
+    {
+      "input": "tab\tinside",
+      "label": null
+    },
+    {
+      "input": "line\nbreak",
+      "label": null
+    },
+    {
+      "input": "nel",
+      "label": null
+    },
+    {
+      "input": "soft­hyphen",
+      "label": null
+    },
+    {
+      "input": "arabic؀",
+      "label": null
+    },
+    {
+      "input": "arabic؅",
+      "label": null
+    },
+    {
+      "input": "؜",
+      "label": null
+    },
+    {
+      "input": "۝x",
+      "label": null
+    },
+    {
+      "input": "܏x",
+      "label": null
+    },
+    {
+      "input": "࢐x",
+      "label": null
+    },
+    {
+      "input": "࣢x",
+      "label": null
+    },
+    {
+      "input": "mongolian᠎",
+      "label": null
+    },
+    {
+      "input": "zero​width",
+      "label": null
+    },
+    {
+      "input": "rlm‏",
+      "label": null
+    },
+    {
+      "input": "bidi‪",
+      "label": null
+    },
+    {
+      "input": "bidi‮",
+      "label": null
+    },
+    {
+      "input": "word⁠joiner",
+      "label": null
+    },
+    {
+      "input": "⁤x",
+      "label": null
+    },
+    {
+      "input": "⁦x",
+      "label": null
+    },
+    {
+      "input": "⁯x",
+      "label": null
+    },
+    {
+      "input": "bom﻿inside",
+      "label": null
+    },
+    {
+      "input": "￹x",
+      "label": null
+    },
+    {
+      "input": "￻x",
+      "label": null
+    },
+    {
+      "input": "𑂽x",
+      "label": null
+    },
+    {
+      "input": "𑃍x",
+      "label": null
+    },
+    {
+      "input": "𓐰x",
+      "label": null
+    },
+    {
+      "input": "𓐿x",
+      "label": null
+    },
+    {
+      "input": "𛲠x",
+      "label": null
+    },
+    {
+      "input": "𛲣x",
+      "label": null
+    },
+    {
+      "input": "𝅳x",
+      "label": null
+    },
+    {
+      "input": "𝅺x",
+      "label": null
+    },
+    {
+      "input": "tag󠀁",
+      "label": null
+    },
+    {
+      "input": "tag󠀠",
+      "label": null
+    },
+    {
+      "input": "tag󠁿",
+      "label": null
+    },
+    {
+      "input": "󠂀variation",
+      "label": "󠂀variation"
+    },
+    {
+      "input": "👩‍💻",
+      "label": null
+    },
+    {
+      "input": "👩💻 split",
+      "label": "👩💻 split"
+    },
+    {
+      "input": "Žluťoučký kůň",
+      "label": "Žluťoučký kůň"
+    },
+    {
+      "input": "",
+      "label": null
+    },
+    {
+      "input": "   ",
+      "label": null
+    },
+    {
+      "input": " ",
+      "label": null
+    }
+  ],
+  "link": {
+    "fragment": {
+      "env": "6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b",
+      "kem": "A4jKRirh1JOg0q8dbuoJ0exzjEomw_5kXkuOea4pRSFXYfVw4X2X8z1Rw2OQLNXJ-Q",
+      "mb": "f10-in-test-AbCdEfGhIjKlMnOpQrStUv",
+      "nt": "https://ntfy.example.org/",
+      "sig": "A-zfx0H7ZjRFXAJMtWgHHotEJAhYby0rua3lgb5Y7hQQk5IzUdBtgb0tHO-1Xry46w",
+      "token": "23456789ABCD"
+    },
+    "url": "https://example.org/f10/pair#token=23456789ABCD&env=6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b&sig=A-zfx0H7ZjRFXAJMtWgHHotEJAhYby0rua3lgb5Y7hQQk5IzUdBtgb0tHO-1Xry46w&kem=A4jKRirh1JOg0q8dbuoJ0exzjEomw_5kXkuOea4pRSFXYfVw4X2X8z1Rw2OQLNXJ-Q&nt=https://ntfy.example.org/&mb=f10-in-test-AbCdEfGhIjKlMnOpQrStUv",
+    "webAppUrl": "https://example.org/f10"
+  },
+  "now": 1800000000000,
+  "offerNonce": "KfzqmfvPRryTJJRU2fBowg",
+  "serviceUrls": [
+    {
+      "href": "https://ntfy.example.org/",
+      "input": "https://ntfy.example.org"
+    },
+    {
+      "href": "https://ntfy.example.org/a/",
+      "input": "https://NTFY.Example.org:443/a/"
+    },
+    {
+      "href": "https://ntfy.example.org:8443/x/y",
+      "input": "https://ntfy.example.org:8443/x/y"
+    },
+    {
+      "href": "https://ntfy.example.org/a%20b",
+      "input": "https://ntfy.example.org/a%20b"
+    },
+    {
+      "href": "http://localhost:8080/",
+      "input": "http://localhost:8080"
+    },
+    {
+      "href": "http://127.0.0.1/",
+      "input": "http://127.0.0.1"
+    },
+    {
+      "href": "http://127.10.0.1:1/",
+      "input": "http://127.10.0.1:1/"
+    },
+    {
+      "href": "http://[::1]:3000/x",
+      "input": "http://[::1]:3000/x"
+    },
+    {
+      "href": "http://localhost/",
+      "input": "HTTP://LOCALHOST"
+    },
+    {
+      "href": null,
+      "input": "http://example.org"
+    },
+    {
+      "href": null,
+      "input": "https://user@example.org"
+    },
+    {
+      "href": null,
+      "input": "https://example.org/?q"
+    },
+    {
+      "href": null,
+      "input": "https://example.org/#f"
+    },
+    {
+      "href": null,
+      "input": "https://example.org/a/../b"
+    },
+    {
+      "href": null,
+      "input": "https://example.org:0443"
+    },
+    {
+      "href": null,
+      "input": "https://127.1"
+    },
+    {
+      "href": null,
+      "input": "https://[2001:db8::1]/"
+    },
+    {
+      "href": "https://xn--bcher-kva.example/",
+      "input": "https://xn--bcher-kva.example"
+    },
+    {
+      "href": null,
+      "input": "https://bücher.example"
+    },
+    {
+      "href": null,
+      "input": "ftp://example.org"
+    },
+    {
+      "href": null,
+      "input": "https://example.org:65536"
+    },
+    {
+      "href": "https://example.org/",
+      "input": "https://example.org:443"
+    }
+  ],
+  "stunUrls": [
+    {
+      "input": "stun:stun.f10code.app:443",
+      "problem": null
+    },
+    {
+      "input": "stun:stun.example.org",
+      "problem": null
+    },
+    {
+      "input": "stun:192.0.2.1:3478",
+      "problem": null
+    },
+    {
+      "input": "stun:[2001:db8::1]:3478",
+      "problem": null
+    },
+    {
+      "input": "stun:[2001:db8::1]",
+      "problem": null
+    },
+    {
+      "input": "stun:127.0.0.1",
+      "problem": "local"
+    },
+    {
+      "input": "stun:localhost",
+      "problem": "local"
+    },
+    {
+      "input": "stun:a.localhost",
+      "problem": "local"
+    },
+    {
+      "input": "stun:0.0.0.0",
+      "problem": "local"
+    },
+    {
+      "input": "stun:[::1]",
+      "problem": "local"
+    },
+    {
+      "input": "stun:[::]",
+      "problem": "local"
+    },
+    {
+      "input": "stun:[::ffff:127.0.0.1]",
+      "problem": "local"
+    },
+    {
+      "input": "stun:[::ffff:0.0.0.0]",
+      "problem": "local"
+    },
+    {
+      "input": "stun:010.0.0.1",
+      "problem": "format"
+    },
+    {
+      "input": "stun:256.0.0.1",
+      "problem": "format"
+    },
+    {
+      "input": "stun:10.1",
+      "problem": "format"
+    },
+    {
+      "input": "stun:0x7f000001",
+      "problem": "format"
+    },
+    {
+      "input": "stun:host:0",
+      "problem": "format"
+    },
+    {
+      "input": "stun:host:65536",
+      "problem": "format"
+    },
+    {
+      "input": "stun:host:01",
+      "problem": "format"
+    },
+    {
+      "input": "stuns:host",
+      "problem": "format"
+    },
+    {
+      "input": "stun:user@host",
+      "problem": "format"
+    },
+    {
+      "input": "stun:host?transport=udp",
+      "problem": "format"
+    },
+    {
+      "input": "stun:[fe80::1%eth0]",
+      "problem": "format"
+    },
+    {
+      "input": "stun:-bad.example",
+      "problem": "format"
+    },
+    {
+      "input": "stun:",
+      "problem": "format"
+    },
+    {
+      "input": "turn:host",
+      "problem": "format"
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+name: F10 site
+
+# Publishes vm-fork/site to f10code.app, and vm-fork/app-links to the web apps' addresses, on every
+# push to main that changes them.
+# Runbook: docs/operations/06_f10-release.md#website.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - vm-fork/site/**
+      - vm-fork/app-links/**
+      - .github/workflows/f10-site.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: f10-site
+
+jobs:
+  site:
+    name: Publish site
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: f10-release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A re-run would otherwise put its own old commit's site back.
+          ref: main
+          sparse-checkout: vm-fork/site
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Publish
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.F10_WEBSITE_R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_WEBSITE_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          cd vm-fork/site
+          cache="Cache-Control: public, max-age=300"
+          # The landing page goes last, after everything it shows and links to.
+          rclone copy --checksum --header-upload "$cache" img r2:f10code/img
+          # Each key is the URL's path, such as /legal, which has no extension to tell the type from.
+          for page in legal differences isolation interface remote; do
+            rclone copyto --ignore-times --header-upload "$cache" \
+              --header-upload "Content-Type: text/html; charset=utf-8" "$page.html" "r2:f10code/$page"
+          done
+          # What a .f10code.yaml names as its schema, so its address must stay.
+          rclone copyto --ignore-times --header-upload "$cache" \
+            --header-upload "Content-Type: application/json" schema/f10code.json r2:f10code/schema/f10code.json
+          rclone copyto --ignore-times --header-upload "$cache" index.html r2:f10code/index.html
+          for path in "" legal differences isolation interface remote schema/f10code.json img/*; do
+            curl -fsSI --retry 3 -o /dev/null "https://f10code.app/$path"
+          done
+
+  # Lets the Android app open links to the web apps. Not part of their builds, so app.f10code.app
+  # doesn't wait for a promotion.
+  app_links:
+    name: Publish app links (${{ matrix.host }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: f10-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: app.f10code.app
+            bucket: f10code-app
+            key: F10_STABLE_WEB_R2
+          - host: nightly.f10code.app
+            bucket: f10code-nightly
+            key: F10_NIGHTLY_WEB_R2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          sparse-checkout: vm-fork/app-links
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Publish
+        env:
+          HOST: ${{ matrix.host }}
+          BUCKET: ${{ matrix.bucket }}
+          RCLONE_CONFIG_WEB_TYPE: s3
+          RCLONE_CONFIG_WEB_PROVIDER: Cloudflare
+          RCLONE_CONFIG_WEB_NO_CHECK_BUCKET: "true"
+          RCLONE_CONFIG_WEB_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+          RCLONE_CONFIG_WEB_ACCESS_KEY_ID: ${{ secrets[format('{0}_ACCESS_KEY_ID', matrix.key)] }}
+          RCLONE_CONFIG_WEB_SECRET_ACCESS_KEY: ${{ secrets[format('{0}_SECRET_ACCESS_KEY', matrix.key)] }}
+        run: |
+          set -euo pipefail
+          file=vm-fork/app-links/assetlinks.json
+          rclone copyto --ignore-times --header-upload "Cache-Control: public, max-age=300" \
+            --header-upload "Content-Type: application/json" "$file" "web:$BUCKET/.well-known/assetlinks.json"
+          echo "Uploaded to $BUCKET"
+          curl -fsS --retry 3 -H 'Cache-Control: no-cache' "https://$HOST/.well-known/assetlinks.json" | cmp - "$file" || {
+            echo "::error::$HOST does not serve the uploaded file; check the URL rewrite rule in Cloudflare"
+            exit 1
+          }

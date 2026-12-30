@@ -1,0 +1,9 @@
+# The host attaches the drives in order (`firecracker.ts`): vda is the read-only root, vdb the
+# data disk, vdc the project layer, vdd the guest agent, then those that `t3-claude-generator` finds
+# a place for.
+[Mount]
+What=/dev/vdb
+Where=/mnt/data
+Type=ext4
+# Deleted files give their space back to the host (`DATA_DISK_DISCARD`).
+Options=nosuid,nodev,discard

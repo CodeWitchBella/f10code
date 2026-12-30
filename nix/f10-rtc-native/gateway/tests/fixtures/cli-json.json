@@ -1,0 +1,18 @@
+{
+  "pair": {
+    "pairingLinkId": "lnk_7f3c2a",
+    "url": "https://app.example/#f10pair=v1.AAAA",
+    "expiresAt": "2026-12-19T12:30:00Z"
+  },
+  "status": {
+    "enabled": true,
+    "configured": true,
+    "subscription": "live",
+    "mailboxes": 1,
+    "liveChannels": 0,
+    "fence": "flatpak",
+    "warnings": ["update_failed", "state_dropped", "node_crash_loop"],
+    "webhooks": { "state": "failed", "error": "in_use" },
+    "gatewayVersion": "0.1.0"
+  }
+}

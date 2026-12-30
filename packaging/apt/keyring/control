@@ -1,0 +1,11 @@
+Package: f10code-archive-keyring
+Version: @VERSION@
+Architecture: all
+Maintainer: F10 Code <apt@f10code.app>
+Installed-Size: @INSTALLED_SIZE@
+Section: misc
+Priority: optional
+Homepage: https://f10code.app
+Description: signing key of F10 Code's apt repository
+ Keeps the key in /etc/apt/sources.list.d/f10code.sources current, so a new
+ signing key arrives with ordinary updates, before the repository uses it.

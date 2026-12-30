@@ -1,0 +1,43 @@
+{
+  "name": "@t3tools/host-files",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./manifest": {
+      "types": "./src/hostFiles.ts",
+      "import": "./src/hostFiles.ts"
+    },
+    "./pinned": {
+      "types": "./src/pinnedFile.ts",
+      "import": "./src/pinnedFile.ts"
+    },
+    "./testing": {
+      "types": "./src/hostFiles.testkit.ts",
+      "import": "./src/hostFiles.testkit.ts"
+    },
+    "./preview-browser": {
+      "types": "./src/previewBrowser.ts",
+      "import": "./src/previewBrowser.ts"
+    },
+    "./zip": {
+      "types": "./src/zipArchive.ts",
+      "import": "./src/zipArchive.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@t3tools/shared": "workspace:*",
+    "effect": "catalog:",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/yauzl": "^3.4.0",
+    "vite-plus": "catalog:"
+  }
+}

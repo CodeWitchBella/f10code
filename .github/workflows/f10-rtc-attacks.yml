@@ -1,0 +1,286 @@
+name: F10 remote access attacks
+
+# Runs tests/rtc-attacks: f10-release.yml calls it twice per nightly, for the suites on the commit's source and for
+# those on the server archive that goes out, and publishes nothing unless both pass. By hand it runs either on any
+# branch, with the archive of the current Nightly.
+# Runbook: docs/operations/06_f10-release.md#when-the-attack-suites-block-a-nightly.
+
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: Which suites
+        type: choice
+        options: [all, source, archive]
+        default: all
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test
+        type: string
+        required: true
+      suites:
+        description: source or archive
+        type: string
+        required: true
+      version:
+        description: Version of this run's cli-linux-x64 artifact, for the archive suites
+        type: string
+        default: ""
+    outputs:
+      archive:
+        description: sha256 of the server archive the suites passed on
+        value: ${{ jobs.archive.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  # A debug build that takes a local ntfy, which release gateways refuse. It links against the Nix store, so the store
+  # paths it needs travel with it. Only a change to nix/ builds it again.
+  gateway:
+    name: Build dev gateway
+    if: inputs.suites != 'archive'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: nix
+
+      - name: Restore gateway
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: gateway.tar.zst
+          key: f10-gateway-dev-${{ runner.arch }}-${{ hashFiles('nix/**') }}
+
+      - name: Install Nix
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            substituters = https://cache.nixos.org
+            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          gateway="$(nix build "path:$PWD/nix#f10-gateway-dev" --no-link --print-out-paths)"
+          ln -s "$gateway" /tmp/f10-gateway-dev
+          nix path-info -r "$gateway" | tar --zstd -cPf gateway.tar.zst -T - /tmp/f10-gateway-dev
+
+      - name: Save gateway
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: gateway.tar.zst
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload gateway
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gateway-dev
+          path: gateway.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # One suite at a time per runner: several cold servers at once on four cores upset the timed rows.
+  source:
+    name: Attack ${{ matrix.name }}
+    needs: gateway
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: pairing
+            suites: |
+              smoke
+              refusal
+              PARTS=pairing signaling
+              PARTS=flood signaling
+              pairing
+          - name: signaling
+            suites: |
+              PARTS=signaling signaling
+              PARTS=revoke signaling
+              stun
+          - name: channels
+            web: "true"
+            suites: |
+              rpc props
+              rpc slow
+              rpc flood
+              PARTS=ab http
+              PARTS=c http
+              PARTS=de http
+          - name: browser
+            hosted_web: "true"
+            suites: |
+              JOBS=1 browser cr
+              JOBS=1 browser ff
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      ATTACK: ${{ matrix.name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - &deps
+        name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+          save-pnpm-store: "false"
+
+      - name: Download gateway
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-dev
+          path: ${{ runner.temp }}
+
+      - name: Unpack gateway
+        run: |
+          set -euo pipefail
+          sudo tar --zstd -xPf "$RUNNER_TEMP/gateway.tar.zst"
+          echo "F10_GATEWAY_BIN=$(readlink /tmp/f10-gateway-dev)/bin/f10-gateway" >> "$GITHUB_ENV"
+
+      # A stale edit only means that the next mutation run needs repairs.
+      - name: Check that the mutations still match
+        if: matrix.name == 'pairing'
+        run: tests/rtc-attacks/run.sh mutation check || echo "::warning::tests/rtc-attacks/mutation has edits that no longer match the source"
+
+      - name: Build web app
+        if: matrix.web
+        run: vp run --filter @t3tools/web build
+
+      # Not the web job's build: that one may fail without holding back a nightly.
+      - name: Build hosted web app
+        if: matrix.hosted_web
+        env:
+          VITE_HOSTED_APP_CHANNEL: latest
+        run: |
+          set -euo pipefail
+          vp run --filter @t3tools/web build
+          echo "WEB_DIST=$PWD/apps/web/dist" >> "$GITHUB_ENV"
+
+      # Chrome 145 is for the row about browsers that speak only DTLS 1.2.
+      - name: Install browsers
+        if: matrix.hosted_web
+        run: |
+          set -euo pipefail
+          (cd apps/web && node_modules/.bin/playwright install --with-deps chromium firefox)
+          zip="$RUNNER_TEMP/chrome.zip"
+          curl -fsSL --retry 3 -o "$zip" https://storage.googleapis.com/chrome-for-testing-public/145.0.7632.6/linux64/chrome-linux64.zip
+          echo "b5e3195041af345a668d110f5daf5581961fa3608626ea588c97dd0fe81c4e38  $zip" | sha256sum -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP/old-chrome"
+          echo "OLD_CHROME=$RUNNER_TEMP/old-chrome/chrome-linux64/chrome" >> "$GITHUB_ENV"
+
+      - &prepare
+        name: Prepare the runner
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          command -v pasta > /dev/null || { sudo apt-get update; sudo apt-get install -y passt; }
+          for ids in subuid subgid; do
+            grep -q "^$USER:" "/etc/$ids" || sudo usermod "--add-${ids}s" 200000-265535 "$USER"
+          done
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 30); do [[ -S "$runtime/bus" ]] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+
+      - name: Attack
+        env:
+          SUITES: ${{ matrix.suites }}
+        run: tests/rtc-attacks/ci.sh "$HOME/attacks" <<< "$SUITES"
+
+      # Not the state folders. The servers and their links are gone by now.
+      - &logs
+        name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: attack-logs-${{ env.ATTACK }}-${{ github.run_attempt }}
+          path: |
+            ~/attacks/**/*.log
+            ~/attacks/**/strict*.txt
+            ~/attacks/**/results*.txt
+          retention-days: 14
+
+  archive:
+    name: Attack server archive
+    if: inputs.suites != 'source'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
+    env:
+      ATTACK: archive
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - *deps
+
+      - name: Download server archive
+        if: inputs.version
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-linux-x64
+          path: ${{ runner.temp }}/archive
+
+      - name: Download the current Nightly
+        if: ${{ !inputs.version }}
+        run: |
+          set -euo pipefail
+          releases=https://dl.f10code.app/releases
+          version="$(curl -fsS --retry 3 "$releases/nightly-linux.yml" | sed -n 's/^version: //p')"
+          mkdir "$RUNNER_TEMP/archive" && cd "$RUNNER_TEMP/archive"
+          curl -fsS --retry 3 --remote-name-all "$releases/v$version/t3-$version-linux-x64.tar.gz" "$releases/v$version/SHA256SUMS"
+          sha256sum -c --ignore-missing SHA256SUMS
+
+      - name: Unpack server archive
+        id: archive
+        run: |
+          set -euo pipefail
+          archives=("$RUNNER_TEMP"/archive/t3-*-linux-x64.tar.gz)
+          mkdir "$HOME/server"
+          tar -xzf "${archives[0]}" -C "$HOME/server" --strip-components=1
+          {
+            echo "SERVER_ARCHIVE=$HOME/server"
+            echo "F10_GATEWAY_BIN=$HOME/server/f10-gateway"
+          } >> "$GITHUB_ENV"
+          echo "sha256=$(sha256sum "${archives[0]}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - *prepare
+
+      - name: Attack
+        run: |
+          tests/rtc-attacks/ci.sh "$HOME/attacks" <<'EOF'
+          fence
+          TARGET=packaged http
+          rpc packaged
+          EOF
+
+      - *logs

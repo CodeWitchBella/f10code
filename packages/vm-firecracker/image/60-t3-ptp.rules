@@ -1,0 +1,2 @@
+# The host's clock (see t3-clock.service): readable by `clock` only, so the agent can't use it.
+SUBSYSTEM=="ptp", ATTR{clock_name}=="KVM virtual PTP", GROUP="clock", MODE="0660", TAG+="systemd", ENV{SYSTEMD_WANTS}+="t3-clock.service"

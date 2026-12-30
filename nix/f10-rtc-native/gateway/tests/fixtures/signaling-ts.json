@@ -1,0 +1,72 @@
+{
+  "about": "Written by packages/shared/src/rtc/gatewayFixtures.test.ts; read by gateway/tests/vectors.rs.",
+  "env": "6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b",
+  "now": 1800000000000,
+  "code": "23456789ABCD",
+  "keys": {
+    "environment": {
+      "sig": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "7N_HQftmNEVcAky1aAcei0QkCFhvLSu5reWBvljuFBCTkjNR0G2BvS0c77VevLjr",
+        "y": "F-TEAiLBzKGVNwedifkByj09j15KiZgrrowA8LNkr3-2Cit6AGj-s-tU5Ssc1Gnx",
+        "d": "NcNRhZiK-X2iHNkHBLrH68Vbe2rYJOT-73R6XhlM4ZzKmcVwYo2534PiwDYUrOTk"
+      },
+      "kem": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "iMpGKuHUk6DSrx1u6gnR7HOMSibD_mReS455rilFIVdh9XDhfZfzPVHDY5As1cn5",
+        "y": "bqMCEuFQcKuVJexQzVXWuy1wvMOoKN-MtR0TW7xUH63FTiSXg28bjQ4Mqmyynmm7",
+        "d": "ZBafUKCggrdllI15Dw5qp9cmY0CBP87XmBK4Ztx6_tJLcN06VRzhSKefqcu8lAfd"
+      }
+    },
+    "client": {
+      "sig": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "X_v7coohhYWOYG0QLWNj7ofcZ6nkBQbIL9_uBqSCaQ_luIYq9Ql1NuBuBtkbOaED",
+        "y": "O1WVgk3HiJdonCQjIWH2WKhykW4VKRJMLpcdw_I37YXgBdFlkITdeIdITzKrRGrt",
+        "d": "LJwo5p0Z6dkIR4RWCeyCQY7BKZ2KWClnxIU6peaQsud8Z6d6Vh4FUv-RiQbZnBDG"
+      },
+      "kem": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "6AYurrXNq6PAo0LBc9otdUEuP4XK4cPrBGmFGHpsr3JovCLN-vTtENkNWLepfxog",
+        "y": "fFPWOkXldKemWKXDVkW3gqOZ_lwX6zdw2r7d9C5CpZTh_1EC_NKQcSnPpfQ0sDFS",
+        "d": "2GjyNmdDKFTqqTPErMivoGCP-iC51nhEB3B9hMaxjGXS8CfWsgf4iBgeBwEQcGFH"
+      }
+    }
+  },
+  "previousClient": {
+    "sig": {
+      "kty": "EC",
+      "crv": "P-384",
+      "x": "gAgOgw0rP3NN1S8PQvHHagYxq925Y6S-fdN42up9K0_f0II_r23kLUdPCyM7Fb_2",
+      "y": "cXzsPAV5BQLAGHa6kjBuKs4LgBpT82PIbrEX2PIOxVk886-_WaRTM7ynHWM7f4zN",
+      "d": "ubqNRTTPkLmhltemhsr1eQIkx6VWBZzFpK64AHdPK_Z-w_-2UH0xGxZVT2-d5-IB"
+    },
+    "kem": {
+      "kty": "EC",
+      "crv": "P-384",
+      "x": "1AkGhuLuUmTkWYFT6UCDAkcSKaFhlvzVwbOa_gNdZyaUOLlwDqWmZHRPc3gF1pyM",
+      "y": "0NqRUEARxh_G7HjlhfZoXaijGs8h0Jp-LFs-Rpl_NJYwStG6ZP9lTfvvr8T8Jmh2",
+      "d": "3m97ZK9Rp3sje5no7Hg0fPqxMmS13e7hpUVz-w1i3uZ65Q3yuQLkZ8wB2Cs3kLUG"
+    }
+  },
+  "frames": {
+    "pairOffer": "AQQSVCMneFe5nb-s2vMB21jm6fBL9azYrYM8yKTLnqhzjWXuNtpeDzYCP8vWRSSK0RftXC2jo2ylDtsRidHq-wLzhSSHXD7IRwEWOw4ulVjC-emdhbgHhG_4MKX1cgE_owP-DW5S2Np8bubcEMUd2Ygfh9GDQ2jvi8Lt2w6YnmnupEePO-l0Na7CxYKXWEpoNtqVP7q7VRAis0I1nDBKms9_YivrRaFTB1ySU5GkUKnRCF9YZSd7tUDVDtBIJZJ39MxqUzK1XGWaj-HROUCwjtfgzZu5c1NuHcTM1PEmo-1Gzp3odE58OzAckwOY8b9dZDIyarxofbhiDoC51hVzCcspjiMHVbOZK9yQFUfd5S3b9P5HODV92tgG6n-ku1eQ96e3LZRhqwN7zevY8y8lD1ksToefblzSSeAdCG63eIXU07OxMwCdjZ-cfX9xx-qNhVexj5CXQTI01szLxbDt0GT0RdZv9EoMgrIW_BB4XwRuqQNL7yHkxT_j11jrVhwJQxsbA51gfJn0C2VtmzDf_zZloafpwfOtdQ-yAUi7fXFocVsIyL9FDKm4dfZXDZtxFm6Tb-e4thPy9nqg_mqiKNyCz025FfABCkTZZRTgyatwJwBe-M1jNHhNxSurv1c4_BDar5VV1vDO6FBRd0u9BYeoAwWMP52ZIOTzSmdnDjwISl6iAHoMqrBchdlryn2N2Y5hHw00qJeuDdjxk5B_QUckWka_ulpR6nUWW2tAddve78Bjr_Yu8K3v1HacK0oHKwdNkdECTr5REIdPtMTq-l8PCacwfndvX7Jf_E_Kj30i7vmE5fBeHnPspSdd5WtwfgbYhl_jFNlQlBNK6MLnep9SDqRTfa7x6P9SsLeJl0yRaQlvNY3eznMlXgcOAAkP57GV1cshSg6FMAOihNz46JP_ONHDn_3dDkZFVIt_q0Zm7GwchS0Bwhy_1NJpkXYsreRGq5h4xWMq2yGcETLz3504BEi9wUe5LVcksHbQlPBnhzs0y791Ktq6OsJZVDMSvsDBZnzXeu6BpypFAQXp9hzYWVi3iqIDDkVRscsAvlo_-DOr1WHldFW_Pbn6WTkm5p4ct94DUj9-G8JG_G89afrlyR1ckj1WtaEIfaPWOR4AjixCpQuXZKnrnshJ3lYXpTn-zwF1rng5J07_ZyY2Mm9ewu3p02jWbnUXwIN7P4xxVsj7fvXvA4JLuZvHKQaqNE4Us93DqCaH4_gK7UWlv1-r4BUUHInnCB52XXrUc9kC09r8ywPDpWzZjigPnitJVwrBgcyTp0HuniNLMyVsy76SzTOTRQCCrRLl3EEg6OlPAsvufVp0SRW-rtWyW1PQfS9qa2-hrvaATz1HjX5nRVUd_WRDeOZI_N_QHYXzpX11tr-8s-VfdfatIVA",
+    "offer": "AQRtQ-k7UhBcSMHB1gjTi48EkPkZYdkwoKLpmugJH-UclYpzvo-TENuq8HqwnIKQNqNy1UKtwuOPXu251MiiHre9cs71r1JdqpzqKtU51O1wHzfGGEUaZOelMryaKE8_OP8SNZLRrCIFf0jobGzept2Z9ARToIXWXcQCr9i9bviGgEnWA9ZntTu16bhZUi1fmSGb_RzXymY9z59NwuaGgfXPhqc-UpQqzdrJJM2tEJR_9quRmTUTWTP6dCpKqzabPGFyjySwcGnYiHmpUsalCb-Flp8wJf1yDrP47r4WB0_y_OSHGuRG0wiiGf4q2yLcvV7XEY_2dTLK8wDC8yN9RsuC7GIn7Kos93iYQAkWml7AkevcEwiKGa6n0DnIKNRavTAVtVMmwWKPnrGhUM4M5YqjrdEf-WvufvFbMo-5NNWHlOf3q9iqR_ClmzUFT-i8n9jEZ0OPgDlf6adGDmEWwVpyPDVGE49gEE2X2G_qf-toQcdIoLdo0fRjpwkg0shFcz74h7C-6BSyP7EEsdZUAHV8-e6Txy-kPTX4WqbWKu_q1paHvyf5N0vFER7QS9hmqGzF7eVzlstPvtPYunDEDZtEX2ITU1sW6qrDTZMBaAtkuDKlFBt3ay-csF9bWve4mWPd0bMc0dWLF-7E8WAzE_uY"
+  },
+  "link": {
+    "webAppUrl": "https://F10.example.com:443/app",
+    "fragment": {
+      "token": "23456789ABCD",
+      "env": "6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b",
+      "sig": "A-zfx0H7ZjRFXAJMtWgHHotEJAhYby0rua3lgb5Y7hQQk5IzUdBtgb0tHO-1Xry46w",
+      "kem": "A4jKRirh1JOg0q8dbuoJ0exzjEomw_5kXkuOea4pRSFXYfVw4X2X8z1Rw2OQLNXJ-Q",
+      "nt": "https://ntfy.example.com",
+      "mb": "f10-in-test-y3HTY6W7oLMPjLG2fCl7kQ"
+    },
+    "url": "https://f10.example.com/app/pair#token=23456789ABCD&env=6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b&sig=A-zfx0H7ZjRFXAJMtWgHHotEJAhYby0rua3lgb5Y7hQQk5IzUdBtgb0tHO-1Xry46w&kem=A4jKRirh1JOg0q8dbuoJ0exzjEomw_5kXkuOea4pRSFXYfVw4X2X8z1Rw2OQLNXJ-Q&nt=https://ntfy.example.com&mb=f10-in-test-y3HTY6W7oLMPjLG2fCl7kQ"
+  }
+}

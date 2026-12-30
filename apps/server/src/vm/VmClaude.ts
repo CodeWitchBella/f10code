@@ -1,0 +1,329 @@
+/**
+ * The Claude a VM thread runs: its provider instance's version on the host, as a host thread
+ * would, when that release lists this server's Agent SDK as tested; otherwise the SDK's own pin.
+ * A version's drive is made at the first boot that needs it, and ahead of time when an instance's
+ * version changes (a provider update) on a server whose VM threads already run.
+ */
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { VmId } from "@t3tools/contracts/vm";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  CLAUDE_VERSION,
+  claudeRelease,
+  type GuestClaude,
+  makeClaudeDrives,
+} from "@t3tools/vm-firecracker/claude";
+import { makeUserConfigDrives } from "@t3tools/vm-firecracker/claude-user-config";
+import { VmClaudeSource, VmUserConfigSource } from "@t3tools/vm-firecracker/runtime";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import type * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { forkParked } from "../serverActivation.ts";
+import { AGENT_SDK_VERSION, SDK_CLAUDE } from "./guestClaude.ts";
+import { vmMembers } from "./VmMembers.ts";
+
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+
+/** How long a boot waits for its instance's first check since the server started. */
+const FIRST_CHECK_WAIT = "10 seconds";
+/** The same when the last server on this home saved a version, which is rarely another. */
+const FIRST_CHECK_WAIT_SAVED = "2 seconds";
+
+/** Long enough for a boot to open the drive it was handed. */
+const BOOT_OPENS_DRIVE = Duration.minutes(10);
+
+export class VmClaudeUnavailableError extends Schema.TaggedError<VmClaudeUnavailableError>()(
+  "VmClaudeUnavailableError",
+  { version: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return `T3 Code could not get Claude Code ${this.version} for this VM. Check that this server can reach downloads.claude.ai, then try again.`;
+  }
+}
+
+export class VmClaudeUntrustedError extends Schema.TaggedError<VmClaudeUntrustedError>()(
+  "VmClaudeUntrustedError",
+  {
+    version: Schema.String,
+    reason: Schema.Literals(["signature", "checksum"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    const problem =
+      this.reason === "signature"
+        ? "isn't signed by Anthropic"
+        : "doesn't match the checksum Anthropic signed for it";
+    return `Claude Code ${this.version} from downloads.claude.ai ${problem}, so T3 Code won't run it in this VM. Try again later, or switch this Claude instance to another version.`;
+  }
+}
+
+export interface VmClaudeVersions {
+  readonly versions: ReadonlyArray<string>;
+  /** Whether that is every instance's. If not, a drive that none of them needs may still be needed. */
+  readonly complete: boolean;
+}
+
+/** What the provider layers above the VMs tell them. */
+export interface VmClaudeProviders {
+  /** The Claude version that the provider instance of the VM's threads runs on the host, when known. */
+  readonly versionFor: (vmId: VmId) => Effect.Effect<string | null>;
+  /** The Claude instances' known host versions, now and after each change. */
+  readonly versions: Stream.Stream<VmClaudeVersions>;
+  /** The config folder of that instance, whose user parts the guest gets. */
+  readonly userConfigDirFor: (vmId: VmId) => Effect.Effect<string | null>;
+}
+
+export class VmClaude extends Context.Service<
+  VmClaude,
+  {
+    /** The drive a VM boots with; waits until `bind`. */
+    readonly driveFor: (
+      vmId: VmId,
+    ) => Effect.Effect<string, VmClaudeUnavailableError | VmClaudeUntrustedError>;
+    /** The user config drive a VM boots with, if any; waits until `bind`. */
+    readonly userConfigFor: (vmId: VmId) => Effect.Effect<string | undefined>;
+    readonly bind: (providers: VmClaudeProviders) => Effect.Effect<void, never, Scope.Scope>;
+  }
+>()("t3/vm/VmClaude") {}
+
+type DriveServices =
+  | FileSystem.FileSystem
+  | Path.Path
+  | HttpClient.HttpClient
+  | ChildProcessSpawner.ChildProcessSpawner
+  | Digest.Digest;
+
+export const make = Effect.gen(function* () {
+  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
+  const environment = yield* HostProcess.Environment;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const context = yield* Effect.context<DriveServices>();
+  const drives = yield* makeClaudeDrives({
+    directory: path.join(baseDir, "vm", "claude"),
+    searchPath: environment.PATH,
+  });
+  const userConfigDrives = yield* makeUserConfigDrives({
+    directory: path.join(baseDir, "vm", "claude"),
+    searchPath: environment.PATH,
+  });
+  const bound = yield* Deferred.make<VmClaudeProviders>();
+  // When a boot last asked for a version. It opens the drive only once the VM starts.
+  const booting = new Map<string, number>();
+  // Per host version: the release to run, or null when it wasn't tested with this SDK.
+  const releases = new Map<string, GuestClaude | null>();
+
+  const releaseFor = Effect.fnUntraced(function* (version: string) {
+    const known = releases.get(version);
+    if (known !== undefined) return known;
+    const release = (yield* claudeRelease(version, AGENT_SDK_VERSION)) ?? null;
+    releases.set(version, release);
+    return release;
+  });
+
+  const driveForVersion = Effect.fn("VmClaude.driveForVersion")(function* (version: string | null) {
+    if (version !== null && version !== SDK_CLAUDE.version && CLAUDE_VERSION.test(version)) {
+      // A drive is only made for a release that passed the checks below; drives from before
+      // signatures were checked have other names and aren't found.
+      const made = yield* drives.find(version);
+      if (made !== undefined) return made;
+      const drive = yield* releaseFor(version).pipe(
+        Effect.flatMap((release) => (release === null ? Effect.undefined : drives.ensure(release))),
+        // A release or binary that isn't Anthropic's may be an attack, so it blocks the start
+        // instead of falling back to the pin like a release that can't be reached.
+        Effect.catch((cause) =>
+          cause.step === "signature" || cause.step === "checksum"
+            ? Effect.fail(new VmClaudeUntrustedError({ version, reason: cause.step, cause }))
+            : Effect.logWarning(
+                "Getting the host's Claude for VMs failed; using the SDK's",
+                cause,
+              ).pipe(Effect.as(undefined)),
+        ),
+      );
+      if (drive !== undefined) return drive;
+    }
+    return yield* drives
+      .ensure(SDK_CLAUDE)
+      .pipe(
+        Effect.mapError(
+          (cause) => new VmClaudeUnavailableError({ version: SDK_CLAUDE.version, cause }),
+        ),
+      );
+  }, Effect.provideContext(context));
+
+  const markBooting = (version: string) =>
+    Effect.map(Clock.currentTimeMillis, (now) => void booting.set(version, now));
+
+  // Ahead of the next boot, only where VM threads already run: the first drive comes with the
+  // first VM. Running VMs keep a removed version's drive open.
+  const prepare = Effect.fn("VmClaude.prepare")(function* ({
+    versions,
+    complete,
+  }: VmClaudeVersions) {
+    if (!(yield* drives.used.pipe(Effect.provideContext(context)))) return;
+    for (const version of versions) yield* driveForVersion(version).pipe(Effect.ignore);
+    if (!complete) return;
+    const wanted = new Set([SDK_CLAUDE.version, ...versions]);
+    const openedBefore = (yield* Clock.currentTimeMillis) - Duration.toMillis(BOOT_OPENS_DRIVE);
+    yield* drives
+      .sweep({
+        has: (version) => wanted.has(version) || (booting.get(version) ?? 0) > openedBefore,
+      })
+      .pipe(Effect.provideContext(context));
+  });
+
+  return VmClaude.of({
+    driveFor: Effect.fn("VmClaude.driveFor")(function* (vmId: VmId) {
+      const providers = yield* Deferred.await(bound);
+      const version = yield* providers.versionFor(vmId);
+      if (version === null) return yield* driveForVersion(null);
+      // Again once it is there, since making it can take minutes.
+      yield* markBooting(version);
+      return yield* driveForVersion(version).pipe(Effect.tap(() => markBooting(version)));
+    }),
+    userConfigFor: Effect.fn("VmClaude.userConfigFor")(
+      function* (vmId: VmId) {
+        if (!(yield* settings.getSettings).vm.syncUserConfig) return undefined;
+        const providers = yield* Deferred.await(bound);
+        const configDir = yield* providers.userConfigDirFor(vmId);
+        if (configDir === null) return undefined;
+        return yield* userConfigDrives.ensure(configDir).pipe(Effect.provideContext(context));
+      },
+      // Unreadable settings, or a failed drive: the guest boots without the user's config.
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not hand the user's Claude config to a VM", cause).pipe(
+          Effect.as(undefined),
+        ),
+      ),
+    ),
+    bind: Effect.fn("VmClaude.bind")(function* (providers: VmClaudeProviders) {
+      yield* Deferred.succeed(bound, providers);
+      yield* providers.versions.pipe(
+        Stream.changesWith(
+          (a, b) => a.complete === b.complete && a.versions.join(" ") === b.versions.join(" "),
+        ),
+        Stream.runForEach(prepare),
+        forkParked,
+      );
+    }),
+  });
+});
+
+export const layer = Layer.effect(VmClaude, make);
+
+/** Gives VMs their Claude drive; provide it to the VM runtime layer. */
+export const layerSource = Layer.effect(
+  VmClaudeSource,
+  Effect.gen(function* () {
+    return (yield* VmClaude).driveFor;
+  }),
+);
+
+/** Gives VMs the user's Claude config drive; provide it to the VM runtime layer. */
+export const layerUserConfigSource = Layer.effect(
+  VmUserConfigSource,
+  Effect.gen(function* () {
+    return (yield* VmClaude).userConfigFor;
+  }),
+);
+
+const awaitsFirstCheck = (instance: ProviderInstance) =>
+  instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false);
+
+/**
+ * An instance's version on the host. Right after the server starts, that takes the check every
+ * instance then gets. It isn't asked for another, which would only start after that one.
+ */
+export const instanceVersion = Effect.fn("VmClaude.instanceVersion")(function* (
+  instance: ProviderInstance,
+  savedVersion: Effect.Effect<string | null>,
+) {
+  const saved = yield* savedVersion;
+  yield* Stream.merge(Stream.succeed(null), instance.snapshot.streamChanges).pipe(
+    Stream.mapEffect(() => awaitsFirstCheck(instance)),
+    Stream.filter((awaits) => !awaits),
+    Stream.runHead,
+    // A hung check must not hold up a boot.
+    Effect.timeoutOption(saved === null ? FIRST_CHECK_WAIT : FIRST_CHECK_WAIT_SAVED),
+  );
+  if (yield* awaitsFirstCheck(instance)) return saved;
+  return (yield* instance.snapshot.getSnapshot).version;
+});
+
+/** Binds the provider instance of a VM's threads and its host version, from the layers above the VMs. */
+export const layerBind = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const providers = yield* ProviderRegistry.ProviderRegistry;
+    const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const claudeVersions = Effect.gen(function* () {
+      const versions = new Set<string>();
+      let complete = true;
+      for (const instance of yield* instances.listInstances) {
+        if (instance.driverKind !== CLAUDE_DRIVER || !instance.enabled) continue;
+        if (yield* awaitsFirstCheck(instance)) {
+          complete = false;
+          continue;
+        }
+        const { installed, version } = yield* instance.snapshot.getSnapshot;
+        if (version !== null) versions.add(version);
+        else if (installed) complete = false;
+      }
+      return { versions: [...versions].toSorted(), complete };
+    });
+    yield* (yield* VmClaude).bind({
+      versionFor: Effect.fn("VmClaude.versionFor")(
+        function* (vmId: VmId) {
+          const [thread] = yield* vmMembers(vmId);
+          if (thread === undefined) return null;
+          const instance = yield* instances.getInstance(thread.providerInstanceId);
+          if (instance?.driverKind !== CLAUDE_DRIVER) return null;
+          return yield* instanceVersion(
+            instance,
+            // What the last server on this home found.
+            Effect.map(
+              providers.getProviders,
+              (all) =>
+                all.find((candidate) => candidate.instanceId === instance.instanceId)?.version ??
+                null,
+            ),
+          );
+        },
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+        Effect.orElseSucceed(() => null),
+      ),
+      userConfigDirFor: Effect.fn("VmClaude.userConfigDirFor")(
+        function* (vmId: VmId) {
+          const [thread] = yield* vmMembers(vmId);
+          if (thread === undefined) return null;
+          const instance = yield* instances.getInstance(thread.providerInstanceId);
+          return instance?.vmUserConfigDir ?? null;
+        },
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+        Effect.orElseSucceed(() => null),
+      ),
+      versions: Stream.concat(Stream.succeed(null), providers.streamChanges).pipe(
+        Stream.mapEffect(() => claudeVersions),
+      ),
+    });
+  }),
+);

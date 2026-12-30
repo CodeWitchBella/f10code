@@ -1,0 +1,1122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>One place for the whole job · F10 Code</title>
+    <meta
+      name="description"
+      content="Send Claude whatever you need, and check, click and merge the result in the same app. And when a terminal is enough."
+    />
+    <link rel="canonical" href="https://f10code.app/interface" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="F10 Code" />
+    <meta property="og:url" content="https://f10code.app/interface" />
+    <meta property="og:title" content="Send it. It gets done." />
+    <meta
+      property="og:description"
+      content="One app for the whole job, from your request to the merged pull request."
+    />
+    <meta property="og:image" content="https://f10code.app/img/social.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0000aa" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --blue: #0000aa;
+        --cyan: #00aaaa;
+        --grey: #c3c3c3;
+        --dim: #c5c9f2;
+        --white: #ffffff;
+        --yellow: #ffff55;
+        --red: #aa0000;
+        --black: #000000;
+        --page: var(--blue);
+        --band: var(--page);
+        --ink: var(--white);
+        --accent: var(--yellow);
+        --shadow: #00004a;
+        --bar: var(--grey);
+        --bar-ink: var(--black);
+        --vm: var(--cyan);
+        --vm-ink: var(--black);
+        --terminal: var(--black);
+        --window: var(--grey);
+        --window-ink: var(--black);
+        --window-head: var(--blue);
+        --window-warn: var(--red);
+        --display: "Jersey 10", ui-monospace, monospace;
+        --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      }
+      /* The same screen after dark: a black console, where the dialogs are the blue part. */
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --dim: #b4b4b4;
+          --page: var(--black);
+          --vm: #004f4f;
+          --vm-ink: var(--white);
+          --terminal: #1a1a1a;
+          --shadow: #2e2e2e;
+          --bar: #262626;
+          --bar-ink: #dddddd;
+          --window: var(--blue);
+          --window-ink: var(--white);
+          --window-head: var(--yellow);
+          --window-warn: #ff9c9c;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      ::selection {
+        background: var(--yellow);
+        color: var(--black);
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--white);
+        font: 16px/1.6 var(--mono);
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 3px;
+      }
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
+      header {
+        background: var(--bar);
+        color: var(--bar-ink);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font: 28px/1 var(--display);
+        text-decoration: none;
+      }
+      .brand img {
+        width: 28px;
+        height: 28px;
+      }
+      footer {
+        padding: 10px 0;
+        background: var(--bar);
+        color: var(--bar-ink);
+        font-size: 15px;
+      }
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+      header .wrap {
+        padding-block: 9px;
+      }
+      header :focus-visible,
+      footer :focus-visible {
+        outline-color: var(--bar-ink);
+      }
+
+      h1,
+      h2,
+      h3 {
+        margin: 0;
+        font-family: var(--display);
+        font-weight: 400;
+        text-wrap: balance;
+      }
+      h1 {
+        margin: 0 0 40px;
+        font-size: min((100vw - 40px) / 3.5, 150px);
+        line-height: 0.8;
+      }
+      h1 span {
+        display: block;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--yellow);
+      }
+      h2 {
+        margin-bottom: 24px;
+        font-size: clamp(46px, 8vw, 88px);
+        line-height: 0.85;
+      }
+      h3 {
+        margin-bottom: 8px;
+        font-size: 32px;
+        line-height: 1;
+      }
+      p {
+        margin: 0 0 16px;
+        text-wrap: pretty;
+      }
+      .lede {
+        max-width: 62ch;
+        font-size: 19px;
+      }
+      .date {
+        color: var(--yellow);
+      }
+      .lede {
+        margin-bottom: 0;
+      }
+      section {
+        position: relative;
+        /* The next band's dithered edge covers the last 32px. */
+        padding: 64px 0 88px;
+        background: var(--band);
+        color: var(--ink);
+      }
+      section:not(.intro)::before {
+        content: "";
+        position: absolute;
+        inset: -32px 0 auto;
+        height: 32px;
+        pointer-events: none;
+        background: repeating-conic-gradient(var(--band) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+      }
+      #decide,
+      #limits {
+        --band: var(--black);
+        --shadow: #2e2e2e;
+      }
+      #send {
+        --band: var(--yellow);
+        --ink: var(--black);
+        --accent: var(--black);
+      }
+      #work {
+        --band: var(--vm);
+        --ink: var(--vm-ink);
+        --accent: var(--vm-ink);
+        --shadow: rgb(0 0 0 / 0.4);
+      }
+      #check {
+        --band: var(--grey);
+        --ink: var(--black);
+        --accent: var(--blue);
+        --shadow: #8a8a8a;
+      }
+      @media (prefers-color-scheme: dark) {
+        #decide,
+        #limits {
+          --band: var(--blue);
+          --shadow: #00004a;
+        }
+        #check {
+          --band: #262626;
+          --ink: var(--white);
+          --accent: var(--yellow);
+          --terminal: var(--black);
+          --shadow: #111111;
+        }
+      }
+      .intro {
+        padding: 56px 0 96px;
+      }
+      h1 {
+        margin-bottom: 32px;
+        font-size: min((100vw - 40px) / 4.9, 178px);
+      }
+
+      .two {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 40px 56px;
+        margin-top: 40px;
+      }
+      .two h3 {
+        color: var(--accent);
+      }
+      .two p:last-child {
+        margin-bottom: 0;
+      }
+
+      /* The app, drawn in text mode. The radio buttons pick the thread; it works without scripts. */
+      .app {
+        --fill: var(--window);
+        display: grid;
+        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+        margin-top: 56px;
+        padding: 0 32px 32px;
+        background: var(--fill);
+        box-shadow: 16px 16px 0 var(--shadow);
+        color: var(--window-ink);
+      }
+      .app > .title {
+        grid-column: 1 / -1;
+        margin: 0 auto 16px;
+      }
+      .threads {
+        position: relative;
+        margin: 0;
+        padding: 0 16px 0 0;
+        border: 0;
+      }
+      .threads label {
+        position: relative;
+        display: block;
+        padding: 10px 14px;
+        cursor: pointer;
+      }
+      .threads input {
+        position: absolute;
+        inset: 0;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+      .threads b,
+      .threads small {
+        display: block;
+      }
+      .threads small {
+        font-size: 14px;
+      }
+      .threads label:hover {
+        background: var(--cyan);
+        color: var(--black);
+      }
+      .threads label:has(:checked) {
+        background: var(--black);
+        color: var(--white);
+      }
+      .threads label:has(:checked) small {
+        color: var(--yellow);
+      }
+      .threads label:has(:focus-visible) {
+        outline: 3px solid var(--window-ink);
+        outline-offset: -3px;
+      }
+      .pane {
+        display: none;
+        position: relative;
+        min-height: 320px;
+        padding: 20px 24px;
+        background: var(--black);
+        color: var(--grey);
+      }
+      .app:has(#t-pr:checked) .p-pr,
+      .app:has(#t-chart:checked) .p-chart,
+      .app:has(#t-page:checked) .p-page,
+      .app:has(#t-login:checked) .p-login {
+        display: block;
+      }
+      .pane .you {
+        margin-bottom: 16px;
+        color: var(--yellow);
+      }
+      .pane .you::before {
+        content: "> ";
+      }
+      .card {
+        margin: 0 0 16px;
+        padding: 16px 20px;
+        background: var(--red);
+        color: var(--white);
+      }
+      .card.ask {
+        background: var(--blue);
+      }
+      .card p {
+        margin: 0 0 4px;
+      }
+      .file {
+        display: inline-block;
+        margin: 0 0 16px;
+        padding: 0 10px;
+        background: var(--cyan);
+        color: var(--black);
+      }
+      .bars {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 10px 14px;
+        margin: 0 0 16px;
+        padding: 16px 20px;
+        background: #ffffff;
+        color: #1a1a1a;
+      }
+      .bars dt,
+      .bars dd {
+        margin: 0;
+      }
+      .bars dd {
+        width: var(--w);
+        padding: 0 8px;
+        background: var(--blue);
+        color: var(--white);
+      }
+      .steps {
+        margin: 0;
+        padding: 20px 28px 20px 60px;
+        background: var(--black);
+        color: var(--white);
+      }
+      .steps li {
+        padding: 8px 0;
+      }
+      .steps li::marker {
+        color: var(--yellow);
+        font-weight: 700;
+      }
+      .steps b {
+        color: var(--yellow);
+      }
+      .card strong {
+        color: var(--yellow);
+      }
+      .fake {
+        display: inline-block;
+        margin: 8px 8px 0 0;
+        padding: 2px 12px;
+        background: var(--grey);
+        color: var(--black);
+        font-weight: 700;
+      }
+      .fake.main {
+        background: var(--yellow);
+      }
+      .field {
+        margin-top: 8px;
+        padding: 2px 10px;
+        background: var(--black);
+        color: var(--grey);
+      }
+      .app .so {
+        grid-column: 1 / -1;
+        margin: 20px 0 0;
+        text-align: center;
+      }
+
+      .code {
+        margin: 0;
+        padding: 16px 0;
+        overflow-x: auto;
+        background: var(--black);
+        color: var(--grey);
+        font: 15px/1.7 var(--mono);
+      }
+      .code > span {
+        display: block;
+        width: fit-content;
+        min-width: 100%;
+        padding: 0 20px;
+        white-space: pre;
+      }
+      .code .del {
+        background: #3a0000;
+        color: #ff9c9c;
+      }
+      .code .add {
+        background: #003a00;
+        color: #55ff55;
+      }
+      .note {
+        margin: 10px 20px;
+        padding: 10px 14px;
+        border-left: 6px double var(--yellow);
+        background: #1f1f1f;
+        color: var(--white);
+        font: 15px/1.5 var(--mono);
+        white-space: normal;
+      }
+      .shadow {
+        box-shadow: 10px 10px 0 var(--shadow);
+      }
+
+      .browser {
+        background: #ffffff;
+        color: #1a1a1a;
+      }
+      .browser .bar {
+        padding: 4px 14px;
+        background: var(--grey);
+        color: var(--black);
+        font-size: 14px;
+      }
+      #check .browser .bar {
+        background: var(--black);
+        color: var(--white);
+      }
+      #check .shadow {
+        margin-bottom: 36px;
+      }
+      .browser .doc {
+        padding: 20px 24px 24px;
+        font-family: system-ui, sans-serif;
+      }
+      .browser .doc p {
+        margin: 0 0 12px;
+        font-size: 24px;
+        font-weight: 700;
+      }
+      .browser dl {
+        margin: 0;
+      }
+      .browser dl div {
+        display: flex;
+        justify-content: space-between;
+        padding: 6px 0;
+        border-top: 1px solid #d0d0d0;
+      }
+      .browser dd {
+        margin: 0;
+      }
+      .browser .off dd {
+        margin-right: -14px;
+      }
+
+      .doors {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        margin: 32px 0;
+        padding: 0;
+        list-style: none;
+      }
+      .doors li {
+        padding: 12px 22px;
+        background: var(--black);
+        color: var(--white);
+        font: 32px/1 var(--display);
+      }
+      .qa {
+        margin-top: 40px;
+        border-bottom: 2px solid var(--cyan);
+      }
+      .qa > div {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+        gap: 12px 40px;
+        padding: 28px 0;
+        border-top: 2px solid var(--cyan);
+      }
+      .qa h3 {
+        margin: 0;
+        color: var(--yellow);
+        font-size: 40px;
+      }
+      .qa p:last-child {
+        margin: 0;
+      }
+      .checked {
+        margin: 24px 0 0;
+        color: var(--dim);
+        font-size: 14px;
+      }
+      .frame {
+        position: relative;
+        padding: 32px;
+      }
+      .frame::before {
+        content: "";
+        position: absolute;
+        inset: 8px;
+        border: 6px double;
+        pointer-events: none;
+      }
+      .frame > .title {
+        position: relative;
+        width: fit-content;
+        margin: -32px auto 16px;
+        padding: 0 12px;
+        background: var(--fill);
+        font: 700 16px/22px var(--mono);
+      }
+      .frame ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .frame li {
+        padding: 3px 0;
+      }
+      .dialog {
+        --fill: var(--window);
+        max-width: 820px;
+        margin: 0 auto;
+        padding: 48px 56px;
+        background: var(--fill);
+        box-shadow: 16px 16px 0 var(--shadow);
+        color: var(--window-ink);
+      }
+      .dialog > .title {
+        margin-top: -48px;
+        margin-bottom: 40px;
+      }
+      .dialog h2 {
+        text-align: center;
+      }
+      .dialog .checks {
+        margin: 32px 0;
+      }
+      .dialog .checks li {
+        position: relative;
+        margin-bottom: 16px;
+        padding: 0 0 0 5ch;
+      }
+      .dialog .checks li::before {
+        content: "[x]";
+        content: "[x]" / "";
+        position: absolute;
+        left: 0;
+        color: var(--window-warn);
+        font-weight: 700;
+      }
+      .dialog strong {
+        color: var(--window-head);
+      }
+      .dialog :focus-visible {
+        outline-color: var(--window-ink);
+      }
+      .ctas {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 16px;
+      }
+      .btn {
+        padding: 10px 18px;
+        background: var(--cyan);
+        box-shadow: 6px 6px 0 rgb(0 0 0 / 0.45);
+        color: var(--black);
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .btn.primary {
+        background: var(--yellow);
+      }
+      .btn:hover {
+        background: var(--white);
+      }
+      .btn:active {
+        transform: translate(6px, 6px);
+        box-shadow: none;
+      }
+      .wrong {
+        margin: 56px 0 0;
+        text-align: center;
+        color: var(--dim);
+      }
+      .keys {
+        position: sticky;
+        bottom: 0;
+        z-index: 1;
+        display: flex;
+        background: var(--black);
+      }
+      .keys a {
+        display: flex;
+        flex: 1;
+        color: var(--black);
+        font-size: 15px;
+        line-height: 28px;
+        text-decoration: none;
+      }
+      .keys kbd {
+        padding: 0 4px 0 8px;
+        background: var(--black);
+        color: var(--white);
+        font: inherit;
+      }
+      .keys span {
+        flex: 1;
+        padding: 0 6px;
+        background: var(--cyan);
+      }
+      .keys a:hover span {
+        background: var(--yellow);
+      }
+      .keys :focus-visible {
+        outline-offset: -3px;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+      }
+      @media (max-width: 760px), (hover: none) {
+        .keys {
+          display: none;
+        }
+      }
+      @media (max-width: 760px) {
+        section {
+          padding: 48px 0 72px;
+        }
+        .intro {
+          padding: 40px 0 72px;
+        }
+        .two,
+        .qa > div,
+        .app {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .app {
+          padding: 0 22px 24px;
+        }
+        .threads {
+          padding: 0 0 16px;
+        }
+        .pane {
+          min-height: 340px;
+          padding: 16px;
+        }
+        .frame {
+          padding-inline: 24px;
+        }
+        .dialog {
+          padding: 48px 24px 32px;
+        }
+      }
+    </style>
+    <style>
+      /* Jersey 10 (OFL 1.1, github.com/scfried/soft-type-jersey), cut to ASCII. Inlined because this page loads nothing from other companies. */
+      @font-face {
+        font-family: "Jersey 10";
+        src: url("data:font/woff2;base64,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")
+          format("woff2");
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="/">
+          <img
+            alt=""
+            src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000' stroke='%23333' stroke-width='16'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
+          />
+          F10 Code
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div class="wrap">
+          <h1>
+            <span>Send it.</span> <span><em>It gets done.</em></span>
+          </h1>
+          <p class="lede">
+            F10 Code is one place for the whole job. Send Claude whatever you need, from your desk
+            or your phone. It does the work in a VM, and the result comes back to the same window,
+            ready to read, click through or merge.
+          </p>
+          <div class="app" role="group" aria-label="Four example requests and their results">
+            <p class="title">Four requests, one window</p>
+            <fieldset class="threads" aria-label="Pick a thread">
+              <label
+                ><input type="radio" name="thread" id="t-pr" checked /><b>Fix the CSV export</b
+                ><small>pull request ready</small></label
+              >
+              <label
+                ><input type="radio" name="thread" id="t-chart" /><b>Which plan sells best?</b
+                ><small>answered with a chart</small></label
+              >
+              <label
+                ><input type="radio" name="thread" id="t-page" /><b>Redesign the invoice</b
+                ><small>page open to try</small></label
+              >
+              <label
+                ><input type="radio" name="thread" id="t-login" /><b>Sync with billing</b
+                ><small>needs a login</small></label
+              >
+            </fieldset>
+            <div class="pane p-pr">
+              <p class="you">
+                The export drops the last row. Fix it, open a pull request and wait for the checks.
+              </p>
+              <p class="file">screenshot.png</p>
+              <p>Found it: the loop stopped one row early. I added a test for that.</p>
+              <div class="card ask">
+                <p><strong>Keep the last row in the CSV export</strong></p>
+                <p>#42, all checks passed</p>
+              </div>
+              <p>One check failed at first, so I fixed that too. It's ready for your review.</p>
+            </div>
+            <div class="pane p-chart">
+              <p class="you">Which plan brings in the most money?</p>
+              <p class="file">sales.csv</p>
+              <dl class="bars">
+                <dt>Solo</dt>
+                <dd style="--w: 45%">€4,500</dd>
+                <dt>Team</dt>
+                <dd style="--w: 90%">€9,000</dd>
+                <dt>Studio</dt>
+                <dd style="--w: 30%">€3,000</dd>
+              </dl>
+              <p>Team, with more than the other two together.</p>
+            </div>
+            <div class="pane p-page">
+              <p class="you">Make the invoice easier to read.</p>
+              <div class="browser">
+                <div class="bar">localhost:5173</div>
+                <div class="doc">
+                  <p>Invoice 0042</p>
+                  <dl>
+                    <div>
+                      <dt>Hosting</dt>
+                      <dd>€40.00</dd>
+                    </div>
+                    <div>
+                      <dt>Support</dt>
+                      <dd>€160.00</dd>
+                    </div>
+                    <div class="off">
+                      <dt>Total</dt>
+                      <dd>€200.00</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+            </div>
+            <div class="pane p-login">
+              <p class="you">Import last month's payments.</p>
+              <div class="card ask">
+                <p><strong>Code in this VM asks for a credential</strong></p>
+                <p>api.billing.example</p>
+                <p class="field">Paste the secret</p>
+                <span class="fake main">Give to this VM</span><span class="fake">Decline</span>
+              </div>
+              <p>Claude can use the login on that host, but never sees it.</p>
+            </div>
+            <p class="so">Pick a request. It's a drawing, so the buttons inside don't work.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="send">
+        <div class="wrap">
+          <h2>Send it however you have it</h2>
+          <p class="lede">
+            A sentence, a screenshot, a log, a PDF, a spreadsheet. Drop it in and say what you want.
+            You don't have to turn it into a neat prompt first.
+          </p>
+          <ul class="doors">
+            <li>Desktop app</li>
+            <li>Browser</li>
+            <li>Android app</li>
+          </ul>
+          <div class="two">
+            <div>
+              <h3>Or just say it</h3>
+              <p>
+                Press the microphone and talk. Your words land in the message, so you can fix them
+                before you send.
+              </p>
+            </div>
+            <div>
+              <h3>Don't wait for your turn</h3>
+              <p>
+                Thought of something else? Send it while Claude is still working, and it takes that
+                into account. You can also queue it for later, or start another thread for a
+                separate job.
+              </p>
+            </div>
+            <div>
+              <h3>Pick it up elsewhere</h3>
+              <p>
+                Every device shows the same threads. The computer with the VMs has to stay on, but
+                if that's <a href="/#server">a server</a>, you can close your laptop.
+                <a href="/remote">How the connection works</a>.
+              </p>
+            </div>
+            <div>
+              <h3>Send it once, get it every week</h3>
+              <p>
+                Put a request on a schedule, like updating dependencies every Monday. Each run gets
+                a VM too.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="work">
+        <div class="wrap">
+          <h2>It does the whole job</h2>
+          <div class="two">
+            <div>
+              <p class="lede">
+                Claude has a computer of its own to work on, so it doesn't stop to ask before every
+                command. You don't set up a branch, copy errors back and forth or keep an eye on CI.
+              </p>
+            </div>
+            <ol class="steps shadow">
+              <li>Starts a VM with your project in it</li>
+              <li>Writes the code and runs the tests</li>
+              <li>Pushes a branch and opens a pull request</li>
+              <li>Waits for the checks, and gets back to work if one fails</li>
+              <li><b>You</b> review it and merge</li>
+            </ol>
+          </div>
+          <div class="two">
+            <div>
+              <h3>Too big for one?</h3>
+              <p>
+                Claude can split a job between subagents, each on its own branch or in its own VM,
+                and put the results together. You can open each one and see what it's doing.
+              </p>
+            </div>
+            <div>
+              <h3>Where it stops</h3>
+              <p>
+                Ask Claude to open the pull request and see it through the checks, and it does.
+                Merging is yours, and you can do that in the app too. This works with GitHub.
+                Elsewhere, Claude pushes the branch and you take it from there.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="check">
+        <div class="wrap">
+          <h2>Check it right there</h2>
+          <p class="lede">
+            Done doesn't mean right. So the result opens beside the chat, and what you'd like
+            changed goes back the same way.
+          </p>
+          <div class="two">
+            <div>
+              <div class="code shadow" role="img" aria-label="A diff with a comment on one line">
+                <span>&nbsp;&nbsp;export function toCsv(rows) {</span
+                ><span class="del">-&nbsp;&nbsp;&nbsp;return rows.slice(0, -1)</span
+                ><span class="add">+&nbsp;&nbsp;&nbsp;return rows</span
+                ><span class="add">+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.filter(Boolean)</span>
+                <p class="note">Why filter? An empty row should stay in the export.</p>
+                <span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;.map(toLine).join("\n");</span
+                ><span>&nbsp;&nbsp;}</span>
+              </div>
+              <h3>Read the change</h3>
+              <p>
+                Every turn that changes files has a diff. Select the lines you don't like and write
+                what's wrong. Your comments from all the files go to Claude in one message.
+              </p>
+            </div>
+            <div>
+              <div
+                class="browser shadow"
+                role="img"
+                aria-label="An invoice page whose total isn't lined up with the other amounts"
+              >
+                <div class="bar">localhost:5173</div>
+                <div class="doc">
+                  <p>Invoice 0042</p>
+                  <dl>
+                    <div>
+                      <dt>Hosting</dt>
+                      <dd>€40.00</dd>
+                    </div>
+                    <div>
+                      <dt>Support</dt>
+                      <dd>€160.00</dd>
+                    </div>
+                    <div class="off">
+                      <dt>Total</dt>
+                      <dd>€200.00</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
+              <h3>Try the page</h3>
+              <p>
+                Open the VM's dev server and click around. The tests can pass with the total out of
+                line, and you notice that by looking. There's no port to forward.
+              </p>
+            </div>
+            <div>
+              <h3>See the answer</h3>
+              <p>
+                Not every job ends in code. Claude can put a chart, a diagram or a mockup right in
+                the chat. Images, PDFs and videos from the VM open there too.
+              </p>
+            </div>
+            <div>
+              <h3>Still use your own tools</h3>
+              <p>
+                It's an ordinary Git branch. Review it on GitHub, or fetch it and open it in the
+                editor you like.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="decide">
+        <div class="wrap">
+          <h2>It asks when it matters</h2>
+          <div class="two">
+            <div>
+              <p class="lede">
+                Claude is locked in a VM, and the app stands outside it. When something needs to get
+                in or out, you answer in the same thread.
+              </p>
+            </div>
+            <div class="card">
+              <p><strong>Network request blocked</strong></p>
+              <p>paste.evil.example</p>
+              <span class="fake">Allow host</span>
+            </div>
+          </div>
+          <div class="two">
+            <div>
+              <h3>A blocked host</h3>
+              <p>
+                When Claude, or a script it ran, tries to reach a host you haven't allowed, F10 Code
+                stops it and shows you the address the request was really for. Allow the host, or
+                leave it blocked.
+              </p>
+            </div>
+            <div>
+              <h3>A login</h3>
+              <p>
+                Claude can ask for a login for a host you've allowed. You paste it into the app, not
+                the chat, and F10 Code adds it to requests outside the VM. The reason on the card is
+                the agent's own words, so go by the host.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="terminal">
+        <div class="wrap">
+          <h2>When a terminal is enough</h2>
+          <p class="lede">
+            Claude Code works well in one. If you don't want VMs, you may not need us.
+          </p>
+          <div class="qa">
+            <div>
+              <h3>Can't Claude Code show many sessions?</h3>
+              <p>
+                It can. <a href="https://code.claude.com/docs/en/agent-view">claude agents</a> lists
+                them on one screen, with the ones that need you on top. A list alone is no reason to
+                switch. The page, the chart and the pull request beside it might be.
+              </p>
+            </div>
+            <div>
+              <h3>Doesn't Claude have an app?</h3>
+              <p>
+                <a href="https://code.claude.com/docs/en/desktop">It does</a>, also with diffs you
+                can comment on and a preview of your app. Claude can even click through that preview
+                itself, which it can't do in ours yet. But its local sessions run right on your
+                computer, and we want each one in a VM.
+                <a href="https://code.claude.com/docs/en/desktop-linux">On Linux</a> it's in beta,
+                for Ubuntu and Debian.
+              </p>
+            </div>
+            <div>
+              <h3>Do I lose the terminal?</h3>
+              <p>
+                No. Each thread can open one in its VM, in the same folder Claude works in. Run the
+                tests, look around, or <a href="/isolation">try to break out</a>.
+              </p>
+            </div>
+            <div>
+              <h3>Is it still Claude Code?</h3>
+              <p>
+                Yes, the real one from Anthropic, with your own Claude subscription or API key. We
+                only replace the screen.
+              </p>
+            </div>
+            <div>
+              <h3>Did you make all this?</h3>
+              <p>
+                No. Most of the interface comes from <a href="https://t3.codes">T3 Code</a>, a
+                popular open-source app for coding agents. We added the VMs, and the parts of the
+                app that hold the door. <a href="/differences">See how they differ</a>.
+              </p>
+            </div>
+          </div>
+          <p class="checked">
+            Claude's own apps checked against Anthropic's docs in December 2026.
+          </p>
+        </div>
+      </section>
+
+      <section id="limits">
+        <div class="wrap">
+          <div class="frame dialog">
+            <p class="title">Before you switch</p>
+            <h2>What stays behind</h2>
+            <ul class="checks">
+              <li>
+                <strong>Work without a project.</strong> A thread starts from a Git project, so even
+                a quick question about a spreadsheet needs one.
+              </li>
+              <li>
+                <strong>Your Claude settings.</strong> CLAUDE.md, skills and plugins come along.
+                settings.json doesn't, so your own hooks, permissions and status line don't either.
+              </li>
+              <li>
+                <strong>Your old conversations.</strong> Threads start fresh. What you did in the
+                terminal stays there.
+              </li>
+              <li>
+                <strong>The whole branch in one diff.</strong> The app shows what each turn changed.
+                For everything at once, use a pull request or git diff.
+              </li>
+            </ul>
+            <p>
+              The Flatpak has its own Claude folder and login. To use your CLAUDE.md and skills
+              there,
+              <a
+                href="https://github.com/CodeWitchBella/f10code/blob/main/docs/user/flatpak.md#claude"
+                >copy them over</a
+              >.
+            </p>
+            <div class="ctas">
+              <a class="btn primary" href="/#install">Install F10 Code</a
+              ><a class="btn" href="/isolation">See the isolation</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a href="/">F10 Code</a> · <a href="/isolation">How the isolation works</a> ·
+        <a href="/remote">How remote access works</a> ·
+        <a href="/differences">Differences from T3 Code</a> · <a href="/legal">Legal</a>
+      </div>
+    </footer>
+    <nav class="keys" aria-label="Sections">
+      <a href="#send"><kbd>1</kbd><span>Send</span></a>
+      <a href="#work"><kbd>2</kbd><span>Work</span></a>
+      <a href="#check"><kbd>3</kbd><span>Check</span></a>
+      <a href="#decide"><kbd>4</kbd><span>Decide</span></a>
+      <a href="#terminal"><kbd>5</kbd><span>Terminal</span></a>
+      <a href="#limits"><kbd>6</kbd><span>You lose</span></a>
+      <a href="/#install"><kbd>F10</kbd><span>Install</span></a>
+    </nav>
+    <script>
+      addEventListener("keydown", (event) => {
+        if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+        const link = [...document.querySelectorAll(".keys a")].find(
+          (a) => a.querySelector("kbd").textContent === event.key,
+        );
+        if (!link) return;
+        event.preventDefault();
+        link.click();
+      });
+    </script>
+  </body>
+</html>

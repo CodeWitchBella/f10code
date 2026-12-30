@@ -1,0 +1,10 @@
+[Unit]
+Description=Prepare the data disk
+DefaultDependencies=no
+RequiresMountsFor=/mnt/data
+Before=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/t3-data-setup

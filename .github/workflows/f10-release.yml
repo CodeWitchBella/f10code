@@ -1,0 +1,1548 @@
+name: F10 release
+
+# Builds F10 Code for Linux through upstream's release-desktop.yml: for x64 and arm64, the
+# server archive, the desktop app as the Flatpak's input, and the .debs from the archives. Once
+# vm:prove and the remote access attack suites passed, the build goes out as Nightly, and is staged for
+# f10-promote.yml to make the same files Stable a week later. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
+# Runbook: docs/operations/06_f10-release.md.
+
+on:
+  schedule:
+    # GitHub starts it hours late: between 08:45 and 10:33 UTC in December 2026.
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit to build (default the branch head)
+        type: string
+        default: ""
+      publish:
+        description: Publish (off only builds)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: f10-release
+  cancel-in-progress: false
+
+env:
+  PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+
+jobs:
+  preflight:
+    name: Resolve version
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.resolve.outputs.build }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      version: ${{ steps.resolve.outputs.version }}
+      signed: ${{ steps.keys.outputs.signed }}
+      mobile: ${{ steps.mobile.outputs.mobile }}
+    steps:
+      # The version counts commits since upstream's last stable tag, so this needs the history.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts
+
+      - name: Resolve version
+        id: resolve
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          released="$(git tag --points-at "$sha" --list 'f10/v*' | sed 's#^f10/v##' | sort -V | tail -1)"
+          build=true
+          if [[ "$GITHUB_EVENT_NAME" == schedule && -n "$released" ]]; then
+            echo "::notice::Nothing changed since $released."
+            build=false
+          fi
+          version="$(scripts/f10-release.sh version "$sha")"
+          echo "::notice::F10 Code $version from ${sha:0:10}"
+          {
+            echo "build=$build"
+            echo "sha=$sha"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+      # A release is signed once its commit lists a key. Before that the signing jobs are skipped and
+      # releases go out unsigned. A commit from before the keys can't be released once main has
+      # them: it would go out unsigned. main as it is now, because a re-run keeps its old GITHUB_SHA.
+      - name: Check for release keys
+        id: keys
+        env:
+          SHA: ${{ steps.resolve.outputs.sha }}
+          BUILD: ${{ steps.resolve.outputs.build }}
+        run: |
+          set -euo pipefail
+          file=nix/f10-rtc-native/gateway/src/update/release-keys.txt
+          lists_keys() {
+            local text
+            git cat-file -e "$1^{commit}" || { echo "::error::commit $1 is missing"; exit 1; }
+            [[ -n "$(git ls-tree --name-only "$1" -- "$file")" ]] || return 1
+            text="$(git show "$1:$file")" || { echo "::error::$file of $1 can't be read"; exit 1; }
+            grep -vE '^(#|$)' <<<"$text" > /dev/null
+          }
+          signed=false
+          if lists_keys "$SHA"; then
+            signed=true
+          elif [[ "$BUILD" == true && "$PUBLISH" == true ]] && lists_keys refs/remotes/origin/main; then
+            echo "::error::${SHA:0:10} is from before the release keys, so its release can't be signed."
+            exit 1
+          fi
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+
+      # Until the commit has the certificates of the Android app's keys, its jobs are skipped.
+      - name: Check for the Android app's certificates
+        id: mobile
+        run: |
+          set -euo pipefail
+          files=(scripts/f10-mobile.ts scripts/f10-mobile-release.sh apps/mobile/certs/f10-ota.pem apps/mobile/certs/f10-apk.pem)
+          mobile=false
+          if [[ "$(git ls-tree --name-only HEAD -- "${files[@]}" | wc -l)" == "${#files[@]}" ]]; then
+            mobile=true
+          else
+            echo "::notice::This commit has no Android app to release: docs/operations/06_f10-release.md#android-app"
+          fi
+          echo "mobile=$mobile" >> "$GITHUB_OUTPUT"
+
+  # The platform-independent JS, as release.yml's build_bundle makes it, minus the relay settings.
+  bundle:
+    name: Build JS bundle
+    needs: [preflight, vm_host, vm_rootfs]
+    if: >-
+      ${{ !cancelled() && needs.preflight.outputs.build == 'true' && needs.vm_host.result != 'failure'
+      && needs.vm_rootfs.result != 'failure' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # Check that the manifests are f10-vm-host.yml's and f10-vm-rootfs.yml's.
+      attestations: read
+    outputs:
+      references: ${{ steps.references.outputs.references }}
+      vm_image: ${{ steps.references.outputs.vm_image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      # The server bundle carries the host files' manifest (apps/server/vite.config.ts), and the
+      # archive, Flatpak and .debs take f10-gateway from it. Without it a build downloads no VM image,
+      # and the Linux archive jobs fail (an archive without f10-gateway can't be smoke-tested).
+      - name: Fetch the host files' manifest
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/vm-host-files.json"
+          code=0
+          scripts/f10-manifest.sh fetch "$manifest" || code=$?
+          if [[ "$code" == 0 ]]; then
+            echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
+          elif [[ "$code" == 3 && "$PUBLISH" == false ]]; then
+            echo "::warning::This commit's host files are not published: this build downloads no VM image"
+          else
+            exit 1
+          fi
+
+      # Servers download the root filesystem and check it against the sha256 these give the bundle.
+      - name: Fetch the VM root filesystems' manifests
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          manifests="$RUNNER_TEMP/vm-rootfs"
+          code=0
+          scripts/f10-manifest.sh fetch-rootfs "$manifests" || code=$?
+          if [[ "$code" == 0 ]]; then
+            echo "T3CODE_VM_ROOTFS=$manifests" >> "$GITHUB_ENV"
+          elif [[ "$code" == 3 && "$PUBLISH" == false ]]; then
+            echo "::warning::This commit's VM root filesystem is not published: this build downloads no VM image"
+          else
+            exit 1
+          fi
+
+      # What this build downloads from the bucket, for the release's artifacts.json.
+      - name: List bucket references
+        id: references
+        run: |
+          set -euo pipefail
+          {
+            echo 'references<<EOF'
+            node scripts/f10-mirror.ts --list
+            if [[ -n "${T3CODE_VM_HOST_FILES:-}" ]]; then
+              node scripts/f10-vm-host.ts list --manifest "$T3CODE_VM_HOST_FILES"
+            fi
+            for arch in x64 arm64; do
+              echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash --arch "$arch")/"
+            done
+            echo EOF
+            # Whether a server of this build can download its VM image.
+            if [[ -n "${T3CODE_VM_HOST_FILES:-}" && -n "${T3CODE_VM_ROOTFS:-}" ]]; then
+              echo vm_image=true
+            else
+              echo vm_image=false
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Align package versions to release version
+        run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
+
+      # The server bundle requires the VM guest agent, a static musl binary.
+      - name: Add the VM guest agent's Rust target
+        run: rustup target add x86_64-unknown-linux-musl
+
+      # Packaged Linux servers refuse to run without f10-gateway (apps/server/vite.config.ts).
+      - name: Build JS bundle
+        env:
+          F10_PACKAGED: "1"
+        run: vp run build:desktop:bundle
+
+      - name: Verify preload bundle output
+        run: node apps/desktop/scripts/verify-preload-bundle.mjs
+
+      - name: Stage web asset manifest
+        run: |
+          manifest=apps/server/dist/client/.vite/manifest.json
+          if [[ -f "$manifest" ]]; then
+            cp "$manifest" apps/server/dist/client/vite-manifest.release.json
+          fi
+
+      - name: Upload JS bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: js-bundle
+          path: |
+            apps/server/dist
+            apps/desktop/dist-electron
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each job builds the server archive on hardware of its own architecture, with f10-gateway, and
+  # smoke-tests both there. It also builds the unpacked desktop app the Flatpak is made from; the
+  # AppImage and the desktop .deb are gone (Flatpak is the only desktop distribution).
+  desktop_x64:
+    name: Linux x64
+    needs: [preflight, bundle]
+    # Not the implicit success(), which a vm_host skipped with publish off would fail.
+    if: ${{ !cancelled() && needs.bundle.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      vm_rootfs_optional: ${{ github.event_name != 'schedule' && !inputs.publish }}
+      version: ${{ needs.preflight.outputs.version }}
+      ref: ${{ needs.preflight.outputs.sha }}
+      release_channel: stable
+      relay_client_tracing: false
+      relay_url: ""
+      label: Linux x64
+      runner: ubuntu-26.04
+      platform: linux
+      target: dir
+      arch: x64
+      rust_target: x86_64-unknown-linux-gnu
+      resource_key: linux-x64
+      cli_archive: true
+
+  desktop_arm64:
+    name: Linux arm64
+    needs: [preflight, bundle]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      vm_rootfs_optional: ${{ github.event_name != 'schedule' && !inputs.publish }}
+      version: ${{ needs.preflight.outputs.version }}
+      ref: ${{ needs.preflight.outputs.sha }}
+      release_channel: stable
+      relay_client_tracing: false
+      relay_url: ""
+      label: Linux arm64
+      runner: ubuntu-26.04-arm
+      platform: linux
+      target: dir
+      arch: arm64
+      rust_target: aarch64-unknown-linux-gnu
+      resource_key: linux-arm64
+      cli_archive: true
+
+  # The build downloads third-party files from dl.f10code.app/deps/ at runtime, so they go up first.
+  mirror:
+    name: Mirror pinned files
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/f10-mirror.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+    # Without it, the called job's f10-release environment secrets come through empty.
+    secrets: inherit
+
+  # Release bundles carry the manifest of the host files nix/ builds (VMs' and the gateway), so
+  # they go up first. They build only when nix/ changed, which f10-vm-host.yml's push run has
+  # usually done already.
+  vm_host:
+    name: Host files
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
+    permissions:
+      contents: read
+      # Attest the manifest.
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/f10-vm-host.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+      release: true
+    # Without it, the called job's f10-release environment secrets come through empty.
+    secrets: inherit
+
+  # Packaged servers download the VM root filesystem their guest files name from
+  # dl.f10code.app/vm/rootfs/, so it goes up first. It builds only when that changed.
+  vm_rootfs:
+    name: VM rootfs
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
+    permissions:
+      contents: read
+      # Attest the manifests.
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/f10-vm-rootfs.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+    # Without it, the called job's f10-release environment secrets come through empty.
+    secrets: inherit
+
+  # Proves that VMs hold on the very archive `publish` uploads, installed as on a user's Ubuntu, with a
+  # scripted Claude API instead of a login. It has no secret. Nothing goes out unless it succeeds, and
+  # there is no override. x64 only: GitHub's arm64 runners have no /dev/kvm.
+  # Runbook: docs/operations/06_f10-release.md#when-vmprove-blocks-a-nightly.
+  prove:
+    name: Prove VM isolation
+    needs: [preflight, bundle, mirror, desktop_x64]
+    # Not the implicit success(), which a mirror skipped with publish off would fail. Only such a
+    # build may lack an image to boot; the bundle job warns then.
+    if: >-
+      ${{ !cancelled() && needs.desktop_x64.result == 'success'
+      && needs.bundle.outputs.vm_image == 'true' && needs.mirror.result != 'failure' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      archive: ${{ steps.install.outputs.sha256 }}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+          save-pnpm-store: "false"
+
+      - name: Download server archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-linux-x64
+          path: archive
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      # The packages apt_debs makes from the same files. The launcher's loads the AppArmor profile VMs
+      # need and opens /dev/kvm.
+      - name: Install the archive's server and the VM launcher
+        id: install
+        env:
+          # The host files, as the bundle job's f10-vm-host.ts list lines: they pin the launcher.
+          F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
+        run: |
+          set -euo pipefail
+          archive="archive/t3-$VERSION-linux-x64.tar.gz"
+          echo "sha256=$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          scripts/f10-apt.sh build-keyring "$VERSION" debs
+          scripts/f10-apt.sh build-launcher "$VERSION" amd64 debs
+          scripts/f10-apt.sh build-server "$VERSION" amd64 "$archive" debs
+          sudo apt-get update
+          sudo apt-get install -y ./debs/*.deb
+
+      # What a user's computer has and a runner may lack, and the way to the scripted API: a released
+      # server talks only to api.anthropic.com. VMs run the Claude version of the host's.
+      - name: Prepare the runner
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version apps/server/node_modules/@anthropic-ai/claude-agent-sdk/manifest.json)"
+          npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@$version"
+          for ids in subuid subgid; do
+            grep -q "^$USER:" "/etc/$ids" || sudo usermod "--add-${ids}s" 200000-265535 "$USER"
+          done
+          chmod 0750 "$HOME"
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 30); do [[ -S "$runtime/bus" ]] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "127.0.0.1 api.anthropic.com" | sudo tee -a /etc/hosts
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443
+
+      # Exit 2 means it stopped before any probe (no KVM, a failed download), which gets one more try.
+      # Nothing after that does, a failed check or a run cut short: a rare hole would look just like it.
+      - name: Prove
+        id: prove
+        run: |
+          set -euo pipefail
+          logs="$RUNNER_TEMP/prove-logs"
+          export TMPDIR="$RUNNER_TEMP/prove"
+          mkdir "$logs" "$TMPDIR"
+          for try in 1 2; do
+            out="$logs/$try.txt" code=0
+            timeout --kill-after=1m 10m node scripts/vm-prove.ts --server /usr/lib/f10code-server/t3 \
+              --scripted-claude 443 --strict --logs "$logs/$try" 2>&1 | tee "$out" || code=$?
+            if [[ "$code" != 2 ]]; then break; fi
+            echo "::warning::$(tail -1 "$out")"
+            echo "retried=true" >> "$GITHUB_OUTPUT"
+          done
+          result="$(tail -1 "$out")"
+          not_passed='^[0-9]+ .* (FAIL|SKIP|MISSING) +'
+          {
+            if [[ "$code" == 0 ]]; then
+              echo "### VM isolation proven on x64"
+            else
+              echo "### VM isolation not proven (exit $code): nothing is published"
+            fi
+            printf '%s\n\n%s\n' "$result" "Not proven on arm64: GitHub's arm64 runners can't start VMs."
+            if [[ "$try" == 2 ]]; then
+              printf '\nThis was the second try. The first: %s\n' "$(tail -1 "$logs/1.txt")"
+            fi
+            if [[ "$code" != 0 ]]; then
+              printf '\n~~~\n%s\n~~~\n' "$(grep -A1 -E "$not_passed" "$out" | cut -c1-500 || true)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$code" != 0 ]]; then echo "::error::$result"; fi
+          exit "$code"
+
+      - name: Collect system logs
+        if: failure() || steps.prove.outputs.retried == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/prove-logs"
+          journalctl --user -u 'f10-vm-*' --no-pager > "$RUNNER_TEMP/prove-logs/vm-units.txt" || true
+          sudo dmesg | grep -iE 'kvm|apparmor|landlock' > "$RUNNER_TEMP/prove-logs/kernel.txt" || true
+
+      - name: Upload logs
+        if: failure() || steps.prove.outputs.retried == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prove-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/prove-logs
+          retention-days: 14
+
+  # Attack encrypted remote access as a hostile ntfy, network, device or Node would. No secrets, and no override.
+  # Runbook: docs/operations/06_f10-release.md#when-the-attack-suites-block-a-nightly.
+  attack_source:
+    name: Remote access
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/f10-rtc-attacks.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+      suites: source
+
+  # On the very archive `publish` uploads. x64 only, like prove.
+  attack_archive:
+    name: Remote access
+    needs: [preflight, desktop_x64]
+    if: ${{ !cancelled() && needs.desktop_x64.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/f10-rtc-attacks.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+      suites: archive
+      version: ${{ needs.preflight.outputs.version }}
+
+  # Builds both gateways again from source, away from every secret and from what our own bucket and
+  # Nix cache serve. The sign job signs only what this and the pinned file agree on, so whoever can
+  # write the bucket can't choose what is signed.
+  gateway_rebuild:
+    name: Rebuild gateway
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true' && needs.preflight.outputs.signed == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs:
+      files: ${{ steps.build.outputs.files }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: nix
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            substituters = https://cache.nixos.org
+            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+
+      - name: Build
+        id: build
+        run: |
+          set -euo pipefail
+          nix build "path:$PWD/nix#f10-gateway" "path:$PWD/nix#f10-gateway-arm64" --no-link
+          file() {
+            local gateway
+            gateway="$(nix build "path:$PWD/nix#$2" --no-link --print-out-paths)"
+            echo "$1:$(sha256sum "$gateway" | cut -d' ' -f1):$(stat -c %s "$gateway")"
+          }
+          x64="$(file x86_64-unknown-linux-musl f10-gateway)"
+          arm64="$(file aarch64-unknown-linux-musl f10-gateway-arm64)"
+          printf 'files<<EOF\n%s\n%s\nEOF\n' "$x64" "$arm64" >> "$GITHUB_OUTPUT"
+
+  # The only job that sees the signing key. It takes no file from another job, only hashes and
+  # sizes, the version and the commit, and runs only code of a commit on main: the environment's branch
+  # rule covers this workflow file, not the `ref` input.
+  sign:
+    name: Sign gateway
+    needs: [preflight, bundle, gateway_rebuild]
+    if: needs.preflight.outputs.signed == 'true' && (github.event_name == 'schedule' || inputs.publish)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    # Empty without keys, although the job is skipped then: GitHub creates an environment that a
+    # run names.
+    environment: ${{ needs.preflight.outputs.signed == 'true' && 'f10-release-signing' || '' }}
+    env:
+      SHA: ${{ needs.preflight.outputs.sha }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      # A line of target:sha256:size per gateway.
+      REBUILT: ${{ needs.gateway_rebuild.outputs.files }}
+      # The host files, as the bundle job's f10-vm-host.ts list lines.
+      REFERENCES: ${{ needs.bundle.outputs.references }}
+      KEYS: nix/f10-rtc-native/gateway/src/update/release-keys.txt
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: nix
+
+      # Before anything of the checkout runs.
+      - name: Check what to sign
+        id: check
+        run: |
+          set -euo pipefail
+          refuse() { echo "::error::$1"; exit 1; }
+          [[ "$(git rev-parse HEAD)" == "$SHA" ]] || refuse "the checkout is not $SHA"
+          git merge-base --is-ancestor "$SHA" refs/remotes/origin/main ||
+            refuse "$SHA is not on main, so it is not signed"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] ||
+            refuse "not a release version"
+          [[ "$(wc -l <<<"$REBUILT")" == 2 ]] || refuse "the rebuild gave no two gateways"
+          compare() {
+            local pinned rebuilt
+            rebuilt="$(sed -nE "s#^$1:([0-9a-f]{64}):[0-9]+\$#\\1#p" <<<"$REBUILT")"
+            [[ "$rebuilt" =~ ^[0-9a-f]{64}$ ]] || refuse "the rebuild gave no hash and size of $2"
+            pinned="$(sed -nE "s#^deps/([0-9a-f]{64})/$2\$#\\1#p" <<<"$REFERENCES")"
+            [[ "$pinned" == "$rebuilt" ]] ||
+              refuse "the release's $2 is '$pinned', but its source builds $rebuilt"
+          }
+          compare x86_64-unknown-linux-musl f10-gateway
+          compare aarch64-unknown-linux-musl f10-gateway-arm64
+
+          # Nightly's last release, which Stable never passes: installed gateways refuse an older one, so it must not go out.
+          # The bucket can lie about it, but that only blocks a release or lets one through which
+          # those gateways refuse.
+          feed=https://dl.f10code.app/releases
+          yml=nightly-linux.yml
+          status="$(curl -sS --retry 3 --max-filesize 65536 -H 'Cache-Control: no-cache' -o "$RUNNER_TEMP/last.yml" -w '%{http_code}' "$feed/$yml")"
+          case "$status" in
+            200) ;;
+            404)
+              echo "::notice::$feed/$yml does not exist: this is the first release."
+              echo "after=0" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+            *) refuse "$feed/$yml answered HTTP $status" ;;
+          esac
+          last="$(sed -n 's/^version: //p' "$RUNNER_TEMP/last.yml")"
+          # Nightly had names of its own before.
+          [[ "$last" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(f10|nightly\.[0-9]{8})\.[0-9]+$ ]] ||
+            refuse "$feed/$yml names no release"
+          url="$feed/v$last/gateway-release.json"
+          status="$(curl -sS --retry 3 --max-filesize 65536 -o "$RUNNER_TEMP/last.json" -w '%{http_code}' "$url")"
+          case "$status" in
+            200) after="$(jq -r '.seq | numbers' "$RUNNER_TEMP/last.json" || true)" ;;
+            404) after=0; echo "::notice::$last, the last release, is not signed." ;;
+            *) refuse "$url answered HTTP $status" ;;
+          esac
+          [[ "$after" =~ ^[0-9]+$ ]] || refuse "$url has no sequence number"
+          echo "after=$after" >> "$GITHUB_OUTPUT"
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            substituters = https://cache.nixos.org
+            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+
+      # Before any step has the key. GitHub gives the runner a job's secrets from its start, so the
+      # pinned actions of this job are trusted with it.
+      - name: Build the signer
+        id: signer
+        run: |
+          set -euo pipefail
+          out="$(nix build "path:$PWD/nix#f10-release-sign" --no-link --print-out-paths)"
+          echo "path=$out/bin/f10-release-sign" >> "$GITHUB_OUTPUT"
+
+      # The commit's time orders releases, so building an old commit again is no newer. The signer
+      # refuses one more than a day ahead, and writes only what a gateway would accept.
+      - name: Sign
+        env:
+          SIGNER: ${{ steps.signer.outputs.path }}
+          AFTER: ${{ steps.check.outputs.after }}
+          F10_GATEWAY_SIGNING_KEY: ${{ secrets.F10_GATEWAY_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$F10_GATEWAY_SIGNING_KEY" ]]; then
+            echo "::error::The environment f10-release-signing has no secret F10_GATEWAY_SIGNING_KEY: docs/operations/06_f10-release.md#gateway-signing-keys"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/signed"
+          seq="$(git show -s --format=%ct "$SHA")"
+          files=()
+          while read -r file; do files+=(--file "$file"); done <<<"$REBUILT"
+          # printf is a shell builtin, so the key is in no process's arguments.
+          printf '%s' "$F10_GATEWAY_SIGNING_KEY" | env -u F10_GATEWAY_SIGNING_KEY "$SIGNER" sign \
+            --keys "$KEYS" --version "$VERSION" --seq "$seq" --after "$AFTER" \
+            "${files[@]}" --out "$RUNNER_TEMP/signed"
+
+      - name: Upload signed release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gateway-release
+          path: |
+            ${{ runner.temp }}/signed/gateway-release.json
+            ${{ runner.temp }}/signed/gateway-release.json.sig
+          if-no-files-found: error
+          retention-days: 1
+
+  # The skipped signing jobs would skip this one and those after it, so their conditions name what
+  # they need. Every job that puts a release out waits for this one, so also for prove and the attacks.
+  publish:
+    name: Publish nightly
+    needs:
+      [
+        preflight,
+        bundle,
+        desktop_x64,
+        desktop_arm64,
+        prove,
+        attack_source,
+        attack_archive,
+        mirror,
+        vm_host,
+        vm_rootfs,
+        sign,
+      ]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
+      && needs.bundle.result == 'success' && needs.desktop_x64.result == 'success'
+      && needs.desktop_arm64.result == 'success' && needs.prove.result == 'success'
+      && needs.attack_source.result == 'success' && needs.attack_archive.result == 'success'
+      && needs.mirror.result == 'success' && needs.vm_host.result == 'success'
+      && needs.vm_rootfs.result == 'success'
+      && (needs.sign.result == 'success' || needs.preflight.outputs.signed == 'false') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: f10-release
+    permissions:
+      # Tags the release.
+      contents: write
+      # Attest the staged files.
+      id-token: write
+      attestations: write
+    concurrency:
+      group: f10-feed
+      cancel-in-progress: false
+    env:
+      SHA: ${{ needs.preflight.outputs.sha }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      REFERENCES: ${{ needs.bundle.outputs.references }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            nix/f10-rtc-native/gateway/src/update
+
+      - name: Download server archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cli-linux-*
+          merge-multiple: true
+          path: release
+
+      - name: Check that the x64 archive is the proven and attacked one
+        env:
+          PROVEN: ${{ needs.prove.outputs.archive }}
+          ATTACKED: ${{ needs.attack_archive.outputs.archive }}
+        run: |
+          set -euo pipefail
+          for sha256 in "$PROVEN" "$ATTACKED"; do
+            echo "$sha256  release/t3-$VERSION-linux-x64.tar.gz" | sha256sum -c -
+          done
+
+      # f10-release.sh refuses a release without them once release-keys.txt lists a key.
+      - name: Download signed gateway release
+        if: needs.sign.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-release
+          path: release
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Write bucket references
+        run: printf '%s\n' "$REFERENCES" > release/references.txt
+
+      - name: Publish nightly
+        run: scripts/f10-release.sh publish release "$VERSION" "$SHA"
+
+      # The build waits in the bucket for a week. Promotion takes back only what this run attests here.
+      - name: List what to stage
+        run: scripts/f10-release.sh prepare release "$VERSION" "$SHA"
+
+      - name: Attest the list
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/staged.sha256
+
+      - name: Stage for Stable
+        run: scripts/f10-release.sh stage release "$VERSION"
+
+  # The hosted web app: apps/web built to live under /app, with its security policy. Nothing waits
+  # for it: a failed web build never holds back the release.
+  web:
+    name: Build web app
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      - name: Align package versions to release version
+        run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
+
+      - name: Build
+        env:
+          APP_VERSION: ${{ needs.preflight.outputs.version }}
+          VITE_HOSTED_APP_CHANNEL: latest
+          T3CODE_WEB_SOURCEMAP: "0"
+        run: |
+          set -euo pipefail
+          vp run --filter @t3tools/web build
+          node scripts/apply-web-brand-assets.ts --channel "$VITE_HOSTED_APP_CHANNEL"
+
+      - name: Upload web app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-app
+          path: apps/web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # After the nightly, so the app is never newer than what computers can update to. The same
+  # build waits beside the staged release for f10-promote.yml to put on app.f10code.app.
+  web_publish:
+    name: Publish web app
+    needs: [preflight, web, publish]
+    if: >-
+      ${{ !cancelled() && needs.web.result == 'success' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: f10-release
+    permissions:
+      contents: read
+      # Attest the staged files.
+      id-token: write
+      attestations: write
+    concurrency:
+      group: f10-web-nightly
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: scripts
+
+      - name: Download web app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-app
+          path: web
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      # One file, so staging, checking and promoting it stay quick.
+      - name: List what to stage
+        run: |
+          set -euo pipefail
+          mkdir staged
+          tar -C web -cf staged/web.tar .
+          scripts/f10-staged.sh list staged "$VERSION" web | tee web.sha256
+
+      - name: Attest the list
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: web.sha256
+
+      - name: Stage
+        env:
+          F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+          F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+          F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+        run: scripts/f10-web.sh stage staged "$VERSION"
+
+      - name: Publish
+        env:
+          F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+          F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID: ${{ secrets.F10_NIGHTLY_WEB_R2_ACCESS_KEY_ID }}
+          F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_NIGHTLY_WEB_R2_SECRET_ACCESS_KEY }}
+        run: scripts/f10-web.sh publish web
+
+  # Each architecture's Flatpak is built on its own hardware from that architecture's unpacked app and
+  # server archive, with the pinned f10-gateway. A failed Flatpak never holds back the server, nor the
+  # other architecture's Flatpak.
+  # It bundles the pinned VM host binaries the mirror job uploads, so it waits for that job when it
+  # runs; without it (publish off) a new pin isn't on dl.f10code.app yet.
+  flatpak:
+    name: Flatpak ${{ matrix.arch }}
+    needs: [preflight, bundle, desktop_x64, desktop_arm64, sign]
+    if: >-
+      ${{ !cancelled() && needs.desktop_x64.result == 'success'
+      && needs.desktop_arm64.result == 'success' && needs.sign.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      # The host files, as the bundle job's f10-vm-host.ts list lines.
+      F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            packaging/flatpak
+            apps/desktop/resources/linux
+            assets/f10
+            nix/f10-rtc-native/gateway/src/update
+            packages/host-files/src
+            packages/shared/src
+
+      - name: Download desktop build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-linux-${{ matrix.arch }}
+          path: build
+
+      - name: Download server archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-linux-${{ matrix.arch }}
+          path: build
+
+      - name: Download signed gateway release
+        if: needs.sign.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-release
+          path: signed
+
+      # Ubuntu confines unprivileged user namespaces with AppArmor; flatpak-builder's
+      # bubblewrap needs them.
+      - name: Install flatpak-builder
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install the Flatpak SDK
+        id: deps
+        run: |
+          set -euo pipefail
+          key="$(scripts/f10-flatpak.sh deps)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      # git, squashfs-tools and e2fsprogs take over two minutes to compile, and change only with
+      # the manifest or the SDK.
+      - name: Restore built tools
+        id: tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .flatpak-builder
+          key: flatpak-tools-${{ matrix.arch }}-${{ steps.deps.outputs.key }}
+
+      - name: Build tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: scripts/f10-flatpak.sh tools
+
+      # Before the build, which adds the release's files to the folder.
+      - name: Save built tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .flatpak-builder
+          key: ${{ steps.tools.outputs.cache-primary-key }}
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          signed=()
+          if [[ -d signed ]]; then signed=(signed "$VERSION"); fi
+          scripts/f10-flatpak.sh build "build/f10code-$VERSION-linux-${{ matrix.arch }}-unpacked.tar" \
+            "build/t3-$VERSION-linux-${{ matrix.arch }}.tar.gz" \
+            "flatpak/app.f10code.F10Code-$arch.tar" "${signed[@]}"
+
+      # Starts the installed build's backend as the desktop does, under the Flatpak fence that
+      # the archive smoke never runs (Landlock: Node may bind only TCP port 0), then the browser of
+      # a VM's servers, whose sandbox comes from zypak and the runtime.
+      - name: Smoke-test the Flatpak
+        run: scripts/f10-flatpak.sh smoke "flatpak/app.f10code.F10Code-$(uname -m).tar"
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-linux-${{ matrix.arch }}
+          path: flatpak/*.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # Goes into the repository's nightly branch at once, and waits beside the staged release for
+  # f10-promote.yml to commit it to the stable one. When one architecture's build failed, the
+  # other's still goes out; without any build the download below leaves nothing and the script fails.
+  flatpak_publish:
+    name: Publish Flatpak
+    needs: [preflight, publish, flatpak]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.flatpak.result != 'skipped' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    environment: f10-release
+    permissions:
+      contents: read
+      # Attest the staged files.
+      id-token: write
+      attestations: write
+    concurrency:
+      group: f10-feed
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            nix/f10-rtc-native/gateway/src/update
+
+      - name: Download builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: flatpak-linux-*
+          merge-multiple: true
+          path: flatpak
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: List what to stage
+        run: |
+          set -euo pipefail
+          scripts/f10-staged.sh list flatpak "$VERSION" flatpak | tee flatpak.sha256
+
+      - name: Attest the list
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: flatpak.sha256
+
+      - name: Stage Flatpak
+        run: scripts/f10-flatpak.sh stage flatpak "$VERSION"
+
+      - name: Publish Flatpak
+        env:
+          F10_FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.F10_FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+          scripts/f10-flatpak.sh publish flatpak "$VERSION" nightly
+
+  # The apt repository's .debs, per architecture: the server package, repackaging the server archive
+  # (f10-gateway included), and the rootless VM launcher, from the pinned launcher the vm_host job
+  # uploads. And one for both: the keyring package.
+  apt_debs:
+    name: apt .debs
+    needs: [preflight, bundle, vm_host, desktop_x64, desktop_arm64, sign]
+    # Without a vm_host run (publish off) a new launcher isn't on dl.f10code.app yet.
+    if: >-
+      ${{ !cancelled() && needs.bundle.result == 'success' && needs.vm_host.result == 'success'
+      && needs.desktop_x64.result == 'success' && needs.desktop_arm64.result == 'success'
+      && needs.sign.result != 'failure' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      # The host files, as the bundle job's f10-vm-host.ts list lines: they pin the launchers.
+      F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            packaging/apt
+            nix/f10-rtc-native/gateway/src/update
+
+      - name: Download server archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cli-linux-*
+          merge-multiple: true
+          path: archives
+
+      - name: Download signed gateway release
+        if: needs.sign.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gateway-release
+          path: signed
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          signed=()
+          if [[ -d signed ]]; then signed=(signed); fi
+          scripts/f10-apt.sh build-keyring "$VERSION" apt
+          for arch in amd64 arm64; do
+            scripts/f10-apt.sh build-launcher "$VERSION" "$arch" apt
+          done
+          scripts/f10-apt.sh build-server "$VERSION" amd64 "archives/t3-$VERSION-linux-x64.tar.gz" apt "${signed[@]}"
+          scripts/f10-apt.sh build-server "$VERSION" arm64 "archives/t3-$VERSION-linux-arm64.tar.gz" apt "${signed[@]}"
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apt-debs
+          path: apt/*.deb
+          if-no-files-found: error
+          retention-days: 1
+
+  # Goes into the apt repository's nightly suite at once, and waits beside the staged release for
+  # f10-promote.yml to list it in the stable one. Nothing waits for this job, so a failure here
+  # never holds back the rest of the release.
+  apt_publish:
+    name: Publish apt
+    needs: [preflight, publish, apt_debs]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.apt_debs.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: f10-release
+    permissions:
+      contents: read
+      # Attest the staged files.
+      id-token: write
+      attestations: write
+    # Not f10-feed: a third job queued there would cancel this one while it waits. It writes
+    # only its own suite and content-addressed files, so it can run beside the other feeds.
+    concurrency:
+      group: f10-apt-nightly
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            packaging/apt
+            nix/f10-rtc-native/gateway/src/update
+
+      - name: Download .debs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apt-debs
+          path: apt
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      # The ubuntu-26.04 image does not ship apt-ftparchive.
+      - name: Install apt-utils
+        run: sudo apt-get update && sudo apt-get install -y apt-utils
+
+      - name: List what to stage
+        run: |
+          set -euo pipefail
+          scripts/f10-staged.sh list apt "$VERSION" apt | tee apt.sha256
+
+      - name: Attest the list
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: apt.sha256
+
+      - name: Stage apt
+        run: scripts/f10-apt.sh stage apt "$VERSION"
+
+      - name: Publish apt
+        env:
+          F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
+        run: scripts/f10-apt.sh publish apt "$VERSION" nightly
+
+  # The Android app: an OTA update with every release, and an APK when the native side changed, with
+  # the same app as a bundle for Google Play. The APK doesn't go out without its bundle: no
+  # later release would build that one.
+  # Nothing waits for these jobs, so a failure never holds back the rest of the release. This one runs
+  # the dependencies' install scripts and Gradle, so it has no secrets, and what it builds is unsigned.
+  mobile_build:
+    name: Build Android app
+    needs: [preflight, vm_host]
+    # The app links the RTC library the vm_host job uploads.
+    if: >-
+      ${{ !cancelled() && needs.preflight.outputs.build == 'true'
+      && needs.preflight.outputs.mobile == 'true' && needs.vm_host.result != 'failure' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    outputs:
+      runtime: ${{ steps.plan.outputs.runtime }}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      APP_VARIANT: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts...
+
+      # React Native builds with Java 17; the image's default is newer.
+      - name: Use Java 17
+        run: |
+          set -euo pipefail
+          echo "JAVA_HOME=${JAVA_HOME_17_X64:?}" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+
+      - name: Decide whether an APK is needed
+        id: plan
+        run: |
+          set -euo pipefail
+          runtime="$(node scripts/f10-mobile.ts runtime-version)"
+          apk="$(scripts/f10-mobile-release.sh plan "$VERSION" "$runtime")"
+          echo "::notice::Android app $VERSION, runtime version $runtime, $apk"
+          printf 'runtime=%s\n%s\n' "$runtime" "$apk" >> "$GITHUB_OUTPUT"
+
+      # Before the update, whose build time is then the newer one: a phone never takes an update
+      # older than the one inside its APK.
+      - name: Build APK and bundle
+        if: steps.plan.outputs.apk == 'true'
+        run: |
+          set -euo pipefail
+          vp run mobile:rtc-native arm64-v8a
+          node scripts/f10-mobile.ts build-apk --version "$VERSION" --out build --abi arm64-v8a
+
+      - name: Build update
+        run: node scripts/f10-mobile.ts build-update --version "$VERSION" --out build
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-build
+          path: build
+          if-no-files-found: error
+          retention-days: 1
+
+  # The only job that sees the app's keys. It installs nothing and runs only code of a commit on
+  # main, like the gateway's sign job. Unlike there, nothing builds the app a second time: whatever a
+  # dependency got into the build is signed.
+  mobile_sign:
+    name: Sign Android app
+    needs: [preflight, mobile_build]
+    if: >-
+      ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
+      && needs.mobile_build.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: f10-mobile-signing
+    outputs:
+      signed: ${{ steps.keys.outputs.signed }}
+      # The version code of the bundle, if this build has one.
+      bundle: ${{ steps.sign.outputs.bundle }}
+    env:
+      SHA: ${{ needs.preflight.outputs.sha }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+      RUNTIME: ${{ needs.mobile_build.outputs.runtime }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            apps/mobile/certs
+
+      # Before anything of the checkout runs. The environment's branch rule covers this workflow
+      # file, not the `ref` input.
+      - name: Check the commit
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse HEAD)" != "$SHA" ]] || ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
+            echo "::error::$SHA is not on main, so its app is not signed"
+            exit 1
+          fi
+
+      - name: Check for the keys
+        id: keys
+        env:
+          KEYSTORE: ${{ secrets.F10_MOBILE_KEYSTORE_BASE64 != '' }}
+          PASSWORD: ${{ secrets.F10_MOBILE_KEYSTORE_PASSWORD != '' }}
+          OTA_KEY: ${{ secrets.F10_MOBILE_OTA_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          case "$KEYSTORE $PASSWORD $OTA_KEY" in
+            "true true true") signed=true ;;
+            "false false false")
+              signed=false
+              echo "::notice::The environment f10-mobile-signing has no keys, so the Android app is not released."
+              ;;
+            *)
+              echo "::error::The environment f10-mobile-signing has only some of its secrets."
+              exit 1
+              ;;
+          esac
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+
+      - name: Download build
+        if: steps.keys.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mobile-build
+          path: build
+
+      - name: Sign
+        id: sign
+        if: steps.keys.outputs.signed == 'true'
+        env:
+          KEYSTORE: ${{ secrets.F10_MOBILE_KEYSTORE_BASE64 }}
+          OTA_KEY: ${{ secrets.F10_MOBILE_OTA_PRIVATE_KEY }}
+          F10_MOBILE_KEYSTORE_PASSWORD: ${{ secrets.F10_MOBILE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # In memory, and gone with the job.
+          keys="$(mktemp -d -p /dev/shm)"
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077; base64 -d <<<"$KEYSTORE" > "$keys/apk.keystore"; printf '%s\n' "$OTA_KEY" > "$keys/ota.pem")
+          export F10_MOBILE_KEYSTORE_FILE="$keys/apk.keystore" F10_MOBILE_OTA_PRIVATE_KEY_FILE="$keys/ota.pem"
+          env -u KEYSTORE -u OTA_KEY scripts/f10-mobile-release.sh sign build "$VERSION" "$RUNTIME" signed
+          # Apart from what mobile_publish gets.
+          if [[ -d signed/play ]]; then
+            mv signed/play play
+            code="$(jq -e .versionCode signed/latest.json)"
+            echo "bundle=$code" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload signed app
+        if: steps.keys.outputs.signed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-signed
+          path: signed
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload bundle for Google Play
+        if: steps.sign.outputs.bundle != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: play-bundle-${{ needs.preflight.outputs.version }}
+          path: play
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+  # After the nightly, so the app is never newer than what computers can update to. The same update
+  # waits beside the staged release for f10-promote.yml to publish it to Stable. This job can't move
+  # to a reusable workflow: promotion wants attestations of this file.
+  mobile_publish:
+    name: Publish Android app
+    needs: [preflight, mobile_build, mobile_sign, publish]
+    outputs:
+      # Also set when a later step fails: no later run uploads this build's bundle to Google Play.
+      published: ${{ steps.nightly.outputs.published }}
+    if: >-
+      ${{ !cancelled() && needs.mobile_sign.result == 'success'
+      && needs.mobile_sign.outputs.signed == 'true' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    environment: f10-release
+    permissions:
+      contents: read
+      # Attest the staged files.
+      id-token: write
+      attestations: write
+    concurrency:
+      group: f10-mobile-nightly
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+      F10_OTA_R2_ACCESS_KEY_ID: ${{ secrets.F10_OTA_R2_ACCESS_KEY_ID }}
+      F10_OTA_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_OTA_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Check for the bucket's keys
+        id: bucket
+        run: |
+          set -euo pipefail
+          ready=true
+          if [[ -z "$F10_OTA_R2_ACCESS_KEY_ID" || -z "$F10_OTA_R2_SECRET_ACCESS_KEY" ]]; then
+            ready=false
+            echo "::notice::The environment f10-release has no F10_OTA_R2_* secrets, so the Android app is not released."
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.bucket.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: scripts
+
+      - name: Download signed app
+        if: steps.bucket.outputs.ready == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mobile-signed
+          path: mobile
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        if: steps.bucket.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Publish to Nightly
+        id: nightly
+        if: steps.bucket.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          scripts/f10-mobile-release.sh publish mobile "$VERSION"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: List what to stage
+        if: steps.bucket.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          scripts/f10-staged.sh list mobile/staged "$VERSION" mobile | tee mobile.sha256
+
+      - name: Attest the list
+        if: steps.bucket.outputs.ready == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: mobile.sha256
+
+      - name: Stage for Stable
+        if: steps.bucket.outputs.ready == 'true'
+        run: scripts/f10-mobile-release.sh stage mobile/staged "$VERSION"
+
+      # Last, because the rule is in the Cloudflare dashboard and nothing above depends on it.
+      - name: Check that each track gets its own update
+        if: steps.bucket.outputs.ready == 'true'
+        env:
+          RUNTIME: ${{ needs.mobile_build.outputs.runtime }}
+        run: scripts/f10-mobile-release.sh check-tracks "$RUNTIME"
+
+  # Google trusts this job for its repository, branch, workflow file and environment, so there is no
+  # key: renaming the file or the environment breaks it. It installs nothing and, like mobile_sign,
+  # runs only code of a commit on main.
+  mobile_play:
+    name: Release to Google Play's internal testing
+    needs: [preflight, mobile_sign, mobile_publish]
+    if: >-
+      ${{ !cancelled() && needs.mobile_publish.outputs.published == 'true'
+      && needs.mobile_sign.outputs.bundle != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    environment: f10-play
+    permissions:
+      contents: read
+      id-token: write
+    # An account has one open edit per app, so f10-promote.yml's job must not open another.
+    concurrency:
+      group: f10-play
+      cancel-in-progress: false
+      queue: max
+    env:
+      SHA: ${{ needs.preflight.outputs.sha }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      # Before anything of the checkout runs, as in mobile_sign.
+      - name: Check the commit
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse HEAD)" != "$SHA" ]] || ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
+            echo "::error::$SHA is not on main, so its app does not go on Google Play"
+            exit 1
+          fi
+
+      - name: Download bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: play-bundle-${{ needs.preflight.outputs.version }}
+          path: play
+
+      - name: Release to internal testing
+        env:
+          CODE: ${{ needs.mobile_sign.outputs.bundle }}
+          F10_PLAY_IDENTITY_PROVIDER: ${{ vars.F10_PLAY_IDENTITY_PROVIDER }}
+          F10_PLAY_SERVICE_ACCOUNT: ${{ vars.F10_PLAY_SERVICE_ACCOUNT }}
+        run: scripts/f10-play.sh internal "play/F10-Code-$VERSION-arm64.aab" "$CODE"

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Unloads the launcher's AppArmor profile and puts /dev/kvm back to the distribution's rule.
+# Containers and hosts without AppArmor or udev skip those steps.
+set -e
+
+case "$1" in
+  remove | purge)
+    # By name: on remove, dpkg has already deleted the files this script would otherwise read.
+    if [ -w /sys/kernel/security/apparmor/.remove ] &&
+      grep -q '^f10-vm-launch ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+      printf '%s' f10-vm-launch >/sys/kernel/security/apparmor/.remove || true
+    fi
+    if command -v udevadm >/dev/null 2>&1 && [ -d /run/udev ]; then
+      udevadm control --reload || true
+      if [ -e /dev/kvm ]; then udevadm trigger --action=add --sysname-match=kvm --settle || true; fi
+    fi
+    ;;
+esac
+
+exit 0

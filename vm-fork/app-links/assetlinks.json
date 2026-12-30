@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.f10code.mobile",
+      "sha256_cert_fingerprints": [
+        "E7:91:B0:E3:1B:42:C6:40:B6:BC:F0:F6:6E:E2:BC:6F:FB:B3:47:9A:01:54:8F:0F:69:2C:D4:75:B0:50:8D:28"
+      ]
+    }
+  }
+]

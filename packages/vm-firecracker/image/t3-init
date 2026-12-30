@@ -1,0 +1,14 @@
+#!/bin/sh
+# PID 1 of a VM whose layer has a setup image (vde; the host boots it with `init=` this): the root
+# becomes a read-only overlay of what the project's setup changed over the image, then systemd
+# starts in it. A failure ends PID 1, which panics the guest and so stops its VM (`panic=1`).
+set -eu
+[ -b /dev/vde ] || mount -t devtmpfs devtmpfs /dev
+mount -t squashfs -o ro /dev/vde /mnt/t3-setup
+mount -t overlay -o ro,lowerdir=/mnt/t3-setup:/ overlay /mnt/t3-root
+cd /mnt/t3-root
+pivot_root . mnt/t3-old
+# umount reads the mount table from /proc; systemd keeps a /proc it finds mounted.
+mount -t proc proc /proc
+umount -l /mnt/t3-old
+exec /lib/systemd/systemd "$@"

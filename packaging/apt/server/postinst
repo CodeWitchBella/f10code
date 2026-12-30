@@ -1,0 +1,17 @@
+#!/bin/sh
+# Loads the gateway's AppArmor profile. Containers and hosts without AppArmor skip it; the profile
+# loads at the next boot.
+set -e
+
+profile=/etc/apparmor.d/f10-gateway
+
+if [ "$1" = configure ]; then
+  if command -v apparmor_parser >/dev/null 2>&1 && [ -r /sys/module/apparmor/parameters/enabled ] &&
+    [ "$(cat /sys/module/apparmor/parameters/enabled)" = Y ] &&
+    ! { command -v ischroot >/dev/null 2>&1 && ischroot; }; then
+    apparmor_parser --replace "$profile" ||
+      echo "f10code-server: could not load $profile; it loads at the next boot." >&2
+  fi
+fi
+
+exit 0

@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://f10code.app/schema/f10code.json
+# Needs vite.plus, viteplus.dev and registry.npmjs.org on the project's network allowlist.
+vmSetup:
+  copy:
+    - pnpm-lock.yaml
+    - pnpm-workspace.yaml
+    - patches/**
+    - apps/*/deps/*.tgz
+    - apps/mobile/modules/*/package.json
+  run: |
+    npm install -g pnpm@12.26.0
+    pnpm config set --global store-dir /home/agent/.local/share/pnpm/store
+    # The "Setup Worktree" action in t3.json runs vp.
+    curl -fsSL https://vite.plus | VP_VERSION=1.9.0 VP_ENV_FORBIDDEN=1 VP_NODE_MANAGER=no bash
+    ln -s ~/.local/share/vite-plus/bin/{vp,vpr} /usr/local/bin/
+    pnpm fetch --ignore-scripts

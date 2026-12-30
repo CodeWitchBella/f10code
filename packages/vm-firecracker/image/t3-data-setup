@@ -1,0 +1,33 @@
+#!/bin/sh
+# Prepares the data disk (/dev/vdb, made by the host with `mkfs.ext4`) on its first boot:
+# upper/ and work/ for the /workspace overlay, and home/ for /home/agent. A disk made with a
+# project's setup (`t3.home=overlay`) keeps only its own changes there, over the setup's home
+# folder (`t3-claude-generator`); any other starts from /etc/skel.
+set -e
+DATA=/mnt/data
+
+chown 0:0 "$DATA"
+chmod 0700 "$DATA"
+[ -d "$DATA/upper" ] || install -d -o 1000 -g 1000 -m 0755 "$DATA/upper"
+[ -d "$DATA/work" ] || install -d -m 0700 "$DATA/work"
+case " $(cat /proc/cmdline) " in
+*" t3.home=overlay "*)
+  [ -d "$DATA/home" ] || install -d -o 1000 -g 1000 -m 0755 "$DATA/home"
+  [ -d "$DATA/home-work" ] || install -d -m 0700 "$DATA/home-work"
+  ;;
+*)
+  # Its home folder has only the changes to a setup's, whose image is gone: work written to that alone
+  # would later hide the setup's files.
+  if [ -d "$DATA/home-work" ]; then
+    echo "This disk's home folder needs the setup image it was made with, home.img." >/dev/console
+    exit 1
+  fi
+  if [ ! -d "$DATA/home" ]; then
+    rm -rf "$DATA/home.new"
+    cp -R /etc/skel "$DATA/home.new"
+    chown -R 1000:1000 "$DATA/home.new"
+    chmod 0755 "$DATA/home.new"
+    mv "$DATA/home.new" "$DATA/home"
+  fi
+  ;;
+esac

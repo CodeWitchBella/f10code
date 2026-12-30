@@ -1,0 +1,4 @@
+{
+  global: *;
+  local: sdallocx; OPENSSL_memory_alloc; OPENSSL_memory_free; OPENSSL_memory_get_size; OPENSSL_memory_realloc;
+};

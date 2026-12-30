@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://f10code.app/schema/f10code.json",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "URL of the JSON Schema for this file, typically \"https://f10code.app/schema/f10code.json\"."
+    },
+    "vmSetup": {
+      "type": "object",
+      "properties": {
+        "copy": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^(?!\\/)(?!.*\\/\\/)(?!(?:.*\\/)?\\.{1,2}(?:\\/|$))[^\\0-\\x1f\\x7f]+$",
+            "description": "A path or pattern from the repository's root, at most 256 characters: * stays in one folder, ** crosses folders, so packages/** is all of a folder. Quote one that starts with *."
+          },
+          "description": "The only files the script can read, copied from the commit a thread starts from. When one of them changes, the setup runs again. A file the commit doesn't have is left out.",
+          "maxItems": 100
+        },
+        "run": {
+          "type": "string",
+          "description": "Shell script that installs what the project's VM threads need. It runs with bash -e as root, so a command that fails fails the setup, with HOME=/home/agent, in a folder that has only the copied files. What it writes to that folder is dropped; everything else it changes, caches in the home folder included, is there in new threads.",
+          "minLength": 1,
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "additionalProperties": false,
+      "description": "Runs once in a VM of its own, and the project's new VM threads start with the result."
+    }
+  },
+  "additionalProperties": false,
+  "title": "F10 Code project file",
+  "description": "Checked-in project options for F10 Code (.f10code.yaml at the repository root). See https://f10code.app."
+}

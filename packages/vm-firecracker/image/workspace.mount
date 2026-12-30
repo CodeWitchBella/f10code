@@ -1,0 +1,11 @@
+# The data disk's upper/ over the project layer, and only valid over that layer.
+[Unit]
+Requires=t3-data-setup.service
+After=t3-data-setup.service
+RequiresMountsFor=/mnt/layer
+
+[Mount]
+What=overlay
+Where=/workspace
+Type=overlay
+Options=nosuid,nodev,lowerdir=/mnt/layer,upperdir=/mnt/data/upper,workdir=/mnt/data/work

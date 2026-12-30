@@ -1,0 +1,18 @@
+# ntfy as an operator would set it up; the hostile proxy plays the TLS proxy.
+base-url: "http://127.0.0.1:@PROXY_PORT@"
+listen-http: ":80"
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "deny-all"
+cache-duration: "1m"
+attachment-cache-dir: ""
+enable-login: false
+enable-signup: false
+message-size-limit: "4K"
+behind-proxy: true
+proxy-forwarded-header: "X-Forwarded-For"
+visitor-request-limit-burst: 30
+visitor-request-limit-replenish: "10s"
+visitor-message-daily-limit: 500
+visitor-subscription-limit: 30
+visitor-topic-creation-limit-burst: 500
+log-level: "info"
