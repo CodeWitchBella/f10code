@@ -16,7 +16,9 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
+  threadVmId,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
@@ -157,6 +159,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
 import { VmCredentialRefusedError, VmCredentials } from "../vm/VmCredentials.ts";
 import { VmDelegation, VmDelegationRefusedError, type VmTaskPlace } from "../vm/VmDelegation.ts";
+import { sendsVmFiles, vmSentFilesNote, VmTaskFiles } from "../vm/VmTaskFiles.ts";
 import { VmTaskLimitRefusedError, VmTaskLimitRequests } from "../vm/VmTaskLimitRequests.ts";
 import type { WAITING_RUN_CARD_TYPES } from "../orchestration-v2/waitingRunCards.ts";
 import { vmTaskLimitAnswer } from "./vmTaskLimitCard.ts";
@@ -329,6 +332,15 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpVmThreadSendInput,
   ) => Effect.Effect<OrchestratorMcpThreadSendResult, OrchestratorMcpFailure>;
+  /** The thread of one of a VM caller's own tasks; fails for any other as for none. */
+  readonly vmTaskThread: (
+    scope: McpInvocationScope,
+    tool: string,
+    threadId: ThreadId,
+  ) => Effect.Effect<
+    { readonly parent: OrchestrationV2AppThread; readonly target: OrchestrationV2ThreadShell },
+    OrchestratorMcpFailure
+  >;
   readonly waitForThread: (
     scope: McpInvocationScope,
     input: OrchestratorMcpThreadWaitInput,
@@ -1678,6 +1690,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const vmDelegation = yield* VmDelegation;
+  const vmTaskFiles = yield* VmTaskFiles;
   const vmCredentials = yield* VmCredentials;
   const vmTaskLimitRequests = yield* VmTaskLimitRequests;
 
@@ -2308,19 +2321,25 @@ const make = Effect.gen(function* () {
           : delegatedTaskAwaitsWork(followupRuns, childControls)
             ? "waiting_for_children"
             : "result_available";
-    const heldForRestart =
+    const held =
       task.result === null &&
       taskWorkState === "result_available" &&
-      (yield* threadManagement
-        .delegatedTaskResultPending(task.childThreadId, childRun?.delegatedTaskId)
-        .pipe(Effect.mapError(threadManagementFailure)));
+      // Its files are still on their way, and the result says how to get them.
+      ((task.cancelledRunId === undefined &&
+        task.completionDelivery?.state !== "disposed" &&
+        taskResultRun?.status === "completed" &&
+        scope.thread.vm === true &&
+        childControls.thread.vmId === undefined &&
+        childControls.thread.branch !== null) ||
+        (yield* threadManagement
+          .delegatedTaskResultPending(task.childThreadId, childRun?.delegatedTaskId)
+          .pipe(Effect.mapError(threadManagementFailure))));
     const terminalRun = latestTerminalResultRun(
       childControls,
       childRun,
-      heldForRestart ? taskResultRun : undefined,
+      held ? taskResultRun : undefined,
     );
-    const workState =
-      task.result !== null ? "result_available" : heldForRestart ? "working" : taskWorkState;
+    const workState = task.result !== null ? "result_available" : held ? "working" : taskWorkState;
     const runStatus = taskStatusForRun(taskResultRun ?? childRun);
     const status =
       task.result !== null
@@ -2438,6 +2457,7 @@ const make = Effect.gen(function* () {
       executedModel: runExecutedModel(childControls, executionRun),
       options: modelSelection.options ?? [],
       summary: derivedResult,
+      ...(task.resultFiles === undefined ? {} : { files: task.resultFiles }),
       resultContextTransferId,
       latestTerminalRunId: terminalRun?.id ?? null,
       latestTerminalStatus:
@@ -2943,13 +2963,7 @@ const make = Effect.gen(function* () {
             ? threadManagementFailure(error)
             : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
                 error._tag === "OrchestratorSubagentThreadReadOnlyError"
-              ? failure(
-                  "thread_not_sendable",
-                  error._tag === "OrchestratorSteerBlockedByQuestionError" &&
-                    scope.thread?.vm === true
-                    ? `Nothing was sent: thread ${input.threadId} is waiting on a question, which only the user can answer there.`
-                    : error.message,
-                )
+              ? failure("thread_not_sendable", error.message)
               : failure(
                   "orchestration_error",
                   `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
@@ -3238,13 +3252,13 @@ const make = Effect.gen(function* () {
     });
   });
 
-  /** A message to the thread of one of the caller's own tasks, and to no other. */
-  const sendToVmTask: OrchestratorMcpService["Service"]["sendToVmTask"] = Effect.fn(
-    "OrchestratorMcpService.sendToVmTask",
-  )(function* (callerScope, input) {
-    const { parent } = yield* loadThreadCaller(callerScope, "t3_thread_send");
+  /** The thread of one of a VM caller's own tasks, and no other. */
+  const vmTaskThread: OrchestratorMcpService["Service"]["vmTaskThread"] = Effect.fn(
+    "OrchestratorMcpService.vmTaskThread",
+  )(function* (callerScope, tool, threadId) {
+    const { parent } = yield* loadThreadCaller(callerScope, tool);
     const target = yield* threadManagement
-      .getThreadShell(input.threadId)
+      .getThreadShell(threadId)
       .pipe(Effect.mapError(threadManagementFailure));
     // One answer for a thread that doesn't exist and one that isn't the caller's to reach.
     if (
@@ -3258,12 +3272,56 @@ const make = Effect.gen(function* () {
     ) {
       return yield* failure(
         "thread_not_found",
-        `${input.threadId} is not the thread of a task you delegated. Pass the \`childThreadId\` of one.`,
+        `${threadId} is not the thread of a task you delegated. Pass the \`childThreadId\` of one.`,
       );
     }
+    return { parent: parent.thread, target };
+  });
+
+  /** What of the parent's files a message to a child in another VM goes with. */
+  const filesForVmTask = Effect.fn("OrchestratorMcpService.filesForVmTask")(function* (
+    parent: OrchestrationV2AppThread,
+    target: Parameters<typeof sendsVmFiles>[1],
+  ) {
+    if (!sendsVmFiles(parent, target)) return undefined;
+    return yield* vmTaskFiles.send({ from: parent, to: threadVmId(target) }).pipe(
+      Effect.map(Option.getOrUndefined),
+      Effect.map(
+        (sent) => sent && { note: vmSentFilesNote(sent, "the sender's"), undo: sent.undo },
+      ),
+      // The message matters more, and says what it lacks.
+      Effect.catch((error) =>
+        Effect.logWarning("Could not send a VM thread's files with its message", { error }).pipe(
+          Effect.as({
+            note: "The files in the sender's VM could not be sent along. If you need them, say so.",
+            undo: Effect.void,
+          }),
+        ),
+      ),
+    );
+  });
+
+  /** A message to the thread of one of the caller's own tasks, and to no other. */
+  const sendToVmTask: OrchestratorMcpService["Service"]["sendToVmTask"] = Effect.fn(
+    "OrchestratorMcpService.sendToVmTask",
+  )(function* (callerScope, input) {
+    const { parent, target } = yield* vmTaskThread(callerScope, "t3_thread_send", input.threadId);
     // One key for the send and the check, or a send without one could never be a retry of itself.
     const key = yield* requestKey(input.clientRequestId);
-    const send = sendToThread(callerScope, { ...input, clientRequestId: key });
+    const isRetry = threadManagement.hasReceipt(
+      stableCommandId({ scope: callerScope, requestKey: key, operation: "thread-send" }),
+    );
+    // Once for a steer and the turn it may need instead.
+    const files = yield* Effect.cached(
+      Effect.flatMap(isRetry, (sent) => (sent ? Effect.undefined : filesForVmTask(parent, target))),
+    );
+    const send = Effect.flatMap(files, (attached) =>
+      sendToThread(callerScope, {
+        ...input,
+        message: attached === undefined ? input.message : `${input.message}\n\n${attached.note}`,
+        clientRequestId: key,
+      }),
+    );
     const steer = Effect.gen(function* () {
       const refused = yield* Ref.make(false);
       return yield* send.pipe(
@@ -3278,17 +3336,19 @@ const make = Effect.gen(function* () {
     });
     return yield* vmDelegation
       .followUp(
-        parent.thread,
+        parent,
         target,
         {
           steer: input.mode === "queue" || input.mode === "restart" ? undefined : steer,
-          isRetry: threadManagement.hasReceipt(
-            stableCommandId({ scope: callerScope, requestKey: key, operation: "thread-send" }),
-          ),
+          isRetry,
         },
         send,
       )
-      .pipe(vmRefusal);
+      .pipe(
+        // The child isn't told of them, so the next message has to.
+        Effect.onError(() => Effect.flatMap(files, (attached) => attached?.undo ?? Effect.void)),
+        vmRefusal,
+      );
   });
 
   return OrchestratorMcpService.of({
@@ -4781,6 +4841,7 @@ const make = Effect.gen(function* () {
     }),
     sendToThread,
     sendToVmTask,
+    vmTaskThread,
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);
       // Older linked peers send 50 s wait slices and treat invalid_request as terminal.

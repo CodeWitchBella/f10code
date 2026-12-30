@@ -487,6 +487,8 @@ const guestSubagent = only<OrchestrationV2Subagent>({
     durationMs: true,
   }),
   result: true,
+  // Only the parent's agent can use it.
+  resultFiles: false,
   startedAt: true,
   completedAt: true,
   updatedAt: true,

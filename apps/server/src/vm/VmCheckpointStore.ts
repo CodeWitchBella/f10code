@@ -45,7 +45,7 @@ export const vmCheckpointScope = <Scope extends { readonly cwd: string }>(
 
 const guestThread = vmWorkspaceThreadId;
 
-const GIT_ENV = {
+export const GUEST_GIT_ENV = {
   GIT_AUTHOR_NAME: "T3 Code",
   GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
   GIT_COMMITTER_NAME: "T3 Code",
@@ -61,17 +61,22 @@ const SMALL_OUTPUT_BYTES = 64 * 1024;
 // Many Git commands for a detail of the summary, while the turn's end holds the workspace lock.
 const AUTHORED_PATHS_TIMEOUT = Duration.seconds(20);
 
-// The checkpoint is the workspace as a commit on HEAD, staged in a scratch index that starts
-// as a copy of the real one, so unchanged files keep their stat data and are not hashed again.
-// Synced, so a turn that ended outlives a VM that is cut off.
-const CAPTURE_SCRIPT = `set -e
+/**
+ * Leaves the folder's tree in `$tree` and its last commit, or nothing, in `$head`. A scratch index
+ * starts as a copy of the real one, so unchanged files keep their stat data and are not hashed again.
+ */
+export const STAGE_WORKSPACE_SCRIPT = `set -e
 git_dir=$(git rev-parse --absolute-git-dir)
 index=$(mktemp "$git_dir/t3-checkpoint-index-XXXXXX")
 trap 'rm -f "$index" "$index.lock"' EXIT
 if [ -f "$git_dir/index" ]; then cp "$git_dir/index" "$index"; else rm -f "$index"; fi
 head=$(git rev-parse --verify --quiet 'HEAD^{commit}') || head=
 GIT_INDEX_FILE=$index git -c core.fsmonitor=false -c core.splitIndex=false -c core.safecrlf=false add -A -- . >&2
-tree=$(GIT_INDEX_FILE=$index git write-tree)
+tree=$(GIT_INDEX_FILE=$index git write-tree)`;
+
+// The checkpoint is the workspace as a commit on HEAD.
+// Synced, so a turn that ended outlives a VM that is cut off.
+const CAPTURE_SCRIPT = `${STAGE_WORKSPACE_SCRIPT}
 commit=$(git commit-tree "$tree" \${head:+-p "$head"} -m "t3 checkpoint ref=$1")
 git update-ref "$1" "$commit"
 echo "to $commit $tree $head"
@@ -205,7 +210,7 @@ export const make = Effect.gen(function* () {
     const result = yield* runGuestCommand(handle, {
       command: input.command,
       ...(input.folder === undefined ? {} : { cwd: input.folder }),
-      env: GIT_ENV,
+      env: GUEST_GIT_ENV,
       ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
       maxOutputBytes: input.maxOutputBytes ?? SMALL_OUTPUT_BYTES,
       timeout,

@@ -772,6 +772,7 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "task_status",
   "task_cancel",
   "t3_thread_send",
+  "t3_pending_request",
   "t3_thread_list",
   "t3_thread_search",
   "t3_thread_read",

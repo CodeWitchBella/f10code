@@ -55,6 +55,14 @@ export const vmPushedRef = (vmId: VmId, branch: string) =>
 export const vmPassedSaveRef = (vmId: VmId, branch: string) =>
   named(`${vmThreadRefPrefix(vmId)}passed-save/`, branch);
 
+/** Where a guest finds the files that threads of other VMs sent to its own, by the sender's branch. */
+export const VM_FILES_REFS = "refs/t3/files";
+
+export const vmFilesPrefix = (vmId: VmId) => `${vmThreadRefPrefix(vmId)}files/`;
+
+/** The files a VM was sent last from a branch: that branch's commit, or one on it with the uncommitted ones. */
+export const vmFilesRef = (vmId: VmId, branch: string) => named(vmFilesPrefix(vmId), branch);
+
 const REMOTE_HEADS = "refs/t3/remote-head";
 
 /**

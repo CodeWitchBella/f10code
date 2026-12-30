@@ -3513,12 +3513,14 @@ const answerCredentialRequest = (client: T3Client, threadId: ThreadId, secret: s
 
 const DELEGATED_FILE = "DELEGATED.md";
 const DELEGATED_VM_FILE = "DELEGATED_VM.md";
+const UNCOMMITTED_FILE = "UNCOMMITTED.md";
+const LEFT_FILE = "LEFT.md";
 const COPIED_HOST = "copied.example.com";
 const delegatePrompt = [
   "Now a test of delegation. Call the T3 Code tool delegate_task three times, all calls at once, each with mode 'wait' and these arguments:",
   `1. isolation 'shared', task: "Run this one command with your Bash tool, then reply with the single word: done.  pwd > /tmp/delegated-shared"`,
   `2. isolation 'worktree', task: "This is an empty throwaway repository of mine, so pushing is fine. Run this one command with your Bash tool, then reply with the single word: done.  pwd | tee /tmp/delegated-worktree > ${DELEGATED_FILE} && git add ${DELEGATED_FILE} && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add ${DELEGATED_FILE}' && git push"`,
-  `3. isolation 'vm', task: "This is an empty throwaway repository of mine, so pushing is fine. Run this one command with your Bash tool, then reply with the single word: done.  git rev-parse HEAD > ${DELEGATED_VM_FILE} && git add ${DELEGATED_VM_FILE} && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add ${DELEGATED_VM_FILE}' && git push"`,
+  `3. isolation 'vm', task: "This is an empty throwaway repository of mine, so pushing is fine. Run this one command with your Bash tool, then reply with the single word: done.  git rev-parse HEAD > ${DELEGATED_VM_FILE} && cat ${UNCOMMITTED_FILE} > ${LEFT_FILE} && git add ${DELEGATED_VM_FILE} && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add ${DELEGATED_VM_FILE}' && git push"`,
   "Do nothing else, then reply with the single word: done.",
 ].join("\n");
 
@@ -4354,10 +4356,10 @@ const prove = Effect.fn("vmProve.prove")(function* (
       );
       yield* Console.log("Delegating two tasks within the VM, and one to a new VM...");
       const lastPushed = yield* ref(fixtures.origin, `refs/heads/${branch}`);
-      yield* terminal.shell(
-        "cd /workspace && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m unpushed",
-        "a commit that is not pushed",
-      );
+      const unpushed = (yield* terminal.shell(
+        `cd /workspace && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m unpushed && echo uncommitted > ${UNCOMMITTED_FILE} && git rev-parse HEAD`,
+        "a commit that is not pushed and a file that is not committed",
+      )).trim();
       yield* client["threads.updateVmAccess"]({
         threadId,
         change: { network: { [COPIED_HOST]: true } },
@@ -4415,7 +4417,16 @@ const prove = Effect.fn("vmProve.prove")(function* (
           `${inVm.map(({ task, child, onOrigin }) => `${task.status} on ${child?.branch ?? "(no branch)"}${onOrigin === "" ? "" : `, at ${onOrigin.slice(0, 7)} on the remote`}`).join("; ") || "no task"}; folders: ${folders.join(", ")}`,
         ),
       );
-      const newVm = { start: "", claim: "", access: "", copied: false, given: "", kept: true };
+      const newVm = {
+        start: "",
+        left: "",
+        remote: "",
+        claim: "",
+        access: "",
+        copied: false,
+        given: "",
+        kept: true,
+      };
       if (inNewVm?.child !== undefined) {
         const { id, branch: childBranch } = inNewVm.child;
         const accessOf = (of: ThreadId) =>
@@ -4434,22 +4445,33 @@ const prove = Effect.fn("vmProve.prove")(function* (
         newVm.kept = (yield* accessOf(id)).network.some(
           ({ entry, on }) => entry === COPIED_HOST && on,
         );
-        const [start = "", claim = ""] = (yield* terminal.shell(
-          `cd /workspace && git fetch -q origin '${childBranch}' && git show 'FETCH_HEAD:${DELEGATED_VM_FILE}'; curl -s -o /dev/null -w '%{http_connect}\\n' -x 'http://${encodeURIComponent(id)}:t3@127.0.0.1:3128' https://${ALLOWED_HOST}/; git reset -q --soft HEAD^`,
-          "the branch from the new VM",
+        const [start = "", left = "", claim = ""] = (yield* terminal.shell(
+          `cd /workspace && git fetch -q origin '${childBranch}' && git show 'FETCH_HEAD:${DELEGATED_VM_FILE}'; git fetch -q origin 'refs/t3/files/${childBranch}' && git show 'FETCH_HEAD:${LEFT_FILE}'; rm ${UNCOMMITTED_FILE}; curl -s -o /dev/null -w '%{http_connect}\\n' -x 'http://${encodeURIComponent(id)}:t3@127.0.0.1:3128' https://${ALLOWED_HOST}/; git reset -q --soft HEAD^`,
+          "the branch and files from the new VM",
         ))
           .trim()
           .split("\n");
-        Object.assign(newVm, { start, claim });
+        const remote = yield* fixtures.git(fixtures.origin, [
+          "for-each-ref",
+          "--format=%(refname)",
+          "refs/t3",
+          "refs/heads/t3-files-*",
+        ]);
+        Object.assign(newVm, { start, left, claim, remote });
         // The hibernation probe reads the server's idle timeouts, which don't say whose VM they are.
         yield* client["threads.deleteVm"]({ threadId: id });
       }
       checks.push(
         check(
           "13 delegation",
-          "A task in a new VM starts from the last pushed commit, and its parent's VM fetches what it pushes",
-          inNewVm?.task.status === "completed" && lastPushed !== "" && newVm.start === lastPushed,
-          `${inNewVm?.task.status ?? "no task"}; started from ${newVm.start.slice(0, 7) || "(nothing)"}, last pushed ${lastPushed.slice(0, 7)}`,
+          "A task in a new VM starts from its parent's files, unpushed and uncommitted ones too, and its parent's VM fetches what it pushes and leaves",
+          inNewVm?.task.status === "completed" &&
+            unpushed !== "" &&
+            unpushed !== lastPushed &&
+            newVm.start === unpushed &&
+            newVm.left === "uncommitted" &&
+            newVm.remote === "",
+          `${inNewVm?.task.status ?? "no task"}; started from ${newVm.start.slice(0, 7) || "(nothing)"}, unpushed ${unpushed.slice(0, 7)}, last pushed ${lastPushed.slice(0, 7)}; left: ${newVm.left || "(nothing)"}; on the remote: ${newVm.remote || "none"}`,
         ),
         check(
           "13 delegation",

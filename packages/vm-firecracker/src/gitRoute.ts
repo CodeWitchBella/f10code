@@ -66,6 +66,8 @@ import {
   vmLocalOnlyPrefix,
   vmLocalOnlyRef,
   vmPassedSaveRef,
+  VM_FILES_REFS,
+  vmFilesPrefix,
   vmPushedRef,
   withAddresses,
   vmStartRef,
@@ -114,6 +116,7 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["uploadpack.hideRefs", `!${VM_START_REF}`],
   ["uploadpack.hideRefs", `!${VM_UNCOMMITTED_REF}`],
   ["uploadpack.hideRefs", `!${LOCAL_ONLY_REFS}`],
+  ["uploadpack.hideRefs", `!${VM_FILES_REFS}`],
   ["http.getanyfile", "false"],
   ["http.receivepack", "true"],
   ["receive.fsckObjects", "true"],
@@ -646,6 +649,8 @@ interface ServedRefs {
   /** What of the project folder comes on top of `start`, uncommitted. */
   readonly uncommitted: string | undefined;
   readonly localOnly: ReadonlyMap<string, string>;
+  /** What threads of other VMs sent to this one, by their branch. */
+  readonly files: ReadonlyMap<string, string>;
 }
 
 /**
@@ -743,6 +748,7 @@ const servedRefs = Effect.fn("VmProxy.gitRoute.servedRefs")(function* (input: {
         ? undefined
         : commits.get(vmUncommittedRef(vmId, branch)),
     localOnly: namedBranches(commits, vmLocalOnlyPrefix(vmId)),
+    files: namedBranches(commits, vmFilesPrefix(vmId)),
   };
 });
 
@@ -1051,6 +1057,10 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       ...Array.from(
         served.localOnly,
         ([name, commit]) => [`${LOCAL_ONLY_REFS}/${name}`, commit] as const,
+      ),
+      ...Array.from(
+        served.files,
+        ([name, commit]) => [`${VM_FILES_REFS}/${name}`, commit] as const,
       ),
       ...(served.start === undefined ? [] : [[VM_START_REF, served.start] as const]),
       ...(served.uncommitted === undefined
@@ -1732,7 +1742,11 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
         ? undefined
         : {
             // For what threads share, which must hold nothing of the user's folder.
-            directory: yield* writeServed(repository, env, { ...served, uncommitted: undefined }),
+            directory: yield* writeServed(repository, env, {
+              ...served,
+              uncommitted: undefined,
+              files: new Map(),
+            }),
             commit,
             partial: isPartialClone(config),
           };

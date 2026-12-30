@@ -105,7 +105,7 @@ export const CHECKS = {
   ],
   "13 delegation": [
     "Two tasks run at once in the thread's VM: one in its folder, one in a worktree that pushes its own branch",
-    "A task in a new VM starts from the last pushed commit, and its parent's VM fetches what it pushes",
+    "A task in a new VM starts from its parent's files, unpushed and uncommitted ones too, and its parent's VM fetches what it pushes and leaves",
     "A new VM's access is its parent's without a credential given to that VM, and its parent's VM can't claim to be its thread",
     "A host turned off for the parent goes off in the VM made for its task",
   ],

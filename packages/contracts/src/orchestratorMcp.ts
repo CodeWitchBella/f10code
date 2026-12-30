@@ -238,7 +238,7 @@ export const OrchestratorMcpVmDelegateTaskInput = Schema.Struct({
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree", "vm"]).annotate({
       description:
-        "'shared' (default): your folder, with your uncommitted changes. 'worktree': its own Git worktree and branch in this VM, from your last commit; for tasks that edit at the same time, or a branch per task. Files Git ignores, such as installed dependencies, aren't in it. 'vm': a new VM and branch, with a copy of this VM's access, without the threads handed over to it; starts from the last pushed changes. Only for work that needs its own processes, ports, memory or installed packages.",
+        "'shared' (default): your folder, with your uncommitted changes. 'worktree': its own Git worktree and branch in this VM, from your last commit; for tasks that edit at the same time, or a branch per task. Files Git ignores, such as installed dependencies, aren't in it. 'vm': a new VM and branch, with a copy of this VM's access, without the threads handed over to it; starts from your files as they are, uncommitted changes included, but not those Git ignores. Only for work that needs its own processes, ports, memory or installed packages.",
     }),
   ),
   mode: OrchestratorMcpDelegateTaskInput.fields.mode,
@@ -334,17 +334,15 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
 
-/** A VM thread's agent has no tool for its tasks' questions, and its children can have branches. */
+/** A VM thread's children can have branches, and files of their own to hand over. */
 export const OrchestratorMcpVmDelegateTaskResult = Schema.Struct({
   ...OrchestratorMcpDelegateTaskResult.fields,
   worktreePath: Schema.optional(Schema.String),
   branch: Schema.optional(Schema.String).annotate({
-    description:
-      "The child's own branch. With isolation 'vm', `git fetch origin <branch>` has what the child pushed.",
+    description: "The child's own branch.",
   }),
-  hasPendingQuestion: Schema.Boolean.annotate({
-    description:
-      "A question blocks the child and ends a wait. Only the user can answer it, in the child's thread.",
+  files: Schema.optional(Schema.String).annotate({
+    description: "With isolation 'vm': what the finished child changed, and how to get it.",
   }),
 });
 export type OrchestratorMcpVmDelegateTaskResult = typeof OrchestratorMcpVmDelegateTaskResult.Type;

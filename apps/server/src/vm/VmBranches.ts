@@ -94,7 +94,6 @@ export class VmBranchStartError extends Schema.TaggedError<VmBranchStartError>()
       "not-found",
       "branch-exists",
       "several-remotes",
-      "parent-not-on-remote",
       "not-provided",
     ]),
     branch: Schema.String,
@@ -108,8 +107,6 @@ export class VmBranchStartError extends Schema.TaggedError<VmBranchStartError>()
         return SEVERAL_REMOTES;
       case "not-found":
         return `The project's repository has no "${this.startPoint}" to start a VM thread from. Start from another branch.`;
-      case "parent-not-on-remote":
-        return `"${this.startPoint}" starts from commits of the user's that no remote has, which only this VM may have. Push "${this.startPoint}" first, then start the task in a new VM again. Or start it in this VM.`;
       case "branch-exists":
         return `There is already a branch "${this.branch}", or one whose name rules it out. Choose another name for the new branch.`;
       case "not-provided":
@@ -204,14 +201,14 @@ export class VmBranches extends Context.Reference<{
     readonly taken?: ReadonlyArray<string>;
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
   /**
-   * `start` for a branch in a new VM, from where `from`'s branch would start in one: as last pushed,
-   * or from its own start before its first push.
+   * `start` for a branch in a new VM, from files that another VM sent (`VmTaskFiles`): with
+   * `changes` they are that commit's, uncommitted on `head`.
    */
-  readonly startFromVm: (input: {
+  readonly startFromFiles: (input: {
     readonly vmId: VmId;
     readonly cwd: string;
     readonly branch: string;
-    readonly from: { readonly vmId: VmId; readonly branch: string };
+    readonly files: { readonly head: string; readonly changes: string | undefined };
   }) => Effect.Effect<{ readonly branch: string }, GitCommandError | VmBranchStartError>;
   /** Gives a branch that `start` recorded another name, before the thread works on it. */
   readonly rename: (input: {
@@ -294,7 +291,7 @@ export class VmBranches extends Context.Reference<{
       fetchedElsewhere: () => Effect.succeed(null),
       lastFetched: () => Effect.succeed(null),
       start: ({ startPoint, branch }) => notProvided(startPoint, branch),
-      startFromVm: ({ from, branch }) => notProvided(from.branch, branch),
+      startFromFiles: ({ files, branch }) => notProvided(files.head, branch),
       rename: ({ oldBranch, newBranch }) => notProvided(oldBranch, newBranch),
       localChanges: () =>
         Effect.succeed({
@@ -894,30 +891,9 @@ const make = Effect.gen(function* (): Effect.fn.Return<
       return yield* naming.withPermit(record(input, commit));
     }),
 
-    startFromVm: Effect.fn("VmBranches.startFromVm")(function* ({ from, ...input }) {
-      yield* fetchMirror(input.cwd);
-      const { config, commits } = yield* readRepository(input.cwd);
-      const failed = (reason: VmBranchStartError["reason"]) =>
-        new VmBranchStartError({ startPoint: from.branch, branch: input.branch, reason });
-      const { kind } = projectRemote(config);
-      if (kind === "several") return yield* failed("several-remotes");
-      const pushed = commits.get(vmPushedRef(from.vmId, from.branch));
-      // As the git route has it for that VM itself, but for what only it was given to keep.
-      const commit =
-        (pushed === undefined ? commits.get(vmStartRef(from.vmId, from.branch)) : undefined) ??
-        servedBranches(config, commits, { branch: from.branch, pushed }).own ??
-        pushed;
-      if (commit === undefined) return yield* failed("not-found");
-      // The user gave the folder's own commits to that VM alone.
-      if (
-        kind === "remote" &&
-        commit === commits.get(vmFolderCommitRef(from.vmId)) &&
-        !(yield* isOnRemote(input.cwd, commit))
-      ) {
-        return yield* failed("parent-not-on-remote");
-      }
-      return yield* naming.withPermit(
-        record({ ...input, startPoint: from.branch, anyName: true }, commit),
+    startFromFiles: Effect.fn("VmBranches.startFromFiles")(function ({ files, ...input }) {
+      return naming.withPermit(
+        record({ ...input, startPoint: files.head, anyName: true }, files.head, files.changes),
       );
     }),
 

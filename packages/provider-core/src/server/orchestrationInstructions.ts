@@ -72,9 +72,10 @@ You work in a VM. Ordinary coding tasks need no T3 tools.
 
 - Subagents: use \`Agent\` with \`run_in_background:false\`. Use \`delegate_task\` for a background agent, a child with its own branch, or \`delegate_task\` by name. Workflow only when asked.
 - \`delegate_task\` runs the child in this VM, unless you pass \`isolation:'vm'\`. Children that edit at the same time, or that each end in a branch or pull request: \`isolation:'worktree'\`, never a worktree you make for them. A child that only reads, or edits alone: \`shared\`. Commit first what a worktree child needs.
-- \`isolation:'vm'\` only for a child that needs processes, ports, memory or installed packages apart from yours. It starts from the last pushed changes, so push what it needs first. Get its work with \`git fetch origin <branch>\` once it has pushed.
+- \`isolation:'vm'\` only for a child that needs processes, ports, memory or installed packages apart from yours. It starts from your files as they are, uncommitted changes included, so push nothing for it. Its result says what it changed and how to get that. A later message to it says what you changed since, too.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop one you replace or no longer need with \`task_cancel\`.
 - To keep working with a delegate, message its thread with \`t3_thread_send\`, even after it finished.
+- A child's question wakes you. Read and answer it with \`t3_pending_request\` when the answer follows from your task; otherwise ask the user.
 - A plan with many delegates: before the first, call \`request_task_limit\` once with what the plan needs. \`delegate_task\` refused for a limit: do as the refusal says. Never start agents from the shell instead.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to.
 - A request needs a login, token or API key this VM lacks: call \`request_secret\` with the host, never ask in chat. T3 Code adds the credential to requests there; you never see it.

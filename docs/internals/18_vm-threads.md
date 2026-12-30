@@ -187,15 +187,24 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
 - **The caller says only which kind of place the child gets**: its folder, a worktree beside it, or a
   new VM. It names neither a VM nor access, provider instance, mode or start commit, so there is
   nothing to check a claim against. The child gets modes no broader than its parent's.
-- **A new VM is another trust domain.** Nothing but the task's text goes in, and only the child's
-  answers and pushed branch come out. The caller's VM reaches the child through the task it owns, and
-  the child has no such handle on its parent. What comes back is untrusted text to the parent, like
-  any tool result.
-- **A new VM starts where the parent's branch would start in one** (`VmBranches.startFromVm`), by the
-  host's refs of that VM: what was pushed last, the recorded start before the first push, and the
-  pushed commit once the branch is gone from the remote. What `-o local-only` saved is left out,
-  since it was given to the host to keep for that VM alone. The start ref is written before the child
-  exists and dropped if it never does; only a server that dies in between leaves one behind.
+- **A new VM starts from its parent's trust, and trust doesn't flow back.** It gets the parent's files
+  and access, so keeping files from it would protect nothing. The caller's VM reaches the child
+  through the task it owns, and the child has no such handle on its parent. What comes back, files
+  included, is untrusted to the parent, like any tool result, so nothing puts it in the parent's
+  folder but the parent.
+- **Files go with the task, each follow-up and the result**
+  ([`VmTaskFiles`](../../apps/server/src/vm/VmTaskFiles.ts)), uncommitted ones included and ignored ones
+  not. The server asks the sender's guest for a `-o local-only` push under a one-use name, so this
+  gives VMs no new right to push. It takes the commit from its own ref, never from what the guest
+  prints, and serves it to the receiver's VM alone. The receiver fetches it, since a message that
+  changed files could overwrite its work.
+- **A child starts on the parent's commit with the rest uncommitted**, the way a thread starts on the
+  user's local changes. A task whose files can't be taken is refused: an older state would look like
+  the current one. The start refs are written before the child exists and dropped if it never does;
+  only a server that dies in between leaves them behind.
+- **A result waits for its files, not without end.** A child with a VM of its own counts as working until
+  they are out, or its parent would be woken before it can fetch them. When they can't be taken, the
+  result arrives without them and says so. Tasks in the parent's VM send none: they are there already.
 - **Its access is a copy of the parent VM's record**, like that of a thread an agent makes, without
   the threads handed over to that VM (`vmAccessForNewVm`): the user gave them to one VM, and the
   parent can put what matters in the task.
@@ -247,8 +256,9 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
   number and length, so the host asks the guest about the one name it wants, with a bounded answer.
 - **Running tasks go by the VM's memory** unless a setting says otherwise: all its agents, builds and
   tests share it. An idle Claude is small; what it runs is not.
-- **A caller reaches only its own tasks.** Anything else in `t3_thread_send`, `task_status` and
-  `task_cancel` gets the answer a thread that doesn't exist gets. A process that claims another
+- **A caller reaches only its own tasks.** Anything else in `t3_thread_send`, `t3_pending_request`,
+  `task_status` and `task_cancel` gets the answer a thread that doesn't exist gets. A parent answers its
+  task's questions, never its permission requests: those are the user's. A process that claims another
   member can reach that member's tasks, which one trust domain allows.
 - **A deleted child's worktree goes only if a branch, tag or remote has its work.** `git worktree
   remove` refuses for uncommitted files alone, and drops a detached HEAD's commits and an unfinished

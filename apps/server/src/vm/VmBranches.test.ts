@@ -91,28 +91,6 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepEqual(renamed, { branch: "fix-2" });
     assert.equal(yield* git(project, "rev-parse", vmStartRef(vmId, "fix-2")), pushed);
 
-    // A task's new VM starts where the branch of its parent's would start in one.
-    const child = VmId.make("child");
-    const startsAt = Effect.fnUntraced(function* () {
-      const { branch } = yield* branches.startFromVm({
-        vmId: child,
-        cwd: project,
-        branch: "task",
-        from: { vmId, branch: "fix-2" },
-      });
-      const commit = yield* git(project, "rev-parse", vmStartRef(child, branch));
-      yield* branches.drop({ vmId: child, cwd: project, branch });
-      return commit;
-    });
-    const mirrored = `${mirrorPrefix("origin")}fix-2`;
-    yield* git(project, "update-ref", mirrored, "main");
-    assert.equal(yield* startsAt(), pushed, "someone else's branch of that name");
-    yield* git(project, "update-ref", vmPushedRef(vmId, "fix-2"), "main~1");
-    assert.equal(yield* startsAt(), yield* git(project, "rev-parse", "main"));
-    yield* git(project, "update-ref", "-d", mirrored);
-    assert.equal(yield* startsAt(), pushed, "gone on the remote");
-    yield* git(project, "update-ref", "-d", vmPushedRef(vmId, "fix-2"));
-
     // Nor is one that nobody fetched from the remote, or from where pushes go.
     const fork = path.join(root, "fork.git");
     yield* git(root, "init", "-q", "--bare", "-b", "main", fork);
@@ -202,8 +180,6 @@ it.live("starts a VM's branch from origin without making one in the user's repos
     assert.deepEqual(yield* find("fix"), { remote: "none", served: true, asked: true });
     yield* start({ branch: "new", startPoint: "main" });
     assert.equal(yield* heads, before);
-    yield* git(project, "update-ref", vmPushedRef(vmId, "fix-2"), "main");
-    assert.equal(yield* startsAt(), yield* git(project, "rev-parse", "main"), "deleted since");
     // A setting for a remote, which a user can have for all repositories, makes none.
     yield* git(project, "config", "remote.origin.prune", "true");
     assert.isNull(yield* driver.resolveWorktreeBaseRemote({ cwd: project, refName: "main" }));
@@ -460,17 +436,6 @@ it.live(
       assert.equal(yield* git("show", `${changes}:staged`), "and since");
       assert.deepEqual(yield* untouched, before);
       assert.isFalse(yield* fileSystem.exists(path.join(project, "hook-ran")));
-
-      // Only that VM may have the folder's commit, until it is on the remote.
-      const child = branches.startFromVm({
-        vmId: VmId.make("child"),
-        cwd: project,
-        branch: "task",
-        from: { vmId, branch: "renamed" },
-      });
-      assert.include((yield* Effect.flip(child)).message, 'Push "renamed" first');
-      yield* git("push", "-q", "origin", "refs/heads/main:elsewhere");
-      yield* child;
 
       yield* branches.forget({ vmId, cwd: project });
       assert.equal(yield* git("for-each-ref", vmThreadRefPrefix(vmId)), "");

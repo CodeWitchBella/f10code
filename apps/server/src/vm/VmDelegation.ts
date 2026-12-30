@@ -30,6 +30,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { VmBranches, VmBranchStartError } from "./VmBranches.ts";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
+import { VmTaskFiles, VmTaskFilesError } from "./VmTaskFiles.ts";
 import { vmMembers, type VmTree, vmTreeOf } from "./VmMembers.ts";
 import { VmTaskRaises, vmTaskLimitsNow } from "./VmTaskRaises.ts";
 import { VM_START_WINDOW, vmStartRefusal } from "./vmTaskStarts.ts";
@@ -70,6 +71,7 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
       "queue",
       "no-commit",
       "no-branch",
+      "no-files",
       "unavailable",
     ]),
     limit: Schema.optionalKey(Schema.Int),
@@ -102,6 +104,8 @@ export class VmDelegationRefusedError extends Schema.TaggedError<VmDelegationRef
         return "Not started: a worktree starts from your last commit, and your folder has none. Commit first, or use isolation 'shared'.";
       case "no-branch":
         return `Not started: the task's branch can't be made. ${this.detail ?? ""}`.trim();
+      case "no-files":
+        return `Not started: a new VM starts from your files, and T3 Code couldn't take them. ${this.detail ?? ""}`.trim();
       case "unavailable":
         return "Not started: the VM didn't answer. Try again.";
     }
@@ -114,6 +118,7 @@ const whenFull = (own: boolean | undefined) =>
     : "None is yours, so nothing wakes you when one ends. Do the work here, or tell the user.";
 
 const isRefusal = Schema.is(VmDelegationRefusedError);
+const isTaskFilesError = Schema.is(VmTaskFilesError);
 const isBranchStartError = Schema.is(VmBranchStartError);
 
 export interface VmTaskWorktree {
@@ -136,8 +141,8 @@ export type VmTaskIsolation =
 export class VmDelegation extends Context.Reference<{
   /**
    * Starts a task within the VM's limits. A worktree gets a branch from the last commit in the
-   * thread's folder, and a folder that the child's first turn makes; a VM of its own a branch from
-   * what the thread pushed last. One at a time for a VM and those of its tasks, so that two calls
+   * thread's folder, and a folder that the child's first turn makes; a VM of its own the thread's
+   * files as they are, on a branch from its last commit. One at a time for a VM and those of its tasks, so that two calls
    * can't both take the last place, or one request start twice.
    */
   readonly delegate: <A, E, R>(
@@ -177,6 +182,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const workspace = yield* VmThreadWorkspace;
   const branches = yield* VmBranches;
+  const taskFiles = yield* VmTaskFiles;
   const runtime = yield* VmRuntime;
   const raises = yield* VmTaskRaises;
   // Both by the first VM of a tree.
@@ -345,16 +351,13 @@ const make = Effect.gen(function* () {
         detail: "This thread has none to start from.",
       });
     }
-    const { branch } = yield* branches.startFromVm({
-      vmId,
-      cwd,
-      branch: wanted,
-      from: { vmId: threadVmId(thread), branch: thread.branch },
-    });
-    return {
-      place: { type: "own-vm", branch } as const,
-      undo: branches.drop({ vmId, cwd, branch }).pipe(Effect.ignoreCause({ log: true })),
-    };
+    const files = yield* taskFiles.take(thread);
+    const { branch } = yield* branches.startFromFiles({ vmId, cwd, branch: wanted, files });
+    const drop = branches.drop({ vmId, cwd, branch }).pipe(Effect.ignoreCause({ log: true }));
+    const { undo } = yield* taskFiles
+      .begin({ parent: thread, child: { vmId, branch }, files })
+      .pipe(Effect.onError(() => drop));
+    return { place: { type: "own-vm", branch } as const, undo: Effect.andThen(undo, drop) };
   });
 
   /** The branch, and the folder that no other of the VM's threads works in. */
@@ -432,7 +435,13 @@ const make = Effect.gen(function* () {
           ? error
           : isBranchStartError(error)
             ? new VmDelegationRefusedError({ reason: "no-branch", detail: error.message })
-            : unavailable(error),
+            : isTaskFilesError(error)
+              ? new VmDelegationRefusedError({
+                  reason: "no-files",
+                  detail: error.message,
+                  cause: error,
+                })
+              : unavailable(error),
       ),
     );
 

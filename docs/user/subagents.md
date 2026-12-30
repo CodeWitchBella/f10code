@@ -32,7 +32,7 @@ T3 Code limits what agents delegate:
 
 The agents in a VM and in all VMs made for their tasks share these limits. Your own messages don't count. An agent that reaches a limit is told so. Change them in [**Settings → VM threads**](./vm-threads.md#settings), or for one project in **Settings → Projects**; they apply to the next task. Agents can't change them, but they can ask you for more.
 
-If a subagent asks a question, its parent can't answer it. The parent tells you, and you answer in the subagent's thread.
+If a subagent asks a question, its parent answers when it knows the answer from your task, and otherwise asks you. You can also answer in the subagent's thread yourself. Permission requests always wait for you.
 
 The VM keeps running while a subagent works, also after the parent's turn has ended; the result starts the parent's next turn. **Delete VM** removes the worktrees of all its threads, with anything not pushed, and a subagent you message again gets a new worktree from its branch as last pushed.
 
@@ -49,9 +49,9 @@ An agent that plans more tasks than the limits allow can ask you with a card in 
 
 ### A subagent in its own VM
 
-- **Files**: it starts from the last changes its parent pushed, or from where the parent's branch started if it pushed nothing. Commits and files that are only in the parent's VM aren't there, and neither is work the parent [saved without pushing](./vm-threads.md#save-work-without-pushing). The two agents exchange work by pushing their branches.
+- **Files**: it starts from its parent's files as they are, with commits that aren't pushed and changes that aren't committed. Files Git ignores aren't in it. When it finishes, its parent is told what it changed and can fetch that, and a later message from the parent brings the parent's changes along the same way. Neither agent's files change until it takes them over. None of this goes to your remote, but commits the parent hasn't pushed are part of the subagent's branch, so they go there if the subagent pushes it.
 - **Access**: it starts with a copy of the choices made for its parent's VM, so it can reach no more than its parent. Threads you [handed over](./vm-threads.md#reading-other-threads) to the parent's VM aren't in the copy. What the parent's VM loses after that, the subagent's loses too. What you add to the parent's doesn't reach it: add it in the subagent's own **Access**.
-- **Reach**: the parent can check, message and cancel it, and sees its answers and what it pushes. The subagent can't reach the parent's VM, and it can read the parent's conversation only if you [let it](./vm-threads.md#reading-other-threads).
+- **Reach**: the parent can check, message and cancel it, and sees its answers and files, and can answer its questions. The subagent can't reach the parent's VM, and it can read the parent's conversation only if you [let it](./vm-threads.md#reading-other-threads).
 - **Memory and disk**: the VM hibernates a few minutes after the subagent finishes, and its disk stays until you delete the subagent's thread or its VM. Once ten such VMs are kept (five for each one that may run at once), agents can't start another until you delete some.
 - **Stop and delete**: **Stop** on the parent also stops the subagent's turn. **Stop VM**, **Delete VM** and **Force stop** act on one VM only. Deleting the parent's thread deletes its subagents' threads too, and with them their VMs and everything in those that isn't pushed.
 

@@ -50,9 +50,11 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import { PendingRequestTool } from "../thread/tools.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -431,7 +433,7 @@ export const OrchestratorToolkit = Toolkit.make(
 
 const VmDelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with only `task`, in this VM or, with `isolation:'vm'`, in a new one. It has no parent history, but the same network access and credentials. A new VM lacks what you installed or didn't push; its child pushes its own branch. Child that edits beside others, or a branch per child: `isolation:'worktree'`; that one commits or pushes only if `task` says so. Keep `taskId` for `task_status` and `task_cancel`, and `childThreadId` for `t3_thread_send`. No secrets in `task`.",
+    "Start one child agent with only `task`, in this VM or, with `isolation:'vm'`, in a new one. It has no parent history, but the same network access and credentials. A new VM has your files, uncommitted ones included, but not what you installed; the result says how to get what its child changed. Child that edits beside others, or a branch per child: `isolation:'worktree'`; that one commits or pushes only if `task` says so. Keep `taskId` for `task_status` and `task_cancel`, and `childThreadId` for `t3_thread_send`. No secrets in `task`.",
   parameters: OrchestratorMcpVmDelegateTaskInput,
   success: OrchestratorMcpVmDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -447,7 +449,7 @@ const VmTaskStatusTool = TaskStatusTool.setSuccess(OrchestratorMcpVmDelegateTask
 
 const VmThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Message the thread of a task you delegated. `mode:'auto'` steers a running turn or starts an idle thread. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. A send to a finished child starts a new task; returns its `taskId`.",
+    "Message the thread of a task you delegated. `mode:'auto'` steers a running turn or starts an idle thread. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. A send to a finished child starts a new task; returns its `taskId`. A child in another VM is also told what changed in your files.",
   parameters: OrchestratorMcpVmThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,
@@ -455,6 +457,23 @@ const VmThreadSendTool = Tool.make("t3_thread_send", {
   dependencies,
 })
   .annotate(Tool.Title, "Send to a delegated task")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const VmPendingRequestTool = Tool.make("t3_pending_request", {
+  description:
+    "Questions a task you delegated waits on. list: their ids. read: one by `requestId`. respond: answer one with `answers`. Approvals are the user's: they are not listed, and this can't give one.",
+  parameters: Schema.Struct({
+    ...Struct.omit(PendingRequestTool.parametersSchema.fields, ["environmentId"]),
+    threadId: OrchestratorMcpVmThreadSendInput.fields.threadId,
+  }),
+  success: PendingRequestTool.successSchema,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [...dependencies, SecureRandom.SecureRandom],
+})
+  .annotate(Tool.Title, "Answer a delegated task")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -495,6 +514,7 @@ export const VmOrchestratorToolkit = Toolkit.make(
   VmDelegateTaskTool,
   VmTaskStatusTool,
   VmThreadSendTool,
+  VmPendingRequestTool,
   VmRequestSecretTool,
 );
 

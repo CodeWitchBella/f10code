@@ -154,7 +154,7 @@ const SHARED_FOLDER =
 
 /** What a child is told that got a VM of its own. */
 const OWN_VM =
-  "You work in a VM of your own. The agent that gave you this task sees only your final answer and what you push, so commit and push your branch if you changed files.";
+  "You work in a VM of your own, on a branch of your own. It started from the files of the agent that gave you this task, with what they had uncommitted. That agent gets your final answer and your files as you leave them, so commit or push only if the task says so.";
 
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(

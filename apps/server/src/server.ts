@@ -181,6 +181,7 @@ import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmCredentials from "./vm/VmCredentials.ts";
 import * as VmDelegation from "./vm/VmDelegation.ts";
+import * as VmTaskFiles from "./vm/VmTaskFiles.ts";
 import * as VmForge from "./vm/VmForge.ts";
 import * as VmThreads from "./vm/VmThreads.ts";
 import * as VmGivenCredentials from "./vm/VmGivenCredentials.ts";
@@ -925,7 +926,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
   Layer.provideMerge(
-    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+    VmTaskFiles.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+      ),
+    ),
   ),
   Layer.provideMerge(Layer.merge(SecretCheck.layer, AppSsh.layer)),
   Layer.provideMerge(SecretResolver.layer),

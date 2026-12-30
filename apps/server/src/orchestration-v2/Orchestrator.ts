@@ -276,6 +276,7 @@ import { canShareGroup, newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { sendsVmFiles, vmSentFilesNote, VmTaskFiles } from "../vm/VmTaskFiles.ts";
 import { VmTaskRaises } from "../vm/VmTaskRaises.ts";
 import {
   cancelledRunCard,
@@ -1190,6 +1191,8 @@ function legacyPullRequestLink(
 
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
+// Also for the VM to start. The result then goes without them.
+const TASK_FILES_WAIT = Duration.minutes(5);
 
 function delegatedCompletionWakeDetail(
   taskIds: ReadonlyArray<string>,
@@ -1203,7 +1206,8 @@ function delegatedCompletionWakeDetail(
       const thread = task?.childThreadId == null ? "" : ` in child thread ${task.childThreadId}`;
       const label = `Delegated task ${taskId}${task?.title == null ? "" : ` (${task.title})`}${thread}${task === undefined ? " reached a terminal state" : ` [${task.status}]`}`;
       if (task?.result != null) {
-        const detail = `${label}:\n${task.result}`;
+        const files = task.resultFiles === undefined ? "" : `\n\n${task.resultFiles}`;
+        const detail = `${label}:\n${task.result}${files}`;
         const bytes = Buffer.byteLength(detail);
         if (bytes <= remainingBytes) {
           remainingBytes -= bytes;
@@ -2034,6 +2038,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const vmTaskRaises = yield* VmTaskRaises;
+  const vmTaskFiles = yield* VmTaskFiles;
+  const vmTaskFileSends = yield* KeyedLock.make<ThreadId>();
   const hostThreads = yield* HostThreads;
   const runtimePolicy = yield* RuntimePolicyV2;
   // Dispatch records the checkpoint root. ProviderTurnStartService discovers the live folders after commit.
@@ -17907,9 +17913,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** What a parent is told of the files that a run of its child left in the child's own VM. */
+  interface TaskFiles {
+    readonly runId: RunId;
+    readonly note: string | undefined;
+  }
+
   /**
    * Callers must hold the parent thread's dispatch lock: wake-policy updates the same
    * subagent row with full-row payloads, so unserialized writers clobber policy or terminal status.
+   * Answers with the run whose `files` it needs first, which take too long to get under that lock.
    */
   const finalizeAppOwnedSubagentTask = Effect.fn("Orchestrator.finalizeAppOwnedSubagentTask")(
     function* (
@@ -17919,6 +17932,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         readonly syncRunId?: RunId;
         readonly task: OrchestrationV2Subagent;
         readonly resultRun?: OrchestrationV2Run;
+        readonly files?: TaskFiles;
       },
     ) {
       const childThreadId = childControls.thread.id;
@@ -18114,6 +18128,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return;
       }
+      const sendsFiles =
+        !cancelled && !stopped && sendsVmFiles(childControls.thread, parentTask.thread);
+      if (sendsFiles && options.files?.runId !== childRun.id) return childRun.id;
 
       const now = yield* DateTime.now;
       const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
@@ -18130,6 +18147,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: childRun.providerThreadId,
         status: terminalStatus,
         result: result.text,
+        ...(sendsFiles && options.files?.note !== undefined
+          ? { resultFiles: options.files.note }
+          : {}),
         completedAt: now,
         updatedAt: now,
         // The cancelling parent gets no wake, and the task records the run it settled from.
@@ -18257,7 +18277,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   const finalizeAppOwnedSubagent = Effect.fn("Orchestrator.finalizeAppOwnedSubagent")(function* (
     childThreadId: ThreadId,
-    options?: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
+    options?: {
+      readonly settledContinuationOf?: RunId;
+      readonly syncRunId?: RunId;
+      readonly files?: TaskFiles;
+    },
   ) {
     const child = yield* projectionStore.getThreadRecords(childThreadId, ["contextTransfers"]);
     const parentThreadId = child.thread.lineage.parentThreadId;
@@ -18294,6 +18318,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       },
     );
     const cancelAwaitsWork = progress.state === "working" && !progress.onlyAwaitsUserRun;
+    let needsFilesOf: RunId | undefined;
     for (const task of openTasks) {
       // A cancelled task does not wait for the work its cancel is stopping.
       const cancelled = task.cancelledRunId !== undefined;
@@ -18302,12 +18327,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (cancelled ? cancelAwaitsWork : progress.state !== "result_available")
       )
         continue;
-      yield* finalizeAppOwnedSubagentTask(childControls, {
+      const needs = yield* finalizeAppOwnedSubagentTask(childControls, {
         ...options,
         task,
         ...(progress.resultRun === undefined ? {} : { resultRun: progress.resultRun }),
       });
+      needsFilesOf ??= needs;
     }
+    if (needsFilesOf !== undefined) return needsFilesOf;
 
     // Only the run a cancelled task settled from ends with it. The row read above has no
     // such run yet when this call settled the task, from the same result run.
@@ -18378,6 +18405,66 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
     }
+  });
+
+  const taskFilesNote = Effect.fn("Orchestrator.taskFilesNote")(function* (
+    parentThreadId: ThreadId,
+    childThreadId: ThreadId,
+  ) {
+    const child = yield* projectionStore.getThread(childThreadId);
+    const parent = yield* projectionStore.getThread(parentThreadId);
+    return yield* vmTaskFiles.send({ from: child, to: threadVmId(parent) }).pipe(
+      Effect.timeout(TASK_FILES_WAIT),
+      Effect.map(
+        Option.match({
+          onNone: () => ({ note: undefined, undo: Effect.void }),
+          onSome: (sent) => ({ note: vmSentFilesNote(sent, "its"), undo: sent.undo }),
+        }),
+      ),
+      Effect.catch((error) =>
+        Effect.logWarning("Could not take a finished task's files out of its VM", {
+          childThreadId,
+          error,
+        }).pipe(
+          Effect.as({
+            note: "T3 Code could not take the files out of its VM. They are still there.",
+            undo: Effect.void,
+          }),
+        ),
+      ),
+    );
+  });
+
+  /** `finalizeAppOwnedSubagent` under the parent's lock, after `before` and with the files it needs. */
+  const settleAppOwnedSubagent = Effect.fn("Orchestrator.settleAppOwnedSubagent")(function* <E>(
+    parentThreadId: ThreadId,
+    childThreadId: ThreadId,
+    options: { readonly settledContinuationOf?: RunId; readonly syncRunId?: RunId },
+    before: Effect.Effect<void, E> = Effect.void,
+  ) {
+    const finalize = (files?: TaskFiles) =>
+      threadDispatch.withLock(
+        parentThreadId,
+        Effect.andThen(
+          files === undefined ? before : Effect.void,
+          finalizeAppOwnedSubagent(childThreadId, {
+            ...options,
+            ...(files === undefined ? {} : { files }),
+          }),
+        ),
+      );
+    if ((yield* finalize()) === undefined) return;
+    // Two at once would each tell of only a part.
+    yield* vmTaskFileSends.withLock(
+      childThreadId,
+      Effect.gen(function* () {
+        let runId = yield* finalize();
+        while (runId !== undefined) {
+          const { note, undo } = yield* taskFilesNote(parentThreadId, childThreadId);
+          runId = yield* finalize({ runId, note }).pipe(Effect.onError(() => undo));
+        }
+      }),
+    );
   });
 
   /** Writes settled task states and, when no wake is outstanding, reserves one for tasks still pending. */
@@ -20116,16 +20203,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     const parentThreadId = yield* appOwnedSubagentParentThreadId(childThreadId);
     if (parentThreadId === undefined) return;
-    const finalize = finalizeAppOwnedSubagent(
-      childThreadId,
-      options.syncRunId === undefined ? undefined : { syncRunId: options.syncRunId },
-    );
-    yield* threadDispatch.withLock(
+    yield* settleAppOwnedSubagent(
       parentThreadId,
+      childThreadId,
+      options.syncRunId === undefined ? {} : { syncRunId: options.syncRunId },
       // A failed attempt may have committed the result before offering its wake.
-      options.retry
-        ? offerChildTaskDeliveries(parentThreadId, childThreadId).pipe(Effect.andThen(finalize))
-        : finalize,
+      options.retry ? offerChildTaskDeliveries(parentThreadId, childThreadId) : undefined,
     );
   });
   // The thread that sent a steer was told "steered" and moved on, so it hears when the run ended
@@ -20522,7 +20605,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               const thread = yield* projectionStore.getThreadShell(threadId);
               const parentThreadId = thread?.lineage.parentThreadId;
               if (parentThreadId === undefined || parentThreadId === null) return;
-              yield* threadDispatch.withLock(parentThreadId, finalizeAppOwnedSubagent(threadId));
+              const needsFilesOf = yield* threadDispatch.withLock(
+                parentThreadId,
+                finalizeAppOwnedSubagent(threadId),
+              );
+              // Its VM starts for them, which the server's own start doesn't wait for.
+              if (needsFilesOf !== undefined) {
+                yield* updateDelegatedParentTask(threadId).pipe(
+                  FiberSet.run(parentTaskSyncRetries),
+                );
+              }
             }).pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning("Failed to recover terminal app-owned subagent", {
@@ -20674,16 +20766,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !(yield* projectionStore.hasPendingDelegatedCompletion(threadId))
       )
         return;
-      yield* threadDispatch.withLock(
+      yield* settleAppOwnedSubagent(
         parentThreadId,
-        offerChildTaskDeliveries(parentThreadId, threadId).pipe(
-          Effect.andThen(
-            finalizeAppOwnedSubagent(
-              threadId,
-              sourceRunId === undefined ? undefined : { settledContinuationOf: sourceRunId },
-            ),
-          ),
-        ),
+        threadId,
+        sourceRunId === undefined ? {} : { settledContinuationOf: sourceRunId },
+        offerChildTaskDeliveries(parentThreadId, threadId),
       );
     },
     (effect, threadId, _options) =>

@@ -1,4 +1,5 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { answerPendingRequest, readPendingRequests } from "../thread/handlers.ts";
 import { OrchestratorToolkit, VmOnlyToolkit, VmOrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
@@ -348,6 +349,16 @@ const vmHandlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.sendToVmTask(scope, input);
+    }),
+  ),
+  t3_pending_request: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      yield* service.vmTaskThread(scope, "t3_pending_request", input.threadId);
+      return yield* input.action === "respond"
+        ? answerPendingRequest(input)
+        : readPendingRequests(input);
     }),
   ),
   request_secret: McpToolAccess.actsAsCaller((input) =>

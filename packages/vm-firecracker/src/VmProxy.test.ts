@@ -36,6 +36,7 @@ import {
 import {
   mirrorPrefix,
   pullRequestHeadRef,
+  vmFilesRef,
   vmLocalOnlyRef,
   vmStartRef,
   vmUncommittedRef,
@@ -2369,8 +2370,13 @@ describe("VmProxy git route", () => {
       const other = VmId.make("another-thread");
       yield* git(project, "update-ref", vmStartRef(vmId, THREAD_BRANCH), start);
       yield* git(project, "update-ref", vmUncommittedRef(vmId, THREAD_BRANCH), files);
+      const sent = yield* git(project, "commit-tree", "main^{tree}", "-p", "main", "-m", "sent");
+      yield* git(project, "update-ref", vmFilesRef(vmId, "f10/a-task"), sent);
       const own = (yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL, "refs/t3/*")).stdout;
-      assert.equal(own, `${start}\trefs/t3/start\n${files}\trefs/t3/uncommitted\n`);
+      assert.equal(
+        own,
+        `${sent}\trefs/t3/files/f10/a-task\n${start}\trefs/t3/start\n${files}\trefs/t3/uncommitted\n`,
+      );
 
       const otherPort = yield* serveProxyTcp(proxy, other);
       const others = { ...guestEnv, http_proxy: `http://127.0.0.1:${otherPort}` };
@@ -2378,8 +2384,9 @@ describe("VmProxy git route", () => {
       assert.equal(listed.exitCode, 0, listed.stderr);
       assert.notInclude(listed.stdout, start);
       assert.notInclude(listed.stdout, files);
+      assert.notInclude(listed.stdout, sent);
       yield* runGit(root, ["clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "other"], others);
-      for (const commit of [start, files]) {
+      for (const commit of [start, files, sent]) {
         const args = ["fetch", "-q", "origin", commit];
         const fetched = yield* runGit(`${root}/other`, args, others);
         assert.notEqual(fetched.exitCode, 0, "another VM fetched it by id");
@@ -2392,6 +2399,7 @@ describe("VmProxy git route", () => {
         ),
       );
       assert.notInclude(shared, files);
+      assert.notInclude(shared, sent);
 
       yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
       const work = `${root}/guest`;

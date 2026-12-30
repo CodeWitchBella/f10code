@@ -81,8 +81,9 @@ what a full-scope session can do once issued.
     VM, handed over to it by the user, nor a VM thread of a project the user lets
     it read, or learning that there is one; having a message, an agent or a task's
     new VM count as the user handing over a thread; messaging or stopping a thread
-    that is neither in that VM nor a task delegated from it, or from a task's VM
-    reaching the VM it was delegated from; having more delegated tasks at once
+    that is neither in that VM nor a task delegated from it, or answering its
+    questions; answering a permission request; from a task's VM reaching the VM it
+    was delegated from; fetching files that another VM sent to a third; having more delegated tasks at once
     or started in an hour than the settings allow, counted over a VM and all
     that were made for its tasks (within one VM, task depth goes by what the
     caller claims, so it guides agents and stops no hostile guest); reading
@@ -94,8 +95,8 @@ what a full-scope session can do once issued.
     changing an existing pull request other than by a push to its branch; or an
     agent widening what its own or another VM may reach, raising those limits, or
     starting a thread that may reach more than its own does then. A task's new VM
-    copies the access choices of the VM it was delegated from, without the threads
-    handed over to it. What a VM loses later, in its own thread or through the
+    gets the files of the VM it was delegated from, with what isn't pushed or
+    committed, and copies its access choices, without the threads handed over to it. What a VM loses later, in its own thread or through the
     settings, the VMs made for its tasks and for theirs lose too; one that keeps
     it is a vulnerability. The user can give such a VM more again in its own
     thread. A credential the user gave one VM alone stays until it is removed there.
