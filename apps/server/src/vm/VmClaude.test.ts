@@ -141,6 +141,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         };
         const claude = yield* VmClaude.make;
         yield* claude.bind({
+          driverFor: () => Effect.succeed(null),
           versionFor: (threadId) => Effect.succeed(hostVersions[threadId] ?? null),
           versions: Stream.empty,
           userConfigDirFor: () => Effect.succeed(null),
@@ -193,6 +194,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         const booting = yield* Ref.make<ReadonlyArray<string>>([]);
         const claude = yield* VmClaude.make;
         yield* claude.bind({
+          driverFor: () => Effect.succeed(null),
           versionFor: () => Effect.succeed("9.9.0"),
           // The second part is pulled once the first change was prepared.
           versions: Stream.concat(
@@ -248,6 +250,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
             Effect.provide(ServerSettings.layerTest({ vm: { syncUserConfig } })),
           );
           yield* claude.bind({
+            driverFor: () => Effect.succeed(null),
             versionFor: () => Effect.succeed(null),
             versions: Stream.empty,
             userConfigDirFor: () => Effect.succeed(configDir),
@@ -269,6 +272,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         const prepared = yield* Deferred.make<void>();
         const claude = yield* VmClaude.make;
         yield* claude.bind({
+          driverFor: () => Effect.succeed(null),
           versionFor: () => Effect.succeed(null),
           versions: Stream.concat(
             Stream.make({ versions: ["9.9.1"], complete: true }),

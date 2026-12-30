@@ -26,7 +26,10 @@ import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
 import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
+import { CodexDriver } from "./Drivers/CodexDriver.ts";
 import { HostThreads } from "../hostThreads.ts";
+import { withCodexVm } from "../orchestration-v2/Adapters/CodexVm.ts";
+import { VmCodexScript } from "../vm/vmCodexScript.ts";
 import { loadVmReplay, savedVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
@@ -242,14 +245,23 @@ export const layer: Layer.Layer<
       serverSettings.managedPolicy,
       yield* HostProcess.Environment,
     );
+    const codexScript = yield* VmCodexScript;
+    const vmDrivers = hostThreads
+      ? BUILT_IN_DRIVERS
+      : BUILT_IN_DRIVERS.map((driver) =>
+          codexScript === undefined
+            ? withCodexVm(driver)
+            : codexScript.withScript(withCodexVm(driver)),
+        );
     // Instances of drivers the policy or the VM-only rule leaves out stay listed, as unavailable, so their
     // threads explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
-      drivers:
-        vmReplay === undefined ? BUILT_IN_DRIVERS : BUILT_IN_DRIVERS.map(vmReplay.withVmReplay),
+      drivers: vmReplay === undefined ? vmDrivers : vmDrivers.map(vmReplay.withVmReplay),
       configMap: initialConfigMap,
       blockedReason: (driver) =>
-        (hostThreads ? undefined : vmOnlyBlockedReason(driver)) ??
+        (hostThreads || (codexScript !== undefined && driver === CodexDriver.driverKind)
+          ? undefined
+          : vmOnlyBlockedReason(driver)) ??
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),

@@ -51,6 +51,7 @@ import * as ServerConfig from "../config.ts";
 import * as VmAccess from "./VmAccess.ts";
 import { VmMirrorFetch } from "./VmBranches.ts";
 import { claimedVmMember } from "./VmMembers.ts";
+import { VmCodexScript } from "./vmCodexScript.ts";
 import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 import * as VmUserMcp from "./VmUserMcp.ts";
 
@@ -112,6 +113,7 @@ export const layer = Layer.effect(
     const mcpRoute = yield* Deferred.make<VmProxy.VmMcpServe>();
     const { baseDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
+    const codexScript = yield* VmCodexScript;
     const ca = yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem"));
     const policy: PolicyFor = (threadId) =>
       Deferred.await(bound).pipe(Effect.flatMap(({ policyFor }) => policyFor(threadId)));
@@ -124,6 +126,7 @@ export const layer = Layer.effect(
       serveMcp: (input) =>
         Deferred.await(mcpRoute).pipe(Effect.flatMap((serveMcp) => serveMcp(input))),
       ca,
+      ...(codexScript === undefined ? {} : { codexOrigin: codexScript.origin }),
     });
     /** Each open preview, with the hosts its pages were refused for being download only. */
     const previews = new Map<
