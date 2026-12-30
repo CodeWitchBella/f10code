@@ -14,36 +14,28 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionRoute,
 } from "./catalog.ts";
+import { DIRECT_CONNECTIONS, isRetiredRoute } from "./directConnections.ts";
 import {
   BearerConnectionTarget,
   type ConnectionTarget,
+  isGatewayTarget,
   type PreparedConnection,
   PrimaryConnectionTarget,
-  RelayConnectionTarget,
+  RtcConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-export type ConnectionRouteKind =
-  | "relay"
-  | "loopback"
-  | "lan"
-  | "tailnet"
-  | "vpn"
-  | "public"
-  | "ssh";
-
-const RELAY_ROUTE_ID = "relay";
+export type ConnectionRouteKind = "loopback" | "lan" | "tailnet" | "vpn" | "public" | "ssh" | "rtc";
 
 export function connectionRouteId(target: ConnectionTarget): string {
   switch (target._tag) {
     case "PrimaryConnectionTarget":
       return "primary";
-    case "RelayConnectionTarget":
-      return RELAY_ROUTE_ID;
     case "BearerConnectionTarget":
     case "SshConnectionTarget":
+    case "RtcConnectionTarget":
       return target.connectionId;
   }
 }
@@ -82,10 +74,10 @@ function targetWithLabel(target: ConnectionTarget, label: string): ConnectionTar
       return new PrimaryConnectionTarget({ ...target, label });
     case "BearerConnectionTarget":
       return new BearerConnectionTarget({ ...target, label });
-    case "RelayConnectionTarget":
-      return new RelayConnectionTarget({ ...target, label });
     case "SshConnectionTarget":
       return new SshConnectionTarget({ ...target, label });
+    case "RtcConnectionTarget":
+      return new RtcConnectionTarget({ ...target, label });
   }
 }
 
@@ -112,6 +104,19 @@ export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
   return profile?._tag === "BearerConnectionProfile" ? profile.httpBaseUrl : null;
 }
 
+/** The SSH host a route was paired or connected through, for editor links. */
+export function routeSshTarget(route: ConnectionRoute): DesktopSshEnvironmentTarget | null {
+  const profile = Option.getOrNull(route.profile);
+  switch (profile?._tag) {
+    case "SshConnectionProfile":
+      return profile.target;
+    case "RtcConnectionProfile":
+      return profile.sshTarget ?? null;
+    default:
+      return null;
+  }
+}
+
 function routeHostname(route: ConnectionRoute): string | null {
   const httpBaseUrl = routeHttpBaseUrl(route);
   if (httpBaseUrl === null) return null;
@@ -132,14 +137,26 @@ export function directAddressKind(hostname: string, tailscale = false) {
     : "public";
 }
 
+/** Whether every connect to `entry` goes over RTC. */
+export function onlyRtcRoutes(
+  entry: ConnectionCatalogEntry,
+  directConnections = DIRECT_CONNECTIONS,
+): boolean {
+  return usableRoutes(entry, directConnections).every(
+    (route) => connectionRouteKind(route) === "rtc",
+  );
+}
+
 export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind {
   switch (route.target._tag) {
-    case "RelayConnectionTarget":
-      return "relay";
     case "SshConnectionTarget":
       return "ssh";
+    case "RtcConnectionTarget":
+      return "rtc";
     case "PrimaryConnectionTarget":
     case "BearerConnectionTarget": {
+      // The desktop's own environment, whose address is a placeholder that never resolves.
+      if (isGatewayTarget(route.target)) return "loopback";
       const hostname = routeHostname(route);
       if (hostname === null) return "public";
       const profile = Option.getOrNull(route.profile);
@@ -163,7 +180,7 @@ export function routeKeepsItsHost(route: ConnectionRoute): boolean {
 }
 
 /**
- * Whether uploads reach the server with no relay, tunnel, or forward between. Only then may a
+ * Whether uploads reach the server with no relay, tunnel, or forward between (RTC channels too). Only then may a
  * file pass the usual size cap, and the server checks the same from its side.
  *
  * The server can confirm a Tailscale peer even when the client dials a custom domain.
@@ -173,6 +190,8 @@ export function isDirectUploadConnection(
   tailscalePeer = false,
 ): boolean {
   const tag = connection?.target._tag;
+  // An RTC channel ends at the environment: no relay body limit sits between.
+  if (tag === "RtcConnectionTarget") return true;
   if (tag !== "PrimaryConnectionTarget" && tag !== "BearerConnectionTarget") return false;
   try {
     const kind = directAddressKind(new URL(connection!.httpBaseUrl).hostname, tailscalePeer);
@@ -183,14 +202,14 @@ export function isDirectUploadConnection(
 }
 
 /** The kind of route that holds uploads to the usual size cap; null when direct or not connected. */
-export type IndirectUploadRoute = "t3-connect" | "other";
+export type IndirectUploadRoute = "other";
 
 export function indirectUploadRoute(
   connection: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null,
   tailscalePeer = false,
 ): IndirectUploadRoute | null {
   if (connection === null || isDirectUploadConnection(connection, tailscalePeer)) return null;
-  return connection.target._tag === "RelayConnectionTarget" ? "t3-connect" : "other";
+  return "other";
 }
 
 /** A loopback or LAN host answers within a few seconds or is not there. */
@@ -210,7 +229,8 @@ const ROUTE_KIND_RANK: Record<ConnectionRouteKind, number> = {
   vpn: 2,
   public: 3,
   ssh: 4,
-  relay: 5,
+  // Slowest to dial (ntfy round trip, ICE) and RPC-only, so tried after every other route.
+  rtc: 5,
 };
 
 export function insertRoute(
@@ -256,12 +276,13 @@ function routeAddressKey(route: ConnectionRoute): string | null {
       return `bearer:${profile.httpBaseUrl.replace(/\/+$/, "")}`;
     case "SshConnectionProfile":
       return `ssh:${sshTargetKey(profile.target)}`;
+    // The pinned keys are the environment's identity; pairing again with them replaces the route.
+    case "RtcConnectionProfile":
+      return `rtc:${profile.environmentId}:${profile.rtc.keys.sig}:${profile.rtc.keys.kem}`;
     default:
       return null;
   }
 }
-
-export const T3_CONNECT_NAME = "T3 Connect";
 
 /** What a direct address is called; a public one by its hostname. */
 export function addressLabelText(
@@ -294,14 +315,14 @@ export function addressLabelText(
 export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mSource): string {
   const kind = connectionRouteKind(route);
   switch (kind) {
-    case "relay":
-      return T3_CONNECT_NAME;
     case "ssh": {
       const profile = Option.getOrNull(route.profile);
       return profile?._tag === "SshConnectionProfile"
         ? `SSH ${profile.target.username ? `${profile.target.username}@` : ""}${profile.target.hostname}`
         : "SSH";
     }
+    case "rtc":
+      return resolve(msg("End-to-end encrypted"));
     default:
       return addressLabelText(kind, routeHttpBaseUrl(route), resolve);
   }
@@ -315,17 +336,8 @@ export function connectionRouteAddress(route: ConnectionRoute): string | null {
   return routeHttpBaseUrl(route);
 }
 
-/** Learned routes alone must not make relay environments manually retryable. */
 export const hasSavedBearerRoute = (entry: ConnectionCatalogEntry) =>
   connectionRoutes(entry).some((r) => !isLearned(r) && r.target._tag === "BearerConnectionTarget");
-
-export function hasRelayRoute(
-  entry: Pick<ConnectionCatalogEntry, "target" | "alternateRoutes">,
-): boolean {
-  return [entry.target, ...(entry.alternateRoutes ?? []).map((route) => route.target)].some(
-    (target) => target._tag === "RelayConnectionTarget",
-  );
-}
 
 export function mergeLearnedRoutes(input: {
   readonly entry: ConnectionCatalogEntry;
@@ -337,20 +349,10 @@ export function mergeLearnedRoutes(input: {
   const { entry } = input;
   const active = input.activeRoute.target;
   const saved = connectionRoutes(entry);
-  if (active._tag !== "RelayConnectionTarget" && active._tag !== "BearerConnectionTarget") {
+  if (active._tag !== "BearerConnectionTarget") {
     return null;
   }
-  const activeProfile = Option.getOrNull(input.activeRoute.profile);
-  const authorization =
-    active._tag === "RelayConnectionTarget" ||
-    (activeProfile?._tag === "BearerConnectionProfile" &&
-      activeProfile.authorization === "t3-connect")
-      ? ("t3-connect" as const)
-      : undefined;
-  const sharedCredential =
-    authorization === undefined && active._tag === "BearerConnectionTarget"
-      ? credentialConnectionId(active.connectionId)
-      : undefined;
+  const sharedCredential = credentialConnectionId(active.connectionId);
   const reported = new Map<string, URL>();
   const tailscaleOrigins = new Set<string>();
   for (const endpoint of input.reported) {
@@ -393,7 +395,6 @@ export function mergeLearnedRoutes(input: {
     if (known.has(url.origin)) continue;
     if (
       url.protocol === "http:" &&
-      sharedCredential !== undefined &&
       !tailscaleOrigins.has(url.origin) &&
       !tokenAllowsPlainHttp(saved, sharedCredential)
     ) {
@@ -419,7 +420,6 @@ export function mergeLearnedRoutes(input: {
           httpBaseUrl,
           wsBaseUrl: `${url.protocol === "https:" ? "wss:" : "ws:"}//${url.host}/`,
           learned: true,
-          ...(authorization === undefined ? {} : { authorization }),
           ...(tailscaleOrigins.has(url.origin) ? { network: "tailscale" as const } : {}),
         }),
       ),
@@ -462,7 +462,7 @@ export function sendsTokenInClear(
   tailscale?: boolean,
 ): boolean {
   const profile = Option.getOrNull(route.profile);
-  if (profile?._tag !== "BearerConnectionProfile" || profile.authorization === "t3-connect") {
+  if (profile?._tag !== "BearerConnectionProfile") {
     return false;
   }
   if ((tailscale ?? profile.network === "tailscale") || !profile.httpBaseUrl.startsWith("http:")) {
@@ -474,9 +474,18 @@ export function sendsTokenInClear(
   );
 }
 
-/** Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. */
-export function usableRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
-  const routes = connectionRoutes(entry);
+/**
+ * Routes a connect may use: none sends a paired token over plain HTTP it wasn't paired over. A
+ * retired route can't connect, so it is tried only when nothing else is saved, to say that;
+ * beside another route its failure would end that route's retries.
+ */
+export function usableRoutes(
+  entry: ConnectionCatalogEntry,
+  directConnections = DIRECT_CONNECTIONS,
+): ReadonlyArray<ConnectionRoute> {
+  const saved = connectionRoutes(entry);
+  const current = saved.filter((route) => !isRetiredRoute(route, directConnections));
+  const routes = current.length === 0 ? saved : current;
   return routes.filter((route) => !sendsTokenInClear(routes, route));
 }
 
@@ -499,9 +508,7 @@ function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRout
         httpBaseUrl: profile.httpBaseUrl,
         wsBaseUrl: profile.wsBaseUrl,
         ...(profile.learned === undefined ? {} : { learned: profile.learned }),
-        ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
         ...(tailscale ? { network: "tailscale" as const } : {}),
-        ...(profile.pairedOver === undefined ? {} : { pairedOver: profile.pairedOver }),
       }),
     ),
   };
@@ -510,11 +517,9 @@ function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRout
 function learnedConnectionId(
   environmentId: string,
   origin: string,
-  sharedCredential: string | undefined,
+  sharedCredential: string,
 ): string {
-  return sharedCredential === undefined
-    ? `learned:${environmentId}:${origin}`
-    : `learned:${environmentId}:${origin}@${sharedCredential}`;
+  return `learned:${environmentId}:${origin}@${sharedCredential}`;
 }
 
 export function credentialConnectionId(connectionId: string): string {
@@ -529,48 +534,10 @@ export function isLearned(route: ConnectionRoute): boolean {
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
 }
 
-export function isRelayLearnedRoute(route: ConnectionRoute): boolean {
-  const profile = Option.getOrNull(route.profile);
-  return (
-    profile?._tag === "BearerConnectionProfile" &&
-    profile.learned === true &&
-    profile.authorization === "t3-connect"
-  );
-}
-
-/** A route that signs in through T3 Connect, so a code minted over it belongs to that account. */
-export function signsInThroughConnect(route: ConnectionRoute | undefined): boolean {
-  return (
-    route !== undefined &&
-    (route.target._tag === "RelayConnectionTarget" || isRelayLearnedRoute(route))
-  );
-}
-
-export function isPairedOverConnect(route: ConnectionRoute): boolean {
-  const profile = Option.getOrNull(route.profile);
-  return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "t3-connect";
-}
-
-/**
- * What a T3 Connect sign-out leaves: no Connect route, nothing learned through it, and no
- * address paired with a code minted over it, so the next account inherits none of them.
- */
-export function routesAfterSignOut(
-  routes: ReadonlyArray<ConnectionRoute>,
-): ReadonlyArray<ConnectionRoute> {
-  return routes
-    .filter((route) => route.target._tag === "RelayConnectionTarget" || isPairedOverConnect(route))
-    .reduce(
-      (remaining, route) => routesAfterRemoving(remaining, connectionRouteId(route.target)),
-      routes,
-    );
-}
-
 /**
  * A learned route borrows the credential of the route it was learned over, so
- * it cannot outlive that route: removing T3 Connect also removes routes learned
- * through it, and removing a paired address removes routes that borrow its
- * token.
+ * it cannot outlive that route: removing a paired address removes routes that
+ * borrow its token.
  */
 export function routesAfterRemoving(
   routes: ReadonlyArray<ConnectionRoute>,
@@ -581,9 +548,6 @@ export function routesAfterRemoving(
   return routes.filter((route) => {
     if (route === removed) return false;
     if (!isLearned(route)) return true;
-    if (isRelayLearnedRoute(route)) {
-      return removed.target._tag !== "RelayConnectionTarget";
-    }
     return credentialConnectionId(connectionRouteId(route.target)) !== removedId;
   });
 }
@@ -618,11 +582,6 @@ export function pendingRouteOrder(
   return pending.some((id, index) => id !== savedIds[index]) ? pending : null;
 }
 
-/** Whether a T3 Connect sign-out removes the whole environment. */
-export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
-  return routesAfterSignOut(connectionRoutes(entry)).length === 0;
-}
-
-export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {
+function sshTargetKey(target: DesktopSshEnvironmentTarget): string {
   return JSON.stringify([target.alias, target.hostname, target.username, target.port]);
 }

@@ -38,13 +38,13 @@ export const T3ProjectFileScript = Schema.Struct({
   runOnWorktreeCreate: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "When true, the script runs automatically after a worktree is created for a new thread.",
+        "When true, the script runs automatically in a new thread's VM before its first turn, and again after the VM was deleted.",
     }),
   ),
   runOnSettle: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "When true, the script runs in the thread's worktree each time the thread settles, for example to delete build output. Threads without their own worktree skip it.",
+        "When true, the script runs in the thread's VM each time the thread settles, for example to stop a service. It is stopped after 5 minutes.",
     }),
   ),
   stopOnSettle: Schema.optionalKey(
@@ -94,7 +94,7 @@ export const T3ProjectFile = Schema.Struct({
   defaultThreadEnvMode: Schema.optionalKey(
     ThreadEnvMode.annotate({
       description:
-        'Where new threads start for this repository: "worktree" for a fresh git worktree, "local" for the current checkout. A per-project setting in T3 Code overrides this; when neither is set, the global default applies.',
+        'Where new threads start for this repository: "worktree" for a new branch, "local" for an existing branch. A per-project setting in T3 Code overrides this; when neither is set, the global default applies.',
     }),
   ),
   worktreeSubmodules: Schema.optionalKey(
@@ -157,7 +157,7 @@ export type T3ProjectFile = typeof T3ProjectFile.Type;
 
 /** Keys must be nullable in ServerSettings so both environment and project overrides can inherit t3.json. */
 export const PROJECT_FILE_BACKED_SETTINGS = {
-  defaultThreadEnvMode: { field: "defaultThreadEnvMode", builtIn: "local" },
+  defaultThreadEnvMode: { field: "defaultThreadEnvMode", builtIn: "worktree" },
   worktreeSubmodules: { field: "worktreeSubmodules", builtIn: "recursive" },
 } as const satisfies {
   // providerInstances overrides individual fields, so it cannot use whole-setting file inheritance.

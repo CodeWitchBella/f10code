@@ -2,6 +2,7 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { TextGenerationError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { PullRequestReviewGuide } from "@t3tools/contracts/pullRequestReviewGuide";
 import type { BranchNamingOptions } from "@t3tools/contracts/settings";
 import type * as Duration from "effect/Duration";
@@ -48,6 +49,8 @@ export interface PrContentGenerationResult {
 }
 
 export interface BranchNameGenerationInput {
+  /** A VM thread's run goes to its guest, with `modelSelection` naming the thread's own instance. */
+  vmThread?: Pick<OrchestrationV2AppThread, "id" | "vmId"> | undefined;
   naming?: BranchNamingOptions | undefined;
   cwd: string;
   message: string;
@@ -63,6 +66,8 @@ export interface BranchNameGenerationResult {
 }
 
 export interface ThreadTitleGenerationInput {
+  /** A VM thread's run goes to its guest, with `modelSelection` naming the thread's own instance. */
+  vmThread?: Pick<OrchestrationV2AppThread, "id" | "vmId"> | undefined;
   linkedContext?: string | undefined;
   cwd: string;
   message: string;
@@ -92,8 +97,6 @@ export interface ReviewGuideStackLayer {
 export interface ReviewGuideGenerationInput {
   /** A scratch checkout of the pull request's head. */
   cwd: string;
-  /** The project folder the checkout was made from; the user's own relative paths resolve here. */
-  projectCwd: string;
   number: number;
   title: string;
   description: string;

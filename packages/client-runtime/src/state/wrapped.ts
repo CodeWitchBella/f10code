@@ -5,7 +5,6 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { UsageDay, type UsageSummary } from "@t3tools/contracts/usage";
 import { WRAPPED_UNTIL } from "@t3tools/shared/wrappedEveryone";
@@ -91,25 +90,6 @@ export function deduplicateWrappedEnvironments<
     }
   }
   return Array.from(byLabel.values()).sort(byShortLabel);
-}
-
-/** The account's T3 Connect machines this device can still add: one per name, none already reachable. */
-export function connectableWrappedEnvironments(
-  saved: readonly EnvironmentWrappedStatus[],
-  discovered: Iterable<{ readonly environment: RelayClientEnvironmentRecord }>,
-): readonly RelayClientEnvironmentRecord[] {
-  const savedIds = new Set(saved.map((env) => env.environmentId));
-  const labels = new Set(
-    saved.flatMap((env) => (env.status === "offline" ? [] : [env.label.trim().toLowerCase()])),
-  );
-  const connectable: RelayClientEnvironmentRecord[] = [];
-  for (const { environment } of discovered) {
-    const label = environment.label.trim().toLowerCase();
-    if (savedIds.has(environment.environmentId) || labels.has(label)) continue;
-    labels.add(label);
-    connectable.push(environment);
-  }
-  return connectable.sort(byShortLabel);
 }
 
 /** Model names come from other machines, so no JSON may close its script or open another. */
@@ -228,9 +208,7 @@ export function createWrappedViewAtom(options: WrappedAtomOptions) {
         }
         if (session === null) {
           // A manual retry starts at "connecting". Background backoff can last indefinitely.
-          return connection.phase === "connecting" && serverConfig?.environment.alwaysOn !== false
-            ? "loading"
-            : "offline";
+          return connection.phase === "connecting" ? "loading" : "offline";
         }
         if (session._tag === "Initial") return "loading";
         if (session._tag !== "Success") return "failed";

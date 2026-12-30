@@ -69,6 +69,8 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
+import { createGuestShareCommand } from "./auth.ts";
+import { createVmHostAtoms } from "./vmHost.ts";
 import { sameData } from "./sameData.ts";
 import { readWrappedThreadHistory } from "./wrappedThreadHistory.ts";
 import {
@@ -617,9 +619,17 @@ export function desktopTrackMismatchText(mismatch: {
 
 const isServerSelfUpdateError = Schema.is(ServerSelfUpdateError);
 
-/** Gives a host's track mismatch marked text; older hosts send only the English `reason`. */
+/** Gives the refusals a host explains with data marked text; the rest carry an English `reason`. */
 export function localizeServerSelfUpdateError<E>(error: E): E {
-  if (!isServerSelfUpdateError(error) || error.trackMismatch === undefined) return error;
+  if (!isServerSelfUpdateError(error)) return error;
+  if (error.newestVersion !== undefined) {
+    return withI18nMessage(
+      error,
+      msg("Server update failed:"),
+      msg`There is no newer version for that machine yet. It runs ${{ version: error.newestVersion }}.`,
+    );
+  }
+  if (error.trackMismatch === undefined) return error;
   return withI18nMessage(
     error,
     msg("Server update failed:"),
@@ -1565,6 +1575,7 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverRunStorageCleanup,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    ...createVmHostAtoms(runtime),
     prepareTriage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:prepare-triage",
       tag: WS_METHODS.serverPrepareTriage,
@@ -2248,10 +2259,7 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: workflowDefinitionScheduler,
       concurrency: workflowDefinitionConcurrency,
     }),
-    createGuestShare: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:guest-share:create",
-      tag: WS_METHODS.guestShareCreate,
-    }),
+    createGuestShare: createGuestShareCommand(runtime),
     // Off the config lane: answering a card must not queue behind settings
     // edits. One answer per card at a time.
     answerSecretRequest: createEnvironmentRpcCommand(runtime, {

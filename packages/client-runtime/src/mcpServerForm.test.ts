@@ -44,6 +44,29 @@ describe("MCP server form", () => {
     });
   });
 
+  it("keeps the VM threads opt-in only while the command and environment stay the same", () => {
+    const optedIn: McpServerConfig = {
+      enabled: true,
+      vmThreads: true,
+      transport: {
+        type: "stdio",
+        command: "notes-mcp",
+        args: ["--a"],
+        env: [{ name: "TOKEN", value: "", sensitive: true, valueRedacted: true }],
+      },
+    };
+    const draft = draftOf("notes", optedIn.transport);
+    const [token] = draft.variables;
+    expect(draftConfig(draft, optedIn).vmThreads).toBe(true);
+    for (const variables of [[], [{ ...token!, value: "other" }], [{ ...token!, name: "PATH" }]]) {
+      expect(draftConfig({ ...draft, variables }, optedIn).vmThreads).toBeUndefined();
+    }
+    expect(draftConfig({ ...draft, command: "other-mcp" }, optedIn).vmThreads).toBeUndefined();
+    expect(
+      draftConfig({ ...draft, args: [newArgumentRow("--b")] }, optedIn).vmThreads,
+    ).toBeUndefined();
+  });
+
   it("keeps arguments exactly unless they're edited", () => {
     const args = ["--label", "", "two\nlines"];
     const draft = draftOf("notes", { type: "stdio", command: "notes-mcp", args, env: [] });

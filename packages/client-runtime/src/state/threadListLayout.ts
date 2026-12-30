@@ -24,6 +24,7 @@ import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
+import { arrayElementsEqual } from "./entities.ts";
 import { formatCompactRelativeElapsed, relativeTimeElapsedMs } from "../relativeTime.ts";
 import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
 import { createInboxReturnTracker } from "./threadInbox.ts";
@@ -870,6 +871,8 @@ export interface ThreadListSettledShelfListItem {
   readonly type: "list-settled-shelf";
   readonly key: "list-settled-shelf";
   readonly count: number;
+  /** The threads inside that a guest may be in, for the header's sign. */
+  readonly sharedThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly expanded: boolean;
   readonly disabled: boolean;
 }
@@ -1042,6 +1045,7 @@ export function threadListRowsAreEqual<P extends ThreadListPendingTask>(
       return (
         previous.type === "list-settled-shelf" &&
         previous.count === item.count &&
+        arrayElementsEqual(previous.sharedThreads, item.sharedThreads) &&
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
       );
@@ -1111,6 +1115,7 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   readonly snoozedShelfExpanded?: boolean;
   readonly snoozedShelfHeaderIndex?: number | null;
   readonly settledCount?: number;
+  readonly settledThreads?: ReadonlyArray<EnvironmentThreadShell>;
   readonly settledShelfExpanded?: boolean;
   readonly settledShelfHeaderIndex?: number | null;
   readonly snoozeLabelNow?: string;
@@ -1231,6 +1236,7 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
       type: "list-settled-shelf",
       key: "list-settled-shelf",
       count: settledCount,
+      sharedThreads: (input.settledThreads ?? []).filter((thread) => thread.guestShare != null),
       expanded: input.settledShelfExpanded !== false,
       disabled: shelfDisabled,
     });

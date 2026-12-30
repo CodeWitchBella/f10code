@@ -1,5 +1,5 @@
 import { msg } from "gt-i18n";
-import { translatableMessage } from "../errors/translatable.ts";
+import { MarkedText, translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import {
@@ -14,6 +14,7 @@ import {
   type RuntimeRequestId,
   type ThreadId,
   type GuestMessageId,
+  type GuestShareId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment, UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ThreadEnvMode } from "@t3tools/contracts/environment";
@@ -24,6 +25,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
+  type OrchestrationV2LaunchLocalChanges,
   type ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
 import type {
@@ -39,6 +41,7 @@ import type {
 } from "@t3tools/contracts/providerPolicy";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
+import type { VmAccessChange } from "@t3tools/contracts/vm";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -46,6 +49,7 @@ import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -60,6 +64,7 @@ import {
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
+import { supportsVmLocalChanges } from "../vmLocalChanges.ts";
 
 interface CommandMetadata {
   readonly commandId?: CommandId;
@@ -194,6 +199,8 @@ interface StartThreadBootstrap {
     readonly createdAt: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
+    /** What the new VM thread's access changes over its project's settings. */
+    readonly vmAccess?: VmAccessChange;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -212,7 +219,13 @@ interface StartThreadBootstrap {
     readonly startFromOrigin?: boolean;
     /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
+    /** A VM thread: the server rejects it together with `repositories`. */
+    readonly isolation?: "vm";
   };
+  /** Starts the VM from the project folder's checkout as the user was shown it. */
+  readonly localChanges?: OrchestrationV2LaunchLocalChanges;
+  /** Without `prepareWorktree`: the branch the thread's VM works on, or the default one when null. */
+  readonly vmBranch?: string | null;
   readonly runSetupScript?: boolean;
 }
 
@@ -606,13 +619,7 @@ export const deleteProject = Effect.fn("EnvironmentCommands.deleteProject")(func
 });
 
 function simpleThreadCommand(
-  type:
-    | "thread.archive"
-    | "thread.unarchive"
-    | "thread.settle"
-    | "thread.pin"
-    | "thread.unpin"
-    | "thread.guest-share.close",
+  type: "thread.archive" | "thread.unarchive" | "thread.settle" | "thread.pin" | "thread.unpin",
   input: ThreadCommandInput,
 ) {
   return allocateCommandId(input).pipe(
@@ -631,11 +638,35 @@ export const deleteThread = Effect.fn("EnvironmentCommands.deleteThread")(functi
   });
 });
 
-export type CloseGuestShareInput = ThreadCommandInput;
+export interface CloseGuestShareInput extends ThreadCommandInput {
+  /** Leaves a share that replaced this one alone. */
+  readonly shareId?: GuestShareId;
+}
+/** Removes the guest: its link and every browser. */
 export const closeGuestShare = Effect.fn("EnvironmentCommands.closeGuestShare")(function* (
   input: CloseGuestShareInput,
 ) {
-  return yield* simpleThreadCommand("thread.guest-share.close", input);
+  return yield* dispatch({
+    type: "thread.guest-share.close",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    ...(input.shareId === undefined ? {} : { shareId: input.shareId }),
+  });
+});
+
+export interface CloseGuestShareLinkInput extends ThreadCommandInput {
+  readonly shareId: GuestShareId;
+}
+/** No other browser can join; those already in stay. */
+export const closeGuestShareLink = Effect.fn("EnvironmentCommands.closeGuestShareLink")(function* (
+  input: CloseGuestShareLinkInput,
+) {
+  return yield* dispatch({
+    type: "thread.guest-share.close-link",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    shareId: input.shareId,
+  });
 });
 
 export interface ResolveGuestMessageInput extends ThreadCommandInput {
@@ -891,10 +922,27 @@ export const setThreadGroup = Effect.fn("EnvironmentCommands.setThreadGroup")(fu
 // it when manualContinuationOfRunId is set.
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
+class VmLocalChangesUnsupportedError extends Schema.TaggedError<VmLocalChangesUnsupportedError>()(
+  "VmLocalChangesUnsupportedError",
+  { message: Schema.String, i18nMessage: Schema.optionalKey(MarkedText) },
+) {}
+
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
 ) {
   if (input.waitForSession) yield* awaitSession();
+  const localChanges = input.bootstrap?.localChanges;
+  if (
+    localChanges !== undefined &&
+    // An older server ignores the field and would start the thread without them.
+    !supportsVmLocalChanges(yield* getInitialServerConfig())
+  ) {
+    return yield* new VmLocalChangesUnsupportedError(
+      translatableMessage(
+        msg("This server can't include the project folder's changes. Update it, or turn this off."),
+      ),
+    );
+  }
   const commandId = yield* allocateCommandId(input);
   const attachments = yield* persistAttachments(
     input.threadId,
@@ -911,12 +959,14 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   const bootstrap = input.bootstrap?.createThread;
   const existingThread = input.bootstrap?.existingThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;
-  if (bootstrap !== undefined || prepareWorktree !== undefined) {
+  const vmBranch = prepareWorktree === undefined ? input.bootstrap?.vmBranch : undefined;
+  if (bootstrap !== undefined || prepareWorktree !== undefined || vmBranch !== undefined) {
     const thread =
       bootstrap ??
       (existingThread !== undefined && input.modelSelection !== undefined
         ? { ...existingThread, modelSelection: input.modelSelection }
         : (yield* getProjection(input.threadId, { fields: [] })).thread);
+    const branch = vmBranch === undefined ? bootstrap?.branch : vmBranch;
     const workspaceStrategy =
       prepareWorktree !== undefined
         ? {
@@ -934,19 +984,16 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             ...(prepareWorktree.repositories === undefined
               ? {}
               : { repositories: prepareWorktree.repositories }),
+            ...(prepareWorktree.isolation === undefined
+              ? {}
+              : { isolation: prepareWorktree.isolation }),
           }
-        : bootstrap?.worktreePath
-          ? {
-              type: "existing_worktree" as const,
-              worktreePath: bootstrap.worktreePath,
-              ...(bootstrap.branch === null ? {} : { branch: bootstrap.branch }),
-            }
-          : {
-              type: "root" as const,
-              ...(bootstrap?.branch === null || bootstrap?.branch === undefined
-                ? {}
-                : { branch: bootstrap.branch }),
-            };
+        : // Never a host worktree, which the server refuses: a VM takes the worktree's branch.
+          {
+            type: "root" as const,
+            ...(branch === null || branch === undefined ? {} : { branch }),
+            ...(vmBranch === undefined ? {} : { isolation: "vm" as const }),
+          };
     const launch = request(ORCHESTRATION_V2_WS_METHODS.launchThread, {
       commandId,
       creationSource: input.creationSource ?? "web",
@@ -960,6 +1007,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.vmAccess === undefined ? {} : { vmAccess: bootstrap.vmAccess }),
+      ...(localChanges === undefined ? {} : { localChanges }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

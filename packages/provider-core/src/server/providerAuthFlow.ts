@@ -55,6 +55,13 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
   readonly credentialBinding: NonNullable<ProviderAuth.ProviderAuthController["credentialBinding"]>;
   readonly methods: Effect.Effect<ReadonlyArray<ProviderAuthMethod>, ProviderSetupError>;
   readonly defaultMethodId?: string;
+  /** Starts the state as `succeeded`, so clients show a saved sign-in before the first check ends. */
+  readonly signedIn?: boolean;
+  /**
+   * A method that leaves the shared sign-in alone: sessions keep running and may open while it waits.
+   * Its `authenticate` must retire the sessions its own change affects.
+   */
+  readonly keepsSessionsMethodId?: string;
   readonly refreshMethodsAfterAuth?: boolean;
   /** Fail with ProviderSetupError containing safe text for the user, never native token data. */
   readonly authenticate: (
@@ -90,13 +97,18 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     interaction: null,
     credentialOwner: options.credentialBinding.owner,
   };
-  const snapshot = yield* SubscriptionRef.make({ owner: null as string | null, state: empty });
+  const snapshot = yield* SubscriptionRef.make({
+    owner: null as string | null,
+    state: options.signedIn ? { ...empty, phase: "succeeded" as const } : empty,
+  });
   let active: Flow | undefined;
   let operation: "idle" | "auth" | "stopping" | "closed" = "idle";
   let closed = false;
   const setIdleIfStopping = () => {
     if (!closed && operation === "stopping") operation = "idle";
   };
+  let keepsSessions = false;
+  const isChangingCredentials = () => operation !== "idle" && !keepsSessions;
   const sessions = new Set<Scope.Closeable>();
   const stopOwnedSessions = Effect.suspend(() =>
     Effect.forEach(Array.from(sessions), (session) => Scope.close(session, Exit.void), {
@@ -162,6 +174,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
               detail: "Finish or cancel the existing sign-in first.",
             });
           operation = "stopping";
+          keepsSessions = false;
         }),
       );
       const result = yield* Effect.gen(function* () {
@@ -210,8 +223,9 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
       : {}),
     invalidate: lock.withPermit(
       Effect.gen(function* () {
-        if (operation !== "idle") return;
+        if (isChangingCredentials()) return;
         yield* stopOwnedSessions;
+        if (operation !== "idle") return;
         yield* SubscriptionRef.set(snapshot, {
           owner: null,
           state: {
@@ -222,14 +236,14 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
         });
       }),
     ),
-    isChangingCredentials: Effect.sync(() => operation !== "idle"),
+    isChangingCredentials: Effect.sync(isChangingCredentials),
     withAccess: (task) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const parent = yield* Scope.Scope;
           const child = yield* lock.withPermit(
             Effect.gen(function* () {
-              if (operation !== "idle")
+              if (isChangingCredentials())
                 return yield* new ProviderSetupError({
                   instanceId: options.instanceId,
                   operation: "session",
@@ -294,6 +308,8 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
           };
           active = flow;
           operation = "auth";
+          keepsSessions =
+            selectedMethodId !== undefined && selectedMethodId === options.keepsSessionsMethodId;
           const state: ProviderAuthState = {
             ...empty,
             methods: snapshot.value.state.methods ?? [],
@@ -321,7 +337,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
                 operation: "start",
                 detail: "The provider did not advertise this sign-in method.",
               });
-            yield* stopSessions.pipe(Effect.ensuring(stopOwnedSessions));
+            if (!keepsSessions) yield* stopSessions.pipe(Effect.ensuring(stopOwnedSessions));
             yield* options.authenticate(methodId, {
               flowId: id,
               expiresAt: flow.expiresAt,
@@ -505,6 +521,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
               detail: "Provider setup is already stopping.",
             });
           operation = "stopping";
+          keepsSessions = false;
           const flow = active;
           active = undefined;
           return flow;
@@ -558,6 +575,7 @@ export const make = Effect.fn("ProviderAuthFlow.make")(function* (options: {
     Effect.gen(function* () {
       closed = true;
       operation = "closed";
+      keepsSessions = false;
       const flow = active;
       active = undefined;
       if (flow?.responseFiber) yield* Fiber.interrupt(flow.responseFiber);

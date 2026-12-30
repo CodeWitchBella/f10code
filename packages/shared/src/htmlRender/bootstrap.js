@@ -5,7 +5,6 @@ import {
   CONTAIN_SCROLL_FRAGMENT_KEY,
   HOST_CONTEXT_CHANGED_METHOD,
   INERT_LINKS_FRAGMENT_KEY,
-  OPEN_LINK_METHOD,
   SIZE_CHANGED_METHOD,
   THEME_FRAGMENT_KEY,
 } from "./protocol.ts";
@@ -44,7 +43,9 @@ function installTheme(sheet) {
 }
 
 function listenForLinks(inertLinks) {
-  let nextId = 0;
+  // A framed page's web links are HTML_LINK_SCRIPT's, which proves the click to the app.
+  const framed = window.parent !== window;
+  if (framed && !inertLinks) return;
   document.addEventListener(
     "click",
     (event) => {
@@ -62,23 +63,14 @@ function listenForLinks(inertLinks) {
         event.preventDefault();
         return;
       }
-      if (!/^https?:$/.test(url.protocol) || url.href.split("#")[0] === location.href.split("#")[0])
+      if (
+        framed ||
+        !/^https?:$/.test(url.protocol) ||
+        url.href.split("#")[0] === location.href.split("#")[0]
+      )
         return;
-      if (window.parent === window) {
-        link.setAttribute("target", "_blank");
-        link.setAttribute("rel", "noopener");
-        return;
-      }
-      event.preventDefault();
-      window.parent.postMessage(
-        {
-          jsonrpc: "2.0",
-          id: "t3-link-" + ++nextId,
-          method: OPEN_LINK_METHOD,
-          params: { url: url.href, metaKey: event.metaKey, ctrlKey: event.ctrlKey },
-        },
-        "*",
-      );
+      link.setAttribute("target", "_blank");
+      link.setAttribute("rel", "noopener");
     },
     true,
   );

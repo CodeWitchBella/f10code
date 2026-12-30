@@ -1,10 +1,15 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { VcsListRefsResult, VcsRef as ContractVcsRef } from "@t3tools/contracts/git";
+import type {
+  VcsListRefsInput,
+  VcsListRefsResult,
+  VcsRef as ContractVcsRef,
+} from "@t3tools/contracts/git";
 
 export interface VcsRefTarget {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly query?: string | null;
+  readonly refKind?: VcsListRefsInput["refKind"];
 }
 
 export type VcsRef = ContractVcsRef;

@@ -11,6 +11,7 @@ import {
   VcsRefreshStatusResponse,
   VcsStatusStreamEvent,
   VcsStatusSubscriptionInput,
+  VcsVmLocalChangesResult,
   type GitRunStackedActionInput as GitRunStackedActionInputType,
   type GitRunStackedActionResult,
   type VcsBranchStatus as VcsBranchStatusType,
@@ -33,10 +34,11 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import type * as Atom from "effect/reactivity/Atom";
+import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { createGitEnvironmentAtoms } from "../../src/state/git.ts";
+import { noteRefusedFolderLaunch } from "../../src/state/refusedFolderLaunches.ts";
 import { runAtomCommand } from "../../src/state/runtime.ts";
 import { createVcsEnvironmentAtoms, makeCachedVcsRefsChanges } from "../../src/state/vcs.ts";
 import {
@@ -65,6 +67,7 @@ import {
 const encodeVcsBranchStatus = Schema.encodeSync(VcsBranchStatus);
 const encodeVcsStatusStreamEvent = Schema.encodeSync(VcsStatusStreamEvent);
 const encodeVcsListRefsResult = Schema.encodeSync(VcsListRefsResult);
+const encodeVcsVmLocalChanges = Schema.encodeSync(VcsVmLocalChangesResult);
 const encodeVcsRefreshStatusResponse = Schema.encodeSync(VcsRefreshStatusResponse);
 const encodeGitCommandError = Schema.encodeSync(GitCommandError);
 const encodeGitManagerError = Schema.encodeSync(GitManagerError);
@@ -255,6 +258,11 @@ const makeBoxContext = Effect.fn("VcsStory.makeBoxContext")(function* () {
       Fiber.Fiber<Option.Option<VcsListRefsResultType>, ClientStoryStepError>
     >(),
     listRefsAtoms: new Map<string, ReturnType<VcsAtoms["listRefs"]>>(),
+    returnsAtom: Atom.make(0).pipe(Atom.keepAlive),
+    folderFiles: 1,
+    folderReads: 0,
+    folderShown: [] as Array<number | null>,
+    unmountFolder: undefined as (() => void) | undefined,
     stackedActionInputs: [] as Array<GitRunStackedActionInputType>,
   };
 });
@@ -385,7 +393,7 @@ export const Vcs = {
         const registry = yield* createAtomRegistry(options.registry ?? "default");
         const ctx = yield* boxStore.getOrCreate(state, box);
         ctx.runtime = {
-          vcs: createVcsEnvironmentAtoms(atomRuntime),
+          vcs: createVcsEnvironmentAtoms(atomRuntime, { returnsAtom: ctx.returnsAtom }),
           git: createGitEnvironmentAtoms(atomRuntime),
           actions: createVcsActionManager(atomRuntime),
           registry,
@@ -585,6 +593,78 @@ export const Vcs = {
       }),
     );
   },
+
+  /** Shows the choice to bring the project folder's changes, whose status never changes. */
+  mountFolderChanges: (box: HostRef, cwd: string): StoryStep =>
+    doStep(`mount the folder's changes on ${box.environmentId}`, (state) => {
+      const ctx = boxStore.require(state, box);
+      state.host(box).setRpcHandler(WS_METHODS.vcsVmLocalChanges, ({ socket, request }) =>
+        Effect.sync(() => {
+          ctx.folderReads += 1;
+          socket.sendExitSuccess(
+            request.id,
+            encodeVcsVmLocalChanges({
+              head: "head",
+              branch: "main",
+              unpushedCommits: 0,
+              uncommittedFiles: ctx.folderFiles,
+              fingerprint: `${ctx.folderFiles} files`,
+              newFiles: { count: ctx.folderFiles, names: [] },
+              remoteAhead: false,
+            }),
+          );
+        }),
+      );
+      const atom = requireRuntime(ctx, box).vcs.vmLocalChanges({
+        environmentId: box.environmentId,
+        cwd,
+      });
+      ctx.folderShown = [];
+      ctx.unmountFolder = requireRegistry(ctx, box).subscribe(
+        atom,
+        (shown) => ctx.folderShown.push(shown?.uncommittedFiles ?? null),
+        { immediate: true },
+      );
+      ctx.registryUnmounts.push(ctx.unmountFolder);
+    }),
+
+  unmountFolderChanges: (box: HostRef): StoryStep =>
+    doStep(`unmount the folder's changes on ${box.environmentId}`, (state) => {
+      boxStore.require(state, box).unmountFolder?.();
+      return flushMicrotasks;
+    }),
+
+  writeFolderFile: (box: HostRef): StoryStep =>
+    doStep(`a file appears in the folder of ${box.environmentId}`, (state) => {
+      boxStore.require(state, box).folderFiles += 1;
+    }),
+
+  returnToApp: (box: HostRef): StoryStep =>
+    doStep("the user returns to the app", (state) => {
+      const ctx = boxStore.require(state, box);
+      requireRegistry(ctx, box).update(ctx.returnsAtom, (count) => count + 1);
+    }),
+
+  refuseFolderLaunch: (box: HostRef): StoryStep =>
+    doStep(`a launch with the folder's changes fails on ${box.environmentId}`, (state) => {
+      noteRefusedFolderLaunch(
+        requireRegistry(boxStore.require(state, box), box),
+        box.environmentId,
+      );
+    }),
+
+  /** Everything the choice showed since it was mounted; null is what can't be sent. */
+  expectFolderChanges: (
+    box: HostRef,
+    expected: { readonly shown: ReadonlyArray<number | null>; readonly reads: number },
+  ): StoryStep =>
+    expectStep(`the folder's changes show ${expected.shown.join()}`, (state) =>
+      Effect.gen(function* () {
+        const ctx = boxStore.require(state, box);
+        yield* Effect.promise(() => expect.poll(() => ctx.folderShown).toEqual(expected.shown));
+        expect(ctx.folderReads).toBe(expected.reads);
+      }),
+    ),
 
   disposeRegistry: (box: HostRef): StoryStep =>
     doStep(`dispose VCS atom registry on ${box.environmentId}`, (state) => {

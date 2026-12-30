@@ -8,7 +8,6 @@ import {
 } from "@t3tools/contracts/environment";
 import * as Result from "effect/Result";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpMethod from "effect/http/HttpMethod";
@@ -18,12 +17,14 @@ import type { PreparedConnection, PreparedHttpAuthorization } from "../connectio
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ManagedRelay from "../relay/managedRelay.ts";
+import type { RtcHttpLink } from "../rtc/httpLink.ts";
 import {
   executeEnvironmentHttpRequest,
   makeEnvironmentHttpApiGroupClient,
   makeEnvironmentHttpApiUrlBuilder,
   RemoteEnvironmentAuthFetchError,
   RemoteEnvironmentAuthTimeoutError,
+  RemoteEnvironmentHttpUnavailableError,
   type RemoteEnvironmentRequestError,
 } from "../rpc/http.ts";
 
@@ -49,9 +50,17 @@ export function withOrchestrationProtocolHeader(
  */
 const withEnvironmentRequestInit = <A, E, R>(
   authorization: PreparedHttpAuthorization | null,
+  rtcHttp: RtcHttpLink | undefined,
   requestInit: RequestInit | undefined,
   request: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> => {
+  // RTC: straight onto the channel, not through the Service Worker (which would buffer uploads).
+  if (rtcHttp !== undefined) {
+    return request.pipe(
+      Effect.provideService(FetchHttpClient.Fetch, rtcHttp.fetch),
+      Effect.provideService(FetchHttpClient.RequestInit, requestInit ?? {}),
+    );
+  }
   if (authorization !== null && requestInit === undefined) return request;
   return request.pipe(
     Effect.provideService(FetchHttpClient.RequestInit, {
@@ -99,11 +108,6 @@ const buildEnvironmentAuthHeaders = Effect.fn("environmentHttpAuth.buildEnvironm
   },
 );
 
-/**
- * A DPoP request is T3 Connect work, so its span starts an exported trace that
- * the environment continues; its local caller's span would leave that trace
- * without a root.
- */
 export const executeAuthenticatedEnvironmentHttpRequest = <
   Group extends Parameters<typeof makeEnvironmentHttpApiGroupClient>[1],
   A,
@@ -111,13 +115,7 @@ export const executeAuthenticatedEnvironmentHttpRequest = <
   R,
 >(
   input: Parameters<typeof executeEnvironmentRequest<Group, A, E, R>>[0],
-) =>
-  input.prepared.httpAuthorization?._tag === "Dpop"
-    ? executeEnvironmentRequest(input).pipe(
-        Effect.withSpan(ENVIRONMENT_REQUEST_SPAN, { root: true }),
-        withRelayClientTracing,
-      )
-    : executeEnvironmentRequest(input).pipe(Effect.withSpan(ENVIRONMENT_REQUEST_SPAN));
+) => executeEnvironmentRequest(input).pipe(Effect.withSpan(ENVIRONMENT_REQUEST_SPAN));
 
 const HTTP_ORIGIN_REPORT_TIMEOUT_MS = 5_000;
 
@@ -167,7 +165,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
 >(input: {
   readonly prepared: Pick<
     PreparedConnection,
-    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target"
+    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target" | "http" | "rtcHttp"
   >;
   readonly signer: Option.Option<ManagedRelay.ManagedRelayDpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<
@@ -195,6 +193,9 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
   RemoteEnvironmentRequestError,
   Effect.Services<ReturnType<typeof makeEnvironmentHttpApiGroupClient<Group>>> | R
 > {
+  if (input.prepared.http === "unavailable") {
+    return yield* new RemoteEnvironmentHttpUnavailableError();
+  }
   const supervisor = yield* Effect.serviceOption(EnvironmentSupervisor.EnvironmentSupervisor);
   const registry = yield* Effect.serviceOption(EnvironmentRegistry.EnvironmentRegistry);
   const reportHttpOriginTransportFailure = (failedOrigin: string) => {
@@ -231,7 +232,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
     return Effect.void;
   };
 
-  let httpBaseUrl = input.prepared.httpBaseUrl;
+  const httpBaseUrl = input.prepared.httpBaseUrl;
   let requestInFlight = false;
   const requestUrlFor = (baseUrl: string) =>
     input.url(makeEnvironmentHttpApiUrlBuilder(baseUrl)[input.group]);
@@ -244,7 +245,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
         if (remote === undefined || Option.isNone(remote)) {
           return yield* new RemoteEnvironmentAuthFetchError({
             ...translatableMessage(
-              msg("No relay authorization service is available for the environment request."),
+              msg("No authorization service is available for the environment request."),
             ),
             cause: input.prepared.target._tag,
           });
@@ -254,27 +255,9 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
             ...translatableMessage(msg("Could not authorize the environment request.")),
             cause,
           });
-        const direct = authorization.directConnection;
-        if (direct !== undefined) {
-          authorization = yield* remote.value
-            .authorizeDirectDpopHttp(direct, rejectedAccessToken)
-            .pipe(Effect.mapError(authFetchError));
-        } else {
-          const current = yield* remote.value
-            .authorizeDpopHttp({
-              expectedEnvironmentId: input.prepared.environmentId,
-              ...(rejectedAccessToken === undefined ? {} : { rejectedAccessToken }),
-              ...(input.prepared.target._tag === "RelayConnectionTarget"
-                ? {}
-                : { directHttpBaseUrl: httpBaseUrl }),
-            })
-            .pipe(Effect.mapError(authFetchError));
-          // A learned direct route keeps its own origin; only the token renews.
-          if (input.prepared.target._tag === "RelayConnectionTarget") {
-            httpBaseUrl = current.httpBaseUrl;
-          }
-          authorization = current.httpAuthorization;
-        }
+        authorization = yield* remote.value
+          .authorizeDirectDpopHttp(authorization.directConnection, rejectedAccessToken)
+          .pipe(Effect.mapError(authFetchError));
       }
 
       const requestUrl = requestUrlFor(httpBaseUrl);
@@ -291,6 +274,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
         input.timeoutMs,
         withEnvironmentRequestInit(
           authorization,
+          input.prepared.rtcHttp,
           input.requestInit,
           input.request({ client, headers }),
         ),

@@ -7,6 +7,19 @@ import {
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
+  ThreadVmDeleteError,
+  ThreadVmRunActiveError,
+  ThreadVmStopError,
+  VmAccessError,
+  VmAccessGetInput,
+  VmAccessUpdateInput,
+  VmAccessView,
+  ThreadVmEditorError,
+  VmSetupRemoveError,
+  VmState,
+  VmThreadInput,
+} from "./vm.ts";
+import {
   AgentMcpServers,
   AgentToolsList,
   AgentToolsListError,
@@ -103,10 +116,19 @@ import {
 } from "./acpRegistry.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
+  AuthAccessError,
   AuthAccessStreamError,
   AuthAccessStreamEvent,
+  AuthRevokeClientSessionInput,
+  AuthRevokePairingLinkInput,
+  AuthSessionState,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
+import {
+  AuthClientSessionRevokeResult,
+  AuthOtherClientSessionsRevokeResult,
+  AuthPairingLinkRevokeResult,
+} from "./environmentHttp.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
   FilesystemGetMetadataInput,
@@ -132,6 +154,7 @@ import {
 } from "./workspaceFolders.ts";
 import {
   AgentSessionImportInput,
+  AgentSessionImportHostThreadsError,
   AgentSessionImportProjectChangedError,
   AgentSessionImportProjectNotFoundError,
   AgentSessionImportResult,
@@ -175,6 +198,8 @@ import {
   VcsInitInput,
   VcsListRefsInput,
   VcsListRefsResult,
+  VcsVmLocalChangesInput,
+  VcsVmLocalChangesResult,
   GitManagerServiceError,
   GitPreparePullRequestThreadInput,
   GitPreparePullRequestThreadResult,
@@ -302,11 +327,6 @@ import {
   PullRequestUpdateInput,
 } from "./pullRequest.ts";
 import {
-  RelayClientInstallFailedError,
-  RelayClientInstallProgressEventSchema,
-  RelayClientStatusSchema,
-} from "./relayClient.ts";
-import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationGetWorkflowScriptError,
   OrchestrationV2GetNativeChildWorkError,
@@ -419,6 +439,8 @@ import {
   ServerSelfUpdateError,
   ServerNpmRelease,
   ServerNpmReleaseError,
+  ServerSshKey,
+  ServerSshKeyError,
   ServerNpmReleaseInput,
   ServerSelfUpdateInput,
   ServerSelfUpdateProgressEvent,
@@ -512,6 +534,7 @@ import {
   SecretStorePastedInput,
   SecretStorePastedResult,
 } from "./secretRequest.ts";
+import { VmTaskLimitAnswerInput, VmTaskLimitRequestError } from "./vmTaskLimitRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
   ProjectCloneActionInput,
@@ -541,7 +564,12 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
-import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import {
+  Project,
+  ProjectMutation,
+  ProjectMutationError,
+  ProjectMutationResult,
+} from "./project.ts";
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -605,6 +633,7 @@ export const WS_METHODS = {
   vcsPull: "vcs.pull",
   vcsRefreshStatus: "vcs.refreshStatus",
   vcsListRefs: "vcs.listRefs",
+  vcsVmLocalChanges: "vcs.vmLocalChanges",
   vcsCreateWorktree: "vcs.createWorktree",
   vcsRemoveWorktree: "vcs.removeWorktree",
   vcsCreateRef: "vcs.createRef",
@@ -683,6 +712,8 @@ export const WS_METHODS = {
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
+  serverGetSshKey: "server.getSshKey",
+  serverRemoveVmSetup: "server.removeVmSetup",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
@@ -737,9 +768,6 @@ export const WS_METHODS = {
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
-
-  cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
-  cloudInstallRelayClient: "cloud.installRelayClient",
 
   pullRequestsList: "pullRequests.list",
   pullRequestsListStats: "pullRequests.listStats",
@@ -815,6 +843,13 @@ export const WS_METHODS = {
   vcsRefreshBranch: "vcs.refreshBranch",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",
   worktreeSetupCancel: "worktreeSetup.cancel",
+  subscribeVmState: "subscribeVmState",
+  threadsDeleteVm: "threads.deleteVm",
+  threadsStopVm: "threads.stopVm",
+  threadsGetVmAccess: "threads.getVmAccess",
+  threadsUpdateVmAccess: "threads.updateVmAccess",
+  threadsAnswerVmTaskLimitRequest: "threads.answerVmTaskLimitRequest",
+  threadsOpenVmInEditor: "threads.openVmInEditor",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
@@ -823,6 +858,10 @@ export const WS_METHODS = {
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
+  authGetSession: "auth.getSession",
+  authRevokePairingLink: "auth.revokePairingLink",
+  authRevokeClient: "auth.revokeClient",
+  authRevokeOtherClients: "auth.revokeOtherClients",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
 } as const;
 
@@ -1222,6 +1261,22 @@ const WsServerCheckSecretSourceRpc = Rpc.make(WS_METHODS.serverCheckSecretSource
   error: EnvironmentAuthorizationError,
 });
 
+/** Makes the key on first call; `null` outside sandbox mode, where ssh uses the user's own setup. */
+const WsServerGetSshKeyRpc = Rpc.make(WS_METHODS.serverGetSshKey, {
+  payload: Schema.Struct({}),
+  success: Schema.NullOr(ServerSshKey),
+  error: Schema.Union([ServerSshKeyError, EnvironmentAuthorizationError]),
+});
+
+/**
+ * A sandboxed server's Remove VM setup: its host VM broker stops every VM, deletes the server's VM
+ * folder and uninstalls itself. Reinstalling is the broker's install command again.
+ */
+const WsServerRemoveVmSetupRpc = Rpc.make(WS_METHODS.serverRemoveVmSetup, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([VmSetupRemoveError, EnvironmentAuthorizationError]),
+});
+
 const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
   payload: AcpRegistrySearchInput,
   success: AcpRegistrySearchResult,
@@ -1386,19 +1441,6 @@ const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
   payload: ServerSignalProcessInput,
   success: ServerSignalProcessResult,
   error: EnvironmentAuthorizationError,
-});
-
-const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
-  payload: Schema.Struct({}),
-  success: RelayClientStatusSchema,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsCloudInstallRelayClientRpc = Rpc.make(WS_METHODS.cloudInstallRelayClient, {
-  payload: Schema.Struct({}),
-  success: RelayClientInstallProgressEventSchema,
-  error: Schema.Union([RelayClientInstallFailedError, EnvironmentAuthorizationError]),
-  stream: true,
 });
 
 const WsServerReportClientActivityRpc = Rpc.make(WS_METHODS.serverReportClientActivity, {
@@ -1878,7 +1920,7 @@ const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
 
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
-  success: Project,
+  success: ProjectMutationResult,
   error: Schema.Union([ProjectMutationError, EnvironmentAuthorizationError]),
 });
 
@@ -1983,6 +2025,7 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   payload: AgentSessionImportInput,
   success: AgentSessionImportResult,
   error: Schema.Union([
+    AgentSessionImportHostThreadsError,
     AgentSessionImportProjectChangedError,
     AgentSessionImportProjectNotFoundError,
     AgentSessionScanError,
@@ -2134,6 +2177,50 @@ const WsWorktreeSetupCancelRpc = Rpc.make(WS_METHODS.worktreeSetupCancel, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsSubscribeVmStateRpc = Rpc.make(WS_METHODS.subscribeVmState, {
+  payload: VmThreadInput,
+  success: VmState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsThreadsDeleteVmRpc = Rpc.make(WS_METHODS.threadsDeleteVm, {
+  payload: VmThreadInput,
+  success: Schema.Void,
+  error: Schema.Union([ThreadVmDeleteError, ThreadVmRunActiveError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadsStopVmRpc = Rpc.make(WS_METHODS.threadsStopVm, {
+  payload: VmThreadInput,
+  success: Schema.Void,
+  error: Schema.Union([ThreadVmStopError, ThreadVmRunActiveError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadsGetVmAccessRpc = Rpc.make(WS_METHODS.threadsGetVmAccess, {
+  payload: VmAccessGetInput,
+  success: VmAccessView,
+  error: Schema.Union([VmAccessError, EnvironmentAuthorizationError]),
+});
+
+/** Answers with the access as changed; the thread's running VM has it already. */
+const WsThreadsAnswerVmTaskLimitRequestRpc = Rpc.make(WS_METHODS.threadsAnswerVmTaskLimitRequest, {
+  payload: VmTaskLimitAnswerInput,
+  error: Schema.Union([VmTaskLimitRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadsUpdateVmAccessRpc = Rpc.make(WS_METHODS.threadsUpdateVmAccess, {
+  payload: VmAccessUpdateInput,
+  success: VmAccessView,
+  error: Schema.Union([VmAccessError, EnvironmentAuthorizationError]),
+});
+
+/** Opens the thread's VM in the user's Zed on the server's machine, over SSH. */
+const WsThreadsOpenVmInEditorRpc = Rpc.make(WS_METHODS.threadsOpenVmInEditor, {
+  payload: VmThreadInput,
+  success: Schema.Void,
+  error: Schema.Union([ThreadVmEditorError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -2156,6 +2243,12 @@ const WsGitPreparePullRequestThreadRpc = Rpc.make(WS_METHODS.gitPreparePullReque
 const WsVcsListRefsRpc = Rpc.make(WS_METHODS.vcsListRefs, {
   payload: VcsListRefsInput,
   success: VcsListRefsResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsVcsVmLocalChangesRpc = Rpc.make(WS_METHODS.vcsVmLocalChanges, {
+  payload: VcsVmLocalChangesInput,
+  success: VcsVmLocalChangesResult,
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
@@ -2312,6 +2405,11 @@ const WsPreviewStopLocalServerRpc = Rpc.make(WS_METHODS.previewStopLocalServer, 
 const WsSubscribeDiscoveredLocalServersRpc = Rpc.make(WS_METHODS.subscribeDiscoveredLocalServers, {
   payload: Schema.Struct({
     configuredUrls: Schema.optional(ConfiguredLocalServerUrls),
+    /**
+     * Lists what listens in this thread's VM instead, without waking it. Servers that don't
+     * advertise `vmServerPreviews` ignore it and list their own.
+     */
+    vmThreadId: Schema.optional(ThreadId),
   }),
   success: DiscoveredLocalServerList,
   error: EnvironmentAuthorizationError,
@@ -2791,6 +2889,31 @@ const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   stream: true,
 });
 
+/** The caller's own session, as `/api/auth/session` answers it, for routes without HTTP. */
+const WsAuthGetSessionRpc = Rpc.make(WS_METHODS.authGetSession, {
+  payload: Schema.Struct({}),
+  success: AuthSessionState,
+  error: Schema.Union([AuthAccessError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthRevokePairingLinkRpc = Rpc.make(WS_METHODS.authRevokePairingLink, {
+  payload: AuthRevokePairingLinkInput,
+  success: AuthPairingLinkRevokeResult,
+  error: Schema.Union([AuthAccessError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthRevokeClientRpc = Rpc.make(WS_METHODS.authRevokeClient, {
+  payload: AuthRevokeClientSessionInput,
+  success: AuthClientSessionRevokeResult,
+  error: Schema.Union([AuthAccessError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthRevokeOtherClientsRpc = Rpc.make(WS_METHODS.authRevokeOtherClients, {
+  payload: Schema.Struct({}),
+  success: AuthOtherClientSessionsRevokeResult,
+  error: Schema.Union([AuthAccessError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTelemetry, {
   payload: Schema.Struct({}),
   success: ResourceTelemetrySnapshot,
@@ -2869,6 +2992,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksPairLinkRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
+  WsServerGetSshKeyRpc,
+  WsServerRemoveVmSetupRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
   WsServerUninstallAcpRegistryManagedBinaryRpc,
@@ -2921,8 +3046,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
-  WsCloudGetRelayClientStatusRpc,
-  WsCloudInstallRelayClientRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,
@@ -3016,12 +3139,20 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsRefreshBranchRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
+  WsSubscribeVmStateRpc,
+  WsThreadsDeleteVmRpc,
+  WsThreadsStopVmRpc,
+  WsThreadsGetVmAccessRpc,
+  WsThreadsUpdateVmAccessRpc,
+  WsThreadsAnswerVmTaskLimitRequestRpc,
+  WsThreadsOpenVmInEditorRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,
   WsGitPreparePullRequestThreadRpc,
   WsVcsListRefsRpc,
+  WsVcsVmLocalChangesRpc,
   WsVcsCreateWorktreeRpc,
   WsVcsRemoveWorktreeRpc,
   WsVcsCreateRefRpc,
@@ -3064,6 +3195,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
+  WsAuthGetSessionRpc,
+  WsAuthRevokePairingLinkRpc,
+  WsAuthRevokeClientRpc,
+  WsAuthRevokeOtherClientsRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

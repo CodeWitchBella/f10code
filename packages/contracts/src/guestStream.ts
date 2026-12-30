@@ -31,7 +31,8 @@ export type GuestShareView = typeof GuestShareView.Type;
 
 /**
  * The shared thread as the owner's client gets it: `thread` carries the same stream items the
- * owner's thread subscription sends, starting with a snapshot on every (re)connect. `view` is the
+ * owner's thread subscription sends, without what is only the owner's (their folders, what a VM may
+ * reach, the text of file changes), starting with a snapshot on every (re)connect. `view` is the
  * share itself, sent first and again when it changes.
  */
 export const GuestStreamEvent = Schema.Union([

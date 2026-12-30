@@ -310,13 +310,9 @@ export function uploadTooLargeMessage(
   const { name } = file;
   const limit = maxUploadBytes / (1024 * 1024);
   const directLimit = PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES / (1024 * 1024 * 1024);
-  return indirectRoute === "t3-connect"
-    ? resolve(
-        msg`'${{ name }}' exceeds the ${{ limit }} MB attachment limit over T3 Connect. Connect over LAN or Tailscale to attach files up to ${{ directLimit }} GB.`,
-      )
-    : resolve(
-        msg`'${{ name }}' exceeds the ${{ limit }} MB attachment limit on this connection. Connect over LAN or Tailscale to attach files up to ${{ directLimit }} GB.`,
-      );
+  return resolve(
+    msg`'${{ name }}' exceeds the ${{ limit }} MB attachment limit on this connection. Connect over LAN or Tailscale to attach files up to ${{ directLimit }} GB.`,
+  );
 }
 
 /**

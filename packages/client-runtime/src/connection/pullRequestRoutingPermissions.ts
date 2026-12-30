@@ -44,9 +44,17 @@ function routeConnectionKey(
   routeProfile: ConnectionCatalogEntry["profile"],
 ): string | null {
   const entry = { profile: routeProfile };
-  if (target._tag === "RelayConnectionTarget")
-    return JSON.stringify([target._tag, target.environmentId]);
   const profile = Option.getOrNull(entry.profile);
+  if (target._tag === "RtcConnectionTarget") {
+    // The pinned keys name the environment; ntfy and mailbox are only how it is reached.
+    if (profile?._tag !== "RtcConnectionProfile") return null;
+    return JSON.stringify([
+      target._tag,
+      target.environmentId,
+      profile.rtc.keys.sig,
+      profile.rtc.keys.kem,
+    ]);
+  }
   if (target._tag === "SshConnectionTarget") {
     if (profile?._tag !== "SshConnectionProfile") return null;
     const { alias, hostname, username, port } = profile.target;

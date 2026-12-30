@@ -1,8 +1,9 @@
-export const normalizeHostname = (host: string): string =>
-  host
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "")
-    .replace(/\.+$/u, "");
+export const normalizeHostname = (host: string): string => {
+  const name = host.toLowerCase().replace(/^\[|\]$/g, "");
+  let end = name.length;
+  while (name[end - 1] === ".") end -= 1;
+  return name.slice(0, end);
+};
 
 const parseIpv4Address = (host: string): readonly number[] | null => {
   const parts = normalizeHostname(host).split(".").map(Number);
@@ -180,6 +181,89 @@ export const isPublicFaviconHost = (host: string): boolean => {
   if (ipv6PrefixMatches(ipv6, [0x2002, 0, 0, 0, 0, 0, 0, 0], 16)) return false;
   if (first === 0x3fff && (ipv6[1]! & 0xf000) === 0) return false;
   return true;
+};
+
+// `localhost`, and what Linux distributions call it in /etc/hosts.
+const LOOPBACK_NAME =
+  /^(?:(?:localhost[46]?|ip6-localhost|ip6-loopback)(?:\.localdomain[46]?)?|.*\.localhost)$/u;
+
+const WEB_SCHEME = /^(?:https?|wss?|ftp)$/iu;
+
+/** Whether a URL is plainly not a web one, without reading the megabytes a `data:` URL may hold. */
+const hasOtherScheme = (url: string): boolean => {
+  const scheme = /^([a-z][a-z\d+.-]*):/iu.exec(url)?.[1];
+  return scheme !== undefined && !WEB_SCHEME.test(scheme);
+};
+
+/** Whether a hostname in the form a URL parser returns names the device that opens it. */
+const isDeviceLoopbackHostname = (hostname: string): boolean => {
+  const host = normalizeHostname(hostname);
+  if (LOOPBACK_NAME.test(host) || host === "0.0.0.0") return true;
+  if (!host.includes(":")) return parseIpv4Address(host)?.[0] === 127;
+  const ipv6 = parseIpv6Address(host);
+  if (ipv6 === null) return true;
+  if (ipv6.slice(0, 5).some((part) => part !== 0)) return false;
+  if (ipv6[5] === 0) return ipv6[6] === 0 && ipv6[7]! <= 1;
+  return ipv6[5] === 0xffff && (ipv6[6]! >>> 8 === 127 || (ipv6[6] === 0 && ipv6[7] === 0));
+};
+
+/**
+ * What to call the address when `url` leads to the device opening it, or doesn't parse; else null.
+ * For URLs a VM's guest wrote, on platforms whose `URL` reads a host as the network stack does.
+ * `base` is what the link or element resolves against.
+ */
+export const deviceLoopbackAddress = (url: string, base?: string): string | null => {
+  if (hasOtherScheme(url)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url, base);
+  } catch {
+    return url;
+  }
+  return WEB_SCHEME.test(parsed.protocol.slice(0, -1)) && isDeviceLoopbackHostname(parsed.hostname)
+    ? parsed.host
+    : null;
+};
+
+// Whether a host is another machine however a network stack normalises it: plain ASCII, or an
+// international name that is no address or localhost with its other characters dropped.
+const isPlainlyRemoteHost = (host: string): boolean => {
+  if (host.length > 253) return false;
+  if (/^\[[\da-f:]+\]$/iu.test(host)) return !isDeviceLoopbackHostname(host);
+  const name = host.normalize("NFKC").toLowerCase().replaceAll("\u3002", ".");
+  const ascii = name.replace(/[^\0-\x7f]/gu, "");
+  if (name === "" || !/^[a-z\d._-]*$/u.test(ascii)) return false;
+  const labels = ascii.split(".").filter((label) => label !== "");
+  const last = labels.at(-1);
+  if (last === undefined) return ascii !== name;
+  if (!/^(?:0x[\da-f]*|\d+)$/u.test(last)) {
+    return !isDeviceLoopbackHostname(labels.join("."));
+  }
+  // Stacks disagree on short, octal and hex forms.
+  return (
+    /^(?:(?:0|[1-9]\d{0,2})(?:\.(?!$)|$)){4}$/u.test(host) &&
+    parseIpv4Address(host) !== null &&
+    !isDeviceLoopbackHostname(host)
+  );
+};
+
+/**
+ * `deviceLoopbackAddress` for React Native, whose `URL` reads a host differently from the stack
+ * that then loads it. So it also names every web address whose host isn't plainly another machine's.
+ */
+export const nativeDeviceLoopbackAddress = (url: string): string | null => {
+  if (hasOtherScheme(url)) return null;
+  const isWeb = /^(?:(?:https?|wss?|ftp):|[\\/]{2})/iu.test(url.replace(/[^\x21-\x7e]/gu, ""));
+  if (!isWeb) return null;
+  const authority = /^(?:(?:https?|wss?|ftp):)?\/\/([^\\/?#]*)(?:[/?#]|$)/iu.exec(url)?.[1];
+  if (authority === undefined) return url;
+  let address = authority.replace(/^[^@]*@/u, "");
+  try {
+    address = decodeURIComponent(address);
+  } catch {
+    return address;
+  }
+  return isPlainlyRemoteHost(address.replace(/:\d*$/u, "")) ? null : address;
 };
 
 export const isWildcardHost = (host: string | undefined): boolean =>

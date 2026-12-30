@@ -81,6 +81,10 @@ export const ServerInstallation = Schema.Union([
     launcher: InstalledPath,
     baseDir: InstalledPath,
   }),
+  // The `f10code-server` package, which apt updates.
+  Schema.Struct({ kind: Schema.Literal("deb") }),
+  // The desktop app's Flatpak, whose repository can lag behind the servers' feeds.
+  Schema.Struct({ kind: Schema.Literal("flatpak") }),
 ]);
 export type ServerInstallation = typeof ServerInstallation.Type;
 
@@ -206,6 +210,16 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   commandOutputStreaming: Schema.optionalKey(Schema.Boolean),
   /** Hosts headless Chromium tabs streamed over /api/preview-stream for clients without a local runtime. */
   serverBrowser: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Its browser opens the servers in a VM thread's VM. False where it can't be sandboxed; absent
+   * on older servers.
+   */
+  vmServerPreviews: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Answers `vcs.vmLocalChanges` and honors a launch's `localChanges`. Older servers drop the field
+   * and would start without the changes, so never send it there.
+   */
+  vmLocalChanges: Schema.optionalKey(Schema.Boolean),
   /** Server links to other environments (`PeerLink`) and its agents can work
       in them. Absent on servers from before linking, which clients must not
       offer linking for. */
@@ -239,8 +253,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Mints pairing codes that approve one agent sign-in at a set level (`AUTO-…`). */
   mcpApprovalCodes: Schema.optionalKey(Schema.Boolean),
   peerLinkPairingCodes: Schema.optionalKey(Schema.Boolean),
-  /** Agent sign-ins on its T3 Connect address are approved on the hosted app, without a code. */
-  mcpHostedApproval: Schema.optionalKey(Schema.Boolean),
   /** Server answers server.prepareTriage. */
   triage: Schema.optionalKey(Schema.Boolean),
   /** Server accepts `{ type: "once" }` scheduled tasks; older servers reject them on save. */
@@ -295,14 +307,12 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
   label: TrimmedNonEmptyString,
   platform: ExecutionEnvironmentPlatform,
   serverVersion: TrimmedNonEmptyString,
+  /** The release track this install follows; absent on servers whose version names it. */
+  releaseTrack: Schema.optionalKey(Schema.Literals(["latest", "nightly"])),
   orchestrationProtocolVersion: Schema.optionalKey(Schema.Int),
   /** Highest migration this server's database holds; absent on older servers. */
   databaseMigration: Schema.optionalKey(Schema.Int),
-  /**
-   * Whether this machine stays online all day, measured by the server from its own uptime.
-   * False marks a machine that is often offline, such as a laptop, so clients do not wait
-   * for it or report it as failing. Absent on older servers and until two days are measured.
-   */
+  /** Whether upstream's server measured this machine online all day. F10 Code's never sends it. */
   alwaysOn: Schema.optionalKey(Schema.Boolean),
   capabilities: ExecutionEnvironmentCapabilities,
 });

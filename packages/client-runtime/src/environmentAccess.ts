@@ -4,15 +4,12 @@ import {
   type AuthAccessSnapshot,
   type AuthClientMetadata,
   type AuthClientSession,
-  type AuthConnectDevice,
-  type AuthConnectDeviceRequest,
   AuthDiagnosticsReadScope,
   type AuthEnvironmentScope,
   AuthFilesystemReadScope,
   type AuthGrantScope,
   AuthOrchestrationReadScope,
   type AuthPairingLink,
-  AuthRelayConfigureScope,
   type AuthSessionState,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
@@ -32,18 +29,15 @@ import * as DateTime from "effect/DateTime";
 import { mSource, msg, part as gtPart, plural, type M } from "gt-i18n";
 
 import type { ConnectionCatalogEntry } from "./connection/catalog.ts";
-import type { PreparedConnection } from "./connection/model.ts";
+import { DIRECT_CONNECTIONS } from "./connection/directConnections.ts";
+import { isGatewayTarget, type PreparedConnection } from "./connection/model.ts";
 import {
   addressLabelText,
   connectionRoutes,
   directAddressKind,
   isLearned,
   routeHttpBaseUrl,
-  T3_CONNECT_NAME,
 } from "./connection/routes.ts";
-
-// Sessions T3 Connect minted for a device signed in to the linked account.
-const CLOUD_CONNECT_SESSION_SUBJECT = "cloud-connect";
 
 export interface AccessPairingLink {
   readonly id: string;
@@ -52,7 +46,6 @@ export interface AccessPairingLink {
   readonly label?: string;
   readonly createdAt: string;
   readonly expiresAt: string;
-  readonly connectDeviceRequest?: AuthConnectDeviceRequest;
 }
 
 export interface AccessClientSession {
@@ -68,6 +61,8 @@ export interface AccessClientSession {
   readonly current: boolean;
   /** See `AuthClientSession`. */
   readonly proofKeyThumbprint?: string;
+  /** See `AuthClientSession`. */
+  readonly transport?: "rtc" | undefined;
 }
 
 /** Newest first. */
@@ -116,21 +111,14 @@ function toAccessClientSession(clientSession: AuthClientSession): AccessClientSe
 
 export interface EnvironmentAccessLists {
   readonly pairingLinks: ReadonlyArray<AccessPairingLink>;
-  /** T3 Connect devices waiting for approval, which are listed apart from pairing links. */
-  readonly connectDeviceRequests: ReadonlyArray<AccessPairingLink>;
   readonly clientSessions: ReadonlyArray<AccessClientSession>;
-  /** Null on older servers, which cannot hold devices for approval. */
-  readonly connectDevices: ReadonlyArray<AuthConnectDevice> | null;
 }
 
 /** An environment's access snapshot in the order clients list it. */
 export function environmentAccessLists(snapshot: AuthAccessSnapshot): EnvironmentAccessLists {
-  const links = sortPairingLinks(snapshot.pairingLinks.map(toAccessPairingLink));
   return {
-    pairingLinks: links.filter((link) => link.connectDeviceRequest === undefined),
-    connectDeviceRequests: links.filter((link) => link.connectDeviceRequest !== undefined),
+    pairingLinks: sortPairingLinks(snapshot.pairingLinks.map(toAccessPairingLink)),
     clientSessions: sortClientSessions(snapshot.clientSessions.map(toAccessClientSession)),
-    connectDevices: snapshot.connectDevices ?? null,
   };
 }
 
@@ -181,47 +169,18 @@ export const isClientSessionLive = (
   session: Pick<AccessClientSession, "current" | "connected">,
 ): boolean => session.current || session.connected;
 
-/**
- * Whether "revoke all others" has anything to revoke: another session, or an approved T3 Connect
- * device, which can sign in again without one. The server spares only the device whose key signed
- * the asking session. Null lists, or a null key, are unknown, and then a revoke is offered.
- */
-export function canRevokeOtherClients(
-  lists: Pick<EnvironmentAccessLists, "clientSessions" | "connectDevices"> | null,
-  deviceKey: string | null,
-): boolean {
-  if (lists === null || lists.clientSessions.some((session) => !session.current)) return true;
-  const signed = lists.clientSessions.some(({ method }) => method === "dpop-access-token");
-  const keptKey = signed ? deviceKey : null;
-  return lists.connectDevices?.some((device) => device.proofKeyThumbprint !== keptKey) ?? false;
-}
-
-export const isConnectClientSession = (session: Pick<AccessClientSession, "subject">): boolean =>
-  session.subject === CLOUD_CONNECT_SESSION_SUBJECT;
-
-/**
- * Whether "revoke all others" cuts off T3 Connect devices, which may sign straight back in. While
- * the lists are unknown, it may.
- */
-export function revokesConnectDevices(
-  lists: Pick<EnvironmentAccessLists, "clientSessions" | "connectDevices"> | null,
-): boolean {
-  return (
-    lists === null ||
-    (lists.connectDevices?.length ?? 0) > 0 ||
-    lists.clientSessions.some((session) => !session.current && isConnectClientSession(session))
-  );
-}
+/** Whether "revoke all others" has anything to revoke. Null lists are unknown, and then it is offered. */
+export const canRevokeOtherClients = (
+  lists: Pick<EnvironmentAccessLists, "clientSessions"> | null,
+): boolean => lists === null || lists.clientSessions.some((session) => !session.current);
 
 /**
  * Shown before a revoke, which ends every session of the client's device key when it has one.
- * `deviceKey` is this device's own, null while unknown. `approvalRequired` is the host's setting,
- * undefined on older servers.
+ * `deviceKey` is this device's own, null while unknown.
  */
 export function revokeClientConsequence(
-  session: Pick<AccessClientSession, "subject" | "method" | "proofKeyThumbprint">,
+  session: Pick<AccessClientSession, "method" | "proofKeyThumbprint">,
   deviceKey: string | null,
-  approvalRequired: boolean | undefined,
   resolve: M = mSource,
 ): string {
   const { proofKeyThumbprint } = session;
@@ -237,12 +196,7 @@ export function revokeClientConsequence(
         ? // An older host doesn't say which sessions share a device.
           [resolve(msg("Its other sessions here can end too."))]
         : [];
-  const returns = !isConnectClientSession(session)
-    ? msg("It needs a new pairing link to connect again.")
-    : approvalRequired === true
-      ? msg("It needs approval to connect again.")
-      : msg("It can sign back in through T3 Connect, because approval is off.");
-  return [...scope, resolve(returns)].join(" ");
+  return [...scope, resolve(msg("It needs a new pairing link to connect again."))].join(" ");
 }
 
 /** Why an environment's access cannot be shown or changed from here, or null when it can. */
@@ -293,7 +247,6 @@ export function pairingLinkUnavailableMessage(
 }
 
 export function revokedOtherClientsMessage(count: number, resolve: M = mSource): string {
-  // Only sessions are counted, and an approved device can be revoked without having one.
   if (count === 0) return resolve(msg("Revoked access for all other devices"));
   return count === 1
     ? resolve(msg("Revoked 1 other client"))
@@ -378,7 +331,6 @@ export function pairingScopeHint(scope: AuthGrantScope, resolve: M = mSource): s
   switch (scope) {
     case AuthTerminalOperateScope:
       return resolve(msg("Can read and change files"));
-    case AuthRelayConfigureScope:
     case AuthAccessWriteScope:
       return resolve(msg("Can let other devices in"));
     default:
@@ -392,8 +344,6 @@ export function pairingScopeWarning(scope: AuthGrantScope, resolve: M = mSource)
       return resolve(
         msg("Terminal commands can read or change files within the server account’s permissions."),
       );
-    case AuthRelayConfigureScope:
-      return resolve(msg("This client can change who can issue pairing credentials."));
     case AuthAccessWriteScope:
       return resolve(msg("This client can create or revoke access for other devices."));
     default:
@@ -462,13 +412,16 @@ export function resolveDirectPairingUrl(endpointUrl: string, credential: string)
   return setPairingTokenOnUrl(url, credential).toString();
 }
 
-/** The hosted app's pairing URL, or null for an address it cannot reach: it is served over HTTPS. */
+/**
+ * The hosted app's pairing URL, or null for an address it cannot reach: it is served over HTTPS, and
+ * pairs with other machines' addresses only while direct connections are on.
+ */
 export function resolveHostedPairingUrl(
   endpointUrl: string,
   credential: string,
   hostedAppUrl: string,
 ): string | null {
-  if (new URL(endpointUrl).protocol !== "https:") {
+  if (!DIRECT_CONNECTIONS || new URL(endpointUrl).protocol !== "https:") {
     return null;
   }
   const url = new URL("/pair", hostedAppUrl);
@@ -492,7 +445,7 @@ export function resolveAdvertisedEndpointPairingUrl(
 
 /** Whether `url` names the same machine on another device, rather than that device itself. */
 function namesThisMachineElsewhere(url: URL): boolean {
-  // The packaged desktop window loads from t3code://app, which no other device can open.
+  // The packaged desktop window loads from f10code://app, which no other device can open.
   if (
     (url.protocol !== "http:" && url.protocol !== "https:") ||
     isLocalLoopbackHost(url.hostname) ||
@@ -594,40 +547,37 @@ export function selectPairingShareOption<
 }
 
 /**
- * Where another device can reach an environment this client is only connected to, for clients that
- * do not run on its machine. The address in use comes first, since it answers right now; then what
- * the server reports, what the user paired, and its T3 Connect address. Addresses that would name
- * the other device itself are left out, so the list can be empty.
+ * Where another device can reach an environment this client is only connected to: the address in
+ * use first, since it answers right now, then what the server reports and what the user paired.
+ * Empty when all of them name the other device itself, for a gateway's environment, which makes its
+ * own encrypted links, and while other machines may not be reached directly.
  */
 export function connectedPairingEndpoints(
   input: {
     readonly entry: ConnectionCatalogEntry;
     readonly directEndpoints: ReadonlyArray<ServerDirectEndpoint> | undefined;
     readonly prepared: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null;
-    readonly connectHttpBaseUrl: string | undefined;
   },
   resolve: M = mSource,
+  directConnections = DIRECT_CONNECTIONS,
 ): ReadonlyArray<AdvertisedEndpoint> {
   const { prepared } = input;
+  if (
+    !directConnections ||
+    isGatewayTarget(input.entry.target) ||
+    (prepared !== null && isGatewayTarget(prepared.target))
+  ) {
+    return [];
+  }
   const reported = input.directEndpoints ?? [];
   const candidates = [
-    ...(prepared === null
-      ? []
-      : [
-          {
-            httpBaseUrl: prepared.httpBaseUrl,
-            relay: prepared.target._tag === "RelayConnectionTarget",
-          },
-        ]),
-    ...reported.map(({ httpBaseUrl }) => ({ httpBaseUrl, relay: false })),
+    ...(prepared === null ? [] : [prepared.httpBaseUrl]),
+    ...reported.map(({ httpBaseUrl }) => httpBaseUrl),
     // Learned routes repeat what the server reported, possibly on a network it has since left.
     ...connectionRoutes(input.entry).flatMap((route) => {
       const httpBaseUrl = isLearned(route) ? null : routeHttpBaseUrl(route);
-      return httpBaseUrl === null ? [] : [{ httpBaseUrl, relay: false }];
+      return httpBaseUrl === null ? [] : [httpBaseUrl];
     }),
-    ...(input.connectHttpBaseUrl === undefined
-      ? []
-      : [{ httpBaseUrl: input.connectHttpBaseUrl, relay: true }]),
   ];
   const tailnetOrigins = new Set(
     reported.flatMap(({ kind, httpBaseUrl }) =>
@@ -635,15 +585,15 @@ export function connectedPairingEndpoints(
     ),
   );
   const endpoints = new Map<string, AdvertisedEndpoint>();
-  for (const { httpBaseUrl, relay } of candidates) {
+  for (const httpBaseUrl of candidates) {
     const url = parseUrl(httpBaseUrl);
     if (url === null || endpoints.has(url.origin) || !namesThisMachineElsewhere(url)) continue;
-    const kind = relay ? "public" : directAddressKind(url.hostname, tailnetOrigins.has(url.origin));
+    const kind = directAddressKind(url.hostname, tailnetOrigins.has(url.origin));
     endpoints.set(
       url.origin,
       createAdvertisedEndpoint({
         id: `connected:${url.origin}`,
-        label: relay ? T3_CONNECT_NAME : addressLabelText(kind, httpBaseUrl, resolve),
+        label: addressLabelText(kind, httpBaseUrl, resolve),
         provider: { id: "connected", label: "connected", kind: "core", isAddon: false },
         httpBaseUrl,
         reachability: kind === "tailnet" || kind === "vpn" ? "private-network" : kind,

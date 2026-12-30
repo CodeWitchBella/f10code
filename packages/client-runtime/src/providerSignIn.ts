@@ -114,14 +114,16 @@ export function providerAccountStatus(
   );
 }
 
-/** What signing out reaches beyond T3 Code, for a login the provider shares with its own CLI. */
+/** What else signing out does: it reaches a login shared with the provider's CLI, or deletes a saved token. */
 export const providerSignOutNote = (
-  provider: Pick<ServerProvider, "driver">,
+  provider: Pick<ServerProvider, "driver" | "auth">,
   environment: string,
 ): Msg | string | null =>
-  provider.driver === "githubCopilot"
-    ? msg`This also signs out Copilot in the terminal and every other GitHub Copilot provider that uses this login on ${{ environment }}.`
-    : null;
+  provider.auth.type === "oauthToken"
+    ? msg("This deletes the saved token.")
+    : provider.driver === "githubCopilot"
+      ? msg`This also signs out Copilot in the terminal and every other GitHub Copilot provider that uses this login on ${{ environment }}.`
+      : null;
 
 /**
  * Why an account the provider borrows from another program can't be signed out. T3 Code ignores

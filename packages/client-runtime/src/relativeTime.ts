@@ -163,17 +163,6 @@ export const updatedAgo = ({ unit, count }: ElapsedUnit): string | Msg =>
     },
   )}`;
 
-export const requestedAgo = ({ unit, count }: ElapsedUnit): string | Msg =>
-  msg`Requested ${select(
-    { unit },
-    {
-      now: "just now",
-      minutes: part`${{ count }}m ago`,
-      hours: part`${{ count }}h ago`,
-      other: part`${{ count }}d ago`,
-    },
-  )}`;
-
 export const askedAgo = ({ unit, count }: ElapsedUnit): string | Msg =>
   msg`asked ${select(
     { unit },

@@ -392,22 +392,6 @@ export function resolveTelemetryStatus(input: {
   return { effectiveTier: configuredTier, configuredTier };
 }
 
-/** Relay traces follow the telemetry tier, and the OTel SDK kill switches also stop them. */
-export const isRelayTracingEnabled = (
-  env: Readonly<Record<string, string | undefined>>,
-  telemetry?: Omit<Parameters<typeof resolveTelemetryStatus>[0], "env">,
-) =>
-  Config.all(sdkFlags).pipe(
-    Effect.map(
-      ({ t3, spec }) =>
-        resolveTelemetryStatus({ env, ...telemetry }).effectiveTier !== "off" &&
-        !(t3.value ?? spec.value ?? false),
-    ),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
-    Effect.orDie,
-    Effect.runSync,
-  );
-
 export type SignalName = "traces" | "metrics" | "logs";
 
 export interface SignalEndpoint {
@@ -446,13 +430,15 @@ export const resolveSignalEndpoint = (
     Off: () => undefined,
     Unset: (): SignalEndpoint | undefined => {
       const settingsUrl = blankAsUnset(fallback.settingsUrl);
-      // The desktop forwards the saved setting as its bootstrap URL, so only a differing one is
-      // the desktop's own.
+      // The desktop gives a WSL server the URL saved on Windows.
       const url = blankAsUnset(fallback.bootstrapUrl) ?? settingsUrl;
       if (url === undefined) return undefined;
-      if (url !== settingsUrl) return { url, export: t3.export, source: "bootstrap" };
       // A saved endpoint is not the operator's, so it does not get their T3CODE_OTLP_HEADERS.
-      return { url, export: { ...t3.export, headers: undefined }, source: "settings" };
+      return {
+        url,
+        export: { ...t3.export, headers: undefined },
+        source: url === settingsUrl ? "settings" : "bootstrap",
+      };
     },
   });
 };

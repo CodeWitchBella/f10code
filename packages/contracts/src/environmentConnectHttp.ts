@@ -1,20 +1,10 @@
-// The part of an environment's HTTP API the relay calls. It stays apart from environmentHttp.ts
-// because the relay Worker evaluates everything it imports at startup, under a CPU limit.
+// Upstream shares these errors with its relay. This fork has no relay, so only the errors are left.
 import * as Schema from "effect/Schema";
-import * as HttpApi from "effect/http-api/HttpApi";
-import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
-import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpServerRespondable from "effect/http/HttpServerRespondable";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { AuthEnvironmentScope } from "./auth.ts";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
-import {
-  RelayCloudEnvironmentHealthRequest,
-  RelayCloudMintCredentialRequest,
-  RelayEnvironmentHealthResponse,
-  RelayEnvironmentMintResponse,
-} from "./relay.ts";
 
 export class EnvironmentScopeRequiredError extends Schema.TaggedError<EnvironmentScopeRequiredError>()(
   "EnvironmentScopeRequiredError",
@@ -94,39 +84,3 @@ export class EnvironmentHttpConflictError extends Schema.TaggedError<Environment
     return HttpServerResponse.schemaJson(EnvironmentHttpConflictError)(this, { status: 409 });
   }
 }
-
-export const EnvironmentHttpCloudErrors = [
-  EnvironmentHttpBadRequestError,
-  EnvironmentHttpUnauthorizedError,
-  EnvironmentHttpForbiddenError,
-  EnvironmentHttpConflictError,
-  EnvironmentHttpInternalServerError,
-  EnvironmentScopeRequiredError,
-] as const;
-
-export const EnvironmentConnectHealthEndpoint = HttpApiEndpoint.post(
-  "health",
-  "/api/t3-connect/health",
-  {
-    payload: RelayCloudEnvironmentHealthRequest,
-    success: RelayEnvironmentHealthResponse,
-    error: EnvironmentHttpCloudErrors,
-  },
-);
-
-export const EnvironmentConnectMintCredentialEndpoint = HttpApiEndpoint.post(
-  "t3MintCredential",
-  "/api/t3-connect/mint-credential",
-  {
-    payload: RelayCloudMintCredentialRequest,
-    success: RelayEnvironmentMintResponse,
-    error: EnvironmentHttpCloudErrors,
-  },
-);
-
-/** The client view of those endpoints; servers implement them through `EnvironmentHttpApi`. */
-export class EnvironmentConnectHttpClientApi extends HttpApi.make("environment").add(
-  HttpApiGroup.make("connect")
-    .add(EnvironmentConnectHealthEndpoint)
-    .add(EnvironmentConnectMintCredentialEndpoint),
-) {}

@@ -121,7 +121,7 @@ export function worktreeSetupStageLabel(id: WorktreeSetupStageId): string {
     case "submodules":
       return "Init submodules";
     case "setup-script":
-      return "Run setup script";
+      return "Run action on creation";
     case "agent":
       return "Start agent";
   }

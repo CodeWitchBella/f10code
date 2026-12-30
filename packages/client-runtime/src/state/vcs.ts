@@ -7,7 +7,6 @@ import type {
   VcsStatusSubscriptionInput,
 } from "@t3tools/contracts/git";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -16,6 +15,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
@@ -32,7 +32,7 @@ import {
   refreshVcsBranch,
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
-import { type AtomCommand, followStreamInEnvironment, runAtomCommand } from "./runtime.ts";
+import { followStreamInEnvironment } from "./runtime.ts";
 import { vcsCommandConcurrency, vcsCommandScheduler } from "./vcsCommandScheduler.ts";
 import {
   invalidateCachedVcsRefs,
@@ -40,10 +40,27 @@ import {
   vcsRefsCacheStateAtom,
   withVcsRefsPersistenceLock,
 } from "./vcsRefInvalidation.ts";
+import { refusedFolderLaunchesAtom } from "./refusedFolderLaunches.ts";
 import * as VcsStatuses from "./vcsStatuses.ts";
 
 // Share freshness across search and pagination keys, but keep it local to this registry.
 const serverRefsRevisionAtom = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
+const refsRevisionKey = (environmentId: EnvironmentId, cwd: string) =>
+  `${environmentId.length}:${environmentId}${cwd}`;
+
+interface SeenRefs {
+  readonly revision: number | undefined;
+  readonly headSha: string | undefined;
+  readonly refName: string | null;
+}
+
+// Outlives the status stream, which ends before the lists do: a commit made in between still counts.
+const seenRefsAtom = Atom.family((_key: string) =>
+  Atom.make<SeenRefs | null>(null).pipe(Atom.keepAlive),
+);
+
+// Counts the finished refreshes of a folder's status, also those that found nothing new.
+const statusRefreshesAtom = Atom.family((_key: string) => Atom.make(0).pipe(Atom.keepAlive));
 
 type VcsRefsTarget = {
   readonly environmentId: EnvironmentId;
@@ -64,10 +81,14 @@ function canUseVcsRefsCache(input: VcsListRefsInput): boolean {
     input.query === undefined &&
     input.cursor === undefined &&
     input.includeMatchingRemoteRefs === undefined &&
-    input.refKind === undefined &&
+    (input.refKind === undefined || input.refKind === "vm") &&
     input.limit === OFFLINE_BRANCH_LIST_LIMIT
   );
 }
+
+/** Where a list is kept: a folder's own branches and those a VM can start on differ. */
+const vcsRefsCacheCwd = (input: VcsListRefsInput) =>
+  input.refKind === "vm" ? `${input.cwd}#vm` : input.cwd;
 
 const commitVcsRefsRefresh = Effect.fn("CachedVcsRefsState.commitRefresh")(function* (
   registry: AtomRegistry.AtomRegistry,
@@ -146,7 +167,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
   const useCache = canUseVcsRefsCache(input);
   const cached =
     useCache && persistedCacheReadable
-      ? yield* cache.loadVcsRefs(environmentId, input.cwd).pipe(
+      ? yield* cache.loadVcsRefs(environmentId, vcsRefsCacheCwd(input)).pipe(
           Effect.catch((error) =>
             Effect.logWarning("Could not load cached Git refs.").pipe(
               Effect.annotateLogs({
@@ -160,9 +181,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
         )
       : Option.none<VcsListRefsResult>();
   const refresh = Effect.fn("CachedVcsRefsState.refresh")(function* () {
-    const revisionAtom = serverRefsRevisionAtom(
-      `${environmentId.length}:${environmentId}${input.cwd}`,
-    );
+    const revisionAtom = serverRefsRevisionAtom(refsRevisionKey(environmentId, input.cwd));
     const bypassServerSnapshot =
       expectedRevision !== undefined &&
       registry !== undefined &&
@@ -171,7 +190,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
       WS_METHODS.vcsListRefs,
       bypassServerSnapshot ? { ...input, refresh: true } : input,
     ).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
-    const persist = cache.saveVcsRefs(environmentId, input.cwd, refs).pipe(
+    const persist = cache.saveVcsRefs(environmentId, vcsRefsCacheCwd(input), refs).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Could not persist cached Git refs.").pipe(
           Effect.annotateLogs({
@@ -188,7 +207,7 @@ export const makeCachedVcsRefsChanges = Effect.fn("CachedVcsRefsState.makeChange
     }
     const committed = yield* commitVcsRefsRefresh(registry, cache, {
       environmentId,
-      cwd: input.cwd,
+      cwd: vcsRefsCacheCwd(input),
       refs,
       expectedRevision,
       persist: useCache,
@@ -262,33 +281,59 @@ function cachedVcsRefsChanges(
   );
 }
 
-// A background fetch moves refs without any client command, so lists already open reload on it.
-const reloadRefsWhenRevisionMoves =
+// A background fetch, or a commit or checkout made outside the app, moves refs without any client
+// command, so lists already open reload on it.
+const reloadRefsWhenTheyMove =
   (environmentId: EnvironmentId, cwd: string) =>
   <E, R>(statuses: Stream.Stream<VcsStatusResult, E, R>) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const registry = yield* AtomRegistry.AtomRegistry;
-        let started = false;
-        let seen: number | undefined;
+        const seenAtom = seenRefsAtom(refsRevisionKey(environmentId, cwd));
         return statuses.pipe(
-          Stream.tap((status) => {
-            const previous = seen;
-            seen = status.refsRevision ?? previous;
-            // A status cached before any poll has no revision, so the first one can follow a fetch.
-            const moved = started && seen !== previous;
-            started = true;
-            return moved ? invalidateCachedVcsRefs(registry, { environmentId, cwd }) : Effect.void;
-          }),
+          Stream.tap((status) =>
+            // Uninterruptible: a move noted as seen must reach the lists even if its reader leaves.
+            Effect.uninterruptible(
+              Effect.suspend(() => {
+                const previous = registry.get(seenAtom);
+                const seen = {
+                  revision: status.refsRevision ?? previous?.revision,
+                  headSha: status.headSha ?? previous?.headSha,
+                  refName: status.refName,
+                };
+                registry.set(seenAtom, seen);
+                // A status cached before any poll has no revision, so the first one can follow a fetch.
+                return previous !== null &&
+                  (seen.revision !== previous.revision ||
+                    seen.headSha !== previous.headSha ||
+                    seen.refName !== previous.refName)
+                  ? invalidateCachedVcsRefs(registry, { environmentId, cwd })
+                  : Effect.void;
+              }),
+            ),
+          ),
         );
       }),
     );
+
+export interface VmBranchState {
+  /** The remote itself said that it doesn't have the branch. */
+  readonly missing: boolean;
+  /** Commits only on the user's own branch of that name. */
+  readonly unpushedCommits: number;
+  /** The project folder has the branch checked out, with changed or untracked files. */
+  readonly uncommittedChanges: boolean;
+}
 
 export function createVcsEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     EnvironmentRegistry | Persistence.EnvironmentCacheStore | VcsStatuses.VcsStatuses | R,
     E
   >,
+  options: {
+    /** Changes when the user returns to the app, for clients that then refresh no Git status. */
+    readonly returnsAtom?: Atom.Atom<number>;
+  } = {},
 ) {
   /**
    * One flat family on purpose: families hold entries via WeakRef, so a nested
@@ -316,6 +361,65 @@ export function createVcsEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly input: VcsListRefsInput;
   }) => listRefsFamily(JSON.stringify([target.environmentId, target.input]));
+  const vmBranchState = Atom.family((key: string) => {
+    const [environmentId, cwd, branch] = JSON.parse(key) as [EnvironmentId, string, string];
+    const input = { cwd, query: branch, refKind: "vm" as const, limit: 1 };
+    // With the remote, since a push made outside the app shows only through the server's poll of it.
+    const folderStatus = statusReader(JSON.stringify([{ environmentId, cwd }]));
+    const refsState = vcsRefsCacheStateAtom({ environmentId });
+    const loadedRevision = serverRefsRevisionAtom(refsRevisionKey(environmentId, cwd));
+    return Atom.make((get): VmBranchState | null => {
+      const status = AsyncResult.getOrElse(get(folderStatus), () => null);
+      const uncommittedChanges = status?.refName === branch && status.hasWorkingTreeChanges;
+      const read = (fetch: boolean) => {
+        const target = { environmentId, input: fetch ? { ...input, fetch } : input };
+        return AsyncResult.getOrElse(get(listRefs(target)), () => null);
+      };
+      const stateOf = (listed: VcsListRefsResult): VmBranchState | null => {
+        const ref = listed.refs.find(({ name }) => name === branch);
+        if (ref !== undefined) {
+          return { missing: false, unpushedCommits: ref.unpushedCommits ?? 0, uncommittedChanges };
+        }
+        return listed.queryMissing === true
+          ? { missing: true, unpushedCommits: 0, uncommittedChanges }
+          : null;
+      };
+      const listed = read(false);
+      // A commit ends the uncommitted changes before the list that counts it has reloaded.
+      const reloading = get(refsState).revision > get(loadedRevision);
+      const shown = Option.getOrNull(get.self<VmBranchState | null>());
+      if (reloading && shown !== null) return shown;
+      if (listed === null) return null;
+      // Only a fetch tells a branch pushed since the last one from one that isn't there.
+      const known = stateOf(listed);
+      if (known !== null) return known;
+      const fetched = read(true);
+      return fetched === null ? null : stateOf(fetched);
+    }).pipe(Atom.withLabel(`environment-data:vcs:vm-branch-state:${key}`));
+  });
+  const vmLocalChanges = Atom.family((key: string) => {
+    const [environmentId, cwd] = JSON.parse(key) as [EnvironmentId, string];
+    const folderStatus = statusReader(JSON.stringify([{ environmentId, cwd }]));
+    const refusedLaunches = refusedFolderLaunchesAtom(environmentId);
+    const read = runtime.atom((get) => {
+      // Asked again whenever the folder's files or the repository's branches change. The status
+      // shows a new folder as one entry, whatever is in it, so also when it may have missed one.
+      get(folderStatus);
+      get(vcsRefsCacheStateAtom({ environmentId }));
+      get(statusRefreshesAtom(refsRevisionKey(environmentId, cwd)));
+      if (options.returnsAtom !== undefined) get(options.returnsAtom);
+      const refusals = get(refusedLaunches);
+      return followStreamInEnvironment(
+        environmentId,
+        Stream.fromEffect(request(WS_METHODS.vcsVmLocalChanges, { cwd })),
+      ).pipe(Stream.map((state) => ({ state, refusals })));
+    });
+    return Atom.make((get) => {
+      const answer = AsyncResult.getOrElse(get(read), () => null);
+      // Unknown until the next answer: sent again, the refused state would only be refused again.
+      return answer?.refusals === get(refusedLaunches) ? answer.state : null;
+    }).pipe(Atom.withLabel(`environment-data:vcs:vm-local-changes:${key}`));
+  });
   // One shared stream per checkout, so a reader in another mode shows its last status at once.
   const checkoutStatus = Atom.family((key: string) => {
     const [environmentId, cwd] = JSON.parse(key) as [EnvironmentId, string];
@@ -325,7 +429,7 @@ export function createVcsEnvironmentAtoms<R, E>(
           Effect.map(VcsStatuses.VcsStatuses, (statuses) =>
             statuses
               .checkout({ environmentId, cwd })
-              .pipe(reloadRefsWhenRevisionMoves(environmentId, cwd)),
+              .pipe(reloadRefsWhenTheyMove(environmentId, cwd)),
           ),
         ),
       )
@@ -383,16 +487,43 @@ export function createVcsEnvironmentAtoms<R, E>(
       target: VcsRefsTarget,
       registry: AtomRegistry.AtomRegistry,
       exit: Exit.Exit<VcsRefreshStatusResponse, unknown>,
-    ) => (Exit.isSuccess(exit) ? Effect.void : invalidateRefs(target, registry)),
+    ) =>
+      Effect.suspend(() => {
+        const key = refsRevisionKey(target.environmentId, target.input.cwd);
+        registry.update(statusRefreshesAtom(key), (count) => count + 1);
+        return Exit.isSuccess(exit) ? Effect.void : invalidateRefs(target, registry);
+      }),
   };
 
   return {
     listRefs,
+    /** Whether the VM of a new thread would get a branch, null until that is known. */
+    vmBranchState: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly cwd: string;
+      readonly branch: string;
+    }) => vmBranchState(JSON.stringify([target.environmentId, target.cwd, target.branch])),
+    /** What of the project folder a new VM thread could bring; null until the server has answered. */
+    vmLocalChanges: (target: { readonly environmentId: EnvironmentId; readonly cwd: string }) =>
+      vmLocalChanges(JSON.stringify([target.environmentId, target.cwd])),
+    // For a queued launch that was refused: nothing on screen follows its project folder.
+    readVmLocalChanges: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:read-vm-local-changes",
+      tag: WS_METHODS.vcsVmLocalChanges,
+    }),
     // An uncached read for decisions that must match the repository now, not
     // the persisted list a picker renders from.
     readRefs: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:vcs:read-refs",
       tag: WS_METHODS.vcsListRefs,
+    }),
+    // Asks the remote for its branches, so a list already open shows what changed there.
+    refreshVmBranches: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:vcs:refresh-vm-branches",
+      tag: WS_METHODS.vcsListRefs,
+      execute: ({ cwd }: { readonly cwd: string }) =>
+        request(WS_METHODS.vcsListRefs, { cwd, refKind: "vm", fetch: true, limit: 1 }),
+      onSuccess: invalidateRefs,
     }),
     branch: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:vcs:branch",
@@ -507,59 +638,3 @@ export * from "./vcsRef.ts";
 export * from "./vcsStatusRevalidation.ts";
 export { type VcsStatusError, type VcsStatusTarget } from "./vcsStatuses.ts";
 export * as VcsStatuses from "./vcsStatuses.ts";
-
-/**
- * Whether a ref with exactly this name exists in the checkout, for a base branch a draft carries
- * to another machine. Null when the machine could not answer.
- */
-export async function readRefExists<E>(
-  registry: AtomRegistry.AtomRegistry,
-  readRefs: AtomCommand<
-    { readonly environmentId: EnvironmentId; readonly input: VcsListRefsInput },
-    VcsListRefsResult,
-    E
-  >,
-  target: { readonly environmentId: EnvironmentId; readonly cwd: string; readonly name: string },
-): Promise<boolean | null> {
-  const signal = AbortSignal.timeout(5_000);
-  let cursor: number | undefined;
-  do {
-    const page = await runAtomCommand(
-      registry,
-      readRefs,
-      {
-        environmentId: target.environmentId,
-        input: {
-          cwd: target.cwd,
-          query: target.name.slice(0, 256),
-          includeMatchingRemoteRefs: true,
-          // Only a refresh confirms a ref created outside T3 Code since the last listing.
-          refresh: cursor === undefined,
-          ...(cursor === undefined ? {} : { cursor }),
-        },
-      },
-      { signal, reportFailure: false },
-    );
-    if (page._tag !== "Success") return null;
-    if (page.value.refs.some((ref) => ref.name === target.name)) return true;
-    cursor = page.value.nextCursor ?? undefined;
-  } while (cursor !== undefined);
-  return false;
-}
-
-/** Call on each edit of a draft that will start in a new worktree, so it is ready on send. */
-export function createWorktreeWhileTyping(
-  registry: AtomRegistry.AtomRegistry,
-  vcs: Pick<ReturnType<typeof createVcsEnvironmentAtoms>, "createWorktreeAhead">,
-  config: Pick<ServerConfig, "environment" | "settings"> | null | undefined,
-  project: { environmentId: EnvironmentId; workspaceRoot: string } | null | undefined,
-  refName: string | null | undefined,
-  startFromOrigin: boolean,
-): void {
-  const on =
-    config?.settings.fastWorktreeCheckout && config.environment.capabilities.createWorktreeAhead;
-  if (!on || !project || !refName) return;
-  const input = { cwd: project.workspaceRoot, refName, startFromOrigin, path: null, ahead: true };
-  const target = { environmentId: project.environmentId, input };
-  void runAtomCommand(registry, vcs.createWorktreeAhead, target, { reportFailure: false });
-}

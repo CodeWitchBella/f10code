@@ -1,12 +1,13 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 
+import { type GuestThread, guestAccessLoss } from "./guestShare.ts";
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export function planProjectRemoval<
-  Thread extends Pick<EnvironmentThreadShell, "id" | "environmentId" | "projectId" | "lineage">,
+  Thread extends Pick<EnvironmentThreadShell, "projectId"> & GuestThread,
 >(
   options: {
     readonly members: ReadonlyArray<
@@ -83,6 +84,10 @@ export function planProjectRemoval<
             msg("Any archived threads are deleted from T3 Code. Provider sessions are kept."),
           ),
         ]),
+    resolve(
+      msg("Any VMs of these threads are deleted too, with everything in them that isn't pushed."),
+    ),
+    ...(guestAccessLoss("delete", projectThreads, threads) ?? []).map((line) => resolve(line)),
     isWholeGroup && !hasOtherMembers
       ? resolve(msg("This removes only the project entries, not the files on disk."))
       : resolve(msg("Other entries in this grouped project are unaffected.")),

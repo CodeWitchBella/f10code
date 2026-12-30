@@ -54,7 +54,6 @@ const CLIENT_ANALYTICS_PARAMS = [
   "clientDeviceModel",
   "connectionMethod",
   "clientLabs",
-  "clientOwner",
   "clientDevice",
 ] as const;
 
@@ -68,8 +67,6 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   if (analytics.enabled?.() === false) return;
   const set = (name: (typeof CLIENT_ANALYTICS_PARAMS)[number], value: string) =>
     url.searchParams.set(name, value);
-  const session = yield* Effect.serviceOption(ClientCapabilities.CloudSession);
-  const account = Option.isSome(session) ? yield* session.value.identity : Option.none();
   const device = yield* analytics.id;
   // The user may have turned telemetry off while the device read secure storage.
   if (analytics.enabled?.() === false) return;
@@ -114,9 +111,6 @@ export const appendClientAnalyticsParams = Effect.fnUntraced(function* (
   const labs = analytics.labs?.() ?? [];
   if (labs.length > 0) {
     set("clientLabs", labs.join(","));
-  }
-  if (Option.isSome(account)) {
-    set("clientOwner", hashTelemetryId(account.value.accountId));
   }
   if (Option.isSome(device)) {
     set("clientDevice", hashTelemetryId(device.value));
@@ -194,25 +188,6 @@ export const bootstrapRemoteBearerSession = Effect.fn(
         requested_token_type: AuthAccessTokenType,
         ...(input.scopes ? { scope: encodeOAuthScope(input.scopes) } : {}),
         ...clientMetadataTokenExchangeFields(input.clientMetadata),
-      },
-    }),
-  );
-});
-
-export const fetchRemoteSessionState = Effect.fn(
-  "clientRuntime.authorization.fetchRemoteSessionState",
-)(function* (input: {
-  readonly httpBaseUrl: string;
-  readonly bearerToken: string;
-  readonly timeoutMs?: number;
-}) {
-  const client = yield* makeEnvironmentHttpApiGroupClient(input.httpBaseUrl, "auth");
-  return yield* executeEnvironmentHttpRequest(
-    environmentEndpointUrl(input.httpBaseUrl, "/api/auth/session"),
-    input.timeoutMs ?? DEFAULT_REMOTE_REQUEST_TIMEOUT_MS,
-    client.session({
-      headers: {
-        authorization: `Bearer ${input.bearerToken}`,
       },
     }),
   );

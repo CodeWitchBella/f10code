@@ -135,7 +135,7 @@ const PLAN_REVIEW_FEEDBACK =
 type RequestItem =
   | Pick<
       Extract<OrchestrationV2TurnItem, { readonly type: "approval_request" }>,
-      "type" | "requestKind" | "prompt" | "reason" | "appName" | "options" | "pushHooks"
+      "type" | "requestKind" | "prompt" | "reason" | "appName" | "options"
     >
   | Pick<
       Extract<OrchestrationV2TurnItem, { readonly type: "user_input_request" }>,
@@ -2109,9 +2109,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
                         ? request.elicitationSource?.trim()
                           ? { appName: request.elicitationSource }
                           : {}
-                        : own.pushHooks === undefined
-                          ? {}
-                          : { pushHooks: own.pushHooks }),
+                        : {}),
                       options: CONSENT_OPTIONS,
                     },
                     answer: ({ decision }) => {

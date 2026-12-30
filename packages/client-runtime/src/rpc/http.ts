@@ -5,7 +5,6 @@ import {
   EnvironmentHttpApi,
   EnvironmentHttpCommonError,
   type EnvironmentAuthInvalidError,
-  type EnvironmentConnectApprovalPendingError,
   type EnvironmentInternalError,
   type EnvironmentOperationForbiddenError,
   type EnvironmentRequestInvalidError,
@@ -22,6 +21,8 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+
+import { environmentApiBaseUrl } from "../environment/endpoint.ts";
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
 
@@ -79,6 +80,31 @@ export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<Remote
   }
 }
 
+/**
+ * The one label for a feature an RTC route can't reach (no HTTP: the page's Service Worker isn't
+ * running or the server is older; or one of the features RTC doesn't carry), in errors and UI.
+ */
+export const HTTP_UNAVAILABLE_MESSAGE = msg(
+  "Not available over this end-to-end encrypted connection.",
+);
+
+/**
+ * The route carries no HTTP for this request (an end-to-end encrypted RTC route), so nothing is sent.
+ * UIs label the feature as unavailable on this connection rather than report a failure.
+ */
+export class RemoteEnvironmentHttpUnavailableError extends Schema.TaggedError<RemoteEnvironmentHttpUnavailableError>()(
+  "RemoteEnvironmentHttpUnavailableError",
+  {},
+) {
+  override get message(): string {
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [HTTP_UNAVAILABLE_MESSAGE];
+  }
+}
+
 const isRemoteEnvironmentAuthTimeoutError = Schema.is(RemoteEnvironmentAuthTimeoutError);
 const isUnansweredRequest = Schema.is(
   Schema.Union([RemoteEnvironmentAuthTimeoutError, RemoteEnvironmentAuthFetchError]),
@@ -108,11 +134,11 @@ export type RemoteEnvironmentRequestError =
   | EnvironmentOperationForbiddenError
   | EnvironmentResourceNotFoundError
   | EnvironmentInternalError
-  | EnvironmentConnectApprovalPendingError
   | RemoteEnvironmentAuthFetchError
   | RemoteEnvironmentAuthInvalidJsonError
   | RemoteEnvironmentAuthUndeclaredStatusError
-  | RemoteEnvironmentAuthTimeoutError;
+  | RemoteEnvironmentAuthTimeoutError
+  | RemoteEnvironmentHttpUnavailableError;
 
 export const layerRemoteHttpClient = (
   fetchFn: typeof globalThis.fetch,
@@ -122,13 +148,7 @@ export const layerRemoteHttpClient = (
     HttpObservability.layer,
   );
 
-const remoteApiBaseUrl = (httpBaseUrl: string): string => {
-  const url = new URL(httpBaseUrl);
-  url.pathname = "/";
-  url.search = "";
-  url.hash = "";
-  return url.toString();
-};
+const remoteApiBaseUrl = environmentApiBaseUrl;
 
 export const makeEnvironmentHttpApiClient = (httpBaseUrl: string) =>
   HttpApiClient.make(EnvironmentHttpApi, {

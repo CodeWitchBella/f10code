@@ -180,6 +180,17 @@ function curatedCauseMessages(cause: unknown): {
         case "ProviderSetupError":
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
+        case "VmUnavailableError":
+        case "VmBootError":
+        case "VmInUseError":
+        case "VmNotRunningError":
+        case "VmThreadNoBranchError":
+        case "VmThreadCloneError":
+        case "VmThreadCheckoutError":
+        case "VmThreadUncommittedError":
+        case "VmThreadWorktreeError":
+        case "VmThreadGitTimeoutError":
+        case "VmThreadTranscriptsError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "CodexAppServerRequestError": {
           // Only Codex's fixed-shape goal validation and managed-requirements

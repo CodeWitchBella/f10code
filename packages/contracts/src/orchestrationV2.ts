@@ -28,6 +28,7 @@ import {
   MessageId,
   EnvironmentId,
   NodeId,
+  ForwardCompatibleOptional,
   ForwardCompatibleUnion,
   ForwardCompatibleUnionArray,
   hasUnknownUnionTag,
@@ -52,7 +53,7 @@ import {
 import { AuthMcpClientAccess } from "./auth.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
-import { ThreadGuestShare } from "./guestShare.ts";
+import { ThreadGuestShare, ThreadGuestShareSummary } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
 import { ThreadToolOverrides } from "./agentTools.ts";
@@ -79,9 +80,20 @@ import {
   PullRequestWatchUntil,
 } from "./threadPullRequest.ts";
 import {
+  VmAccessChange,
+  VmAccessOverrides,
+  VmId,
+  VmFreshStart,
+  VmSetupMissing,
+  VmWorktreeKept,
+  VmWorktreePath,
+  VmRequestedCredential,
+  VmTaskLimitWishes,
+  VmTaskRaise,
+} from "./vm.ts";
+import {
   ProviderApprovalDecision,
   ProviderApprovalFullAccessOverride,
-  ProviderApprovalPushHooks,
   ProviderApprovalOption,
   ProviderInteractionMode,
   ProviderRequestKind,
@@ -673,6 +685,17 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Set by the server when the thread is created and never changed. Absent: a host thread. */
+  isolation: Schema.optional(Schema.Literal("vm")),
+  /** The VM it works in, when that is another thread's. Set by the server only, at creation. */
+  vmId: Schema.optional(VmId),
+  /** The Git worktree in that VM it works in, set with `vmId`; absent for one in `/workspace`. */
+  vmWorktreePath: Schema.optional(VmWorktreePath),
+  /**
+   * What a VM's access changes over its project's settings; not in shells. Only the thread the VM is
+   * named for has it, also once deleted: a thread with a `vmId` stores none of its own.
+   */
+  vmAccess: Schema.optional(VmAccessOverrides),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -924,6 +947,11 @@ export const OrchestrationV2RunBackgroundWorkCancelled = Schema.Struct({
 export type OrchestrationV2RunBackgroundWorkCancelled =
   typeof OrchestrationV2RunBackgroundWorkCancelled.Type;
 
+/** Refuses `isolation` where no VM is made: stripped as an excess key, it would start a host thread. */
+const NoVmIsolation = Schema.optionalKey(
+  Schema.Never.annotate({ message: 'isolation "vm" needs type "worktree" or "root".' }),
+);
+
 const WorktreeLaunchStrategy = Schema.Struct({
   type: Schema.Literal("worktree"),
   baseRef: GitRefName,
@@ -938,17 +966,36 @@ const WorktreeLaunchStrategy = Schema.Struct({
   ),
   /** `repositories` were picked for an agent that could not name them: a discovered one that fails is skipped. */
   discoveredOptional: Schema.optional(Schema.Boolean),
-});
+  /**
+   * Run the thread in its own VM instead of a host checkout. A field, not a variant: clients
+   * that predate VM threads must still decode runs that carry it.
+   */
+  isolation: Schema.optional(Schema.Literal("vm")),
+}).check(
+  Schema.makeFilter(
+    (strategy) =>
+      strategy.isolation !== "vm" ||
+      (strategy.repositories ?? []).length === 0 ||
+      "A VM thread checks out the project's repository only; it takes no repositories.",
+  ),
+);
 
 const ExistingWorkspaceLaunchStrategies = [
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
+    /**
+     * Run the thread in its own VM on `branch` (the default branch when left out) as the
+     * project's remote has it. The folder itself is never changed, and only read for a launch with
+     * `localChanges`.
+     */
+    isolation: Schema.optional(Schema.Literal("vm")),
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
     worktreePath: TrimmedNonEmptyString,
     branch: Schema.optional(GitRefName),
+    isolation: NoVmIsolation,
   }),
 ] as const;
 export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
@@ -957,6 +1004,15 @@ export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
 ]);
 export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
   typeof OrchestrationV2ThreadLaunchWorkspaceStrategy.Type;
+
+/** Whether a launch asks for a VM thread: a worktree or project-folder request with `isolation: "vm"`. */
+export function isVmWorkspaceStrategy(
+  strategy: { readonly type: string; readonly isolation?: "vm" | undefined } | undefined,
+): boolean {
+  return (
+    (strategy?.type === "worktree" || strategy?.type === "root") && strategy.isolation === "vm"
+  );
+}
 
 export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_preparation_failed";
 /** On a failed run or a rejected command: background work blocks it until the user presses Stop. */
@@ -1210,6 +1266,8 @@ export const OrchestrationV2Subagent = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   modelSelection: Schema.optional(ModelSelection),
   executedModel: Schema.optional(Schema.String),
+  /** What a child in a VM of its own changed there, and how its parent gets it. */
+  resultFiles: Schema.optional(Schema.String),
   completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
   completionDelivery: Schema.optional(OrchestrationV2DelegatedCompletionTaskDelivery),
   // The run whose unfinished task was cancelled, committed with its Stop.
@@ -2086,6 +2144,23 @@ const OrchestrationV2McpSignIn = Schema.Struct({
   /** An agent just added the server at the user's request, so this finishes that setup. */
   requested: Schema.optionalKey(Schema.Literal(true)),
 });
+/** A VM thread's guest was refused this host; clients offer to allowlist it. */
+export const OrchestrationV2NetworkBlocked = Schema.Struct({
+  hostname: Schema.String,
+  /** Of the first request refused; `CONNECT` for a host that isn't allowed. Absent in old notices. */
+  method: Schema.optionalKey(Schema.String),
+  /** The host is allowed, but download only. Absent: it isn't allowed. */
+  reason: ForwardCompatibleOptional(Schema.Literal("download-only")),
+  /** With `download-only`: Git wanted to fetch or push, which needs all requests. */
+  git: Schema.optionalKey(Schema.Literal(true)),
+});
+export type OrchestrationV2NetworkBlocked = typeof OrchestrationV2NetworkBlocked.Type;
+/** A VM thread's disk booted without its project's setup. */
+const OrchestrationV2VmSetupMissing = Schema.Struct({
+  ...VmSetupMissing.fields,
+  /** Set on the same notice once a later boot has the setup. */
+  madeLater: Schema.optionalKey(Schema.Literal(true)),
+});
 
 /** A same-harness model or effort change that took effect with this message. */
 export const OrchestrationV2ModelSwitch = Schema.Struct({
@@ -2175,7 +2250,29 @@ const OrchestrationV2SecretRequestFields = {
   placeholder: Schema.optional(Schema.String),
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
+  /** Asked from a VM: the answer goes to its proxy for one host, never to the agent. */
+  vmCredential: Schema.optional(VmRequestedCredential),
   secretStatus: OrchestrationV2SecretRequestStatus,
+} as const;
+
+export const OrchestrationV2VmTaskLimitRequestStatus = Schema.Literals([
+  "pending",
+  "allowed",
+  "declined",
+  "cancelled",
+]);
+export type OrchestrationV2VmTaskLimitRequestStatus =
+  typeof OrchestrationV2VmTaskLimitRequestStatus.Type;
+
+/** Code in a VM asked the user to let its agents delegate more. */
+const OrchestrationV2VmTaskLimitRequestFields = {
+  type: Schema.Literal("vm_task_limit_request"),
+  limits: VmTaskLimitWishes,
+  /** The guest's words, bounded. Show them as its words, and as plain text only. */
+  reason: Schema.String,
+  limitStatus: OrchestrationV2VmTaskLimitRequestStatus,
+  /** What the user raised by answering. */
+  allowed: Schema.optional(VmTaskRaise),
 } as const;
 
 export const OrchestrationV2LinkRequestStatus = Schema.Literals([
@@ -2390,7 +2487,6 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       reason: Schema.optional(Schema.String),
       fullAccessOverride: Schema.optional(ProviderApprovalFullAccessOverride),
       appName: Schema.optional(Schema.String),
-      pushHooks: Schema.optional(ProviderApprovalPushHooks),
       options: Schema.optional(Schema.Array(ProviderApprovalOption)),
     }),
     Schema.Struct({
@@ -2423,6 +2519,10 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       message: Schema.String,
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+      networkBlocked: Schema.optional(OrchestrationV2NetworkBlocked),
+      vmSetupMissing: Schema.optional(OrchestrationV2VmSetupMissing),
+      vmWorktreeKept: Schema.optional(VmWorktreeKept),
+      vmFreshStart: Schema.optional(VmFreshStart),
     }),
     Schema.Struct({
       ...base,
@@ -2483,6 +2583,10 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
     Schema.Struct({
       ...base,
       ...OrchestrationV2SecretRequestFields,
+    }),
+    Schema.Struct({
+      ...base,
+      ...OrchestrationV2VmTaskLimitRequestFields,
     }),
     Schema.Struct({
       ...base,
@@ -2611,6 +2715,7 @@ export const OrchestrationV2DomainEvent = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.vm-access-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.metadata-updated",
@@ -2859,6 +2964,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
+  /** Set while the thread has a guest link or a guest. */
+  guestShare: Schema.optional(ThreadGuestShareSummary),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
@@ -2894,6 +3001,12 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Set by the server when the thread is created and never changed. Absent: a host thread. */
+  isolation: Schema.optional(Schema.Literal("vm")),
+  /** The VM it works in, when that is another thread's. */
+  vmId: Schema.optional(VmId),
+  /** The Git worktree in that VM it works in; absent for one in `/workspace`. */
+  vmWorktreePath: Schema.optional(VmWorktreePath),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -2920,6 +3033,9 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   interactionMode: Schema.optionalKey(OrchestrationV2ThreadShell.fields.interactionMode),
   branch: Schema.optionalKey(OrchestrationV2ThreadShell.fields.branch),
   worktreePath: Schema.optionalKey(OrchestrationV2ThreadShell.fields.worktreePath),
+  isolation: OrchestrationV2ThreadShell.fields.isolation,
+  vmId: OrchestrationV2ThreadShell.fields.vmId,
+  vmWorktreePath: OrchestrationV2ThreadShell.fields.vmWorktreePath,
   linkedPullRequest: OrchestrationV2ThreadShell.fields.linkedPullRequest,
   pullRequests: OrchestrationV2ThreadShell.fields.pullRequests,
   branchPullRequest: OrchestrationV2ThreadShell.fields.branchPullRequest,
@@ -2955,6 +3071,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
     OrchestrationV2ThreadShell.fields.pendingRuntimeRequest,
   ),
   pendingGuestMessageCount: OrchestrationV2ThreadShell.fields.pendingGuestMessageCount,
+  guestShare: OrchestrationV2ThreadShell.fields.guestShare,
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
   latestUserAuthoredMessageAt: OrchestrationV2ThreadShell.fields.latestUserAuthoredMessageAt,
@@ -3504,6 +3621,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
       "thread.active-reordered",
       "thread.tags-updated",
       "thread.tool-overrides-updated",
+      "thread.vm-access-updated",
       "thread.visited",
       "thread.marked-unread",
       "thread.pull-request-synced",
@@ -3675,6 +3793,12 @@ export const OrchestrationV2Command = Schema.Union([
     ),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
+    /** Only the server sets this, for a launch that created the thread's branch for a VM. */
+    isolation: Schema.optional(Schema.Literal("vm")),
+    /** Only the server sets this, with `isolation`: the VM of another thread, to work in it too. */
+    vmId: Schema.optional(VmId),
+    /** Only the server sets this, for a launch allowed to choose a VM thread's access. */
+    vmAccess: Schema.optional(VmAccessChange),
     /** Only the server sets this; a client's thread.create never carries one. */
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
@@ -3718,9 +3842,19 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
   }),
   Schema.Struct({
+    /** Removes the guest: its link and every browser. */
     type: Schema.Literal("thread.guest-share.close"),
     commandId: CommandId,
     threadId: ThreadId,
+    /** Leaves a share that replaced this one alone. */
+    shareId: Schema.optional(GuestShareId),
+  }),
+  Schema.Struct({
+    /** No other browser can join; those already in stay. */
+    type: Schema.Literal("thread.guest-share.close-link"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    shareId: GuestShareId,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.guest-message.dismiss"),
@@ -3855,6 +3989,13 @@ export const OrchestrationV2Command = Schema.Union([
     continuation: Schema.optional(Schema.Struct({ messageId: MessageId, resumeRunId: RunId })),
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
+    /**
+     * Only the server sets this: with `expectedEmpty` when a VM launch claims an empty thread, and
+     * on the launch's own branch updates, the only ones a VM thread accepts.
+     */
+    isolation: Schema.optional(Schema.Literal("vm")),
+    /** Only the server sets this, with `isolation` for a launch that claims an empty thread. */
+    vmAccess: Schema.optional(VmAccessChange),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -4177,6 +4318,15 @@ export const OrchestrationV2Command = Schema.Union([
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
     workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
+    /**
+     * Only the server sets this, for a VM thread's child that gets its own Git worktree in the VM.
+     * Without it the child works in its parent's folder.
+     */
+    vmWorktree: Schema.optional(
+      Schema.Struct({ path: VmWorktreePath, branch: TrimmedNonEmptyString }),
+    ),
+    /** Only the server sets this: the child gets a VM of its own, on this branch made for it. */
+    ownVmBranch: Schema.optional(TrimmedNonEmptyString),
     // Defaults to settled_only; fire-and-forget wakes require always.
     completionWake: Schema.optional(Schema.Literals(["always", "settled_only"])),
     createdAt: Schema.optional(Schema.DateTimeUtc),
@@ -4230,13 +4380,12 @@ const OrchestrationV2InternalCommand = Schema.Union([
     runId: RunId,
     value: Schema.Json,
   }),
-  // Guest share commands the server issues after checking T3 Connect and the guest token.
+  // Guest share commands the server issues after checking the gateway's guests and the session.
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.open"),
     commandId: CommandId,
     threadId: ThreadId,
     shareId: GuestShareId,
-    host: TrimmedNonEmptyString,
     expiresAt: IsoDateTime,
   }),
   Schema.Struct({
@@ -4245,6 +4394,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     shareId: GuestShareId,
     guestName: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    /** Closes a share whose time is up, or only its link while messages wait for the owner. */
+    type: Schema.Literal("thread.guest-share.expire"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    shareId: GuestShareId,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.guest-message.submit"),
@@ -4263,6 +4419,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     expectedProjectId: ProjectId,
     expectedWorktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+  /** Changes a VM thread's access, which its running VM gets at once; a client's comes over its own RPC. */
+  Schema.Struct({
+    type: Schema.Literal("thread.vm-access.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    change: VmAccessChange,
   }),
   /** Moves a thread to a project rooted at the folder it already works in, so its cwd never changes. */
   Schema.Struct({
@@ -4418,6 +4581,12 @@ const OrchestrationV2InternalCommand = Schema.Union([
     requestId: CommandId,
     message: TrimmedNonEmptyString,
   }),
+  /** Delete VM removed the guest that kept the thread's checkpoints: they go with it. */
+  Schema.Struct({
+    type: Schema.Literal("checkpoint.discard"),
+    commandId: CommandId,
+    threadId: ThreadId,
+  }),
   /** Delivering the answer to request `requestId` failed on its last attempt. */
   Schema.Struct({
     type: Schema.Literal("runtime-request.delivery.fail"),
@@ -4472,7 +4641,21 @@ const OrchestrationV2InternalCommand = Schema.Union([
     placeholder: Schema.optional(Schema.String),
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
+    vmCredential: Schema.optional(VmRequestedCredential),
     secretStatus: OrchestrationV2SecretRequestStatus,
+  }),
+  /** Internal so no client can mark a limit raised without raising it. */
+  Schema.Struct({
+    type: Schema.Literal("vm_task_limit_request.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId,
+    turnItemId: TurnItemId,
+    limits: VmTaskLimitWishes,
+    reason: Schema.String,
+    limitStatus: OrchestrationV2VmTaskLimitRequestStatus,
+    allowed: Schema.optional(VmTaskRaise),
   }),
   /** Internal so no client can mark a report sent without it being stored and sent. */
   Schema.Struct({
@@ -4632,6 +4815,21 @@ export const OrchestrationV2ArchivedShellSnapshot = withCompactShellWire(
 );
 export type OrchestrationV2ArchivedShellSnapshot = typeof OrchestrationV2ArchivedShellSnapshot.Type;
 
+/**
+ * Starts a VM thread from the project folder's checked-out commit, pushed or not, with its
+ * uncommitted files uncommitted. Not part of the workspace strategy, which scheduled tasks and
+ * agents fill in too: only a person who was shown what goes in may choose it. Needs the
+ * `vmLocalChanges` capability.
+ */
+export const OrchestrationV2LaunchLocalChanges = Schema.Struct({
+  /** What the user was shown. The launch is refused when the folder has moved on since. */
+  head: TrimmedNonEmptyString,
+  branch: GitRefName,
+  /** Of `VcsVmLocalChangesResult`. A file's content may differ since, which files these are may not. */
+  fingerprint: TrimmedNonEmptyString,
+});
+export type OrchestrationV2LaunchLocalChanges = typeof OrchestrationV2LaunchLocalChanges.Type;
+
 export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   commandId: CommandId,
   creationSource: Schema.optional(OrchestrationV2CreationSource),
@@ -4645,14 +4843,21 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   workspaceStrategy: Schema.Union([
     ...ExistingWorkspaceLaunchStrategies,
-    WorktreeLaunchStrategy.mapFields((fields) => ({
-      ...fields,
-      baseRef: Schema.optionalKey(GitRefName),
-      plainProjectBaseRef: Schema.optionalKey(GitRefName),
-    })),
+    WorktreeLaunchStrategy.mapFields(
+      (fields) => ({
+        ...fields,
+        baseRef: Schema.optionalKey(GitRefName),
+        plainProjectBaseRef: Schema.optionalKey(GitRefName),
+      }),
+      // The check reads fields this keeps; without it a VM launch could name repositories.
+      { unsafePreserveChecks: true },
+    ),
   ]),
   /** The group a new thread starts in. Ignored for an existing thread or while Thread groups is off. */
   group: Schema.optional(ThreadGroup),
+  /** What this VM thread's access changes over its project's settings. Refused for a host thread. */
+  vmAccess: Schema.optional(VmAccessChange),
+  localChanges: Schema.optional(OrchestrationV2LaunchLocalChanges),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

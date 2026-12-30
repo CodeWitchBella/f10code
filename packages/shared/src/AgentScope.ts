@@ -26,6 +26,8 @@ export interface AgentScopeShape {
     readonly survivesRestart?: boolean | undefined;
     /** Serves several threads, so none of them can force-stop it or be charged its memory. */
     readonly shared?: boolean | undefined;
+    /** Ends the command and everything it started past this much memory. Needs a systemd scope. */
+    readonly memoryMaxBytes?: number | undefined;
   }) => Effect.Effect<AgentScopeCommand>;
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
   /**
@@ -164,7 +166,7 @@ export const AgentScopeThreadId = Context.Reference<string | undefined>(
 // job using most of memory dies before an agent does.
 export const AGENT_OOM_SCORE_ADJ = 300;
 
-export const RAISE_OOM_SCORE_LINE = `{ echo ${AGENT_OOM_SCORE_ADJ} >/proc/self/oom_score_adj; } 2>/dev/null`;
+const RAISE_OOM_SCORE_LINE = `{ echo ${AGENT_OOM_SCORE_ADJ} >/proc/self/oom_score_adj; } 2>/dev/null`;
 
 const LAUNCH_SCRIPT = [RAISE_OOM_SCORE_LINE, 'exec "$@"'].join("\n");
 

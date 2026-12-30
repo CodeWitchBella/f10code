@@ -11,7 +11,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { SourceControlProviderError, SourceControlProviderInfo } from "./sourceControl.ts";
-import { VcsDriverKind } from "./vcs.ts";
+import { HostGitRefusal, VcsDriverKind } from "./vcs.ts";
 
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
 const GitFilePath = Schema.String.check(Schema.isNonEmpty());
@@ -91,6 +91,11 @@ export const VcsRef = Schema.Struct({
   current: Schema.Boolean,
   isDefault: Schema.Boolean,
   worktreePath: NonBlankString.pipe(Schema.NullOr),
+  /**
+   * Commits of the project folder's branch of this name that a VM would not have. Only on a
+   * `refKind: "vm"` ref that the query names exactly.
+   */
+  unpushedCommits: Schema.optional(NonNegativeInt),
 });
 export type VcsRef = typeof VcsRef.Type;
 
@@ -153,7 +158,13 @@ export const VcsListRefsInput = Schema.Struct({
   query: Schema.optional(GitRefName.check(Schema.isMaxLength(4_096))),
   cursor: Schema.optional(NonNegativeInt),
   includeMatchingRemoteRefs: Schema.optional(Schema.Boolean),
-  refKind: Schema.optional(Schema.Literals(["all", "local", "remote"])),
+  /**
+   * `vm` lists the branches a VM thread can start from or work on: the remote's by their plain
+   * names, or the repository's own when it has no remote.
+   */
+  refKind: Schema.optional(Schema.Literals(["all", "local", "remote", "vm"])),
+  /** With `refKind: "vm"`, fetches the remote's branches first, which can take a while. */
+  fetch: Schema.optional(Schema.Boolean),
   refresh: Schema.optional(Schema.Boolean),
   limit: Schema.optional(
     PositiveInt.check(Schema.isLessThanOrEqualTo(GIT_LIST_BRANCHES_MAX_LIMIT)),
@@ -324,8 +335,52 @@ export const VcsListRefsResult = Schema.Struct({
   hasPrimaryRemote: Schema.Boolean,
   nextCursor: NonNegativeInt.pipe(Schema.NullOr),
   totalCount: NonNegativeInt,
+  /** With `refKind: "vm"` and `fetch`: the remote answered, and has no branch named `query`. */
+  queryMissing: Schema.optionalKey(Schema.Boolean),
 });
 export type VcsListRefsResult = typeof VcsListRefsResult.Type;
+
+export const VcsVmLocalChangesInput = Schema.Struct({ cwd: NonBlankString });
+export type VcsVmLocalChangesInput = typeof VcsVmLocalChangesInput.Type;
+
+/** Why a VM can't start from the project folder as it is. */
+export const VmLocalChangesProblem = Schema.Struct({
+  reason: Schema.Literals([
+    "no-commit",
+    "detached",
+    "several-remotes",
+    "conflicts",
+    "submodules",
+    "linked-worktrees",
+    "unreadable",
+    "lfs",
+    "lfs-unpushed",
+    "too-big",
+  ]),
+  /** The files it is about, the first few of them. */
+  files: Schema.Array(Schema.String),
+  fileCount: NonNegativeInt,
+});
+export type VmLocalChangesProblem = typeof VmLocalChangesProblem.Type;
+
+/** What a new VM thread can bring from the project folder that it wouldn't get from the remote. */
+export const VcsVmLocalChangesResult = Schema.Struct({
+  /** The checked-out commit and branch; null without a commit, or with no branch checked out. */
+  head: Schema.NullOr(NonBlankString),
+  branch: Schema.NullOr(GitRefName),
+  /** Commits of `head` that the remote doesn't have, by the last fetch. */
+  unpushedCommits: NonNegativeInt,
+  /** Changed, deleted and untracked files, without ignored ones. */
+  uncommittedFiles: NonNegativeInt,
+  /** Of the commit and each file's path and kind of change, for a launch to send back. */
+  fingerprint: NonBlankString,
+  /** Those of them that no commit has, where secrets sit, and the names of the first few. */
+  newFiles: Schema.Struct({ count: NonNegativeInt, names: Schema.Array(Schema.String) }),
+  /** The remote's branch of this name has commits that the folder lacks, by the last fetch. */
+  remoteAhead: Schema.Boolean,
+  problem: Schema.optionalKey(VmLocalChangesProblem),
+});
+export type VcsVmLocalChangesResult = typeof VcsVmLocalChangesResult.Type;
 
 export const VcsCreateWorktreeResult = Schema.Struct({
   worktree: VcsWorktree,
@@ -341,7 +396,7 @@ export const GitPreparePullRequestThreadResult = Schema.Struct({
   pullRequest: GitResolvedPullRequest,
   branch: GitRefName,
   worktreePath: NonBlankString.pipe(Schema.NullOr),
-  /** False when local commits or edits prevented a reused worktree from reaching the PR head. */
+  /** False when the thread starts on another commit than the PR's head. */
   isOnPullRequestHead: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 });
 export type GitPreparePullRequestThreadResult = typeof GitPreparePullRequestThreadResult.Type;
@@ -418,10 +473,12 @@ export class GitCommandError extends Schema.TaggedError<GitCommandError>()("GitC
   stderrLength: Schema.optional(Schema.Number),
   outputLength: Schema.optional(Schema.Number),
   reason: ForwardCompatibleOptional(GitCommandFailureReason),
+  refusal: ForwardCompatibleOptional(HostGitRefusal),
   detail: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    if (this.refusal !== undefined) return this.detail;
     const reason = this.reason === undefined ? "" : ` (${this.reason})`;
     return `Git command failed in ${this.operation} (${this.cwd}): ${this.detail}${reason}`;
   }
@@ -452,7 +509,6 @@ export const GitManagerFailureReason = Schema.Literals([
   "unpushed-commits",
   "push-failed",
   "upstream-not-recorded",
-  "push-hooks-unreadable",
   "private-unsupported",
   "body-not-written",
 ]);
@@ -462,10 +518,12 @@ export class GitManagerError extends Schema.TaggedError<GitManagerError>()("GitM
   operation: Schema.String,
   cwd: Schema.String,
   reason: ForwardCompatibleOptional(GitManagerFailureReason),
+  refusal: ForwardCompatibleOptional(HostGitRefusal),
   detail: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    if (this.refusal !== undefined) return this.detail;
     return `Git manager failed in ${this.operation}: ${this.detail}`;
   }
 }

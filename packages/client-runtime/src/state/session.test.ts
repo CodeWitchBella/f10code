@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -54,15 +55,19 @@ const rpcSession = (): RpcSession => ({ closed: Effect.never }) as unknown as Rp
 
 const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
   reply: (requestNumber: number) => Promise<Response>,
+  connection: { readonly prepared: PreparedConnection; readonly session: RpcSession } = {
+    prepared: PREPARED,
+    session: rpcSession(),
+  },
 ) {
   let requestCount = 0;
   const originChecks = yield* Ref.make(0);
-  const transport = yield* SubscriptionRef.make(Option.some(rpcSession()));
+  const transport = yield* SubscriptionRef.make(Option.some(connection.session));
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
     target: TARGET,
     state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
     session: transport,
-    prepared: yield* SubscriptionRef.make(Option.some(PREPARED)),
+    prepared: yield* SubscriptionRef.make(Option.some(connection.prepared)),
     connect: Effect.void,
     disconnect: Effect.void,
     retryNow: Effect.void,
@@ -103,7 +108,7 @@ const makeHarness = Effect.fn("TestSessionState.makeHarness")(function* (
       if (!result.waiting && result._tag !== "Initial") return result;
     }
   });
-  return { transport, originChecks, nextSettled };
+  return { transport, originChecks, nextSettled, httpRequests: () => requestCount };
 });
 
 const unreachable = () => Promise.reject(new TypeError("Network request failed"));
@@ -137,6 +142,21 @@ describe("environment session state", () => {
 
       yield* TestClock.adjust("2 seconds");
       expect(yield* harness.nextSettled()).toMatchObject({ _tag: "Success", value: SESSION });
+    }),
+  );
+
+  it.effect("asks over the socket on a route without HTTP", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness(unreachable, {
+        prepared: { ...PREPARED, http: "unavailable" },
+        session: {
+          closed: Effect.never,
+          client: { [WS_METHODS.authGetSession]: () => Effect.succeed(SESSION) },
+        } as unknown as RpcSession,
+      });
+
+      expect(yield* harness.nextSettled()).toMatchObject({ _tag: "Success", value: SESSION });
+      expect(harness.httpRequests()).toBe(0);
     }),
   );
 

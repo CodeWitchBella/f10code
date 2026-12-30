@@ -5,9 +5,40 @@ import {
   fileLinkLabelParts,
   parseFileUrlHref,
   splitFilePathPosition,
+  resolveGuestFileLink,
   resolveMarkdownLinkPath,
   resolvePathLinkTarget,
 } from "./fileLinks.ts";
+
+describe("resolveGuestFileLink", () => {
+  it.each([
+    ["src/a.ts", "/workspace/src/a.ts", "src/a.ts"],
+    ["./src/../b.ts", "/workspace/b.ts", "b.ts"],
+    ["/workspace/src/a.ts", "/workspace/src/a.ts", "src/a.ts"],
+    ["/etc/passwd", "/etc/passwd", null],
+    ["../etc/passwd", "/etc/passwd", null],
+    ["/workspace/../etc/passwd", "/etc/passwd", null],
+    ["/workspace-other/a.ts", "/workspace-other/a.ts", null],
+    ["/workspace", "/workspace", null],
+    ["~/notes.md", "~/notes.md", null],
+    ["C:\\Users\\me\\a.ts", "C:\\Users\\me\\a.ts", null],
+  ])("resolves %s", (path, resolved, relativePath) => {
+    expect(resolveGuestFileLink(path, "/workspace")).toEqual({
+      path: resolved,
+      relativePath,
+      file: relativePath,
+    });
+  });
+
+  it("opens a file in another thread's folder by its absolute path", () => {
+    const path = "/home/agent/worktrees/f10-fix/src/a.ts";
+    expect(resolveGuestFileLink(path, "/workspace")).toEqual({
+      path,
+      relativePath: null,
+      file: path,
+    });
+  });
+});
 
 describe("buildFileLinkParentSuffixByPath", () => {
   it.each([

@@ -37,6 +37,7 @@ import {
 } from "./threadPullRequest.ts";
 import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
+import { OrchestrationSearchThreadsInput } from "./threadSearch.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
 import {
   ThreadGroup,
@@ -56,6 +57,7 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { VM_HOST_NAME_MAX_LENGTH, VmNetworkCredentialScheme, VmTaskLimit } from "./vm.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -202,9 +204,9 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
   isolation: Schema.optional(
-    Schema.Literals(["shared", "worktree"]).annotate({
+    Schema.Literals(["shared", "worktree", "vm"]).annotate({
       description:
-        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. Uncommitted edits stay out.",
+        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, for a separate checkout or PR per child. 'vm': like 'worktree', but the child runs sandboxed in its own VM. Uncommitted edits stay out.",
     }),
   ),
   mode: Schema.optional(
@@ -226,6 +228,26 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   interactionMode: Schema.optional(OrchestratorMcpInteractionMode),
 });
 export type OrchestratorMcpDelegateTaskInput = typeof OrchestratorMcpDelegateTaskInput.Type;
+
+/** `delegate_task` in a VM thread: the task runs on the same provider instance. */
+export const OrchestratorMcpVmDelegateTaskInput = Schema.Struct({
+  task: OrchestratorMcpPrompt,
+  title: Schema.optional(OrchestratorMcpTitle),
+  role: Schema.optional(OrchestratorMcpTaskRole),
+  model: Schema.optional(
+    TrimmedNonEmptyString.annotate({ description: "Omit for your own model." }),
+  ),
+  isolation: Schema.optional(
+    Schema.Literals(["shared", "worktree", "vm"]).annotate({
+      description:
+        "'shared' (default): your folder, with your uncommitted changes. 'worktree': its own Git worktree and branch in this VM, from your last commit; for tasks that edit at the same time, or a branch per task. Files Git ignores, such as installed dependencies, aren't in it. 'vm': a new VM and branch, with a copy of this VM's access, without the threads handed over to it; starts from your files as they are, uncommitted changes included, but not those Git ignores. Only for work that needs its own processes, ports, memory or installed packages.",
+    }),
+  ),
+  mode: OrchestratorMcpDelegateTaskInput.fields.mode,
+  timeoutMs: OrchestratorMcpDelegateTaskInput.fields.timeoutMs,
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpVmDelegateTaskInput = typeof OrchestratorMcpVmDelegateTaskInput.Type;
 
 /** Why `t3_thread_send` refused a thread whose turn waits on these live questions. */
 export const orchestratorMcpQuestionBlocksSend = (
@@ -336,6 +358,19 @@ export const OrchestratorMcpDelegateTaskResult = Schema.Struct({
   next: Schema.optional(OrchestratorMcpRunningTaskNext),
 });
 export type OrchestratorMcpDelegateTaskResult = typeof OrchestratorMcpDelegateTaskResult.Type;
+
+/** A VM thread's children can have branches, and files of their own to hand over. */
+export const OrchestratorMcpVmDelegateTaskResult = Schema.Struct({
+  ...OrchestratorMcpDelegateTaskResult.fields,
+  worktreePath: Schema.optional(Schema.String),
+  branch: Schema.optional(Schema.String).annotate({
+    description: "The child's own branch.",
+  }),
+  files: Schema.optional(Schema.String).annotate({
+    description: "With isolation 'vm': what the finished child changed, and how to get it.",
+  }),
+});
+export type OrchestratorMcpVmDelegateTaskResult = typeof OrchestratorMcpVmDelegateTaskResult.Type;
 
 export const OrchestratorMcpTaskStatusInput = Schema.Struct({
   taskId: NodeId,
@@ -714,6 +749,90 @@ export const OrchestratorMcpThreadReadPage = Schema.Struct({
 });
 export type OrchestratorMcpThreadReadPage = typeof OrchestratorMcpThreadReadPage.Type;
 
+/** The three below are the forms for VM threads: a VM reads only what the user let it. */
+export const OrchestratorMcpVmThreadListInput = Schema.Struct({
+  cursor: Schema.optional(NonNegativeInt),
+  limit: Schema.optional(clampedPositiveInt(50)).annotate({ description: "Max 50." }),
+});
+
+/** Chosen field by field: nothing here may name the host, an account, or a thread the VM can't read. */
+const VmReadableThread = {
+  threadId: ThreadId,
+  title: Schema.String,
+  /** The project's title. */
+  project: Schema.String,
+  status: OrchestratorMcpThreadStatus,
+  branch: Schema.NullOr(Schema.String),
+  handedOver: Schema.optional(Schema.Literal(true)).annotate({
+    description: "The user handed this thread over to this VM.",
+  }),
+  archived: Schema.optional(Schema.Literal(true)),
+  updatedAt: IsoDateTime,
+};
+
+export const OrchestratorMcpVmThreadListResult = Schema.Struct({
+  currentThreadId: ThreadId,
+  threads: Schema.Array(Schema.Struct(VmReadableThread)),
+  nextCursor: Schema.NullOr(NonNegativeInt),
+});
+export type OrchestratorMcpVmThreadListResult = typeof OrchestratorMcpVmThreadListResult.Type;
+
+export const OrchestratorMcpVmThreadSearchInput = Schema.Struct({
+  query: OrchestrationSearchThreadsInput.fields.query,
+  limit: Schema.optional(clampedPositiveInt(20)).annotate({ description: "Max 20." }),
+});
+
+export const OrchestratorMcpVmThreadSearchResult = Schema.Struct({
+  matches: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      title: Schema.String,
+      source: Schema.Literals(["title", "user", "assistant"]),
+      snippet: Schema.optional(Schema.String),
+      messageCreatedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+    }),
+  ),
+  note: Schema.optional(Schema.String),
+});
+export type OrchestratorMcpVmThreadSearchResult = typeof OrchestratorMcpVmThreadSearchResult.Type;
+
+export const OrchestratorMcpVmThreadReadInput = Schema.Struct({
+  threadId: OrchestratorMcpThreadReadInput.fields.threadId,
+  itemId: OrchestratorMcpThreadReadInput.fields.itemId,
+  textOffset: OrchestratorMcpThreadReadInput.fields.textOffset,
+  view: OrchestratorMcpThreadReadInput.fields.view,
+  afterPosition: OrchestratorMcpThreadReadInput.fields.afterPosition,
+  beforePosition: OrchestratorMcpThreadReadInput.fields.beforePosition,
+  limit: OrchestratorMcpThreadReadInput.fields.limit,
+  maxCharsPerItem: OrchestratorMcpThreadReadInput.fields.maxCharsPerItem,
+});
+export type OrchestratorMcpVmThreadReadInput = typeof OrchestratorMcpVmThreadReadInput.Type;
+
+export const OrchestratorMcpVmThreadReadResult = Schema.Struct({
+  thread: Schema.Struct(VmReadableThread),
+  items: Schema.Array(
+    Schema.Struct({
+      position: NonNegativeInt,
+      itemId: TurnItemId,
+      type: Schema.String,
+      status: OrchestrationV2TurnItemStatus,
+      createdBy: Schema.optional(OrchestrationV2Actor).annotate({
+        description: "Who wrote a user_message.",
+      }),
+      title: Schema.optional(Schema.String),
+      text: Schema.NullOr(Schema.String),
+      textTruncated: Schema.optional(Schema.Literal(true)),
+      nextTextOffset: Schema.optional(NonNegativeInt),
+      updatedAt: IsoDateTime,
+    }),
+  ),
+  nextPosition: Schema.NullOr(NonNegativeInt),
+  hasMore: Schema.Boolean,
+  earlierPosition: Schema.NullOr(NonNegativeInt),
+  note: Schema.optional(Schema.String),
+});
+export type OrchestratorMcpVmThreadReadResult = typeof OrchestratorMcpVmThreadReadResult.Type;
+
 export const OrchestratorMcpThreadSendInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,
@@ -734,6 +853,15 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpThreadSendInput = typeof OrchestratorMcpThreadSendInput.Type;
+
+/** `t3_thread_send` in a VM thread, which reaches only the threads of its own tasks. */
+export const OrchestratorMcpVmThreadSendInput = Schema.Struct({
+  threadId: ThreadId.annotate({ description: "A task's `childThreadId`." }),
+  message: OrchestratorMcpPrompt,
+  mode: OrchestratorMcpThreadSendInput.fields.mode,
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpVmThreadSendInput = typeof OrchestratorMcpVmThreadSendInput.Type;
 
 export const OrchestratorMcpThreadSendResult = Schema.Struct({
   threadId: ThreadId,
@@ -1020,6 +1148,11 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
 });
 export type OrchestratorMcpCapabilitiesResult = typeof OrchestratorMcpCapabilitiesResult.Type;
 
+const ScheduledTaskIsolation = Schema.Literals(["worktree", "vm"]).annotate({
+  description:
+    "New-thread runs only. Each run gets its own VM on a new branch, whichever value. Updates keep it.",
+});
+
 export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   projectId: OrchestratorMcpProjectTarget,
@@ -1043,6 +1176,7 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
       description: "Use `auto` when the bound thread's agent waits in one long turn.",
     }),
   ),
+  isolation: Schema.optional(ScheduledTaskIsolation),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -1072,10 +1206,6 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   nextRunAt: Schema.NullOr(IsoDateTime),
   lastRunStatus: ScheduledTaskRunStatus,
   lastRunQueued: ScheduledTask.fields.lastRunQueued,
-  webhookUrl: Schema.optional(Schema.String).annotate({
-    description:
-      "Webhook bearer URL, returned only on task creation to callers allowed to run it. Lists and updates omit it; the user can copy it from Settings. Creation may omit it without T3 Connect remote access or run permission.",
-  }),
   webhookSignature: Schema.optional(Schema.Literals(["none", "set"])),
   blockedByPolicy: Schema.optional(Schema.String).annotate({
     description: "Present when an administrator's policy stops this task from running.",
@@ -1114,6 +1244,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
+  isolation: Schema.optional(ScheduledTaskIsolation),
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;
@@ -1211,6 +1342,61 @@ export const OrchestratorMcpRequestSecretResult = Schema.Union([
   }),
 ]);
 export type OrchestratorMcpRequestSecretResult = typeof OrchestratorMcpRequestSecretResult.Type;
+
+export const OrchestratorMcpVmRequestSecretInput = Schema.Struct({
+  host: Schema.String.check(Schema.isMaxLength(VM_HOST_NAME_MAX_LENGTH)).annotate({
+    description: "One exact host name, e.g. api.example.com.",
+  }),
+  scheme: VmNetworkCredentialScheme.annotate({
+    description: "How the host takes it: `basic` is a user name and password.",
+  }),
+  name: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(128))).annotate({
+    description: "header: its name, e.g. X-API-Key. basic: the user name, if you know it.",
+  }),
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
+    description: "What for, and which kind of token. One or two short sentences, no links.",
+  }),
+  /** Default 10 minutes. */
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 60 * 60 * 1_000 })),
+  ),
+});
+export type OrchestratorMcpVmRequestSecretInput = typeof OrchestratorMcpVmRequestSecretInput.Type;
+
+export const OrchestratorMcpVmRequestSecretResult = Schema.Struct({
+  status: Schema.Literals(["given", "already_there", "declined", "cancelled", "timed_out"]),
+  note: Schema.String.annotate({ description: "What to do next." }),
+});
+export type OrchestratorMcpVmRequestSecretResult = typeof OrchestratorMcpVmRequestSecretResult.Type;
+
+export const OrchestratorMcpVmRequestTaskLimitInput = Schema.Struct({
+  running: Schema.optional(PositiveInt).annotate({
+    description:
+      "How many delegated tasks have to run at the same time, those running now included. Without tasks in VMs of their own, whose number can't be raised.",
+  }),
+  startsPerHour: Schema.optional(PositiveInt).annotate({
+    description:
+      "How many tasks and follow-ups have to start within one hour, those of the last hour included.",
+  }),
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)).annotate({
+    description: "What the tasks are for. One or two short sentences, no links.",
+  }),
+  /** Default 10 minutes. */
+  timeoutMs: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 60 * 60 * 1_000 })),
+  ),
+});
+export type OrchestratorMcpVmRequestTaskLimitInput =
+  typeof OrchestratorMcpVmRequestTaskLimitInput.Type;
+
+export const OrchestratorMcpVmRequestTaskLimitResult = Schema.Struct({
+  status: Schema.Literals(["allowed", "already_allowed", "declined", "cancelled", "timed_out"]),
+  running: VmTaskLimit.annotate({ description: "Tasks at the same time, as it holds now." }),
+  startsPerHour: VmTaskLimit.annotate({ description: "Starts in an hour, as it holds now." }),
+  note: Schema.String.annotate({ description: "What to do next." }),
+});
+export type OrchestratorMcpVmRequestTaskLimitResult =
+  typeof OrchestratorMcpVmRequestTaskLimitResult.Type;
 
 export const OrchestratorMcpEnvironmentLinkInput = Schema.Struct({
   environmentId: Schema.optional(EnvironmentId).annotate({

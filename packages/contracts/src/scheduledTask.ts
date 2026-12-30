@@ -19,6 +19,7 @@ import {
   OrchestrationV2ThreadReference,
 } from "./orchestrationV2.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+import { VmAccessChange } from "./vm.ts";
 
 const TimeOfDay = TrimmedNonEmptyString.check(
   Schema.isPattern(/^([01]?\d|2[0-3]):([0-5]\d)$/),
@@ -257,6 +258,20 @@ export const ScheduledTaskWebhookEndpoint = Schema.Struct({
 export type ScheduledTaskWebhookEndpoint = typeof ScheduledTaskWebhookEndpoint.Type;
 
 /**
+ * Where senders reach this server's webhooks: `url` plus an endpoint's `path`. Null while nothing
+ * listens for them; absent when senders use the server's own address. `public` means the user
+ * named `url` as what the outside reaches, else it is the listener's own address. "hidden": it
+ * listens, but this session may not see where.
+ */
+export const ScheduledTaskWebhookAddress = Schema.NullOr(
+  Schema.Union([
+    Schema.Struct({ url: TrimmedNonEmptyString, public: Schema.Boolean }),
+    Schema.Literal("hidden"),
+  ]),
+);
+export type ScheduledTaskWebhookAddress = typeof ScheduledTaskWebhookAddress.Type;
+
+/**
  * Where runs go. One-thread modes launch their thread on the first run and keep it; `fresh_session`
  * starts each later run in a new provider session there.
  */
@@ -311,6 +326,8 @@ export const ScheduledTask = Schema.Struct({
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Shell command run before each scheduled run; the run starts only if it exits 0. */
   gateScript: Schema.optional(TrimmedNonEmptyString),
+  /** What the access of the VM threads it starts changes over the project's settings. */
+  vmAccess: Schema.optional(VmAccessChange),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
@@ -336,6 +353,7 @@ export const ScheduledTaskListResult = Schema.Struct({
   tasks: ForwardCompatibleArray(ScheduledTask),
   /** The server's IANA zone for fixed-time schedules. Absent from older servers. */
   timeZone: Schema.optional(TrimmedNonEmptyString),
+  webhookAddress: Schema.optionalKey(ScheduledTaskWebhookAddress),
 });
 export type ScheduledTaskListResult = typeof ScheduledTaskListResult.Type;
 
@@ -364,6 +382,11 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Omitted: keep the stored command, or none for a new task. Null clears it. */
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  /**
+   * Omitted: keep the stored access, except that a task moved to another project drops it. Null
+   * clears it. Sending either needs `providers:manage`.
+   */
+  vmAccess: Schema.optional(Schema.NullOr(VmAccessChange)),
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   /** Kept from the save that creates the task; later saves do not change it. */

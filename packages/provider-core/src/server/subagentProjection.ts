@@ -21,10 +21,13 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   isOrchestrationV2WorkActive,
+  isProviderNativeSubagentThread,
   latestProviderTurnForAttempt,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { threadVmId } from "@t3tools/contracts/vm";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { vmAccessForNewVm } from "@t3tools/shared/vmAccess";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -68,10 +71,29 @@ export function makeSubagentChildThread(input: {
     launchedFrom: _launchedFrom,
     handoff: _handoff,
     group: _group,
+    vmAccess: parentAccess,
+    vmId: _vmId,
+    vmWorktreePath,
     ...inherited
   } = input.parentThread;
+  const vmAccess = vmAccessForNewVm(parentAccess);
   return {
     ...inherited,
+    // A native one works in its parent's VM, whose access is not kept with it. Any other gets a VM
+    // of its own, which may reach no more than its parent's. A parent from before native ones named
+    // their VM can't name it here either; the lineage still leads to it.
+    ...(input.creationSource !== "provider"
+      ? vmAccess === undefined
+        ? {}
+        : { vmAccess }
+      : input.parentThread.isolation === "vm" &&
+          (input.parentThread.vmId !== undefined ||
+            !isProviderNativeSubagentThread(input.parentThread))
+        ? {
+            vmId: threadVmId(input.parentThread),
+            ...(vmWorktreePath === undefined ? {} : { vmWorktreePath }),
+          }
+        : {}),
     createdBy: input.createdBy,
     creationSource: input.creationSource,
     id: input.childThreadId,

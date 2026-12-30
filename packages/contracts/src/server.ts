@@ -9,6 +9,7 @@ import {
 import { AuthClientPresentationMetadata, ServerAuthDescriptor } from "./auth.ts";
 import {
   ForwardCompatibleArray,
+  ForwardCompatibleOptional,
   IsoDateTime,
   NonNegativeInt,
   PositiveInt,
@@ -45,6 +46,7 @@ import {
   decodeSparseServerSettings,
 } from "./settings.ts";
 import { DesktopUpdateChannelSchema } from "./ipc.ts";
+import { VmAvailability } from "./vm.ts";
 
 const KeybindingsMalformedConfigIssue = Schema.Struct({
   kind: Schema.Literal("keybindings.malformed-config"),
@@ -304,6 +306,8 @@ export const ServerProvider = Schema.Struct({
   reportsContextWindow: Schema.optional(Schema.Boolean),
   supportedRuntimeModes: Schema.optional(ForwardCompatibleArray(RuntimeMode)),
   supportsConversationRollback: Schema.optional(Schema.Boolean),
+  /** This instance can run a VM thread's agent inside its VM. Absent: it cannot. */
+  supportsVmIsolation: Schema.optional(Schema.Boolean),
   supportsTextGeneration: Schema.optional(Schema.Boolean),
   /** Its text generation can read a checkout, which review guides need. */
   investigatesCheckout: Schema.optional(Schema.Boolean),
@@ -870,8 +874,6 @@ export const ServerObservability = Schema.Struct({
       sampleRoutineSpans: Schema.Boolean,
     }),
   ),
-  /** Relay tracing policy for browsers opened from this server. */
-  relayTracingAllowed: Schema.optionalKey(Schema.Boolean),
   /** This host's telemetry tier and any lock. Absent on servers from before the three tiers. */
   telemetry: Schema.optionalKey(ServerTelemetryStatus),
 });
@@ -913,10 +915,10 @@ export const TRIAGE_PROMPT_FILE_NAME = "triage-playbook.md";
 
 export class ServerPrepareTriageError extends Schema.TaggedError<ServerPrepareTriageError>()(
   "ServerPrepareTriageError",
-  { cause: Schema.optional(Schema.Defect()) },
+  { reason: Schema.optional(Schema.String), cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
-    return "Could not write the triage session files.";
+    return this.reason ?? "Could not write the triage session files.";
   }
 }
 
@@ -1218,6 +1220,8 @@ export const ServerConfig = Schema.Struct({
   issues: ServerConfigIssues,
   providers: ServerProviders,
   availableEditors: ForwardCompatibleArray(EditorId),
+  /** The server still looks for editors, so an empty `availableEditors` says nothing yet. */
+  availableEditorsPending: Schema.optionalKey(Schema.Boolean),
   remoteOpenTargets: Schema.optionalKey(ForwardCompatibleArray(RemoteOpenTarget)),
   /** Hints only; verify each address answers as this environment. */
   directEndpoints: Schema.optionalKey(ForwardCompatibleArray(ServerDirectEndpoint)),
@@ -1281,6 +1285,20 @@ export const ServerConfig = Schema.Struct({
   usageLimitSources: Schema.optional(UsageLimitSourceSnapshots),
   /** Stream-only and opt-in, like `usageLimitSources`; absent while there is none. */
   hostPressure: Schema.optional(HostPressure),
+  /** Whether VM-isolated threads can run here. Re-sent in a snapshot when it changes. */
+  vmAvailability: ForwardCompatibleOptional(VmAvailability),
+  /**
+   * The server runs inside the Flatpak sandbox, so it has none of the host's CLIs or folders. A
+   * fact about the server for its lifetime; absent when it is not.
+   */
+  sandboxMode: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The gateway is older than this server's release, and only the installer replaces it. Set for
+   * one that can't say so itself with the `gateway_behind` warning.
+   */
+  gatewayOutdated: Schema.optionalKey(Schema.Literal(true)),
+  /** Zed on the server's machine can open VM threads over SSH. Absent where it can't (not Linux). */
+  vmEditorSsh: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 
@@ -1785,10 +1803,28 @@ export class ServerNpmReleaseError extends Schema.TaggedError<ServerNpmReleaseEr
   }
 }
 
+/** The app's own SSH key and the host agent opt-in, for a server in sandbox mode. */
+export const ServerSshKey = Schema.Struct({
+  /** One `authorized_keys` line, to add on a forge or a host. */
+  publicKey: Schema.String,
+  /** Whether the host's ssh agent reaches the sandbox: the user ran `hostSshAgentCommand`. */
+  hostAgentConnected: Schema.Boolean,
+});
+export type ServerSshKey = typeof ServerSshKey.Type;
+
+export class ServerSshKeyError extends Schema.TaggedError<ServerSshKeyError>()(
+  "ServerSshKeyError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return `Could not create the app's SSH key: ${this.reason}`;
+  }
+}
+
 export const ServerSelfUpdateInput = Schema.Struct({
   /** Exact npm version, never a dist-tag, so server and client agree on the request. */
   targetVersion: TrimmedNonEmptyString,
-  /** Desktop-managed hosts move their app to this update track first. Sent only for a track switch. */
+  /** The update track the host follows from now on. Sent only for a track switch. */
   channel: Schema.optionalKey(DesktopUpdateChannelSchema),
   /** The target release's highest migration; the host refuses to leave Nightly without it. */
   targetDatabaseMigration: Schema.optionalKey(Schema.Int),
@@ -1844,6 +1880,8 @@ export class ServerSelfUpdateError extends Schema.TaggedError<ServerSelfUpdateEr
         savedChannel: DesktopUpdateChannelSchema,
       }),
     ),
+    /** Set when the host's desktop app already runs this version, the newest its feed has. */
+    newestVersion: Schema.optionalKey(TrimmedNonEmptyString),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

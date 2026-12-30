@@ -1,11 +1,17 @@
-// oxlint-disable effecttsgo/global-timers, effecttsgo/global-fetch -- This browser and WebView transport runs without an Effect runtime.
-import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
+// oxlint-disable effecttsgo/global-timers -- This browser and WebView transport runs without an Effect runtime.
+import {
+  type DeviceHubAccess,
+  openDeviceHubSocket,
+  withDeviceHubQuery,
+} from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   type PreviewStreamHostSetup,
+  type PreviewStreamInstalling,
   type PreviewViewportSetting,
 } from "@t3tools/contracts/preview";
+import { browserSetupCommand } from "@t3tools/shared/hostCommands";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -124,6 +130,8 @@ export interface PreviewStreamFileChooser {
   /** POST multipart `file` parts here; an empty form cancels the page's picker. */
   readonly uploadUrl: string;
   readonly credentials: boolean;
+  /** On an RTC route, the channel's fetch. */
+  readonly fetch?: typeof globalThis.fetch;
 }
 
 const previewStreamUploadUrl = (
@@ -145,7 +153,7 @@ export async function uploadPreviewStreamFiles(
 ): Promise<void> {
   const body = new FormData();
   for (const file of files) body.append("file", file, file.name ?? "file");
-  const response = await fetch(chooser.uploadUrl, {
+  const response = await (chooser.fetch ?? fetch)(chooser.uploadUrl, {
     method: "POST",
     body,
     credentials: chooser.credentials ? "include" : "omit",
@@ -222,6 +230,8 @@ export interface PreviewStreamTarget {
   readonly interactive?: boolean;
   /** Starts with frame streaming paused while keeping viewer presence attached. */
   readonly paused?: boolean;
+  /** Random, and the same across this client's connections: a new one takes over its control. */
+  readonly clientId?: string;
 }
 
 export interface PreviewStreamEvents {
@@ -243,6 +253,11 @@ export interface PreviewStreamEvents {
   readonly onHostSetup?: (setup: PreviewStreamHostSetup) => void;
   /** The server's browser cannot start; `reason` says why. */
   readonly onUnavailable?: (reason: string) => void;
+  /**
+   * The server's browser is still being installed, and the client keeps asking until it isn't.
+   * Without it, `onUnavailable` says so once.
+   */
+  readonly onInstalling?: (progress: PreviewStreamInstalling) => void;
 }
 
 export interface PreviewStreamClient {
@@ -255,6 +270,18 @@ export interface PreviewStreamClient {
   readonly setFrameCap: (maxWidth: number, maxHeight: number) => boolean;
   readonly stop: () => void;
 }
+
+/** The server also waits a moment itself before it answers with the progress. */
+const INSTALLING_RETRY_MS = 500;
+const isInstalling = (value: unknown): value is PreviewStreamInstalling =>
+  typeof value === "object" &&
+  value !== null &&
+  "downloadedBytes" in value &&
+  typeof value.downloadedBytes === "number" &&
+  "totalBytes" in value &&
+  typeof value.totalBytes === "number" &&
+  "unpacking" in value &&
+  typeof value.unpacking === "boolean";
 
 const ACK_MESSAGE = JSON.stringify({ type: "ack" });
 const PAUSE_MESSAGE = JSON.stringify({ type: "pause" });
@@ -276,6 +303,7 @@ export function createPreviewStreamClient(
     });
     if (target.interactive === false) query.set("interactive", "false");
     if (paused) query.set("paused", "true");
+    if (target.clientId) query.set("client", target.clientId);
     return withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
   };
   let stopped = false;
@@ -305,12 +333,13 @@ export function createPreviewStreamClient(
     if (stopped) return;
     const connectedPaused = paused;
     frameCapSupported = false;
-    const ws = new WebSocket(streamUrl());
+    const ws = openDeviceHubSocket(target.access, streamUrl());
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
     let hostSetup: PreviewStreamHostSetup | null = null;
     let unavailable: string | null = null;
+    let installing: PreviewStreamInstalling | null = null;
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       opened = true;
@@ -358,6 +387,7 @@ export function createPreviewStreamClient(
         tabId,
         options,
         selectedIndex,
+        installing: progress,
         message: reason,
       } = message as Record<string, unknown>;
       if (type === "frameCapSupported") {
@@ -366,6 +396,7 @@ export function createPreviewStreamClient(
         hostSetup = decodeHostSetup(event.data);
       } else if (type === "unavailable" && typeof reason === "string") {
         unavailable = reason;
+        if (isInstalling(progress)) installing = progress;
       } else if (
         type === "fileChooser" &&
         typeof id === "string" &&
@@ -378,6 +409,7 @@ export function createPreviewStreamClient(
           accept,
           uploadUrl: previewStreamUploadUrl(target, id),
           credentials: target.access.credentials,
+          ...(target.access.rtc === undefined ? {} : { fetch: target.access.rtc.fetch }),
         });
       } else if (
         type === "selectMenu" &&
@@ -470,6 +502,11 @@ export function createPreviewStreamClient(
         return;
       }
       if (event.code === PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE) {
+        if (installing !== null && events.onInstalling) {
+          events.onInstalling(installing);
+          retryTimer = setTimeout(connect, INSTALLING_RETRY_MS);
+          return;
+        }
         stopped = true;
         events.onUnavailable?.(unavailable ?? event.reason);
         return;
@@ -582,15 +619,12 @@ export function createPreviewFramePainter(
 
 const decodeHostSetup = (reason: string): PreviewStreamHostSetup => {
   try {
-    const value = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
-    if (
-      (value.need === "sandbox" || value.need === "libraries") &&
-      typeof value.command === "string"
-    ) {
-      return { need: value.need, command: value.command };
+    const { need, packages } = JSON.parse(reason) as Partial<PreviewStreamHostSetup>;
+    if (need === "libraries") {
+      return packages === "apt" || packages === "dnf" ? { need, packages } : { need };
     }
   } catch {}
-  return { need: "sandbox", command: "sudo npx t3 browser setup" };
+  return { need: "sandbox" };
 };
 
 export const previewStreamHostSetupMessage = (
@@ -603,8 +637,14 @@ export const previewStreamHostSetupMessage = (
           "This server's host blocks the sandbox its browser runs in. Run this once on the host, then try again:",
         ),
       )
-    : resolve(
-        msg(
-          "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
-        ),
-      );
+    : browserSetupCommand(setup) === null
+      ? resolve(
+          msg(
+            "This server's host is missing libraries its browser needs. Install what Chromium needs there with the host's package manager, then try again.",
+          ),
+        )
+      : resolve(
+          msg(
+            "This server's host is missing libraries its browser needs. Run this once on the host, then try again:",
+          ),
+        );

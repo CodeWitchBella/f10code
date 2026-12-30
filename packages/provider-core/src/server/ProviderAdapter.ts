@@ -44,6 +44,7 @@ import {
 } from "@t3tools/contracts/providerPolicy";
 import type { ServerProviderAuth } from "@t3tools/contracts/server";
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import { VmId } from "@t3tools/contracts/vm";
 import * as Context from "effect/Context";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -88,6 +89,10 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    * A `Redacted` label names the account, so a renewed token is not taken for another login.
    */
   environment: Schema.optional(Schema.Record(Schema.String, Schema.Redacted(Schema.String))),
+  /** The turn runs in the thread's VM: `cwd` is a guest path, never a host folder. */
+  isolation: Schema.optional(Schema.Literal("vm")),
+  /** That VM, when it is another thread's. */
+  vmId: Schema.optional(VmId),
 });
 export type ProviderAdapterRuntimePolicy = typeof ProviderAdapterRuntimePolicy.Type;
 
@@ -919,6 +924,11 @@ export interface ProviderAdapterSessionRuntime {
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   /** A command can still report its exit after its wait expires. Do not pin idle sessions for it. */
   readonly hasRunningDetachedCommand?: Effect.Effect<boolean>;
+  /**
+   * An idle timeout calls it in place of releasing the session: the session stays, and its
+   * process sleeps until the next turn wakes it (a VM thread's Claude, whose VM hibernates).
+   */
+  readonly sleep?: Effect.Effect<void>;
   /** Root-subscription probe; replacement checks opt in to subagents owned by the live process. */
   readonly hasPendingBackgroundWorkForThread?: (
     providerThread: OrchestrationV2ProviderThread,

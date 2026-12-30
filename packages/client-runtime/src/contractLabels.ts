@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectCloneSnapshot, ProjectCloneStage } from "@t3tools/contracts/projectClone";
 import { isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { RtcGatewayStatus, RtcGatewayWarning } from "@t3tools/contracts/rtcAuth";
 import type { ProviderRuntimeModeLimit } from "@t3tools/contracts/server";
 import {
   type WorktreeSetupStageId,
@@ -29,7 +30,7 @@ const WORKTREE_SETUP_STAGE_LABELS: Readonly<Record<string, string>> = {
   "Fetch base branch": msg("Fetch base branch"),
   "Check out files": msg("Check out files"),
   "Init submodules": msg("Init submodules"),
-  "Run setup script": msg("Run setup script"),
+  "Run action on creation": msg("Run action on creation"),
   "Start agent": msg("Start agent"),
 };
 
@@ -98,6 +99,42 @@ export function managedUpdatesDenial(
     : undefined;
 }
 
+/**
+ * The gateway's word on its own updates. No installer command here: a compromised server can cause
+ * these, and only `f10 status` compares both versions first and knows how this install was set up.
+ */
+export function gatewayUpdateWarning(
+  warning: Extract<RtcGatewayWarning, "update_failed" | "gateway_behind">,
+): Msg | string {
+  return warning === "update_failed"
+    ? msg`The gateway could not be updated, so the last version that worked keeps running. The gateway log on the host says why. The next update tries again. Run f10 status on the host: it says what you can do.`
+    : msg`The gateway is older than the server. If you installed with install.sh, run f10 status on the host: it says what you can do. If you installed the f10code-server package, only restart the server. In the Flatpak, restart F10 Code.`;
+}
+
+const isUpdateWarning = (warning: RtcGatewayWarning) =>
+  warning === "update_failed" || warning === "gateway_behind";
+
+/** The gateway's warnings, and `gateway_behind` from the server for a gateway that can't tell. */
+export function gatewayWarnings(
+  status: Pick<RtcGatewayStatus, "warnings">,
+  gatewayOutdated: boolean | undefined,
+): ReadonlyArray<RtcGatewayWarning> {
+  return gatewayOutdated === true && !status.warnings.some(isUpdateWarning)
+    ? [...status.warnings, "gateway_behind"]
+    : status.warnings;
+}
+
+/** What a phone shows of the gateway's status. */
+export function gatewayUpdateNotice(
+  status: Pick<RtcGatewayStatus, "warnings"> | null | undefined,
+  gatewayOutdated: boolean | undefined,
+  resolve: M = mSource,
+): string | undefined {
+  const warning =
+    status == null ? undefined : gatewayWarnings(status, gatewayOutdated).find(isUpdateWarning);
+  return warning === undefined ? undefined : resolve(gatewayUpdateWarning(warning));
+}
+
 /** @public */
 export function managedRuntimeModeCeilingMessage(
   organization: string,
@@ -151,7 +188,6 @@ export function providerRuntimeModeLimitMessage(
 
 export type ManagedCapability =
   | "remoteClients"
-  | "connect"
   | "webhookTasks"
   | "browserCookieImport"
   | "previewTunnel"
@@ -167,8 +203,6 @@ function managedCapabilityDeniedMessage(
       return resolve(
         msg`${{ organization }}'s policy does not allow connecting from other devices.`,
       );
-    case "connect":
-      return resolve(msg`${{ organization }}'s policy does not allow T3 Connect.`);
     case "webhookTasks":
       return resolve(msg`${{ organization }}'s policy does not allow webhook tasks.`);
     case "browserCookieImport":

@@ -7,15 +7,10 @@ import * as Schema from "effect/Schema";
 export type StorePlatform = "ios" | "android";
 
 const APP_STORE_PAGE = "https://apps.apple.com/app/id6787819824";
-const PLAY_STORE_PAGE = "https://play.google.com/store/apps/details?id=com.t3tools.t3code";
+const PLAY_STORE_PAGE = "https://play.google.com/store/apps/details?id=app.f10code.mobile";
 
 export const storePageUrl = (platform: StorePlatform): string =>
   platform === "ios" ? APP_STORE_PAGE : PLAY_STORE_PAGE;
-
-export const storeReviewUrl = (platform: StorePlatform): string =>
-  platform === "ios"
-    ? `${APP_STORE_PAGE}?action=write-review`
-    : `${PLAY_STORE_PAGE}&showAllReviews=true`;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;

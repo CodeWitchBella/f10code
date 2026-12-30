@@ -163,13 +163,24 @@ export type PreviewNavStatus = typeof PreviewNavStatus.Type;
 export const PreviewRuntime = Schema.Literals(["desktop", "server"]);
 export type PreviewRuntime = typeof PreviewRuntime.Type;
 
-/** Sent as a `hostSetup` message, then as the JSON reason for close code 4503 (shortened to fit 123 bytes). */
+/**
+ * Sent as a `hostSetup` message, then as the JSON reason for close code 4503. Clients build the
+ * command (`@t3tools/shared/hostCommands`).
+ */
 export const PreviewStreamHostSetup = Schema.Struct({
   need: Schema.Literals(["sandbox", "libraries"]),
-  command: Schema.String,
+  /** The host's package manager, if it's one clients have a command for. */
+  packages: Schema.optionalKey(Schema.Literals(["apt", "dnf"])),
 });
 export type PreviewStreamHostSetup = typeof PreviewStreamHostSetup.Type;
 export const PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE = 4503;
+/** On an `unavailable` message while the browser installs, so the viewer can wait instead of asking. */
+export const PreviewStreamInstalling = Schema.Struct({
+  downloadedBytes: Schema.Number,
+  totalBytes: Schema.Number,
+  unpacking: Schema.Boolean,
+});
+export type PreviewStreamInstalling = typeof PreviewStreamInstalling.Type;
 /** The server's browser cannot start (not installed, still installing, unsupported). Preceded by an `unavailable` message with its reason. */
 export const PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE = 4500;
 
@@ -187,6 +198,11 @@ export const PreviewSessionSnapshot = Schema.Struct({
   runtime: Schema.optional(PreviewRuntime),
   /** The server runs this tab in headless Chromium, so the desktop streams it like other clients. */
   headless: Schema.optional(Schema.Boolean),
+  /**
+   * The page runs with a VM's network: its localhost is the VM's. No client may open its address
+   * anywhere else, where it would name another machine, nor save or take files from it.
+   */
+  vm: Schema.optional(Schema.Literal(true)),
   automationOwner: Schema.optional(Schema.String),
   reveal: Schema.optional(Schema.Boolean),
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
@@ -430,9 +446,32 @@ export class PreviewClearProfileError extends Schema.TaggedError<PreviewClearPro
   }
 }
 
+export class PreviewUnavailableError extends Schema.TaggedError<PreviewUnavailableError>()(
+  "PreviewUnavailableError",
+  {
+    /** Older servers omit it. */
+    reason: Schema.optionalKey(Schema.Literals(["agent", "client", "unreadable", "unstarted"])),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message() {
+    switch (this.reason) {
+      case "client":
+        return "Only this server's own browser opens a VM thread's servers. Update this client.";
+      case "unreadable":
+        return "This thread could not be read, so no browser tab opens for it.";
+      case "unstarted":
+        return "This thread's browser opens after its first message, which starts its VM.";
+      default:
+        return "Previews are not available in VM threads: localhost here is this machine, not the VM.";
+    }
+  }
+}
+
 export const PreviewError = Schema.Union([
   PreviewSessionLookupError,
   PreviewInvalidUrlError,
   PreviewControlRequiredError,
+  PreviewUnavailableError,
 ]);
 export type PreviewError = typeof PreviewError.Type;

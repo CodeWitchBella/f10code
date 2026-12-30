@@ -2,6 +2,8 @@ import type { ThreadPendingApproval, ThreadPendingUserInput } from "../state/thr
 import { getProjectionArrayReplacementIndex } from "../state/orchestrationV2Projection.ts";
 import type { ThreadHistoryRow } from "../state/threadHistoryMerge.ts";
 import { linkRequestTargetName } from "../linkRequest.ts";
+import { secretRequestLabel } from "../secretRequest.ts";
+import { vmTaskLimitRequestLabel } from "../vmTaskLimitRequest.ts";
 import {
   selectRetainedTurnFoldAssistantIds,
   turnItemFoldReplyEntry,
@@ -18,6 +20,7 @@ import {
   createSubagentWakeMatcher,
   waitingOnSubagentsLabel,
 } from "../state/subagentRuntime.ts";
+import { systemNoticeText } from "./systemNotice.ts";
 import { extractToolActivityPresentation } from "./toolPresentation.ts";
 import { getQuestionAnswerHistory, getQuestionTextPreview } from "./userInput.ts";
 import {
@@ -213,6 +216,7 @@ type RawThreadFeedEntry = (
       readonly id: string;
       readonly createdAt: string;
       readonly runId: RunId | null;
+      readonly sourceThreadId: ThreadId;
       readonly render: HtmlRenderReference;
     }
   | {
@@ -528,6 +532,13 @@ export function isSecretRequestActivityGroup(entry: ThreadFeedActivityGroup): bo
   );
 }
 
+export function isVmTaskLimitRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
+  return (
+    entry.activities.length === 1 &&
+    entry.activities[0]?.projectedItem.item.type === "vm_task_limit_request"
+  );
+}
+
 export function isFeedbackRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return (
     entry.activities.length === 1 &&
@@ -590,6 +601,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "system_notice" ||
     item.type === "proposed_plan" ||
     item.type === "secret_request" ||
+    item.type === "vm_task_limit_request" ||
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
     item.type === "link_request"
@@ -713,6 +725,7 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "thread_created":
       return "zap";
     case "secret_request":
+    case "vm_task_limit_request":
       return "lock";
     case "feedback_request":
       return "message";
@@ -743,7 +756,7 @@ function itemSummary(
   locale?: string,
 ): string {
   if (item.type === "notification") return item.summary;
-  if (item.type === "system_notice") return item.message;
+  if (item.type === "system_notice") return systemNoticeText(item, resolve);
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
   if (item.type === "error") return providerErrorPresentation(item, resolve, locale).label;
   const title =
@@ -793,7 +806,9 @@ function itemSummary(
     case "thread_created":
       return resolve(msg("Thread created"));
     case "secret_request":
-      return item.label;
+      return secretRequestLabel(item, resolve);
+    case "vm_task_limit_request":
+      return vmTaskLimitRequestLabel(resolve);
     case "feedback_request":
       return resolve(msg("Feedback for the T3 team"));
     case "handoff_request":
@@ -863,7 +878,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "run_interrupt_result":
       return item.message ? runStopReasonLabel(item.message, resolve) : null;
     case "system_notice":
-      return item.message || null;
+      return systemNoticeText(item, resolve) || null;
     case "error":
       return providerErrorPresentation(item, resolve, locale).detail;
     case "compaction":
@@ -873,6 +888,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "thread_created":
       return item.targetThreadId;
     case "secret_request":
+    case "vm_task_limit_request":
     case "link_request":
       return item.reason || null;
     case "feedback_request":
@@ -988,6 +1004,10 @@ export function formatItemFullDetail(
       .filter(Boolean)
       .join("\n\n");
   }
+  if (item.type === "system_notice" && item.vmSetupMissing !== undefined) {
+    return item.vmSetupMissing.output ?? "";
+  }
+  if (item.type === "system_notice" && item.vmFreshStart !== undefined) return "";
   return JSON.stringify(
     {
       visibility: row.visibility,
@@ -3612,6 +3632,7 @@ export function buildThreadFeed(
         historyEndOrdinal: item.ordinal,
         createdAt,
         runId: item.runId,
+        sourceThreadId: row.sourceThreadId,
         render,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });

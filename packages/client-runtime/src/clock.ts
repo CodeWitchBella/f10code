@@ -103,6 +103,14 @@ export const minuteTick: ClockStore<string> = makeTickStore(
 // How far each environment's clock runs ahead of this one. Timers read it on
 // every tick, so a reconnect's new reading lands without a re-render.
 const serverClockOffsets = new Map<EnvironmentId, number>();
+const serverClockListeners = new Set<() => void>();
+
+function setServerClockOffset(environmentId: EnvironmentId, offset: number | undefined) {
+  if (serverClockOffsets.get(environmentId) === offset) return;
+  if (offset === undefined) serverClockOffsets.delete(environmentId);
+  else serverClockOffsets.set(environmentId, offset);
+  for (const listener of serverClockListeners) listener();
+}
 
 /**
  * The host stamped `serverTimeMs` between the request and its reply, so the
@@ -119,10 +127,10 @@ export function recordServerClock(
 ): void {
   const { serverTimeMs, requestedAtMs, receivedAtMs } = sample;
   if (serverTimeMs === undefined || !Number.isFinite(serverTimeMs)) {
-    serverClockOffsets.delete(environmentId);
+    setServerClockOffset(environmentId, undefined);
     return;
   }
-  serverClockOffsets.set(
+  setServerClockOffset(
     environmentId,
     serverTimeMs > receivedAtMs
       ? serverTimeMs - receivedAtMs
@@ -152,7 +160,7 @@ export function observeServerTime(
     return;
   }
   if (receivedAtMs + currentOffset >= serverTimeMs) return;
-  serverClockOffsets.set(environmentId, serverTimeMs - receivedAtMs);
+  setServerClockOffset(environmentId, serverTimeMs - receivedAtMs);
 }
 
 /** Converts client epoch milliseconds to the environment's clock. */
@@ -250,4 +258,35 @@ export function deadlineStore(deadlineMs: number | null): DeadlineStore {
     },
   };
   return store;
+}
+
+/**
+ * `deadlineStore` for a deadline the environment set: passed once the environment's clock reaches
+ * it, whatever this device's says. A new reading of that clock moves it, so it can also un-pass.
+ * Until the first reading, this device's clock has to be `unreadGraceMs` past it.
+ */
+export function serverDeadlineStore(
+  environmentId: EnvironmentId | null,
+  deadlineMs: number | null,
+  unreadGraceMs: number,
+): ClockStore<boolean> {
+  if (environmentId === null || deadlineMs === null) return neverPassed;
+  const current = () =>
+    deadlineStore(deadlineMs - (serverClockOffsets.get(environmentId) ?? -unreadGraceMs));
+  return {
+    subscribe: (listener) => {
+      let unsubscribe = current().subscribe(listener);
+      const rearm = () => {
+        unsubscribe();
+        unsubscribe = current().subscribe(listener);
+        listener();
+      };
+      serverClockListeners.add(rearm);
+      return () => {
+        serverClockListeners.delete(rearm);
+        unsubscribe();
+      };
+    },
+    getSnapshot: () => current().getSnapshot(),
+  };
 }

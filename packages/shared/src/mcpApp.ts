@@ -1,5 +1,8 @@
 import * as Predicate from "effect/Predicate";
 
+import { deviceLoopbackAddress } from "./hostClassification.ts";
+import { parseUrl } from "./url.ts";
+
 export const MCP_APP_PROTOCOL_VERSION = "2026-01-26";
 export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 export const MCP_APP_EXTENSION_ID = "io.modelcontextprotocol/ui";
@@ -75,6 +78,20 @@ export function readMcpAppCsp(value: unknown): McpAppCsp | undefined {
     if (domains !== undefined) csp[key] = domains;
   }
   return Object.keys(csp).length === 0 ? undefined : csp;
+}
+
+/** What a VM guest's app may load from: its page runs in the reader's browser, not in the VM. */
+export function withoutDeviceLoopback(csp: McpAppCsp | undefined): McpAppCsp | undefined {
+  if (csp === undefined) return undefined;
+  return readMcpAppCsp(
+    Object.fromEntries(
+      Object.entries(csp).map(([key, domains]) => [
+        key,
+        // A wildcard matches any prefix, so `*.0.0.1` allows 127.0.0.1.
+        domains.filter((domain: string) => !deviceLoopbackAddress(domain.replace("*.", "127."))),
+      ]),
+    ),
+  );
 }
 
 const PERMISSION_KEYS = ["camera", "microphone", "geolocation", "clipboardWrite"] as const;
@@ -164,6 +181,10 @@ export function mcpAppToolCallableByApp(meta: unknown): boolean {
   return !Array.isArray(visibility) || visibility.includes("app");
 }
 
+// Any whitespace, as in pages stored before `injectMcpAppCsp` was exact: the header enforces it there.
+const STORED_POLICY =
+  /^\uFEFF?\s*<!doctype[^>]*><meta http-equiv="Content-Security-Policy" content="([^"]*)">/i;
+
 /** Block undeclared origins, including self, which would expose T3's API. */
 export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string {
   const resources = csp?.resourceDomains?.join(" ") ?? "";
@@ -187,6 +208,52 @@ export function mcpAppContentSecurityPolicy(csp: McpAppCsp | undefined): string 
   ].join("; ");
 }
 
+/**
+ * The domains of a stored app, read from the policy `injectMcpAppCsp` put first in it, so apps stored
+ * before the server sent response headers get those too. Undefined, so nothing, if it isn't there.
+ */
+export function readStoredMcpAppCsp(html: string): McpAppCsp | undefined {
+  const directives = new Map(
+    (STORED_POLICY.exec(html)?.[1] ?? "").split(";").map((directive) => {
+      const [name = "", ...sources] = directive.trim().split(/\s+/);
+      return [name, sources];
+    }),
+  );
+  return readMcpAppCsp({
+    connectDomains: directives.get("connect-src"),
+    resourceDomains: directives.get("script-src"),
+    frameDomains: directives.get("frame-src"),
+    baseUriDomains: directives.get("base-uri"),
+  });
+}
+
+/**
+ * The `Connection-Allowlist` for an app with this policy. A domain that a URL parser refuses or
+ * rewrites is left out: the header would name another host.
+ */
+export function mcpAppConnectionAllowlist(
+  csp: McpAppCsp | undefined,
+  options?: {
+    /** Refuse redirects, which the browser checks against neither this list nor a VM's. */
+    readonly noRedirects?: boolean;
+  },
+): string {
+  const patterns = new Set<string>();
+  for (const domains of [csp?.connectDomains, csp?.resourceDomains, csp?.frameDomains]) {
+    for (const domain of domains ?? []) {
+      // The header matches WebSockets as http(s).
+      const origin = domain.toLowerCase().replace(/^ws/, "http");
+      const url = parseUrl(origin);
+      if (url === null || url.hostname !== /\/\/([^:]+)/.exec(origin)![1]) continue;
+      patterns.add(`"${url.origin}/*"`);
+      // In a policy, an `http:` or `ws:` source allows the secure address too.
+      patterns.add(`"${url.origin.replace("http:", "https:")}/*"`);
+    }
+  }
+  // Declared services may redirect; the content policy still checks where a request goes.
+  return `(${[...patterns].join(" ")})${patterns.size === 0 || options?.noRedirects ? "" : ";redirects=allow"}`;
+}
+
 const escapeAttribute = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
@@ -195,8 +262,10 @@ export function injectMcpAppCsp(html: string, csp: McpAppCsp | undefined): strin
   const meta = `<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(
     mcpAppContentSecurityPolicy(csp),
   )}">`;
-  // Insert after the doctype to preserve standards mode; the parser moves it into the head.
-  const doctype = /^\uFEFF?\s*<!doctype[^>]*>/i.exec(html);
+  // Insert after the doctype to preserve standards mode; the parser moves it into the head. Of all
+  // whitespace, it skips only this before a doctype: a non-breaking space already begins the body,
+  // where browsers ignore a policy tag.
+  const doctype = /^\uFEFF?[\t\n\f\r ]*<!doctype[^>]*>/i.exec(html);
   return doctype
     ? `${doctype[0]}${meta}${html.slice(doctype[0].length)}`
     : `<!doctype html>${meta}${html}`;

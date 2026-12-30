@@ -36,6 +36,15 @@ describe("previewPdfAssetUrl", () => {
     },
   );
 
+  it("keeps an RTC route's environment prefix", () => {
+    expect(
+      previewPdfAssetUrl(
+        "http://127.0.0.1:14537/api/assets/token/guide.pdf?revision=2",
+        "https://app.test/__f10/env/env-1/",
+      ),
+    ).toBe("https://app.test/__f10/env/env-1/api/assets/token/guide.pdf?revision=2");
+  });
+
   it("keeps URLs from the connected environment", () => {
     const source = "https://environment.test/api/assets/token/guide.pdf#page=2";
     expect(previewPdfAssetUrl(source, "https://environment.test")).toBe(source);

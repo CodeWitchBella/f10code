@@ -78,7 +78,7 @@ export interface AcpSessionListState {
   readonly deletingId: string | null;
 }
 
-export const EMPTY_ACP_SESSION_LIST: AcpSessionListState = {
+const EMPTY_ACP_SESSION_LIST: AcpSessionListState = {
   sessions: [],
   nextCursor: null,
   loaded: false,

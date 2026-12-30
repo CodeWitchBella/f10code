@@ -144,6 +144,8 @@ export const SpeechSynthesisModelInstall = Schema.Struct({
   downloaded: Schema.optionalKey(Schema.Finite),
   /** The environment's own file an installed model uses; only filesystem readers see it. */
   linkedFrom: Schema.optionalKey(Schema.String),
+  /** The third party a downloadable model comes from; absent when F10 Code hosts it. */
+  downloadSource: Schema.optionalKey(Schema.String),
 });
 export type SpeechSynthesisModelInstall = typeof SpeechSynthesisModelInstall.Type;
 /** The local model that times the words of speech whose provider reports none. */

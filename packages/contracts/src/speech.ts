@@ -256,6 +256,8 @@ export const EnvironmentSpeechModel = Schema.Struct({
   downloaded: Schema.optionalKey(Schema.Finite),
   /** The file outside T3 Code's model folder this model is used from. */
   linkedFrom: Schema.optionalKey(Schema.String),
+  /** The third party a model not installed yet downloads from; absent when F10 Code hosts it. */
+  downloadSource: Schema.optionalKey(Schema.String),
 });
 export type EnvironmentSpeechModel = typeof EnvironmentSpeechModel.Type;
 

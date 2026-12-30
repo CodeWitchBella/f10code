@@ -33,6 +33,7 @@ import {
   type UpdateThreadMetadataInput,
   archiveThread,
   closeGuestShare,
+  closeGuestShareLink,
   resolveGuestMessage,
   cancelQueuedRun,
   confirmSideChatTurn,
@@ -83,6 +84,7 @@ import * as EnvironmentThreads from "./environmentThreads.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as ThreadShellUpdates from "./threadShellUpdates.ts";
 import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
+import { noteRefusedFolderLaunch } from "./refusedFolderLaunches.ts";
 
 export type LoadEarlierThreadHistoryInput = {
   readonly threadId: ThreadId;
@@ -262,11 +264,26 @@ export function createThreadEnvironmentAtoms<R, E>(
     input: { readonly threadId: ThreadId; readonly server: string; readonly noticeAt: number },
   ) =>
     mcpNoticeSignedInFamily(JSON.stringify([mcpSignInKey(environmentId, input), input.noticeAt]));
+  const startTurnCommand = threadCommand("start-turn", startThreadTurn);
+  const startTurn: typeof startTurnCommand = {
+    label: startTurnCommand.label,
+    run: (registry, target) =>
+      startTurnCommand.run(registry, target).pipe(
+        Effect.onError(() =>
+          Effect.sync(() => {
+            if (target.input.bootstrap?.localChanges !== undefined) {
+              noteRefusedFolderLaunch(registry, target.environmentId);
+            }
+          }),
+        ),
+      ),
+  };
   const sent = {
     armTitleRegeneration: threadCommand("regenerate-title", armTitleRegeneration),
 
     delete: threadCommand("delete", deleteThread),
     closeGuestShare: threadCommand("close-guest-share", closeGuestShare),
+    closeGuestShareLink: threadCommand("close-guest-share-link", closeGuestShareLink),
     resolveGuestMessage: threadCommand("resolve-guest-message", resolveGuestMessage),
     archive: threadCommand("archive", archiveThread),
     unarchive: threadCommand("unarchive", unarchiveThread),
@@ -297,7 +314,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     setInteractionMode: threadCommand("set-interaction-mode", setThreadInteractionMode),
     setToolOverrides: threadCommand("set-tool-overrides", setThreadToolOverrides),
     confirmSideChatTurn: threadCommand("confirm-side-chat-turn", confirmSideChatTurn),
-    startTurn: threadCommand("start-turn", startThreadTurn),
+    startTurn,
     interruptTurn: threadCommand("interrupt-turn", interruptTurn),
     respondToApproval: threadCommand("respond-to-approval", respondToThreadApproval),
     respondToUserInput: threadCommand("respond-to-user-input", respondToThreadUserInput),

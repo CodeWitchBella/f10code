@@ -28,16 +28,10 @@ import {
   localizeServerSelfUpdateError,
   resolveServerUpdateProgressResult,
 } from "../state/server.ts";
-import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
+import { DirectConnections, isRetiredRoute } from "./directConnections.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import * as EnvironmentRegistry from "./registry.ts";
-import {
-  connectionRoutes,
-  hasRelayRoute,
-  routeEntry,
-  routeHttpBaseUrl,
-  usableRoutes,
-} from "./routes.ts";
+import { connectionRoutes, routeEntry, routeHttpBaseUrl, usableRoutes } from "./routes.ts";
 
 // A v1 host restarting into v2 runs migrations before its descriptor answers again.
 const OUTDATED_HOST_RESTART_TIMEOUT = Duration.minutes(4);
@@ -59,14 +53,17 @@ const reachOutdatedHost = Effect.fn("clientRuntime.connection.reachOutdatedHost"
 ) {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const resolver = yield* ConnectionResolver.ConnectionResolver;
+  const directConnections = yield* DirectConnections;
   const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
   if (entry === undefined) {
     return yield* new EnvironmentRegistry.EnvironmentNotRegisteredError({ environmentId });
   }
   const { prepared, descriptor } = yield* Effect.firstSuccessOf(
-    usableRoutes(entry).map((route) => resolver.prepareForUpdate(routeEntry(entry, route))),
+    usableRoutes(entry, directConnections).map((route) =>
+      resolver.prepareForUpdate(routeEntry(entry, route)),
+    ),
   );
-  return { entry, prepared, descriptor };
+  return { entry, prepared, descriptor, directConnections };
 });
 
 // The normal session cannot read config from a host behind the protocol gate.
@@ -87,16 +84,9 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     const webSocketConstructor = yield* Socket.WebSocketConstructor;
     const httpClient = yield* HttpClient.HttpClient;
-    const { entry, prepared, descriptor } = yield* reachOutdatedHost(environmentId);
-    // Discovery still holds the old relay descriptor and would re-block the
-    // environment from it, so replace that before clearing the block.
-    const clearBlock = Effect.gen(function* () {
-      if (hasRelayRoute(entry)) {
-        const discovery = yield* RelayEnvironmentDiscovery.RelayEnvironmentDiscovery;
-        yield* discovery.refresh;
-      }
-      yield* registry.setCompatibility(environmentId, null);
-    });
+    const { entry, prepared, descriptor, directConnections } =
+      yield* reachOutdatedHost(environmentId);
+    const clearBlock = registry.setCompatibility(environmentId, null);
 
     // A host updated by hand is already compatible, and a bare socket would be
     // rejected with 426, so there is nothing to update.
@@ -210,7 +200,9 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
     yield* onStage("resuming");
     const pollUrls = [
       prepared.httpBaseUrl,
-      ...connectionRoutes(entry).flatMap((route) => routeHttpBaseUrl(route) ?? []),
+      ...connectionRoutes(entry)
+        .filter((route) => !isRetiredRoute(route, directConnections))
+        .flatMap((route) => routeHttpBaseUrl(route) ?? []),
     ].filter((url, index, all) => all.indexOf(url) === index);
     const resumed = yield* Effect.firstSuccessOf(
       pollUrls.map((httpBaseUrl) =>

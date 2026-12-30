@@ -1,46 +1,12 @@
 import type { AuthClientPresentationMetadata } from "@t3tools/contracts/auth";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type {
-  DesktopSshEnvironmentBootstrap,
-  DesktopSshEnvironmentTarget,
-} from "@t3tools/contracts/ipc";
+import type { RtcEnvironmentPins } from "@t3tools/contracts/rtc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 
 import type { ConnectionAttemptError } from "../connection/model.ts";
-
-export interface PreparedSshEnvironment {
-  readonly bootstrap: DesktopSshEnvironmentBootstrap;
-  readonly bearerToken: string;
-}
-
-export interface ProvisionedSshEnvironment extends PreparedSshEnvironment {
-  /** Settles the tunnel opened for this add after the save succeeds or fails. */
-  readonly finishTunnelClaim?: (retain: boolean) => Effect.Effect<void>;
-  readonly environmentId: EnvironmentId;
-  readonly label: string;
-}
-
-/** Stable for one signed-in session, including same-account token refreshes. */
-export interface CloudSessionIdentity {
-  readonly accountId: string;
-}
-
-export class CloudSession extends Context.Service<
-  CloudSession,
-  {
-    readonly identity: Effect.Effect<Option.Option<CloudSessionIdentity>>;
-    readonly clerkToken: Effect.Effect<string, ConnectionAttemptError>;
-  }
->()("@t3tools/client-runtime/platform/capabilities/CloudSession") {}
-
-export class RelayDeviceIdentity extends Context.Service<
-  RelayDeviceIdentity,
-  {
-    readonly deviceId: Effect.Effect<Option.Option<string>, ConnectionAttemptError>;
-  }
->()("@t3tools/client-runtime/platform/capabilities/RelayDeviceIdentity") {}
+import type { RtcDialError, RtcSignalingTransport } from "../rtc/dialer.ts";
+import type { RtcKeys } from "@t3tools/shared/rtc/protocol";
 
 /**
  * A random id this client keeps across launches. Environments it connects to
@@ -48,13 +14,13 @@ export class RelayDeviceIdentity extends Context.Service<
  * in analytics even when nobody is signed in.
  */
 export class AnalyticsDevice extends Context.Reference<{
-  /** A client with its own telemetry level supplies it. Without it, the host's level decides. */
+  /** False keeps every client field off the socket URL. F10 has no analytics, so no client asks. */
   readonly enabled?: () => boolean;
   readonly id: Effect.Effect<Option.Option<string>>;
   /** Names of the Labs toggles that are on in this client. Empty unless the client is at Full. */
   readonly labs?: () => ReadonlyArray<string>;
 }>("@t3tools/client-runtime/platform/capabilities/AnalyticsDevice", {
-  defaultValue: () => ({ id: Effect.succeedNone }),
+  defaultValue: () => ({ enabled: () => false, id: Effect.succeedNone }),
 }) {}
 
 /**
@@ -80,31 +46,20 @@ export class PrimaryEnvironmentAuth extends Context.Service<
   }
 >()("@t3tools/client-runtime/platform/capabilities/PrimaryEnvironmentAuth") {}
 
-export class SshEnvironmentGateway extends Context.Service<
-  SshEnvironmentGateway,
+/**
+ * The desktop window's own environment runs under its gateway: the primary dials it over WebRTC,
+ * signaled through the desktop app. Only the platform provides this, so no pairing link or saved
+ * route can choose the local transport.
+ */
+export class PrimaryEnvironmentRtc extends Context.Service<
+  PrimaryEnvironmentRtc,
   {
-    /**
-     * With `expectedEnvironmentId`, a server that is a different machine fails
-     * before its one-time pairing credential is spent.
-     */
-    readonly provision: (
-      target: DesktopSshEnvironmentTarget,
-      expectedEnvironmentId?: EnvironmentId,
-    ) => Effect.Effect<ProvisionedSshEnvironment, ConnectionAttemptError>;
-    /**
-     * Starts or reuses the remote server for a saved connection. Returns
-     * `bearerToken`, the token this client saved from an earlier pairing, while
-     * the host still accepts it with the standard scopes, and pairs again only
-     * when it does not, so a reconnect adds no session on the host.
-     */
-    readonly prepare: (input: {
-      readonly connectionId: string;
-      readonly expectedEnvironmentId: EnvironmentId;
-      readonly target: DesktopSshEnvironmentTarget;
-      readonly bearerToken?: string;
-    }) => Effect.Effect<PreparedSshEnvironment, ConnectionAttemptError>;
-    readonly disconnect: (
-      target: DesktopSshEnvironmentTarget,
-    ) => Effect.Effect<void, ConnectionAttemptError>;
+    /** From the window's bootstrap pairing. */
+    readonly credentials: Effect.Effect<
+      { readonly pins: RtcEnvironmentPins; readonly keys: RtcKeys },
+      ConnectionAttemptError
+    >;
+    readonly signaling: RtcSignalingTransport;
+    readonly onDialError: (error: RtcDialError) => void;
   }
->()("@t3tools/client-runtime/platform/capabilities/SshEnvironmentGateway") {}
+>()("@t3tools/client-runtime/platform/capabilities/PrimaryEnvironmentRtc") {}

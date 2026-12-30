@@ -1,8 +1,9 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
-import type {
-  OrchestrationV2TurnItemStatus,
-  OrchestrationV2ThreadShell,
+import {
+  isProviderNativeSubagentThread,
+  type OrchestrationV2TurnItemStatus,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
@@ -86,11 +87,17 @@ export function resolveSubagentMetadata(
     readonly modelSelection?: Pick<ModelSelection, "model"> | undefined;
     readonly provider?: Pick<ServerProvider, "driver" | "models"> | null | undefined;
     readonly parentThread?:
-      | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath">
+      | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath" | "vmWorktreePath">
       | null
       | undefined;
     readonly childThread?:
-      | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath">
+      | (Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath"> &
+          Partial<
+            Pick<
+              OrchestrationV2ThreadShell,
+              "isolation" | "vmId" | "vmWorktreePath" | "lineage" | "creationSource"
+            >
+          >)
       | null
       | undefined;
     readonly parentProject?: Pick<OrchestrationProjectShell, "workspaceRoot"> | null | undefined;
@@ -131,6 +138,17 @@ export function resolveSubagentMetadata(
     : reportedLabel;
   const parentWorkspace = input.parentThread?.worktreePath ?? input.parentProject?.workspaceRoot;
   const childWorkspace = input.childThread?.worktreePath ?? input.childProject?.workspaceRoot;
+  const { lineage, creationSource } = input.childThread ?? {};
+  // A provider's own subagent always works where its parent does.
+  const delegated =
+    lineage !== undefined &&
+    creationSource !== undefined &&
+    !isProviderNativeSubagentThread({ lineage, creationSource });
+  const inParentVm = delegated && input.childThread?.vmId !== undefined;
+  const inOwnVm = delegated && !inParentVm && input.childThread?.isolation === "vm";
+  const ownFolder = parentWorkspace && childWorkspace && parentWorkspace !== childWorkspace;
+  const ownVmWorktree =
+    inParentVm && input.childThread?.vmWorktreePath !== input.parentThread?.vmWorktreePath;
   const workspace = [
     ...(input.parentThread &&
     input.childProject &&
@@ -139,10 +157,11 @@ export function resolveSubagentMetadata(
           {
             label: resolve(msg({ context: "field label" })`Project`),
             value: input.childProject.title,
+            icon: "folder" as const,
           },
         ]
       : []),
-    ...(parentWorkspace && childWorkspace && parentWorkspace !== childWorkspace
+    ...(ownFolder && !inOwnVm
       ? [
           {
             label: input.childThread?.branch
@@ -151,6 +170,29 @@ export function resolveSubagentMetadata(
                 ? resolve(msg({ context: "field label" })`Worktree`)
                 : resolve(msg({ context: "field label" })`Workspace`),
             value: input.childThread?.branch ?? fileDisplayName(childWorkspace),
+            icon: input.childThread?.branch ? ("branch" as const) : ("folder" as const),
+          },
+        ]
+      : []),
+    ...(inParentVm || inOwnVm
+      ? [
+          {
+            label: resolve(msg({ context: "field label" })`Workspace`),
+            value: inOwnVm
+              ? resolve(msg({ context: "where a delegated task works" })`Its own VM`)
+              : ownVmWorktree
+                ? resolve(msg({ context: "where a delegated task works" })`Its own worktree`)
+                : resolve(msg({ context: "where a delegated task works" })`Shared folder`),
+            icon: "folder" as const,
+          },
+        ]
+      : []),
+    ...((ownVmWorktree || inOwnVm) && input.childThread?.branch
+      ? [
+          {
+            label: resolve(msg({ context: "field label" })`Branch`),
+            value: input.childThread.branch,
+            icon: "branch" as const,
           },
         ]
       : []),

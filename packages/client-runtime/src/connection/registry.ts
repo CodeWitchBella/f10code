@@ -2,6 +2,7 @@ import { routineSpan } from "@t3tools/shared/routineSpan";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -15,7 +16,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import * as ClientCapabilities from "../platform/capabilities.ts";
 import {
   type ConnectionCatalogEntry,
   type ConnectionCredential,
@@ -23,12 +23,13 @@ import {
   type ConnectionRegistration,
   type ConnectionRoute,
   type PlatformConnectionRegistration,
-  SshConnectionProfile,
   connectionRegistrationCatalogEntry,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import * as Connectivity from "./connectivity.ts";
+import { DirectConnections, isPlatformOnlyTarget, isRetiredRoute } from "./directConnections.ts";
+import { directPairingOffError } from "./errors.ts";
 import type {
   ConnectionAttemptError,
   ConnectionTarget,
@@ -38,6 +39,10 @@ import type {
 } from "./model.ts";
 import { ConnectionBlockedError } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
+import { requestInSession } from "../rpc/client.ts";
+import { forgetDials } from "../rtc/dialer.ts";
+import * as RtcClientKeyStore from "../rtc/keyStore.ts";
+import { RtcDialGate } from "../rtc/peer.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionDriver from "./driver.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -53,16 +58,12 @@ import {
   entryWithRoutes,
   findRouteToSameAddress,
   hasSavedBearerRoute,
-  isRelayLearnedRoute,
   mergeLearnedRoutes,
   routesAfterRemoving,
-  routesAfterSignOut,
   routesWithLabel,
   upsertRoute,
   type ReportedEndpoint,
 } from "./routes.ts";
-
-const isSshConnectionProfile = Schema.is(SshConnectionProfile);
 
 function unsupportedState(
   entry: ConnectionCatalogEntry,
@@ -97,11 +98,16 @@ export class PlatformEnvironmentRemovalError extends Schema.TaggedError<Platform
   }
 }
 
+/**
+ * What removing an environment or route did to the session it had with the host's gateway:
+ * `left` when it may still be there until it expires, `none` when it had none.
+ */
+export type HostSessionOutcome = "ended" | "left" | "none";
+
+const END_SESSION_TIMEOUT = "3 seconds";
+
 interface RegistrationOptions {
   readonly knownAddressOnly?: boolean;
-  readonly sshTunnelClaim?: string;
-  readonly adopt?: number;
-  readonly directPairing?: { readonly generation: number; readonly routeId: string };
 }
 
 export class EnvironmentRegistry extends Context.Service<
@@ -113,17 +119,14 @@ export class EnvironmentRegistry extends Context.Service<
     readonly networkStatus: SubscriptionRef.SubscriptionRef<NetworkStatus>;
     readonly start: Effect.Effect<void>;
     /**
-     * Succeeds with `false` and changes nothing for a platform-managed environment. `adopt` is the
-     * `relayGeneration` of a T3 Connect listing: it skips an environment saved or removed here, or a
-     * listing a later sign-out ended. `knownAddressOnly` fails like `assertKnownAddress`. Every
-     * route takes the registration's label, the name its server reported.
+     * Succeeds with `false` and changes nothing for a platform-managed environment.
+     * `knownAddressOnly` fails like `assertKnownAddress`. Every route takes the registration's
+     * label, the name its server reported.
      */
     readonly register: (
       registration: ConnectionRegistration,
       options?: RegistrationOptions,
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
-    /** Counts sign-out cleanups, each of which ends the T3 Connect listings before it. */
-    readonly relayGeneration: Effect.Effect<number>;
     /**
      * Fails when the route would add a new address to a saved user environment. Pairing that does
      * not target an environment checks this, because the server reports its own environment id.
@@ -131,13 +134,16 @@ export class EnvironmentRegistry extends Context.Service<
     readonly assertKnownAddress: (
       route: ConnectionRoute,
     ) => Effect.Effect<void, ConnectionBlockedError>;
+    /** Fails when `register` couldn't save. Pairing spends its link, so it checks this first. */
+    readonly checkWritable: Effect.Effect<void, Persistence.ConnectionPersistenceError>;
     readonly reconcilePlatform: (
       registrations: ReadonlyArray<PlatformConnectionRegistration>,
     ) => Effect.Effect<void>;
+    /** Also ends this device's end-to-end encrypted session, over a connection that is open. */
     readonly remove: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<
-      void,
+      HostSessionOutcome,
       | Persistence.ConnectionPersistenceError
       | ConnectionAttemptError
       | EnvironmentNotRegisteredError
@@ -151,7 +157,7 @@ export class EnvironmentRegistry extends Context.Service<
       environmentId: EnvironmentId,
       routeId: string,
     ) => Effect.Effect<
-      void,
+      HostSessionOutcome,
       | Persistence.ConnectionPersistenceError
       | ConnectionAttemptError
       | EnvironmentNotRegisteredError
@@ -174,12 +180,6 @@ export class EnvironmentRegistry extends Context.Service<
     ) => Effect.Effect<
       Option.Option<ConnectionCatalogEntry>,
       Persistence.ConnectionPersistenceError
-    >;
-    readonly removeRelayEnvironments: () => Effect.Effect<
-      void,
-      | Persistence.ConnectionPersistenceError
-      | ConnectionAttemptError
-      | PlatformEnvironmentRemovalError
     >;
     readonly retryNow: (environmentId: EnvironmentId) => Effect.Effect<void>;
     readonly setEnabled: (
@@ -257,8 +257,10 @@ export const make = Effect.gen(function* () {
   const connectivity = yield* Connectivity.Connectivity;
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
-  const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
-  const persistedTargets = yield* storage.list;
+  const rtcKeys = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
+  const rtcDialGate = yield* Effect.serviceOption(RtcDialGate);
+  const persistedTargets = (yield* storage.list).filter((target) => !isPlatformOnlyTarget(target));
+  const directConnections = yield* DirectConnections;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
   const initialLastConnectedRoutes = yield* storage.listLastConnectedRoutes;
@@ -266,7 +268,9 @@ export const make = Effect.gen(function* () {
     target: ConnectionTarget,
   ) {
     const profile: Option.Option<ConnectionProfile> =
-      target._tag === "BearerConnectionTarget" || target._tag === "SshConnectionTarget"
+      target._tag === "BearerConnectionTarget" ||
+      target._tag === "SshConnectionTarget" ||
+      target._tag === "RtcConnectionTarget"
         ? yield* profiles.get(target.connectionId)
         : Option.none();
     return { target, profile } satisfies ConnectionRoute;
@@ -446,6 +450,7 @@ export const make = Effect.gen(function* () {
             // before an enabled, compatible environment starts connecting.
             initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
             initialPreferredRouteId,
+            rtcDialGate: Option.getOrUndefined(rtcDialGate),
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
             followLabel: (label) => followServerLabel(environmentId, label),
             rememberConnectedRoute: (routeId) => rememberConnectedRoute(environmentId, routeId),
@@ -665,18 +670,22 @@ export const make = Effect.gen(function* () {
       saved !== undefined &&
       findRouteToSameAddress(connectionRoutes(saved), route) === undefined
     ) {
+      if (connectionRoutes(saved).every((route) => isRetiredRoute(route, directConnections))) {
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(
+            msg`${{ host: saved.target.label }} is saved with a connection F10 no longer uses. This link still works: in Settings → Environments, choose Pair again on ${{ host: saved.target.label }} and use it there.`,
+          ),
+        });
+      }
       return yield* new ConnectionBlockedError({
         reason: "configuration",
         ...translatableDetail(
-          msg`That address claims to be ${{ host: saved.target.label }}, which is already saved. Add it as a route from that environment's settings instead.`,
+          msg`That address claims to be ${{ host: saved.target.label }}, which is already saved. Add it from that environment's Routes → Add route instead.`,
         ),
       });
     }
   });
-
-  // A sign-out cleanup waits for an adoption save in flight, then ends that listing's generation.
-  const relayGeneration = yield* Ref.make(0);
-  const relayAdoptionLock = yield* Semaphore.make(1);
 
   const register = Effect.fn("EnvironmentRegistry.register")(function* (
     registration: ConnectionRegistration,
@@ -684,6 +693,7 @@ export const make = Effect.gen(function* () {
   ) {
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
+    if (isPlatformOnlyTarget(registered.target)) return yield* directPairingOffError();
     const incoming: ConnectionRoute = { target: registered.target, profile: registered.profile };
     // A registration's label is the name the server reported.
     const reported = registered.target.label;
@@ -697,30 +707,8 @@ export const make = Effect.gen(function* () {
           yield* assertKnownAddress(incoming);
         }
         const previous = (yield* SubscriptionRef.get(entries)).get(environmentId);
-        if (
-          options?.adopt !== undefined &&
-          (options.adopt !== (yield* Ref.get(relayGeneration)) ||
-            previous !== undefined ||
-            (yield* storage.listRemoved).includes(environmentId))
-        ) {
-          return false;
-        }
         const existing = previous === undefined ? [] : connectionRoutes(previous);
         const sameAddress = findRouteToSameAddress(existing, incoming);
-        const pairing = options?.directPairing;
-        if (pairing !== undefined) {
-          if (pairing.generation !== (yield* Ref.get(relayGeneration))) return false;
-          if (
-            sameAddress === undefined ||
-            connectionRouteId(sameAddress.target) !== pairing.routeId ||
-            !isRelayLearnedRoute(sameAddress)
-          ) {
-            return yield* new ConnectionBlockedError({
-              reason: "configuration",
-              ...translatableDetail(msg("This route changed or was removed while pairing.")),
-            });
-          }
-        }
         const pinned = (yield* Ref.get(pinnedEnvironmentIds)).has(environmentId);
         let entry: ConnectionCatalogEntry = pinned ? { ...registered, pinned: true } : registered;
         if (previous !== undefined) {
@@ -735,11 +723,7 @@ export const make = Effect.gen(function* () {
           }
           entry = entryWithLabel(next.entry, reported);
         }
-        yield* registrations.register(
-          registration,
-          persistedRoutes(entry),
-          options?.sshTunnelClaim,
-        );
+        yield* registrations.register(registration, persistedRoutes(entry));
         yield* Ref.update(persistedEnvironmentIds, (current) =>
           new Set(current).add(environmentId),
         );
@@ -748,9 +732,7 @@ export const make = Effect.gen(function* () {
         return true;
       }),
     );
-    return yield* options?.adopt === undefined && options?.directPairing === undefined
-      ? save
-      : relayAdoptionLock.withPermits(1)(save);
+    return yield* save;
   });
 
   const replaceRoutesLocked = Effect.fn("EnvironmentRegistry.replaceRoutesLocked")(function* (
@@ -1017,6 +999,71 @@ export const make = Effect.gen(function* () {
     }
   }, reconcileLock.withPermits(1));
 
+  /**
+   * Asks the host's gateway to revoke this device, while its keys still can. Only over a
+   * connection that is open: removing never dials, and never waits long for an answer.
+   */
+  const endHostSession = Effect.fn("EnvironmentRegistry.endHostSession")(function* (
+    environmentId: EnvironmentId,
+    routes: ReadonlyArray<ConnectionRoute>,
+  ) {
+    const outcome = (value: HostSessionOutcome) => value;
+    const rtcRoutes = routes.filter(({ target }) => target._tag === "RtcConnectionTarget");
+    if (rtcRoutes.length === 0) return outcome("none");
+    const supervisor = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId)?.supervisor;
+    if (supervisor === undefined) return outcome("left");
+    // Removing deletes the keys all tabs share. When another tab has paired again since, they
+    // belong to its session, not to the one that ended here.
+    const endedIfStored = (connectionId: string, clientKid: string | undefined) =>
+      (Option.isNone(rtcKeys)
+        ? Effect.succeedNone
+        : rtcKeys.value.get(connectionId).pipe(Effect.orElseSucceed(() => Option.none()))
+      ).pipe(
+        Effect.map((stored) =>
+          outcome(Option.isSome(stored) && stored.value.kid === clientKid ? "ended" : "left"),
+        ),
+      );
+    const { lastFailure } = yield* SubscriptionRef.get(supervisor.state);
+    if (lastFailure?.failureCause === "rtc_revoked") {
+      const profile = rtcRoutes.flatMap((route) => Option.toArray(route.profile))[0];
+      return profile?._tag === "RtcConnectionProfile"
+        ? yield* endedIfStored(profile.connectionId, profile.rtc.clientKid)
+        : outcome("left");
+    }
+    const prepared = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.prepared));
+    const session = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.session));
+    if (
+      session === undefined ||
+      prepared?.rtcHttp === undefined ||
+      !rtcRoutes.some(
+        ({ target }) => connectionRouteId(target) === connectionRouteId(prepared.target),
+      )
+    ) {
+      return outcome("left");
+    }
+    const { rtcClientKid, target } = prepared;
+    const { auth } = prepared.rtcHttp;
+    return yield* Effect.gen(function* () {
+      // A removal that can't be saved keeps the environment, so it must keep the session too.
+      yield* registrations.checkWritable;
+      const { sessionId } = yield* requestInSession(session, WS_METHODS.authGetSession, {});
+      if (sessionId === undefined) return outcome("left");
+      const { revoked } = yield* auth.request("device.revoke", { sessionId });
+      if (!revoked || target._tag !== "RtcConnectionTarget") return outcome("left");
+      return yield* endedIfStored(target.connectionId, rtcClientKid);
+    }).pipe(
+      Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+      Effect.timeout(END_SESSION_TIMEOUT),
+      // Interrupts too: a session that closes meanwhile interrupts its requests.
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not end the session of a removed route on its host.", {
+          environmentId,
+          cause,
+        }).pipe(Effect.as(outcome("left"))),
+      ),
+    );
+  });
+
   /** Callers hold its lease lock. */
   const removeLocked = Effect.fn("EnvironmentRegistry.removeLocked")(function* (
     environmentId: EnvironmentId,
@@ -1029,6 +1076,7 @@ export const make = Effect.gen(function* () {
     const entry = yield* getEntry(environmentId);
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
+    const hostSession = yield* endHostSession(environmentId, connectionRoutes(entry));
     yield* registrations.remove(environmentId);
     yield* Ref.update(persistedEnvironmentIds, (current) => {
       const next = new Set(current);
@@ -1064,27 +1112,30 @@ export const make = Effect.gen(function* () {
     );
 
     for (const route of connectionRoutes(entry)) {
-      const profile = Option.getOrNull(route.profile);
-      if (profile !== null && isSshConnectionProfile(profile)) {
-        yield* disconnectSsh(environmentId, profile);
-      }
+      yield* forgetRtcKeys(environmentId, route);
     }
+    return hostSession;
   });
 
   const remove = Effect.fn("EnvironmentRegistry.remove")(function* (environmentId: EnvironmentId) {
     return yield* withLeaseLock(environmentId, removeLocked(environmentId));
   });
 
-  const disconnectSsh = (environmentId: EnvironmentId, profile: SshConnectionProfile) =>
-    ssh.disconnect(profile.target).pipe(
-      Effect.tapError((error) =>
-        Effect.logWarning("Could not disconnect the managed SSH environment.", {
-          environmentId,
-          error,
-        }),
-      ),
-      Effect.ignore,
-    );
+  /** The session they unlock stays on the host, unless `endHostSession` ended it first. */
+  const forgetRtcKeys = (environmentId: EnvironmentId, route: ConnectionRoute) => {
+    const profile = Option.getOrUndefined(route.profile);
+    if (profile?._tag === "RtcConnectionProfile") forgetDials(environmentId, profile.rtc.mailbox);
+    return route.target._tag !== "RtcConnectionTarget" || Option.isNone(rtcKeys)
+      ? Effect.void
+      : rtcKeys.value.remove(route.target.connectionId).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not delete the RTC keys of a removed route.", {
+              environmentId,
+              error,
+            }),
+          ),
+        );
+  };
 
   // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
   const allowInsecureRoutes =
@@ -1162,15 +1213,16 @@ export const make = Effect.gen(function* () {
   ) {
     // One lock for the whole decision: a route registered between "this was
     // the last route" and the removal must not be deleted with it.
-    yield* withLeaseLock(
+    return yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
         const entry = yield* userEntry(environmentId);
         const routes = connectionRoutes(entry);
         const route = routes.find((candidate) => connectionRouteId(candidate.target) === routeId);
-        if (route === undefined) return;
+        if (route === undefined) return "none" as const;
         const remaining = routesAfterRemoving(routes, routeId);
         if (remaining.length === 0) return yield* removeLocked(environmentId);
+        const hostSession = yield* endHostSession(environmentId, [route]);
         const remembered = (yield* Ref.get(lastConnectedRoutes)).get(environmentId);
         if (
           remembered !== undefined &&
@@ -1179,10 +1231,8 @@ export const make = Effect.gen(function* () {
           yield* forgetLastConnectedRoute(environmentId);
         }
         yield* replaceRoutesLocked(entry, remaining);
-        const profile = Option.getOrNull(route.profile);
-        if (profile !== null && isSshConnectionProfile(profile)) {
-          yield* disconnectSsh(environmentId, profile);
-        }
+        yield* forgetRtcKeys(environmentId, route);
+        return hostSession;
       }),
     );
   });
@@ -1242,39 +1292,6 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const removeRelayEnvironments = Effect.fn("EnvironmentRegistry.removeRelayEnvironments")(
-    function* () {
-      yield* Ref.update(relayGeneration, (current) => current + 1);
-      const relayEnvironmentIds = [...(yield* SubscriptionRef.get(entries)).values()]
-        .filter((entry) => {
-          const routes = connectionRoutes(entry);
-          return routesAfterSignOut(routes).length !== routes.length;
-        })
-        .map((entry) => entry.target.environmentId);
-
-      yield* Effect.forEach(
-        relayEnvironmentIds,
-        (environmentId) =>
-          withLeaseLock(
-            environmentId,
-            Effect.gen(function* () {
-              const entry = yield* userEntry(environmentId);
-              const remaining = routesAfterSignOut(connectionRoutes(entry));
-              if (remaining.length === 0) return yield* removeLocked(environmentId);
-              yield* replaceRoutesLocked(entry, remaining);
-            }),
-          ).pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void })),
-        {
-          concurrency: "unbounded",
-          discard: true,
-        },
-      );
-      // The next sign-in adds every account environment again, removed ones included.
-      if ((yield* storage.listRemoved).length > 0) yield* registrations.forgetRemoved;
-    },
-    (cleanup) => relayAdoptionLock.withPermits(1)(cleanup),
-  );
-
   const retryNow = (environmentId: EnvironmentId) =>
     acquireSupervisor(environmentId).pipe(
       Effect.flatMap((supervisor) => supervisor.retryNow),
@@ -1324,16 +1341,6 @@ export const make = Effect.gen(function* () {
           yield* enabled ? lease.supervisor.connect : lease.supervisor.disconnect;
         } else if (enabled) {
           yield* createServiceScope(next);
-        }
-        // The supervisor only owns the RPC session. A managed SSH backend and
-        // its tunnel outlive it, so switching off tears those down as well.
-        if (!enabled) {
-          for (const route of connectionRoutes(entry)) {
-            const profile = Option.getOrNull(route.profile);
-            if (profile !== null && isSshConnectionProfile(profile)) {
-              yield* disconnectSsh(environmentId, profile);
-            }
-          }
         }
       }),
     );
@@ -1458,14 +1465,13 @@ export const make = Effect.gen(function* () {
     networkStatus,
     start,
     register,
-    relayGeneration: Ref.get(relayGeneration),
     assertKnownAddress,
+    checkWritable: registrations.checkWritable,
     reconcilePlatform,
     remove,
     removeRoute,
     reorderRoutes,
     followServerLabel,
-    removeRelayEnvironments,
     retryNow,
     setEnabled,
     setPinned,

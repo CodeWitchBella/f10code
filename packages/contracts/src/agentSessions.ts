@@ -72,6 +72,16 @@ export class AgentSessionImportProjectChangedError extends Schema.TaggedError<Ag
   }
 }
 
+/** An imported session would continue on the host, and the server runs agents only in VMs. */
+export class AgentSessionImportHostThreadsError extends Schema.TaggedError<AgentSessionImportHostThreadsError>()(
+  "AgentSessionImportHostThreadsError",
+  { projectId: ProjectId },
+) {
+  override get message(): string {
+    return "F10 Code runs agents only in VMs, so it can't import sessions that ran on this computer.";
+  }
+}
+
 export const AgentSessionImportResult = Schema.Struct({
   importedCount: NonNegativeInt,
   skippedCount: NonNegativeInt,

@@ -39,7 +39,7 @@ import {
 import { v2ShellSnapshot, v2ThreadShell } from "../../src/state/orchestrationV2TestFixtures.ts";
 import type { FakeHost, FakeHostOptions } from "../FakeHost.ts";
 import type { InMemoryStorage } from "../FakePlatform.ts";
-import { Client, Host, Relay, doStep, expectStep } from "./Actors.ts";
+import { Client, Host, doStep, expectStep } from "./Actors.ts";
 import {
   awaitRef,
   createHostStore,
@@ -107,7 +107,7 @@ type HttpShellMode =
     };
 
 interface ShellOpenOptions {
-  readonly transport?: "bearer" | "relay" | "platform-bearer";
+  readonly transport?: "bearer" | "platform-bearer";
   readonly bearerToken?: string;
   readonly http?: HttpShellMode;
   readonly holdConfig?: boolean;
@@ -600,20 +600,6 @@ export const Shell = {
           options.holdConfig !== true &&
           options.wrongEnvId === undefined &&
           options.holdWsTicket !== true;
-
-        if (transport === "relay") {
-          yield* Relay.linkHost(box).run(state);
-          yield* Client.registerRelay(box).run(state);
-          const preloadOnEnable = waitConnected && options.http !== undefined;
-          // Attach shell state before enabling so early HTTP preload runs against prepared.
-          if (preloadOnEnable) yield* state.registry().setEnabled(box.environmentId, false);
-          yield* mountShellScope(state, box, ctx);
-          if (preloadOnEnable) yield* state.registry().setEnabled(box.environmentId, true);
-          if (waitConnected) {
-            yield* state.awaitState(box.environmentId, (s) => s.phase === "connected");
-          }
-          return;
-        }
 
         if (transport === "platform-bearer") {
           yield* state.platform.setPlatformRegistrations([

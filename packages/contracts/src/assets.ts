@@ -10,6 +10,7 @@ import {
 import { ProjectFaviconPath } from "./project.ts";
 import { ToolActivityNativeAppReference } from "./providerRuntime.ts";
 import { EnvironmentThemeId } from "./server.ts";
+import { VmPageBlockedHost } from "./vm.ts";
 
 const ASSET_PATH_MAX_LENGTH = 4096;
 
@@ -43,6 +44,11 @@ export const AssetResource = Schema.Union([
     cwd: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     path: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
     disposition: Schema.optionalKey(Schema.Literal("attachment")),
+  }),
+  /** A file in a VM thread's guest, by absolute guest path; never the host's file at that path. */
+  Schema.TaggedStruct("vm-workspace-file", {
+    threadId: ThreadId,
+    path: TrimmedNonEmptyString.check(Schema.isMaxLength(ASSET_PATH_MAX_LENGTH)),
   }),
   Schema.TaggedStruct("attachment", {
     attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
@@ -106,6 +112,11 @@ export const AssetCreateUrlResult = Schema.Struct({
   /** Changes only when the file's contents or identity change, unlike `relativeUrl`, which is re-signed on every mint. */
   fileRevision: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
   mcpAppDocumentProof: Schema.optionalKey(TrimmedNonEmptyString),
+  /**
+   * For a VM thread's `html_render` page or MCP app: the hosts it wants that are download only now,
+   * so that its document, served by this address, can't load them. From the server, never the page.
+   */
+  blockedHosts: Schema.optionalKey(Schema.Array(VmPageBlockedHost)),
 });
 export type AssetCreateUrlResult = typeof AssetCreateUrlResult.Type;
 
@@ -230,6 +241,19 @@ export class AssetPreviewTypeValidationError extends Schema.TaggedError<AssetPre
   }
 }
 
+export class AssetTooLargeError extends Schema.TaggedError<AssetTooLargeError>()(
+  "AssetTooLargeError",
+  {
+    resource: AssetResource,
+    sizeBytes: Schema.Number,
+    maxBytes: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return "The file is too large to preview.";
+  }
+}
+
 export class AssetWorkspaceAssetInspectionError extends Schema.TaggedError<AssetWorkspaceAssetInspectionError>()(
   "AssetWorkspaceAssetInspectionError",
   {
@@ -347,6 +371,7 @@ export const AssetAccessError = Schema.Union([
   AssetWorkspaceRootNormalizationError,
   AssetWorkspacePathValidationError,
   AssetPreviewTypeValidationError,
+  AssetTooLargeError,
   AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
   AssetWorkspaceResolutionError,
