@@ -94,7 +94,8 @@ export const CHECKS = {
     "Once stopped, no slot directory or file in it, this run's included, names a uid in its ACL",
   ],
   "11 setup": [
-    "A branch that changes the project's setup gets its own, and other branches' VMs don't",
+    "A setup sees only the files it copies, without a repository, and changes none in the checkout; a branch with other files gets its own",
+    "The home folder is the setup's own image, mounted read-only, under the VM's changes",
   ],
   "12 several threads": [
     "A second thread works in the VM of another, and pushes",

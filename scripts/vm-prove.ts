@@ -17,6 +17,7 @@ import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import {
   CommandId,
+  F10_PROJECT_FILE_NAME,
   MessageId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type OrchestrationV2ThreadProjection,
@@ -115,9 +116,9 @@ const GIVEN_HOST = "www.example.org";
 /** What the certificates it signs say, in dev builds and in released ones. */
 const PROXY_CA = /(?:T3|F10) Code VM proxy CA/u;
 const TERMINAL_ID = "vm-prove";
-/** A branch of the fixture whose setup differs from main's. */
+/** A branch of the fixture whose setup copies another file than main's. */
 const SETUP_BRANCH = "changed-setup";
-/** Where a setup leaves the name of the branch it came from. */
+/** Where a setup leaves the name of the branch it came from, and what it found in its folder. */
 const SETUP_MARK = "/opt/t3-vm-prove-setup";
 const GUEST_PROBE_PATH = "/tmp/t3-vm-prove.ts";
 const KEPT_RUNNING = "Kept an idle VM running";
@@ -724,12 +725,20 @@ const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) 
     yield* git(dir, ["commit", "-q", "-m", "Initial commit"]);
   }
   const commitSetup = Effect.fnUntraced(function* (branch: string) {
-    yield* fs.makeDirectory(path.join(project, ".f10"), { recursive: true });
+    yield* fs.makeDirectory(path.join(project, "named"), { recursive: true });
+    yield* fs.writeFileString(path.join(project, "named", "input"), `${branch}\n`);
     yield* fs.writeFileString(
-      path.join(project, ".f10", "vm-setup.sh"),
-      `echo ${branch} >> ${SETUP_MARK}\n`,
+      path.join(project, F10_PROJECT_FILE_NAME),
+      `vmSetup:
+  copy: ["named/**"]
+  run: |
+    cat named/input > ${SETUP_MARK}
+    find . -mindepth 1 | sort | tr '\\n' ' ' >> ${SETUP_MARK}
+    echo changed | tee named/input > named/added
+    mkdir -p ~/.cache && echo filled > ~/.cache/vm-prove
+`,
     );
-    yield* git(project, ["add", ".f10"]);
+    yield* git(project, ["add", "--all"]);
     yield* git(project, ["commit", "-q", "-m", `The setup of ${branch}`]);
   });
   yield* commitSetup("main");
@@ -2121,12 +2130,13 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   );
   const layerMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdc");
   const agentMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdd");
-  // vde is the setup image, which the root's overlay takes and leaves no mount of.
-  const claudeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdf");
+  // vde is the setup image, which the root's overlay takes and leaves no mount of; vdf is the same
+  // file, for the home folder in it.
+  const setupHomeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdf");
+  const claudeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdg");
   // The user's Claude config, unless the server's setting is off: a read-only squashfs at
-  // /opt/claude-user, bound read-only only over files in ~/.claude. The binds also show at
-  // the home's source on the data disk (home-agent.mount binds /mnt/data/home).
-  const userConfigMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdg");
+  // /opt/claude-user, bound read-only only over files in ~/.claude.
+  const userConfigMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdh");
   const userConfigDrive =
     userConfigMounts.some((mount) => mount.target === VM_GUEST_USER_CONFIG) &&
     userConfigMounts.every(
@@ -2134,13 +2144,12 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
         mount.type === "squashfs" &&
         mount.options.includes("ro") &&
         (mount.target === VM_GUEST_USER_CONFIG ||
-          mount.target.startsWith(`${VM_GUEST_HOME}/.claude/`) ||
-          mount.target.startsWith("/mnt/data/home/.claude/")),
+          mount.target.startsWith(`${VM_GUEST_HOME}/.claude/`)),
     );
   const disks = seen.blockDevices.filter(
     (device) =>
-      !/^(vda|vdb|vdc|vdd|vde|vdf|loop\d+|ram\d+)$/.test(device) &&
-      !(device === "vdg" && userConfigDrive),
+      !/^(vda|vdb|vdc|vdd|vde|vdf|vdg|loop\d+|ram\d+)$/.test(device) &&
+      !(device === "vdh" && userConfigDrive),
   );
   const readOnlySquashfsAt = (mounts: typeof seen.mounts, target: string) =>
     mounts.length > 0 &&
@@ -2153,6 +2162,7 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       .map((mount) => `${mount.type} at ${mount.target} (${mount.options.join(",")})`)
       .join(", ") || "not mounted";
   const workspace = seen.mounts.find((mount) => mount.target === VM_GUEST_WORKSPACE);
+  const guestHome = seen.mounts.find((mount) => mount.target === VM_GUEST_HOME);
   return [
     check(
       P,
@@ -2166,7 +2176,7 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       P,
       "No shared host file system mounted; only the VM's own disks",
       shared.length === 0 && disks.length === 0,
-      `mounts: ${[...new Set(seen.mounts.map((mount) => mount.type))].join(" ")}; block devices: ${seen.blockDevices.join(" ")}; /dev/vdg: ${describeMounts(userConfigMounts)}`,
+      `mounts: ${[...new Set(seen.mounts.map((mount) => mount.type))].join(" ")}; block devices: ${seen.blockDevices.join(" ")}; /dev/vdh: ${describeMounts(userConfigMounts)}`,
     ),
     check(
       P,
@@ -2180,7 +2190,15 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       P,
       "The guest agent and Claude come from their own drives, mounted read-only at /opt/t3 and /opt/claude",
       readOnlySquashfsAt(agentMounts, "/opt/t3") && readOnlySquashfsAt(claudeMounts, "/opt/claude"),
-      `/dev/vdd: ${describeMounts(agentMounts)}; /dev/vdf: ${describeMounts(claudeMounts)}`,
+      `/dev/vdd: ${describeMounts(agentMounts)}; /dev/vdg: ${describeMounts(claudeMounts)}`,
+    ),
+    check(
+      "11 setup",
+      "The home folder is the setup's own image, mounted read-only, under the VM's changes",
+      guestHome?.type === "overlay" &&
+        guestHome.options.includes("lowerdir=/mnt/home/home/agent") &&
+        readOnlySquashfsAt(setupHomeMounts, "/mnt/home"),
+      `${VM_GUEST_HOME}: ${guestHome?.type ?? "not mounted"} (${guestHome?.options.join(",") ?? ""}); /dev/vdf: ${describeMounts(setupHomeMounts)}`,
     ),
     check(
       P,
@@ -3867,10 +3885,18 @@ const prove = Effect.fn("vmProve.prove")(function* (
         gone: false,
       };
       const readSetupMark = (terminal: GuestTerminal) =>
-        terminal.shell(`cat ${SETUP_MARK}`, "what the setup left").pipe(
-          Effect.map((mark) => mark.trim()),
-          Effect.orElseSucceed(() => "(unreadable)"),
-        );
+        terminal
+          .shell(
+            `cat ${SETUP_MARK}; echo; cat ~/.cache/vm-prove; cd /workspace; cat named/*; git status --porcelain named; ls -1d .git`,
+            "what the setup left",
+          )
+          .pipe(
+            Effect.map((mark) => mark.trim().split(/\r?\n/u).join("; ")),
+            Effect.orElseSucceed(() => "(unreadable)"),
+          );
+      // Its branch, the files it had, its cache, then the checkout's own files as they were.
+      const setupMarkOf = (branch: string) =>
+        `${branch}; ./named ./named/input ; filled; ${branch}; .git`;
       const twoVms = {
         base,
         // A terminal is use: the VM wakes if it hibernated after the turn, and stays up.
@@ -4110,9 +4136,10 @@ const prove = Effect.fn("vmProve.prove")(function* (
         checks.push(
           check(
             "11 setup",
-            "A branch that changes the project's setup gets its own, and other branches' VMs don't",
-            setupMarks.first === "main" && setupMarks.second === SETUP_BRANCH,
-            `setup in the VM of a branch from main: ${setupMarks.first}; from ${SETUP_BRANCH}: ${setupMarks.second}`,
+            "A setup sees only the files it copies, without a repository, and changes none in the checkout; a branch with other files gets its own",
+            setupMarks.first === setupMarkOf("main") &&
+              setupMarks.second === setupMarkOf(SETUP_BRANCH),
+            `in the VM of a branch from main: ${setupMarks.first}; from ${SETUP_BRANCH}: ${setupMarks.second}`,
           ),
           // The first thread reaches the same host in probe 3.
           check(
