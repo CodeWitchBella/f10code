@@ -595,11 +595,12 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
   const alarm = yield* turn(a, "Run: echo own");
   const afterAlarm = yield* shell(a, "echo on");
   push(
-    "A tool call that isn't one of T3 Code's ends the agent with the reason",
+    "A tool call that isn't one of T3 Code's ends the agent with the reason, and its session opens again",
     !completed(alarm) &&
       (errorsOf(alarm).at(-1) ?? "").includes("used a tool of its own") &&
       !lastItems(alarm).some(({ type }) => type === "command_execution") &&
-      afterAlarm.output === "on",
+      afterAlarm.output === "on" &&
+      afterAlarm.session === said(afterDelete).session,
     `${alarm.runs.at(-1)?.status}: ${errorsOf(alarm).at(-1)}; then: ${afterAlarm.output}`,
   );
 

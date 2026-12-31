@@ -14,6 +14,13 @@ import type { VmLoginRecipe } from "../../vm/VmLoginAgents.ts";
 export const WORK_SERVER = "work";
 /** Calls that are remembered, for updates that say only what is new. */
 const MAX_CALLS = 1_000;
+const TOOL_UPDATES: ReadonlySet<unknown> = new Set([
+  "tool_call",
+  "tool_call_update",
+  "tool_call_content_chunk",
+  "terminal_update",
+  "terminal_output_chunk",
+]);
 
 /** The agent used a tool that should be off in its VM, where the sign-in is. */
 export class AcpVmForeignToolError extends Schema.TaggedError<AcpVmForeignToolError>()(
@@ -29,10 +36,14 @@ type Fields = Readonly<Record<string, unknown>>;
 interface Call {
   readonly server: string;
   readonly tool: string;
-  readonly input: Fields;
+  /** Undefined once the call has ended. */
+  readonly input: Fields | undefined;
 }
 
 const fieldsOf = (value: unknown): Fields => (Predicate.isObject(value) ? { ...value } : {});
+const isOpen = (status: unknown) => status === "pending" || status === "in_progress";
+const isEnded = (status: unknown) => status === "completed" || status === "failed";
+const callKey = (session: unknown, id: unknown) => JSON.stringify([session, id]);
 const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 
 /** Without what names a path or a terminal of the login VM. */
@@ -45,7 +56,8 @@ const answerText = (content: ReadonlyArray<unknown> | undefined) =>
 
 /** What a work tool's call shows beside its id and status. */
 const shownWork = (
-  { tool, input }: Call,
+  tool: string,
+  input: Fields,
   folder: string,
   answer: string,
   failed: boolean,
@@ -105,74 +117,88 @@ const shownWork = (
 };
 
 export const makeLoginToolCalls = (
-  recipe: Pick<VmLoginRecipe, "toolOf" | "endsOnOtherTools">,
+  { toolOf }: Pick<VmLoginRecipe, "toolOf">,
   /** The thread's folder in its VM. */
   folder: string,
 ) => {
   const calls = new Map<string, Call>();
 
+  const foreign = (title: string) => new AcpVmForeignToolError({ title: title.slice(0, 200) });
+
   /** A tool call or an update of one, as in ACP's messages. */
-  const shown = Effect.fnUntraced(function* (value: unknown) {
+  const shown = Effect.fnUntraced(function* (session: unknown, value: unknown) {
     const { locations: _locations, content: said, ...call } = fieldsOf(value);
-    const id = textOf(call.toolCallId);
-    const before = calls.get(id);
-    const tool = before ?? recipe.toolOf(call);
-    const content = textContent(said);
-    const plain: Fields = { ...call, ...(content === undefined ? {} : { content }) };
-    if (tool === undefined) {
-      if (!recipe.endsOnOtherTools) return plain;
-      return yield* new AcpVmForeignToolError({
-        title: (textOf(call.title) || textOf(call.kind) || "unnamed").slice(0, 200),
-      });
+    const key = callKey(session, call.toolCallId);
+    const known = call.sessionUpdate === "tool_call" ? undefined : calls.get(key);
+    // An id says which call this is only until that call ends: an agent may use it again.
+    const before = known?.input === undefined ? undefined : known;
+    const tool = before ?? toolOf(call);
+    if (tool === undefined || textOf(call.toolCallId) === "") {
+      return yield* foreign(textOf(call.title) || textOf(call.kind) || "unnamed");
     }
     const { server, tool: name } = tool;
     const input = { ...before?.input, ...fieldsOf(call.rawInput) };
-    calls.delete(id);
+    calls.delete(key);
     const oldest = calls.keys().next().value;
     if (calls.size >= MAX_CALLS && oldest !== undefined) calls.delete(oldest);
-    calls.set(id, { server, tool: name, input });
+    calls.set(key, { server, tool: name, input: isEnded(call.status) ? undefined : input });
+    const content = textContent(said);
+    const plain: Fields = { ...call, ...(content === undefined ? {} : { content }) };
     if (server !== WORK_SERVER) return plain;
-    const work = shownWork(
-      { server, tool: name, input },
-      folder,
-      answerText(content),
-      call.status === "failed",
-    );
+    const work = shownWork(name, input, folder, answerText(content), call.status === "failed");
     if (work === undefined) return plain;
     const { rawInput: _rawInput, rawOutput: _rawOutput, ...rest } = plain;
     return { ...rest, ...work };
   });
 
-  /** The parameters of `session/update`, or undefined for one that shows only the login VM. */
-  const update = Effect.fnUntraced(function* (params: unknown) {
+  /**
+   * The parameters of `session/update`, or undefined for one that is not to be shown. Until a prompt
+   * was sent no call is `live`: the agent repeats an old session, which may hold the call that ended
+   * the agent before.
+   */
+  const update = Effect.fnUntraced(function* (params: unknown, live: boolean) {
     if (!Predicate.hasProperty(params, "update")) return params;
     const said = fieldsOf(params.update);
+    if (!TOOL_UPDATES.has(said.sessionUpdate)) return params;
+    if (!live) return undefined;
+    const session = Predicate.hasProperty(params, "sessionId") ? params.sessionId : undefined;
+    const known = calls.get(callKey(session, said.toolCallId));
     switch (said.sessionUpdate) {
+      case "tool_call_update": {
+        const namesCall = said.title != null || said.kind != null || said.rawInput != null;
+        // Adds to a call that ended, and starts none.
+        if (
+          known !== undefined &&
+          known.input === undefined &&
+          !namesCall &&
+          !isOpen(said.status)
+        ) {
+          return undefined;
+        }
+        return { ...params, update: yield* shown(session, said) };
+      }
       case "tool_call":
-      case "tool_call_update":
-        return { ...params, update: yield* shown(said) };
+        return { ...params, update: yield* shown(session, said) };
       case "tool_call_content_chunk":
+        if (known === undefined) return yield* foreign("unnamed");
         return textContent([said.content])?.length === 1 ? params : undefined;
-      case "terminal_update":
-      case "terminal_output_chunk":
-        if (!recipe.endsOnOtherTools) return undefined;
-        return yield* new AcpVmForeignToolError({ title: "a terminal" });
       default:
-        return params;
+        return yield* foreign("a terminal");
     }
   });
 
   /** The parameters of a question to the user, which can be about a tool call. */
   const question = Effect.fnUntraced(function* (params: unknown) {
     if (!Predicate.isObject(params)) return params;
+    const session = Predicate.hasProperty(params, "sessionId") ? params.sessionId : undefined;
     if (Predicate.hasProperty(params, "toolCall")) {
-      return { ...params, toolCall: yield* shown(params.toolCall) };
+      return { ...params, toolCall: yield* shown(session, params.toolCall) };
     }
     if (!Predicate.hasProperty(params, "subject")) return params;
     if (!Predicate.hasProperty(params.subject, "toolCall")) return params;
     return {
       ...params,
-      subject: { ...params.subject, toolCall: yield* shown(params.subject.toolCall) },
+      subject: { ...params.subject, toolCall: yield* shown(session, params.subject.toolCall) },
     };
   });
 

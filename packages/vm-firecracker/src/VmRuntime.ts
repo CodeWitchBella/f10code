@@ -98,10 +98,13 @@ export function shortHash(text: string): string {
 
 /**
  * A VM's directory name under `<baseDir>/vm/threads` and `<baseDir>/vm/mirrors`. Thread
- * ids are client-chosen strings; anything but a plain name gets a hashed directory.
+ * ids are client-chosen strings; anything but a plain name gets a hashed directory, and so does
+ * one that looks like such a directory, or it would share it.
  */
 export function threadDirectoryName(vmId: VmId): string {
-  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(vmId) ? vmId : `id-${shortHash(vmId)}`;
+  return /^(?!id-[0-9a-f]{16}$)[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(vmId)
+    ? vmId
+    : `id-${shortHash(vmId)}`;
 }
 
 /**

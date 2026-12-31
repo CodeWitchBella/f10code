@@ -18,12 +18,13 @@ export interface VmLoginRecipe {
   readonly drive: string;
   /** The hosts that its sign-in and models need. */
   readonly hosts: ReadonlyArray<string>;
-  /** The MCP server and tool that an ACP tool call is for; undefined when it is for neither. */
+  /**
+   * The MCP server and tool that an ACP tool call is for. Undefined ends the agent, since its own
+   * tools should all be off.
+   */
   readonly toolOf: (
     call: Readonly<Record<string, unknown>>,
   ) => { readonly server: string; readonly tool: string } | undefined;
-  /** A tool call for anything else ends the agent, since its own tools should all be off. */
-  readonly endsOnOtherTools: boolean;
 }
 
 /** By provider instance. An agent without one runs in its thread's VM. */

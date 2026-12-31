@@ -262,12 +262,16 @@ const methods = {
     authMethods: [{ id: "vm-prove", name: "Sign in", type: "terminal" }],
   }),
   "session/new": (params) => open(newSessionId(), params, []),
-  "session/load": (params) => {
+  "session/load": async (params) => {
     if (!NodeFS.existsSync(fileOf(params.sessionId))) {
       throw Object.assign(new Error("Resource not found"), { code: -32002 });
     }
     const prompts = JSON.parse(NodeFS.readFileSync(fileOf(params.sessionId), "utf8"));
     open(params.sessionId, params, prompts);
+    for (const [, title] of prompts.join("\n").matchAll(/^Run: (.*)$/gmu)) {
+      const toolCallId = newToolCallId(params.sessionId);
+      await update(params.sessionId, { sessionUpdate: "tool_call", toolCallId, title });
+    }
     return {};
   },
   "session/prompt": async ({ sessionId, prompt }) => {

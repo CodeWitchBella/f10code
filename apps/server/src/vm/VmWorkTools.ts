@@ -52,6 +52,8 @@ const SearchPath = Schema.optionalKey(
     description: "File or folder to search, the project folder if left out",
   }),
 );
+/** Its braces are expanded here, in the server. */
+const FilePattern = Schema.String.check(Schema.isMaxLength(1_000));
 const BackgroundId = Schema.String.annotate({ description: "The id that shell gave" });
 
 const TOOLS = {
@@ -124,14 +126,14 @@ const TOOLS = {
       pattern: Schema.String,
       path: SearchPath,
       include: Schema.optionalKey(
-        Schema.String.annotate({ description: "Only files like this, such as *.ts" }),
+        FilePattern.annotate({ description: "Only files like this, such as *.ts" }),
       ),
     }),
   },
   glob: {
     description:
       "Find files by name, such as **/*.ts. Files that Git ignores are left out unless path is one of them.",
-    input: Schema.Struct({ pattern: Schema.String, path: SearchPath }),
+    input: Schema.Struct({ pattern: FilePattern, path: SearchPath }),
   },
 } as const;
 type ToolName = keyof typeof TOOLS;
@@ -560,7 +562,10 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
         ...(include === undefined ? [] : expandBraces(include)),
       ]);
       if (result.exitCode === 1) return text("(nothing found)");
-      if (result.exitCode !== 0 && !result.truncated) return yield* fileProblem(path, result);
+      // It also fails when it could not read one of many files.
+      if (result.exitCode !== 0 && result.stdout.length === 0) {
+        return yield* fileProblem(path, result);
+      }
       return yield* found(path, result, SEARCH_LINE_CHARS);
     }),
     glob: Effect.fnUntraced(function* ({ pattern, path = "." }) {
@@ -655,6 +660,17 @@ export const makeVmWorkTools = Effect.fn("VmWorkTools.make")(function* (place: V
         Effect.map((content) => ({ content: [...content], isError: false })),
         Effect.catch((error) =>
           Effect.succeed({ content: [...text(error.message)], isError: true }),
+        ),
+        Effect.catchDefect((defect) =>
+          Effect.logWarning("A tool for a thread's VM failed", {
+            tool: name.slice(0, 100),
+            defect,
+          }).pipe(
+            Effect.as({
+              content: [...text("The tool failed in T3 Code itself, not in the VM.")],
+              isError: true,
+            }),
+          ),
         ),
       ),
       { signal: AbortSignal.any([cancelled, stop.signal]) },

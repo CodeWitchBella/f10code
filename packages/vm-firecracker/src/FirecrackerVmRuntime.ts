@@ -292,7 +292,6 @@ const encoder = new TextEncoder();
 const isGuestArchiveError = Schema.is(GuestArchiveError);
 const isProjectLayerError = Schema.is(ProjectLayerError);
 const isVmId = Schema.is(VmId);
-const HASHED_DIRECTORY = /^id-[0-9a-f]{16}$/u;
 
 /** A host-side boot step failed; the cause of a `VmBootError`. */
 class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepError", {
@@ -1145,10 +1144,7 @@ const make = Effect.gen(function* () {
   // to threads this server knows, any other valid name is its thread's id.
   const threadIdOf = (home: VmHome, known: ReadonlyMap<string, VmId>, name: string) =>
     known.get(name) ??
-    (home.slots === undefined &&
-    isVmId(name) &&
-    threadDirectoryName(name) === name &&
-    !HASHED_DIRECTORY.test(name)
+    (home.slots === undefined && isVmId(name) && threadDirectoryName(name) === name
       ? name
       : undefined);
 

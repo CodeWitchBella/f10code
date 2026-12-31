@@ -573,12 +573,11 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
             typeof title === "string" && title.startsWith("work_")
               ? { server: "work", tool: title.slice("work_".length) }
               : undefined,
-          endsOnOtherTools: true,
         },
         "/workspace",
       );
       const update = (sessionUpdate: string, fields: object) =>
-        calls.update({ sessionId: "1", update: { sessionUpdate, ...fields } });
+        calls.update({ sessionId: "1", update: { sessionUpdate, ...fields } }, true);
       const at = [{ path: "/home/agent/threads/1/a.txt" }];
       const rawInput = { path: "a.txt", oldString: "a", newString: "b" };
       const edit = { toolCallId: "1", title: "work_edit", rawInput, locations: at };
@@ -607,10 +606,19 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
       );
 
       const own = { toolCallId: "2", title: "bash", rawInput: { command: "cat ~/.login" } };
+      yield* update("tool_call", { ...edit, toolCallId: "3" });
+      const elsewhere = { sessionId: "2", update: { sessionUpdate: "tool_call_update" } };
       const alarms = [
         update("tool_call", own),
         update("tool_call_update", { toolCallId: "2", status: "completed" }),
         update("terminal_update", { terminalId: "1" }),
+        update("tool_call", { ...edit, toolCallId: undefined }),
+        // The ids of a call that ended, of one that didn't, and of another session's.
+        update("tool_call", { ...own, toolCallId: "1" }),
+        update("tool_call_update", { ...own, toolCallId: "1" }),
+        update("tool_call_update", { toolCallId: "1", status: "in_progress" }),
+        update("tool_call", { ...own, toolCallId: "3" }),
+        calls.update({ ...elsewhere, update: { ...elsewhere.update, toolCallId: "3" } }, true),
         calls.question({ sessionId: "1", toolCall: own }),
         calls.question({ sessionId: "1", subject: { type: "tool_call", toolCall: own } }),
       ];
@@ -621,6 +629,34 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         });
         assert.equal(outcome, "AcpVmForeignToolError");
       }
+      assert.isUndefined(yield* update("tool_call_update", { toolCallId: "1" }));
+
+      const wire = makeAcpVmWire({
+        threadId: ThreadId.make("thread-acp-vm-login"),
+        run: "run",
+        login: { calls, stopCalls: Effect.void },
+        sharesGuest: () => Effect.succeed(false),
+        cwd: "/home/agent/threads/1",
+        files: new Map(),
+        mcpServers: Effect.succeed([]),
+      });
+      const said = encodeLine({
+        method: "session/update",
+        params: { sessionId: "1", update: { sessionUpdate: "tool_call", ...own } },
+      });
+      const send = (id: number, method: string) =>
+        wire.toGuest(
+          encodeLine({
+            id,
+            method,
+            params: { sessionId: "thread-acp-vm-login/run/1", prompt: [] },
+          }),
+        );
+      // An old session with the call that ended the agent can still be opened.
+      yield* send(1, "session/load");
+      assert.deepEqual(yield* wire.toHost(said), {});
+      yield* send(2, "session/prompt");
+      assert.equal((yield* Effect.flip(wire.toHost(said)))._tag, "AcpVmForeignToolError");
     }),
   );
 

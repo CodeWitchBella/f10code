@@ -937,8 +937,10 @@ export const make = Effect.fnUntraced(function* (
     const deny = (refused = `${hostname} is not reachable from this VM`) =>
       answerText(response, 403, forbiddenBody(refused));
     if (target === undefined || hostname !== MCP_ROUTE_HOST) return yield* deny();
-    const process = login.process(request.headers.authorization);
-    if (process === undefined) return yield* deny("no running agent has this token");
+    const { authorization } = request.headers;
+    const process = login.process(authorization);
+    const noProcess = "no running agent has this token";
+    if (process === undefined) return yield* deny(noProcess);
     delete request.headers.authorization;
     if (target.pathname !== WORK_PATH) {
       return yield* mcpRoute({ ...input, target, threadId: process.threadId, deny });
@@ -946,7 +948,15 @@ export const make = Effect.fnUntraced(function* (
     if (!MCP_METHODS.has(request.method ?? "")) return yield* deny();
     const body = yield* readBody(request, MAX_MCP_REQUEST_BYTES);
     if (body === undefined) return yield* answerText(response, 413, "The request is too large.\n");
-    yield* answerMcp(input, process.work, body);
+    // The guest decides how long its body takes, and the process can have ended by then.
+    if (login.process(authorization) === undefined) return yield* deny(noProcess);
+    yield* answerMcp(input, process.work, body).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("A thread's tools failed for its agent in a login VM", cause).pipe(
+          Effect.andThen(answerText(response, 502, "T3 Code could not run this thread's tools.\n")),
+        ),
+      ),
+    );
   });
 
   // Public, so every guest may fetch it.

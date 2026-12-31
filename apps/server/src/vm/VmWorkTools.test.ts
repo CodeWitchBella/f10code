@@ -196,6 +196,16 @@ describe("VmWorkTools", () => {
       assert.equal((yield* call("glob", { pattern: "**/*.{ts,tsx}" })).text, "src/$& a.ts");
       assert.include((yield* call("glob", { pattern: "**/*.tsx", path: "ignored" })).text, "b.tsx");
       assert.equal((yield* call("grep", { pattern: "absent" })).text, "(nothing found)");
+      // Expanding its braces would hold up the server.
+      const long = `{${",".repeat(40_000)}`;
+      assert.include((yield* call("glob", { pattern: long })).text, "Invalid arguments");
+      assert.include((yield* call("grep", { pattern: "a", include: long })).text, "Invalid arg");
+      yield* call("write", { path: "ignored/secret", content: "two" });
+      yield* fs.chmod(`${folder}/ignored/secret`, 0);
+      assert.include(
+        (yield* call("grep", { pattern: "two", path: "ignored" })).text,
+        "b.tsx:1:two",
+      );
 
       yield* fs.writeFile(
         `${folder}/a.png`,

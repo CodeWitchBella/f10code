@@ -344,6 +344,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
   /** The agent's requests that the user hasn't answered. */
   const questions = new Set<string>();
   let takesHttp = false;
+  let prompted = false;
   /** The servers its session was opened with. */
   let loaded: string | undefined;
   let sharedUpdates = 0;
@@ -435,6 +436,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         return { ...(id === undefined ? NOTHING : { back }), holds: false };
       }
       if (id !== undefined) asked.set(String(id), method);
+      if (method === "session/prompt") prompted = true;
       if (method === "session/cancel") yield* stopCalls;
       return {
         on: message({ ...(id === undefined ? {} : { id }), method, params: allowed }),
@@ -519,7 +521,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         sharedUpdates += 1;
         if (sharedUpdates > FREE_SHARED_UPDATES) yield* Effect.sleep("250 millis");
       }
-      const shown = calls === undefined ? params : yield* calls.update(params);
+      const shown = calls === undefined ? params : yield* calls.update(params, prompted);
       if (shown === undefined) return NOTHING;
       return { on: message({ method, params: hostIds.update(shown) }) };
     }),

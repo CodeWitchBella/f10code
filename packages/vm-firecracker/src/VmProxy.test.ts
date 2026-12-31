@@ -1756,6 +1756,7 @@ describe("VmProxy user MCP route", () => {
     Effect.gen(function* () {
       const { serveMcp, requests } = yield* fakeMcp(() => ({ status: 200, chunks: ["reached"] }));
       const worked: Array<string | undefined> = [];
+      let lookups = 0;
       const { proxy, socketPath, blocked } = yield* startProxy({
         policy: (thread) =>
           Effect.succeed({
@@ -1770,8 +1771,13 @@ describe("VmProxy user MCP route", () => {
             ? undefined
             : {
                 hosts: ["login.example"],
-                process: (authorization) =>
-                  authorization !== "Bearer token"
+                process: (authorization) => {
+                  if (authorization === "Bearer broken") {
+                    return { threadId, work: () => Effect.die("broken") };
+                  }
+                  // Its process ends while the proxy reads the body.
+                  const ends = authorization === "Bearer ending" && (lookups += 1) === 1;
+                  return authorization !== "Bearer token" && !ends
                     ? undefined
                     : {
                         threadId,
@@ -1780,7 +1786,8 @@ describe("VmProxy user MCP route", () => {
                             worked.push(request.headers.authorization);
                             response.end("worked");
                           }),
-                      },
+                      };
+                },
               },
       });
       const login = yield* serveProxy(proxy, loginVmId("one"));
@@ -1797,8 +1804,10 @@ describe("VmProxy user MCP route", () => {
       assert.match(yield* ask(login, "/mcp", "token"), /^HTTP\/1\.1 200 /u);
       assert.equal((yield* Queue.take(requests)).headers.authorization, `Bearer ${threadId}`);
 
+      assert.match(yield* ask(login, "/work", "broken"), /^HTTP\/1\.1 502 /u);
       for (const [socket, target, token, host] of [
         [login, "/work", "made-up"],
+        [login, "/work", "ending"],
         [login, "/mcp", "made-up"],
         [unknown, "/work", "token"],
         [unknown, "/mcp", "token"],

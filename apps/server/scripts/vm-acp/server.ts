@@ -38,7 +38,7 @@ if (import.meta.main) {
     const { VM_PROVE_LOGINS = "{}" } = yield* HostProcess.Environment;
     const logins = yield* decodeLogins(VM_PROVE_LOGINS);
     const recipes = Object.entries(logins).map(
-      ([id, login]) => [id, { ...login, toolOf, endsOnOtherTools: true }] as const,
+      ([id, login]) => [id, { ...login, toolOf }] as const,
     );
     yield* runCliWith(args.slice(2)).pipe(Effect.provideService(VmLoginRecipes, new Map(recipes)));
   }).pipe(
