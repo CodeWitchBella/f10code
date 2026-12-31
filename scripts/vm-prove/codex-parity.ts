@@ -26,7 +26,7 @@ import {
   type T3Client,
   VM_PROVE_ECHO_TEXT,
 } from "../vm-prove.ts";
-import { cutRestore } from "./cut-restore.ts";
+import { cutRestore, fullDisk } from "./history-restore.ts";
 import type { SeenRequest } from "./scripted-openai.ts";
 
 /** Opted into VM threads while the thread already runs. */
@@ -38,6 +38,8 @@ interface Turn {
   readonly requests: ReadonlyArray<SeenRequest>;
   readonly completed: boolean;
   readonly summary: string;
+  /** The thread's last one, or empty. */
+  readonly error: string;
   readonly reply: string;
   readonly projection: OrchestrationV2ThreadProjection;
 }
@@ -384,16 +386,20 @@ export const proveParity = Effect.fn("vmProve.codexParity")(function* <
   );
   yield* Console.log("Killing the VM while it gets its history back...");
   let again = restarted;
-  const cut = yield* cutRestore({
+  const restore = {
     client,
     base: input.base,
     threadId: parent,
     folder: path.join("codex", "sessions"),
     send: Effect.map(turn(parent, `Run: echo ${nonce}-cut`), (sentTurn) => {
       again = sentTurn;
-      return sentTurn.projection.runs.at(-1)?.status ?? "missing";
+      return {
+        status: sentTurn.projection.runs.at(-1)?.status ?? "missing",
+        error: sentTurn.error,
+      };
     }),
-  });
+  };
+  const cut = yield* cutRestore(restore);
   check(
     "17 history",
     "A VM killed while it gets its history back gets all of it at the next message, and the host's copy stays whole",
@@ -401,5 +407,24 @@ export const proveParity = Effect.fn("vmProve.codexParity")(function* <
       again.requests[0]?.history?.[0]?.includes(`${nonce}-parent`) === true &&
       again.requests[0].history.some((prompt) => prompt.includes(`${nonce}-last`)),
     `${cut.detail}; prompts the model got: ${again.requests[0]?.history?.length}; ${again.summary}`,
+  );
+  yield* Console.log("Filling the VM's disk...");
+  const { healthy, full } = yield* fullDisk({
+    ...restore,
+    guestFolder: ".codex/sessions",
+    shell: (command) =>
+      inGuest(parent, (terminal) => terminal.shell(command, "a full disk's history")),
+  });
+  check(
+    "17 history",
+    "A VM with a newer history than the host's copy goes on without a restore, also when that wouldn't fit",
+    healthy.ok,
+    healthy.detail,
+  );
+  check(
+    "17 history",
+    "A VM too full for its history says so, opens a terminal, and goes on once there is room",
+    full.ok && again.requests[0]?.history?.[0]?.includes(`${nonce}-parent`) === true,
+    `${full.detail}; prompts the model got: ${again.requests[0]?.history?.length}`,
   );
 });

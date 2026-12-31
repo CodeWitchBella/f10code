@@ -131,6 +131,8 @@ export const CHECKS = {
   ],
   "16 history": [
     "A VM killed while it gets its history back gets all of it at the next message, and the host's copy stays whole",
+    "A VM with a newer history than the host's copy goes on without a restore, also when that wouldn't fit",
+    "A VM too full for its history says so, opens a terminal, and goes on once there is room",
   ],
 } as const;
 

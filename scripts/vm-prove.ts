@@ -102,7 +102,7 @@ import {
   type HostilePageConfig,
   type HostilePageReport,
 } from "./vm-prove/hostile-page.ts";
-import { cutRestore } from "./vm-prove/cut-restore.ts";
+import { cutRestore, fullDisk } from "./vm-prove/history-restore.ts";
 import { type ScriptedClaude, startScriptedClaude } from "./vm-prove/scripted-claude.ts";
 
 const ALLOWED_HOST = "example.com";
@@ -4521,7 +4521,7 @@ const prove = Effect.fn("vmProve.prove")(function* (
           }).pipe(Effect.catch((error) => Effect.succeed(`not run (${error._tag})`))),
         })),
       );
-      const cut = yield* cutRestore({
+      const restore = {
         client,
         base,
         threadId,
@@ -4542,8 +4542,28 @@ const prove = Effect.fn("vmProve.prove")(function* (
           });
           const next = Math.max(0, ...runs.map(({ ordinal }) => ordinal)) + 1;
           const settled = yield* awaitSettledRun(client, threadId, next);
-          return settled.runs.at(-1)?.status ?? "missing";
+          return {
+            status: settled.runs.at(-1)?.status ?? "missing",
+            error:
+              settled.turnItems
+                .flatMap((item) => (item.type === "error" ? [item.failure.message] : []))
+                .at(-1) ?? "",
+          };
         }),
+      };
+      const cut = yield* cutRestore(restore);
+      const { healthy, full } = yield* fullDisk({
+        ...restore,
+        guestFolder: ".claude/projects",
+        shell: (command) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const opened = yield* openTerminal(client, threadId, fixtures.project);
+              return yield* opened
+                .shell(command, "a full disk's history")
+                .pipe(Effect.ensuring(opened.close.pipe(Effect.ignore)));
+            }),
+          ),
       });
       checks.push(
         check(
@@ -4551,6 +4571,18 @@ const prove = Effect.fn("vmProve.prove")(function* (
           "A VM killed while it gets its history back gets all of it at the next message, and the host's copy stays whole",
           cut.ok,
           cut.detail,
+        ),
+        check(
+          "16 history",
+          "A VM with a newer history than the host's copy goes on without a restore, also when that wouldn't fit",
+          healthy.ok,
+          healthy.detail,
+        ),
+        check(
+          "16 history",
+          "A VM too full for its history says so, opens a terminal, and goes on once there is room",
+          full.ok,
+          full.detail,
         ),
       );
     }),
