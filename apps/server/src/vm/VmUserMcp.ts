@@ -91,8 +91,8 @@ const STARTS_PER_WINDOW = 30;
 const MAX_SESSIONS = 16;
 /** A session without a request for this long is over: its agent ended, and couldn't say so. */
 const UNUSED_AFTER_MS = 10_000;
-/** One whose client kept a request open to listen, and didn't open it again, is over sooner. */
-const UNHEARD_AFTER_MS = 2_000;
+/** One whose client listened is over sooner; the MCP SDK opens a lost stream again within seconds. */
+const UNHEARD_AFTER_MS = 5_000;
 const START_WINDOW_MS = 60_000;
 const KILL_AFTER_MS = 2_000;
 const STDERR_TAIL = 4_096;
