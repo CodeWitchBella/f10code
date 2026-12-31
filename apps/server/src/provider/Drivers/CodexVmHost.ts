@@ -133,3 +133,44 @@ export const withProjectSkills = Effect.fn("CodexVmHost.withProjectSkills")(func
     skills: [...skills.values()].toSorted((left, right) => left.name.localeCompare(right.name)),
   };
 });
+
+/** The user's own notes, and what Codex only keeps there. */
+const NOT_LINKED =
+  /^(?:AGENTS(?:\.override)?\.md|skills|memories|(?:archived_)?sessions|history\.jsonl|.*\.sqlite.*|log|\.?tmp)$/u;
+
+/**
+ * The Codex home for a short text about something others wrote: the user's own, without the
+ * instructions that a hostile diff could ask Codex to repeat. Codex has no switch for that. The
+ * rest is linked, not copied, so there is still only one login: Codex locks and renews it through
+ * the links.
+ */
+export const codexHomeWithoutInstructions = Effect.fn("CodexVmHost.homeWithoutInstructions")(
+  function* (home: string) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
+    // Without one there is no login or instructions either, and Codex says what is wrong.
+    if (!(yield* fileSystem.exists(home))) return home;
+    yield* fileSystem.makeDirectory(providerStatusCacheDir, { recursive: true });
+    const linked = yield* fileSystem.makeTempDirectoryScoped({
+      directory: providerStatusCacheDir,
+      prefix: "codex-home-",
+    });
+    const names = (yield* fileSystem.readDirectory(home)).filter((name) => !NOT_LINKED.test(name));
+    // Codex makes its lock file through the link if it isn't there yet.
+    yield* Effect.forEach(
+      new Set([...names, "auth.lock"]),
+      (name) => fileSystem.symlink(path.join(home, name), path.join(linked, name)),
+      { discard: true },
+    );
+    // A Codex that replaces the link instead of the file would leave the user a spent login.
+    const login = path.join(linked, "auth.json");
+    yield* Effect.addFinalizer(() =>
+      fileSystem.readLink(login).pipe(
+        Effect.catch(() => fileSystem.copyFile(login, path.join(home, "auth.json"))),
+        Effect.ignore,
+      ),
+    );
+    return linked;
+  },
+);

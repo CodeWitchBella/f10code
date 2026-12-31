@@ -24,6 +24,7 @@ import {
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
+import { codexHomeWithoutInstructions } from "../provider/Drivers/CodexVmHost.ts";
 import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
@@ -52,6 +53,8 @@ const CODEX_NO_PLUGIN_ARGS = [
 ] as const;
 // The prompt holds a diff or messages that others wrote, and a read-only sandbox still lets the
 // model read the host's files or search the web for them. Only a review guide needs tools.
+// Codex still offers apply_patch to some models. It can't write, but whether a patch fits tells the
+// model if it guessed a file's lines, which no switch turns off.
 const CODEX_NO_TOOLS_ARGS = [
   ...CODEX_TOOL_FEATURES.flatMap((feature) => ["--config", `features.${feature}=false`]),
   // Some models get these without the feature.
@@ -119,6 +122,21 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverConfig = yield* Effect.service(ServerConfig.ServerConfig);
   const resolvedEnvironment = environment ?? process.env;
+
+  const homeForTexts = (operation: string, home: string) =>
+    codexHomeWithoutInstructions(home).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(ServerConfig.ServerConfig, serverConfig),
+      Effect.mapError(
+        (cause) =>
+          new TextGenerationError({
+            operation,
+            detail: "Could not leave your own instructions out of this request to Codex.",
+            cause,
+          }),
+      ),
+    );
 
   const readStreamAsString = <E>(
     operation: string,
@@ -333,16 +351,13 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
+      const home = effectiveConfig.homePath
+        ? expandHomePath(effectiveConfig.homePath, yield* HostProcess.HomeDirectory)
+        : (effectiveEnvironment.CODEX_HOME ??
+          path.join(effectiveEnvironment.HOME ?? (yield* HostProcess.HomeDirectory), ".codex"));
       const env = {
         ...codexAppServerEnvironment(effectiveEnvironment),
-        ...(effectiveConfig.homePath
-          ? {
-              CODEX_HOME: expandHomePath(
-                effectiveConfig.homePath,
-                yield* HostProcess.HomeDirectory,
-              ),
-            }
-          : {}),
+        CODEX_HOME: investigate ? home : yield* homeForTexts(operation, home),
       };
       const enabledMcpServers = yield* listEnabledMcpServers({
         operation,

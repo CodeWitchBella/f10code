@@ -530,7 +530,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
         ),
         check(
           "14 host",
-          "The host's Codex writes a commit message, without the project's instructions or a tool that reads, runs or sends anything",
+          "The host's Codex writes a commit message, without the project's or the user's instructions or a tool that reads, runs or sends anything",
           committed.startsWith("scripted ") &&
             written.length === 1 &&
             // No MCP server is on for the last three, and nobody is there to allow a patch.
@@ -547,7 +547,8 @@ const prove = Effect.fn("vmProve.codex")(function* (
                 "read_mcp_resource",
               ].includes(tool),
             ) &&
-            !written[0]!.instructions?.includes(PROJECT_INSTRUCTIONS.trim()),
+            !written[0]!.instructions?.includes(PROJECT_INSTRUCTIONS.trim()) &&
+            !written[0]!.instructions?.includes(canary),
           `${committed}; asked for ${written.map(({ keys, tools, login }) => `${keys?.join(", ")} as ${login}, tools: ${tools?.join(", ") || "none"}`).join("; ")}`,
         ),
       );

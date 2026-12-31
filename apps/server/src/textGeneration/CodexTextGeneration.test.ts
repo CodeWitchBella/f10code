@@ -42,6 +42,8 @@ interface FakeCodexInput {
   requireCanonicalOutputPath?: boolean;
   requireDaybreakOff?: boolean;
   cliProbeVersion?: string | null | undefined;
+  /** Files of the user's Codex home. */
+  home?: Record<string, string>;
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -54,6 +56,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireCanonicalOutputPath: input.requireCanonicalOutputPath ?? false,
     requireDaybreakOff: input.requireDaybreakOff ?? false,
     cliProbeVersion: input.cliProbeVersion === undefined ? "0.174.0" : input.cliProbeVersion,
+    home: input.home ?? null,
     output: input.output,
   });
   return Effect.gen(function* () {
@@ -137,6 +140,11 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "if (check.forbidArg !== null && originalArgs.includes(` ${check.forbidArg} `)) {",
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
+        "if (check.home !== null) {",
+        "  const names = NodeFS.readdirSync(process.env.CODEX_HOME);",
+        '  if (names.includes("AGENTS.md")) fail("read the user\'s instructions", 17);',
+        '  if (!NodeFS.lstatSync(process.env.CODEX_HOME + "/auth.json").isSymbolicLink()) fail("copied the login", 18);',
+        "}",
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
         "",
       ].join("\n"),
@@ -170,9 +178,14 @@ function withFakeCodexEnv<A, E, R>(
       binaryPath: codexPath,
       launchArgs: input.launchArgs,
     });
+    const home = `${tempDir}/codex-home`;
+    yield* fs.makeDirectory(home);
+    yield* Effect.forEach(Object.entries(input.home ?? {}), ([name, text]) =>
+      fs.writeFileString(`${home}/${name}`, text),
+    );
     const textGeneration = yield* makeCodexTextGeneration(
       config,
-      undefined,
+      { ...process.env, CODEX_HOME: home },
       Effect.succeed({
         version: input.cliVersion ?? null,
         models: (input.models ?? []).map((slug) => ({
@@ -328,6 +341,21 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         launchArgs: "--config features.shell_tool=true --enable shell_tool",
         requireArg: `--config features.hooks=false --config features.shell_tool=false`,
         forbidArg: "--enable",
+      },
+      (textGeneration) =>
+        textGeneration.generateThreadTitle({
+          cwd: process.cwd(),
+          message: "Name this thread",
+          modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+        }),
+    ),
+  );
+
+  it.effect("leaves the user's own instructions out and links the login", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Private title" }),
+        home: { "AGENTS.md": "private", "auth.json": "{}" },
       },
       (textGeneration) =>
         textGeneration.generateThreadTitle({
