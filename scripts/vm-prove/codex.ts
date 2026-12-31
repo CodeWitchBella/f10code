@@ -1036,17 +1036,18 @@ const prove = Effect.fn("vmProve.codex")(function* (
       yield* signIn(unrenewed);
       openAi.delayRenewals(8_000);
       const renewedBefore = openAi.renewals.length;
-      const runsOfFirst = client["orchestration.getThreadProjection"]({
+      const lastOfFirst = client["orchestration.getThreadProjection"]({
         threadId: first.threadId,
-      }).pipe(Effect.map(({ runs }) => runs));
-      const runsBefore = (yield* runsOfFirst).length;
+      }).pipe(Effect.map(({ runs }) => runs.at(-1)!));
+      const { ordinal: ordinalBefore } = yield* lastOfFirst;
       const waiting = yield* Effect.forkChild(turn(first.threadId, shellTurn(`${nonce}-stopped`)));
       // The server's own check of the login can be what renews it, before the turn has its run.
       yield* awaitRenewal(renewedBefore);
-      const runs = yield* runsOfFirst.pipe(
+      const { id: runId } = yield* lastOfFirst.pipe(
         Effect.repeat({
           schedule: Schedule.spaced("100 millis"),
-          until: ({ length }) => length > runsBefore,
+          // A run waits in the queue until the last one has settled, and there it has no Stop.
+          until: ({ ordinal, status }) => ordinal > ordinalBefore && status !== "queued",
         }),
         Effect.timeout("1 minute"),
       );
@@ -1054,7 +1055,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
         type: "run.interrupt",
         commandId: CommandId.make(yield* randomId),
         threadId: first.threadId,
-        runId: runs.at(-1)!.id,
+        runId,
       });
       const stop = yield* Fiber.join(waiting);
       const renewing = (yield* fs.readFileString(authFile)) === unrenewed;
