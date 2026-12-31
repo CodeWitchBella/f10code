@@ -3538,7 +3538,8 @@ export const awaitSettledRun = (client: T3Client, threadId: ThreadId, runs = 1) 
     ),
     Stream.filter(
       (projection) =>
-        projection.runs.length >= runs &&
+        // A rewind leaves out the runs it took back.
+        projection.runs.some(({ ordinal }) => ordinal >= runs) &&
         projection.runs.every((run) => TERMINAL_RUN_STATUSES.has(run.status)),
     ),
     Stream.runHead,

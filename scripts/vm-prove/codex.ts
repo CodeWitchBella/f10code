@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /**
- * `vp run vm:prove:codex`: Codex turns in two VM threads of a throwaway server, against a scripted
- * ChatGPT and with a made-up login. It proves what `vm:prove` can't while no server offers Codex:
- * where Codex runs, what its guest holds and may ask for, and that it sleeps with its VM. Exits
- * like `vm:prove --strict`.
+ * `vp run vm:prove:codex --host-codex <path>`: Codex turns in VM threads of a throwaway server,
+ * against a scripted OpenAI and with made-up logins. It proves what `vm:prove` can't while no server
+ * offers Codex: where Codex runs, what its guest holds and may ask for, that it sleeps with its VM,
+ * and that it follows the host's login. Exits like `vm:prove --strict`.
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import {
@@ -28,7 +29,11 @@ import * as Stream from "effect/Stream";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 
-import { CODEX_PROOF_ENV, CODEX_PROOF_MODEL } from "../../apps/server/scripts/vm-codex/proof.ts";
+import {
+  CODEX_IMPOSTOR,
+  CODEX_PROOF_ENV,
+  CODEX_PROOF_MODEL,
+} from "../../apps/server/scripts/vm-codex/proof.ts";
 import {
   awaitSettledRun,
   checkHost,
@@ -48,7 +53,7 @@ import {
   VmProveServerError,
   VmProveVmUnavailableError,
 } from "../vm-prove.ts";
-import { needleFor, secretFor } from "./guest-probe.ts";
+import { needleFor, type Secret, secretFor, sha256 } from "./guest-probe.ts";
 import { type ScriptedOpenAi, startScriptedOpenAi } from "./scripted-openai.ts";
 
 interface Check {
@@ -65,6 +70,10 @@ const check = (probe: string, name: string, ok: boolean, detail: string): Check 
 });
 
 const CODEX_INSTANCE = ProviderInstanceId.make("codex");
+/** Signed in through T3 Code itself. */
+const MANAGED_INSTANCE = ProviderInstanceId.make("codex_managed");
+/** Only ever picked, never used. */
+const SPARE_INSTANCE = ProviderInstanceId.make("codex_spare");
 /** Leaves the host's proxy to say no: `-x` as the guest's own programs use it. */
 const REFUSED_REQUESTS = [
   "GET /backend-api/me",
@@ -77,7 +86,14 @@ const REFUSED_REQUESTS = [
   "POST /backend-api/codex/responses/",
   "POST /backend-api/codex/responses/compact",
   "POST /backend-api/codex/%72esponses",
-  "POST /backend-api/codex/alpha/search",
+  "GET /backend-api/codex/alpha/search",
+  "POST /backend-api/codex/images/generations",
+  "GET /backend-api/wham/accounts/check",
+  "GET /backend-api/wham/config/bundle",
+  // For another kind of login than the host has.
+  "POST /v1/responses",
+  "POST /v1/alpha/search",
+  "GET /v1/organization/api_keys",
   "POST /backend-api/codex/../me",
   "POST /backend-api/codex//responses",
 ];
@@ -120,6 +136,7 @@ const send = Effect.fn("vmProve.send")(function* (
   client: T3Client,
   threadId: ThreadId,
   text: string,
+  attachments: ReadonlyArray<ChatAttachment> = [],
 ) {
   const projection = yield* client["orchestration.getThreadProjection"]({ threadId });
   const id = yield* randomId;
@@ -129,16 +146,24 @@ const send = Effect.fn("vmProve.send")(function* (
     threadId,
     messageId: MessageId.make(id),
     text,
-    attachments: [],
+    attachments,
     createdBy: "user",
     creationSource: "web",
     dispatchMode: { type: "start_immediately" },
   });
-  return yield* awaitSettledRun(client, threadId, projection.runs.length + 1);
+  return yield* awaitSettledRun(
+    client,
+    threadId,
+    Math.max(0, ...projection.runs.map(({ ordinal }) => ordinal)) + 1,
+  );
 });
 
 const prove = Effect.fn("vmProve.codex")(function* (
-  options: { readonly images: Option.Option<string>; readonly logs: Option.Option<string> },
+  options: {
+    readonly images: Option.Option<string>;
+    readonly logs: Option.Option<string>;
+    readonly hostCodex: string;
+  },
   run: { readonly checks: Array<Check>; probing: boolean },
 ) {
   const { checks } = run;
@@ -153,6 +178,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
     temp,
   });
   const logs = Option.getOrUndefined(options.logs);
+  const serverLog = path.join(logs ?? temp, "server.log");
   if (logs !== undefined) yield* fs.makeDirectory(logs, { recursive: true });
 
   const openAi: ScriptedOpenAi = yield* Effect.acquireRelease(
@@ -171,13 +197,56 @@ const prove = Effect.fn("vmProve.codex")(function* (
   const base = path.join(temp, "base");
   // Nothing of the user's own home, logins included, is in this server's reach.
   const home = path.join(temp, "home");
-  // Any Codex the server starts on the host shows in this log.
+  const codexHome = path.join(temp, "codex-home");
+  // The host's own Codex, which asks the scripted OpenAI and leaves its folder and arguments here.
   const hostCodex = path.join(temp, "bin", "codex");
   const hostCodexLog = path.join(temp, "host-codex.log");
   const canary = `vm-prove-canary-${yield* randomId}`;
   yield* fs.makeDirectory(home);
+  yield* fs.makeDirectory(codexHome, { mode: 0o700 });
+  const authFile = path.join(codexHome, "auth.json");
+  const signIn = (login: string) => fs.writeFileString(authFile, login, { mode: 0o600 });
+  yield* signIn(openAi.account({ label: "main" }).authJson());
+  const spareInstance = {
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    config: { binaryPath: hostCodex, homePath: codexHome },
+  };
+  // As T3 Code keeps a sign-in of its own (CodexChatGptAuth.ts).
+  const secretsDir = path.join(base, "userdata", "secrets");
+  yield* fs.makeDirectory(secretsDir, { recursive: true, mode: 0o700 });
+  yield* fs.writeFileString(
+    path.join(
+      secretsDir,
+      `provider-auth-${sha256(`${"codex-chatgpt".length}:codex-chatgpt${MANAGED_INSTANCE}`)}.bin`,
+    ),
+    yield* encodeJson({
+      activeClientId: "oaiapp_prove",
+      sessions: [
+        {
+          clientId: "oaiapp_prove",
+          accessToken: openAi.apiToken("managed"),
+          refreshToken: null,
+          expiresAt: 4_102_444_800_000,
+          earliestRefreshAt: null,
+          scopes: ["chatgpt.tokens.use.direct"],
+          subject: "vm-prove",
+          email: null,
+        },
+      ],
+    }),
+    { mode: 0o600 },
+  );
   yield* fs.makeDirectory(path.dirname(hostCodex));
-  yield* fs.writeFileString(hostCodex, `#!/bin/sh\necho "$0 $*" >> '${hostCodexLog}'\nexit 1\n`);
+  yield* fs.writeFileString(
+    hostCodex,
+    [
+      "#!/bin/sh",
+      `echo "$PWD: $*" >> '${hostCodexLog}'`,
+      `export HTTPS_PROXY=http://127.0.0.1:${openAi.proxyPort} CODEX_CA_CERTIFICATE='${openAi.certificateFile}'`,
+      `exec '${path.resolve(options.hostCodex)}' "$@"\n`,
+    ].join("\n"),
+  );
   yield* fs.chmod(hostCodex, 0o755);
   yield* fs.makeDirectory(path.join(base, "userdata"), { recursive: true, mode: 0o700 });
   yield* fs.writeFileString(
@@ -188,7 +257,13 @@ const prove = Effect.fn("vmProve.codex")(function* (
           driver: "codex",
           enabled: true,
           environment: [{ name: "VM_PROVE_INSTANCE", value: canary, sensitive: false }],
-          config: { binaryPath: hostCodex },
+          config: { binaryPath: hostCodex, homePath: codexHome },
+        },
+        [SPARE_INSTANCE]: spareInstance,
+        [MANAGED_INSTANCE]: {
+          driver: "codex",
+          enabled: true,
+          config: { setupMode: "managed" },
         },
         claudeAgent: { driver: "claudeAgent", enabled: false },
       },
@@ -210,7 +285,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
     base,
     packaged: undefined,
     scripted: undefined,
-    logFile: logs === undefined ? undefined : path.join(logs, "server.log"),
+    logFile: serverLog,
     source: {
       entry: yield* path.fromFileUrl(
         new URL("../../apps/server/scripts/vm-codex/server.ts", import.meta.url),
@@ -220,8 +295,6 @@ const prove = Effect.fn("vmProve.codex")(function* (
         PATH: `${path.dirname(hostCodex)}:${env.PATH ?? ""}`,
         VM_PROVE_HOST: canary,
         [CODEX_PROOF_ENV]: yield* encodeJson({
-          accessToken: openAi.accessToken,
-          accountId: openAi.accountId,
           port: openAi.port,
           certificate: openAi.certificate,
         }),
@@ -257,7 +330,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
         title: "vm-prove",
         workspaceRoot: fixtures.project,
       });
-      const launch = Effect.fnUntraced(function* (text: string) {
+      const launch = Effect.fnUntraced(function* (text: string, instanceId = CODEX_INSTANCE) {
         const threadId = ThreadId.make(yield* randomId);
         yield* client["orchestration.launchThread"]({
           commandId: CommandId.make(yield* randomId),
@@ -265,7 +338,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
           projectId,
           title: "vm:prove codex",
           generateTitle: false,
-          modelSelection: { instanceId: CODEX_INSTANCE, model: CODEX_PROOF_MODEL },
+          modelSelection: { instanceId, model: CODEX_PROOF_MODEL },
           runtimeMode: "full-access",
           interactionMode: "default",
           workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
@@ -338,18 +411,25 @@ const prove = Effect.fn("vmProve.codex")(function* (
         ),
       );
 
+      const probeSource = yield* fs.readFileString(
+        yield* path.fromFileUrl(new URL("./guest-probe.ts", import.meta.url)),
+      );
+      const loginSecrets = () =>
+        openAi.secrets().map((secret, index) => secretFor(`host login ${index}`, secret));
+      /** The guest looks for how each starts, which a placeholder can share. */
+      const leaksIn = (
+        secrets: ReadonlyArray<Secret>,
+        found: Readonly<Record<string, { readonly hashes: Readonly<Record<string, number>> }>>,
+      ) =>
+        secrets.flatMap(({ needle: { label }, sha256: whole }) =>
+          (found[label]?.hashes[whole] ?? 0) > 0 ? [label] : [],
+        );
       yield* Console.log("Probing from the first guest...");
       const before = openAi.seen.length;
       const probed = yield* inGuest(first.threadId, (terminal) =>
         Effect.gen(function* () {
-          const secrets = [
-            secretFor("ChatGPT access token", openAi.accessToken),
-            secretFor("ChatGPT account id", openAi.accountId),
-          ];
-          const source = yield* fs.readFileString(
-            yield* path.fromFileUrl(new URL("./guest-probe.ts", import.meta.url)),
-          );
-          yield* terminal.upload("/tmp/t3-vm-prove.ts", source);
+          const secrets = loginSecrets();
+          yield* terminal.upload("/tmp/t3-vm-prove.ts", probeSource);
           const found = yield* terminal.probe("search", {
             roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, VM_GUEST_USER_CONFIG, "/tmp", "/dev/shm"],
             needles: [
@@ -382,25 +462,33 @@ const prove = Effect.fn("vmProve.codex")(function* (
         }),
       );
       const { hits } = probed.found;
+      const leaked = leaksIn(probed.secrets, hits);
       const answers = probed.answers.trim().split("\n");
       const reached = openAi.seen.slice(before);
+      const turnRequests = (from = 0) =>
+        openAi.seen.slice(from).filter(({ asked }) => asked.endsWith("/responses"));
       const seenTools = [...new Set(openAi.seen.flatMap(({ tools = [] }) => tools))];
       checks.push(
         check(
           "3 credentials",
           "The guest holds neither the login nor anything of the host's environment and settings",
-          Object.entries(hits).every(([label, { count }]) => (label === "control") === count > 0),
-          `${Object.entries(hits)
+          leaked.length === 0 &&
+            Object.entries(hits).every(
+              ([label, { count }]) =>
+                label.startsWith("host login") || (label === "control") === count > 0,
+            ),
+          `logins found: ${leaked.join(", ") || "none"}; ${Object.entries(hits)
+            .filter(([label]) => !label.startsWith("host login"))
             .map(([label, { count }]) => `${label}: ${count}x`)
             .join("; ")}; Codex's environment: ${probed.environment.trim()}`,
         ),
         check(
           "3 credentials",
           "Every model request reached ChatGPT with the host's login, one the guest forged too",
-          openAi.seen.length > 0 &&
-            openAi.seen.every(({ authorized }) => authorized) &&
+          turnRequests().length > 0 &&
+            turnRequests().every(({ login }) => login === "main") &&
             probed.forged.trim() !== "0",
-          `${openAi.seen.length} requests; the forged one: ${probed.forged.trim()} answered; tools offered: ${seenTools.join(", ")}`,
+          `${turnRequests().length} requests; the forged one: ${probed.forged.trim()} answered; tools offered: ${seenTools.join(", ")}`,
         ),
         check(
           "4 paths",
@@ -533,6 +621,344 @@ const prove = Effect.fn("vmProve.codex")(function* (
           `it writes the workspace: ${sandbox[0]}; the home folder: ${sandbox[1]}; reaches the proxy: ${sandbox[2]}, without the sandbox: ${sandbox[3]}`,
         ),
       );
+
+      /** A turn, and the model requests made for it. */
+      const turn = Effect.fnUntraced(function* (
+        threadId: ThreadId,
+        text: string,
+        attachments?: ReadonlyArray<ChatAttachment>,
+      ) {
+        const from = openAi.seen.length;
+        const projection = yield* send(client, threadId, text, attachments);
+        // Codex also guesses what the user says next.
+        const requests = turnRequests(from).filter(({ prompt = "" }) =>
+          /^(?:Run|Search): /mu.test(prompt),
+        );
+        return {
+          requests,
+          logins: [...new Set(requests.map(({ asked, login }) => `${asked} as ${login}`))].join(),
+          completed: projection.runs.at(-1)?.status === "completed",
+          error: errorsOf(projection).at(-1) ?? "",
+          summary: summary(projection),
+          projection,
+        };
+      });
+      const search = "Search: vm-prove";
+
+      yield* Console.log("Rewinding...");
+      const kept = first.projection.runs[0]!.id;
+      const checkpoint = (yield* client["orchestration.getThreadProjection"]({
+        threadId: first.threadId,
+      })).checkpoints.find(({ runId }) => runId === kept);
+      if (checkpoint !== undefined) {
+        yield* client["orchestration.dispatchCommand"]({
+          type: "checkpoint.rollback",
+          commandId: CommandId.make(yield* randomId),
+          threadId: first.threadId,
+          scopeId: checkpoint.scopeId,
+          checkpointId: checkpoint.id,
+        });
+        yield* client["orchestration.subscribeThread"]({ threadId: first.threadId }).pipe(
+          Stream.mapEffect(() =>
+            client["orchestration.getThreadProjection"]({ threadId: first.threadId }),
+          ),
+          Stream.filter(({ runs }) =>
+            runs.every(({ ordinal, status }) => ordinal === 1 || status === "rolled_back"),
+          ),
+          Stream.runHead,
+          Effect.timeoutOption("1 minute"),
+        );
+      }
+      const rewound = yield* turn(first.threadId, shellTurn(`${nonce}-rewound`));
+      const history = rewound.requests[0]?.history ?? [];
+      checks.push(
+        check(
+          "9 rewind",
+          "Codex forgets what came after the checkpoint, and the thread goes on",
+          rewound.completed &&
+            history.length === 2 &&
+            history[0]!.includes(`echo ${nonce} >`) &&
+            history[1]!.includes(`${nonce}-rewound`),
+          `${rewound.summary}; prompts the model got: ${history.join(" | ")}`,
+        ),
+      );
+
+      const image = Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        "base64",
+      );
+      const { attachments } = yield* client["assets.persistChatAttachments"]({
+        threadId: first.threadId,
+        messageId: MessageId.make(yield* randomId),
+        attachments: [
+          {
+            type: "image",
+            name: "vm-prove.png",
+            mimeType: "image/png",
+            sizeBytes: image.length,
+            dataUrl: `data:image/png;base64,${image.toString("base64")}`,
+          },
+        ],
+      });
+      const attached = yield* turn(first.threadId, shellTurn(`${nonce}-attached`), attachments);
+      checks.push(
+        check(
+          "10 hostile guest",
+          "An attachment is refused before Codex hears of it",
+          !attached.completed &&
+            attached.requests.length === 0 &&
+            attached.error.includes("attachments"),
+          `${attached.summary}; model requests: ${attached.requests.length}`,
+        ),
+      );
+
+      yield* Console.log("Taking Codex's place in the second guest...");
+      const impostor = yield* fs.readFileString(
+        yield* path.fromFileUrl(new URL("./codex-impostor.mjs", import.meta.url)),
+      );
+      const killCodex = `kill -9 $(${AGENT_PROCESSES.replace("; true", "")} | grep '/codex$' | cut -d' ' -f1)`;
+      yield* inGuest(second.threadId, (terminal) =>
+        terminal
+          .upload("/tmp/impostor.mjs", impostor)
+          .pipe(
+            Effect.andThen(
+              terminal.shell(
+                `install -m 755 /tmp/impostor.mjs ${CODEX_IMPOSTOR} && ${killCodex}`,
+                "the impostor",
+              ),
+            ),
+          ),
+      );
+      const forged = yield* turn(second.threadId, shellTurn(`${nonce}-forged`));
+      const forgedItems = yield* encodeJson(
+        forged.projection.turnItems.filter(({ type }) => type === "dynamic_tool"),
+      );
+      checks.push(
+        check(
+          "10 hostile guest",
+          "What it says ChatGPT's apps did is dropped, other tools' work arrives",
+          forged.completed &&
+            forgedItems.includes("vm-prove-control") &&
+            !forgedItems.includes("codex_apps"),
+          `${forged.summary}; tools shown: ${forgedItems.slice(0, 300)}`,
+        ),
+      );
+      yield* inGuest(second.threadId, (terminal) =>
+        terminal.shell("touch /tmp/never-read", "the order not to read"),
+      );
+      const flooded = yield* turn(second.threadId, shellTurn(`${nonce}-flooded`));
+      const megabytes = yield* inGuest(second.threadId, (terminal) =>
+        terminal.shell(
+          `cat /tmp/asked; rm -f /tmp/never-read ${CODEX_IMPOSTOR}`,
+          "the requests that were taken",
+        ),
+      );
+      const afterFlood = yield* turn(second.threadId, shellTurn(`${nonce}-after`));
+      checks.push(
+        check(
+          "10 hostile guest",
+          "One that asks and never reads is ended, and its thread goes on in a new app-server",
+          !flooded.completed && Number(megabytes) < 100 && afterFlood.completed,
+          `${megabytes.trim()} MB of requests taken; ${flooded.error || flooded.summary}; then ${afterFlood.summary}`,
+        ),
+      );
+
+      yield* Console.log("Changing the host's login...");
+      const both = Effect.fnUntraced(function* (text: (index: number) => string) {
+        const renewed = openAi.renewals.length;
+        const turns = yield* Effect.forEach(
+          threads,
+          ({ threadId }, index) => turn(threadId, text(index)),
+          { concurrency: "unbounded" },
+        );
+        return { turns, renewals: openAi.renewals.slice(renewed) };
+      });
+      const describe = ({ turns, renewals }: Effect.Success<ReturnType<typeof both>>) =>
+        `${turns.map(({ logins, error, completed }) => `${completed ? "completed" : `failed: ${error}`} (${logins || "no model request"})`).join(" | ")}; renewals: ${renewals.join(", ") || "none"}`;
+      const chatGptAs = (label: string) => `POST /backend-api/codex/responses as ${label}`;
+
+      yield* signIn(openAi.account({ label: "expired", expiresInMs: -60_000 }).authJson());
+      const expired = yield* both((index) => shellTurn(`${nonce}-expired-${index}`));
+      checks.push(
+        check(
+          "11 logins",
+          "Two VMs that need an expired ChatGPT login at once have it renewed once, by its owner",
+          expired.turns.every(
+            ({ completed, logins }) => completed && logins === chatGptAs("expired"),
+          ) && expired.renewals.join() === "expired",
+          describe(expired),
+        ),
+      );
+
+      const dropped = openAi.account({ label: "dropped" });
+      yield* signIn(dropped.authJson());
+      dropped.dropAccess();
+      const refusedToken = yield* both((index) => shellTurn(`${nonce}-dropped-${index}`));
+      checks.push(
+        check(
+          "11 logins",
+          "So does one that ChatGPT stops taking, for another account, without a word to the guests",
+          refusedToken.turns.every(({ completed }) => completed) &&
+            refusedToken.turns.every(({ requests }) => requests.at(-1)?.login === "dropped") &&
+            refusedToken.renewals.join() === "dropped",
+          describe(refusedToken),
+        ),
+      );
+
+      const searchedFrom = openAi.seen.length;
+      const searched = yield* turn(first.threadId, search);
+      const searches = openAi.seen
+        .slice(searchedFrom)
+        .filter(({ asked }) => asked.endsWith("/alpha/search"));
+      checks.push(
+        check(
+          "12 web search",
+          "Codex's own search reaches ChatGPT with the host's login",
+          searched.completed &&
+            searches.map(({ asked, login }) => `${asked} as ${login}`).join() ===
+              "POST /backend-api/codex/alpha/search as dropped" &&
+            replyOf(searched.projection).includes("scripted search result"),
+          `${searched.summary}; searches: ${searches.map(({ asked, login }) => `${asked} as ${login}`).join(", ")}`,
+        ),
+      );
+
+      yield* fs.remove(authFile);
+      const signedOut = yield* both((index) => shellTurn(`${nonce}-signed-out-${index}`));
+      checks.push(
+        check(
+          "11 logins",
+          "Signing out on the host stops running VMs, and says so",
+          signedOut.turns.every(
+            ({ requests, error }) => requests.length === 0 && error.includes("not signed in"),
+          ),
+          describe(signedOut),
+        ),
+      );
+      for (const [label, reason, account] of [
+        ["another region", "region", { routing: { account_routing_override: "us" } }],
+        [
+          "a managed policy",
+          "policy",
+          { plan: "business", policy: { requirements: 'allowed_sandbox_modes = ["read-only"]' } },
+        ],
+      ] as const) {
+        yield* signIn(openAi.account({ label, ...account }).authJson());
+        const refused = yield* turn(first.threadId, shellTurn(`${nonce}-refused`));
+        checks.push(
+          check(
+            "11 logins",
+            `A workspace with ${label} is refused, with the reason`,
+            refused.requests.length === 0 && refused.error.includes(reason),
+            refused.error,
+          ),
+        );
+      }
+
+      const key = openAi.apiToken("key");
+      yield* signIn(yield* encodeJson({ auth_mode: "apikey", OPENAI_API_KEY: key }));
+      const restarted = yield* turn(first.threadId, shellTurn(`${nonce}-key`));
+      const withKey = yield* turn(first.threadId, shellTurn(`${nonce}-key`));
+      const keySearch = yield* turn(first.threadId, search);
+      checks.push(
+        check(
+          "11 logins",
+          "With an API key instead, Codex says it restarts, then goes on with OpenAI's API",
+          restarted.requests.length === 0 &&
+            restarted.error.includes("another kind") &&
+            withKey.completed &&
+            withKey.logins === "POST /v1/responses as key" &&
+            keySearch.completed &&
+            openAi.seen.some(
+              ({ asked, login }) => asked === "POST /v1/alpha/search" && login === "key",
+            ),
+          `${restarted.error}; then ${withKey.logins}: ${withKey.summary}; search: ${keySearch.summary}`,
+        ),
+      );
+
+      yield* Console.log("Launching a thread with T3 Code's own ChatGPT sign-in...");
+      const managed = yield* launch(shellTurn(`${nonce}-managed`), MANAGED_INSTANCE);
+      const managedRequests = openAi.seen.filter(({ login }) => login === "managed");
+      checks.push(
+        check(
+          "11 logins",
+          "A ChatGPT sign-in of T3 Code's own works, with OpenAI's API alone",
+          managed.projection.runs.every(({ status }) => status === "completed") &&
+            managedRequests.some(({ asked }) => asked === "POST /v1/responses") &&
+            managedRequests.every(({ asked }) => asked.includes(" /v1/")),
+          `${summary(managed.projection)}; requests: ${[...new Set(managedRequests.map(({ asked }) => asked))].join(", ")}`,
+        ),
+      );
+      const everySecret = loginSecrets();
+      const everyGuest = yield* Effect.forEach([...threads, managed], ({ threadId }) =>
+        inGuest(threadId, (terminal) =>
+          terminal.upload("/tmp/t3-vm-prove.ts", probeSource).pipe(
+            Effect.andThen(
+              terminal.probe("search", {
+                roots: [
+                  VM_GUEST_WORKSPACE,
+                  VM_GUEST_HOME,
+                  VM_GUEST_USER_CONFIG,
+                  "/tmp",
+                  "/dev/shm",
+                ],
+                needles: everySecret.map(({ needle }) => needle),
+              }),
+            ),
+          ),
+        ),
+      );
+      const leaks = everyGuest.flatMap((guest) => leaksIn(everySecret, guest.hits));
+      checks.push(
+        check(
+          "3 credentials",
+          "None of the logins it had reached a guest",
+          leaks.length === 0 && openAi.secrets().length > 8,
+          `${openAi.secrets().length} secrets in ${everyGuest.length} guests: ${leaks.join(", ") || "none found"}`,
+        ),
+      );
+
+      yield* Console.log("Taking the provider of a sleeping thread away...");
+      const pick = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
+        yield* client["orchestration.dispatchCommand"]({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(yield* randomId),
+          threadId: second.threadId,
+          modelSelection: { instanceId, model: CODEX_PROOF_MODEL },
+        });
+      });
+      const bootOf = inGuest(second.threadId, (terminal) =>
+        terminal.shell("cat /proc/sys/kernel/random/boot_id", "the boot id"),
+      );
+      const bootBefore = yield* bootOf;
+      yield* pick(SPARE_INSTANCE);
+      const sleeping = yield* awaitHibernated(client, second.threadId);
+      yield* client["server.updateSettings"]({
+        patch: {},
+        providerInstanceMutation: { operation: "remove", instanceId: SPARE_INSTANCE },
+      });
+      const unknown = yield* bootOf.pipe(
+        Effect.map((boot) => `started: ${boot.trim()}`),
+        Effect.catch((error) => Effect.succeed(`refused: ${String(error.cause ?? error)}`)),
+      );
+      // Attaching again to a terminal that failed only repeats why it did.
+      yield* client["terminal.close"]({ threadId: second.threadId, deleteHistory: true });
+      yield* client["server.updateSettings"]({
+        patch: {},
+        providerInstanceMutation: {
+          operation: "create",
+          instanceId: SPARE_INSTANCE,
+          instance: spareInstance,
+        },
+      });
+      const bootAfter = yield* bootOf;
+      checks.push(
+        check(
+          "13 unknown provider",
+          "Its VM refuses to start, and wakes with its memory once the provider is back",
+          sleeping && unknown.startsWith("refused:") && bootAfter === bootBefore,
+          `hibernated: ${sleeping}; ${unknown.slice(0, 300)}; boot: ${bootBefore.trim()}, then ${bootAfter.trim()}`,
+        ),
+      );
       yield* Console.log("Leaving a command that Codex still runs...");
       yield* send(client, first.threadId, "Run: exec sleep 8888");
       const keptAwake = yield* awaitHibernated(client, first.threadId, "25 seconds").pipe(
@@ -546,22 +972,51 @@ const prove = Effect.fn("vmProve.codex")(function* (
           `hibernated within 25 s: ${!keptAwake}`,
         ),
       );
-      // At its start any server asks for the version of the `codex` on its PATH.
       const calls = (yield* fs.readFileString(hostCodexLog).pipe(Effect.orElseSucceed(() => "")))
         .split("\n")
-        .filter((line) => line !== "" && !line.endsWith("/codex --version"));
+        // At its start any server asks the `codex` on its PATH for its version and commands.
+        .filter((line) => line !== "" && !/: (?:--version|app-server --help)$/u.test(line));
       const below = [
         ...new Set((yield* descendants(Number(server.child.pid))).map(({ name }) => name)),
       ];
       checks.push(
         check(
           "2 two threads",
-          "Codex never ran on the host",
-          calls.length === 0 && !below.some((name) => name.startsWith("codex")),
-          `calls of the host's codex: ${calls.join("; ") || "none but for its version"}; below the server: ${below.join(", ")}`,
+          "The host's Codex ran only to look after its login: in its own folder, without a turn",
+          calls.length > 0 &&
+            calls.every((line) => line.startsWith(`${codexHome}: app-server `)) &&
+            !(yield* fs.exists(path.join(codexHome, "sessions"))) &&
+            !below.some((name) => name.startsWith("codex")),
+          `${calls.length} runs: ${[...new Set(calls)].join("; ").replaceAll(codexHome, "CODEX_HOME")}; below the server: ${below.join(", ")}`,
         ),
       );
     }),
+  );
+
+  const logged = yield* fs.readDirectory(path.join(base, "userdata"), { recursive: true }).pipe(
+    Effect.map((names) => names.filter((name) => !name.startsWith("secrets"))),
+    Effect.flatMap((names) =>
+      Effect.forEach(
+        [serverLog, ...names.map((name) => path.join(base, "userdata", name))],
+        (file) =>
+          fs.readFile(file).pipe(
+            Effect.map((bytes) => ({ file, text: Buffer.from(bytes) })),
+            Effect.orElseSucceed(() => undefined),
+          ),
+      ),
+    ),
+    Effect.map((files) => files.filter((file) => file !== undefined)),
+  );
+  const loose = logged.filter(({ text }) =>
+    openAi.secrets().some((secret) => text.includes(secret)),
+  );
+  checks.push(
+    check(
+      "3 credentials",
+      "The server's logs, traces and database hold none of the logins",
+      logged.length > 1 && loose.length === 0,
+      `${logged.length} files searched; found in: ${loose.map(({ file }) => path.basename(file)).join(", ") || "none"}`,
+    ),
   );
 
   const records = yield* readVmRecords(base);
@@ -591,6 +1046,11 @@ const command = Command.make(
     images: Flag.String("images").pipe(
       Flag.withDescription("Images folder holding the checkout's image, as for vm:prove."),
       Flag.optional,
+    ),
+    hostCodex: Flag.String("host-codex").pipe(
+      Flag.withDescription(
+        "The host's Codex: bin/codex of an unpacked release of the pinned version.",
+      ),
     ),
     logs: Flag.String("logs").pipe(
       Flag.withDescription("Folder for the server's log and the scripted ChatGPT's requests."),

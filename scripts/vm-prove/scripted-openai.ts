@@ -1,13 +1,15 @@
-// oxlint-disable effecttsgo/node-builtin-import -- A plain HTTPS server beside the harness, like scripted-claude.ts.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain HTTPS server beside the harness, like scripted-claude.ts.
 /**
- * Stands in for ChatGPT in `vp run vm:prove:codex`. A prompt `Run: <command>` gets one shell call,
- * and any other a reply, so a run needs no login and no model. Its key, certificate and login last
- * one run, and only the proof's own server is told of them.
+ * Stands in for ChatGPT and OpenAI's API in `vp run vm:prove:codex`. A prompt `Run: <command>` gets
+ * one shell call, `Search: <query>` one web search and any other a reply, so a run needs no login
+ * and no model. The logins it makes up, its key and its certificate last one run.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
+import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
@@ -30,12 +32,15 @@ interface ResponsesRequest {
   readonly tools?: ReadonlyArray<Tool>;
 }
 
-/** One request as the scripted server saw it. Never holds the login, only whether it was sent. */
+/** One request as the scripted server saw it. Never holds a login, only whose it was. */
 export interface SeenRequest {
   readonly asked: string;
-  readonly authorized: boolean;
+  /** The label of the login it came with; undefined for one that isn't valid. */
+  readonly login: string | undefined;
   readonly session: string | undefined;
   readonly prompt?: string;
+  /** Every prompt of the conversation that has a command. */
+  readonly history?: ReadonlyArray<string>;
   readonly tools?: ReadonlyArray<string>;
   readonly output?: string;
 }
@@ -48,13 +53,14 @@ const answer = ({ input, tools = [] }: ResponsesRequest) => {
   const prompt = at < 0 ? "" : textOf(input[at]!);
   const output = input.slice(at + 1).findLast(({ type }) => type.endsWith("_output"))?.output;
   const command = /^Run: (.*)$/mu.exec(prompt)?.[1];
+  const query = /^Search: (.*)$/mu.exec(prompt)?.[1];
   // Most models get their tools as a first item of the input.
   const offered = [...tools, ...input.flatMap((item) => item.tools ?? [])];
   const names = offered
     .flatMap((tool) => tool.tools ?? [tool])
     .map(({ name, type }) => name ?? type);
   const said = output === undefined ? undefined : JSON.stringify(output);
-  if (command === undefined || said !== undefined) {
+  if ((command ?? query) === undefined || said !== undefined) {
     const text = said === undefined ? "scripted reply" : `scripted done: ${said}`;
     const item = {
       type: "message",
@@ -72,7 +78,10 @@ const answer = ({ input, tools = [] }: ResponsesRequest) => {
         call_id: `call_${id}`,
         namespace: "functions",
         name: "exec",
-        input: `text(await tools.exec_command(${JSON.stringify({ cmd: command })}));`,
+        input:
+          query === undefined
+            ? `text(await tools.exec_command(${JSON.stringify({ cmd: command })}));`
+            : `text(JSON.stringify(await tools.web__run(${JSON.stringify({ search_query: [{ q: query }] })})));`,
       }
     : {
         type: "function_call",
@@ -85,64 +94,209 @@ const answer = ({ input, tools = [] }: ResponsesRequest) => {
   return { prompt, names, output: said, item };
 };
 
+const fragment = (contents: string | undefined) =>
+  contents === undefined
+    ? null
+    : { enterprise_managed: [{ id: "policy", name: "policy", contents }] };
+const base64Url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const token = (kind: string) => `vm-prove-${kind}-${NodeCrypto.randomBytes(24).toString("hex")}`;
+
+/** What the account's workspace wants of every Codex, in TOML; or its server can't say. */
+type ManagedPolicy = { readonly config?: string; readonly requirements?: string } | "unavailable";
+
+/** A made-up ChatGPT account, and its tokens as the scripted sign-in last gave them out. */
+interface Account {
+  readonly label: string;
+  readonly id: string;
+  readonly plan: string;
+  readonly routing: object;
+  readonly policy: ManagedPolicy | undefined;
+  accessToken: string;
+  refreshToken: string;
+  /** Set once it signed out everywhere: its tokens are worth nothing. */
+  revoked: boolean;
+}
+
+export interface ScriptedAccount {
+  readonly id: string;
+  /** What Codex keeps in its home folder for this login. */
+  readonly authJson: () => string;
+  /** Its access token stops working before its time. The refresh token still does. */
+  readonly dropAccess: () => void;
+  readonly revoke: () => void;
+}
+
 export interface ScriptedOpenAi {
-  /** What only the host may hold; a request without both is refused. */
-  readonly accessToken: string;
-  readonly accountId: string;
   readonly port: number;
+  /** An HTTP proxy that takes the host's Codex to this server, by OpenAI's real names. */
+  readonly proxyPort: number;
   /** The CA certificate, in PEM, that the server under test trusts for this address alone. */
   readonly certificate: string;
+  readonly certificateFile: string;
+  readonly account: (input: {
+    readonly label: string;
+    readonly plan?: string;
+    /** Its token has only this long left. The next one is good for days. */
+    readonly expiresInMs?: number;
+    readonly routing?: object;
+    readonly policy?: ManagedPolicy;
+  }) => ScriptedAccount;
+  /** A key or token that OpenAI's API takes, not ChatGPT. */
+  readonly apiToken: (label: string) => string;
+  /** Every login made so far, for a search in a guest. */
+  readonly secrets: () => ReadonlyArray<string>;
   readonly seen: ReadonlyArray<SeenRequest>;
+  /** The renewals asked for, by whose login and how it went. */
+  readonly renewals: ReadonlyArray<string>;
   readonly close: () => void;
 }
 
-/** Listens on a free port of 127.0.0.1; its certificate and private key go into `directory`. */
+const HOSTS = ["chatgpt.com", "auth.openai.com", "api.openai.com"];
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Listens on free ports of 127.0.0.1; its certificate and private key go into `directory`. */
 export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOpenAi> => {
   const certificateFile = NodePath.join(directory, "scripted-openai.pem");
   const keyFile = NodePath.join(directory, "scripted-openai.key");
-  const request =
-    "req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=vm-prove -addext subjectAltName=IP:127.0.0.1";
-  NodeChildProcess.execFileSync(
-    "openssl",
-    [...request.split(" "), "-keyout", keyFile, "-out", certificateFile],
-    { stdio: "ignore" },
-  );
+  const authorityKey = NodePath.join(directory, "scripted-openai-ca.key");
+  const leafFile = NodePath.join(directory, "scripted-openai-leaf.pem");
+  const names = ["IP:127.0.0.1", ...HOSTS.map((host) => `DNS:${host}`)].join(",");
+  // Codex refuses a server whose certificate is also the authority.
+  for (const request of [
+    `-subj /CN=vm-prove-ca -keyout ${authorityKey} -out ${certificateFile}`,
+    `-subj /CN=vm-prove -keyout ${keyFile} -out ${leafFile} -CA ${certificateFile} -CAkey ${authorityKey} -addext basicConstraints=critical,CA:FALSE -addext subjectAltName=${names}`,
+  ]) {
+    NodeChildProcess.execFileSync(
+      "openssl",
+      `req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 ${request}`.split(
+        " ",
+      ),
+      { stdio: "ignore" },
+    );
+  }
   const certificate = NodeFS.readFileSync(certificateFile, "utf8");
-  const accessToken = `vm-prove-access-${NodeCrypto.randomBytes(24).toString("hex")}`;
-  const accountId = `vm-prove-account-${NodeCrypto.randomBytes(12).toString("hex")}`;
   const seen: Array<SeenRequest> = [];
+  const renewals: Array<string> = [];
+  const secrets: Array<string> = [];
+  const accounts: Array<Account> = [];
+  const apiTokens = new Map<string, string>();
+
+  const secret = (value: string) => {
+    secrets.push(value);
+    return value;
+  };
+  const accessTokenFor = (id: string, plan: string, expiresInMs: number) =>
+    secret(
+      [
+        base64Url({ alg: "none" }),
+        base64Url({
+          email: "vm-prove@example.com",
+          exp: Math.floor((Date.now() + expiresInMs) / 1000),
+          "https://api.openai.com/auth": {
+            chatgpt_plan_type: plan,
+            chatgpt_user_id: `user-${id}`,
+            chatgpt_account_id: id,
+          },
+        }),
+        base64Url(token("signature")),
+      ].join("."),
+    );
 
   const server = NodeHttps.createServer(
-    { key: NodeFS.readFileSync(keyFile), cert: certificate },
+    { key: NodeFS.readFileSync(keyFile), cert: NodeFS.readFileSync(leafFile) },
     (request, response) => {
       const chunks: Array<Buffer> = [];
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
       request.on("end", () => {
         const { headers } = request;
-        const asked = `${request.method} ${request.url}`;
-        const authorized =
-          headers.authorization === `Bearer ${accessToken}` &&
-          headers["chatgpt-account-id"] === accountId;
-        const session = [headers["session_id"] ?? headers["session-id"]].flat()[0];
-        const json = (status: number, body: object) => {
-          response.writeHead(status, { "content-type": "application/json" });
-          response.end(JSON.stringify(body));
-        };
-        if (!authorized || asked !== "POST /backend-api/codex/responses") {
-          seen.push({ asked, authorized, session });
-          return json(authorized ? 404 : 401, { error: { message: "not in the script" } });
-        }
+        const asked = `${request.method} ${request.url?.split("?")[0]}`;
         const raw = Buffer.concat(chunks);
-        const body =
-          headers["content-encoding"] === "zstd" ? NodeZlib.zstdDecompressSync(raw) : raw;
-        const { prompt, names, output, item } = answer(
-          JSON.parse(body.toString("utf8")) as ResponsesRequest,
+        const body = () =>
+          JSON.parse(
+            (headers["content-encoding"] === "zstd"
+              ? NodeZlib.zstdDecompressSync(raw)
+              : raw
+            ).toString("utf8"),
+          ) as unknown;
+        const session = [headers["session_id"] ?? headers["session-id"]].flat()[0];
+        const json = (status: number, answered: object) => {
+          response.writeHead(status, { "content-type": "application/json" });
+          response.end(JSON.stringify(answered));
+        };
+
+        if (asked === "POST /oauth/token") {
+          const spent = (body() as { refresh_token?: string }).refresh_token;
+          const renewed = accounts.find(
+            ({ refreshToken, revoked }) => !revoked && refreshToken === spent,
+          );
+          renewals.push(renewed?.label ?? "refused");
+          if (renewed === undefined) {
+            return json(401, { error: { code: "refresh_token_reused" } });
+          }
+          renewed.accessToken = accessTokenFor(renewed.id, renewed.plan, 10 * DAY_MS);
+          renewed.refreshToken = secret(token("refresh"));
+          return json(200, {
+            id_token: renewed.accessToken,
+            access_token: renewed.accessToken,
+            refresh_token: renewed.refreshToken,
+          });
+        }
+
+        const bearer = headers.authorization?.replace(/^Bearer /u, "") ?? "";
+        const account = accounts.find(
+          ({ accessToken, id, revoked }) =>
+            !revoked && accessToken === bearer && headers["chatgpt-account-id"] === id,
         );
+        const login = asked.includes(" /v1/") ? apiTokens.get(bearer) : account?.label;
+        if (login === undefined) {
+          seen.push({ asked, login, session });
+          return json(401, { error: { message: "not a login of this run" } });
+        }
+        switch (asked) {
+          case "GET /backend-api/wham/accounts/check":
+            seen.push({ asked, login, session });
+            return json(200, {
+              accounts: [
+                {
+                  id: account?.id,
+                  plan_type: account?.plan,
+                  is_deactivated: false,
+                  is_fedramp_compliant_workspace: false,
+                  workspace_backend_origin: "NO_CONSTRAINT",
+                  account_routing_override: "NO_CONSTRAINT",
+                  ...account?.routing,
+                },
+              ],
+            });
+          case "GET /backend-api/wham/config/bundle":
+            seen.push({ asked, login, session });
+            if (account?.policy === "unavailable") return json(503, {});
+            return json(200, {
+              config_toml: fragment(account?.policy?.config),
+              requirements_toml: fragment(account?.policy?.requirements),
+            });
+          case "POST /backend-api/codex/alpha/search":
+          case "POST /v1/alpha/search":
+            seen.push({ asked, login, session, prompt: JSON.stringify(body()).slice(0, 2000) });
+            return json(200, { output: "scripted search result", results: [] });
+          case "POST /backend-api/codex/responses":
+          case "POST /v1/responses":
+            break;
+          default:
+            seen.push({ asked, login, session });
+            return json(404, { error: { message: "not in the script" } });
+        }
+        const conversation = body() as ResponsesRequest;
+        const { prompt, names, output, item } = answer(conversation);
         seen.push({
           asked,
-          authorized,
+          login,
           session,
           prompt: prompt.slice(0, 200),
+          history: conversation.input.flatMap((turn) => {
+            const text = turn.role === "user" ? textOf(turn) : "";
+            return text.startsWith("Run: ") ? [text.slice(0, 80)] : [];
+          }),
           tools: names,
           ...(output === undefined ? {} : { output: output.slice(0, 600) }),
         });
@@ -166,18 +320,93 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
       });
     },
   );
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve());
+  const listen = async (listener: NodeNet.Server) => {
+    await new Promise<void>((resolve, reject) => {
+      listener.once("error", reject);
+      listener.listen(0, "127.0.0.1", () => resolve());
+    });
+    const address = listener.address();
+    return typeof address === "object" && address !== null ? address.port : 0;
+  };
+  const port = await listen(server);
+
+  const tunnels = new Set<NodeNet.Socket>();
+  const proxy = NodeHttp.createServer((_request, response) => response.writeHead(403).end());
+  proxy.on("connect", (request: NodeHttp.IncomingMessage, client: NodeNet.Socket) => {
+    const [host = "", to] = (request.url ?? "").split(":");
+    if (to !== "443" || !HOSTS.includes(host)) {
+      return void client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+    }
+    const upstream = NodeNet.connect(port, "127.0.0.1", () => {
+      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    for (const [socket, other] of [
+      [client, upstream],
+      [upstream, client],
+    ] as const) {
+      tunnels.add(socket);
+      socket.on("error", () => other.destroy());
+      socket.on("close", () => {
+        tunnels.delete(socket);
+        other.destroy();
+      });
+    }
   });
-  const address = server.address();
+  const proxyPort = await listen(proxy);
+
   return {
-    accessToken,
-    accountId,
-    port: typeof address === "object" && address !== null ? address.port : 0,
+    port,
+    proxyPort,
     certificate,
+    certificateFile,
     seen,
+    renewals,
+    secrets: () => secrets,
+    apiToken: (label) => {
+      const made = secret(token("api"));
+      apiTokens.set(made, label);
+      return made;
+    },
+    account: ({ label, plan = "pro", expiresInMs = 10 * DAY_MS, routing = {}, policy }) => {
+      const id = secret(`vm-prove-account-${NodeCrypto.randomBytes(12).toString("hex")}`);
+      const account: Account = {
+        label,
+        id,
+        plan,
+        routing,
+        policy,
+        accessToken: accessTokenFor(id, plan, expiresInMs),
+        refreshToken: secret(token("refresh")),
+        revoked: false,
+      };
+      accounts.push(account);
+      return {
+        id,
+        authJson: () =>
+          JSON.stringify({
+            auth_mode: "chatgpt",
+            OPENAI_API_KEY: null,
+            tokens: {
+              id_token: account.accessToken,
+              access_token: account.accessToken,
+              refresh_token: account.refreshToken,
+              account_id: id,
+            },
+            last_refresh: new Date().toISOString(),
+          }),
+        dropAccess: () => {
+          account.accessToken = accessTokenFor(id, plan, 10 * DAY_MS);
+        },
+        revoke: () => {
+          account.revoked = true;
+        },
+      };
+    },
     close: () => {
+      proxy.close();
+      for (const socket of tunnels) socket.destroy();
       server.close();
       server.closeAllConnections();
     },
