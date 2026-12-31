@@ -332,7 +332,7 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         });
         return turned.terminal;
       }).pipe(Effect.scoped);
-      yield* openThread(instance.orchestrationAdapter, threadId, `${threadId}/native`);
+      yield* openThread(instance.orchestrationAdapter, threadId, `${threadId}/earlier/native`);
 
       assert.equal(terminal.status, "completed");
       assert.equal(snapshot.status, "ready");
@@ -433,12 +433,13 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
     Effect.gen(function* () {
       const wire = makeAcpVmWire({
         threadId: ThreadId.make("thread/a"),
+        run: "run",
         sharesGuest: (threadId) => Effect.succeed(threadId === "thread/b"),
         cwd: "/workspace",
         files: new Map(),
         mcpServers: Effect.succeed([]),
       });
-      const own = (id: string) => `thread%2Fa/${id}`;
+      const own = (id: string, run = "run") => `thread%2Fa/${run}/${id}`;
       const toHost = (said: object) =>
         wire.toHost(encodeLine(said)).pipe(
           Effect.flatMap(({ on }) => decodeUnknownLine(on ?? "null")),
@@ -459,10 +460,10 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         assert.equal(yield* toGuest(method, own("1")), "1");
         // Without a thread's id it isn't one that the host got from here.
         assert.isUndefined(yield* toGuest(method, "1"));
-        assert.isUndefined(yield* toGuest(method, "thread%2Fc/1"));
+        assert.isUndefined(yield* toGuest(method, "thread%2Fc/run/1"));
       }
-      assert.isUndefined(yield* toGuest("session/prompt", "thread%2Fb/1"));
-      assert.equal(yield* toGuest("session/fork", "thread%2Fb/1"), "1");
+      assert.isUndefined(yield* toGuest("session/prompt", "thread%2Fb/run/1"));
+      assert.equal(yield* toGuest("session/fork", "thread%2Fb/run/1"), "1");
       const forked = yield* toHost({ id: 1, result: { sessionId: "2" } });
       assert.deepEqual(forked?.["result"], { sessionId: own("2") });
 
@@ -524,6 +525,23 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         toolCall: { toolCallId: own("1") },
         subject: { type: "tool_call", toolCall: { toolCallId: own("1") } },
       });
+
+      // A session that another agent of the thread opened keeps its ids. A new one gets others, also
+      // when a new VM's agent, which has no such session, counts from one again.
+      assert.equal(yield* toGuest("session/load", own("1", "earlier")), "1");
+      const call = { sessionUpdate: "tool_call", toolCallId: "1" };
+      const callOf = (run: string) => ({
+        sessionId: own("1", run),
+        update: { ...call, toolCallId: own("1", run) },
+      });
+      assert.deepEqual(yield* update(call), callOf("earlier"));
+      const child = yield* toHost({ method: "session/update", params: { sessionId: "child" } });
+      assert.deepEqual(child?.["params"], { sessionId: own("child", "earlier") });
+      yield* toHost({ id: 1, error: { code: -32002, message: "No such session" } });
+      yield* wire.toGuest(encodeLine({ id: 1, method: "session/new", params: {} }));
+      const reopened = yield* toHost({ id: 1, result: { sessionId: "1" } });
+      assert.deepEqual(reopened?.["result"], { sessionId: own("1") });
+      assert.deepEqual(yield* update(call), callOf("run"));
 
       yield* toGuest("session/prompt", own("1"));
       assert.deepEqual(

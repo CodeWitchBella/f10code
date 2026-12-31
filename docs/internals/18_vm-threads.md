@@ -462,8 +462,9 @@ a failed launch would work on the old one.
   does the same for ACP agents one layer lower, at the agent's process: upstream's client offers the host's files and
   terminals and starts servers for it, so [`AcpVmWire.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVmWire.ts)
   rebuilds each message whichever part of the client made it, and passes on from the agent only updates and
-  questions for the user. There the agent's ids of sessions and tool calls also get the thread's in front: upstream makes record ids
-  from them and takes them for unique in a provider instance, but agents in two guests can both count from one. Upstream's driver also starts agents to probe, sign in, install and write texts, so it gets a
+  questions for the user. There the agent's ids of sessions and tool calls also get the thread's and the agent run's in front: upstream makes record ids
+  from them and takes them for unique in a provider instance, but agents in two guests, or in a thread's old and new one after
+  Delete VM, can both count from one. Upstream's driver also starts agents to probe, sign in, install and write texts, so it gets a
   process spawner that refuses. Claude's session shadows the adapter's readers of the host's Claude config with VM
   stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
   join it, since nothing else keeps it from a VM thread. One host read stays outside on purpose: bypass availability (a host ban on bypass still downgrades a VM thread's bypass request, and the downgrade respects a host auto ban). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,

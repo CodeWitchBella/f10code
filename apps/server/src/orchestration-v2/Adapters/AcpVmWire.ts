@@ -97,6 +97,8 @@ export interface GuestMcpServer {
 
 interface AcpVmWireOptions {
   readonly threadId: ThreadId;
+  /** Part of the ids of each session that this agent opens as a new one. No other agent has it. */
+  readonly run: string;
   /** Whether a thread's sessions are in the guest too, so that the agent can fork one. */
   readonly sharesGuest: (threadId: string) => Effect.Effect<boolean>;
   /** The thread's folder in the guest. */
@@ -193,14 +195,26 @@ const ownerOf = (threadId: string) => `${encodeURIComponent(threadId)}/`;
 
 type Ids = readonly [value: unknown, ...keys: ReadonlyArray<string>];
 
+/** The parts of a session's id on the host. */
+const HOST_SESSION = /^([^/]+)\/([^/]+)\/(.+)$/su;
+
 /**
  * Upstream makes the ids of its records from the agent's for sessions and tool calls, and takes
- * them for unique in a provider instance. Agents in two guests can both count from one, so on the
- * host each such id is behind its thread's.
+ * them for unique in a provider instance. Agents in two guests can both count from one, and so can
+ * the one that a thread gets after Delete VM. So on the host each such id is behind its thread's id
+ * and the run of the agent that opened its session.
  */
-const makeHostIds = (threadId: ThreadId) => {
+const makeHostIds = (threadId: ThreadId, ownRun: string) => {
   const own = ownerOf(threadId);
-  const within = (...[value, ...keys]: Ids) =>
+  /** By the agent's own id of each session that was opened here. */
+  const runs = new Map<string, string>();
+  /** Of the session that was opened last, for the ones the agent opens itself. */
+  let latest = ownRun;
+  const runOf = (session: unknown) =>
+    (typeof session === "string" ? runs.get(session) : undefined) ?? latest;
+  const put = (id: unknown, run: string) =>
+    typeof id === "string" && id !== "" ? `${own}${run}/${id}` : undefined;
+  const behind = (value: unknown, keys: ReadonlyArray<string>, runFor: (id: unknown) => string) =>
     Predicate.isObject(value)
       ? {
           ...value,
@@ -208,13 +222,11 @@ const makeHostIds = (threadId: ThreadId) => {
             Object.entries(value)
               .filter(([key, id]) => keys.includes(key) && id !== null)
               // Without one, upstream refuses the message.
-              .map(([key, id]) => [
-                key,
-                typeof id === "string" && id !== "" ? own + id : undefined,
-              ]),
+              .map(([key, id]) => [key, put(id, runFor(id))]),
           ),
         }
       : value;
+  const sessions = (...[value, ...keys]: Ids) => behind(value, keys, runOf);
   /** `keys` of `value`, each with the ids in it. */
   const inside = (value: unknown, keys: Readonly<Record<string, (inner: unknown) => unknown>>) =>
     Predicate.isObject(value)
@@ -227,8 +239,7 @@ const makeHostIds = (threadId: ThreadId) => {
           ),
         }
       : value;
-  const tool = (value: unknown) => within(value, "toolCallId");
-  const devinAgent = (value: unknown) => within(value, "agentId");
+  const devinAgent = (value: unknown) => sessions(value, "agentId");
   /** Devin names its subagents' sessions only here. */
   const meta = (value: unknown) =>
     inside(value, {
@@ -237,35 +248,52 @@ const makeHostIds = (threadId: ThreadId) => {
       "cognition.ai/subagent_context": (context) =>
         Predicate.hasProperty(context, "parentAgentId") && context.parentAgentId === "root"
           ? context
-          : within(context, "parentAgentId"),
+          : sessions(context, "parentAgentId"),
     });
-  const update = (value: unknown) =>
-    inside(
-      within(
-        value,
-        "sessionId",
-        "senderSessionId",
-        "recipientSessionId",
-        "toolCallId",
-        // The id of the subagent that it starts, which can be that of its tool call.
-        ...(Predicate.hasProperty(value, "sessionUpdate") &&
-        value.sessionUpdate === "session_message"
-          ? ["messageId"]
-          : []),
-      ),
-      { _meta: meta },
-    );
+  /** For what a session names that isn't a session. */
+  const within = (params: unknown) => {
+    const run = runOf(Predicate.hasProperty(params, "sessionId") ? params.sessionId : undefined);
+    return (...[value, ...keys]: Ids) => behind(value, keys, () => run);
+  };
   return {
-    session: (result: unknown) => within(result, "sessionId"),
-    update: (params: unknown) => inside(within(params, "sessionId"), { update }),
-    question: (params: unknown) =>
-      inside(within(params, "sessionId", "toolCallId"), {
+    /** Before the agent opens a session: a new one, or `id` again. */
+    opening: (id: unknown) => {
+      const [, , run, session] = (typeof id === "string" && HOST_SESSION.exec(id)) || [];
+      latest = run ?? ownRun;
+      if (run !== undefined && session !== undefined) runs.set(session, run);
+    },
+    opened: (result: unknown) => {
+      if (Predicate.hasProperty(result, "sessionId") && typeof result.sessionId === "string") {
+        runs.set(result.sessionId, latest);
+      }
+      return sessions(result, "sessionId");
+    },
+    update: (params: unknown) => {
+      const ofSession = within(params);
+      return inside(sessions(params, "sessionId"), {
+        update: (value) =>
+          inside(
+            ofSession(
+              sessions(value, "sessionId", "senderSessionId", "recipientSessionId"),
+              "toolCallId",
+              // The id of the subagent that it starts, which can be that of its tool call.
+              ...(Predicate.hasProperty(value, "sessionUpdate") &&
+              value.sessionUpdate === "session_message"
+                ? ["messageId"]
+                : []),
+            ),
+            { _meta: meta },
+          ),
+      });
+    },
+    question: (params: unknown) => {
+      const ofSession = within(params);
+      const tool = (value: unknown) => ofSession(value, "toolCallId");
+      return inside(tool(sessions(params, "sessionId")), {
         toolCall: tool,
         subject: (subject) => inside(tool(subject), { toolCall: tool }),
-      }),
-    /** The agent's own id. Undefined for one that isn't this thread's. */
-    ofGuest: (id: unknown) =>
-      typeof id === "string" && id.startsWith(own) ? id.slice(own.length) : undefined,
+      });
+    },
   };
 };
 
@@ -284,7 +312,7 @@ const serverNames = (servers: ReadonlyArray<GuestMcpServer>) =>
     .join();
 
 export const makeAcpVmWire = (options: AcpVmWireOptions) => {
-  const hostIds = makeHostIds(options.threadId);
+  const hostIds = makeHostIds(options.threadId, options.run);
   /** The client's requests that the agent hasn't answered. */
   const asked = new Map<string, string>();
   /** The agent's requests that the user hasn't answered. */
@@ -297,10 +325,10 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
 
   /** A fork's source can be another thread's, whose sessions the agent has only in the same guest. */
   const guestSession = Effect.fnUntraced(function* (method: string, id: unknown) {
-    const own = hostIds.ofGuest(id);
-    if (own !== undefined || method !== "session/fork" || typeof id !== "string") return own;
-    const [, owner, session] = /^([^/]+)\/(.+)$/su.exec(id) ?? [];
-    return owner !== undefined && (yield* options.sharesGuest(decodeURIComponent(owner)))
+    const [, owner, , session] = (typeof id === "string" && HOST_SESSION.exec(id)) || [];
+    if (owner === undefined) return undefined;
+    if (owner === encodeURIComponent(options.threadId)) return session;
+    return method === "session/fork" && (yield* options.sharesGuest(decodeURIComponent(owner)))
       ? session
       : undefined;
   });
@@ -326,6 +354,8 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
       };
     }
     if (OPENS_SESSION.has(method)) {
+      const { sessionId } = params as Record<string, unknown>;
+      hostIds.opening(method === "session/fork" ? undefined : sessionId);
       const servers = takesHttp ? yield* options.mcpServers : [];
       loaded = serverNames(servers);
       return {
@@ -410,7 +440,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         return {
           on: message({
             id,
-            result: OPENS_SESSION.has(request) ? hostIds.session(result) : result,
+            result: OPENS_SESSION.has(request) ? hostIds.opened(result) : result,
           }),
         };
       }

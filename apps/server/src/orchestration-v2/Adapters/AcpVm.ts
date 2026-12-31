@@ -20,6 +20,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -229,6 +230,7 @@ const makeOpenInVm = Effect.fnUntraced(function* (
       const handle = yield* workspace.prepare(place);
       const wire = makeAcpVmWire({
         threadId: place.threadId,
+        run: yield* randomUuidV4,
         sharesGuest: (owner) =>
           projections.findThread(ThreadId.make(owner)).pipe(
             Effect.map((found) => found !== null && vmThreadPlace(found).vmId === place.vmId),

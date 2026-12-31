@@ -389,6 +389,18 @@ const prove = Effect.fn("vmProve.acp")(function* (
           of.map(({ id }) => String(id)),
         ),
       );
+      /** Making the VM ready is a command of the thread's too. */
+      const ranOnce = (
+        { turnItems }: OrchestrationV2ThreadProjection,
+        ...marks: ReadonlyArray<string>
+      ) =>
+        marks.every(
+          (mark) =>
+            turnItems.filter(
+              (item) =>
+                item.type === "command_execution" && item.input.includes(`${nonce}-${mark}`),
+            ).length === 1,
+        );
       const sharedIds = recordIds[0]!.filter((id) => recordIds[1]!.includes(id));
       checks.push(
         check(
@@ -400,14 +412,7 @@ const prove = Effect.fn("vmProve.acp")(function* (
               projection.runs.every(({ status }) => status === "completed") &&
               saidBy(projection).session === "session-1" &&
               saidBy(projection).prompt === 2 &&
-              // Making the VM ready is a command of the thread's too.
-              [`counted-${index + 1}`, `again-${index + 1}`].every(
-                (mark) =>
-                  projection.turnItems.filter(
-                    (item) =>
-                      item.type === "command_execution" && item.input.includes(`${nonce}-${mark}`),
-                  ).length === 1,
-              ),
+              ranOnce(projection, `counted-${index + 1}`, `again-${index + 1}`),
           ) && sharedIds.length === 0,
           `${countedAgain.map((projection) => `${summary(projection)}; items: ${projection.turnItems.map(({ type }) => type).join(", ")}`).join(" | ")}; records of both: ${sharedIds.join(", ") || "none"}`,
         ),
@@ -659,6 +664,30 @@ const prove = Effect.fn("vmProve.acp")(function* (
             completed(afterDelete) &&
             saidBy(afterDelete).session === saidBy(deleted).session,
           `${summary(deleted)}; then ${summary(afterDelete)}`,
+        ),
+      );
+      const recounting = counted[0]!.threadId;
+      // Where the old session is gone upstream opens two and uses the second, so only the agents of
+      // the second and the third VM use one of the same number.
+      const recounts = yield* Effect.forEach(["recounted-2", "recounted-3"], (mark) =>
+        client["threads.deleteVm"]({ threadId: recounting }).pipe(
+          Effect.andThen(turn(recounting, shell(`${nonce}-${mark}`))),
+        ),
+      );
+      const { runs: countedRuns, turnItems: countedItems } = recounts[1]!;
+      const commandTurns = new Set(
+        countedItems.flatMap(({ type, runId }) => (type === "command_execution" ? [runId] : [])),
+      );
+      checks.push(
+        check(
+          "12 Delete VM",
+          "Agents of two VMs in turn use the same ids, and the thread keeps the commands of both",
+          countedRuns.length === 4 &&
+            countedRuns.every(({ id, status }) => status === "completed" && commandTurns.has(id)) &&
+            saidBy(recounts[0]!).session === saidBy(recounts[1]!).session &&
+            recounts.every((projection) => saidBy(projection).prompt === 1) &&
+            ranOnce(recounts[1]!, "counted-1", "again-1", "recounted-2", "recounted-3"),
+          `${recounts.map(summary).join(" | ")}; commands in ${commandTurns.size} of ${countedRuns.length} turns`,
         ),
       );
 
