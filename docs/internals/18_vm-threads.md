@@ -133,11 +133,18 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   mirror must still parse it as untrusted. Codex's history there is only kept to give it back to the
   same VM ([`VmHistory`](../../apps/server/src/vm/VmHistory.ts)): the host reads none of it, and its
   SQLite files are never copied, since Codex makes them again from the rest.
+- **A guest's history replaces the mirror only once the mirror is back in it.** A restore that was
+  cut off leaves the shorter history in the guest, and the next pull would then lose the rest for
+  good. So a file in the mirror says that the disk has all of it: written after the restore's
+  `sync`, removed before a new disk is made. Without it nothing is pulled, and the next start
+  merges the mirror in again. The folder in the guest is no such sign, since an agent makes it too.
 - **An agent's own ids are claims too.** Most record ids are made from the agent's ids for its
   threads, turns and items, and storing under an id that exists replaces that record, whoever's it
   is. So a VM session's events pass
   [`VmOwnRecords`](../../apps/server/src/vm/VmOwnRecords.ts), whatever the provider, which drops
-  those that name a record or thread of another session. A new kind of event with an id must be named there.
+  those that name a record or thread of another session. A new kind of event must be sorted there,
+  or the type check fails. A check that can't be made ends the session with its cause: to drop the
+  event could lose an honest turn's end, and to pass it on would skip the check.
 - **Host calls of an agent must not load a project's config.** A guest's push reaches the project
   folder with the user's next pull, and an agent's project settings run commands and choose where the user's token goes.
   Claude loads only `user` settings there (`CLAUDE_HOST_SETTING_SOURCES`), text generation starts
@@ -722,10 +729,10 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   from the config the thread's session resolved, in an empty folder of its own (a VM thread has no
   host checkout) and a process group of its own, so wrappers such as `npx` go with it. A guest
   controls when processes start: only an `initialize` the SDK would accept starts one, one at a
-  time per thread and server, only so many a minute, and only a few sessions stay. Don't go back to
+  time per thread and server, only so many a minute, and only so many sessions at once. Don't go back to
   one session per thread: Codex opens one for each subagent and more beside a turn, and they
   would end each other. A start ends the sessions without a request for some seconds, since an agent that was killed
-  can't end its own. The
+  can't end its own, but never one in use: with too many of those the new one is refused. The
   process ends with the session, the opt-in or command (checked again once it has started, so a
   change during the start isn't missed), or the VM leaving `running` for `stopping`, `stopped` or
   `absent`; not on `starting`, since a restored guest's Claude already runs then. Closing signals
