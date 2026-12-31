@@ -166,6 +166,9 @@ const runProviderMaintenanceCommandWithSpawner = Effect.fn("ProviderMaintenanceR
               shell: resolved.shell,
               // Nothing answers an update command, so one that reads stdin must see EOF, not wait.
               stdin: "ignore",
+              // The server's own folder can be a project, whose npm or agent config would apply.
+              cwd:
+                (yield* HostProcess.Platform) === "win32" ? yield* HostProcess.HomeDirectory : "/",
               ...env,
             }),
           )
