@@ -530,15 +530,25 @@ export const openDetachable = Effect.fn("GuestAgent.openDetachable")(function* (
   yield* first.send(Kind.open, encoder.encode(body));
   yield* carry(first, firstScope);
 
+  // Detached first: a write that a silent guest doesn't take would keep the lock.
+  const lose = detach.pipe(
+    Effect.andThen(detach.pipe(Effect.andThen(finish(lost)), lock.withPermit)),
+  );
+  // Also when its program stopped reading: then the guest doesn't take this either, and waiting on
+  // would hold the VM.
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
       const connection = current?.connection;
       if (connection !== undefined && !(yield* Deferred.isDone(exit))) {
-        yield* connection.send(Kind.end).pipe(Effect.ignore);
+        yield* connection.send(Kind.end);
       }
-      yield* detach;
-      yield* finish(lost);
-    }).pipe(lock.withPermit),
+    }).pipe(
+      lock.withPermit,
+      Effect.interruptible,
+      Effect.timeout(CLOSE_GRACE),
+      Effect.ignore,
+      Effect.andThen(lose),
+    ),
   );
 
   const send = (kind: number, payload?: Uint8Array) =>
@@ -617,7 +627,6 @@ export const openDetachable = Effect.fn("GuestAgent.openDetachable")(function* (
           }),
         ),
     ),
-    // Detached first: a write that a silent guest doesn't take would keep the lock.
-    lose: detach.pipe(Effect.andThen(detach.pipe(Effect.andThen(finish(lost)), lock.withPermit))),
+    lose,
   };
 });

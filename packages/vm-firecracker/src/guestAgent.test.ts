@@ -4,6 +4,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -271,6 +272,21 @@ describe.skipIf(agentBinary === undefined)("guest agent", () => {
 
       yield* Effect.scoped(holdLock);
       assert.strictEqual(yield* lockFree, "free\n");
+
+      // One that never reads its input can't keep the scope open.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const silent = yield* GuestAgent.openDetachable(target, {
+            command: ["/bin/sleep", "100"],
+            env: baseEnv,
+            cwd: "/",
+          });
+          const written = yield* silent
+            .write(new Uint8Array(16 * 1024 * 1024))
+            .pipe(Effect.timeoutOption("500 millis"));
+          assert.isTrue(Option.isNone(written));
+        }),
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
