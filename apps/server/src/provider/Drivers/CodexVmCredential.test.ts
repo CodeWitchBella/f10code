@@ -124,6 +124,29 @@ describe("makeCodexVmCredential", () => {
       assert.equal(renewals, 2);
       yield* TestClock.adjust(10 * MINUTE);
       assert.deepEqual(yield* credential({ rejected: renewed(2) }), expected(3));
+
+      // Early enough that Codex is told to: by itself it allows 20 seconds, then spends it again.
+      yield* TestClock.setTime(191 * MINUTE);
+      yield* credential({});
+      assert.equal(asked.at(-1), true);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("tries a refused token's renewal again soon when it failed", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(100 * MINUTE);
+      const { credential, asked, saveLogin } = yield* setup(() =>
+        Effect.succeed(facts({ account: "chatgpt" })),
+      );
+      const rejected = token("host", 200 * MINUTE);
+      yield* saveLogin(chatGptLogin(rejected));
+      const forced = () => asked.filter((renew) => renew).length;
+      yield* credential({});
+      for (const _ of [1, 2]) yield* credential({ rejected });
+      assert.equal(forced(), 1);
+      yield* TestClock.adjust(MINUTE);
+      for (const _ of [1, 2]) yield* credential({ rejected });
+      assert.equal(forced(), 2);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

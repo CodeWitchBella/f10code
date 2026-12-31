@@ -21,12 +21,16 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { withCodexAppServerClient } from "../CodexProvider.ts";
 
-// Codex renews a stored login 5 minutes before it expires; asking it a minute later means it acts.
-const RENEWAL_WINDOW_MS = 4 * 60_000;
+const RENEWAL_WINDOW_MS = 10 * 60_000;
+/**
+ * From 5 minutes before the end Codex renews a stored login at its start, inside 20 seconds. When
+ * those pass it spends the same refresh token again, so it is told to renew before that.
+ */
+const CODEX_RENEWS_MS = 6 * 60_000;
 /** A login that can't be renewed must not start a Codex for every request of every VM. */
 const RENEWAL_RETRY_MS = 60_000;
-/** Renewing ahead of time, because OpenAI refused the token: a guest may be able to have that happen. */
-const FORCED_RENEWAL_RETRY_MS = 10 * 60_000;
+/** After renewing because OpenAI refused the token: a guest may be able to have that happen. */
+const REJECTED_RENEWAL_RETRY_MS = 10 * 60_000;
 const VERDICT_MS = { allowed: 60 * 60_000, refused: 5 * 60_000, uncertain: 30_000 };
 /** How long a login that was fine stays so while the host's Codex can't be asked again. */
 const UNCONFIRMED_MS = 10 * 60_000;
@@ -260,7 +264,11 @@ const judge = (
 interface HomeRenewals {
   readonly asking: Semaphore.Semaphore;
   tried:
-    | { readonly account: string; readonly at: number; readonly forcedAt: number | undefined }
+    | {
+        readonly account: string;
+        readonly at: number;
+        readonly rejected: { readonly at: number; readonly renewed: boolean } | undefined;
+      }
     | undefined;
 }
 const Homes = Context.Reference<Map<string, HomeRenewals>>("t3/CodexVmCredential/Homes", {
@@ -376,8 +384,8 @@ export const makeCodexVmCredential = Effect.fn("makeCodexVmCredential")(function
     if ((expiresAt ?? Infinity) - now <= RENEWAL_WINDOW_MS) {
       return now - (last?.at ?? -Infinity) >= RENEWAL_RETRY_MS ? "expiring" : undefined;
     }
-    return accessToken === rejected &&
-      now - (last?.forcedAt ?? -Infinity) >= FORCED_RENEWAL_RETRY_MS
+    const retryAfter = last?.rejected?.renewed ? REJECTED_RENEWAL_RETRY_MS : RENEWAL_RETRY_MS;
+    return accessToken === rejected && now - (last?.rejected?.at ?? -Infinity) >= retryAfter
       ? "rejected"
       : undefined;
   };
@@ -419,13 +427,15 @@ export const makeCodexVmCredential = Effect.fn("makeCodexVmCredential")(function
     if (known !== undefined) return yield* answer(known, before);
     if (closed) return refused(REFUSED.failed);
     const due = renewalDue(renewals, before, rejected, at);
+    const { account } = before;
+    const last = renewals.tried?.account === account ? renewals.tried : undefined;
     if (due !== undefined) {
-      const { account } = before;
-      const last = renewals.tried?.account === account ? renewals.tried : undefined;
-      renewals.tried = { account, at, forcedAt: due === "rejected" ? at : last?.forcedAt };
+      const refusal = due === "rejected" ? { at, renewed: false } : last?.rejected;
+      renewals.tried = { account, at, rejected: refusal };
     }
     // Told to renew a login that it renews by itself, Codex would do it twice.
-    const answered = yield* input.askHost({ renew: due === "rejected" }).pipe(
+    const renew = due !== undefined && (before.expiresAt ?? Infinity) - at > CODEX_RENEWS_MS;
+    const answered = yield* input.askHost({ renew }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("The host's Codex could not be asked about its login for a VM", {
           error: error._tag,
@@ -434,6 +444,9 @@ export const makeCodexVmCredential = Effect.fn("makeCodexVmCredential")(function
     );
     const after = yield* read;
     const now = yield* Clock.currentTimeMillis;
+    if (due === "rejected" && after.accessToken !== before.accessToken) {
+      renewals.tried = { account, at, rejected: { at, renewed: true } };
+    }
     const { of, text } = after;
     if (answered === undefined) {
       const verdict = unconfirmed(after, now);
