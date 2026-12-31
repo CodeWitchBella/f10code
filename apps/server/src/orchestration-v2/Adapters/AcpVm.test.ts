@@ -1,3 +1,5 @@
+import * as NodeModule from "node:module";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -401,6 +403,7 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         new URL("../../../../../packages/", import.meta.url),
       );
       const harmless = new Set(["buffer", "crypto", "path", "url", "util"]);
+      const builtIn = new Set(NodeModule.builtinModules);
       const found: Array<string> = [];
       let read = 0;
       for (const name of ["effect-acp", "provider-acp", "provider-acp-registry"]) {
@@ -414,6 +417,12 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
           )) {
             const module = specifier.replace("node:", "");
             if (!harmless.has(module)) found.push(`${name}/${file}: ${module}`);
+          }
+          for (const [, module = ""] of text.matchAll(
+            /\b(?:from|import)\s*\(?\s*["'`]([\w/]+)["'`]/gu,
+          )) {
+            if (builtIn.has(module) && !harmless.has(module))
+              found.push(`${name}/${file}: ${module}`);
           }
           if (/\brequire\(|\bgetBuiltinModule\b/u.test(text))
             found.push(`${name}/${file}: require`);
