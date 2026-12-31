@@ -2,7 +2,7 @@ name: F10 release
 
 # Builds F10 Code for Linux through upstream's release-desktop.yml: for x64 and arm64, the
 # server archive, the desktop app as the Flatpak's input, and the .debs from the archives. Once
-# vm:prove and the remote access attack suites passed, the build goes out as Nightly, and is staged for
+# vm:prove, vm:prove:codex and the remote access attack suites passed, the build goes out as Nightly, and is staged for
 # f10-promote.yml to make the same files Stable a week later. Once release-keys.txt lists a key, a release goes out only with its gateway signed.
 # Runbook: docs/operations/06_f10-release.md.
 
@@ -531,7 +531,14 @@ jobs:
         run: |
           set -euo pipefail
           version="$(sed -nE 's/^const VERSION = "([0-9.]+)";$/\1/p' packages/vm-firecracker/src/codexDrives.ts)"
-          npm install -g --no-fund --no-audit "@openai/codex@${version:?}"
+          # Its lock file has the checksums.
+          cp -r scripts/vm-prove/host-codex "$RUNNER_TEMP/host-codex"
+          npm ci --prefix "$RUNNER_TEMP/host-codex" --ignore-scripts --no-fund --no-audit
+          installed="$("$RUNNER_TEMP/host-codex/node_modules/.bin/codex" --version)"
+          if [[ "$installed" != "codex-cli ${version:?}" ]]; then
+            echo "::error::scripts/vm-prove/host-codex has $installed, and VMs run $version"
+            exit 1
+          fi
           for ids in subuid subgid; do
             grep -q "^$USER:" "/etc/$ids" || sudo usermod "--add-${ids}s" 200000-265535 "$USER"
           done
@@ -552,7 +559,7 @@ jobs:
           for try in 1 2; do
             out="$logs/$try.txt" code=0
             timeout --kill-after=1m 15m node scripts/vm-prove/codex.ts --images "$RUNNER_TEMP/image/vm/images" \
-              --host-codex "$(command -v codex)" --logs "$logs/$try" 2>&1 | tee "$out" || code=$?
+              --host-codex "$RUNNER_TEMP/host-codex/node_modules/.bin/codex" --logs "$logs/$try" 2>&1 | tee "$out" || code=$?
             if [[ "$code" != 2 ]]; then break; fi
             echo "::warning::$(tail -1 "$out")"
             echo "retried=true" >> "$GITHUB_OUTPUT"

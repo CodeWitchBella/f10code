@@ -48,7 +48,8 @@ audits the lockfile against RustSec; for `@hpke/core`, check its repository's ad
 
 - **Guest's Codex:** `VERSION` and both `SHA256` in `packages/vm-firecracker/src/codexDrives.ts`. New releases are
   `gh release list -R openai/codex --exclude-pre-releases` (tags `rust-v<version>`); the checksums are the `codex-package-*-linux-musl.tar.gz` lines of
-  the release's `codex-package_SHA256SUMS`, compared with a download of your own. Then run `vp run vm:prove:codex`
+  the release's `codex-package_SHA256SUMS`, compared with a download of your own. CI's host Codex is the same version from npm,
+  pinned by `scripts/vm-prove/host-codex`: set it in `package.json` there and run `npm install --package-lock-only --ignore-scripts` in that folder. Then run `vp run vm:prove:codex`
   with that release as `--host-codex`, all parts: it fails on a new request the route doesn't know and on a new tool in
   the host's text generation. It is independent of upstream's `CODEX` pin (the managed ChatGPT runtime), and a guest older than the
   user's models can miss one, so take the newest stable release each rebase. Nothing checks for one between
