@@ -41,6 +41,7 @@ import {
   type ProviderInstance,
 } from "@t3tools/provider-core/server/driver";
 import { codexContinuationIdentity } from "./CodexHomeLayout.ts";
+import { managedCodexVmCredential } from "./CodexVmCredential.ts";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import * as HttpClient from "effect/http/HttpClient";
 const DRIVER = ProviderDriverKind.make("codex");
@@ -409,6 +410,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     textGeneration,
     investigatesCheckout: true,
     auth: runtime.auth.controller,
+    vmApiCredential: () => managedCodexVmCredential(runtime.auth.access),
     snapshotForCwd: (cwd: string) =>
       enabled
         ? resolveRuntime.pipe(

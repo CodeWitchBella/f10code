@@ -9,10 +9,18 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import type { OrchestrationV2ProviderSession } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { VmId } from "@t3tools/contracts/vm";
-import type { AnyProviderDriver } from "@t3tools/provider-core/server/driver";
+import type {
+  AnyProviderDriver,
+  ProviderInstance,
+  ProviderVmApiCredential,
+} from "@t3tools/provider-core/server/driver";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { GUEST_CODEX_BINARY } from "@t3tools/vm-firecracker/codex";
-import { VM_CODEX_CHATGPT_URL, VM_CODEX_OPENAI_URL } from "@t3tools/vm-firecracker/proxy";
+import {
+  VM_CODEX_API_URL,
+  VM_CODEX_CHATGPT_URL,
+  VM_CODEX_OPENAI_URL,
+} from "@t3tools/vm-firecracker/proxy";
 import {
   VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
@@ -52,12 +60,25 @@ const GUEST_CODEX_HOME = `${VM_GUEST_HOME}/.codex`;
 /** Why Codex can't do something in a VM thread, in words for its user. */
 export class CodexVmRefusedError extends Schema.TaggedError<CodexVmRefusedError>()(
   "CodexVmRefusedError",
-  { reason: Schema.Literals(["attachments", "host"]) },
+  {
+    reason: Schema.Literals(["attachments", "host", "signedOut", "loginChanged", "login"]),
+    /** Why the host's login can't be used, for `login`. */
+    detail: Schema.optionalKey(Schema.String),
+  },
 ) {
   override get message(): string {
-    return this.reason === "host"
-      ? HOST_THREADS_REFUSED
-      : "Codex can't open attachments in a VM thread yet. Remove the attachment and send the message again.";
+    switch (this.reason) {
+      case "host":
+        return HOST_THREADS_REFUSED;
+      case "attachments":
+        return "Codex can't open attachments in a VM thread yet. Remove the attachment and send the message again.";
+      case "loginChanged":
+        return "The T3 Code host has another kind of Codex login now, so Codex restarts in this VM. Send the message again.";
+      case "login":
+        return this.detail ?? "Codex's login on the T3 Code host can't be used in a VM thread.";
+      case "signedOut":
+        return "Codex is not signed in on the T3 Code host. Sign in to it there, then send the message again.";
+    }
   }
 }
 
@@ -70,12 +91,47 @@ class CodexVmThreadMissingError extends Schema.TaggedError<CodexVmThreadMissingE
   }
 }
 
-/** The guest process behind an open session, which the adapter's runtime has no word for. */
-interface CodexVmProcess {
-  current: VmPersistentProcess | undefined;
+/** The logins that a guest's Codex can be set up for, each with a placeholder of its kind. */
+type GuestLogin = Extract<
+  ProviderVmApiCredential["type"],
+  "chatgpt" | "openAiKey" | "openAiSharing"
+>;
+
+/** What an open session has in its VM, which the adapter's runtime has no word for. */
+interface CodexVmSessionState {
+  /** The kind of login the host has for this instance now. */
+  readonly hostLogin: Effect.Effect<GuestLogin, CodexVmRefusedError>;
+  started:
+    | {
+        readonly process: VmPersistentProcess;
+        readonly login: GuestLogin;
+        /** Lets the VM hibernate once Codex has answered everything. */
+        readonly sleep: Effect.Effect<void>;
+      }
+    | undefined;
 }
-const CodexVmSession = Context.Reference<CodexVmProcess | undefined>("t3/vm/CodexVmSession", {
-  defaultValue: () => undefined,
+export const CodexVmSession = Context.Reference<CodexVmSessionState>("t3/vm/CodexVmSession", {
+  // `adapterInVm` provides each session's own. Without one, no Codex starts.
+  defaultValue: () => ({
+    hostLogin: Effect.suspend(() => new CodexVmRefusedError({ reason: "signedOut" })),
+    started: undefined,
+  }),
+});
+
+const hostLogin = Effect.fn("CodexVm.hostLogin")(function* (
+  credential: ProviderInstance["vmApiCredential"],
+) {
+  const found = yield* credential?.({ refresh: false }) ?? Effect.undefined;
+  switch (found?.type) {
+    case "chatgpt":
+    case "openAiKey":
+    case "openAiSharing":
+      return found.type;
+    case "refused":
+      return yield* new CodexVmRefusedError({ reason: "login", detail: found.message });
+    default:
+      return yield* new CodexVmRefusedError({ reason: "signedOut" });
+  }
 });
 
 const base64Url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -94,7 +150,7 @@ const PLACEHOLDER_TOKEN = [
   base64Url(VM_GUEST_CREDENTIAL_PLACEHOLDER),
 ].join(".");
 /** What the guest's Codex takes for a ChatGPT login. The host's proxy swaps in the real one. */
-const PLACEHOLDER_LOGIN = JSON.stringify({
+const CHATGPT_LOGIN = JSON.stringify({
   auth_mode: "chatgpt",
   tokens: {
     id_token: PLACEHOLDER_TOKEN,
@@ -103,13 +159,51 @@ const PLACEHOLDER_LOGIN = JSON.stringify({
   },
   last_refresh: "2100-01-01T00:00:00Z",
 });
+const API_KEY_LOGIN = JSON.stringify({
+  auth_mode: "apikey",
+  OPENAI_API_KEY: VM_GUEST_CREDENTIAL_PLACEHOLDER,
+});
 
 const tomlString = (value: string) => JSON.stringify(value);
-const codexVmCommand = [
+/** Each kind of login in the guest: its auth.json, and the config that goes with it. */
+const GUEST_LOGINS: Record<
+  GuestLogin,
+  { readonly authJson: string; readonly config: Readonly<Record<string, string>> }
+> = {
+  chatgpt: {
+    authJson: CHATGPT_LOGIN,
+    config: { openai_base_url: tomlString(VM_CODEX_OPENAI_URL) },
+  },
+  openAiKey: {
+    authJson: API_KEY_LOGIN,
+    config: { openai_base_url: tomlString(VM_CODEX_API_URL) },
+  },
+  // What CodexManagedRuntime.ts gives a Codex on the host, with a placeholder for its token command.
+  openAiSharing: {
+    authJson: API_KEY_LOGIN,
+    config: {
+      model_provider: tomlString("openai_token_sharing"),
+      "model_providers.openai_token_sharing": `{${[
+        `name="OpenAI Token Sharing"`,
+        `base_url=${tomlString(VM_CODEX_API_URL)}`,
+        `model_catalog_url=${tomlString(`${VM_CODEX_API_URL}/models`)}`,
+        `wire_api="responses"`,
+        "requires_openai_auth=false",
+        "supports_websockets=false",
+        `experimental_bearer_token=${tomlString(VM_GUEST_CREDENTIAL_PLACEHOLDER)}`,
+      ].join(",")}}`,
+      "features.api_key_model_discovery": "true",
+      "features.multi_agent": "false",
+      "features.multi_agent_v2": "false",
+      "agents.enabled": "false",
+    },
+  },
+};
+const codexVmCommand = (login: GuestLogin) => [
   GUEST_CODEX_BINARY,
   "app-server",
   ...Object.entries({
-    openai_base_url: tomlString(VM_CODEX_OPENAI_URL),
+    ...GUEST_LOGINS[login].config,
     chatgpt_base_url: tomlString(VM_CODEX_CHATGPT_URL),
     // The adapter waits for a thread it unloads, by default for half an hour.
     thread_unload_delay_secs: "0",
@@ -211,7 +305,7 @@ const GUEST_REQUESTS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
     "turn/steer": ["threadId", "expectedTurnId", "input", "clientUserMessageId"],
   }).map(([method, params]) => [method, new Set(params)]),
 );
-/** Work that the VM must stay awake for; the session's `sleep` lets go of it. */
+/** Requests that start work: the VM stays awake after the answer, until the session's `sleep`. */
 const HOLDS_VM: ReadonlySet<string> = new Set([
   "thread/start",
   "thread/resume",
@@ -222,13 +316,61 @@ const HOLDS_VM: ReadonlySet<string> = new Set([
   "thread/goal/set",
 ]);
 
+const invalidRequest = (errorMessage: string) =>
+  new CodexErrors.CodexAppServerRequestError({ code: -32600, errorMessage });
+
+/** So that the few requests of one step, like a rewind, need only one wake. */
+const AWAKE_AFTER_REQUEST = "2 seconds";
+
+/**
+ * Keeps the VM awake for Codex's work and for each request. A VM that hibernated before the answer
+ * would keep both sides waiting, since nothing else wakes it.
+ */
+const keepAwake = Effect.fnUntraced(function* (process: VmPersistentProcess) {
+  const scope = yield* Effect.scope;
+  // It holds its VM from its start.
+  let working = true;
+  let asking = 0;
+  const rest = Effect.suspend(() => (working || asking > 0 ? Effect.void : process.idle));
+  return {
+    during: <A, E, R>(method: string, ask: Effect.Effect<A, E, R>) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          asking += 1;
+          if (HOLDS_VM.has(method)) working = true;
+        }),
+        () =>
+          process.wake.pipe(
+            Effect.mapError(
+              (cause) =>
+                new CodexErrors.CodexAppServerTransportError({
+                  operation: "write-output-stream",
+                  cause,
+                }),
+            ),
+            Effect.filterOrFail(
+              (awake) => awake,
+              () => invalidRequest("Codex ended with this thread's VM. Try again."),
+            ),
+            Effect.andThen(ask),
+          ),
+        () => {
+          asking -= 1;
+          return rest.pipe(Effect.delay(AWAKE_AFTER_REQUEST), Effect.forkIn(scope), Effect.asVoid);
+        },
+      ),
+    sleep: Effect.suspend(() => {
+      working = false;
+      return rest;
+    }),
+  };
+});
+type Awake = Effect.Success<ReturnType<typeof keepAwake>>;
+
 const pickKeys = (value: object, keys: ReadonlySet<string>) =>
   Object.fromEntries(Object.entries(value).filter(([key]) => keys.has(key)));
 
 type Client = CodexClient.CodexAppServerClient["Service"];
-
-const invalidRequest = (errorMessage: string) =>
-  new CodexErrors.CodexAppServerRequestError({ code: -32600, errorMessage });
 
 /**
  * An item of ChatGPT's apps, which are off in a guest. The host downloads what one of their sounds
@@ -240,7 +382,7 @@ const isAppItem = (payload: unknown) =>
   payload.item.server === "codex_apps";
 
 /** A client that asks a guest only what it may be asked, and with nothing of the host's in it. */
-const guestClient = (client: Client, process: VmPersistentProcess): Client => {
+const guestClient = (client: Client, awake: Awake): Client => {
   const guarded = Effect.fnUntraced(function* <A, E>(
     method: string,
     params: unknown,
@@ -277,19 +419,7 @@ const guestClient = (client: Client, process: VmPersistentProcess): Client => {
         return yield* invalidRequest("Codex takes only text in a VM thread.");
       }
     }
-    if (HOLDS_VM.has(method)) {
-      const awake = yield* process.wake.pipe(
-        Effect.mapError(
-          (cause) =>
-            new CodexErrors.CodexAppServerTransportError({
-              operation: "write-output-stream",
-              cause,
-            }),
-        ),
-      );
-      if (!awake) return yield* invalidRequest("Codex ended with this thread's VM. Try again.");
-    }
-    return yield* send(guestParams);
+    return yield* awake.during(method, send(guestParams));
   });
   return {
     ...client,
@@ -360,6 +490,8 @@ const processHandle = Effect.fn("CodexVm.processHandle")(function* (process: VmP
   const exitCode = process.exitCode.pipe(
     Effect.map(ChildProcessSpawner.ExitCode),
     Effect.mapError(processError),
+    // One that is ended here may never exit.
+    Effect.raceFirst(Deferred.await(broken)),
   );
   const stdout = process.stdout.pipe(
     Stream.mapError(processError),
@@ -413,21 +545,23 @@ const makeOpenInVm = Effect.gen(function* () {
   const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
   return Effect.fn("CodexVm.open")(
     function* (input: CodexAppServerClientOpenInput) {
+      const session = yield* CodexVmSession;
+      const login = yield* session.hostLogin;
       const thread = yield* projections.findThread(input.threadId);
       if (thread === null) return yield* new CodexVmThreadMissingError();
       const place = vmThreadPlace(thread);
       const handle = yield* workspace.prepare(place);
       yield* handle.copyIn({
         guestPath: `${GUEST_CODEX_HOME}/auth.json`,
-        data: new TextEncoder().encode(PLACEHOLDER_LOGIN),
+        data: new TextEncoder().encode(GUEST_LOGINS[login].authJson),
       });
       const process = yield* handle.spawnPersistent({
-        command: codexVmCommand,
+        command: codexVmCommand(login),
         env: codexVmEnvironment(place.threadId, place.vmId),
         cwd: place.folder,
       });
-      const session = yield* CodexVmSession;
-      if (session !== undefined) session.current = process;
+      const awake = yield* keepAwake(process);
+      session.started = { process, login, sleep: awake.sleep };
       const { makeCodexAppServerProtocolLogger } = yield* Effect.promise(
         () => import("./CodexAdapter.ts"),
       );
@@ -441,7 +575,7 @@ const makeOpenInVm = Effect.gen(function* () {
           logger === undefined ? {} : { logIncoming: true, logOutgoing: true, logger },
         ),
       );
-      return guestClient(Context.get(context, CodexClient.CodexAppServerClient), process);
+      return guestClient(Context.get(context, CodexClient.CodexAppServerClient), awake);
     },
     (effect, input) => effect.pipe(Effect.mapError((cause) => openError(input, cause))),
   );
@@ -479,29 +613,56 @@ const capabilitiesInVm = (
 
 type Adapter = ProviderAdapter.ProviderAdapter["Service"];
 
-const adapterInVm = (adapter: Adapter): Adapter => ({
+const adapterInVm = (
+  adapter: Adapter,
+  credential: ProviderInstance["vmApiCredential"],
+): Adapter => ({
   ...adapter,
   getCapabilities: () => Effect.map(adapter.getCapabilities(), capabilitiesInVm),
   openSession: Effect.fn("CodexVm.openSession")(function* (input) {
-    const process: CodexVmProcess = { current: undefined };
+    const session: CodexVmSessionState = {
+      hostLogin: hostLogin(credential),
+      started: undefined,
+    };
     const runtime = yield* adapter
       .openSession(input)
-      .pipe(Effect.provideService(CodexVmSession, process));
+      .pipe(Effect.provideService(CodexVmSession, session));
+    const refusedAttachments = new Set<string>();
+    const checkTurn = Effect.fnUntraced(function* (turn: ProviderAdapter.ProviderAdapterTurnInput) {
+      const { attachments } = turn.message;
+      if (attachments.some(({ id }) => !refusedAttachments.has(id))) {
+        for (const { id } of attachments) refusedAttachments.add(id);
+        return yield* new CodexVmRefusedError({ reason: "attachments" });
+      }
+      // Codex reads what kind of login it has only at its start.
+      const login = yield* session.hostLogin;
+      if (session.started !== undefined && session.started.login !== login) {
+        yield* session.started.process.kill().pipe(Effect.ignore);
+        return yield* new CodexVmRefusedError({ reason: "loginChanged" });
+      }
+      // Orchestration adds the attachments of a refused message to each next one until Codex has
+      // taken one, so refusing them again would block the thread.
+      return attachments.length === 0
+        ? turn
+        : { ...turn, message: { ...turn.message, attachments: [] } };
+    });
     return {
       ...runtime,
       startTurn: (turn) =>
-        turn.message.attachments.length === 0
-          ? runtime.startTurn(turn)
-          : Effect.fail(
+        checkTurn(turn).pipe(
+          Effect.mapError(
+            (cause) =>
               new ProviderAdapter.ProviderAdapterTurnStartError({
                 driver: CODEX_DRIVER_KIND,
                 threadId: turn.threadId,
                 providerThreadId: turn.providerThread.id,
                 runId: turn.runId,
-                cause: new CodexVmRefusedError({ reason: "attachments" }),
+                cause,
                 refusedBeforePrompt: true,
               }),
-            ),
+          ),
+          Effect.flatMap(runtime.startTurn),
+        ),
       steerTurn: (turn) =>
         turn.message.attachments.length === 0
           ? runtime.steerTurn(turn)
@@ -523,7 +684,7 @@ const adapterInVm = (adapter: Adapter): Adapter => ({
             : event,
         ),
       ),
-      sleep: Effect.suspend(() => process.current?.idle ?? Effect.void),
+      sleep: Effect.suspend(() => session.started?.sleep ?? Effect.void),
     };
   }),
 });
@@ -537,6 +698,9 @@ export const withCodexVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<
         create: (input) =>
           Effect.map(driver.create(input), (instance) => ({
             ...instance,
-            orchestrationAdapter: adapterInVm(instance.orchestrationAdapter),
+            orchestrationAdapter: adapterInVm(
+              instance.orchestrationAdapter,
+              instance.vmApiCredential,
+            ),
           })),
       };

@@ -1335,13 +1335,26 @@ describe("VmProxy", () => {
         assert.equal(statusLine(yield* ask(method, target)), "HTTP/1.1 403 Forbidden", target);
         assert.equal((yield* Queue.take(blocked)).hostname, "codex.t3.internal");
       }
-      // Another provider's login never goes to ChatGPT.
-      yield* Ref.set(credential, OAUTH);
-      assert.equal(
-        statusLine(yield* ask("POST", "/backend-api/codex/responses")),
-        "HTTP/1.1 403 Forbidden",
-      );
+      // Another kind of login never goes to ChatGPT, nor another provider's to either address.
+      for (const [login, target] of [
+        [{ type: "openAiKey", apiKey: "sk-host" }, "/backend-api/codex/responses"],
+        [{ type: "openAiSharing", accessToken: "host-sharing" }, "/v1/alpha/search"],
+        [OAUTH, "/backend-api/codex/responses"],
+        [API_KEY, "/v1/responses"],
+      ] as const) {
+        yield* Ref.set(credential, login);
+        assert.equal(statusLine(yield* ask("POST", target)), "HTTP/1.1 403 Forbidden");
+      }
+      yield* Ref.set(credential, { type: "refused", message: "Use another account." });
+      assert.include(body(yield* ask("POST", "/v1/responses")), "Use another account.");
       assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+
+      yield* Ref.set(credential, { type: "openAiKey", apiKey: "sk-host", project: "host-project" });
+      assert.equal(statusLine(yield* ask("POST", "/v1/responses")), "HTTP/1.1 200 OK");
+      const { headers } = yield* Queue.take(upstream.requests);
+      assert.equal(headers.authorization, "Bearer sk-host");
+      assert.equal(headers["openai-project"], "host-project");
+      assert.isUndefined(headers["chatgpt-account-id"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

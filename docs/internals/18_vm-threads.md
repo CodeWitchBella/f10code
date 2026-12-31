@@ -520,12 +520,22 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   be the exception to a wildcard of the other. Never match one list alone: ask `vmHostReach`.
   A client may lose a draft's choices only where the user sees it before sending, so load balancing
   never moves a draft that has some.
-- **Codex's route opens two requests of ChatGPT's API, by exact method and path**
-  ([`codexRoute.ts`](../../packages/vm-firecracker/src/codexRoute.ts)). The host's login can do far
-  more there than run a model, so don't open a path by prefix. The guest's login is a placeholder
+- **Codex's route opens only what a turn needs, by exact method and path, per kind of login**
+  ([`codexRoute.ts`](../../packages/vm-firecracker/src/codexRoute.ts)): the model's answers, the
+  model list and Codex's own web search, which most models can only do through a request of its own. The
+  host's login can do far more there, so don't open a path by prefix, and a request made for one kind of login
+  never goes out with another. The guest's login is a placeholder
   without an account id, and only the host names the account. Never pass on a 401: Codex would try to renew the
   placeholder. Codex asks for a WebSocket first, by `CONNECT` although it is plain HTTP; answering
   that tunnel with a 426 sends it to HTTP at once, while a refused tunnel costs each turn seconds.
+- **The host's own Codex judges and renews its login**
+  ([`CodexVmCredential.ts`](../../apps/server/src/provider/Drivers/CodexVmCredential.ts)). ChatGPT's
+  refresh tokens work once, so a second spender signs the user out: T3 Code only reads the access
+  token, and asks a Codex started in `CODEX_HOME`, without a turn, to renew it. That Codex also says
+  which login, endpoint, workspace routing and managed policy apply. A VM can't apply a policy or
+  special routing, so those are refused with the reason, as is any setup the route doesn't cover;
+  never fall back to plain ChatGPT. The kind of login fixes how the guest's app-server starts, so
+  another kind ends it, and the next message starts a new one.
 - **Losing access closes what is open.** On every change of settings or a thread's own access the
   proxy checks its open connections again and closes those to hosts now off, those that sent a
   credential the host no longer gets, and those that may be uploading to a host now download only. A connection made while that runs checks itself. Pages drawn on
@@ -1086,7 +1096,8 @@ memory then belongs to one moment of its data disk.
   leases, and the proxy counts connections. A new channel across vsock must be counted the same
   way, or hibernation silently cuts it. The exception is a persistent process (VM Claude or Codex): its
   agent session is detachable, so it holds a lease only while awake and is reattached by id after
-  a restore, and connections to `mcp.t3.internal`, only ever Claude's, don't count either (its
+  a restore (Codex answers requests outside turns too, a rewind for one, so each holds the VM awake until
+  its answer), and connections to `mcp.t3.internal`, only ever Claude's, don't count either (its
   `subscriptions/listen` stream and a user server's event stream stay open for as long as it
   runs). A user server's host process ends with the VM's running, so a restored guest starts a
   new session with a new one. A cold boot or any
@@ -1209,10 +1220,10 @@ on x64 only and without a real Claude:
   send that name to 127.0.0.1 and let the user listen on 443. That is easy on a throwaway runner and wrong on your own computer.
 
 No server offers Codex in VM threads yet, so `vm:prove` can't cover it. `vp run vm:prove:codex`
-([`codex.ts`](../../scripts/vm-prove/codex.ts)) does, against a scripted ChatGPT and with a made-up
-login. Its server is an entry of its own ([`vm-codex`](../../apps/server/scripts/vm-codex/server.ts)) that
+([`codex.ts`](../../scripts/vm-prove/codex.ts)) does, against a scripted OpenAI and with made-up
+logins; `--host-codex` names an unpacked Codex release of the pinned version, which plays the host's. Its server is an entry of its own ([`vm-codex`](../../apps/server/scripts/vm-codex/server.ts)) that
 provides `VmCodexScript`. Never let a flag, setting or variable of a real server provide that: it
-sends logins to another address. Run it after changing Codex's drive, route or `CodexVm.ts`.
+sends logins to another address. Run it after changing Codex's drive, route, logins or `CodexVm.ts`.
 
 For a free turn in a VM, dev servers have the `vmReplay` provider instance
 ([replay.ts](../../apps/server/scripts/vm-replay/replay.ts)): the guest is unchanged, and the proxy's

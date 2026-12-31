@@ -50,7 +50,17 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
 export type ProviderVmApiCredential =
   | { readonly type: "oauth"; readonly accessToken: string }
   | { readonly type: "apiKey"; readonly apiKey: string }
-  | { readonly type: "chatgpt"; readonly accessToken: string; readonly accountId?: string };
+  | { readonly type: "chatgpt"; readonly accessToken: string; readonly accountId?: string }
+  | {
+      readonly type: "openAiKey";
+      readonly apiKey: string;
+      readonly organization?: string;
+      readonly project?: string;
+    }
+  /** A ChatGPT sign-in made for OpenAI's API, as T3's managed Codex uses. */
+  | { readonly type: "openAiSharing"; readonly accessToken: string }
+  /** The host has a login that a VM may not use, and tells its user why. */
+  | { readonly type: "refused"; readonly message: string };
 
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;

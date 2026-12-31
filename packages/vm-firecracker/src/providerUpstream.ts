@@ -11,11 +11,23 @@ export type VmClaudeCredential =
   | { readonly type: "oauth"; readonly accessToken: string }
   | { readonly type: "apiKey"; readonly apiKey: string };
 
-/** The same for Codex's route: a ChatGPT login's access token, and the account it is for. */
-export interface VmChatGptCredential {
-  readonly type: "chatgpt";
-  readonly accessToken: string;
-  readonly accountId?: string;
+/** The same for Codex's route. */
+export type VmCodexCredential =
+  /** A ChatGPT login's access token, and the account it is for. */
+  | { readonly type: "chatgpt"; readonly accessToken: string; readonly accountId?: string }
+  | {
+      readonly type: "openAiKey";
+      readonly apiKey: string;
+      readonly organization?: string;
+      readonly project?: string;
+    }
+  /** A ChatGPT sign-in made for OpenAI's API. */
+  | { readonly type: "openAiSharing"; readonly accessToken: string };
+
+/** Why the host's login can't be used, for the thread's user. */
+export interface VmRefusedCredential {
+  readonly type: "refused";
+  readonly message: string;
 }
 
 export interface VmProviderOrigin {

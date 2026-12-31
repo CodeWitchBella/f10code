@@ -70,7 +70,12 @@ const open = Effect.gen(function* () {
     settings,
     environment: { OPENAI_API_KEY: "host-secret", CODEX_HOME: "/home/host-user/.codex" },
   });
-});
+}).pipe(
+  Effect.provideService(CodexVm.CodexVmSession, {
+    hostLogin: Effect.succeed("chatgpt" as const),
+    started: undefined,
+  }),
+);
 
 const openGuest = Effect.gen(function* () {
   const now = yield* DateTime.now;

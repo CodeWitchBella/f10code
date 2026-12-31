@@ -54,15 +54,16 @@ import {
 import { GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
 import {
   makeProviderUpstream,
-  type VmChatGptCredential,
   type VmClaudeCredential,
+  type VmCodexCredential,
   type VmProviderOrigin,
   VmProxyUpstreamError,
+  type VmRefusedCredential,
 } from "./providerUpstream.ts";
 import { generateLeafKey, issueLeaf, makeCa, type VmProxyCa } from "./proxyCa.ts";
 import type { VmProxyConnection, VmThreadRepository } from "./VmRuntime.ts";
 
-export { VM_CODEX_CHATGPT_URL, VM_CODEX_OPENAI_URL } from "./codexRoute.ts";
+export { VM_CODEX_API_URL, VM_CODEX_CHATGPT_URL, VM_CODEX_OPENAI_URL } from "./codexRoute.ts";
 export { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
 export { loadOrCreateCa, type VmProxyCa } from "./proxyCa.ts";
 
@@ -72,7 +73,7 @@ declare const __F10_SERVER_BUNDLE__: true | undefined;
 export type { VmProviderOrigin } from "./providerUpstream.ts";
 
 /** A host credential for the thread's own provider. Each provider's route takes only its own kind. */
-export type VmProviderCredential = VmClaudeCredential | VmChatGptCredential;
+export type VmProviderCredential = VmClaudeCredential | VmCodexCredential | VmRefusedCredential;
 
 /** What a thread's guest may reach with `CONNECT host:443` and more, read again for every request. */
 export interface VmNetworkPolicy extends VmReachableHosts {
@@ -779,7 +780,7 @@ export const make = Effect.fnUntraced(function* (
       const policy = yield* options.policy(threadId);
       const credentialNow = (refresh: boolean) =>
         Effect.map(policy.providerCredential({ refresh }), (credential) =>
-          credential?.type === "chatgpt" ? undefined : credential,
+          credential?.type === "oauth" || credential?.type === "apiKey" ? credential : undefined,
         );
       const credential = yield* credentialNow(false);
       if (credential === undefined) {
