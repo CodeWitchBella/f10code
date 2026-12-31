@@ -49,7 +49,7 @@ import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
 import { makeStageVmAttachments } from "../../vm/VmAttachments.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
-import { limitConfiguration } from "./AcpVmConfiguration.ts";
+import { makeConfigurationLimit } from "./AcpVmConfiguration.ts";
 import { makeAcpVmWire } from "./AcpVmWire.ts";
 
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
@@ -415,33 +415,38 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
     () => import("@t3tools/provider-acp-registry/server/adapter"),
   );
   const sessions = new Map<ThreadId, AcpVmSession>();
+  const files = yield* attachmentsOnly;
   const coordinator = yield* Effect.serviceOption(
     AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
   );
-  const adapter: Adapter = yield* makeAcpRegistryAdapter({
+  const limitFor = makeConfigurationLimit();
+  const options = {
     instanceId,
     settings,
     environment: {},
     // It would start T3's MCP bridge, which no guest is told of.
     selfInvocation: { command: "", entrypoint: undefined },
     continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,
-    nativeLogging: (threadId) =>
+    nativeLogging: (threadId: ThreadId) =>
       makeNativeLogger({ nativeEventLogger, provider: ACP_DRIVER_KIND, threadId }),
     makeRuntime: yield* makeOpenInVm(settings, sessions),
-  }).pipe(
-    Effect.provideService(FileSystem.FileSystem, yield* attachmentsOnly),
-    Effect.provide(
-      Option.match(coordinator, {
-        onNone: () => Context.empty(),
-        onSome: (shared) =>
-          Context.make(
-            AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
-            limitConfiguration(shared),
-          ),
-      }),
-    ),
-    closedToHost,
-  );
+  };
+  // What a session publishes doesn't say whose it is, so each thread gets an adapter of its own.
+  const makeAdapter = (threadId?: ThreadId) =>
+    makeAcpRegistryAdapter(options).pipe(
+      Effect.provide(
+        Option.isNone(coordinator) || threadId === undefined
+          ? Context.empty()
+          : Context.make(
+              AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
+              limitFor(threadId, coordinator.value),
+            ),
+      ),
+      Effect.provideService(FileSystem.FileSystem, files),
+      closedToHost,
+    );
+  const context = yield* Effect.context<Effect.Services<ReturnType<typeof makeAdapter>>>();
+  const adapter: Adapter = yield* makeAdapter();
   return {
     ...adapter,
     openSession: Effect.fn("AcpVm.openSession")(function* (input) {
@@ -471,7 +476,8 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
             if (sessions.get(input.threadId) === session) sessions.delete(input.threadId);
           }),
       );
-      const runtime = yield* adapter.openSession(input);
+      const { openSession } = yield* makeAdapter(input.threadId).pipe(Effect.provide(context));
+      const runtime = yield* openSession(input);
       const stage = (attachments: ReadonlyArray<ChatAttachment>) =>
         stageAttachments(vmId, attachments, session.files).pipe(
           Effect.mapError((cause) => new AcpVmRefusedError({ reason: "attachments", cause })),

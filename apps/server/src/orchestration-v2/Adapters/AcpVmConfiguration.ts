@@ -1,64 +1,60 @@
 /**
- * Keeps what the agents of an ACP provider instance say about models and options from growing.
- * Upstream shows it to every client for all of the instance's threads, gives each model the options
- * of the session, and keeps what it once heard of a model: each update can add to it for good.
+ * Limits the models and options that agents make upstream show to every client. Upstream can keep
+ * each option that was ever named for each model of the list, so what clients get is at most
+ * MODELS times OPTION_CHARS.total, and one thread adds at most MODELS times OPTION_CHARS.thread.
  */
 import type * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
-import * as Effect from "effect/Effect";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 type Coordinator = AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator["Service"];
-type LiveConfiguration = Parameters<Coordinator["publishLiveConfiguration"]>[1];
 
-/** Of all models with all options that were ever named, in characters of JSON. */
-const MAX_CHARS = 8 * 1024 * 1024;
+// OpenCode 2.7.0 with the keys of eight providers lists 519 models, 356 of them OpenRouter's, and
+// its options have 800 characters. Kiro's have 2,800, the most in the recorded sessions.
+const MODELS = 1_000;
+const OPTION_CHARS = { thread: 6_000, total: 24_000 };
+/** Models that a session was on. Upstream keeps the options of each, also when it isn't listed. */
+const USED_MODELS = { thread: 40, total: 1_000 };
 
-const sizeOf = (value: unknown) => JSON.stringify(value).length;
-const sum = (values: Iterable<number>) => [...values].reduce((total, value) => total + value, 0);
-
-/** The coordinator, as one instance's sessions may publish to it. */
-export const limitConfiguration = (coordinator: Coordinator): Coordinator => {
-  /** Models that were some session's own: upstream keeps their options. */
-  const models = new Set<string>();
-  /** The longest of each option so far. */
-  const options = new Map<string, number>();
-  /** The most models of a list so far. Upstream repeats it only when it changes. */
-  let listed = 1;
-  let warned = false;
-
-  const accept = (configuration: LiveConfiguration) => {
-    const { currentModelId, configOptions } = configuration;
-    const nextModels = new Set(models);
-    if (currentModelId !== null) nextModels.add(currentModelId);
-    const nextOptions = new Map(options);
-    for (const option of configOptions) {
-      nextOptions.set(option.id, Math.max(sizeOf(option), options.get(option.id) ?? 0));
-    }
-    const perModel = sum(nextOptions.values());
-    const nextListed = Math.max(listed, configuration.models.length);
-    const shown = nextListed * perModel + sizeOf(configuration.models);
-    const kept = nextModels.size * perModel + sum([...nextModels].map((id) => id.length));
-    if (Math.max(shown, kept) > MAX_CHARS) return false;
-    listed = nextListed;
-    for (const id of nextModels) models.add(id);
-    for (const [id, size] of nextOptions) options.set(id, size);
+/** Whether a thread may name `id`. It pays for what is new, so what others named is free. */
+const makeShares = (limit: { readonly thread: number; readonly total: number }) => {
+  const sizes = new Map<string, number>();
+  const used = new Map<ThreadId, number>();
+  let total = 0;
+  return (threadId: ThreadId, id: string, size: number) => {
+    const added = size - (sizes.get(id) ?? 0);
+    if (added <= 0) return true;
+    const own = (used.get(threadId) ?? 0) + added;
+    if (own > limit.thread || total + added > limit.total) return false;
+    sizes.set(id, size);
+    used.set(threadId, own);
+    total += added;
     return true;
   };
+};
 
-  return {
-    ...coordinator,
-    publishLiveConfiguration: Effect.fnUntraced(function* (instanceId, configuration) {
-      if (accept(configuration)) {
-        return yield* coordinator.publishLiveConfiguration(instanceId, configuration);
-      }
-      if (!warned) {
-        warned = true;
-        yield* Effect.logWarning("ACP agents in VMs named too many models or options to show", {
-          instanceId,
-        });
-      }
-      // The list alone can still fit: an honest agent can offer thousands of models.
-      const listOnly = { ...configuration, configOptions: [], modelOptionIds: [] };
-      if (accept(listOnly)) yield* coordinator.publishLiveConfiguration(instanceId, listOnly);
-    }),
+/** For one instance: the coordinator that a thread's session gets. */
+export const makeConfigurationLimit = () => {
+  const mayShow = makeShares(OPTION_CHARS);
+  const mayUse = makeShares(USED_MODELS);
+  return (threadId: ThreadId, coordinator: Coordinator): Coordinator => {
+    const shows = (option: { readonly id: string }) =>
+      mayShow(threadId, option.id, JSON.stringify(option).length);
+    return {
+      ...coordinator,
+      publishLiveConfiguration: (instanceId, { currentModelId, ...configuration }) =>
+        coordinator.publishLiveConfiguration(instanceId, {
+          ...configuration,
+          models: configuration.models
+            .filter(({ id }, at) => at < MODELS || id === currentModelId)
+            .map(({ reasoningEffort, ...model }) =>
+              reasoningEffort != null && shows(reasoningEffort)
+                ? { ...model, reasoningEffort }
+                : model,
+            ),
+          currentModelId:
+            currentModelId !== null && mayUse(threadId, currentModelId, 1) ? currentModelId : null,
+          configOptions: configuration.configOptions.filter(shows),
+        }),
+    };
   };
 };

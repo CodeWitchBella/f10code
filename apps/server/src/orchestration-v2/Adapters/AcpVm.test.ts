@@ -564,52 +564,100 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
     }),
   );
 
-  it.effect("bounds what agents make every client keep of models and options", () =>
+  it.effect("limits the models and options of each thread, and takes none from the others", () =>
     Effect.gen(function* () {
-      const threadId = ThreadId.make("thread-acp-vm-options");
-      const models = Array.from({ length: 30 }, (_, index) => `model-${index}`);
-      const values = Array.from({ length: 60 }, (_, index) => `value-${index}`);
-      const select = (id: string, options: ReadonlyArray<string>, currentValue = options[0]) => ({
+      const names = (prefix: string, count: number) =>
+        Array.from({ length: count }, (_, at) => `${prefix}-${at}`);
+      const select = (id: string, values: ReadonlyArray<string>, chars = 0) => ({
         type: "select",
         id,
         name: id,
-        currentValue,
-        options: options.map((value) => ({ value, name: value, description: "x".repeat(1_000) })),
+        currentValue: values[0],
+        options: values.map((value) => ({ value, name: value, description: "x".repeat(chars) })),
       });
-      let turns = 0;
-      yield* playAgents((say) => {
-        const turn = turns++;
-        // Upstream keeps the first ones for this model, and gives the others to all models.
-        const options = ["model_config", undefined].flatMap((category) =>
-          [0, 1, 2, 3, 4].map((option) => ({
-            ...select(`${category}-${turn}-${option}`, values),
-            ...(category === undefined ? {} : { category }),
-          })),
-        );
-        const model = { ...select("model", models, models[turn]), category: "model" };
-        return say({
+      let configOptions: ReadonlyArray<object> = [];
+      yield* playAgents((say) =>
+        say({
           method: "session/update",
           params: {
             sessionId: "native",
-            update: { sessionUpdate: "config_option_update", configOptions: [model, ...options] },
+            update: { sessionUpdate: "config_option_update", configOptions },
           },
-        });
-      });
-      const instance = yield* createInstance;
-      yield* createThread(threadId);
-      const harness = yield* openThread(instance.orchestrationAdapter, threadId);
-      const thread = yield* harness.ensureThread();
-      for (const _ of models) {
-        yield* thread.turn("Name more");
-        yield* instance.snapshot.refresh;
-      }
-
-      const snapshot = yield* instance.snapshot.getSnapshot;
-      assert.includeMembers(
-        snapshot.models.map(({ slug }) => slug),
-        models,
+        }),
       );
-      assert.isBelow(encodeLine(snapshot).length, 9 * 1024 * 1024);
+      const instance = yield* createInstance;
+      /** What clients get of each model after a thread's agent said `updates`. */
+      const run = Effect.fnUntraced(function* (
+        name: string,
+        updates: ReadonlyArray<ReadonlyArray<object>>,
+      ) {
+        const threadId = ThreadId.make(`thread-acp-vm-share-${name}`);
+        yield* createThread(threadId);
+        const harness = yield* openThread(instance.orchestrationAdapter, threadId);
+        const thread = yield* harness.ensureThread();
+        for (const update of updates) {
+          configOptions = update;
+          yield* thread.turn("Name them");
+          yield* instance.snapshot.refresh;
+        }
+        const { models } = yield* instance.snapshot.getSnapshot;
+        return new Map(
+          models.map(({ slug, capabilities }) => [slug, capabilities?.optionDescriptors ?? []]),
+        );
+      });
+      const modelsOf = (count: number) => ({
+        ...select("model", names("model", count)),
+        category: "model",
+      });
+      const honest = [[modelsOf(30), select("effort", ["low", "high"], 100)]];
+      const showsHonest = (shown: Effect.Success<ReturnType<typeof run>>) => {
+        assert.includeMembers([...shown.keys()], names("model", 30));
+        for (const options of shown.values()) assert.include(encodeLine(options), '"effort"');
+      };
+      const mostChars = (shown: Effect.Success<ReturnType<typeof run>>) =>
+        Math.max(...[...shown.values()].map((options) => encodeLine(options).length));
+
+      yield* run(
+        "hostile",
+        names("update", 6).map((update) =>
+          names(update, 16).map((id) => select(id, names("value", 60), 1_000)),
+        ),
+      );
+      showsHonest(yield* run("honest", honest));
+
+      // Upstream keeps the options of an earlier update when the list of models changes.
+      const greedy = (thread: string) =>
+        run(
+          thread,
+          names(thread, 10).map((id, at) => [
+            modelsOf(30 + (at % 2)),
+            select(id, ["value"], 1_000),
+          ]),
+        );
+      const one = mostChars(yield* greedy("greedy"));
+      assert.isAbove(one, 4_500);
+      assert.isBelow(one, 7_000);
+      yield* Effect.forEach(names("greedier", 6), greedy, { discard: true });
+      const full = yield* run("late", honest);
+      showsHonest(full);
+      assert.isAbove(mostChars(full), 20_000);
+      assert.isBelow(mostChars(full), 25_000);
+      const other = yield* run("other", [[modelsOf(31), select("other", ["value"], 2_000)]]);
+      assert.include([...other.keys()], "model-30");
+
+      assert.isBelow((yield* run("long", [[modelsOf(1_100)]])).size, 1_010);
+      const switching = yield* run(
+        "switching",
+        names("model", 48).map((currentValue) => [
+          { ...modelsOf(48), currentValue },
+          { ...select("own", ["value"]), category: "model_config" },
+        ]),
+      );
+      const withOwn = [...switching.values()].filter((options) =>
+        options.some(({ id }) => id === "own"),
+      );
+      assert.isAbove(withOwn.length, 35);
+      assert.isAtMost(withOwn.length, 41);
     }).pipe(onHost, Effect.scoped),
   );
 
