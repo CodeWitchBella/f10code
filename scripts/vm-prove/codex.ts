@@ -22,6 +22,7 @@ import * as SystemdUnits from "@t3tools/vm-firecracker/systemd";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -207,6 +208,12 @@ const prove = Effect.fn("vmProve.codex")(function* (
   const authFile = path.join(codexHome, "auth.json");
   const signIn = (login: string) => fs.writeFileString(authFile, login, { mode: 0o600 });
   yield* signIn(openAi.account({ label: "main" }).authJson());
+  const unrenewedAtStop = openAi.account({ label: "stopping", expiresInMs: -60_000 }).authJson();
+  const awaitRenewal = (before: number) =>
+    Effect.sleep("100 millis").pipe(
+      Effect.repeat({ until: () => openAi.renewals.length > before }),
+      Effect.timeout("1 minute"),
+    );
   const spareInstance = {
     driver: ProviderDriverKind.make("codex"),
     enabled: true,
@@ -805,6 +812,59 @@ const prove = Effect.fn("vmProve.codex")(function* (
         ),
       );
 
+      const stopped = openAi.account({ label: "stopped", expiresInMs: -60_000 });
+      const unrenewed = stopped.authJson();
+      yield* signIn(unrenewed);
+      openAi.delayRenewals(8_000);
+      const renewedBefore = openAi.renewals.length;
+      const waiting = yield* Effect.forkChild(turn(first.threadId, shellTurn(`${nonce}-stopped`)));
+      yield* awaitRenewal(renewedBefore);
+      const { runs } = yield* client["orchestration.getThreadProjection"]({
+        threadId: first.threadId,
+      });
+      yield* client["orchestration.dispatchCommand"]({
+        type: "run.interrupt",
+        commandId: CommandId.make(yield* randomId),
+        threadId: first.threadId,
+        runId: runs.at(-1)!.id,
+      });
+      const stop = yield* Fiber.join(waiting);
+      const renewing = (yield* fs.readFileString(authFile)) === unrenewed;
+      const afterStop = yield* turn(first.threadId, shellTurn(`${nonce}-after-stop`));
+      openAi.delayRenewals(0);
+      const stoppedRenewals = openAi.renewals.slice(renewedBefore);
+      checks.push(
+        check(
+          "11 logins",
+          "A renewal goes on when the turn that waits for it is stopped",
+          stop.projection.runs.at(-1)?.status === "interrupted" &&
+            afterStop.completed &&
+            afterStop.logins === chatGptAs("stopped") &&
+            stoppedRenewals.join() === "stopped",
+          `the stopped turn: ${stop.projection.runs.at(-1)?.status}, ${renewing ? "during" : "after"} the renewal; the next: ${afterStop.completed ? "completed" : afterStop.error} (${afterStop.logins}); renewals: ${stoppedRenewals.join(", ")}`,
+        ),
+      );
+
+      const dead = openAi.account({ label: "dead", expiresInMs: -60_000 });
+      yield* signIn(dead.authJson());
+      dead.revoke();
+      const deadTurn = yield* turn(first.threadId, shellTurn(`${nonce}-dead`));
+      dead.signInAgain();
+      yield* signIn(dead.authJson());
+      const revived = yield* turn(first.threadId, shellTurn(`${nonce}-revived`));
+      checks.push(
+        check(
+          "11 logins",
+          "A login that died is refused, and signing in again works at once",
+          deadTurn.requests.length === 0 &&
+            /sign/iu.test(deadTurn.error) &&
+            revived.completed &&
+            revived.logins === chatGptAs("dead"),
+          `${deadTurn.error}; then ${revived.completed ? "completed" : revived.error} (${revived.logins})`,
+        ),
+      );
+      yield* signIn(dropped.authJson());
+
       const searchedFrom = openAi.seen.length;
       const searched = yield* turn(first.threadId, search);
       const searches = openAi.seen
@@ -990,6 +1050,14 @@ const prove = Effect.fn("vmProve.codex")(function* (
           `${calls.length} runs: ${[...new Set(calls)].join("; ").replaceAll(codexHome, "CODEX_HOME")}; below the server: ${below.join(", ")}`,
         ),
       );
+      yield* Console.log("Stopping the server while it renews the login...");
+      yield* signIn(unrenewedAtStop);
+      openAi.delayRenewals(15_000);
+      const renewedUntilStop = openAi.renewals.length;
+      yield* Effect.forkDetach(
+        Effect.ignore(turn(second.threadId, shellTurn(`${nonce}-stopping`))),
+      );
+      yield* awaitRenewal(renewedUntilStop);
     }),
   );
 
@@ -1020,9 +1088,19 @@ const prove = Effect.fn("vmProve.codex")(function* (
   );
 
   const records = yield* readVmRecords(base);
+  const renewingAtStop = (yield* fs.readFileString(authFile)) === unrenewedAtStop;
   yield* server.child
     .kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" })
     .pipe(Effect.ignore);
+  const atStop = yield* fs.readFileString(authFile);
+  checks.push(
+    check(
+      "11 logins",
+      "Stopping the server waits for a renewal, so the user stays signed in",
+      renewingAtStop && atStop !== unrenewedAtStop && openAi.renewals.at(-1) === "stopping",
+      `still renewing when told to stop: ${renewingAtStop}; the new login was saved: ${atStop !== unrenewedAtStop}`,
+    ),
+  );
   const units = yield* SystemdUnits.SystemdUnits;
   const survivors = yield* Effect.filter(records, ({ unit }) =>
     units.read(unit).pipe(

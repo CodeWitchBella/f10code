@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain HTTPS server beside the harness, like scripted-claude.ts.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- A plain HTTPS server beside the harness, like scripted-claude.ts.
 /**
  * Stands in for ChatGPT and OpenAI's API in `vp run vm:prove:codex`. A prompt `Run: <command>` gets
  * one shell call, `Search: <query>` one web search and any other a reply, so a run needs no login
@@ -124,6 +124,8 @@ export interface ScriptedAccount {
   /** Its access token stops working before its time. The refresh token still does. */
   readonly dropAccess: () => void;
   readonly revoke: () => void;
+  /** New tokens for the same account, as a sign-in after that gets. */
+  readonly signInAgain: () => void;
 }
 
 export interface ScriptedOpenAi {
@@ -148,6 +150,8 @@ export interface ScriptedOpenAi {
   readonly seen: ReadonlyArray<SeenRequest>;
   /** The renewals asked for, by whose login and how it went. */
   readonly renewals: ReadonlyArray<string>;
+  /** Has the sign-in server spend the refresh token at once, and answer only this much later. */
+  readonly delayRenewals: (ms: number) => void;
   readonly close: () => void;
 }
 
@@ -180,6 +184,7 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
   const secrets: Array<string> = [];
   const accounts: Array<Account> = [];
   const apiTokens = new Map<string, string>();
+  let renewalDelayMs = 0;
 
   const secret = (value: string) => {
     secrets.push(value);
@@ -235,11 +240,17 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
           }
           renewed.accessToken = accessTokenFor(renewed.id, renewed.plan, 10 * DAY_MS);
           renewed.refreshToken = secret(token("refresh"));
-          return json(200, {
-            id_token: renewed.accessToken,
-            access_token: renewed.accessToken,
-            refresh_token: renewed.refreshToken,
-          });
+          const { accessToken, refreshToken } = renewed;
+          setTimeout(
+            () =>
+              json(200, {
+                id_token: accessToken,
+                access_token: accessToken,
+                refresh_token: refreshToken,
+              }),
+            renewalDelayMs,
+          );
+          return;
         }
 
         const bearer = headers.authorization?.replace(/^Bearer /u, "") ?? "";
@@ -402,7 +413,15 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
         revoke: () => {
           account.revoked = true;
         },
+        signInAgain: () => {
+          account.revoked = false;
+          account.accessToken = accessTokenFor(id, plan, 10 * DAY_MS);
+          account.refreshToken = secret(token("refresh"));
+        },
       };
+    },
+    delayRenewals: (ms) => {
+      renewalDelayMs = ms;
     },
     close: () => {
       proxy.close();
