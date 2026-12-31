@@ -339,7 +339,7 @@ function stringField(value: unknown, key: "message" | "code" | "details"): strin
 }
 
 function redactUrl(match: string): string {
-  const trailing = /[),.;!?]+$/u.exec(match)?.[0] ?? "";
+  const trailing = /(?<![),.;!?])[),.;!?]+$/u.exec(match)?.[0] ?? "";
   const candidate = trailing.length === 0 ? match : match.slice(0, -trailing.length);
   try {
     const url = new URL(candidate);

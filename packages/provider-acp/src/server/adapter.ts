@@ -1811,19 +1811,18 @@ function acpBackendWebSearch(
 
 // Prose citations end in punctuation or a closing bracket that is not part of the URL.
 function trimCitationUrl(raw: string): string {
-  let url = raw;
-  for (;;) {
-    const trimmed = url.replace(/[.,;:]+$/u, "");
-    const close = trimmed.at(-1);
-    const open = close === ")" ? "(" : close === "]" ? "[" : undefined;
-    if (open && close && trimmed.split(open).length < trimmed.split(close).length) {
-      url = trimmed.slice(0, -1);
-    } else if (trimmed === url) {
-      return url;
-    } else {
-      url = trimmed;
-    }
+  const unopened = (open: string, close: string) =>
+    raw.split(close).length - raw.split(open).length;
+  const extra = { ")": unopened("(", ")"), "]": unopened("[", "]") };
+  let end = raw.length;
+  for (; end > 0; end -= 1) {
+    const last = raw[end - 1]!;
+    if (last === ")" || last === "]") {
+      if (extra[last] <= 0) break;
+      extra[last] -= 1;
+    } else if (!".,;:".includes(last)) break;
   }
+  return raw.slice(0, end);
 }
 
 function providerRequestKind(kind: string | "unknown"): ProviderRequestKind {

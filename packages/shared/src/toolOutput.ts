@@ -394,7 +394,7 @@ export function toolOutputIndicatesFailure(text: string): boolean {
       /^[ \t]*(?:(?:command|process)[ \t]+)?exit(?:ed)? with code[ \t]+[1-9]\d*\.?[ \t]*\r?$/im.test(
         text,
       ) ||
-      /exit code\s*[:\s]\s*[1-9]\d*\b/i.test(text))
+      /exit code(?:\s*:\s*|\s+)[1-9]\d*\b/i.test(text))
   );
 }
 
