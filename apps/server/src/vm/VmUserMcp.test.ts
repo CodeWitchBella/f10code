@@ -174,6 +174,12 @@ describe("VmUserMcp", () => {
         const b = yield* whoami(guestB);
         assert.notEqual(b.pid, a.pid);
 
+        // Codex opens another session beside a thread's own, which goes on.
+        const besideA = yield* connect(threadA);
+        const beside = yield* whoami(besideA);
+        assert.notEqual(beside.pid, a.pid);
+        assert.equal((yield* whoami(guestA)).pid, a.pid);
+
         // A's VM stops: its session ends with its process, and a request in flight with it.
         const sessionId = (guestA.transport as StreamableHTTPClientTransport).sessionId!;
         const pending = yield* Effect.promise(() =>
@@ -197,6 +203,7 @@ describe("VmUserMcp", () => {
         yield* Deferred.succeed(stopped.get(threadA)!, undefined);
         assert.notInclude(yield* Effect.promise(() => pending.text()), '"id":99');
         yield* Deferred.await(lives.get(a.pid)!);
+        yield* Deferred.await(lives.get(beside.pid)!);
         const gone = yield* Effect.promise(() =>
           fetch(`${origin}/${threadA}/fixture`, {
             method: "POST",
@@ -223,7 +230,8 @@ describe("VmUserMcp", () => {
         assert.equal(refused, "refused");
         optedIn.add(`${threadB}/fixture`);
         const reconnected = yield* connect(threadB);
-        assert.notEqual((yield* whoami(reconnected)).pid, b.pid);
+        const reconnectedPid = (yield* whoami(reconnected)).pid;
+        assert.notEqual(reconnectedPid, b.pid);
 
         // Nothing starts for a start the SDK would refuse, and a guest can't start it in a loop.
         const initialize = (accept: string) =>
@@ -247,11 +255,13 @@ describe("VmUserMcp", () => {
             }),
           );
         assert.equal(yield* initialize("application/json"), 400);
-        const statuses = yield* Effect.forEach(Array.from({ length: 9 }), () =>
+        const statuses = yield* Effect.forEach(Array.from({ length: 29 }), () =>
           initialize("application/json, text/event-stream"),
         );
         // Two starts so far: the first connection and the reconnection.
-        assert.deepEqual(statuses, [200, 200, 200, 200, 200, 200, 200, 200, 429]);
+        // The session with an open request outlived all of these, which can't pile up beside it.
+        assert.equal((yield* whoami(reconnected)).pid, reconnectedPid);
+        assert.deepEqual(statuses, [...Array.from({ length: 28 }, () => 200), 429]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

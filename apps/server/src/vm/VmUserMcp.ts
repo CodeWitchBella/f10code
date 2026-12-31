@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/global-timers -- the kill escalation outlives any Effect; its timer is unref'd.
 /**
  * The user's stdio MCP servers opted into VM threads, run on the host for each thread's guest
- * (`mcp.t3.internal/servers/<name>`): one process group per thread and server, which the guest's
+ * (`mcp.t3.internal/servers/<name>`): one process group per MCP session, which the guest's
  * `initialize` starts and its session, the opt-in or the VM's running ends.
  */
 import * as NodeChildProcess from "node:child_process";
@@ -10,7 +10,7 @@ import * as NodeCrypto from "node:crypto";
 import type * as NodeHttp from "node:http";
 
 import { mcpServerVariableRecord, type McpStdioTransport } from "@t3tools/contracts/agentTools";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { VmState } from "@t3tools/contracts/vm";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import type { VmUserMcpHandler } from "@t3tools/vm-firecracker/proxy";
@@ -42,6 +42,7 @@ export class VmUserMcp extends Context.Service<
 >()("t3/vm/VmUserMcp") {}
 
 interface Bridge {
+  readonly sessionId: string;
   /** The server's config it runs; another config is another process. */
   readonly key: string;
   readonly serve: (
@@ -49,6 +50,8 @@ interface Bridge {
     response: NodeHttp.ServerResponse,
     body: unknown,
   ) => Promise<void>;
+  /** When it last had a request open; now, while it has one. A client keeps one open to listen. */
+  readonly usedAt: () => number;
   /** Ends the session and signals the process group; it doesn't wait for them to exit. */
   readonly close: () => void;
   /** Kills what is left of the process group at once. */
@@ -82,7 +85,11 @@ const INVALID_INITIALIZE = jsonRpcError(-32600, "Invalid initialize request");
 const TOO_MANY_STARTS = jsonRpcError(-32000, "This MCP server was started too often; try later");
 
 /** How many times a guest may start one server within `START_WINDOW_MS`. */
-const STARTS_PER_WINDOW = 10;
+const STARTS_PER_WINDOW = 30;
+/** Codex has a session for each of its subagents, and short ones of its own beside a turn. */
+const MAX_SESSIONS = 8;
+/** A session without a request for this long is over: its agent ended, and couldn't say so. */
+const UNUSED_AFTER_MS = 10_000;
 const START_WINDOW_MS = 60_000;
 const KILL_AFTER_MS = 2_000;
 const STDERR_TAIL = 4_096;
@@ -117,6 +124,7 @@ const openBridge = async (input: {
   readonly key: string;
   readonly transport: McpStdioTransport;
   readonly cwd: string;
+  readonly now: () => number;
   readonly onClosed: () => void;
   readonly onEnded: (ended: Ended) => void;
 }): Promise<Bridge> => {
@@ -152,9 +160,10 @@ const openBridge = async (input: {
     stderr = (stderr + chunk).slice(-STDERR_TAIL);
   });
 
-  const http = new StreamableHTTPServerTransport({
-    sessionIdGenerator: () => NodeCrypto.randomUUID(),
-  });
+  const sessionId = NodeCrypto.randomUUID();
+  const http = new StreamableHTTPServerTransport({ sessionIdGenerator: () => sessionId });
+  let requests = 0;
+  let usedAt = input.now();
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -189,8 +198,17 @@ const openBridge = async (input: {
   http.onclose = close;
   await http.start();
   return {
+    sessionId,
     key: input.key,
-    serve: (request, response, body) => http.handleRequest(request, response, body),
+    serve: (request, response, body) => {
+      requests += 1;
+      response.once("close", () => {
+        requests -= 1;
+        usedAt = input.now();
+      });
+      return http.handleRequest(request, response, body);
+    },
+    usedAt: () => (requests > 0 ? input.now() : usedAt),
     close,
     kill: () => signalGroup("SIGKILL"),
     exited,
@@ -231,11 +249,13 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
 }): Effect.fn.Return<VmUserMcp["Service"], never, Scope.Scope | FileSystem.FileSystem> {
   const fs = yield* FileSystem.FileSystem;
   const run = yield* FiberSet.makeRuntime<never>();
-  const bridges = new Map<ThreadId, Map<string, Bridge>>();
+  const clock = yield* Clock.Clock;
+  const bridges = new Map<string, Set<Bridge>>();
   // Per thread and server: starts run one at a time, and how many there were lately.
   const slots = new Map<string, { readonly lock: Semaphore.Semaphore; starts: Array<number> }>();
+  const idOf = (threadId: ThreadId, name: string) => `${threadId}\u0000${name}`;
   const slot = (threadId: ThreadId, name: string) => {
-    const id = `${threadId}\u0000${name}`;
+    const id = idOf(threadId, name);
     const existing = slots.get(id);
     if (existing !== undefined) return existing;
     const created = { lock: Semaphore.makeUnsafe(1), starts: [] as Array<number> };
@@ -243,12 +263,21 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
     return created;
   };
 
-  const current = (threadId: ThreadId, name: string) => bridges.get(threadId)?.get(name);
+  const sessionsOf = (threadId: ThreadId, name: string) => [
+    ...(bridges.get(idOf(threadId, name)) ?? []),
+  ];
   const forget = (threadId: ThreadId, name: string, bridge: Bridge) => {
-    const thread = bridges.get(threadId);
-    if (thread?.get(name) !== bridge) return;
-    thread.delete(name);
-    if (thread.size === 0) bridges.delete(threadId);
+    const id = idOf(threadId, name);
+    const sessions = bridges.get(id);
+    sessions?.delete(bridge);
+    if (sessions?.size === 0) bridges.delete(id);
+  };
+  /** Ends sessions that nobody uses, and the one unused longest when there is no room for another. */
+  const makeRoom = (threadId: ThreadId, name: string, now: number) => {
+    const sessions = sessionsOf(threadId, name).toSorted((a, b) => b.usedAt() - a.usedAt());
+    for (const [index, bridge] of sessions.entries()) {
+      if (index >= MAX_SESSIONS - 1 || now - bridge.usedAt() > UNUSED_AFTER_MS) bridge.close();
+    }
   };
   // Every process not yet exited, closed ones included: shutdown must not leave them behind.
   const running = new Set<Bridge>();
@@ -269,6 +298,7 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
           key,
           transport,
           cwd,
+          now: () => clock.currentTimeMillisUnsafe(),
           onClosed: () => {
             if (opened !== undefined) forget(threadId, name, opened);
           },
@@ -283,9 +313,9 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
       running.delete(bridge);
       removeCwd();
     });
-    const thread = bridges.get(threadId) ?? new Map<string, Bridge>();
-    bridges.set(threadId, thread);
-    thread.set(name, bridge);
+    const id = idOf(threadId, name);
+    const sessions = bridges.get(id) ?? new Set<Bridge>();
+    bridges.set(id, sessions.add(bridge));
     // Started after it is listed, and the VM's state comes current first: a stop can't slip between.
     run(
       Effect.raceFirst(
@@ -302,7 +332,7 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
     return bridge;
   });
 
-  /** A new session: one start at a time, the previous process signalled first. */
+  /** A new session: one start at a time, with the processes it takes the place of signalled first. */
   const start = Effect.fn("VmUserMcp.start")(function* (
     threadId: ThreadId,
     name: string,
@@ -315,7 +345,7 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
         state.starts = state.starts.filter((at) => now - at < START_WINDOW_MS);
         if (state.starts.length >= STARTS_PER_WINDOW) return "limited" as const;
         state.starts.push(now);
-        current(threadId, name)?.close();
+        makeRoom(threadId, name, now);
         // A guest hanging up mid-start must not leave a process nobody tracks.
         return yield* Effect.uninterruptible(
           open(threadId, name, transport, transportKey(transport)),
@@ -330,7 +360,9 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
     transport: McpStdioTransport,
     input: Parameters<VmUserMcpHandler>[0],
   ) {
-    let bridge = current(threadId, name);
+    let bridge = sessionsOf(threadId, name).find(
+      ({ sessionId }) => sessionId === input.request.headers["mcp-session-id"],
+    );
     if (isInitialize(input.body)) {
       const valid = yield* Effect.promise(() => validInitialize(input.request, input.body));
       if (!valid) return yield* answerJson(input.response, 400, INVALID_INITIALIZE);
@@ -348,16 +380,19 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
 
   const recheck = Effect.fn("VmUserMcp.recheck")(function* () {
     // Listed first: closing a bridge removes it from the map.
-    const open = Array.from(bridges, ([threadId, thread]) =>
-      Array.from(thread, ([name, bridge]) => ({ threadId, name, bridge })),
-    ).flat();
+    const open = Array.from(bridges, ([id, sessions]) => {
+      const [threadId = "", name = ""] = id.split("\u0000");
+      return { threadId: ThreadId.make(threadId), name, sessions: [...sessions] };
+    });
     yield* Effect.forEach(
       open,
-      Effect.fnUntraced(function* ({ threadId, name, bridge }) {
+      Effect.fnUntraced(function* ({ threadId, name, sessions }) {
         const transport = yield* options
           .allowed(threadId, name)
           .pipe(Effect.catchCause(() => Effect.undefined));
-        if (transport === undefined || transportKey(transport) !== bridge.key) bridge.close();
+        for (const bridge of sessions) {
+          if (transport === undefined || transportKey(transport) !== bridge.key) bridge.close();
+        }
       }),
       { concurrency: "unbounded", discard: true },
     );
@@ -379,7 +414,7 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
     handler: Effect.fn("VmUserMcp.handler")(function* (threadId: ThreadId, name: string) {
       const transport = yield* options.allowed(threadId, name);
       if (transport === undefined) {
-        current(threadId, name)?.close();
+        for (const bridge of sessionsOf(threadId, name)) bridge.close();
         return undefined;
       }
       return ((input) =>
