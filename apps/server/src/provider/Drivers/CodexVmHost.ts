@@ -5,6 +5,9 @@
  * who can push to the project wrote.
  */
 import type { ServerProvider, ServerProviderSkill } from "@t3tools/contracts/server";
+import type { ProviderInstanceEnvironment } from "@t3tools/contracts/providerInstance";
+import type { CodexSettings } from "@t3tools/contracts/settings";
+import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,7 +16,11 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../../config.ts";
+import { BUNDLED_MODEL_MANIFEST } from "../ModelManifest.ts";
+import { resolveProviderCompatibility } from "../providerCompatibility.ts";
 import { discoverProjectSkills } from "./ClaudeSkills.ts";
+import { resolveCodexHomeLayout } from "./CodexHomeLayout.ts";
+import { LOGIN_NOT_IN_FILE } from "./CodexVmCredential.ts";
 
 /** A spawner whose processes all start in that empty folder, whichever folder they are given. */
 export const makeHostCodexSpawner = Effect.gen(function* () {
@@ -45,9 +52,59 @@ export const codexHostEnvironment = Effect.fnUntraced(function* (environment: No
   return { ...environment, HOME: home, CODEX_HOME: codexHome };
 });
 
+/**
+ * A host Codex that upstream's list calls broken can't write texts, and can't tell a VM how to use a
+ * ChatGPT login. Only the list this server was built with counts, so that a later one can't stop
+ * VM threads, which run the pinned Codex.
+ */
+const withoutBrokenVersion = <S extends ServerProvider>(snapshot: S): S => {
+  const compatibility = resolveProviderCompatibility(
+    BUNDLED_MODEL_MANIFEST.compatibility,
+    snapshot.driver,
+    snapshot.version,
+  );
+  return snapshot.enabled && snapshot.installed && compatibility?.status === "broken"
+    ? {
+        ...snapshot,
+        status: "error",
+        message: `Codex ${snapshot.version} is too old. Update it to ${compatibility.recommendedRange?.replace(">=", "") ?? "the latest version"} or newer.`,
+        compatibilityAdvisory: compatibility,
+      }
+    : snapshot;
+};
+
+/** Where the instance's Codex keeps its login, unless T3 holds that itself. */
+export const codexLoginFile = Effect.fn("CodexVmHost.loginFile")(function* (
+  config: CodexSettings,
+  environment: ProviderInstanceEnvironment | undefined,
+) {
+  if (config.setupMode === "managed") return undefined;
+  const path = yield* Path.Path;
+  const merged = yield* mergeProviderInstanceEnvironment(
+    environment,
+    yield* codexHostEnvironment(yield* HostProcess.Environment),
+  );
+  const { sharedHomePath, effectiveHomePath } = yield* resolveCodexHomeLayout(
+    config.homePath.trim() ? config : { ...config, homePath: merged.CODEX_HOME ?? "" },
+  );
+  return path.join(effectiveHomePath ?? sharedHomePath, "auth.json");
+});
+
+/** Neither a VM thread nor a text can use a login that is in the system's keyring. */
+const withLoginInFile = <S extends ServerProvider>(snapshot: S, loginInFile: boolean): S =>
+  loginInFile ||
+  snapshot.status === "error" ||
+  snapshot.auth.status !== "authenticated" ||
+  snapshot.auth.endpoint !== undefined
+    ? snapshot
+    : { ...snapshot, status: "error", message: LOGIN_NOT_IN_FILE };
+
 /** What a VM thread may count on of what the host's Codex says it has. */
-export const codexSnapshotInVm = <S extends ServerProvider>(snapshot: S): S => ({
-  ...snapshot,
+export const codexSnapshotInVm = <S extends ServerProvider>(
+  snapshot: S,
+  loginInFile: boolean,
+): S => ({
+  ...withLoginInFile(withoutBrokenVersion(snapshot), loginInFile),
   // Without a sandbox of Codex's own in the guest, only Full access is what it says it is.
   supportedRuntimeModes: ["full-access"],
   // The user's own and their plugins' stay on the host, and the proxy refuses to make images.

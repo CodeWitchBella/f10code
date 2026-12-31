@@ -103,6 +103,7 @@ const PREFLIGHT_PRIMARY_STATES = [
   "pending",
   "exhausted",
   "not installed",
+  "installed, but its check failed",
   "disabled",
   "disabled, thread default model cannot generate text",
   "disabled, fallback disabled for project",
@@ -143,6 +144,9 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           : {}),
         ...(primaryState === "not installed" && instanceId === primary
           ? { installed: false, status: "error", auth: { status: "unknown" } }
+          : {}),
+        ...(primaryState === "installed, but its check failed" && instanceId === primary
+          ? { status: "error" }
           : {}),
         ...(primaryState === "disabled, thread default model cannot generate text" &&
         instanceId === fallback

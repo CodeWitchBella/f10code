@@ -160,8 +160,9 @@ export const make = Effect.gen(function* () {
         (!isProviderTextGenerationCapable(selected) ||
           selected.models.find((model) => model.slug === selection.model)
             ?.supportsTextGeneration === false ||
-          (selected.status === "error" &&
-            (!selected.installed || selected.auth.status === "unauthenticated"))));
+          // Codex became the default for users who only set up Claude, so one that fails its check
+          // for any reason counts, not just one that is missing or signed out.
+          selected.status === "error"));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
@@ -211,6 +212,13 @@ export const make = Effect.gen(function* () {
         operation,
         detail:
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
+      });
+    }
+    const broken = selected?.compatibilityAdvisory;
+    if (broken?.status === "broken" && selection.instanceId === rejectedId) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: broken.message ?? "This provider version can't generate text.",
       });
     }
     const overrides: RunOverrides =

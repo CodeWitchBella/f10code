@@ -12,6 +12,7 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { GUEST_CODEX_BINARY } from "@t3tools/vm-firecracker/codex";
 import {
   type VmCommandError,
@@ -46,6 +47,7 @@ import * as CodexInstallation from "../../provider/CodexInstallation.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   codexHostEnvironment,
+  codexLoginFile,
   codexSnapshotInVm,
   makeHostCodexSpawner,
   withProjectSkills,
@@ -758,17 +760,24 @@ export const withCodexVm = <R>(
             }),
           );
           const { snapshot } = instance;
+          const loginFile = yield* codexLoginFile(input.config, input.environment);
+          const inVm = (machine: ServerProvider) =>
+            (loginFile === undefined ? Effect.succeed(true) : fileSystem.exists(loginFile)).pipe(
+              Effect.orElseSucceed(() => true),
+              Effect.map((loginInFile) => codexSnapshotInVm(machine, loginInFile)),
+            );
           return {
             ...instance,
             snapshot: {
               ...snapshot,
-              getSnapshot: Effect.map(snapshot.getSnapshot, codexSnapshotInVm),
-              refresh: Effect.map(snapshot.refresh, codexSnapshotInVm),
-              streamChanges: Stream.map(snapshot.streamChanges, codexSnapshotInVm),
+              getSnapshot: Effect.flatMap(snapshot.getSnapshot, inVm),
+              refresh: Effect.flatMap(snapshot.refresh, inVm),
+              streamChanges: Stream.mapEffect(snapshot.streamChanges, inVm),
             },
             snapshotForCwd: (cwd) =>
               snapshot.getSnapshot.pipe(
-                Effect.flatMap((machine) => withProjectSkills(codexSnapshotInVm(machine), cwd)),
+                Effect.flatMap(inVm),
+                Effect.flatMap((machine) => withProjectSkills(machine, cwd)),
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
               ),

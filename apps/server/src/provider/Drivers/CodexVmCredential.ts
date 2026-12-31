@@ -128,11 +128,13 @@ const askHostCodex = Effect.fn("CodexVmCredential.askHostCodex")(
   Effect.timeout(ASK_LIMIT),
 );
 
+export const LOGIN_NOT_IN_FILE =
+  "Codex on the T3 Code host keeps its login where T3 Code can't read it for VM threads, like the system's keyring. Set cli_auth_credentials_store = \"file\" in Codex's config.toml and sign in to Codex again.";
+
 const REFUSED = {
   environment:
     "Codex on the T3 Code host is signed in through CODEX_ACCESS_TOKEN, which VM threads can't use. Remove that variable and sign in to Codex with ChatGPT or an API key.",
-  store:
-    "Codex on the T3 Code host keeps its login where T3 Code can't read it for VM threads, like the system's keyring. Set cli_auth_credentials_store = \"file\" in Codex's config.toml and sign in to Codex again.",
+  store: LOGIN_NOT_IN_FILE,
   unreadable:
     "T3 Code can't read auth.json, the file with Codex's login on its host. Check the file's permissions, then try again.",
   kind: "Codex on the T3 Code host has a kind of login that VM threads can't use. Sign in to Codex with ChatGPT or an API key.",
