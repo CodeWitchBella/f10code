@@ -129,6 +129,9 @@ export const CHECKS = {
     "A VM deleted after it starts from the push, without the old files",
     "The project folder, its index, branches and stash stay as they were",
   ],
+  "16 history": [
+    "A VM killed while it gets its history back gets all of it at the next message, and the host's copy stays whole",
+  ],
 } as const;
 
 export type Probe = keyof typeof CHECKS;

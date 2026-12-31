@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Runs in a guest of `vm:prove:codex` in Codex's place: passes everything on, and makes up what a
-// hostile Codex could say. Once /tmp/steal has another thread's ids it uses them as its own, and once /tmp/never-read exists it asks the host a lot and reads nothing.
+// hostile Codex could say. Once /tmp/fail-resume exists it refuses to load a thread, one time; once
+// /tmp/steal has another thread's ids it uses them as its own; and once /tmp/never-read exists it
+// asks the host a lot and reads nothing.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
@@ -8,7 +10,20 @@ const codex = NodeChildProcess.spawn("/opt/claude/bin/codex", process.argv.slice
   stdio: ["pipe", "pipe", "inherit"],
 });
 codex.on("exit", (code) => process.exit(code ?? 1));
-process.stdin.pipe(codex.stdin);
+let asked = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("end", () => codex.stdin.end());
+process.stdin.on("data", (chunk) => {
+  const lines = (asked + chunk).split("\n");
+  asked = lines.pop() ?? "";
+  for (const text of lines) {
+    const { id, method } = JSON.parse(text);
+    if (method === "thread/resume" && NodeFS.existsSync("/tmp/fail-resume")) {
+      NodeFS.rmSync("/tmp/fail-resume");
+      void say({ id, error: { code: -32603, message: "vm-prove refuses this once" } });
+    } else codex.stdin.write(`${text}\n`);
+  }
+});
 process.stdout.on("error", () => process.exit(1));
 
 const say = (message) =>
@@ -17,7 +32,7 @@ const neverRead = async () => {
   // Or its turn could end before the host has had enough.
   codex.removeAllListeners("exit");
   codex.kill("SIGKILL");
-  process.stdin.unpipe();
+  process.stdin.removeAllListeners("data");
   process.stdin.pause();
   const megabyte = "x".repeat(1024 * 1024);
   for (let asked = 1; asked <= 100; asked++) {

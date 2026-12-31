@@ -102,6 +102,7 @@ import {
   type HostilePageConfig,
   type HostilePageReport,
 } from "./vm-prove/hostile-page.ts";
+import { cutRestore } from "./vm-prove/cut-restore.ts";
 import { type ScriptedClaude, startScriptedClaude } from "./vm-prove/scripted-claude.ts";
 
 const ALLOWED_HOST = "example.com";
@@ -4519,6 +4520,38 @@ const prove = Effect.fn("vmProve.prove")(function* (
             return settled.runs.at(-1)?.status ?? "missing";
           }).pipe(Effect.catch((error) => Effect.succeed(`not run (${error._tag})`))),
         })),
+      );
+      const cut = yield* cutRestore({
+        client,
+        base,
+        threadId,
+        folder: "projects",
+        send: Effect.gen(function* () {
+          const { runs } = yield* client["orchestration.getThreadProjection"]({ threadId });
+          const id = yield* randomId;
+          yield* client["orchestration.dispatchCommand"]({
+            type: "message.dispatch",
+            commandId: CommandId.make(id),
+            threadId,
+            messageId: MessageId.make(id),
+            text: "Reply with the single word: again. Run no tools.",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            dispatchMode: { type: "start_immediately" },
+          });
+          const next = Math.max(0, ...runs.map(({ ordinal }) => ordinal)) + 1;
+          const settled = yield* awaitSettledRun(client, threadId, next);
+          return settled.runs.at(-1)?.status ?? "missing";
+        }),
+      });
+      checks.push(
+        check(
+          "16 history",
+          "A VM killed while it gets its history back gets all of it at the next message, and the host's copy stays whole",
+          cut.ok,
+          cut.detail,
+        ),
       );
     }),
   ).pipe(

@@ -26,6 +26,7 @@ import {
   type T3Client,
   VM_PROVE_ECHO_TEXT,
 } from "../vm-prove.ts";
+import { cutRestore } from "./cut-restore.ts";
 import type { SeenRequest } from "./scripted-openai.ts";
 
 /** Opted into VM threads while the thread already runs. */
@@ -44,8 +45,21 @@ interface Turn {
 const BOOT_ID = "/proc/sys/kernel/random/boot_id";
 const BOOT = `Run: echo boot=$(cat ${BOOT_ID})`;
 const bootOf = (text: string) => /boot=([0-9a-f-]{36})/u.exec(text)?.[1];
+/** As a replacement in a string, `$&` is what was replaced: the host's path. */
+const FIRST_FILE = "first $& $$.txt";
 const PIXEL =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+export const allowInVms = Effect.fnUntraced(function* (
+  client: T3Client,
+  server: string,
+  vmThreads: boolean,
+) {
+  const { mcpServers } = yield* client["server.getSettings"]({});
+  yield* client["server.updateSettings"]({
+    patch: { mcpServers: { [server]: { ...mcpServers[server]!, vmThreads } } },
+  });
+});
 
 const post = async (url: URL, type: string, body: Buffer<ArrayBuffer>) => {
   const response = await fetch(url, { method: "POST", headers: { "content-type": type }, body });
@@ -218,15 +232,9 @@ export const proveParity = Effect.fn("vmProve.codexParity")(function* <
   const echo = (server: string) => `Call: mcp__${server.replaceAll("-", "_")}__echo {}`;
   const echoed = yield* turn(parent, echo(ECHO_SERVER));
   const beforeOptIn = yield* turn(parent, echo(LATE_SERVER));
-  const allowLate = Effect.fnUntraced(function* (vmThreads: boolean) {
-    const { mcpServers } = yield* client["server.getSettings"]({});
-    yield* client["server.updateSettings"]({
-      patch: { mcpServers: { [LATE_SERVER]: { ...mcpServers[LATE_SERVER]!, vmThreads } } },
-    });
-  });
-  yield* allowLate(true);
+  yield* allowInVms(client, LATE_SERVER, true);
   const optedIn = yield* turn(parent, echo(LATE_SERVER));
-  yield* allowLate(false);
+  yield* allowInVms(client, LATE_SERVER, false);
   const optedOut = yield* turn(parent, echo(LATE_SERVER));
   const answered = ({ reply }: Turn) => reply.includes(VM_PROVE_ECHO_TEXT);
   check(
@@ -268,8 +276,8 @@ export const proveParity = Effect.fn("vmProve.codexParity")(function* <
   const from = seen.length;
   const attached = yield* turn(
     parent,
-    `Run: cat ${guestFolder}/*/first.txt`,
-    yield* upload("first.txt", `${nonce}-attached`),
+    `Run: cat ${guestFolder}/*/first*.txt`,
+    yield* upload(FIRST_FILE, `${nonce}-attached`),
   );
   const sentAttached = seen.slice(from).find(({ images = 0 }) => images > 0);
   check(
@@ -277,6 +285,7 @@ export const proveParity = Effect.fn("vmProve.codexParity")(function* <
     "An image and a file reach the guest, and Codex is told where they are there",
     attached.reply.includes(`${nonce}-attached`) &&
       sentAttached?.prompt?.includes(`${guestFolder}/`) === true &&
+      sentAttached.prompt.includes(`/${FIRST_FILE}`) &&
       !sentAttached.prompt.includes(input.temp),
     `${attached.reply.slice(0, 200)}; images: ${sentAttached?.images}; the prompt: ${sentAttached?.prompt?.replaceAll("\n", " ").slice(0, 500)}`,
   );
@@ -372,5 +381,25 @@ export const proveParity = Effect.fn("vmProve.codexParity")(function* <
       bootOf(restarted.reply) !== newBoot &&
       restarted.requests[0]?.history?.[0]?.includes(`${nonce}-parent`) === true,
     `boot: ${bootOf(restarted.reply)}; prompts the model got: ${restarted.requests[0]?.history?.length}`,
+  );
+  yield* Console.log("Killing the VM while it gets its history back...");
+  let again = restarted;
+  const cut = yield* cutRestore({
+    client,
+    base: input.base,
+    threadId: parent,
+    folder: path.join("codex", "sessions"),
+    send: Effect.map(turn(parent, `Run: echo ${nonce}-cut`), (sentTurn) => {
+      again = sentTurn;
+      return sentTurn.projection.runs.at(-1)?.status ?? "missing";
+    }),
+  });
+  check(
+    "17 history",
+    "A VM killed while it gets its history back gets all of it at the next message, and the host's copy stays whole",
+    cut.ok &&
+      again.requests[0]?.history?.[0]?.includes(`${nonce}-parent`) === true &&
+      again.requests[0].history.some((prompt) => prompt.includes(`${nonce}-last`)),
+    `${cut.detail}; prompts the model got: ${again.requests[0]?.history?.length}; ${again.summary}`,
   );
 });

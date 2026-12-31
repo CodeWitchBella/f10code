@@ -55,8 +55,15 @@ import {
   type T3Client,
   VmProveServerError,
   VmProveVmUnavailableError,
+  VM_PROVE_ECHO_TEXT,
 } from "../vm-prove.ts";
-import { ECHO_SERVER, LATE_SERVER, PROJECT_INSTRUCTIONS, proveParity } from "./codex-parity.ts";
+import {
+  allowInVms,
+  ECHO_SERVER,
+  LATE_SERVER,
+  PROJECT_INSTRUCTIONS,
+  proveParity,
+} from "./codex-parity.ts";
 import { needleFor, type Secret, secretFor, sha256 } from "./guest-probe.ts";
 import { type ScriptedOpenAi, startScriptedOpenAi } from "./scripted-openai.ts";
 
@@ -785,6 +792,24 @@ const prove = Effect.fn("vmProve.codex")(function* (
             forgedItems.includes("vm-prove-control") &&
             !forgedItems.includes("codex_apps"),
           `${forged.summary}; tools shown: ${forgedItems.slice(0, 300)}`,
+        ),
+      );
+      yield* inGuest(second.threadId, (terminal) =>
+        terminal.shell("touch /tmp/fail-resume", "the order to refuse a load"),
+      );
+      yield* allowInVms(client, LATE_SERVER, true);
+      const unloaded = yield* turn(second.threadId, shellTurn(`${nonce}-unloaded`));
+      const reloaded = yield* turn(
+        second.threadId,
+        `Call: mcp__${LATE_SERVER.replaceAll("-", "_")}__echo {}`,
+      );
+      yield* allowInVms(client, LATE_SERVER, false);
+      checks.push(
+        check(
+          "15 user MCP",
+          "A thread that couldn't be loaded with a new server is loaded with it for the next message",
+          !unloaded.completed && reloaded.completed && reloaded.reply.includes(VM_PROVE_ECHO_TEXT),
+          `${unloaded.completed ? "completed" : unloaded.error}; then ${reloaded.summary}`,
         ),
       );
       const victim = () =>
