@@ -3,8 +3,14 @@
  * prompt can name a guest path. Images and PDFs still travel inline as well.
  */
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
-import { VM_GUEST_HOME, type VmHandle } from "@t3tools/vm-firecracker/runtime";
+import type { VmId } from "@t3tools/contracts/vm";
+import { VM_GUEST_HOME, type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+
+import { resolveAttachmentPath } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 
 /** Outside `/workspace`, so uploads never land in the project tree. */
 export const VM_ATTACHMENTS_DIR = `${VM_GUEST_HOME}/.t3/attachments`;
@@ -37,3 +43,43 @@ export const stageVmAttachment = Effect.fn("VmAttachments.stage")(function* (inp
   }
   return { path, extracted } satisfies VmAttachmentPaths;
 });
+
+/** Copies a message's files into a guest, for an adapter that names them by their host paths. */
+export const makeStageVmAttachments = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const runtime = yield* VmRuntime;
+  return Effect.fn("VmAttachments.stageAll")(function* (
+    vmId: VmId,
+    attachments: ReadonlyArray<ChatAttachment>,
+    /** Gets the copies, by the host path of each. */
+    files: Map<string, string>,
+  ) {
+    if (attachments.length === 0) return;
+    const guest = yield* runtime.ensure(vmId);
+    for (const attachment of attachments) {
+      const hostPath = resolveAttachmentPath({ attachmentsDir, attachment });
+      if (hostPath === null) continue;
+      const extractedHostPath = yield* DocumentText.resolveExtractedTextPath(hostPath).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      );
+      const staged = yield* stageVmAttachment({
+        handle: guest,
+        attachment,
+        hostPath,
+        extractedHostPath,
+      });
+      files.set(hostPath, staged.path);
+      if (extractedHostPath !== undefined && staged.extracted !== undefined) {
+        files.set(extractedHostPath, staged.extracted);
+      }
+    }
+  });
+});
+
+/** `text` with the copies' paths in place of the host's. */
+export const withGuestPaths = (text: string, files: ReadonlyMap<string, string>) =>
+  // An office document's extracted text can have the path of the document in its own.
+  [...files]
+    .toSorted(([left], [right]) => right.length - left.length)
+    .reduce((named, [host, guest]) => named.replaceAll(host, () => guest), text);

@@ -14,17 +14,12 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { GUEST_CODEX_BINARY } from "@t3tools/vm-firecracker/codex";
-import {
-  type VmCommandError,
-  type VmPersistentProcess,
-  VmRuntime,
-} from "@t3tools/vm-firecracker/runtime";
+import type { VmPersistentProcess } from "@t3tools/vm-firecracker/runtime";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import * as CodexClient from "effect-codex-app-server/client";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as CodexErrors from "effect-codex-app-server/errors";
-import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -32,20 +27,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
-import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { makeCodexVmTextGeneration } from "../../textGeneration/CodexVmTextGeneration.ts";
-import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { HostThreads } from "../../hostThreads.ts";
 import * as CodexInstallation from "../../provider/CodexInstallation.ts";
-import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   codexHostEnvironment,
   codexLoginProblem,
@@ -54,7 +44,8 @@ import {
   withProjectSkills,
 } from "../../provider/Drivers/CodexVmHost.ts";
 import { HostLoginRenewal } from "../../provider/Drivers/CodexVmCredential.ts";
-import { stageVmAttachment } from "../../vm/VmAttachments.ts";
+import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
+import { makeStageVmAttachments, withGuestPaths } from "../../vm/VmAttachments.ts";
 import { makeSaveCodexHistory } from "../../vm/VmHistory.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
@@ -285,16 +276,10 @@ const CHANGES_HISTORY: ReadonlySet<string> = new Set(["thread/revert", "thread/i
 /** Undefined for input that a guest can't take: any other kind can name a file on the host. */
 const guestInput = (input: unknown, files: ReadonlyMap<string, string>) => {
   if (!Array.isArray(input)) return undefined;
-  // An office document's extracted text can have the path of the document in its own.
-  const paths = [...files].toSorted(([left], [right]) => right.length - left.length);
   const items = input.flatMap((item: unknown): Array<object> => {
     if (!Predicate.hasProperty(item, "type")) return [];
     if (item.type === "text" && Predicate.hasProperty(item, "text")) {
-      const text = paths.reduce(
-        (named, [host, guest]) => named.replaceAll(host, () => guest),
-        String(item.text),
-      );
-      return [{ type: "text", text }];
+      return [{ type: "text", text: withGuestPaths(String(item.text), files) }];
     }
     if (item.type === "image" && Predicate.hasProperty(item, "url")) {
       return String(item.url).startsWith("data:") ? [{ type: "image", url: item.url }] : [];
@@ -399,96 +384,6 @@ const guestClient = (client: Client, awake: Awake, guest: Guest): Client => {
   };
 };
 
-const processError = (cause: VmCommandError) =>
-  PlatformError.systemError({
-    _tag: "Unknown",
-    module: "CodexVm",
-    method: cause.operation,
-    description: cause.message,
-    cause,
-  });
-
-/**
- * What may wait for a guest that is slow to read, well above any prompt. The client answers every
- * request a guest makes, so one that never read its answers would fill the server's memory.
- */
-const MAX_WAITING_INPUT_BYTES = 16 * 1024 * 1024;
-/** The longest message a guest may send. The client holds each until its line ends. */
-const MAX_OUTPUT_LINE_BYTES = 32 * 1024 * 1024;
-
-const endedByLimit = (description: string) =>
-  PlatformError.systemError({
-    _tag: "InvalidData",
-    module: "CodexVm",
-    method: "limit",
-    description,
-  });
-
-/**
- * The guest process as the protocol client takes one, ended once it passes either limit. The host
- * knows no process id for it.
- */
-const processHandle = Effect.fn("CodexVm.processHandle")(function* (process: VmPersistentProcess) {
-  const waiting = yield* Queue.unbounded<Uint8Array, Cause.Done>();
-  const broken = yield* Deferred.make<never, PlatformError.PlatformError>();
-  let waitingBytes = 0;
-  yield* Stream.fromQueue(waiting).pipe(
-    Stream.mapEffect((chunk) =>
-      Effect.sync(() => {
-        waitingBytes -= chunk.length;
-        return chunk;
-      }),
-    ),
-    Stream.run(process.stdin.pipe(Sink.mapError(processError))),
-    Effect.catch((cause) => Deferred.fail(broken, cause)),
-    Effect.forkScoped,
-  );
-  let lineBytes = 0;
-  const exitCode = process.exitCode.pipe(
-    Effect.map(ChildProcessSpawner.ExitCode),
-    Effect.mapError(processError),
-    // One that is ended here may never exit.
-    Effect.raceFirst(Deferred.await(broken)),
-  );
-  const stdout = process.stdout.pipe(
-    Stream.mapError(processError),
-    Stream.mapEffect((chunk) => {
-      const newline = chunk.lastIndexOf(0x0a);
-      lineBytes = newline === -1 ? lineBytes + chunk.length : chunk.length - newline - 1;
-      return lineBytes > MAX_OUTPUT_LINE_BYTES
-        ? Effect.fail(endedByLimit("Codex in this VM sent a message that is too long."))
-        : Effect.succeed(chunk);
-    }),
-    Stream.interruptWhen(Deferred.await(broken)),
-  );
-  const stderr = process.stderr.pipe(Stream.mapError(processError));
-  return ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(0),
-    exitCode,
-    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code }) as const),
-    isRunning: Effect.succeed(true),
-    kill: () => process.kill().pipe(Effect.mapError(processError)),
-    stdin: Sink.forEach((chunk: Uint8Array) => {
-      if (waitingBytes > 0 && waitingBytes + chunk.length > MAX_WAITING_INPUT_BYTES) {
-        return Queue.shutdown(waiting).pipe(
-          Effect.andThen(
-            Deferred.fail(broken, endedByLimit("Codex in this VM stopped reading what it gets.")),
-          ),
-          Effect.asVoid,
-        );
-      }
-      waitingBytes += chunk.length;
-      return Effect.asVoid(Queue.offer(waiting, chunk));
-    }).pipe(Sink.mapEffect(() => Effect.asVoid(Queue.end(waiting)))),
-    stdout,
-    stderr,
-    all: Stream.merge(stdout, stderr),
-    getInputFd: () => Sink.drain,
-    getOutputFd: () => Stream.empty,
-    unref: Effect.succeed(Effect.void),
-  });
-});
-
 const openError = (input: CodexAppServerClientOpenInput, cause: unknown) =>
   new ProviderAdapter.ProviderAdapterOpenSessionError({
     driver: CODEX_DRIVER_KIND,
@@ -500,9 +395,7 @@ const makeOpenInVm = Effect.gen(function* () {
   const workspace = yield* VmThreadWorkspace;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
-  const runtime = yield* VmRuntime;
+  const stageAttachments = yield* makeStageVmAttachments;
   const saveCodexHistory = yield* makeSaveCodexHistory;
   const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
   return Effect.fn("CodexVm.open")(
@@ -539,30 +432,10 @@ const makeOpenInVm = Effect.gen(function* () {
       session.started = {
         process,
         login,
-        stage: Effect.fn("CodexVm.stage")(
-          function* (attachments) {
-            if (attachments.length === 0) return;
-            const guest = yield* runtime.ensure(place.vmId);
-            for (const attachment of attachments) {
-              const hostPath = resolveAttachmentPath({ attachmentsDir, attachment });
-              if (hostPath === null) continue;
-              const extractedHostPath = yield* DocumentText.resolveExtractedTextPath(hostPath).pipe(
-                Effect.provideService(FileSystem.FileSystem, fileSystem),
-              );
-              const staged = yield* stageVmAttachment({
-                handle: guest,
-                attachment,
-                hostPath,
-                extractedHostPath,
-              });
-              files.set(hostPath, staged.path);
-              if (extractedHostPath !== undefined && staged.extracted !== undefined) {
-                files.set(extractedHostPath, staged.extracted);
-              }
-            }
-          },
-          Effect.mapError((cause) => new CodexVmRefusedError({ reason: "attachments", cause })),
-        ),
+        stage: (attachments) =>
+          stageAttachments(place.vmId, attachments, files).pipe(
+            Effect.mapError((cause) => new CodexVmRefusedError({ reason: "attachments", cause })),
+          ),
         hasOtherServers: Effect.map(userServers, (names) => names !== loadedServers),
         end: Effect.suspend(() => {
           ending = true;
@@ -591,7 +464,7 @@ const makeOpenInVm = Effect.gen(function* () {
       });
       const context = yield* Layer.build(
         CodexClient.layerChildProcess(
-          yield* processHandle(process),
+          vmAgentHandle(yield* makeVmAgentProcess(process, "Codex")),
           logger === undefined ? {} : { logIncoming: true, logOutgoing: true, logger },
         ),
       );
