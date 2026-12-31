@@ -1,10 +1,14 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeCodexVmCredential } from "./CodexVmCredential.ts";
@@ -12,21 +16,24 @@ import { makeCodexVmCredential } from "./CodexVmCredential.ts";
 const MINUTE = 60_000;
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-const token = (name: string, expiresAt: number) =>
-  `e30.${Base64Url.encode(toJson({ exp: expiresAt / 1000 }))}.${name}`;
-const chatGptLogin = (accessToken: string, accountId = "account") =>
+const token = (name: string, expiresAt: number, fedramp?: boolean) =>
+  `e30.${Base64Url.encode(
+    toJson({
+      exp: expiresAt / 1000,
+      "https://api.openai.com/auth": { chatgpt_account_is_fedramp: fedramp },
+    }),
+  )}.${name}`;
+const chatGptLogin = (accessToken: string, accountId = "account", idToken = accessToken) =>
   toJson({
     auth_mode: "chatgpt",
     tokens: {
-      id_token: accessToken,
+      id_token: idToken,
       access_token: accessToken,
       refresh_token: "never-read",
       account_id: accountId,
     },
   });
 
-type AskHost = Parameters<typeof makeCodexVmCredential>[0]["askHost"];
-type HostFacts = Effect.Success<ReturnType<AskHost>>;
 const routing = (accountId = "account") => ({
   chatgptAccountId: accountId,
   backendOrigin: "https://chatgpt.com",
@@ -35,10 +42,10 @@ const routing = (accountId = "account") => ({
 const facts = (input: {
   readonly account?: string;
   readonly routing?: Partial<ReturnType<typeof routing>>;
-  readonly config?: HostFacts["config"]["config"];
+  readonly config?: object;
   readonly layer?: string;
   readonly requirements?: unknown;
-}): HostFacts => ({
+}) => ({
   account: {
     account: input.account === undefined ? null : { type: input.account },
     workspaceRouting: input.account === "chatgpt" ? { ...routing(), ...input.routing } : null,
@@ -51,7 +58,7 @@ const setup = Effect.fn(function* (
   askHost: (options: {
     readonly renew: boolean;
     readonly saveLogin: (text: string) => Effect.Effect<void>;
-  }) => Effect.Effect<HostFacts>,
+  }) => Effect.Effect<unknown, { readonly _tag: string }>,
   environment: Readonly<Record<string, string>> = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -60,44 +67,93 @@ const setup = Effect.fn(function* (
   const file = path.join(home, "auth.json");
   const saveLogin = (text: string) => fs.writeFileString(file, text).pipe(Effect.orDie);
   const asked: Array<boolean> = [];
-  const credential = yield* makeCodexVmCredential({
-    environment,
-    home,
-    askHost: ({ renew }) => {
-      asked.push(renew);
-      return askHost({ renew, saveLogin });
-    },
-  });
-  return { credential, asked, saveLogin, signOut: fs.remove(file) };
+  const instance = (of: string) =>
+    makeCodexVmCredential({
+      environment,
+      home: of,
+      askHost: ({ renew }) => {
+        asked.push(renew);
+        return askHost({ renew, saveLogin });
+      },
+    });
+  const credential = yield* instance(home);
+  return { credential, instance, home, asked, saveLogin, signOut: fs.remove(file) };
 });
 
 describe("makeCodexVmCredential", () => {
   it.effect("has the host's Codex renew a login once, however many VMs ask", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(100 * MINUTE);
-      const renewed = token("renewed", 200 * MINUTE);
-      const { credential, asked, saveLogin } = yield* setup(({ saveLogin }) =>
-        saveLogin(chatGptLogin(renewed)).pipe(Effect.as(facts({ account: "chatgpt" }))),
+      const fs = yield* FileSystem.FileSystem;
+      let renewals = 0;
+      const renewed = (count: number) => token(`renewed-${count}`, 200 * MINUTE);
+      const { credential, instance, home, asked, saveLogin } = yield* setup(
+        Effect.fnUntraced(function* ({ renew, saveLogin }) {
+          if (renew || renewals === 0) yield* saveLogin(chatGptLogin(renewed(++renewals)));
+          return facts({ account: "chatgpt" });
+        }),
       );
+      const link = `${home}-link`;
+      yield* Effect.acquireRelease(fs.symlink(home, link), () => Effect.ignore(fs.remove(link)));
+      const other = yield* instance(link);
       yield* saveLogin(chatGptLogin(token("expired", 99 * MINUTE)));
 
-      const answers = yield* Effect.all(
-        [credential({ refresh: false }), credential({ refresh: false })],
-        { concurrency: "unbounded" },
-      );
-      const expected = { type: "chatgpt" as const, accessToken: renewed, accountId: "account" };
-      assert.deepEqual(answers, [expected, expected]);
-      assert.deepEqual(asked, [false]);
-
-      // ChatGPT refuses that one too: one more try, then none for a while.
-      yield* Effect.all([credential({ refresh: true }), credential({ refresh: true })], {
+      // Another instance with the same home asks for itself, and finds it renewed.
+      const answers = yield* Effect.all([credential({}), credential({}), other({})], {
         concurrency: "unbounded",
       });
-      yield* credential({ refresh: true });
-      assert.deepEqual(asked, [false, true]);
+      const expected = (count: number) => ({
+        type: "chatgpt" as const,
+        accessToken: renewed(count),
+        accountId: "account",
+      });
+      assert.deepEqual(answers, [expected(1), expected(1), expected(1)]);
+      assert.deepEqual(asked, [false, false]);
+
+      // ChatGPT refuses that one too, and says so late to some.
+      const refusedFirst = { rejected: renewed(1) };
+      yield* Effect.all([credential(refusedFirst), other(refusedFirst)], {
+        concurrency: "unbounded",
+      });
+      assert.deepEqual(yield* credential(refusedFirst), expected(2));
+      assert.equal(renewals, 2);
+      // ... and the next: a guest that can have that happen gets no renewal each time.
       yield* TestClock.adjust(MINUTE);
-      yield* credential({ refresh: true });
-      assert.deepEqual(asked, [false, true, true]);
+      assert.deepEqual(yield* credential({ rejected: renewed(2) }), expected(2));
+      assert.deepEqual(yield* other({ rejected: renewed(2) }), expected(2));
+      assert.equal(renewals, 2);
+      yield* TestClock.adjust(10 * MINUTE);
+      assert.deepEqual(yield* credential({ rejected: renewed(2) }), expected(3));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Its refresh token is spent by then, so the user would be signed out of Codex.
+  it.effect("lets a renewal end, whoever stops waiting for it and also when it is closed", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(100 * MINUTE);
+      const spent = yield* Deferred.make<void>();
+      const answered = yield* Deferred.make<void>();
+      const renewed = token("renewed", 200 * MINUTE);
+      const scope = yield* Scope.make();
+      const { instance, home, saveLogin } = yield* setup(({ saveLogin }) =>
+        Deferred.succeed(spent, undefined).pipe(
+          Effect.andThen(Deferred.await(answered)),
+          Effect.andThen(saveLogin(chatGptLogin(renewed))),
+          Effect.as(facts({ account: "chatgpt" })),
+        ),
+      );
+      const credential = yield* instance(home).pipe(Scope.provide(scope));
+      yield* saveLogin(chatGptLogin(token("expired", 99 * MINUTE)));
+
+      const stopped = yield* Effect.forkChild(credential({}));
+      yield* Deferred.await(spent);
+      yield* Fiber.interrupt(stopped);
+      const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
+      yield* Deferred.succeed(answered, undefined);
+      yield* Fiber.join(closing);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      assert.include(yield* fs.readFileString(path.join(home, "auth.json")), renewed);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -107,7 +163,7 @@ describe("makeCodexVmCredential", () => {
       const { credential, asked, saveLogin, signOut } = yield* setup(() => Effect.sync(() => host));
       const accessToken = token("first", 100 * MINUTE);
       yield* saveLogin(chatGptLogin(accessToken));
-      const get = credential({ refresh: false });
+      const get = credential({});
       yield* get;
       assert.deepEqual(yield* get, { type: "chatgpt", accessToken, accountId: "account" });
       assert.equal(asked.length, 1);
@@ -123,6 +179,21 @@ describe("makeCodexVmCredential", () => {
       host = facts({});
       yield* signOut;
       assert.isUndefined(yield* get);
+
+      // A login that died in place, then a new sign-in to the same account.
+      const { credential: second, saveLogin: saveSecond } = yield* setup(() =>
+        Effect.sync(() => host),
+      );
+      yield* saveSecond(chatGptLogin(accessToken));
+      assert.isUndefined(yield* second({}));
+      host = facts({ account: "chatgpt" });
+      const again = token("again", 100 * MINUTE);
+      yield* saveSecond(chatGptLogin(again));
+      assert.deepEqual(yield* second({}), {
+        type: "chatgpt",
+        accessToken: again,
+        accountId: "account",
+      });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -134,13 +205,32 @@ describe("makeCodexVmCredential", () => {
         model_provider: "own",
         model_providers: { own: { base_url: "https://api.openai.com/v1", ...provider } },
       });
-      const cases: ReadonlyArray<readonly [HostFacts, string | undefined, RegExp]> = [
+      const cases: ReadonlyArray<readonly [object, string | undefined, RegExp]> = [
         [facts({ account: "chatgpt", routing: { accountRoutingOverride: "us" } }), login, /region/],
         [
           facts({ account: "chatgpt", routing: { backendOrigin: "https://gov.chatgpt.com" } }),
           login,
           /region/,
         ],
+        // Switching workspaces changes the access token alone.
+        [
+          facts({ account: "chatgpt" }),
+          chatGptLogin(token("host", 100 * MINUTE, true), "account", token("id", 100 * MINUTE)),
+          /region/,
+        ],
+        [
+          facts({ account: "chatgpt" }),
+          chatGptLogin(token("host", 100 * MINUTE), "account", token("id", 100 * MINUTE, true)),
+          /region/,
+        ],
+        [facts({ account: "chatgpt" }), chatGptLogin("opaque"), /which ChatGPT workspace/],
+        [
+          facts({ account: "chatgpt" }),
+          chatGptLogin(token("host", 100 * MINUTE), "account", "opaque"),
+          /which ChatGPT workspace/,
+        ],
+        // A Codex that words its policies in another way.
+        [{ ...facts({ account: "chatgpt" }), requirements: {} }, login, /could not confirm/],
         [facts({ account: "chatgpt", requirements: {} }), login, /policy/],
         [facts({ account: "chatgpt", layer: "enterpriseManaged" }), login, /policy/],
         // Signed in, but not in the file, or as another account than the file's.
@@ -170,7 +260,7 @@ describe("makeCodexVmCredential", () => {
           KEY: "sk-own",
         });
         if (saved !== undefined) yield* saveLogin(saved);
-        const answer = yield* credential({ refresh: false });
+        const answer = yield* credential({});
         assert.match(answer?.type === "refused" ? answer.message : `${answer?.type}`, reason);
       }
 
@@ -178,10 +268,38 @@ describe("makeCodexVmCredential", () => {
         () => Effect.succeed(facts({ config: own({ env_key: "KEY" }) })),
         { KEY: "sk-own" },
       );
-      assert.deepEqual(yield* credential({ refresh: false }), {
+      assert.deepEqual(yield* credential({}), {
         type: "openAiKey",
         apiKey: "sk-own",
       });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps a good login while the host's Codex can't be asked, but not for long", () =>
+    Effect.gen(function* () {
+      let host: Effect.Effect<unknown, { readonly _tag: string }> = Effect.succeed(
+        facts({ account: "chatgpt" }),
+      );
+      const { credential, saveLogin } = yield* setup(() => Effect.suspend(() => host));
+      yield* saveLogin(chatGptLogin(token("host", 1000 * MINUTE)));
+      const type = Effect.map(credential({}), (answer) => answer?.type);
+      assert.equal(yield* type, "chatgpt");
+
+      host = Effect.fail({ _tag: "Down" });
+      yield* TestClock.adjust(61 * MINUTE);
+      assert.equal(yield* type, "chatgpt");
+      yield* TestClock.adjust(10 * MINUTE);
+      assert.equal(yield* type, "refused");
+
+      host = Effect.succeed(facts({ account: "chatgpt" }));
+      yield* TestClock.adjust(MINUTE);
+      assert.equal(yield* type, "chatgpt");
+      host = Effect.succeed(facts({ account: "chatgpt", requirements: {} }));
+      yield* TestClock.adjust(60 * MINUTE);
+      assert.equal(yield* type, "refused");
+      host = Effect.fail({ _tag: "Down" });
+      yield* TestClock.adjust(6 * MINUTE);
+      assert.equal(yield* type, "refused");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

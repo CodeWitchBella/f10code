@@ -84,10 +84,12 @@ export interface VmNetworkPolicy extends VmReachableHosts {
   readonly credentials: ReadonlyArray<VmHostCredential>;
   /**
    * The credential for the provider route; undefined when the host has none (the route answers
-   * 401). `refresh` asks for a renewed one after the provider rejected the last.
+   * 401). `refresh` asks for a renewed one after the provider rejected the last; `rejected` is
+   * its secret, since the host may have a newer one by then.
    */
   readonly providerCredential: (input: {
     readonly refresh: boolean;
+    readonly rejected?: string;
   }) => Effect.Effect<VmProviderCredential | undefined>;
   /** What `git.t3.internal` serves; undefined when the thread's project has no repository. */
   readonly git: VmGitRepository | undefined;

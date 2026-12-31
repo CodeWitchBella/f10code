@@ -7,8 +7,10 @@
 import type { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -23,7 +25,18 @@ import { withCodexAppServerClient } from "../CodexProvider.ts";
 const RENEWAL_WINDOW_MS = 4 * 60_000;
 /** A login that can't be renewed must not start a Codex for every request of every VM. */
 const RENEWAL_RETRY_MS = 60_000;
-const VERDICT_MS = { allowed: 60 * 60_000, refused: 5 * 60_000, failed: 30_000 };
+/** Renewing ahead of time, because OpenAI refused the token: a guest may be able to have that happen. */
+const FORCED_RENEWAL_RETRY_MS = 10 * 60_000;
+const VERDICT_MS = { allowed: 60 * 60_000, refused: 5 * 60_000, uncertain: 30_000 };
+/** How long a login that was fine stays so while the host's Codex can't be asked again. */
+const UNCONFIRMED_MS = 10 * 60_000;
+/**
+ * Codex gives its sign-in server 45 seconds and the workspace lookup 15. A server's stop waits for
+ * this, and systemd kills one after 90 seconds.
+ */
+const ASK_LIMIT = "75 seconds";
+/** How long a request waits for an answer. The asking goes on without it. */
+const WAIT_LIMIT = "30 seconds";
 
 const nullable = <S extends Schema.Constraint>(schema: S) => Schema.optional(Schema.NullOr(schema));
 
@@ -48,7 +61,7 @@ const TokenClaims = Schema.fromJsonString(
     "https://api.openai.com/auth": nullable(
       Schema.Struct({
         chatgpt_user_id: nullable(Schema.String),
-        chatgpt_account_is_fedramp: nullable(Schema.Boolean),
+        chatgpt_account_is_fedramp: Schema.optional(Schema.Boolean),
       }),
     ),
   }),
@@ -82,13 +95,14 @@ const HostFacts = Schema.Struct({
       chatgpt_base_url: nullable(Schema.String),
       cli_auth_credentials_store: nullable(Schema.String),
     }),
-    layers: nullable(Schema.Array(Schema.Struct({ name: Schema.Struct({ type: Schema.String }) }))),
+    // These two say whether a policy applies, so an answer without them says nothing.
+    layers: Schema.Array(Schema.Struct({ name: Schema.Struct({ type: Schema.String }) })),
   }),
-  requirements: Schema.Struct({ requirements: Schema.optional(Schema.Unknown) }),
+  requirements: Schema.Struct({ requirements: Schema.Unknown }),
 });
 /** What the host's Codex says of its account, its config and the policy it is under. */
 type HostFacts = typeof HostFacts.Type;
-const decodeHostFacts = Schema.decodeUnknownEffect(HostFacts);
+const decodeHostFacts = Schema.decodeUnknownOption(HostFacts);
 
 type Launch = Omit<Parameters<typeof withCodexAppServerClient>[0], "cwd">;
 /** Asks the host's Codex, which renews its login if it is about to expire, or at once if told to. */
@@ -104,10 +118,10 @@ const askHostCodex = Effect.fn("CodexVmCredential.askHostCodex")(
     const account = yield* client.raw.request("account/read", { refreshToken: renew });
     const config = yield* client.raw.request("config/read", { includeLayers: true });
     const requirements = yield* client.raw.request("configRequirements/read");
-    return yield* decodeHostFacts({ account, config, requirements });
+    return { account, config, requirements };
   },
   Effect.scoped,
-  Effect.timeout("30 seconds"),
+  Effect.timeout(ASK_LIMIT),
 );
 
 const REFUSED = {
@@ -115,6 +129,8 @@ const REFUSED = {
     "Codex on the T3 Code host is signed in through CODEX_ACCESS_TOKEN, which VM threads can't use. Remove that variable and sign in to Codex with ChatGPT or an API key.",
   store:
     "Codex on the T3 Code host keeps its login where T3 Code can't read it for VM threads, like the system's keyring. Set cli_auth_credentials_store = \"file\" in Codex's config.toml and sign in to Codex again.",
+  unreadable:
+    "T3 Code can't read auth.json, the file with Codex's login on its host. Check the file's permissions, then try again.",
   kind: "Codex on the T3 Code host has a kind of login that VM threads can't use. Sign in to Codex with ChatGPT or an API key.",
   endpoint:
     "Codex on the T3 Code host is set up to use another model provider or address than OpenAI's own, which VM threads can't use. Change that in Codex's config.toml, or use another provider in this thread.",
@@ -124,6 +140,8 @@ const REFUSED = {
     "Codex on the T3 Code host is under a policy of its workspace or computer, which T3 Code can't apply in a VM. Use another account in this thread.",
   workspace:
     "This ChatGPT workspace needs its requests sent another way than VM threads can send them, for example to one region. Use another account in this thread.",
+  token:
+    "T3 Code can't tell which ChatGPT workspace Codex's login on its host is for. Sign in to Codex there again, then try again.",
   outdated:
     "Codex on the T3 Code host is too old to say how its ChatGPT workspace takes requests. Update Codex, then try again.",
   expired:
@@ -168,7 +186,7 @@ const judge = (
   const variable = (name: string) => environment[name]?.trim() || undefined;
   if (
     (requirements.requirements ?? null) !== null ||
-    layers?.some(({ name }) => name.type === "enterpriseManaged")
+    layers.some(({ name }) => name.type === "enterpriseManaged")
   ) {
     return refused(REFUSED.policy);
   }
@@ -229,9 +247,7 @@ const judge = (
         return refused(REFUSED.store);
       }
       return workspaceRouting.backendOrigin === "https://chatgpt.com" &&
-        workspaceRouting.accountRoutingOverride === "NO_CONSTRAINT" &&
-        !claimsOf(login.tokens.id_token)?.["https://api.openai.com/auth"]
-          ?.chatgpt_account_is_fedramp
+        workspaceRouting.accountRoutingOverride === "NO_CONSTRAINT"
         ? { type: "chatgpt", accountId: workspaceRouting.chatgptAccountId }
         : refused(REFUSED.workspace);
     }
@@ -240,6 +256,17 @@ const judge = (
   }
 };
 
+/** What the instances with one CODEX_HOME share: its refresh token works once, for one of them. */
+interface HomeRenewals {
+  readonly asking: Semaphore.Semaphore;
+  tried:
+    | { readonly account: string; readonly at: number; readonly forcedAt: number | undefined }
+    | undefined;
+}
+const Homes = Context.Reference<Map<string, HomeRenewals>>("t3/CodexVmCredential/Homes", {
+  defaultValue: () => new Map(),
+});
+
 /** The credential of the host's Codex CLI, read again for every request. */
 export const makeCodexVmCredential = Effect.fn("makeCodexVmCredential")(function* <
   E extends { readonly _tag: string },
@@ -247,127 +274,215 @@ export const makeCodexVmCredential = Effect.fn("makeCodexVmCredential")(function
   readonly environment: Readonly<Record<string, string | undefined>>;
   /** The folder that holds the instance's auth.json and config.toml. */
   readonly home: string;
-  readonly askHost: (options: { readonly renew: boolean }) => Effect.Effect<HostFacts, E>;
+  /** Codex's own answers. Ending this while it renews the login would sign the user out. */
+  readonly askHost: (options: { readonly renew: boolean }) => Effect.Effect<unknown, E>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const asking = yield* Semaphore.make(1);
+  const homes = yield* Homes;
   const configFiles = [
     path.join(input.home, "config.toml"),
     ...["config.toml", "managed_config.toml", "requirements.toml"].map((name) =>
       path.join("/etc/codex", name),
     ),
   ];
-  let held: { readonly of: string; readonly verdict: Verdict; readonly until: number } | undefined;
-  let tried: { readonly accessToken: string; readonly at: number } | undefined;
+  let held:
+    | {
+        readonly of: string;
+        /** The login's file, which a new sign-in changes. */
+        readonly text: string | undefined;
+        readonly verdict: Verdict;
+        readonly at: number;
+        readonly until: number;
+      }
+    | undefined;
+  let closed = false;
+
+  const renewalsOf = Effect.map(
+    fs.realPath(input.home).pipe(Effect.orElseSucceed(() => path.resolve(input.home))),
+    (home) => {
+      const known = homes.get(home);
+      if (known !== undefined) return known;
+      const made: HomeRenewals = { asking: Semaphore.makeUnsafe(1), tried: undefined };
+      homes.set(home, made);
+      return made;
+    },
+  );
+  // A renewal that has started must save the new login, also when the server stops.
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      closed = true;
+      const { asking } = yield* renewalsOf;
+      yield* asking.withPermits(1)(Effect.void);
+    }),
+  );
 
   /** The login, and what a verdict on it depends on. */
   const read = Effect.gen(function* () {
-    const login = yield* fs.readFileString(path.join(input.home, "auth.json")).pipe(
-      Effect.map((text) => Option.getOrUndefined(decodeStoredLogin(text))),
-      Effect.orElseSucceed(() => undefined),
+    const file = yield* fs.readFileString(path.join(input.home, "auth.json")).pipe(
+      Effect.map((text) => ({ text, readable: true })),
+      Effect.catch(({ reason }) =>
+        Effect.succeed({ text: undefined, readable: reason._tag === "NotFound" }),
+      ),
     );
-    const stamps = yield* Effect.forEach(configFiles, (file) =>
-      fs.stat(file).pipe(
+    const login =
+      file.text === undefined ? undefined : Option.getOrUndefined(decodeStoredLogin(file.text));
+    const stamps = yield* Effect.forEach(configFiles, (name) =>
+      fs.stat(name).pipe(
         Effect.map(({ mtime, size }) => `${Option.getOrUndefined(mtime)?.getTime()} ${size}`),
         Effect.orElseSucceed(() => undefined),
       ),
     );
-    const claims = claimsOf(login?.tokens?.access_token);
+    const accessToken = login?.tokens?.access_token;
+    const claims = claimsOf(accessToken);
+    const account = `${login?.tokens?.account_id} ${claims?.["https://api.openai.com/auth"]?.chatgpt_user_id}`;
     return {
+      ...file,
       login,
+      accessToken,
+      account,
       expiresAt: typeof claims?.exp === "number" ? claims.exp * 1000 : undefined,
-      of: [
-        stamps,
-        login?.auth_mode,
-        login?.OPENAI_API_KEY,
-        login?.tokens?.account_id,
-        claims?.["https://api.openai.com/auth"]?.chatgpt_user_id,
-      ].join("\n"),
+      of: [stamps, login?.auth_mode, login?.OPENAI_API_KEY, account].join("\n"),
     };
   });
   type State = Effect.Success<typeof read>;
 
   const answer = Effect.fnUntraced(function* (
     verdict: Verdict,
-    { login, expiresAt }: State,
+    { login, accessToken, expiresAt }: State,
   ): Effect.fn.Return<ProviderVmApiCredential | undefined> {
     if (verdict.type === "signedOut") return undefined;
     if (verdict.type !== "chatgpt") return verdict;
-    const accessToken = login?.tokens?.access_token;
     if (!accessToken || (expiresAt ?? Infinity) <= (yield* Clock.currentTimeMillis)) {
       return refused(REFUSED.expired);
+    }
+    // After a switch of workspaces the ID token is still about the last one.
+    const claims = [login?.tokens?.id_token, accessToken].map(claimsOf);
+    if (claims.includes(undefined)) return refused(REFUSED.token);
+    if (claims.some((of) => of?.["https://api.openai.com/auth"]?.chatgpt_account_is_fedramp)) {
+      return refused(REFUSED.workspace);
     }
     return { type: "chatgpt", accessToken, accountId: verdict.accountId };
   });
 
-  /** The answer as things stand; undefined when the host's Codex has to be asked first. */
-  const settled = Effect.fnUntraced(function* (state: State, rejected: string | undefined) {
-    const now = yield* Clock.currentTimeMillis;
-    if (held === undefined || held.of !== state.of || held.until <= now) return undefined;
-    const accessToken = state.login?.tokens?.access_token;
-    const stale =
-      held.verdict.type === "chatgpt" &&
-      (accessToken === rejected || (state.expiresAt ?? Infinity) - now <= RENEWAL_WINDOW_MS);
-    if (stale && !(tried?.accessToken === accessToken && now - tried!.at < RENEWAL_RETRY_MS)) {
-      return undefined;
+  const renewalDue = (
+    { tried }: HomeRenewals,
+    { accessToken, account, expiresAt }: State,
+    rejected: string | undefined,
+    now: number,
+  ): "expiring" | "rejected" | undefined => {
+    if (accessToken === undefined) return undefined;
+    const last = tried?.account === account ? tried : undefined;
+    if ((expiresAt ?? Infinity) - now <= RENEWAL_WINDOW_MS) {
+      return now - (last?.at ?? -Infinity) >= RENEWAL_RETRY_MS ? "expiring" : undefined;
     }
-    return { credential: yield* answer(held.verdict, state) };
+    return accessToken === rejected &&
+      now - (last?.forcedAt ?? -Infinity) >= FORCED_RENEWAL_RETRY_MS
+      ? "rejected"
+      : undefined;
+  };
+
+  /** The verdict as things stand; undefined when the host's Codex has to be asked first. */
+  const settled = (
+    renewals: HomeRenewals,
+    state: State,
+    rejected: string | undefined,
+    now: number,
+  ) => {
+    if (held === undefined || held.of !== state.of || held.until <= now) return undefined;
+    if (held.verdict.type === "signedOut" || held.verdict.type === "refused") {
+      return held.text === state.text ? held.verdict : undefined;
+    }
+    return held.verdict.type === "chatgpt" &&
+      renewalDue(renewals, state, rejected, now) !== undefined
+      ? undefined
+      : held.verdict;
+  };
+  /** For when the host's Codex gave no answer, which says nothing against the login. */
+  const unconfirmed = (state: State, now: number): Verdict =>
+    held !== undefined &&
+    held.of === state.of &&
+    held.verdict.type !== "signedOut" &&
+    (held.verdict.type !== "refused" || held.text === state.text) &&
+    now - held.at < VERDICT_MS.allowed + UNCONFIRMED_MS
+      ? held.verdict
+      : refused(REFUSED.failed);
+
+  const ask = Effect.fn("CodexVmCredential.ask")(function* (
+    renewals: HomeRenewals,
+    rejected: string | undefined,
+  ) {
+    // Another request may have asked while this one waited.
+    const before = yield* read;
+    const at = yield* Clock.currentTimeMillis;
+    const known = settled(renewals, before, rejected, at);
+    if (known !== undefined) return yield* answer(known, before);
+    if (closed) return refused(REFUSED.failed);
+    const due = renewalDue(renewals, before, rejected, at);
+    if (due !== undefined) {
+      const { account } = before;
+      const last = renewals.tried?.account === account ? renewals.tried : undefined;
+      renewals.tried = { account, at, forcedAt: due === "rejected" ? at : last?.forcedAt };
+    }
+    // Told to renew a login that it renews by itself, Codex would do it twice.
+    const answered = yield* input.askHost({ renew: due === "rejected" }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("The host's Codex could not be asked about its login for a VM", {
+          error: error._tag,
+        }).pipe(Effect.as(undefined)),
+      ),
+    );
+    const after = yield* read;
+    const now = yield* Clock.currentTimeMillis;
+    const { of, text } = after;
+    if (answered === undefined) {
+      const verdict = unconfirmed(after, now);
+      const since = verdict.type === "refused" ? now : (held?.at ?? now);
+      held = { of, text, verdict, at: since, until: now + VERDICT_MS.uncertain };
+      return yield* answer(verdict, after);
+    }
+    const verdict = Option.match(decodeHostFacts(answered), {
+      onNone: () => refused(REFUSED.failed),
+      onSome: (facts) => judge(facts, after.login, input.environment),
+    });
+    const allowed = verdict.type === "chatgpt" || verdict.type === "openAiKey";
+    const lasts = allowed
+      ? VERDICT_MS.allowed
+      : // Codex may have looked just before a sign-in.
+        text !== before.text
+        ? 0
+        : verdict.type === "refused"
+          ? VERDICT_MS.refused
+          : VERDICT_MS.uncertain;
+    held = { of, text, verdict, at: now, until: now + lasts };
+    return yield* answer(verdict, after);
   });
 
   return Effect.fn("CodexVmCredential.get")(function* ({
-    refresh,
+    rejected,
   }: {
-    readonly refresh: boolean;
+    /** The token that OpenAI refused. */
+    readonly rejected?: string | undefined;
   }): Effect.fn.Return<ProviderVmApiCredential | undefined> {
     if (input.environment.CODEX_ACCESS_TOKEN?.trim()) return refused(REFUSED.environment);
+    const renewals = yield* renewalsOf;
     const before = yield* read;
-    const rejected = refresh ? before.login?.tokens?.access_token : undefined;
-    const now = yield* settled(before, rejected);
-    if (now !== undefined) return now.credential;
-    return yield* asking.withPermits(1)(
-      Effect.gen(function* () {
-        // Another request may have asked while this one waited.
-        const current = yield* read;
-        const done = yield* settled(current, rejected);
-        if (done !== undefined) return done.credential;
-        // Without its folder there is no login, and Codex would not start.
-        if (!(yield* fs.exists(input.home).pipe(Effect.orElseSucceed(() => false)))) {
-          return undefined;
-        }
-        const at = yield* Clock.currentTimeMillis;
-        const accessToken = current.login?.tokens?.access_token;
-        const expiring = (current.expiresAt ?? Infinity) - at <= RENEWAL_WINDOW_MS;
-        if (accessToken !== undefined && (expiring || accessToken === rejected)) {
-          tried = { accessToken, at };
-        }
-        const facts = yield* (
-          input
-            // Told to renew a login that it renews by itself, Codex would do it twice.
-            .askHost({ renew: accessToken !== undefined && accessToken === rejected && !expiring })
-            .pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("The host's Codex could not be asked about its login for a VM", {
-                  error: error._tag,
-                }).pipe(Effect.as(undefined)),
-              ),
-            )
-        );
-        const after = yield* read;
-        const verdict =
-          facts === undefined
-            ? refused(REFUSED.failed)
-            : judge(facts, after.login, input.environment);
-        const lasts =
-          facts === undefined
-            ? VERDICT_MS.failed
-            : verdict.type === "refused"
-              ? VERDICT_MS.refused
-              : VERDICT_MS.allowed;
-        held = { of: after.of, verdict, until: (yield* Clock.currentTimeMillis) + lasts };
-        return yield* answer(verdict, after);
-      }),
+    if (!before.readable) return refused(REFUSED.unreadable);
+    const known = settled(renewals, before, rejected, yield* Clock.currentTimeMillis);
+    if (known !== undefined) return yield* answer(known, before);
+    // Without its folder there is no login, and Codex would not start.
+    if (!(yield* fs.exists(input.home).pipe(Effect.orElseSucceed(() => false)))) {
+      return undefined;
+    }
+    // In a fiber of its own, so that a guest which leaves or a turn that is stopped can't end it.
+    const asked = yield* ask(renewals, rejected).pipe(
+      renewals.asking.withPermits(1),
+      Effect.forkDetach,
     );
+    const answered = yield* Fiber.join(asked).pipe(Effect.timeoutOption(WAIT_LIMIT));
+    if (Option.isSome(answered)) return answered.value;
+    const after = yield* read;
+    return yield* answer(unconfirmed(after, yield* Clock.currentTimeMillis), after);
   });
 });
 

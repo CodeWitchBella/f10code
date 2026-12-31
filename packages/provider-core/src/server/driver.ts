@@ -98,10 +98,12 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   /**
    * The credential a VM thread's proxy injects for this instance; it never enters the guest.
-   * Undefined when the host has none. `refresh` renews a stored login through the provider's CLI.
+   * Undefined when the host has none. `refresh` renews a stored login through the provider's CLI;
+   * `rejected` is the token that the provider refused.
    */
   readonly vmApiCredential?: (input: {
     readonly refresh: boolean;
+    readonly rejected?: string;
   }) => Effect.Effect<ProviderVmApiCredential | undefined>;
   /**
    * The host folder holding the Claude Code config (`CLAUDE.md`, `skills/`, `plugins/`) whose

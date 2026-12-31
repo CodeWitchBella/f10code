@@ -310,13 +310,11 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
         allowlist: access.allowlist,
         downloadHosts: access.downloadHosts,
         credentials: hostCredentials(access.credentials),
-        providerCredential: ({ refresh }) =>
+        providerCredential: (asked) =>
           registry
             .getInstance(thread.providerInstanceId)
             .pipe(
-              Effect.flatMap(
-                (instance) => instance?.vmApiCredential?.({ refresh }) ?? Effect.undefined,
-              ),
+              Effect.flatMap((instance) => instance?.vmApiCredential?.(asked) ?? Effect.undefined),
             ),
         git: Option.match(project, {
           onNone: () => undefined,

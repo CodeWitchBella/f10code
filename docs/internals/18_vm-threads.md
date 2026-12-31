@@ -531,7 +531,9 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **The host's own Codex judges and renews its login**
   ([`CodexVmCredential.ts`](../../apps/server/src/provider/Drivers/CodexVmCredential.ts)). ChatGPT's
   refresh tokens work once, so a second spender signs the user out: T3 Code only reads the access
-  token, and asks a Codex started in `CODEX_HOME`, without a turn, to renew it. That Codex also says
+  token, and asks a Codex started in `CODEX_HOME`, without a turn, to renew it. Killing that Codex before
+  it has saved the new login signs the user out as well, so nobody who waits for it may end it, and a
+  server's stop waits for it. Instances with one home take turns: Codex's own lock covers only the saving. That Codex also says
   which login, endpoint, workspace routing and managed policy apply. A VM can't apply a policy or
   special routing, so those are refused with the reason, as is any setup the route doesn't cover;
   never fall back to plain ChatGPT. The kind of login fixes how the guest's app-server starts, so

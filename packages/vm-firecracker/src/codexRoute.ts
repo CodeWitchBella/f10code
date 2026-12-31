@@ -58,7 +58,7 @@ const CHANGED_LOGIN_MESSAGE =
 
 /**
  * The headers Codex's model requests are made of. Any other stays with the guest: whose account a
- * request is for, and where ChatGPT routes it, is the host's to say.
+ * request is for is the host's to say.
  */
 const FORWARDED_HEADERS: ReadonlySet<string> = new Set([
   "accept",
@@ -166,8 +166,8 @@ export const makeCodexRoute = Effect.fnUntraced(function* (options: {
       if (body === undefined) return yield* answerJson(response, 413, "The request is too large.");
       const policy = yield* options.policy(threadId);
       /** The host's login as it is now, or why there is none for this request. */
-      const loginNow = (refresh: boolean) =>
-        Effect.map(policy.providerCredential({ refresh }), (credential) => {
+      const loginNow = (asked: Parameters<typeof policy.providerCredential>[0]) =>
+        Effect.map(policy.providerCredential(asked), (credential) => {
           switch (credential?.type) {
             case "chatgpt":
             case "openAiKey":
@@ -180,7 +180,7 @@ export const makeCodexRoute = Effect.fnUntraced(function* (options: {
               return SIGNED_OUT_MESSAGE;
           }
         });
-      const credential = yield* loginNow(false);
+      const credential = yield* loginNow({ refresh: false });
       if (typeof credential === "string") return yield* answerJson(response, 403, credential);
       const path =
         request.method === "GET" ? `${target.pathname}${target.search}` : target.pathname;
@@ -200,7 +200,7 @@ export const makeCodexRoute = Effect.fnUntraced(function* (options: {
       let answer = yield* send(credential);
       // A 401 means the request was not processed, so it is safe to send again once.
       if (answer.statusCode === 401) {
-        const renewed = yield* loginNow(true);
+        const renewed = yield* loginNow({ refresh: true, rejected: secretOf(credential) });
         if (typeof renewed === "string") {
           answer.resume();
           return yield* answerJson(response, 403, renewed);
