@@ -69,7 +69,8 @@
     "vm:image": "node scripts/vm-image.ts",
     "vm:prove": "node scripts/vm-prove.ts",
     "vm:prove:acp": "node scripts/vm-prove/acp.ts",
-    "vm:prove:codex": "node scripts/vm-prove/codex.ts"
+    "vm:prove:codex": "node scripts/vm-prove/codex.ts",
+    "vm:try:copilot": "node scripts/vm-prove/acp-copilot.ts"
   },
   "devDependencies": {
     "@coderabbitai/config": "1.2.0",
