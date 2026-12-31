@@ -120,6 +120,8 @@ const appServers = (listing: string) =>
     .split("\n")
     .filter((line) => line.endsWith("/codex"));
 
+const COUNT_SESSIONS = "find ~/.codex/sessions -name '*.jsonl*' | wc -l";
+
 const commandsOf = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) => (item.type === "command_execution" ? [item.input] : []));
 const replyOf = (projection: OrchestrationV2ThreadProjection) =>
@@ -769,10 +771,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
       const { agents: newAgents, sessions } = yield* inGuest(second.threadId, (terminal) =>
         Effect.all({
           agents: terminal.shell(AGENT_PROCESSES, "Codex's processes"),
-          sessions: terminal.shell(
-            "find ~/.codex/sessions -name '*.jsonl*' | wc -l",
-            "Codex's history",
-          ),
+          sessions: terminal.shell(COUNT_SESSIONS, "Codex's history"),
         }),
       );
       checks.push(
@@ -882,6 +881,27 @@ const prove = Effect.fn("vmProve.codex")(function* (
             forgedItems.includes("vm-prove-control") &&
             !forgedItems.includes("codex_apps"),
           `${forged.summary}; tools shown: ${forgedItems.slice(0, 300)}`,
+        ),
+      );
+      const loadsBefore = yield* inGuest(second.threadId, (terminal) =>
+        terminal.shell(
+          `${COUNT_SESSIONS}; touch /tmp/end-on-resume; ${killCodex}`,
+          "the order to end while loading",
+        ),
+      );
+      const endedLoading = yield* turn(second.threadId, shellTurn(`${nonce}-ended-loading`));
+      const loadsAfter = yield* inGuest(second.threadId, (terminal) =>
+        terminal.shell(`${COUNT_SESSIONS}; ls /tmp/end-on-resume 2>&1`, "Codex's history"),
+      );
+      checks.push(
+        check(
+          "10 hostile guest",
+          "A thread whose Codex ends as it loads goes on in a new one, in the same Codex thread",
+          endedLoading.completed &&
+            endedLoading.requests.length > 0 &&
+            loadsAfter.trim().split("\n")[0] === loadsBefore.trim().split("\n")[0] &&
+            loadsAfter.includes("No such file"),
+          `${endedLoading.summary}; Codex threads in the guest: ${loadsBefore.trim()}, then ${loadsAfter.trim()}`,
         ),
       );
       yield* inGuest(second.threadId, (terminal) =>
@@ -1114,22 +1134,28 @@ const prove = Effect.fn("vmProve.codex")(function* (
 
       const key = openAi.apiToken("key");
       yield* signIn(yield* encodeJson({ auth_mode: "apikey", OPENAI_API_KEY: key }));
+      const countSessions = inGuest(first.threadId, (terminal) =>
+        terminal.shell(COUNT_SESSIONS, "Codex's history"),
+      );
+      const sessionsBefore = yield* countSessions;
       const restarted = yield* turn(first.threadId, shellTurn(`${nonce}-key`));
       const withKey = yield* turn(first.threadId, shellTurn(`${nonce}-key`));
+      const sessionsAfter = yield* countSessions;
       const keySearch = yield* turn(first.threadId, search);
       checks.push(
         check(
           "11 logins",
-          "With an API key instead, Codex says it restarts, then goes on with OpenAI's API",
+          "With an API key instead, Codex says it restarts, then goes on with OpenAI's API in the same Codex thread",
           restarted.requests.length === 0 &&
             restarted.error.includes("another kind") &&
             withKey.completed &&
+            sessionsAfter === sessionsBefore &&
             withKey.logins === "POST /v1/responses as key" &&
             keySearch.completed &&
             openAi.seen.some(
               ({ asked, login }) => asked === "POST /v1/alpha/search" && login === "key",
             ),
-          `${restarted.error}; then ${withKey.logins}: ${withKey.summary}; search: ${keySearch.summary}`,
+          `${restarted.error}; then ${withKey.logins}: ${withKey.summary}; search: ${keySearch.summary}; Codex threads in the guest: ${sessionsBefore.trim()}, then ${sessionsAfter.trim()}`,
         ),
       );
 

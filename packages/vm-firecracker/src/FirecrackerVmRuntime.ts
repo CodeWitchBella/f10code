@@ -2765,6 +2765,29 @@ const make = Effect.gen(function* () {
         Effect.andThen(child.ended),
         Effect.map((ended) => !ended),
       ),
+      stillRuns: Effect.gen(function* () {
+        if (yield* child.ended) return false;
+        const pid = yield* child.session;
+        const { vm } = entry;
+        if (pid === undefined || vm === undefined) return true;
+        const { exitCode } = yield* runGuest(
+          entry,
+          vm,
+          { command: ["/usr/bin/test", "-d", `/proc/${pid}`], cwd: "/" },
+          Stream.empty,
+          "exec",
+        );
+        if (exitCode !== 1) return true;
+        // Ends what it left in its session, as closing it would.
+        yield* child.signal("SIGKILL").pipe(Effect.ignore);
+        yield* child.lose;
+        return false;
+      }).pipe(
+        Effect.orElseSucceed(() => true),
+        Effect.timeoutOption("5 seconds"),
+        Effect.map(Option.getOrElse(() => true)),
+        provideHost,
+      ),
       idle: idlePersistent(entry, persistent).pipe(provideHost),
     } satisfies VmPersistentProcess;
   });

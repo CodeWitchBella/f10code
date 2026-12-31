@@ -27,7 +27,7 @@ export const GUEST_CODEX_HOME = `${VM_GUEST_HOME}/.codex`;
 export class CodexVmRefusedError extends Schema.TaggedError<CodexVmRefusedError>()(
   "CodexVmRefusedError",
   {
-    reason: Schema.Literals(["attachments", "host", "signedOut", "loginChanged", "login"]),
+    reason: Schema.Literals(["attachments", "host", "signedOut", "loginChanged", "login", "ended"]),
     /** Why the host's login can't be used, for `login`. */
     detail: Schema.optionalKey(Schema.String),
     cause: Schema.optionalKey(Schema.Defect()),
@@ -41,6 +41,8 @@ export class CodexVmRefusedError extends Schema.TaggedError<CodexVmRefusedError>
         return "T3 Code could not copy this message's attachments into the thread's VM. Send the message again.";
       case "loginChanged":
         return "The T3 Code host has another kind of Codex login now, so Codex restarts in this VM. Send the message again.";
+      case "ended":
+        return "Codex ended in this thread's VM. Send the message again.";
       case "login":
         return this.detail ?? "Codex's login on the T3 Code host can't be used in a VM thread.";
       case "signedOut":

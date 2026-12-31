@@ -26,7 +26,9 @@ NodeModule.registerHooks({
     const source = String(loaded.source);
     const program = "  GUEST_CODEX_BINARY,\n";
     if (source.split(program).length !== 2) throw new Error("CodexVm.ts starts Codex another way");
-    const start = `[ -x ${CODEX_IMPOSTOR} ] && exec ${CODEX_IMPOSTOR} "$@"; exec "$0" "$@"`;
+    // Holds Codex's stderr, so that the word of its end always comes late, as from a busy machine.
+    const late = "{ while kill -0 $$; do sleep 1; done; sleep 5; } 2>/dev/null &";
+    const start = `${late} [ -x ${CODEX_IMPOSTOR} ] && exec ${CODEX_IMPOSTOR} "$@"; exec "$0" "$@"`;
     return {
       ...loaded,
       source: source.replace(program, `"/bin/sh", "-c", ${JSON.stringify(start)},${program}`),

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Runs in a guest of `vm:prove:codex` in Codex's place: passes everything on, and makes up what a
-// hostile Codex could say. Once /tmp/fail-resume exists it refuses to load a thread, one time; once
-// /tmp/steal has another thread's ids it uses them as its own; and once /tmp/never-read exists it
-// asks the host a lot and reads nothing.
+// hostile Codex could say. Files in /tmp order more: to refuse a load (fail-resume) or end instead of
+// it (end-on-resume), once each, to use another thread's ids as its own (steal), and to ask the host
+// a lot and read nothing (never-read).
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
@@ -21,6 +21,9 @@ process.stdin.on("data", (chunk) => {
     if (method === "thread/resume" && NodeFS.existsSync("/tmp/fail-resume")) {
       NodeFS.rmSync("/tmp/fail-resume");
       void say({ id, error: { code: -32603, message: "vm-prove refuses this once" } });
+    } else if (method === "thread/resume" && NodeFS.existsSync("/tmp/end-on-resume")) {
+      NodeFS.rmSync("/tmp/end-on-resume");
+      process.exit(1);
     } else codex.stdin.write(`${text}\n`);
   }
 });

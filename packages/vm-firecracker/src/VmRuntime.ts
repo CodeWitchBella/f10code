@@ -160,6 +160,12 @@ export interface VmPersistentProcess extends VmProcess {
    */
   readonly wake: Effect.Effect<boolean, VmCommandError>;
   /**
+   * Asks a running guest whether it still has the process, and ends one it doesn't as lost. Its own
+   * exit comes later, and only once nothing else in the guest holds its output open. True when the
+   * guest doesn't answer.
+   */
+  readonly stillRuns: Effect.Effect<boolean>;
+  /**
    * Its owner is idle: the process stops holding the VM running, and the VM hibernates now
    * unless something else holds it. A write restores the VM without holding it.
    */

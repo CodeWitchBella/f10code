@@ -30,6 +30,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
@@ -101,6 +102,10 @@ interface CodexVmSessionState {
         ) => Effect.Effect<void, CodexVmRefusedError>;
         /** The thread was loaded with other MCP servers of the user's than it may use now. */
         readonly hasOtherServers: Effect.Effect<boolean>;
+        /** Ends Codex, so that `hasEnded` waits for that. */
+        readonly end: Effect.Effect<void>;
+        /** Whether its Codex ended, also before the guest's word of it arrives here. */
+        readonly hasEnded: Effect.Effect<boolean>;
         /** Lets the VM hibernate once Codex has answered everything. */
         readonly sleep: Effect.Effect<void>;
       }
@@ -529,6 +534,7 @@ const makeOpenInVm = Effect.gen(function* () {
         ),
       );
       let loadedServers = yield* userServers;
+      let ending = false;
       const files = new Map<string, string>();
       session.started = {
         process,
@@ -558,6 +564,21 @@ const makeOpenInVm = Effect.gen(function* () {
           Effect.mapError((cause) => new CodexVmRefusedError({ reason: "attachments", cause })),
         ),
         hasOtherServers: Effect.map(userServers, (names) => names !== loadedServers),
+        end: Effect.suspend(() => {
+          ending = true;
+          return Effect.ignore(process.kill());
+        }),
+        hasEnded: Effect.gen(function* () {
+          if (ending) {
+            yield* Effect.ignore(process.kill("SIGKILL"));
+            yield* process.exitCode.pipe(Effect.timeoutOption("2 seconds"));
+          }
+          return !(yield* awake.during("process", process.stillRuns));
+        }).pipe(
+          // It ended before it could be asked.
+          Effect.catchTags({ CodexAppServerRequestError: () => Effect.succeed(true) }),
+          Effect.orElseSucceed(() => false),
+        ),
         // Work can go on after the turn ended, such as a subagent's.
         sleep: Effect.andThen(saveHistory, awake.sleep),
       };
@@ -624,6 +645,9 @@ const capabilitiesInVm = (
 
 type Adapter = ProviderAdapter.ProviderAdapter["Service"];
 
+/** Releasing a session whose app-server ended takes a moment. After this, the message goes on in it. */
+const RELEASE_TIMEOUT = "10 seconds";
+
 const adapterInVm = (
   adapter: Adapter,
   credential: ProviderInstance["vmApiCredential"],
@@ -645,14 +669,16 @@ const adapterInVm = (
         hostLogin: hostLogin(credential),
         started: undefined,
       };
+      const released = yield* Deferred.make<void>();
       const runtime = yield* adapter
         .openSession(input)
         .pipe(Effect.provideService(CodexVmSession, session));
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           for (const [id, open] of sessions) if (open === session) sessions.delete(id);
-        }),
+        }).pipe(Effect.andThen(Deferred.succeed(released, undefined))),
       );
+      const hasEnded = Effect.suspend(() => session.started?.hasEnded ?? Effect.succeed(false));
       const stage = ({ message }: Pick<ProviderAdapter.ProviderAdapterTurnInput, "message">) =>
         Effect.suspend(() => session.started?.stage(message.attachments) ?? Effect.void);
       const prepareTurn = Effect.fnUntraced(function* (
@@ -662,7 +688,7 @@ const adapterInVm = (
         // Codex reads what kind of login it has only at its start.
         const login = yield* session.hostLogin;
         if (session.started !== undefined && session.started.login !== login) {
-          yield* session.started.process.kill().pipe(Effect.ignore);
+          yield* session.started.end;
           return yield* new CodexVmRefusedError({ reason: "loginChanged" });
         }
         yield* stage(turn);
@@ -683,6 +709,32 @@ const adapterInVm = (
       const { uploadFeedback: _uploadFeedback, ...rest } = runtime;
       return {
         ...rest,
+        // Asked before each message gets this session. Upstream releases one whose app-server ended,
+        // so the message waits for that and opens a new one, which loads the same Codex thread.
+        programReplaced: Effect.gen(function* () {
+          if (!(yield* hasEnded)) return false;
+          return Option.isSome(
+            yield* Deferred.await(released).pipe(Effect.timeoutOption(RELEASE_TIMEOUT)),
+          );
+        }),
+        // Any other failure would have upstream leave the thread's Codex thread for an empty one.
+        resumeThread: (thread) =>
+          runtime.resumeThread(thread).pipe(
+            Effect.catch((cause) =>
+              Effect.flatMap(hasEnded, (ended) =>
+                Effect.fail(
+                  ended
+                    ? new ProviderAdapter.ProviderAdapterThreadInUseError({
+                        driver: CODEX_DRIVER_KIND,
+                        providerThreadId: thread.providerThread.id,
+                        detail: new CodexVmRefusedError({ reason: "ended" }).message,
+                        cause,
+                      })
+                    : cause,
+                ),
+              ),
+            ),
+          ),
         startTurn: (turn) =>
           prepareTurn(turn).pipe(
             Effect.mapError(

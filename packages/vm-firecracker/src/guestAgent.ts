@@ -398,6 +398,8 @@ export interface GuestAgentDetachable {
   readonly exit: Effect.Effect<GuestExit>;
   readonly ended: Effect.Effect<boolean>;
   readonly attached: Effect.Effect<boolean>;
+  /** Its session id in the guest; undefined until it started. */
+  readonly session: Effect.Effect<number | undefined>;
   /** Drops its connection, leaving the process running in the guest, as a restore would. */
   readonly detach: Effect.Effect<void>;
   /**
@@ -582,6 +584,7 @@ export const openDetachable = Effect.fn("GuestAgent.openDetachable")(function* (
     exit: Deferred.await(exit),
     ended: Deferred.isDone(exit),
     attached: Effect.sync(() => current !== undefined),
+    session: Effect.sync(() => session),
     detach: detach.pipe(lock.withPermit),
     reattach: Effect.fn("GuestAgent.reattach")(
       function* (next: GuestAgentTarget) {

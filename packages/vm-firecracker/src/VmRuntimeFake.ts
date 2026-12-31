@@ -209,6 +209,7 @@ export const layer = (
           }).pipe(
             Effect.mapError((cause) => new VmCommandError({ vmId, operation: "spawn", cause })),
           ),
+          stillRuns: Effect.map(Deferred.isDone(exited), (ended) => !ended),
           idle: record({ type: "idle", vmId }),
         };
       });

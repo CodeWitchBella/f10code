@@ -1146,6 +1146,11 @@ memory then belongs to one moment of its data disk.
   non-hibernating stop ends it, and so does an agent restart, so the agent's unit kills
   everything it started. A server stop kills guest sessions after `sync`, before the
   snapshot, because restart recovery re-runs interrupted turns.
+- **A persistent process can be gone before the host hears of it.** The guest agent reports an exit once
+  nothing else holds the process's output, and a busy machine adds to that. So a message that reuses an
+  open session first asks the guest (`stillRuns`): sent into a dead process, it fails, or upstream gives
+  up the agent's own conversation for an empty one. Nothing was prompted by then, so opening a new
+  process repeats nothing.
 - **A restore keeps the boot's config and reopens its files by path.** Each boot records what it
   ran over ([`hibernationInputs.ts`](../../packages/vm-firecracker/src/hibernationInputs.ts)), and
   a different input cold-boots. A new drive, boot argument, or machine setting goes into that
