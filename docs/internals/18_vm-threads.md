@@ -308,7 +308,12 @@ such an agent runs in a VM of its own, one for each provider instance, and works
 - **OpenCode's rules are where nothing beats them.** It reads `/etc/opencode` as an administrator's config, above an account's, the
   environment's, a home's and a project's, so its process gets an `/etc` of its own with the read-only drive there
   ([`AcpVmOpenCode.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVmOpenCode.ts)). Settings are merged, not replaced: the default agent and
-  the rules of each agent that can be picked are set there too, or another file could give one of them more.
+  the rules of each agent that can be picked are set there too, or another file could give one of them more. OpenCode's plugins that let a
+  file add a command or a local MCP server are off, since both can run a program beside the sign-in. **Two ways stay open to whoever writes
+  such a file:** a provider's `package`, which is code, and an `identities` command. Nothing in our VM writes one, but a sign-in can bring
+  settings of its own: OpenCode's Console brings providers with packages, a `https://` origin a whole file. Offer neither before that is closed.
+- **Nothing works on after its turn.** An agent's typed command can end its turn at once and go on, where T3 Code sees no tool call and
+  Stop does nothing. So the wire refuses those that the recipe doesn't name (`commands`).
 - **The project's instructions are text from its VM,** marked as the project's. The agent's own search for such files is off: it would look in
   the wrong VM.
 - **The VM doesn't say which thread is asking.** Its threads share it, so each process has a token, which the proxy takes

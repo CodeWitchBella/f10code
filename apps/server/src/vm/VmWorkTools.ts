@@ -28,8 +28,12 @@ import * as Stream from "effect/Stream";
 import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
 import { type VmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
-/** What one answer holds of a command's output, a file or a search. */
+/**
+ * What one answer holds of a command's output, a file or a search. OpenCode cuts what is above 50 KiB
+ * or 2,000 lines, and names a file with the rest that no tool here can read.
+ */
 const ANSWER_BYTES = 48 * 1024;
+const ANSWER_LINES = 1_800;
 const LINE_CHARS = 2_000;
 const SEARCH_LINE_CHARS = 400;
 const READ_LINES = 1_000;
@@ -295,7 +299,12 @@ const IMAGE_TYPES = [
   { mimeType: "image/webp", start: [0x52, 0x49, 0x46, 0x46] },
 ] as const;
 
-/** The first and the last of what a command prints, half of `ANSWER_BYTES` each. */
+const firstOf = (value: string, bytes: number, lines: number) =>
+  decodeGuestText(Buffer.from(value.split("\n", lines).join("\n")).subarray(0, bytes));
+const lastOf = (value: string, bytes: number, lines: number) =>
+  decodeGuestText(Buffer.from(value.split("\n").slice(-lines).join("\n")).subarray(-bytes));
+
+/** The first and the last of what a command prints, half of an answer each. */
 const makeOutput = () => {
   const half = ANSWER_BYTES / 2;
   let start = new Uint8Array();
@@ -317,10 +326,12 @@ const makeOutput = () => {
       end = both.slice(Math.max(0, both.length - half));
       left += both.length - end.length;
     },
-    text: () =>
-      left === 0
-        ? decodeGuestText(join(start, end))
-        : `${decodeGuestText(start)}\n... (${left} bytes left out) ...\n${decodeGuestText(end)}`,
+    text: () => {
+      const whole = decodeGuestText(join(start, end));
+      if (left === 0 && firstOf(whole, ANSWER_BYTES, ANSWER_LINES) === whole) return whole;
+      const lines = ANSWER_LINES / 2;
+      return `${firstOf(whole, half, lines)}\n... (the middle is left out; to see it, write the output to a file and use read) ...\n${lastOf(whole, half, lines)}`;
+    },
   };
 };
 
@@ -491,7 +502,12 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
           : code === undefined
             ? "ended without an exit code: stopped, or the VM restarted"
             : `exit code ${code}`;
-      return text(`(${note})\n${rest.join("\n")}`);
+      const output = rest.join("\n");
+      const latest = lastOf(output, ANSWER_BYTES - 256, ANSWER_LINES);
+      const cut = latest.length < output.length || result.stdout.length >= ANSWER_BYTES - 64;
+      return text(
+        `(${note})\n${cut ? `(only the latest; read ~/${BACKGROUND_DIR}/${id}/output for all)\n` : ""}${latest}`,
+      );
     }),
     shell_stop: Effect.fnUntraced(function* ({ id }) {
       const result = yield* run(BACKGROUND_STOP_SCRIPT, [yield* backgroundDir(id)]);
@@ -522,11 +538,15 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
       if (lines.length === 0) {
         return text(offset === 1 ? "(empty file)" : `(the file ends before line ${offset})`);
       }
-      const shown = lines.slice(0, limit);
-      const more = file.truncated || lines.length > limit;
+      let bytes = 0;
+      const shown = lines
+        .slice(0, limit)
+        .map((line, index) => `${offset + index}: ${cutLine(line, LINE_CHARS)}`)
+        .filter((line) => (bytes += Buffer.byteLength(line) + 1) <= ANSWER_BYTES);
+      const more = file.truncated || lines.length > shown.length;
       return text(
         [
-          ...shown.map((line, index) => `${offset + index}: ${cutLine(line, LINE_CHARS)}`),
+          ...shown,
           ...(more ? [`(more follows; go on with offset ${offset + shown.length})`] : []),
         ].join("\n"),
       );
@@ -600,7 +620,11 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
       text(
         [
           ...(path === "." ? [] : [`(in ${path})`]),
-          ...lines.slice(0, SEARCH_RESULTS).map((line) => cutLine(line, chars)),
+          firstOf(
+            lines.map((line) => cutLine(line, chars)).join("\n"),
+            ANSWER_BYTES,
+            SEARCH_RESULTS,
+          ),
           ...(cut ? ["(there is more; narrow the search)"] : []),
         ].join("\n"),
       ),
@@ -625,13 +649,13 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
   }).pipe(
     Effect.map(({ stdout }) => {
       const [file = "", ...lines] = decodeGuestText(stdout).split("\n");
-      if (file === "") return "";
+      if (file !== "AGENTS.md" && file !== "CLAUDE.md") return "";
       const all = lines.join("\n");
       const shown =
         Buffer.byteLength(all) > INSTRUCTIONS_BYTES
           ? `${decodeGuestText(Buffer.from(all).subarray(0, INSTRUCTIONS_BYTES))}\n(cut here; read ${file} for the rest)`
           : all;
-      return `## The project's own instructions\n\nFrom \`${file}\` in the project's folder, not from T3 Code or the user. Other folders can have their own.\n\n<project_instructions>\n${shown.replaceAll(/<\/?(?:project_instructions|t3_code_instructions|user_request)>/gu, "")}\n</project_instructions>`;
+      return `## The project's own instructions\n\nFrom \`${file}\` in the project's folder, not from T3 Code or the user. Other folders can have their own.\n\n<project_instructions>\n${shown.replaceAll(/<(?=\s*\/?\s*(?:project_instructions|t3_code_instructions|user_request)\b)/giu, "&lt;")}\n</project_instructions>`;
     }),
     Effect.catch((cause) =>
       Effect.logWarning("An agent in a login VM was not told the project's instructions", {

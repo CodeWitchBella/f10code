@@ -157,8 +157,9 @@ export const makeLoginToolCalls = (
   });
 
   /**
-   * Whether a call is of a tool that the agent doesn't have. It fails at once, which only its end
-   * says, so nothing is shown until then. Any other word of it is of a tool that runs.
+   * Whether a call is of a tool that the agent doesn't have, or never got to start: Stop, a lost
+   * connection or cut-off arguments can end one before. Only its end says so, so nothing is shown
+   * until then. Any other word of it is of a tool that runs.
    */
   const isUnknown = Effect.fnUntraced(function* (key: string, call: Fields) {
     const before = call.sessionUpdate === "tool_call" ? undefined : unknown.get(key);
@@ -168,12 +169,12 @@ export const makeLoginToolCalls = (
     }
     unknown.delete(key);
     const said = answerText(textContent(call.content));
+    const started = before?.started === true || call.status === "in_progress";
     if (isOpen(call.status) && said === "" && unknown.size < MAX_CALLS) {
-      const started = before?.started === true || call.status === "in_progress";
       unknown.set(key, { name, started });
       return true;
     }
-    if (call.status === "failed" && neverRan(said)) return true;
+    if (call.status === "failed" && (!started || neverRan(said))) return true;
     return yield* foreign(name);
   });
 

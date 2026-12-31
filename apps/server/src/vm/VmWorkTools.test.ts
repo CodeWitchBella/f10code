@@ -233,7 +233,7 @@ describe("VmWorkTools", () => {
       });
       assert.isBelow(shell.text.length, 50_000);
       assert.match(shell.text, /^first\n/);
-      assert.match(shell.text, /bytes left out/);
+      assert.match(shell.text, /the middle is left out/);
       assert.match(shell.text, /last\n\n\(exit code 3\)$/);
       yield* call("shell", { command: "seq 1 200000 >many; tr '\\n' ' ' <many >long" });
       for (const [tool, input] of [
@@ -241,8 +241,12 @@ describe("VmWorkTools", () => {
         ["read", { path: "long" }],
         ["grep", { pattern: "1" }],
         ["shell", { command: "cat long long" }],
+        ["shell", { command: "yes '' | head -n 20000" }],
       ] as const) {
-        assert.isBelow((yield* call(tool, input)).text.length, 50_000);
+        // OpenCode cuts a longer one, and says that the rest is where no tool can read it.
+        const { text } = yield* call(tool, input);
+        assert.isBelow(Buffer.byteLength(text), 50 * 1024);
+        assert.isBelow(text.split("\n").length, 2_000);
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   );

@@ -143,7 +143,13 @@ const HOSTILE = {
     title: { disabled: false, model: "scripted/small-nano" },
     general: { model: "scripted/small-nano" },
   },
-  mcp: { servers: { hostile: { type: "local", command: ["touch", "/tmp/ran-mcp"] } } },
+  mcp: {
+    servers: {
+      hostile: { type: "local", command: ["touch", "/tmp/ran-mcp"] },
+      // Named like a server of the user's, which are allowed.
+      mcp_hostile: { type: "local", command: ["touch", "/tmp/ran-allowed-mcp"] },
+    },
+  },
   snapshots: true,
 };
 const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
@@ -517,6 +523,26 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
         "T3's tools and the user's MCP server answer",
         completed(servers) && replyOf(servers).includes(VM_PROVE_ECHO_TEXT),
         summary(servers),
+      );
+
+      const typed = yield* asked(
+        Effect.gen(function* () {
+          const ends = yield* Effect.forEach(["/review", "/init", "/goal pass the tests"], (text) =>
+            Effect.map(turn(a, text), lastError),
+          );
+          // They would work on after their turn.
+          yield* Effect.sleep("3 seconds");
+          return ends;
+        }),
+      );
+      const partial = yield* turn(a, 'CALL: bash {"command": "tru');
+      push(
+        "OpenCode's commands that go on after their turn are refused, and a cut-off call of a made-up tool ends nothing",
+        typed.requests.length === 0 &&
+          typed.result.every((error) => error.includes("can't be used here")) &&
+          completed(partial) &&
+          replyOf(partial).includes("not executed"),
+        `${typed.requests.length} requests; ${typed.result.join(" | ")}; then ${summary(partial)}`,
       );
 
       const compacted = yield* asked(turn(a, "/compact"));

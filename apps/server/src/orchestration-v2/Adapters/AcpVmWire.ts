@@ -113,6 +113,7 @@ interface AcpVmWireOptions {
     readonly stopCalls: Effect.Effect<void>;
     /** What the project tells agents, from its files in the thread's VM. */
     readonly projectInstructions: Effect.Effect<string>;
+    readonly commands: VmLoginRecipe["commands"];
     readonly explain: VmLoginRecipe["explain"];
     readonly notice: VmLoginRecipe["notice"];
     /** Before the client learns that a prompt was answered. */
@@ -173,6 +174,18 @@ const guestInstructions = (text: string, hasTools: boolean, atLogin: string | un
 
 const opensWithInstructions = (block: unknown) =>
   Predicate.hasProperty(block, "text") && String(block.text).startsWith(PROMPT_OPEN);
+
+/** The agent's command that a prompt is, if it is one. */
+const typedCommand = (params: unknown) =>
+  Predicate.hasProperty(params, "prompt") && Array.isArray(params.prompt)
+    ? params.prompt
+        .map((block) =>
+          Predicate.hasProperty(block, "text")
+            ? /^\s*\/([^\s/]+)(?:\s|$)/u.exec(String(block.text))?.[1]
+            : undefined,
+        )
+        .find((name) => name !== undefined)
+    : undefined;
 
 /** A client's capabilities, without what would have the agent work through the host. */
 const guestCapabilities = (capabilities: unknown) => ({
@@ -440,6 +453,11 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
           ? { error: { code: error.code, message: "T3 Code could not answer this." } }
           : { result };
         return { on: message({ id, ...answer }), holds: false };
+      }
+      const command = method === "session/prompt" ? typedCommand(params) : undefined;
+      if (command !== undefined && options.login?.commands?.has(command) === false) {
+        const why = `The command /${command} can't be used here, because it would go on after its turn has ended. To send it as text, write something before it.`;
+        return { back: refusal(id, INVALID_PARAMS, why), holds: false };
       }
       const allowed = TO_GUEST.has(method)
         ? yield* guestParams(method, Predicate.isObject(params) ? params : {})

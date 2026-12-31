@@ -240,6 +240,7 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
       calls: makeLoginToolCalls(recipe, place.folder),
       stopCalls: work.stopCalls,
       projectInstructions: work.projectInstructions,
+      commands: recipe.commands,
       explain: recipe.explain,
       notice: recipe.notice,
       // Its VM can end without a shutdown, and what an agent just wrote is on no disk yet.

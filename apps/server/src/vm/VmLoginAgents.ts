@@ -30,9 +30,12 @@ export interface VmLoginRecipe {
   ) => { readonly server: string; readonly tool: string } | undefined;
   /**
    * Whether a failed call's answer says that the agent has no such tool, so that nothing ran. Models
-   * make such calls up. Without it, the first word of one ends the agent.
+   * make such calls up. Only for an agent that says `in_progress` before a tool starts. Without it,
+   * the first word of one ends the agent.
    */
   readonly neverRan?: (answer: string) => boolean;
+  /** Its commands that end with their turn. All others are refused; without it, none is. */
+  readonly commands?: ReadonlySet<string>;
   /** An error of the agent's in words for its user, where its own don't do. */
   readonly explain?: (error: {
     readonly code: unknown;

@@ -639,6 +639,7 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
           calls,
           stopCalls: Effect.void,
           projectInstructions: Effect.succeed(""),
+          commands: undefined,
           explain: undefined,
           notice: undefined,
           afterPrompt: Effect.void,
@@ -699,10 +700,16 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         "goes on",
       );
       assert.equal(yield* outcome("work_shell", running), "goes on");
+      // The user pressed Stop, or the arguments were cut off, before it could start.
+      assert.equal(
+        yield* outcome("shell", { status: "failed", text: "Tool execution interrupted" }),
+        "goes on",
+      );
       for (const updates of [
         [running, { status: "completed", text: noTool("shell") }],
         [running, { status: "failed", text: `cat: secret\n${noTool("shell")}` }],
         [running, { status: "in_progress", text: "secret" }],
+        [running, { status: "failed", text: "Tool execution interrupted" }],
         [running],
       ]) {
         assert.equal(yield* outcome("shell", ...updates), alarm);

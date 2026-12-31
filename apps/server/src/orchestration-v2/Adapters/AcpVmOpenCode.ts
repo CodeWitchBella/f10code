@@ -38,6 +38,12 @@ const CONFIG = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
     // T3 Code makes its own titles, and this would ask another model than the thread's.
     title: { disabled: true },
   },
+  // Settings of other files are added to these. Without these plugins none can add a local MCP
+  // server or a command, whose template can run a program. Commands and the memory would also work on
+  // after a turn. A provider's package and a token command can't be turned off here.
+  plugins: ["config.command", "config.mcp", "command", "goal", "home-memory"].map(
+    (plugin) => `-opencode.${plugin}`,
+  ),
   policies: [
     rule("deny", "tool.use"),
     ...TOOLS.map((tool) => rule("allow", "tool.use", tool)),
@@ -159,16 +165,13 @@ const notice: VmLoginRecipe["notice"] = (update) => {
 // It can name another tool than the model did, as `shell` for `bash`.
 const NO_SUCH_TOOL =
   /^No tool named "[^"\n]*" is currently available\. Please use a tool from the available tool list\.$/u;
-const NEVER_RAN: ReadonlySet<string> = new Set([
-  "The tool input could not be parsed as JSON, so the call was not executed. Reissue the call with valid JSON arguments.",
-  "The tool call was not executed because the output token limit (stop reason: length) was reached before you could complete the arguments. Break large payloads into smaller tool calls and reissue the call with complete arguments.",
-]);
 
 export const openCodeRecipe = {
   command: COMMAND,
   env: ENV,
   toolOf,
-  neverRan: (answer) => NEVER_RAN.has(answer) || NO_SUCH_TOOL.test(answer),
+  neverRan: (answer) => NO_SUCH_TOOL.test(answer),
+  commands: new Set(["compact"]),
   explain,
   notice,
 } satisfies Omit<VmLoginRecipe, "drive" | "hosts">;
