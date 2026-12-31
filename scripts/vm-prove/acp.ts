@@ -5,6 +5,8 @@
  * agent in a guest. `acp-agent.mjs`, which does as told, shows where the agent runs, what it is told
  * and what a hostile one can do. No agent signs in or asks a model. Exits like `vm:prove --strict`.
  */
+import * as NodeSqlite from "node:sqlite";
+
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -61,6 +63,7 @@ import {
 } from "./turns.ts";
 
 const AGENT = ProviderInstanceId.make("acp_agent");
+const COUNTING = ProviderInstanceId.make("acp_counting");
 const REPLAY = ProviderInstanceId.make("acp_replay");
 const REPLAY_V2 = ProviderInstanceId.make("acp_replay_v2");
 const REGISTRY = ProviderInstanceId.make("acp_registry");
@@ -84,6 +87,28 @@ const completed = (projection: OrchestrationV2ThreadProjection) =>
 const lastError = (projection: OrchestrationV2ThreadProjection) =>
   errorsOf(projection).at(-1) ?? "";
 const bootIn = (text: string) => /[0-9a-f]{8}-[0-9a-f-]{27}/u.exec(text)?.[0];
+
+/** What the server of `base` still has to do, by its kind. */
+const unfinishedWork = Effect.fn("vmProve.unfinishedWork")(function* (base: string) {
+  const path = yield* Path.Path;
+  return yield* Effect.sync(() => {
+    const database = new NodeSqlite.DatabaseSync(path.join(base, "userdata", "statev2.sqlite"), {
+      readOnly: true,
+      timeout: 5_000,
+    });
+    try {
+      return database
+        .prepare(
+          `SELECT effect_type FROM orchestration_v2_effect_outbox
+           WHERE status IN ('pending', 'running')`,
+        )
+        .all()
+        .map((row) => String(row.effect_type));
+    } finally {
+      database.close();
+    }
+  });
+});
 
 const prove = Effect.fn("vmProve.acp")(function* (
   options: { readonly images: Option.Option<string>; readonly logs: Option.Option<string> },
@@ -136,6 +161,7 @@ const prove = Effect.fn("vmProve.acp")(function* (
     yield* encodeJson({
       providerInstances: {
         [AGENT]: inWorkspace(`${VM_GUEST_WORKSPACE}/acp-agent.mjs`),
+        [COUNTING]: inWorkspace(`${VM_GUEST_WORKSPACE}/acp-agent.mjs`, "--count"),
         [REPLAY]: inWorkspace(`${VM_GUEST_WORKSPACE}/${REPLAY_SCRIPT}`),
         [REPLAY_V2]: inWorkspace(`${VM_GUEST_WORKSPACE}/${REPLAY_SCRIPT}`, "--acp-v2"),
         [REGISTRY]: instance({ source: "registry", agentId: "opencode" }),
@@ -346,6 +372,44 @@ const prove = Effect.fn("vmProve.acp")(function* (
             boots[0] !== boots[1] &&
             saidBy(first.projection).session !== saidBy(second.projection).session,
           `boots: ${boots.join(", ")}`,
+        ),
+      );
+      // Both agents count from one: the same ids, for two threads of one provider instance.
+      const counted = yield* Effect.forEach([1, 2], (number) =>
+        launch(shell(`${nonce}-counted-${number}`), { instanceId: COUNTING }),
+      );
+      const countedAgain = yield* Effect.forEach(counted, ({ threadId }, index) =>
+        turn(threadId, shell(`${nonce}-again-${index + 1}`)),
+      );
+      const records = yield* Effect.forEach(counted, ({ threadId }) =>
+        client["orchestration.getThreadProjection"]({ threadId }),
+      );
+      const recordIds = records.map(({ turnItems, messages, providerTurns, providerThreads }) =>
+        [turnItems, messages, providerTurns, providerThreads].flatMap((of) =>
+          of.map(({ id }) => String(id)),
+        ),
+      );
+      const sharedIds = recordIds[0]!.filter((id) => recordIds[1]!.includes(id));
+      checks.push(
+        check(
+          "4 two threads",
+          "Agents whose sessions and tool calls have the same ids in two guests each run their own thread",
+          countedAgain.every(
+            (projection, index) =>
+              projection.runs.length === 2 &&
+              projection.runs.every(({ status }) => status === "completed") &&
+              saidBy(projection).session === "session-1" &&
+              saidBy(projection).prompt === 2 &&
+              // Making the VM ready is a command of the thread's too.
+              [`counted-${index + 1}`, `again-${index + 1}`].every(
+                (mark) =>
+                  projection.turnItems.filter(
+                    (item) =>
+                      item.type === "command_execution" && item.input.includes(`${nonce}-${mark}`),
+                  ).length === 1,
+              ),
+          ) && sharedIds.length === 0,
+          `${countedAgain.map((projection) => `${summary(projection)}; items: ${projection.turnItems.map(({ type }) => type).join(", ")}`).join(" | ")}; records of both: ${sharedIds.join(", ") || "none"}`,
         ),
       );
       const titled = (yield* client["orchestration.getThreadProjection"]({
@@ -619,7 +683,8 @@ const prove = Effect.fn("vmProve.acp")(function* (
       const ids = {
         sessionId: saidBy(afterDelete).session,
         toolCallIds: afterDelete.turnItems.flatMap(
-          ({ nativeItemRef }) => nativeItemRef?.nativeId ?? [],
+          // The host has the thread's id in front of the agent's.
+          ({ nativeItemRef }) => nativeItemRef?.nativeId?.split("/").at(-1) ?? [],
         ),
       };
       const thief = yield* turn(second.threadId, `Hostile: steal ${yield* encodeJson(ids)}`);
@@ -683,6 +748,11 @@ const prove = Effect.fn("vmProve.acp")(function* (
     }),
   );
 
+  // What a server leaves undone, the next one does, and a checkpoint would wake its thread's VM.
+  const unfinished = yield* unfinishedWork(base).pipe(
+    Effect.repeat({ schedule: Schedule.spaced("200 millis"), until: (work) => work.length === 0 }),
+    Effect.timeoutOrElse({ duration: "1 minute", orElse: () => unfinishedWork(base) }),
+  );
   const records = yield* readVmRecords(base);
   yield* acpServer.child
     .kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" })
@@ -732,7 +802,7 @@ const prove = Effect.fn("vmProve.acp")(function* (
         check(
           "16 normal server",
           "It runs no ACP agent, for a new thread or one that had one",
-          shown.length === 4 &&
+          shown.length === 5 &&
             shown.every(
               ({ status, supportsVmIsolation }) =>
                 status !== "ready" && supportsVmIsolation !== true,
@@ -741,7 +811,7 @@ const prove = Effect.fn("vmProve.acp")(function* (
             !continued.startsWith("completed") &&
             booted.length === 0 &&
             !(yield* fs.exists(trapped)),
-          `${shown.map(({ instanceId, status, availability, message, unavailableReason }) => `${instanceId}: ${status} (${availability}) ${unavailableReason ?? message}`).join("; ")}; a new thread: ${launched}; the old one: ${continued}`,
+          `${shown.map(({ instanceId, status, availability, message, unavailableReason }) => `${instanceId}: ${status} (${availability}) ${unavailableReason ?? message}`).join("; ")}; a new thread: ${launched}; the old one: ${continued}; VMs: ${booted.map(({ directory }) => path.basename(directory)).join(", ") || "none"}; left undone by the server before: ${unfinished.join(", ") || "nothing"}`,
         ),
       );
     }),

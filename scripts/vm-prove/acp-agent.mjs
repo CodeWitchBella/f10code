@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The ACP agent of `vm:prove:acp`, which runs in a guest. It does what the last `Order: argument`
 // line of a prompt says, keeps each session's prompts on its disk, and writes all it is told to
-// /tmp/acp-received. `Hostile` orders do what no honest agent would.
+// /tmp/acp-received. `Hostile` orders do what no honest agent would. With `--count` its ids for
+// sessions and tool calls are numbers, so that agents in two guests have the same ones.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -14,6 +15,12 @@ const fileOf = (sessionId) => `${FOLDER}/${sessionId}.json`;
 const sessions = new Map();
 const waiting = new Map();
 let asked = 0;
+let calls = 0;
+const counts = process.argv.includes("--count");
+const newSessionId = () =>
+  counts ? `session-${NodeFS.readdirSync(FOLDER).length + 1}` : NodeCrypto.randomUUID();
+const newToolCallId = (sessionId) =>
+  counts ? `call-${sessions.get(sessionId).prompts.length}-${++calls}` : NodeCrypto.randomUUID();
 
 const say = (message) =>
   new Promise((resolve) =>
@@ -32,7 +39,7 @@ const reply = (sessionId, text) =>
 
 const run = (sessionId, command) =>
   new Promise((resolve) => {
-    const toolCallId = NodeCrypto.randomUUID();
+    const toolCallId = newToolCallId(sessionId);
     const shown = { toolCallId, title: command, kind: "execute", rawInput: { command } };
     void update(sessionId, { sessionUpdate: "tool_call", ...shown, status: "in_progress" });
     NodeChildProcess.execFile("/bin/sh", ["-c", command], async (error, stdout, stderr) => {
@@ -180,7 +187,7 @@ const methods = {
     },
     authMethods: [{ id: "vm-prove", name: "Sign in", type: "terminal" }],
   }),
-  "session/new": (params) => open(NodeCrypto.randomUUID(), params, []),
+  "session/new": (params) => open(newSessionId(), params, []),
   "session/load": (params) => {
     if (!NodeFS.existsSync(fileOf(params.sessionId))) {
       throw Object.assign(new Error("Resource not found"), { code: -32002 });
