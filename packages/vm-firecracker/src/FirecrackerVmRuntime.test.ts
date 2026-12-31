@@ -1549,6 +1549,36 @@ describe("FirecrackerVmRuntime", () => {
           cwd: "/home/agent",
         });
         assert.equal(restored.stdout, '{"type":"user"}\nlink kept\n');
+        // Into one that is there, only what it lacks: a longer transcript there is the newer one.
+        const merged = path.join(baseDir, "merged");
+        yield* fs.makeDirectory(path.join(merged, "sub"), { recursive: true });
+        for (const name of ["short.jsonl", "long.jsonl", "empty.json", "kept.json", "sub/new"]) {
+          yield* fs.writeFileString(path.join(merged, name), "host");
+        }
+        yield* vm.exec({
+          command: [
+            "sh",
+            "-c",
+            "mkdir merged; cd merged; printf gu > short.jsonl; printf guest > long.jsonl; : > empty.json; printf g > kept.json",
+          ],
+          cwd: "/home/agent",
+        });
+        yield* vm.copyInDirectory({ hostPath: merged, guestPath: "/home/agent/merged" });
+        const after = yield* vm.exec({
+          command: ["sh", "-c", "grep -r . merged | sort; ls -d merged.t3-copy"],
+          cwd: "/home/agent",
+        });
+        assert.equal(
+          after.stdout,
+          [
+            "merged/empty.json:host",
+            "merged/kept.json:g",
+            "merged/long.jsonl:guest",
+            "merged/short.jsonl:host",
+            "merged/sub/new:host",
+            "",
+          ].join("\n"),
+        );
         const missing = yield* vm.pull({ guestPath: "/home/agent/nowhere", hostPath: mirror });
         assert.isTrue(Option.isNone(missing));
         assert.isTrue(yield* fs.exists(path.join(mirror, "projects/-workspace/session.jsonl")));

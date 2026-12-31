@@ -206,6 +206,25 @@ const MAX_UNIX_SOCKET_PATH = 107;
 // A stop job, or a kill, ends Firecracker within milliseconds; this only bounds a lost signal.
 const UNIT_EXIT_TIMEOUT = Duration.seconds(5);
 const GUEST_PATH_MISSING = 66;
+/** Moves the folder `$1` to `$2`, or its files into one there, as `copyInDirectory` says. */
+const PLACE_DIRECTORY_SCRIPT = String.raw`set -e
+sync
+if [ ! -e "$2" ]; then exec mv -T -- "$1" "$2"; fi
+cd -- "$1"
+export TARGET="$2"
+find . -type d -exec sh -c 'set -e; for file; do mkdir -p -- "$TARGET/$file"; done' sh {} +
+find . ! -type d -exec sh -c '
+  set -e
+  for file; do
+    to="$TARGET/$file"
+    if [ -s "$to" ] || [ -L "$to" ]; then
+      case "$file" in *.jsonl) ;; *) continue ;; esac
+      [ "$(stat -c %s -- "$file")" -gt "$(stat -c %s -- "$to")" ] || continue
+    fi
+    mv -f -T -- "$file" "$to"
+  done
+' sh {} +
+rm -rf -- "$1"`;
 const HIBERNATION_EXPIRY_SWEEP = Duration.hours(1);
 const SHUTDOWN_LIMIT = Duration.seconds(15);
 // Answers within 50 ms once listening; until then Firecracker refuses the connection at once.
@@ -2941,6 +2960,7 @@ const make = Effect.gen(function* () {
     ) {
       const failed = (exitCode?: number, cause?: unknown) =>
         new VmCommandError({ vmId: vm.vmId, operation: "copyIn", exitCode, cause });
+      const unpacked = `${input.guestPath}.t3-copy`;
       yield* Effect.scoped(
         Effect.gen(function* () {
           // Host tar archives links as links, so nothing outside `hostPath` reaches the guest.
@@ -2960,9 +2980,9 @@ const make = Effect.gen(function* () {
               command: [
                 "/bin/sh",
                 "-c",
-                'set -e; mkdir -p -- "$1"; exec tar -x -f - -C "$1" --no-same-owner',
+                'set -e; rm -rf -- "$1"; mkdir -p -- "$1"; tar -x -f - -C "$1" --no-same-owner || { rm -rf -- "$1"; exit 1; }',
                 "sh",
-                input.guestPath,
+                unpacked,
               ],
             },
             archive.stdout.pipe(Stream.mapError((cause) => failed(undefined, cause))),
@@ -2974,6 +2994,15 @@ const make = Effect.gen(function* () {
           );
           if (archived !== 0) return yield* failed(archived);
           if (result.exitCode !== 0) return yield* failed(result.exitCode);
+          // Its own command: an archive that was cut off between two files looks whole to the guest.
+          const placed = yield* runGuest(
+            entry,
+            vm,
+            { command: ["/bin/sh", "-c", PLACE_DIRECTORY_SCRIPT, "sh", unpacked, input.guestPath] },
+            Stream.empty,
+            "copyIn",
+          );
+          if (placed.exitCode !== 0) return yield* failed(placed.exitCode);
         }),
       );
     }, provideHost),

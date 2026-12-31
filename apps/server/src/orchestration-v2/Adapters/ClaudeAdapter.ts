@@ -1981,6 +1981,7 @@ export const makeClaudeQueryRunner = (
       if (input.resume && sdkOptions.resume !== undefined && vm !== undefined) {
         // A turn the server stopped never reached its turn-end pull.
         yield* syncClaudeVmMirror(vm.execution, "projects").pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
           Effect.provideService(VmRuntime, vmRuntime),
         );
@@ -2451,6 +2452,7 @@ export const makeClaudeQueryRunner = (
             vm !== undefined && message.type === "result"
               ? syncClaudeVmMirror(vm.execution, "projects").pipe(
                   Effect.andThen(syncClaudeVmMirror(vm.execution, "tasks")),
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
                   Effect.provideService(Path.Path, path),
                   Effect.provideService(VmRuntime, vmRuntime),
                 )
@@ -7589,6 +7591,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           vmExecution === undefined
             ? Effect.void
             : syncClaudeVmMirror(vmExecution, relativePath).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
                 Effect.provideService(VmRuntime, vmRuntime),
               );

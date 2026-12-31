@@ -40,7 +40,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runGuestCommand } from "./guestCommand.ts";
-import { readVmHistories, VM_HISTORIES } from "./VmHistory.ts";
+import { readVmHistories, restoredMarker, VM_HISTORIES } from "./VmHistory.ts";
 
 export class VmThreadNoBranchError extends Schema.TaggedError<VmThreadNoBranchError>()(
   "VmThreadNoBranchError",
@@ -481,8 +481,13 @@ const make = Effect.gen(function* () {
     Stream.runHead(runtime.state(vmId)).pipe(
       Effect.map((state) => Option.isSome(state) && state.value.status === "absent"),
     );
+  const restored = (vmId: VmId) => restoredMarker(path, vmMirrorDirectory(path, baseDir, vmId));
+  // One left behind would have a new disk's history replace the mirror before the mirror is back.
+  const forgetRestore = (vmId: VmId) =>
+    fileSystem.remove(restored(vmId), { force: true }).pipe(Effect.orDie);
   const noteNewDisk = Effect.fnUntraced(function* (vmId: VmId) {
     if (!(yield* isAbsent(vmId))) return;
+    yield* forgetRestore(vmId);
     yield* unfinished.set(vmId, true);
     yield* projectSetup.set(vmId, true);
   });
@@ -538,17 +543,23 @@ const make = Effect.gen(function* () {
     }
     yield* unfinished.set(vmId, false);
     const kept = provisioned.stdout.trim().split("\n");
-    const missing = (yield* readHistories(vmMirrorDirectory(path, baseDir, vmId))).filter(
-      ({ agent }) => !kept.includes(agent),
-    );
-    if (missing.length > 0) {
-      yield* Effect.forEach(missing, (folder) => handle.copyInDirectory(folder), {
-        discard: true,
-      }).pipe(
-        Effect.andThen(handle.exec({ command: ["sync"], cwd: VM_GUEST_HOME })),
-        Effect.mapError((cause) => new VmThreadTranscriptsError({ threadId, cause })),
+    if (handle.createdDisk) yield* forgetRestore(vmId);
+    const mirror = vmMirrorDirectory(path, baseDir, vmId);
+    yield* Effect.gen(function* () {
+      const complete = yield* fileSystem.exists(restored(vmId));
+      const missing = (yield* readHistories(mirror)).filter(
+        ({ agent }) => !complete || !kept.includes(agent),
       );
-    }
+      if (missing.length > 0) {
+        yield* Effect.forEach(missing, (folder) => handle.copyInDirectory(folder), {
+          discard: true,
+        });
+        yield* handle.exec({ command: ["sync"], cwd: VM_GUEST_HOME });
+      }
+      if (complete) return;
+      yield* fileSystem.makeDirectory(mirror, { recursive: true });
+      yield* fileSystem.writeFileString(restored(vmId), "");
+    }).pipe(Effect.mapError((cause) => new VmThreadTranscriptsError({ threadId, cause })));
     return handle;
   });
 

@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { makeSaveCodexHistory } from "./VmHistory.ts";
 import * as VmThreadWorkspace from "./VmThreadWorkspace.ts";
 
 const threadId = ThreadId.make("thread-vm");
@@ -83,6 +84,64 @@ it.effect(
         [],
       );
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a VM whose disk may lack some of its history gets it again, and never replaces it", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const fake = yield* VmRuntimeFake.FakeVmRuntime;
+    const workspace = yield* VmThreadWorkspace.VmThreadWorkspace;
+    const saveHistory = yield* makeSaveCodexHistory;
+    const sessions = path.join(baseDir, "vm", "mirrors", threadId, "codex", "sessions");
+    const place = { threadId, vmId, branch: "t3/vm-thread", folder: "/workspace" };
+    const copies = Effect.map(
+      fake.calls,
+      (calls) => calls.filter(({ type }) => type === "copyInDirectory").length,
+    );
+    yield* fileSystem.makeDirectory(sessions, { recursive: true });
+    yield* fileSystem.writeFileString(path.join(sessions, "a.jsonl"), "whole");
+    yield* fileSystem.writeFileString(path.join(sessions, "b.jsonl"), "whole");
+
+    // As a restore left it that was cut off, on a disk from before the marker.
+    yield* (yield* VmRuntime).ensure(vmId);
+    fake.guestFiles(vmId).set("/home/agent/.codex/sessions/a.jsonl", new Uint8Array(1));
+    yield* saveHistory(vmId);
+    assert.deepEqual((yield* fileSystem.readDirectory(sessions)).toSorted(), [
+      "a.jsonl",
+      "b.jsonl",
+    ]);
+    assert.equal(yield* fileSystem.readFileString(path.join(sessions, "a.jsonl")), "whole");
+
+    yield* workspace.prepare(place);
+    assert.equal(yield* copies, 1);
+    yield* workspace.prepare(place);
+    assert.equal(yield* copies, 1);
+    fake.guestFiles(vmId).set("/home/agent/.codex/sessions/c.jsonl", new Uint8Array(1));
+    yield* saveHistory(vmId);
+    assert.isTrue(yield* fileSystem.exists(path.join(sessions, "c.jsonl")));
+
+    // A new disk has none of it until the next restore.
+    yield* (yield* VmRuntime).delete(vmId);
+    yield* workspace.boot(vmId);
+    fake.guestFiles(vmId).set("/home/agent/.codex/sessions/d.jsonl", new Uint8Array(1));
+    yield* saveHistory(vmId);
+    assert.isTrue(yield* fileSystem.exists(path.join(sessions, "a.jsonl")));
+  }).pipe(
+    Effect.provide(
+      VmThreadWorkspace.layer.pipe(
+        Layer.provideMerge(
+          // Its agents' folders are there, as after a restore that was cut off.
+          VmRuntimeFake.layer({
+            exec: () => ({ exitCode: 0, stdout: "claude\ncodex\n", stderr: "" }),
+          }),
+        ),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-workspace-" })),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  ),
 );
 
 it.effect("a new VM has no files to show until it has the thread's branch", () => {

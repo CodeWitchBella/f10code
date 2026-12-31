@@ -39,6 +39,7 @@ import * as Stream from "effect/Stream";
 
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import { VM_ATTACHMENTS_DIR, type VmAttachmentPaths } from "../../vm/VmAttachments.ts";
+import { mayReplaceMirror } from "../../vm/VmHistory.ts";
 import type { claudeMcpQueryOverrides, makeClaudeQueryOptions } from "./ClaudeAdapter.ts";
 
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
@@ -267,6 +268,7 @@ export const syncClaudeVmMirror = Effect.fn("ClaudeVm.syncMirror")(
     if (inMirror === "" || inMirror.split(path.sep)[0] === ".." || path.isAbsolute(inMirror)) {
       return yield* new ClaudeVmMirrorPathError({ threadId: execution.threadId });
     }
+    if (!(yield* mayReplaceMirror(execution.mirrorDir))) return;
     const handle = yield* (yield* VmRuntime).ensure(execution.vmId, { needs: "disk" });
     yield* handle.pull({ guestPath: `${GUEST_CLAUDE_DIR}/${inMirror}`, hostPath });
   },

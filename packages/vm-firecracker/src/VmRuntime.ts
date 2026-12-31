@@ -203,8 +203,9 @@ export interface VmHandle {
     ),
   ) => Effect.Effect<void, VmError>;
   /**
-   * Copies a host directory's files into a guest directory, creating it; existing guest files
-   * with the same names are replaced. Host symlinks are copied as links, never followed.
+   * Copies a host directory into the guest, where it appears only once all of it arrived. In a
+   * guest directory that exists, a file is added when it is missing or empty there, and replaced
+   * when it is a shorter `.jsonl`. Host symlinks are copied as links, never followed.
    */
   readonly copyInDirectory: (input: {
     readonly hostPath: string;
