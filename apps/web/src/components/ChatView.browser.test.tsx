@@ -1486,40 +1486,19 @@ function coldClaudeThread(threadId = "thread-claude") {
   return { ...thread, providerThreads: [providerThread] };
 }
 
-it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
+// Upstream sends a Codex message here. A started VM thread keeps its agent.
+it("offers no Codex model on a started Claude thread", async () => {
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
     providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
-  const compactAndSend = page.getByRole("button", { name: "Compact and send" });
-  await expect.element(compactAndSend).toBeVisible();
-
   await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
   // The picker lists only the active provider's models until you search.
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
-  await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
-  await expect.element(compactAndSend).not.toBeInTheDocument();
-  // Picking a model leaves the composer's settings menu open.
-  await userEvent.keyboard("{Escape}");
-
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.type(editor, "keep going");
-  await userEvent.keyboard("{Enter}");
-
-  const messages = () =>
-    dispatchedCommands().flatMap((command) =>
-      command.type === "message.dispatch"
-        ? [{ text: command.text, instanceId: command.modelSelection?.instanceId }]
-        : [],
-    );
-  const sent = { text: "keep going", instanceId: CODEX_PROVIDER.instanceId };
-  await vi.waitFor(() => expect(messages()).toContainEqual(sent));
-  expect(messages()).toEqual([sent]);
+  await expect
+    .element(page.getByRole("option", { name: "GPT-5.4", exact: false }))
+    .toHaveAttribute("aria-disabled", "true");
 });
 
 async function openBootstrapThread(codex: Record<string, unknown>) {
