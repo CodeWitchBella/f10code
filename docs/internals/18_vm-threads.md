@@ -132,7 +132,8 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   regular files and directories and refuses absolute or `..` names; host code that reads the
   mirror must still parse it as untrusted. Codex's history there is only kept to give it back to the
   same VM ([`VmHistory`](../../apps/server/src/vm/VmHistory.ts)): the host reads none of it, and its
-  SQLite files are never copied, since Codex makes them again from the rest.
+  SQLite files are never copied, since Codex makes them again from the rest. An ACP agent's sessions aren't
+  copied: where they are is the agent's own. After Delete VM its thread goes on in a new session that is told what was said.
 - **A guest's history replaces the mirror only once the mirror is back in it.** A restore that was
   cut off leaves the shorter history in the guest, and the next pull would then lose the rest for
   good. So a file in the mirror says that the disk has all of it: written after the restore's
@@ -457,7 +458,12 @@ a failed launch would work on the old one.
   reference, and [`CodexVm.ts`](../../apps/server/src/orchestration-v2/Adapters/CodexVm.ts) shows the other way: upstream's
   adapter stays as it is, and what it asks of its app-server is rebuilt from an allowlist, so a
   method or config key upstream adds stays out of the guest until someone adds it there. Its app-server serves one
-  thread, not an instance's, because two threads can be in different VMs. Claude's session shadows the adapter's readers of the host's Claude config with VM
+  thread, not an instance's, because two threads can be in different VMs. [`AcpVm.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVm.ts)
+  does the same for ACP agents one layer lower, at the agent's process: upstream's client offers the host's files and
+  terminals and starts servers for it, so [`AcpVmWire.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVmWire.ts)
+  rebuilds each message whichever part of the client made it, and passes on from the agent only updates and
+  questions for the user. Upstream's driver also starts agents to probe, sign in, install and write texts, so it gets a
+  process spawner that refuses. Claude's session shadows the adapter's readers of the host's Claude config with VM
   stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
   join it, since nothing else keeps it from a VM thread. One host read stays outside on purpose: bypass availability (a host ban on bypass still downgrades a VM thread's bypass request, and the downgrade respects a host auto ban). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
@@ -493,7 +499,8 @@ a failed launch would work on the old one.
   launch into a VM launch and refuses an existing worktree. The runtime policy refuses every turn of
   a non-VM thread, since a host thread can get one without any launch (a message, a delegated child
   sharing its parent's folder, a rollback). The provider registry lists every provider outside
-  `VM_DRIVERS` as unavailable. A new way to start an agent must pass the first two. Nothing stored or sent turns the
+  `VM_DRIVERS` as unavailable. ACP agents have an adapter for VMs and are not in it yet: only `vm:prove:acp`'s own server lets them through
+  ([`VmAcpAgents`](../../apps/server/src/vm/vmAcpAgents.ts)), and no flag, setting or variable may. A new way to start an agent must pass the first two. Nothing stored or sent turns the
   gates off: [`HostThreads`](../../apps/server/src/hostThreads.ts) exists only for upstream's tests,
   and no production code may provide it. MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`): a peer that predates VM threads drops the unknown field and starts a host
@@ -1111,7 +1118,9 @@ the guest agent starts.
 - **The user's servers are a separate grant.** A VM thread's session keeps only the user servers
   opted into VM threads and on in its [access](#guest-proxy), and the guest reaches them on their own route
   ([Guest proxy](#guest-proxy)), never through T3's server. Codex takes its servers only as it loads a
-  thread, so after a change the next turn loads it again, unless work in the background would end with it. `t3_mcp_server_update` runs commands on
+  thread, so after a change the next turn loads it again, unless work in the background would end with it. An ACP agent gets
+  these servers and T3's only if it takes MCP over HTTP: stdio servers and MCP over ACP would need the host. After a change it is
+  ended, and another one loads the session with them. `t3_mcp_server_update` runs commands on
   the host, so it must stay out of `VM_THREAD_TOOLS`.
 
 ## Hibernation
@@ -1130,17 +1139,18 @@ memory then belongs to one moment of its data disk.
   the directory first.
 - **A thread says when its VM lost what ran in it.** Each start leaves an `unstopped` file in the
   thread directory. A stop somebody asked for removes it, and so does a hibernate that finds no
-  process of the agent user outside the session of the program in `/opt/claude`. A cold boot that finds it writes a notice,
+  process of the agent user outside the sessions of the thread's agents: those led by a program in `/opt/claude`, and
+  the persistent processes, since an ACP agent can be run by the guest's `node`. A cold boot that finds it writes a notice,
   whatever ended the VM. A new way to stop a VM for the user must remove it too.
 - **A restore resets vsock.** It drops guest agent connections and guest connections through the
   proxy socket (so does starting any snapshot, made or not: a VM that runs on after one reattaches
   its persistent processes), so an idle VM hibernates only when it has neither: agent connections hold runtime
   leases, and the proxy counts connections, except ones that never sent anything (an HTTP client's
   spare). A new channel across vsock must be counted the same
-  way, or hibernation silently cuts it. The exception is a persistent process (VM Claude or Codex): its
+  way, or hibernation silently cuts it. The exception is a persistent process (a VM's Claude, Codex or ACP agent): its
   agent session is detachable, so it holds a lease only while awake and is reattached by id after
-  a restore (Codex answers requests outside turns too, a rewind for one, so each holds the VM awake until
-  its answer), and connections to `mcp.t3.internal`, only ever the agent's, don't count either (its
+  a restore (Codex and ACP agents answer requests outside turns too, a rewind for one, so each holds the VM awake until
+  its answer, an ACP agent's for a few seconds), and connections to `mcp.t3.internal`, only ever the agent's, don't count either (its
   `subscriptions/listen` stream and a user server's event stream stay open for as long as it
   runs). A user server's host process ends with the VM's running, so a restored guest starts a
   new session with a new one. A cold boot or any
@@ -1149,7 +1159,7 @@ memory then belongs to one moment of its data disk.
   snapshot, because restart recovery re-runs interrupted turns.
 - **A persistent process can be gone before the host hears of it.** The guest agent reports an exit once
   nothing else holds the process's output, and a busy machine adds to that. So a message that reuses an
-  open session first asks the guest (`stillRuns`): sent into a dead process, it fails, or upstream gives
+  open session first asks the guest (`stillRuns`): sent into a dead process, it waits or fails, or upstream gives
   up the agent's own conversation for an empty one. Nothing was prompted by then, so opening a new
   process repeats nothing. A killed process is in `/proc` for a while with its locks, the one on Codex's
   thread among them, so that counts as ended, and the answer waits until it is gone.
@@ -1273,6 +1283,11 @@ of it, against a scripted OpenAI and with made-up logins. Each nightly must pass
 provides `VmCodexScript`. Never let a flag, setting or variable of a real server provide that: it
 sends logins to another address. Run it after changing Codex's drive, route, logins or `CodexVm.ts`, and with
 `--part parity` after changing what VM threads of both agents share.
+
+`vp run vm:prove:acp` ([`acp.ts`](../../scripts/vm-prove/acp.ts)) proves ACP agents, with upstream's scripted agent and one that does as
+told, both run by the guest's `node`. It needs no login. What upstream's ACP code does on the host is also checked without a VM, by
+[`AcpVm.test.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVm.test.ts). Run both after changing `AcpVm*.ts` or how a persistent process
+runs.
 
 For a free turn in a VM, dev servers have the `vmReplay` provider instance
 ([replay.ts](../../apps/server/scripts/vm-replay/replay.ts)): the guest is unchanged, and the proxy's

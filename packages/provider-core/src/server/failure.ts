@@ -192,6 +192,7 @@ function curatedCauseMessages(cause: unknown): {
         case "VmThreadGitTimeoutError":
         case "VmThreadTranscriptsError":
         case "CodexVmRefusedError":
+        case "AcpVmRefusedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "CodexAppServerRequestError": {
           // Only Codex's fixed-shape goal validation and managed-requirements

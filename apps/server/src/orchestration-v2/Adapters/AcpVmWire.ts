@@ -1,0 +1,343 @@
+/**
+ * What passes between upstream's ACP client and an agent in a guest. The client is made for an agent
+ * on the host: it sends host paths, T3's MCP token and the user's commands, and serves files and
+ * terminals. So each message is rebuilt here from what may pass, whichever part of the client made
+ * it. The agent and all it sends are hostile input.
+ */
+import {
+  codexVmOrchestrationSections,
+  t3AcpInstructions,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+
+import { withGuestPaths } from "../../vm/VmAttachments.ts";
+import { pickKeys } from "./CodexVmConfig.ts";
+
+const METHOD_NOT_FOUND = -32601;
+const INVALID_PARAMS = -32602;
+const REFUSED = -32000;
+/** Text is JSON on one line, without its end. */
+const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+/**
+ * What an agent is asked or told, and the parameters it gets. What is left out acts on a login
+ * (`auth/*`, `authenticate`, `logout`, `providers/*`), is T3's MCP server over the host's connection
+ * (`mcp/*`), or is an extension.
+ */
+const TO_GUEST: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  Object.entries({
+    initialize: [],
+    "session/new": [],
+    "session/load": ["sessionId"],
+    // In ACP v2 a load is a resume from the start.
+    "session/resume": ["sessionId", "replayFrom"],
+    "session/fork": ["sessionId"],
+    "session/prompt": ["sessionId"],
+    "session/cancel": ["sessionId"],
+    "session/close": ["sessionId"],
+    "session/set_mode": ["sessionId", "modeId"],
+    "session/set_model": ["sessionId", "modelId"],
+    "session/set_config_option": ["sessionId", "configId", "type", "value"],
+  }).map(([method, params]) => [method, new Set(params)]),
+);
+/** Requests that start work: the VM stays awake after the answer, until the session's `sleep`. */
+const HOLDS_VM: ReadonlySet<string> = new Set([
+  "initialize",
+  "session/new",
+  "session/load",
+  "session/resume",
+  "session/fork",
+  "session/prompt",
+]);
+const OPENS_SESSION: ReadonlySet<string> = new Set([
+  "session/new",
+  "session/load",
+  "session/resume",
+  "session/fork",
+]);
+const SIGNS_IN: ReadonlySet<string> = new Set(["authenticate", "auth/login"]);
+
+/**
+ * What an agent may ask of the host: the user's answer. Files and terminals are its guest's, which
+ * it has itself, and MCP servers it reaches through the VM's proxy.
+ */
+const ASKS_USER: ReadonlySet<string> = new Set([
+  "session/request_permission",
+  "elicitation/create",
+]);
+/** Questions that may wait for the user at once. Each one is stored and shown. */
+const MAX_OPEN_QUESTIONS = 64;
+
+/** Updates that become the provider instance's, which every client gets for all of its threads. */
+const SHARED_UPDATES: ReadonlySet<unknown> = new Set([
+  "available_commands_update",
+  "config_option_update",
+]);
+const SETS_UP: ReadonlySet<string> = new Set([
+  ...OPENS_SESSION,
+  "session/set_mode",
+  "session/set_model",
+  "session/set_config_option",
+]);
+const MAX_SHARED_CHARS = 1024 * 1024;
+const FREE_SHARED_UPDATES = 50;
+
+export interface GuestMcpServer {
+  readonly name: string;
+  readonly url: string;
+}
+
+interface AcpVmWireOptions {
+  /** The thread's folder in the guest. */
+  readonly cwd: string;
+  /** Copies in the guest, by the host path that the client names. */
+  readonly files: ReadonlyMap<string, string>;
+  /** T3's server and the ones the user lets this thread use, as the guest reaches them. */
+  readonly mcpServers: Effect.Effect<ReadonlyArray<GuestMcpServer>>;
+}
+
+/** What becomes of a message: some go on, some are answered here, and some do neither. */
+interface Passed {
+  readonly on?: string;
+  readonly back?: string;
+}
+const NOTHING: Passed = {};
+
+const message = (fields: object) => encode({ jsonrpc: "2.0", ...fields });
+const refusal = (id: unknown, code: number, text: string) =>
+  message({ id, error: { code, message: text } });
+
+const PROMPT_OPEN = "<t3_code_instructions>\n";
+const PROMPT_CLOSE = "\n</t3_code_instructions>\n\n<user_request>\n";
+const RUNTIME_OPEN = "<runtime_info>";
+
+/** Upstream's instructions name tools and a terminal fallback that only the host has. */
+const guestInstructions = (text: string, hasTools: boolean) => {
+  if (text.startsWith(RUNTIME_OPEN)) {
+    return text.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "");
+  }
+  const end = text.startsWith(PROMPT_OPEN) ? text.indexOf(PROMPT_CLOSE) : -1;
+  if (end === -1) return text;
+  const modeOnly = (interactionMode: "default" | "plan") =>
+    t3AcpInstructions({
+      interactionMode,
+      hasT3Mcp: false,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+    });
+  const plan = modeOnly("plan");
+  const mode = text.startsWith(PROMPT_OPEN + plan) ? plan : modeOnly("default");
+  const sections = hasTools ? codexVmOrchestrationSections(false) : [];
+  return PROMPT_OPEN + [mode, ...sections].join("\n\n") + text.slice(end);
+};
+
+/** A client's capabilities, without what would have the agent work through the host. */
+const guestCapabilities = (capabilities: unknown) => ({
+  ...(Predicate.isObject(capabilities)
+    ? pickKeys(capabilities, new Set(["session", "plan"]))
+    : undefined),
+  // A URL would be the host's to open.
+  elicitation: { form: {} },
+});
+
+/** Undefined for a block that a guest can't take. */
+const guestBlock = (block: unknown, files: ReadonlyMap<string, string>, hasTools: boolean) => {
+  if (!Predicate.hasProperty(block, "type")) return undefined;
+  if (block.type === "text" && Predicate.hasProperty(block, "text")) {
+    const text = guestInstructions(String(block.text), hasTools);
+    return { type: "text", text: withGuestPaths(text, files) };
+  }
+  return block.type === "image" || block.type === "audio"
+    ? pickKeys(block, new Set(["type", "data", "mimeType"]))
+    : undefined;
+};
+
+/** ACP v1 and v2 say it in different places. */
+const takesHttpMcp = (initialized: unknown) => {
+  const at = (value: unknown, ...keys: ReadonlyArray<string>) =>
+    keys.reduce<unknown>(
+      (inner, key) => (Predicate.hasProperty(inner, key) ? inner[key] : undefined),
+      value,
+    );
+  return (
+    at(initialized, "agentCapabilities", "mcpCapabilities", "http") === true ||
+    at(initialized, "capabilities", "session", "mcp", "http") != null
+  );
+};
+
+const isId = (id: unknown): id is string | number =>
+  typeof id === "number" || (typeof id === "string" && id.length <= 256);
+
+const protocolError = (description: string) =>
+  PlatformError.systemError({
+    _tag: "InvalidData",
+    module: "AcpVmWire",
+    method: "message",
+    description,
+  });
+
+const serverNames = (servers: ReadonlyArray<GuestMcpServer>) =>
+  servers
+    .map(({ name }) => name)
+    .toSorted()
+    .join();
+
+export const makeAcpVmWire = (options: AcpVmWireOptions) => {
+  /** The client's requests that the agent hasn't answered. */
+  const asked = new Map<string, string>();
+  /** The agent's requests that the user hasn't answered. */
+  const questions = new Set<string>();
+  let takesHttp = false;
+  /** The servers its session was opened with. */
+  let loaded: string | undefined;
+  let sharedUpdates = 0;
+  let dropped = 0;
+
+  const guestParams = Effect.fnUntraced(function* (method: string, params: object) {
+    const picked = pickKeys(params, TO_GUEST.get(method) ?? new Set());
+    if (method === "initialize") {
+      const { clientCapabilities, capabilities } = params as Record<string, unknown>;
+      return {
+        ...pickKeys(params, new Set(["protocolVersion", "info", "clientInfo"])),
+        capabilities: guestCapabilities(capabilities),
+        clientCapabilities: {
+          ...guestCapabilities(clientCapabilities),
+          fs: { readTextFile: false, writeTextFile: false },
+          terminal: false,
+        },
+      };
+    }
+    if (OPENS_SESSION.has(method)) {
+      const servers = takesHttp ? yield* options.mcpServers : [];
+      loaded = serverNames(servers);
+      return {
+        ...picked,
+        cwd: options.cwd,
+        mcpServers: servers.map((server) => ({ type: "http", ...server, headers: [] })),
+      };
+    }
+    if (method === "session/prompt") {
+      const { prompt } = params as Record<string, unknown>;
+      const blocks = Array.isArray(prompt) ? prompt : [];
+      const hasTools = takesHttp && (yield* options.mcpServers).length > 0;
+      const kept = blocks.flatMap((block) => guestBlock(block, options.files, hasTools) ?? []);
+      return kept.length === blocks.length ? { ...picked, prompt: kept } : undefined;
+    }
+    return picked;
+  });
+
+  return {
+    hasOtherServers: Effect.suspend(() =>
+      takesHttp && loaded !== undefined
+        ? Effect.map(options.mcpServers, (servers) => serverNames(servers) !== loaded)
+        : Effect.succeed(false),
+    ),
+
+    /** From the client. `holds` starts work that the VM stays awake for. */
+    toGuest: Effect.fnUntraced(function* (text: string) {
+      const sent = Option.getOrUndefined(decode(text));
+      if (!Predicate.isObject(sent)) return { ...NOTHING, holds: false };
+      const { id, method, params, result, error } = sent as Record<string, unknown>;
+      if (typeof method !== "string") {
+        // An answer to a question. Whatever else an error holds is about the host.
+        if (!questions.delete(String(id))) return { ...NOTHING, holds: false };
+        const answer = Predicate.hasProperty(error, "code")
+          ? { error: { code: error.code, message: "T3 Code could not answer this." } }
+          : { result };
+        return { on: message({ id, ...answer }), holds: false };
+      }
+      const allowed = TO_GUEST.has(method)
+        ? yield* guestParams(method, Predicate.isObject(params) ? params : {})
+        : undefined;
+      if (allowed === undefined) {
+        yield* Effect.logWarning("An agent in a VM was not sent a message it may not get", {
+          method,
+        });
+        const back = SIGNS_IN.has(method)
+          ? refusal(id, REFUSED, "This agent needs a sign-in, which T3 Code can't do in a VM yet.")
+          : refusal(id, METHOD_NOT_FOUND, `Not available in a VM: ${method}`);
+        return { ...(id === undefined ? NOTHING : { back }), holds: false };
+      }
+      if (id !== undefined) asked.set(String(id), method);
+      return {
+        on: message({ ...(id === undefined ? {} : { id }), method, params: allowed }),
+        holds: HOLDS_VM.has(method),
+      };
+    }),
+
+    /** From the agent. Fails on what no agent sends. */
+    toHost: Effect.fnUntraced(function* (
+      text: string,
+    ): Effect.fn.Return<Passed, PlatformError.PlatformError> {
+      if (text.trim() === "") return NOTHING;
+      const said = Option.getOrUndefined(decode(text));
+      if (!Predicate.isObject(said) || Array.isArray(said)) {
+        return yield* protocolError(
+          `The agent in this VM sent something that is not ACP: ${text.slice(0, 200)}`,
+        );
+      }
+      const { id, method, params, result, error } = said as Record<string, unknown>;
+      if (id !== undefined && id !== null && !isId(id)) {
+        return yield* protocolError("The agent in this VM sent a message with an invalid id.");
+      }
+      if (typeof method !== "string") {
+        const request = asked.get(String(id));
+        if (request === undefined) return NOTHING;
+        asked.delete(String(id));
+        if (SETS_UP.has(request) && text.length > MAX_SHARED_CHARS) {
+          return yield* protocolError("The agent in this VM sent a list that is too long.");
+        }
+        if (request === "initialize") takesHttp = takesHttpMcp(result);
+        return { on: message({ id, ...(error == null ? { result } : { error }) }) };
+      }
+      if (id !== undefined && id !== null) {
+        const key = String(id);
+        const refuse = (code: number, why: string) => ({ back: refusal(id, code, why) });
+        if (!ASKS_USER.has(method)) {
+          return refuse(METHOD_NOT_FOUND, "T3 Code doesn't offer this. Do it in this VM.");
+        }
+        if (
+          method === "elicitation/create" &&
+          !(Predicate.hasProperty(params, "mode") && params.mode === "form")
+        ) {
+          return refuse(INVALID_PARAMS, "T3 Code shows only forms.");
+        }
+        if (questions.has(key) || questions.size >= MAX_OPEN_QUESTIONS) {
+          return refuse(REFUSED, "Too many questions are waiting for an answer.");
+        }
+        questions.add(key);
+        return { on: message({ id, method, params }) };
+      }
+      if (method !== "session/update") {
+        // Only at each doubling, since an agent can cause as many as it likes.
+        dropped += 1;
+        if (Number.isInteger(Math.log2(dropped))) {
+          yield* Effect.logDebug("Dropped what an agent in a VM may not tell the host", {
+            method: method.slice(0, 200),
+            dropped,
+          });
+        }
+        return NOTHING;
+      }
+      if (
+        Predicate.hasProperty(params, "update") &&
+        Predicate.hasProperty(params.update, "sessionUpdate") &&
+        SHARED_UPDATES.has(params.update.sessionUpdate)
+      ) {
+        if (text.length > MAX_SHARED_CHARS) {
+          return yield* protocolError("The agent in this VM sent a list that is too long.");
+        }
+        // Holds up only what this agent says next.
+        sharedUpdates += 1;
+        if (sharedUpdates > FREE_SHARED_UPDATES) yield* Effect.sleep("250 millis");
+      }
+      return { on: message({ method, params }) };
+    }),
+  };
+};

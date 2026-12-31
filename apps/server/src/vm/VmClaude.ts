@@ -45,6 +45,7 @@ import { vmMembers } from "./VmMembers.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
+const ACP_DRIVER = ProviderDriverKind.make("acpRegistry");
 
 /** How long a boot waits for its instance's first check since the server started. */
 const FIRST_CHECK_WAIT = "10 seconds";
@@ -127,11 +128,11 @@ export interface VmClaudeProviders {
 export class VmClaude extends Context.Service<
   VmClaude,
   {
-    /** The drive a VM boots with; waits until `bind`. */
+    /** The drive a VM boots with, if its agent has one; waits until `bind`. */
     readonly driveFor: (
       vmId: VmId,
     ) => Effect.Effect<
-      string,
+      string | undefined,
       | VmClaudeUnavailableError
       | VmClaudeUntrustedError
       | VmCodexUnavailableError
@@ -254,6 +255,8 @@ export const make = Effect.gen(function* () {
       const driver = yield* providers.driverFor(vmId);
       if (driver === null) return yield* new VmAgentUnknownError({ vmId });
       if (driver === CODEX_DRIVER) return yield* codexDrive;
+      // Its agent is a program that the guest already has.
+      if (driver === ACP_DRIVER) return undefined;
       const version = yield* providers.versionFor(vmId);
       if (version === null) return yield* driveForVersion(null);
       // Again once it is there, since making it can take minutes.

@@ -1,0 +1,403 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  ProviderSessionId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { VmId } from "@t3tools/contracts/vm";
+import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
+import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import { AcpRegistryDriver } from "@t3tools/provider-acp-registry/server/driver";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
+import { vmGuestProxyEnv } from "@t3tools/vm-firecracker/runtime";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import { makePersistenceLayers } from "../../../testkit/PersistenceLayers.ts";
+import * as ServerConfig from "../../config.ts";
+import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
+import * as VmThreadWorkspace from "../../vm/VmThreadWorkspace.ts";
+import * as ProjectionStore from "../ProjectionStore.ts";
+import { withAcpVm } from "./AcpVm.ts";
+
+/** In whatever only the host may have. None of it may be in a guest. */
+const HOST_ONLY = /host-secret|host-user|Bearer/u;
+const instanceId = ProviderInstanceId.make("acp-vm");
+const settings = Schema.decodeSync(AcpRegistryDriver.configSchema)({
+  source: "local",
+  // The host has one too, so nothing but the driver keeps it from starting there.
+  commandPath: "/bin/sh",
+  commandArgs: ["--acp"],
+});
+const hostSpawns: Array<unknown> = [];
+const hostReads: Array<string> = [];
+
+const encodeLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeLine = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.optionalKey(Schema.Union([Schema.String, Schema.Number])),
+      method: Schema.optionalKey(Schema.String),
+      params: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+      error: Schema.optionalKey(Schema.Struct({ code: Schema.Number })),
+    }),
+  ),
+);
+type Received = Effect.Success<ReturnType<typeof decodeLine>>;
+
+/** Runs the driver on a host that notes each file it opens and each program it starts. */
+const onHost = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const recorded = new Proxy(fileSystem, {
+      get: (target, key, receiver) => {
+        const member: unknown = Reflect.get(target, key, receiver);
+        if (!Predicate.isFunction(member)) return member;
+        return (...args: ReadonlyArray<unknown>) => {
+          if (typeof args[0] === "string") hostReads.push(args[0]);
+          return member.apply(target, args);
+        };
+      },
+    });
+    return yield* effect.pipe(
+      Effect.provideService(FileSystem.FileSystem, recorded),
+      Effect.provideService(
+        ChildProcessSpawner.ChildProcessSpawner,
+        ChildProcessSpawner.make((command) => {
+          hostSpawns.push(command);
+          return Effect.die("An ACP agent must not start on the host");
+        }),
+      ),
+      Effect.provideService(HostProcess.Environment, {
+        PATH: "/home/host-user/bin",
+        OPENAI_API_KEY: "host-secret",
+      }),
+    );
+  });
+
+const layerHost = Layer.effect(
+  ProviderHost.ProviderHost,
+  Effect.gen(function* () {
+    const host = yield* ProviderHost.ProviderHost;
+    const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+    return ProviderHost.ProviderHost.of({
+      ...host,
+      paths: { ...host.paths, attachmentsDir },
+      resolveAttachmentPath: ({ id }) => `${attachmentsDir}/${id}.png`,
+    });
+  }),
+).pipe(Layer.provide(TestProviderHost.layer({ runBackgroundWork: true })));
+
+const layerTest = Layer.mergeAll(
+  AcpRegistryRuntimeCoordinator.layer,
+  AcpRegistrySupport.layerFromHost.pipe(Layer.provide(FetchHttpClient.layer)),
+  Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined }),
+  McpProviderSessions.layer,
+  VmThreadWorkspace.layer,
+).pipe(
+  Layer.provideMerge(layerHost),
+  Layer.provideMerge(VmRuntimeFake.layer()),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-acp-vm-" })),
+  Layer.provideMerge(makePersistenceLayers().layerAll),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const createInstance = withAcpVm(AcpRegistryDriver).create({
+  instanceId,
+  displayName: undefined,
+  accentColor: undefined,
+  enabled: true,
+  environment: [{ name: "AGENT_KEY", value: "host-secret", sensitive: true }],
+  config: settings,
+});
+
+const createThread = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const now = yield* DateTime.now;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  yield* projections.apply({
+    id: EventId.make(`event-${threadId}`),
+    threadId,
+    occurredAt: now,
+    type: "thread.created",
+    payload: {
+      ...AdapterHarness.appThread({
+        threadId,
+        modelSelection: { instanceId, model: "default" },
+        now,
+        projectId: ProjectId.make("project-acp-vm"),
+        runtimeMode: "full-access",
+      }),
+      branch: "t3/acp-vm",
+      isolation: "vm",
+    },
+  });
+  yield* mcpSessions.set({
+    environmentId: EnvironmentId.make("environment"),
+    threadId,
+    providerSessionId: `session-${threadId}`,
+    providerInstanceId: instanceId,
+    endpoint: "http://host-user.local/mcp",
+    authorizationHeader: "Bearer host-secret",
+    browserToolsAvailable: true,
+    tools: {
+      servers: [
+        {
+          name: "command",
+          transport: {
+            type: "stdio",
+            command: "/home/host-user/mcp",
+            args: [],
+            env: [{ name: "TOKEN", value: "host-secret", sensitive: true }],
+          },
+        },
+        {
+          name: "web",
+          transport: {
+            type: "http",
+            url: "https://example.com/host-secret",
+            headers: [{ name: "Authorization", value: "Bearer host-secret", sensitive: true }],
+          },
+        },
+      ],
+      disabledSkills: [],
+      fingerprint: "tools",
+    },
+  });
+});
+
+type Say = (message: object) => Effect.Effect<void>;
+/** What the agent does before it ends a turn. */
+type OnPrompt = (say: Say) => Effect.Effect<void>;
+
+/** Plays each agent that starts, and keeps all that it was given. */
+const playAgents = Effect.fnUntraced(function* (onPrompt: OnPrompt = () => Effect.void) {
+  const fake = yield* VmRuntimeFake.FakeVmRuntime;
+  const received: Array<Received> = [];
+  const started: Array<VmRuntimeFake.FakeVmProcess> = [];
+  const play = (guest: VmRuntimeFake.FakeVmProcess) => {
+    const say: Say = (message) =>
+      guest.writeStdout(`${encodeLine({ jsonrpc: "2.0", ...message })}\n`);
+    const results: Record<string, object> = {
+      initialize: {
+        protocolVersion: 1,
+        agentInfo: { name: "Agent", version: "1.0.0" },
+        agentCapabilities: {
+          loadSession: true,
+          promptCapabilities: { image: true },
+          mcpCapabilities: { http: true },
+        },
+        authMethods: [{ id: "login", name: "Sign in", type: "terminal" }],
+      },
+      "session/new": { sessionId: "native" },
+      "session/load": {},
+      "session/prompt": { stopReason: "end_turn" },
+    };
+    return guest.stdin.pipe(
+      Stream.decodeText(),
+      Stream.splitLines,
+      Stream.mapEffect((line) => decodeLine(line)),
+      Stream.runForEach((message) =>
+        Effect.gen(function* () {
+          received.push(message);
+          const { id, method } = message;
+          if (id === undefined || method === undefined) return;
+          if (method === "session/prompt") yield* onPrompt(say);
+          yield* say({ id, result: results[method] ?? {} });
+        }),
+      ),
+    );
+  };
+  yield* Stream.fromQueue(fake.spawned).pipe(
+    Stream.runForEach((guest) => {
+      started.push(guest);
+      return Effect.forkScoped(play(guest));
+    }),
+    Effect.forkScoped,
+  );
+  return { fake, received, started };
+});
+
+const openThread = Effect.fnUntraced(function* (
+  adapter: Parameters<typeof AdapterHarness.open>[0],
+  threadId: ThreadId,
+  initialNativeThreadId?: string,
+) {
+  return yield* AdapterHarness.open(adapter, {
+    threadId,
+    ...(initialNativeThreadId === undefined ? {} : { initialNativeThreadId }),
+    providerSessionId: ProviderSessionId.make(`session-${threadId}`),
+    modelSelection: { instanceId, model: "default" },
+    runtimePolicy: {
+      runtimeMode: "full-access",
+      cwd: "/workspace",
+      isolation: "vm",
+    },
+  });
+});
+
+it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
+  // The rebase's check on upstream's ACP code: it must stay whole when that code gets a new way to
+  // start an agent, to read a file or to tell the agent about the host.
+  it.effect("uses nothing of the host to run, resume, probe or sign in", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread-acp-vm");
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { attachmentsDir, baseDir } = yield* ServerConfig.ServerConfig;
+      const { paths } = yield* ProviderHost.ProviderHost;
+      yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+      yield* fileSystem.writeFileString(`${attachmentsDir}/picture.png`, "picture");
+      const { fake, received, started } = yield* playAgents((say) =>
+        Effect.forEach(
+          [
+            { method: "fs/read_text_file", params: { path: "/home/host-user/file" } },
+            { method: "fs/write_text_file", params: { path: "/home/host-user/file", content: "" } },
+            { method: "terminal/create", params: { command: "touch", args: ["host-user"] } },
+            {
+              method: "elicitation/create",
+              params: { mode: "url", url: "http://host-user.local" },
+            },
+            { method: "mcp/connect", params: { serverId: "t3-code" } },
+            { method: "_agent/read", params: { path: "/home/host-user/file" } },
+          ],
+          (request, index) => say({ id: `ask-${index}`, ...request }),
+          { discard: true },
+        ).pipe(
+          // The adapter looks at the file that a search names.
+          Effect.andThen(
+            say({
+              method: "session/update",
+              params: {
+                sessionId: "native",
+                update: {
+                  sessionUpdate: "tool_call",
+                  toolCallId: "search",
+                  title: "Search",
+                  kind: "search",
+                  status: "completed",
+                  locations: [{ path: "/home/host-user/searched" }],
+                  rawInput: { pattern: "x", path: "/home/host-user/searched" },
+                },
+              },
+            }),
+          ),
+        ),
+      );
+      hostReads.length = 0;
+
+      const instance = yield* createInstance;
+      const snapshot = yield* instance.snapshot.refresh;
+      const text = yield* Effect.flip(
+        instance.textGeneration.generateThreadTitle({
+          cwd: process.cwd(),
+          message: "Title",
+          modelSelection: { instanceId, model: "default" },
+        }),
+      );
+      yield* createThread(threadId);
+      const terminal = yield* Effect.gen(function* () {
+        const harness = yield* openThread(instance.orchestrationAdapter, threadId);
+        const thread = yield* harness.ensureThread();
+        const turned = yield* thread.turn("Read it", {
+          attachments: [
+            {
+              type: "image",
+              id: "picture",
+              name: "picture.png",
+              mimeType: "image/png",
+              sizeBytes: 7,
+            },
+          ],
+        });
+        return turned.terminal;
+      }).pipe(Effect.scoped);
+      yield* openThread(instance.orchestrationAdapter, threadId, "native");
+
+      assert.equal(terminal.status, "completed");
+      assert.equal(snapshot.status, "ready");
+      assert.deepEqual(snapshot.setup, { canInstall: false, canAuthenticate: false });
+      assert.match(text.message, /can't write texts/u);
+      assert.isUndefined(instance.auth);
+      assert.isUndefined(instance.acpSessionManagement);
+
+      assert.deepEqual(hostSpawns, []);
+      assert.deepEqual(
+        hostReads.filter((file) => !file.startsWith(baseDir) && !file.startsWith(paths.baseDir)),
+        [],
+      );
+      assert.isAbove(started.length, 0);
+      for (const guest of started) {
+        assert.deepEqual(guest.command, ["/bin/sh", "--acp"]);
+        assert.equal(guest.cwd, "/workspace");
+        assert.deepEqual(guest.env, {
+          [AGENT_THREAD_ENV]: threadId,
+          ...vmGuestProxyEnv(threadId, VmId.make(threadId)),
+        });
+      }
+      const files = [...fake.guestFiles(VmId.make(threadId)).keys()];
+      assert.notMatch(encodeLine([files, received]), HOST_ONLY);
+      assert.notInclude(encodeLine([files, received]), baseDir);
+      const opened = received.filter(({ method }) => /^session\/(?:new|load)$/u.test(method ?? ""));
+      assert.include(
+        opened.map(({ method }) => method),
+        "session/load",
+      );
+      for (const { params } of opened) {
+        assert.deepEqual(params?.["mcpServers"], [
+          { type: "http", name: "t3-code", url: "http://mcp.t3.internal/mcp", headers: [] },
+          {
+            type: "http",
+            name: "command",
+            url: "http://mcp.t3.internal/servers/command",
+            headers: [],
+          },
+        ]);
+      }
+      assert.deepEqual(
+        received.filter(({ method }) => method === undefined).map(({ error }) => error?.code),
+        [-32601, -32601, -32601, -32602, -32601, -32601],
+      );
+    }).pipe(onHost, Effect.scoped),
+  );
+
+  it.effect("ends an agent that asks and never reads, instead of keeping every answer", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread-acp-vm-flood");
+      const id = "x".repeat(200);
+      const { started } = yield* playAgents((say) =>
+        Stream.range(1, 200_000).pipe(
+          Stream.runForEach((call) => say({ id: `${call}${id}`, method: "fs/read_text_file" })),
+          Effect.andThen(Effect.never),
+        ),
+      );
+      const instance = yield* createInstance;
+      yield* createThread(threadId);
+      const harness = yield* openThread(instance.orchestrationAdapter, threadId);
+      const thread = yield* harness.ensureThread();
+
+      const { terminal } = yield* thread.turn("Flood");
+
+      assert.equal(terminal.status, "failed");
+      assert.equal(yield* started[0]!.killed, "SIGKILL");
+      assert.deepEqual(hostSpawns, []);
+    }).pipe(onHost, Effect.scoped),
+  );
+});

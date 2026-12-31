@@ -1,0 +1,592 @@
+/**
+ * How a VM thread's ACP agent runs: the program is spawned in the thread's VM behind upstream's
+ * registry adapter and client, which talk to it as to one on the host. `AcpVmWire` decides what
+ * passes between the two. Everything else upstream's driver would start an agent for on the host is
+ * closed here: probes, sign-in, installs, short texts and the agent's own list of sessions.
+ */
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import type { AcpAdapterRuntimeInput } from "@t3tools/provider-acp/server/adapter";
+import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
+import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
+import type { AnyProviderDriver } from "@t3tools/provider-core/server/driver";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
+import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { readCustomModelEntries } from "@t3tools/shared/model";
+import { VM_MCP_URL, vmUserMcpUrl } from "@t3tools/vm-firecracker/proxy";
+import { type VmPersistentProcess, vmGuestProxyEnv } from "@t3tools/vm-firecracker/runtime";
+import * as EffectAcpErrors from "effect-acp/errors";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+import * as ServerConfig from "../../config.ts";
+import { HOST_THREADS_REFUSED } from "../../hostThreads.ts";
+import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
+import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
+import { makeStageVmAttachments } from "../../vm/VmAttachments.ts";
+import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
+import * as ProjectionStore from "../ProjectionStore.ts";
+import { makeAcpVmWire } from "./AcpVmWire.ts";
+
+const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+
+/** Why an ACP agent can't do something in a VM thread, in words for its user. */
+export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
+  "AcpVmRefusedError",
+  {
+    reason: Schema.Literals(["attachments", "broken", "ended", "host", "missingThread", "onHost"]),
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "host":
+        return HOST_THREADS_REFUSED;
+      case "attachments":
+        return "T3 Code could not copy this message's attachments into the thread's VM. Send the message again.";
+      case "broken":
+        return "The agent sent something that T3 Code can't take, or stopped reading what it gets, so it was ended. Send the message again.";
+      case "ended":
+        return "The agent ended with this thread's VM. Send the message again.";
+      case "missingThread":
+        return "The thread that the agent should run for could not be found, so no VM was started for it.";
+      case "onHost":
+        return "F10 Code runs ACP agents only in the VM of a thread, never on this computer.";
+    }
+  }
+}
+
+/** What an open session has in its VM, which the adapter's runtime has no word for. */
+interface AcpVmSession {
+  /** Copies in the guest, by the host path that the adapter names. */
+  readonly files: Map<string, string>;
+  /** Two while a new one takes over. */
+  readonly processes: Set<{
+    readonly sleep: Effect.Effect<void>;
+    /** Has the adapter know of an agent that ended, so that it starts another one. */
+    readonly noticeEnd: Effect.Effect<void>;
+    /** Ends an agent whose session was opened with other MCP servers than the thread has now. */
+    readonly dropOldServers: Effect.Effect<void>;
+  }>;
+}
+
+const processError = (method: "read" | "spawn" | "wake", description: string, cause?: unknown) =>
+  PlatformError.systemError({
+    _tag: "BadResource",
+    module: "AcpVm",
+    method,
+    description,
+    ...(cause === undefined ? {} : { cause }),
+  });
+
+const brokenError = (cause: unknown) => {
+  const broken = new AcpVmRefusedError({ reason: "broken", cause });
+  return processError("read", broken.message, broken);
+};
+
+/** After this, a message goes to an ended agent and fails, as before its end was noticed. */
+const NOTICE_END_TIMEOUT = "10 seconds";
+
+/** How long the VM stays awake for the agent to answer a request that isn't work. */
+const AWAKE_FOR_ANSWER = "10 seconds";
+
+/**
+ * Keeps the VM awake for the agent's work and for each message to it. A VM that hibernated before
+ * the answer would keep both sides waiting, since nothing else wakes it.
+ */
+const keepAwake = Effect.fnUntraced(function* (process: VmPersistentProcess) {
+  const scope = yield* Effect.scope;
+  // It holds its VM from its start.
+  let working = true;
+  let asking = 0;
+  const rest = Effect.suspend(() => (working || asking > 0 ? Effect.void : process.idle));
+  return {
+    /** Fails when the agent ended with its VM. */
+    before: Effect.fnUntraced(function* (holds: boolean) {
+      if (holds) {
+        working = true;
+      } else if (!working) {
+        asking += 1;
+        yield* Effect.sync(() => {
+          asking -= 1;
+        }).pipe(Effect.andThen(rest), Effect.delay(AWAKE_FOR_ANSWER), Effect.forkIn(scope));
+      }
+      const alive = yield* process.wake.pipe(
+        Effect.mapError((cause) => processError("wake", cause.message, cause)),
+      );
+      if (!alive) {
+        const ended = new AcpVmRefusedError({ reason: "ended" });
+        return yield* processError("wake", ended.message, ended);
+      }
+    }),
+    sleep: Effect.suspend(() => {
+      working = false;
+      return rest;
+    }),
+  };
+});
+
+const encoder = new TextEncoder();
+const bytes = (line: string) => encoder.encode(`${line}\n`);
+
+/** The whole lines of a stream of chunks. A line that isn't complete waits for its rest. */
+const makeLines = () => {
+  const decoder = new TextDecoder();
+  let rest: Array<string> = [];
+  return (chunk: Uint8Array): ReadonlyArray<string> => {
+    const [first = "", ...others] = decoder.decode(chunk, { stream: true }).split("\n");
+    rest.push(first);
+    if (others.length === 0) return [];
+    const lines = [rest.join(""), ...others];
+    rest = [lines.pop() ?? ""];
+    return lines;
+  };
+};
+
+/** The agent's process, whose messages go through `wire`. */
+const guardedHandle = Effect.fn("AcpVm.guardedHandle")(function* (
+  process: VmPersistentProcess,
+  wire: ReturnType<typeof makeAcpVmWire>,
+  awake: Effect.Success<ReturnType<typeof keepAwake>>,
+) {
+  const guest = yield* makeVmAgentProcess(process, "The agent");
+  /** Answers that the client gets from here in the agent's place. */
+  const answers = yield* Queue.unbounded<Uint8Array>();
+  const linesToGuest = makeLines();
+  const linesToHost = makeLines();
+  const toGuest = Effect.fnUntraced(function* (line: string) {
+    const { on, back, holds } = yield* wire.toGuest(line);
+    if (back !== undefined) yield* Queue.offer(answers, bytes(back));
+    if (on === undefined) return;
+    yield* awake.before(holds);
+    yield* guest.send(bytes(on));
+  });
+  const toHost = Effect.fnUntraced(function* (line: string) {
+    const { on, back } = yield* wire.toHost(line);
+    if (back !== undefined) yield* guest.send(bytes(back));
+    return on === undefined ? [] : [bytes(on)];
+  });
+  const exitCode = Effect.mapError(guest.exitCode, brokenError);
+  return vmAgentHandle({
+    ...guest,
+    exitCode,
+    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code }) as const),
+    stdin: Sink.forEach((chunk: Uint8Array) =>
+      Effect.forEach(linesToGuest(chunk), toGuest, { discard: true }),
+    ).pipe(Sink.mapEffect(() => guest.end)),
+    stdout: guest.stdout.pipe(
+      Stream.flatMap((chunk) => Stream.fromIterable(linesToHost(chunk))),
+      Stream.mapEffect(toHost),
+      Stream.flattenIterable,
+      Stream.merge(Stream.fromQueue(answers), { haltStrategy: "left" }),
+      Stream.mapError(brokenError),
+    ),
+  });
+});
+
+const makeOpenInVm = Effect.fnUntraced(function* (
+  settings: AcpRegistrySettings,
+  sessions: ReadonlyMap<ThreadId, AcpVmSession>,
+) {
+  const workspace = yield* VmThreadWorkspace;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  return Effect.fn("AcpVm.makeRuntime")(
+    function* (input: AcpAdapterRuntimeInput) {
+      const threadId = (yield* AgentScopeThreadId) as ThreadId | undefined;
+      if (input.runtimePolicy.isolation !== "vm") {
+        return yield* new AcpVmRefusedError({ reason: "host" });
+      }
+      const thread = threadId === undefined ? null : yield* projections.findThread(threadId);
+      const session = threadId === undefined ? undefined : sessions.get(threadId);
+      if (thread === null || session === undefined) {
+        return yield* new AcpVmRefusedError({ reason: "missingThread" });
+      }
+      const place = vmThreadPlace(thread);
+      const handle = yield* workspace.prepare(place);
+      const wire = makeAcpVmWire({
+        cwd: place.folder,
+        files: session.files,
+        // Only commands reach a guest, and the proxy asks about each when it is used.
+        mcpServers: Effect.map(mcpSessions.read(place.threadId), (mcpSession) =>
+          mcpSession === undefined
+            ? []
+            : [
+                { name: "t3-code", url: VM_MCP_URL },
+                ...(mcpSession.tools?.servers ?? []).flatMap(({ name, transport }) =>
+                  transport.type === "stdio" ? [{ name, url: vmUserMcpUrl(name) }] : [],
+                ),
+              ],
+        ),
+      });
+      const terminated = yield* Deferred.make<void>();
+      // In the client's scope, which ends an agent whose connection failed.
+      const spawn = Effect.gen(function* () {
+        const process = yield* handle
+          .spawnPersistent({
+            command: [settings.commandPath, ...settings.commandArgs],
+            env: {
+              [AGENT_THREAD_ENV]: place.threadId,
+              ...vmGuestProxyEnv(place.threadId, place.vmId),
+            },
+            cwd: place.folder,
+          })
+          .pipe(Effect.mapError((cause) => processError("spawn", cause.message, cause)));
+        const awake = yield* keepAwake(process);
+        const noticed = Deferred.await(terminated).pipe(
+          Effect.timeoutOption(NOTICE_END_TIMEOUT),
+          Effect.asVoid,
+        );
+        const running = {
+          sleep: awake.sleep,
+          noticeEnd: awake.before(false).pipe(
+            Effect.andThen(process.stillRuns),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((runs) => (runs ? Effect.void : noticed)),
+          ),
+          dropOldServers: Effect.gen(function* () {
+            if (!(yield* wire.hasOtherServers)) return;
+            yield* Effect.ignore(process.kill());
+            yield* noticed;
+          }),
+        };
+        yield* Effect.acquireRelease(
+          Effect.sync(() => session.processes.add(running)),
+          () => Effect.sync(() => session.processes.delete(running)),
+        );
+        return yield* guardedHandle(process, wire, awake);
+      });
+      const {
+        runtimePolicy: _runtimePolicy,
+        processEnvironment: _processEnvironment,
+        extraRoots: _extraRoots,
+        mcpServers: _mcpServers,
+        acpMcpServers: _acpMcpServers,
+        httpMcpServers: _httpMcpServers,
+        ...options
+      } = input;
+      const context = yield* Layer.build(
+        AcpSessionRuntime.layer({
+          ...options,
+          onTermination: (error) =>
+            options
+              .onTermination(error)
+              .pipe(Effect.ensuring(Deferred.succeed(terminated, undefined))),
+          clientCapabilities: { ...options.clientCapabilities, plan: {} },
+          cwd: place.folder,
+          spawn: {
+            command: settings.commandPath,
+            args: settings.commandArgs,
+            cwd: place.folder,
+            env: {},
+            shell: false,
+          },
+          customModels: readCustomModelEntries(settings.customModels).map(({ slug }) => slug),
+        }).pipe(
+          Layer.provide(
+            Layer.succeed(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make(() => spawn),
+            ),
+          ),
+        ),
+      ).pipe(
+        // A scope of the host's would run the command itself.
+        Effect.provideService(AgentScope, AgentScope.defaultValue()),
+      );
+      return Context.get(context, AcpSessionRuntime.AcpSessionRuntime);
+    },
+    Effect.mapError(
+      (cause) => new EffectAcpErrors.AcpSpawnError({ command: settings.commandPath, cause }),
+    ),
+  );
+});
+
+type Adapter = ProviderAdapter.ProviderAdapter["Service"];
+
+const hasCommand = (settings: AcpRegistrySettings) =>
+  settings.source === "local" && settings.commandPath !== "";
+
+const onHost = new AcpVmRefusedError({ reason: "onHost" });
+const refuseAgent = () =>
+  Effect.fail(
+    new AcpRegistrySupport.AcpRegistryError({
+      reason: "unsupported_platform",
+      detail: onHost.message,
+    }),
+  );
+const noIndex = () => Effect.succeed(false);
+const noIndexToDrop = () => Effect.void;
+/** Without looking for the command, which is one of the guest's. */
+const inspectCommand = (settings: AcpRegistrySettings) =>
+  Effect.succeed<AcpRegistrySupport.AcpRegistryInspection>(
+    hasCommand(settings)
+      ? { status: "ready", agentId: "", version: null, distribution: "local" }
+      : { status: "unconfigured" },
+  );
+
+/** What upstream's driver starts its agents, installers and version checks with. */
+const noHostProcesses = ChildProcessSpawner.make(() =>
+  Effect.fail(
+    PlatformError.systemError({
+      _tag: "PermissionDenied",
+      module: "AcpVm",
+      method: "spawn",
+      description: onHost.message,
+    }),
+  ),
+);
+
+/** Upstream's catalog finds, downloads and installs agents on the host. */
+const noHostAgents = AcpRegistrySupport.AcpRegistryCatalog.of({
+  search: refuseAgent,
+  prepare: refuseAgent,
+  resolve: refuseAgent,
+  uninstallManagedBinary: refuseAgent,
+  refreshIndex: noIndex,
+  invalidateIndex: noIndexToDrop,
+  inspect: inspectCommand,
+});
+
+/** The adapter reads attachments on the host, and looks at paths that the agent names. */
+const attachmentsOnly = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const refused = FileSystem.makeNoop({});
+  const isAttachment = (file: string) => {
+    const inside = path.relative(attachmentsDir, path.resolve(file));
+    return inside !== "" && !inside.startsWith("..") && !path.isAbsolute(inside);
+  };
+  return FileSystem.makeNoop({
+    readFile: (file) => (isAttachment(file) ? fileSystem : refused).readFile(file),
+    stream: (file, options) => (isAttachment(file) ? fileSystem : refused).stream(file, options),
+  });
+});
+
+const closedToHost = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noHostProcesses),
+    Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, noHostAgents),
+    Effect.provideService(HostProcess.Environment, {}),
+  );
+
+/** Upstream's adapter, with each session in its thread's VM. */
+const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
+  instanceId: ProviderInstanceId,
+  settings: AcpRegistrySettings,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const stageAttachments = yield* makeStageVmAttachments;
+  const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
+  const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
+  const { makeAcpRegistryAdapter } = yield* Effect.promise(
+    () => import("@t3tools/provider-acp-registry/server/adapter"),
+  );
+  const sessions = new Map<ThreadId, AcpVmSession>();
+  const adapter: Adapter = yield* makeAcpRegistryAdapter({
+    instanceId,
+    settings,
+    environment: {},
+    // It would start T3's MCP bridge, which no guest is told of.
+    selfInvocation: { command: "", entrypoint: undefined },
+    continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,
+    nativeLogging: (threadId) =>
+      makeNativeLogger({ nativeEventLogger, provider: ACP_DRIVER_KIND, threadId }),
+    makeRuntime: yield* makeOpenInVm(settings, sessions),
+  }).pipe(Effect.provideService(FileSystem.FileSystem, yield* attachmentsOnly), closedToHost);
+  return {
+    ...adapter,
+    openSession: Effect.fn("AcpVm.openSession")(function* (input) {
+      const { driver } = adapter;
+      const vmId = yield* Effect.gen(function* () {
+        if (input.runtimePolicy.isolation !== "vm") {
+          return yield* new AcpVmRefusedError({ reason: "host" });
+        }
+        const thread = yield* projections.findThread(input.threadId);
+        if (thread === null) return yield* new AcpVmRefusedError({ reason: "missingThread" });
+        return vmThreadPlace(thread).vmId;
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderAdapter.ProviderAdapterOpenSessionError({
+              driver,
+              providerSessionId: input.providerSessionId,
+              cause,
+            }),
+        ),
+      );
+      const session: AcpVmSession = { files: new Map(), processes: new Set() };
+      yield* Effect.acquireRelease(
+        Effect.sync(() => sessions.set(input.threadId, session)),
+        () =>
+          Effect.sync(() => {
+            if (sessions.get(input.threadId) === session) sessions.delete(input.threadId);
+          }),
+      );
+      const runtime = yield* adapter.openSession(input);
+      const stage = (attachments: ReadonlyArray<ChatAttachment>) =>
+        stageAttachments(vmId, attachments, session.files).pipe(
+          Effect.mapError((cause) => new AcpVmRefusedError({ reason: "attachments", cause })),
+        );
+      // An agent's exit can reach the host long after its end, and until then a message waits for it.
+      const noticeEnd = Effect.suspend(() =>
+        Effect.forEach([...session.processes], (process) => process.noticeEnd, { discard: true }),
+      );
+      // An agent takes them only as it opens a session, so another one loads this session with them.
+      const takeServers = Effect.gen(function* () {
+        if (runtime.canResumeAfterRestart !== true) return;
+        if (yield* runtime.hasPendingBackgroundWork ?? Effect.succeed(false)) return;
+        yield* Effect.forEach([...session.processes], (process) => process.dropOldServers, {
+          discard: true,
+        });
+      });
+      const inVm: Partial<ProviderAdapter.ProviderAdapterSessionRuntime> = {
+        resumeThread: (thread) => Effect.andThen(noticeEnd, runtime.resumeThread(thread)),
+        startTurn: (turn) =>
+          noticeEnd.pipe(
+            Effect.andThen(takeServers),
+            Effect.andThen(stage(turn.message.attachments)),
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver,
+                  threadId: turn.threadId,
+                  providerThreadId: turn.providerThread.id,
+                  runId: turn.runId,
+                  cause,
+                  refusedBeforePrompt: true,
+                }),
+            ),
+            Effect.andThen(runtime.startTurn(turn)),
+          ),
+        steerTurn: (turn) =>
+          stage(turn.message.attachments).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterSteerRunError({
+                  driver,
+                  providerThreadId: turn.providerThread.id,
+                  providerTurnId: turn.providerTurnId,
+                  cause,
+                }),
+            ),
+            Effect.andThen(runtime.steerTurn(turn)),
+          ),
+        sleep: Effect.suspend(() =>
+          Effect.forEach(session.processes, ({ sleep }) => sleep, { discard: true }),
+        ),
+      };
+      // Some of the runtime's properties are getters, which a spread would read only now.
+      return Object.defineProperties({} as ProviderAdapter.ProviderAdapterSessionRuntime, {
+        ...Object.getOwnPropertyDescriptors(runtime),
+        ...Object.getOwnPropertyDescriptors(inVm),
+      });
+    }),
+  } satisfies Adapter;
+});
+
+const refuseText = (operation: string) => () =>
+  Effect.fail(new TextGenerationError({ operation, detail: "ACP agents can't write texts yet." }));
+const noTexts: ProviderTextGeneration = {
+  generateTranscriptionPostProcessing: refuseText("generateTranscriptionPostProcessing"),
+  generateCommitMessage: refuseText("generateCommitMessage"),
+  generatePrContent: refuseText("generatePrContent"),
+  generateBranchName: refuseText("generateBranchName"),
+  generateThreadTitle: refuseText("generateThreadTitle"),
+  generateReviewGuide: refuseText("generateReviewGuide"),
+};
+
+/**
+ * What a VM thread may count on. Nothing asked the agent before its first session, whose models and
+ * commands upstream's driver has added.
+ */
+const snapshotInVm = (snapshot: ServerProvider, settings: AcpRegistrySettings): ServerProvider => {
+  const {
+    message: _message,
+    nativeSessions: _nativeSessions,
+    configurableProviders: _configurableProviders,
+    ...rest
+  } = snapshot;
+  const runs = hasCommand(settings);
+  return {
+    ...rest,
+    installed: runs,
+    auth: { status: "unknown", canLogout: false },
+    setup: { canInstall: false, canAuthenticate: false },
+    supportedRuntimeModes: ["full-access"],
+    supportsTextGeneration: false,
+    supportsVmIsolation: snapshot.enabled && runs,
+    ...(!snapshot.enabled
+      ? { status: "disabled" }
+      : runs
+        ? { status: "ready" }
+        : {
+            status: "error",
+            message:
+              settings.source === "local"
+                ? "Enter the command that starts the agent in the thread's VM."
+                : "F10 Code can't run agents from the ACP Registry in a VM yet.",
+          }),
+  };
+};
+
+type AcpVmDriverEnv =
+  | Exclude<Effect.Services<ReturnType<typeof makeAdapterInVm>>, ProjectionStore.ProjectionStoreV2>
+  | Layer.Services<typeof ProjectionStore.layer>;
+
+/** The ACP registry's driver as VM threads need it. Other drivers stay as they are. */
+export const withAcpVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R | AcpVmDriverEnv> =>
+  driver.driverKind !== ACP_DRIVER_KIND
+    ? driver
+    : {
+        ...driver,
+        create: Effect.fn("AcpVm.createDriver")(function* (input) {
+          const settings: AcpRegistrySettings = { ...input.config, enabled: input.enabled };
+          const {
+            auth: _auth,
+            acpSessionManagement: _acpSessionManagement,
+            ...instance
+          } = yield* (
+            driver
+              // The instance's variables are for an agent on the host, and can hold secrets.
+              .create({ ...input, environment: [] })
+              .pipe(closedToHost)
+          );
+          const { snapshot } = instance;
+          const inVm = (machine: ServerProvider) => snapshotInVm(machine, settings);
+          return {
+            ...instance,
+            snapshot: {
+              ...snapshot,
+              getSnapshot: Effect.map(snapshot.getSnapshot, inVm),
+              refresh: Effect.map(snapshot.refresh, inVm),
+              streamChanges: Stream.map(snapshot.streamChanges, inVm),
+            },
+            orchestrationAdapter: yield* makeAdapterInVm(input.instanceId, settings).pipe(
+              Effect.provide(ProjectionStore.layer),
+            ),
+            textGeneration: noTexts,
+          };
+        }),
+      };

@@ -283,7 +283,7 @@ import * as SandboxMode from "./sandboxMode.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as GatewayLink from "./gateway/GatewayLink.ts";
-import { HostThreads } from "./hostThreads.ts";
+import { HOST_INSTALLS_REFUSED, HostThreads } from "./hostThreads.ts";
 import { isRtcWsRequest } from "./rtc/RtcWsRequest.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -3626,6 +3626,7 @@ const layerWsRpc = (
         const vmServers = yield* VmServers.VmServers;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+        const hostThreads = yield* HostThreads;
         const acpRegistryCatalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
         const acpRegistryRuntimeCoordinator =
           yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
@@ -4275,10 +4276,12 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "acp_registry.agent_id": input.agentId }).pipe(
               Effect.andThen(
                 Effect.suspend(() => {
-                  const blocked = ManagedProviders.disallowedDriverReason(
-                    serverSettings.managedPolicy,
-                    ProviderDriverKind.make("acpRegistry"),
-                  );
+                  const blocked = hostThreads
+                    ? ManagedProviders.disallowedDriverReason(
+                        serverSettings.managedPolicy,
+                        ProviderDriverKind.make("acpRegistry"),
+                      )
+                    : HOST_INSTALLS_REFUSED;
                   return blocked === undefined
                     ? acpRegistryCatalog
                         .prepare(input)

@@ -27,7 +27,9 @@ import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
 import { HostThreads } from "../hostThreads.ts";
+import { withAcpVm } from "../orchestration-v2/Adapters/AcpVm.ts";
 import { withCodexVm } from "../orchestration-v2/Adapters/CodexVm.ts";
+import { VmAcpAgents } from "../vm/vmAcpAgents.ts";
 import { withOwnRecords } from "../vm/VmOwnRecords.ts";
 import { loadVmReplay, savedVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
@@ -218,6 +220,7 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
     const hostThreads = yield* HostThreads;
+    const acpAgents = yield* VmAcpAgents;
     // The host replay agent is an agent on the host like any other.
     if (hostThreads) {
       yield* seedDevReplayInstance().pipe(
@@ -246,14 +249,18 @@ export const layer: Layer.Layer<
       yield* HostProcess.Environment,
     );
     const vmDrivers: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv | SqlClient.SqlClient>> =
-      hostThreads ? BUILT_IN_DRIVERS : BUILT_IN_DRIVERS.map(withOwnRecords).map(withCodexVm);
+      hostThreads
+        ? BUILT_IN_DRIVERS
+        : BUILT_IN_DRIVERS.map(withAcpVm).map(withOwnRecords).map(withCodexVm);
     // Instances of drivers the policy or the VM-only rule leaves out stay listed, as unavailable, so their
     // threads explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
       drivers: vmReplay === undefined ? vmDrivers : vmDrivers.map(vmReplay.withVmReplay),
       configMap: initialConfigMap,
       blockedReason: (driver) =>
-        (hostThreads ? undefined : vmOnlyBlockedReason(driver)) ??
+        (hostThreads || (acpAgents && driver === "acpRegistry")
+          ? undefined
+          : vmOnlyBlockedReason(driver)) ??
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),

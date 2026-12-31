@@ -204,16 +204,19 @@ for (( tries = 0; tries < 50; tries++ )); do
 done
 exit ${ENDED}`;
 /**
- * Exits with `NOTHING_LEFT` when the agent user runs only this and Claude's own session, whose
- * leader is `/opt/claude`'s binary and which resumes by itself. Claude gives each shell a session
- * of its own. It looks twice: a process killed just before may take a moment to go.
+ * Exits with `NOTHING_LEFT` when the agent user runs only this and the agents' own sessions, which
+ * resume by themselves: those led by a binary of `/opt/claude`, and those it is given, of the
+ * persistent processes. Claude gives each shell a session of its own. It looks twice: a process
+ * killed just before may take a moment to go.
  */
 const NOTHING_LEFT = 3;
-const GUEST_LEFTOVERS = `runs() {
+const GUEST_LEFTOVERS = `agents=" $* "
+runs() {
   for process in /proc/[0-9]*; do
     [ -O "$process" ] && read -r stat 2>/dev/null < "$process/stat" || continue
     set -- \${stat##*) }
     [ "$1" = Z ] || [ "$4" = $$ ] && continue
+    case $agents in *" $4 "*) continue ;; esac
     case $(readlink "/proc/$4/exe") in /opt/claude/*) continue ;; esac
     return 0
   done
@@ -1362,9 +1365,12 @@ const make = Effect.gen(function* () {
         { concurrency: "unbounded", discard: true },
       ).pipe(Effect.timeout(GUEST_SYNC_TIMEOUT), Effect.ignore);
     }
+    const agentSessions = yield* Effect.forEach(entry.persistent, ({ child }) => child.session);
     const nothingLeft = yield* runHelperCommand(
       vm,
-      ["/bin/bash", "-c", GUEST_LEFTOVERS],
+      ["/bin/bash", "-c", GUEST_LEFTOVERS, "bash", ...agentSessions.flatMap((id) => id ?? [])].map(
+        String,
+      ),
       "exec",
     ).pipe(
       Effect.timeout(GUEST_LEFTOVERS_TIMEOUT),
