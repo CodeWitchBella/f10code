@@ -3481,7 +3481,7 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
 const CLAUDE_PIDS =
   "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q -- '--input-format stream-json' && echo ${p#/proc/}; done; true";
 
-const HOLD_SECONDS = 60;
+export const HOLD_SECONDS = 60;
 const EXIT_SECONDS = 2;
 // pidfd_getfd takes its stdout and stderr, and the guest reports an exit once nothing has those open.
 // The tracer (PTRACE_SEIZE with PTRACE_O_TRACEEXIT) stops the process within its exit, locks and all.

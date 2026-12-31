@@ -68,6 +68,7 @@
     "gateway": "node scripts/gateway.ts",
     "vm:image": "node scripts/vm-image.ts",
     "vm:prove": "node scripts/vm-prove.ts",
+    "vm:prove:acp": "node scripts/vm-prove/acp.ts",
     "vm:prove:codex": "node scripts/vm-prove/codex.ts"
   },
   "devDependencies": {

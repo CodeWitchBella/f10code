@@ -7,11 +7,10 @@
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import {
@@ -20,7 +19,6 @@ import {
   VM_GUEST_WORKSPACE,
 } from "@t3tools/vm-firecracker/runtime";
 import * as SystemdUnits from "@t3tools/vm-firecracker/systemd";
-import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -38,9 +36,7 @@ import {
   CODEX_PROOF_MODEL,
 } from "../../apps/server/scripts/vm-codex/proof.ts";
 import {
-  awaitSettledRun,
   checkHost,
-  connectClient,
   descendants,
   ECHO_SERVER_SOURCE,
   encodeJson,
@@ -50,14 +46,10 @@ import {
   killSlowly,
   makeFixtures,
   openTerminal,
-  printTable,
   randomId,
   readVmRecords,
   reapVms,
   startServer,
-  type T3Client,
-  VmProveServerError,
-  VmProveVmUnavailableError,
   VM_PROVE_ECHO_TEXT,
 } from "../vm-prove.ts";
 import {
@@ -69,19 +61,18 @@ import {
 } from "./codex-parity.ts";
 import { needleFor, type Secret, secretFor, sha256 } from "./guest-probe.ts";
 import { type ScriptedOpenAi, startScriptedOpenAi } from "./scripted-openai.ts";
-
-interface Check {
-  readonly probe: string;
-  readonly name: string;
-  readonly status: "pass" | "fail";
-  readonly detail: string;
-}
-const check = (probe: string, name: string, ok: boolean, detail: string): Check => ({
-  probe,
-  name,
-  status: ok ? "pass" : "fail",
-  detail,
-});
+import {
+  awaitHibernated,
+  check,
+  errorsOf,
+  launchVmThread,
+  openProject,
+  type ProofRun,
+  replyOf,
+  reportProof,
+  send,
+  summary,
+} from "./turns.ts";
 
 const CODEX_INSTANCE = ProviderInstanceId.make("codex");
 /** Signed in through T3 Code itself. */
@@ -125,55 +116,6 @@ const COUNT_SESSIONS = "find ~/.codex/sessions -name '*.jsonl*' | wc -l";
 
 const commandsOf = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) => (item.type === "command_execution" ? [item.input] : []));
-const replyOf = (projection: OrchestrationV2ThreadProjection) =>
-  projection.turnItems.findLast((item) => item.type === "assistant_message")?.text ?? "(none)";
-const errorsOf = (projection: OrchestrationV2ThreadProjection) =>
-  projection.turnItems.flatMap((item) => (item.type === "error" ? [item.failure.message] : []));
-const summary = (projection: OrchestrationV2ThreadProjection) =>
-  [
-    `runs: ${projection.runs.map(({ status }) => status).join(", ")}`,
-    `reply: ${replyOf(projection).slice(0, 400).replaceAll("\n", " ")}`,
-    ...errorsOf(projection).map((message) => `error: ${message}`),
-  ].join("; ");
-
-const awaitHibernated = (
-  client: T3Client,
-  threadId: ThreadId,
-  duration: "25 seconds" | "1 minute" = "1 minute",
-) =>
-  client.subscribeVmState({ threadId }).pipe(
-    Stream.filter((state) => state.status === "stopped" && state.hibernated === true),
-    Stream.runHead,
-    Effect.map(Option.isSome),
-    Effect.timeoutOrElse({ duration, orElse: () => Effect.succeed(false) }),
-  );
-
-const send = Effect.fn("vmProve.send")(function* (
-  client: T3Client,
-  threadId: ThreadId,
-  text: string,
-  attachments: ReadonlyArray<ChatAttachment> = [],
-) {
-  const projection = yield* client["orchestration.getThreadProjection"]({ threadId });
-  const id = yield* randomId;
-  yield* client["orchestration.dispatchCommand"]({
-    type: "message.dispatch",
-    commandId: CommandId.make(id),
-    threadId,
-    messageId: MessageId.make(id),
-    text,
-    attachments,
-    createdBy: "user",
-    creationSource: "web",
-    dispatchMode: { type: "start_immediately" },
-  });
-  return yield* awaitSettledRun(
-    client,
-    threadId,
-    Math.max(0, ...projection.runs.map(({ ordinal }) => ordinal)) + 1,
-  );
-});
-
 const prove = Effect.fn("vmProve.codex")(function* (
   options: {
     readonly images: Option.Option<string>;
@@ -181,7 +123,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
     readonly hostCodex: string;
     readonly part: "all" | "logins" | "parity";
   },
-  run: { readonly checks: Array<Check>; probing: boolean },
+  run: ProofRun,
 ) {
   const { checks } = run;
   const fs = yield* FileSystem.FileSystem;
@@ -369,55 +311,19 @@ const prove = Effect.fn("vmProve.codex")(function* (
 
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const client = yield* connectClient(
-        server,
-        server
-          .cli(["auth", "session", "issue", "--token-only", "--label", "vm-prove"])
-          .pipe(
-            Effect.flatMap((result) =>
-              result.exitCode === 0
-                ? Effect.succeed(result.stdout.trim())
-                : Effect.fail(
-                    new VmProveServerError({ problem: "session-token", cause: result.stderr }),
-                  ),
-            ),
-          ),
-      );
-      const config = yield* client["server.getConfig"]({});
-      if (config.vmAvailability?.available !== true) {
-        return yield* new VmProveVmUnavailableError({ reason: config.vmAvailability?.reason });
-      }
-      const projectId = ProjectId.make(yield* randomId);
-      yield* client["projects.mutate"]({
-        type: "project.create",
-        commandId: CommandId.make(yield* randomId),
-        projectId,
-        title: "vm-prove",
-        workspaceRoot: fixtures.project,
-      });
-      const launch = Effect.fnUntraced(function* (
+      const { client, projectId } = yield* openProject(server, fixtures.project);
+      const launch = (
         text: string,
         {
           instanceId = CODEX_INSTANCE,
-          generateTitle = false,
-          runtimeMode = "full-access" as RuntimeMode,
-        } = {},
-      ) {
-        const threadId = ThreadId.make(yield* randomId);
-        yield* client["orchestration.launchThread"]({
-          commandId: CommandId.make(yield* randomId),
-          threadId,
-          projectId,
-          title: "vm:prove codex",
-          generateTitle,
-          modelSelection: { instanceId, model: CODEX_PROOF_MODEL },
-          runtimeMode,
-          interactionMode: "default",
-          workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
-          initialMessage: { text, attachments: [] },
+          ...options
+        }: Partial<Omit<Parameters<typeof launchVmThread>[2], "model">> = {},
+      ) =>
+        launchVmThread({ client, projectId }, text, {
+          ...options,
+          instanceId,
+          model: CODEX_PROOF_MODEL,
         });
-        return { threadId, projection: yield* awaitSettledRun(client, threadId) };
-      });
       const turnRequests = (from = 0) =>
         openAi.seen.slice(from).filter(({ asked }) => asked.endsWith("/responses"));
       /** A turn, and the model requests made for it. */
@@ -1389,26 +1295,7 @@ const command = Command.make(
     ),
   },
   Effect.fn("vmProve.codexCommand")(function* (options) {
-    const run: Parameters<typeof prove>[1] = { checks: [], probing: false };
-    const stoppedBy = yield* prove(options, run).pipe(
-      Effect.catchCauseIf(
-        (cause) => !Cause.hasInterrupts(cause),
-        (cause) => Effect.succeed(Cause.pretty(cause)),
-      ),
-    );
-    const failed = run.checks.filter(({ status }) => status === "fail").length;
-    if (run.checks.length > 0) yield* Console.log(`\n${printTable(run.checks)}\n`);
-    yield* Console.log(
-      typeof stoppedBy === "string"
-        ? `vm:prove:codex stopped: ${stoppedBy}`
-        : `vm:prove:codex ${failed === 0 ? "passed" : "FAILED"} (${run.checks.length - failed} checks passed, ${failed} failed).`,
-    );
-    process.exitCode =
-      failed > 0 || (run.probing && typeof stoppedBy === "string")
-        ? 1
-        : stoppedBy === undefined
-          ? 0
-          : 2;
+    yield* reportProof("vm:prove:codex", (run) => prove(options, run));
   }, Effect.scoped),
 );
 

@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/global-fetch -- the upload is a plain request, as a browser makes it.
 /**
  * The part of `vm:prove:codex` for what a Claude thread already has in a VM: T3's tools, the user's
  * MCP servers, attachments, a history that outlives the disk, titles, delegation and the project's
@@ -28,6 +27,7 @@ import {
 } from "../vm-prove.ts";
 import { cutRestore, fullDisk } from "./history-restore.ts";
 import type { SeenRequest } from "./scripted-openai.ts";
+import { uploadFile } from "./turns.ts";
 
 /** Opted into VM threads while the thread already runs. */
 export const LATE_SERVER = "vm-prove-late";
@@ -62,11 +62,6 @@ export const allowInVms = Effect.fnUntraced(function* (
     patch: { mcpServers: { [server]: { ...mcpServers[server]!, vmThreads } } },
   });
 });
-
-const post = async (url: URL, type: string, body: Buffer<ArrayBuffer>) => {
-  const response = await fetch(url, { method: "POST", headers: { "content-type": type }, body });
-  if (!response.ok) throw new Error(`An upload was refused: ${response.status}`);
-};
 
 export const proveParity = Effect.fn("vmProve.codexParity")(function* <
   LaunchError,
@@ -266,12 +261,7 @@ export const proveParity = Effect.fn("vmProve.codexParity")(function* <
           data: Buffer.from(content),
         },
       ],
-      Effect.fnUntraced(function* ({ file, data }) {
-        const sized = { ...file, sizeBytes: data.length };
-        const { attachmentId, relativeUrl } = yield* client["attachments.createUploadUrl"](sized);
-        yield* Effect.promise(() => post(new URL(relativeUrl, input.origin), file.mimeType, data));
-        return { ...sized, id: attachmentId } as ChatAttachment;
-      }),
+      ({ file, data }) => uploadFile(client, input.origin, file, data),
     );
   });
   const guestFolder = `${VM_GUEST_HOME}/.t3/attachments`;
