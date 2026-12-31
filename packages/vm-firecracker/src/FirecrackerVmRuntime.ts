@@ -2961,16 +2961,26 @@ const make = Effect.gen(function* () {
       const failed = (exitCode?: number, cause?: unknown) =>
         new VmCommandError({ vmId: vm.vmId, operation: "copyIn", exitCode, cause });
       const unpacked = `${input.guestPath}.t3-copy`;
+      const named = input.files === undefined ? ["."] : ["--no-recursion", "--null", "-T", "-"];
       yield* Effect.scoped(
         Effect.gen(function* () {
           // Host tar archives links as links, so nothing outside `hostPath` reaches the guest.
           const archive = yield* spawner
             .spawn(
-              ChildProcess.make("tar", ["--format=pax", "-C", input.hostPath, "-cf", "-", "."], {
-                env: { PATH: environment.PATH ?? "/usr/bin:/bin", LC_ALL: "C" },
-                extendEnv: false,
-                stdin: "ignore",
-              }),
+              ChildProcess.make(
+                "tar",
+                ["--format=pax", "-C", input.hostPath, "-cf", "-", ...named],
+                {
+                  env: { PATH: environment.PATH ?? "/usr/bin:/bin", LC_ALL: "C" },
+                  extendEnv: false,
+                  stdin:
+                    input.files === undefined
+                      ? "ignore"
+                      : Stream.make(
+                          encoder.encode(input.files.map((file) => `./${file}\0`).join("")),
+                        ),
+                },
+              ),
             )
             .pipe(Effect.mapError((cause) => failed(undefined, cause)));
           const result = yield* runGuest(

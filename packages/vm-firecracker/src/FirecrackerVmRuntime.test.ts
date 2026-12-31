@@ -1555,6 +1555,7 @@ describe("FirecrackerVmRuntime", () => {
         for (const name of ["short.jsonl", "long.jsonl", "empty.json", "kept.json", "sub/new"]) {
           yield* fs.writeFileString(path.join(merged, name), "host");
         }
+        yield* fs.writeFileString(path.join(merged, "unnamed"), "host");
         yield* vm.exec({
           command: [
             "sh",
@@ -1563,7 +1564,11 @@ describe("FirecrackerVmRuntime", () => {
           ],
           cwd: "/home/agent",
         });
-        yield* vm.copyInDirectory({ hostPath: merged, guestPath: "/home/agent/merged" });
+        yield* vm.copyInDirectory({
+          hostPath: merged,
+          guestPath: "/home/agent/merged",
+          files: ["short.jsonl", "long.jsonl", "empty.json", "kept.json", "sub/new"],
+        });
         const after = yield* vm.exec({
           command: ["sh", "-c", "grep -r . merged | sort; ls -d merged.t3-copy"],
           cwd: "/home/agent",

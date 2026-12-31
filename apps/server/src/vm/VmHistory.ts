@@ -4,9 +4,15 @@
  * it back. Codex's SQLite files stay out, since it makes them again from these.
  */
 import type { VmId } from "@t3tools/contracts/vm";
-import { VM_GUEST_HOME, vmMirrorDirectory, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import {
+  VM_GUEST_HOME,
+  type VmHandle,
+  vmMirrorDirectory,
+  VmRuntime,
+} from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
@@ -80,6 +86,70 @@ export const makeSaveCodexHistory = Effect.gen(function* () {
         ),
       ),
   );
+});
+
+/** NUL after each: the free bytes, then of each folder that is there its path and its files' sizes. */
+const LIST_SCRIPT = `printf '%s\\0' "$(df -B1 --output=avail -- "$HOME" | tail -n 1)"
+for folder; do
+  if [ -d "$folder" ]; then
+    printf '%s\\0' "$folder"
+    find "$folder/" ! -type d -printf '%s %p\\0'
+  fi
+done`;
+const LIST_TIMEOUT = "1 minute";
+
+type VmHistoryFolder = Effect.Success<ReturnType<typeof readVmHistories>>[number];
+
+/**
+ * What a copy of these folders into the guest would change there, by the rule of
+ * `VmHandle.copyInDirectory`, and the room it takes. A guest that lies, or has more files than an
+ * `exec` answers, gets more copied than it needs, which that rule makes harmless.
+ */
+export const missingInGuest = Effect.fn("VmHistory.missingInGuest")(function* (
+  handle: VmHandle,
+  folders: ReadonlyArray<VmHistoryFolder>,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const listed = yield* handle
+    .exec({
+      command: ["/bin/sh", "-c", LIST_SCRIPT, "sh", ...folders.map(({ guestPath }) => guestPath)],
+      cwd: VM_GUEST_HOME,
+    })
+    .pipe(Effect.interruptible, Effect.timeoutOption(LIST_TIMEOUT));
+  const [free = "", ...records] = Option.match(listed, {
+    onNone: () => [],
+    onSome: ({ stdout }) => stdout.split("\0"),
+  });
+  const guestSizes = new Map<string, number>();
+  for (const record of records) {
+    const [, size, name] = /^(\d+) (.*)$/su.exec(record) ?? [];
+    if (name === undefined) guestSizes.set(record, 0);
+    else guestSizes.set(name, Number(size));
+  }
+  let bytes = 0;
+  const copies = yield* Effect.forEach(folders, ({ hostPath, guestPath }) =>
+    Effect.gen(function* () {
+      const files: Array<string> = [];
+      for (const name of yield* fileSystem.readDirectory(hostPath, { recursive: true })) {
+        const file = yield* fileSystem.stat(path.join(hostPath, name));
+        if (file.type === "Directory") continue;
+        const size = Number(file.size);
+        const guestSize = guestSizes.get(`${guestPath}/${name}`) ?? 0;
+        if (guestSize > 0 && !(name.endsWith(".jsonl") && size > guestSize)) continue;
+        if (size === 0 && guestSizes.has(`${guestPath}/${name}`)) continue;
+        files.push(name);
+        bytes += (Math.ceil(size / 4096) + 1) * 4096;
+      }
+      // The whole folder, which then appears in one step.
+      if (!guestSizes.has(guestPath)) return [{ hostPath, guestPath }];
+      return files.length === 0 ? [] : [{ hostPath, guestPath, files }];
+    }).pipe(
+      // Such as a name that isn't UTF-8, which only `tar` can read.
+      Effect.orElseSucceed(() => [{ hostPath, guestPath }]),
+    ),
+  );
+  return { copies: copies.flat(), bytes, free: free.trim() === "" ? undefined : Number(free) };
 });
 
 /** The histories in a VM's mirror, each folder with its place in the guest. */

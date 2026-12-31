@@ -13,7 +13,12 @@ import {
   vmThreadFolder,
 } from "@t3tools/contracts/vm";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { shortHash, VM_GUEST_HOME, vmGuestProxyEnv } from "@t3tools/vm-firecracker/runtime";
+import {
+  shortHash,
+  VM_GUEST_HOME,
+  vmGuestProxyEnv,
+  VmRuntime,
+} from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -38,7 +43,7 @@ import * as SourceControlDiscovery from "../sourceControl/SourceControlDiscovery
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
-import { vmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
+import { type VmThreadPlace, vmThreadPlace, VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
 class VmEditorSetupError extends Schema.TaggedError<VmEditorSetupError>()("VmEditorSetupError", {
   message: Schema.String,
@@ -138,6 +143,12 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettingsService.ServerSettingsService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const workspace = yield* VmThreadWorkspace;
+  const runtime = yield* VmRuntime;
+  /** Without the agents' history too: here the user can free what its return needs. */
+  const prepare = (place: VmThreadPlace) =>
+    workspace
+      .prepare(place)
+      .pipe(Effect.catchTags({ VmThreadTranscriptsError: () => runtime.ensure(place.vmId) }));
   const launcher = yield* ExternalLauncher.ExternalLauncher;
   const linux = (yield* HostProcess.Platform) === "linux";
   // Zed's SSH entry needs a fixed port, and the Flatpak fence lets the server bind only port 0.
@@ -270,7 +281,7 @@ const make = Effect.gen(function* () {
       let signedIn = false;
       const offeredKeys: string[] = [];
       const authorizedKeys = keys.map((key) => `${key.publicKey}\n`).join("");
-      const vm = yield* workspace.prepare(vmThreadPlace(thread));
+      const vm = yield* prepare(vmThreadPlace(thread));
       const installed = yield* vm.exec({
         command: ["/bin/sh", "-c", INSTALL_KEYS, "sh", GUEST_DIRECTORY, authorizedKeys],
         stdin: yield* hostKey,
@@ -432,7 +443,7 @@ const make = Effect.gen(function* () {
     if (thread === null) return yield* new ThreadVmEditorError({ threadId, reason: "not-vm" });
     yield* hostKey.pipe(Effect.mapError(failed));
     // Started here, so a VM that can't start says so instead of the editor's retries.
-    yield* workspace.prepare(vmThreadPlace(thread)).pipe(Effect.mapError(failed));
+    yield* prepare(vmThreadPlace(thread)).pipe(Effect.mapError(failed));
     const address = yield* listen(threadId).pipe(Effect.mapError(failed));
     const signIn = yield* Deferred.make<ReadonlyArray<string> | null, ThreadVmEditorError>();
     signIns.set(threadId, signIn);

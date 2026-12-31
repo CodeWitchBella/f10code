@@ -40,7 +40,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runGuestCommand } from "./guestCommand.ts";
-import { readVmHistories, restoredMarker, VM_HISTORIES } from "./VmHistory.ts";
+import { missingInGuest, readVmHistories, restoredMarker, VM_HISTORIES } from "./VmHistory.ts";
 
 export class VmThreadNoBranchError extends Schema.TaggedError<VmThreadNoBranchError>()(
   "VmThreadNoBranchError",
@@ -80,12 +80,20 @@ export class VmThreadUncommittedError extends Schema.TaggedError<VmThreadUncommi
   }
 }
 
+/** The thread's files are all there: a terminal and the editor open with this, agents don't. */
 export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscriptsError>()(
   "VmThreadTranscriptsError",
-  { threadId: ThreadId, cause: Schema.Defect() },
+  {
+    threadId: ThreadId,
+    /** What has to be free on the VM's disk, when that is too full. */
+    neededMegabytes: Schema.optional(Schema.Number),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {
   override get message(): string {
-    return "T3 Code could not copy this thread's history into its VM. Try again.";
+    return this.neededMegabytes === undefined
+      ? "T3 Code could not copy this thread's history back into its VM. Try again. If it keeps happening, open a terminal in the thread, push or copy out the work you need, then choose Delete VM. The next message starts a new VM and goes on with the conversation."
+      : `The disk of this thread's VM is too full to copy the thread's history back. Open a terminal in the thread and delete files you don't need until ${this.neededMegabytes} MB are free (df -h ~ shows how much is), then send the message again.`;
   }
 }
 
@@ -126,6 +134,9 @@ export type VmThreadPrepareError =
   | VmThreadWorktreeError
   | VmThreadGitTimeoutError
   | VmThreadTranscriptsError;
+
+/** Left free by a history's return, for the agent to start. */
+const HISTORY_MARGIN_BYTES = 64 * 1024 ** 2;
 
 /** Prints which agents already have a history on the disk. */
 const KEPT_HISTORIES = VM_HISTORIES.map(
@@ -547,19 +558,41 @@ const make = Effect.gen(function* () {
     const mirror = vmMirrorDirectory(path, baseDir, vmId);
     yield* Effect.gen(function* () {
       const complete = yield* fileSystem.exists(restored(vmId));
-      const missing = (yield* readHistories(mirror)).filter(
+      const doubtful = (yield* readHistories(mirror)).filter(
         ({ agent }) => !complete || !kept.includes(agent),
       );
-      if (missing.length > 0) {
-        yield* Effect.forEach(missing, (folder) => handle.copyInDirectory(folder), {
-          discard: true,
-        });
+      if (complete && doubtful.length === 0) return;
+      // Until all of it is back: a terminal opens without it, and agents can be started there.
+      if (complete) yield* forgetRestore(vmId);
+      if (doubtful.length > 0) {
+        const { copies, bytes, free } = yield* missingInGuest(handle, doubtful).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        );
+        const needed = bytes + HISTORY_MARGIN_BYTES;
+        if (copies.length > 0 && free !== undefined && free < needed) {
+          return yield* new VmThreadTranscriptsError({
+            threadId,
+            neededMegabytes: Math.ceil(needed / 1024 ** 2),
+          });
+        }
+        yield* Effect.forEach(copies, (copy) => handle.copyInDirectory(copy), { discard: true });
         yield* handle.exec({ command: ["sync"], cwd: VM_GUEST_HOME });
+        yield* Effect.logInfo("vm.history-restored", {
+          vmId,
+          folders: copies.map(({ guestPath }) => guestPath),
+          bytes,
+        });
       }
-      if (complete) return;
       yield* fileSystem.makeDirectory(mirror, { recursive: true });
       yield* fileSystem.writeFileString(restored(vmId), "");
-    }).pipe(Effect.mapError((cause) => new VmThreadTranscriptsError({ threadId, cause })));
+    }).pipe(
+      Effect.mapError((cause) =>
+        cause._tag === "VmThreadTranscriptsError"
+          ? cause
+          : new VmThreadTranscriptsError({ threadId, cause }),
+      ),
+    );
     return handle;
   });
 

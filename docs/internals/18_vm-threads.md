@@ -138,6 +138,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   good. So a file in the mirror says that the disk has all of it: written after the restore's
   `sync`, removed before a new disk is made. Without it nothing is pulled, and the next start
   merges the mirror in again. The folder in the guest is no such sign, since an agent makes it too.
+  Only what the guest lacks is copied: a whole second copy may not fit on a disk that has all of it.
+  When a restore fails, only agents wait. Terminals and the editor open, since that is where the
+  user can make room, and without that file nothing they do there reaches the mirror.
 - **An agent's own ids are claims too.** Most record ids are made from the agent's ids for its
   threads, turns and items, and storing under an id that exists replaces that record, whoever's it
   is. So a VM session's events pass

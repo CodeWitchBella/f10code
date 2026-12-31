@@ -48,7 +48,7 @@ it.effect(
         Effect.gen(function* () {
           const calls = yield* fake.calls;
           const execs = calls.flatMap((call) => (call.type === "exec" ? [call.command] : []));
-          assert.include(execs.at(-2) ?? [], "t3/vm-thread");
+          assert.include(execs.at(-3) ?? [], "t3/vm-thread");
           assert.deepEqual(execs.at(-1), ["sync"]);
           assert.isTrue(fake.guestFiles(vmId).has(guestTranscript));
         });
@@ -143,6 +143,70 @@ it.effect("a VM whose disk may lack some of its history gets it again, and never
     ),
   ),
 );
+
+it.effect("a disk with a newer history gets only what it lacks, if that fits", () => {
+  const folder = "/home/agent/.codex/sessions";
+  let free = 1024 ** 3;
+  let guest: Record<string, number> = { "a.jsonl": 9, "b.json": 1, "new.jsonl": 5 };
+  return Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const fake = yield* VmRuntimeFake.FakeVmRuntime;
+    const workspace = yield* VmThreadWorkspace.VmThreadWorkspace;
+    const mirror = path.join(baseDir, "vm", "mirrors", threadId);
+    const hostPath = path.join(mirror, "codex", "sessions");
+    const marker = path.join(mirror, ".restored");
+    const place = { threadId, vmId, branch: "t3/vm-thread", folder: "/workspace" };
+    const copied = Effect.map(fake.calls, (calls) =>
+      calls.flatMap((call) => (call.type === "copyInDirectory" ? [call.files] : [])),
+    );
+    yield* fileSystem.makeDirectory(hostPath, { recursive: true });
+    yield* fileSystem.writeFileString(path.join(hostPath, "a.jsonl"), "older");
+    yield* fileSystem.writeFileString(path.join(hostPath, "b.json"), "longer");
+
+    yield* workspace.prepare(place);
+    assert.deepEqual(yield* copied, []);
+    assert.isTrue(yield* fileSystem.exists(marker));
+
+    guest = { "a.jsonl": 2, "b.json": 1 };
+    yield* fileSystem.remove(marker);
+    free = 1024 ** 2;
+    const error = yield* Effect.flip(workspace.prepare(place));
+    assert.equal(error._tag, "VmThreadTranscriptsError");
+    assert.include(error.message, "until 65 MB are free");
+    assert.deepEqual(yield* copied, []);
+    assert.isFalse(yield* fileSystem.exists(marker));
+
+    free = 1024 ** 3;
+    yield* workspace.prepare(place);
+    assert.deepEqual(yield* copied, [["a.jsonl"]]);
+    assert.isTrue(yield* fileSystem.exists(marker));
+  }).pipe(
+    Effect.provide(
+      VmThreadWorkspace.layer.pipe(
+        Layer.provideMerge(
+          VmRuntimeFake.layer({
+            exec: ({ command }) => ({
+              exitCode: 0,
+              stdout: command.includes(folder)
+                ? [
+                    ` ${free}`,
+                    folder,
+                    ...Object.entries(guest).map(([name, size]) => `${size} ${folder}/${name}`),
+                    "",
+                  ].join("\0")
+                : "codex\n",
+              stderr: "",
+            }),
+          }),
+        ),
+        Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-workspace-" })),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    ),
+  );
+});
 
 it.effect("a new VM has no files to show until it has the thread's branch", () => {
   let clones = false;

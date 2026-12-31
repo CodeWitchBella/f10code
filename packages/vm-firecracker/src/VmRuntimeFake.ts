@@ -60,6 +60,7 @@ export type FakeVmCall =
       readonly vmId: VmId;
       readonly hostPath: string;
       readonly guestPath: string;
+      readonly files?: ReadonlyArray<string>;
     }
   | {
       readonly type: "pull";
@@ -294,7 +295,8 @@ export const layer = (
           yield* running(vmId);
           yield* record({ type: "copyInDirectory", vmId, ...input });
           yield* Effect.gen(function* () {
-            for (const name of yield* fs.readDirectory(input.hostPath, { recursive: true })) {
+            for (const name of input.files ??
+              (yield* fs.readDirectory(input.hostPath, { recursive: true }))) {
               const source = path.join(input.hostPath, name);
               if ((yield* fs.stat(source)).type !== "File") continue;
               guestFiles(vmId).set(path.join(input.guestPath, name), yield* fs.readFile(source));

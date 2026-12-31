@@ -639,10 +639,11 @@ export const makePrepareTerminalLaunch = Effect.fn(
           place,
           vmWorkspace.prepare(place).pipe(
             // The terminal is where the user can commit what keeps the branch from being checked
-            // out, or save files from a broken checkout.
+            // out, save files from a broken checkout, or free what the history's return needs.
             Effect.catchTags({
               VmThreadUncommittedError: () => vmRuntime.ensure(place.vmId),
               VmThreadCheckoutError: () => vmRuntime.ensure(place.vmId),
+              VmThreadTranscriptsError: () => vmRuntime.ensure(place.vmId),
             }),
           ),
         ),
