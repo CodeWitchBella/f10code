@@ -143,6 +143,17 @@ const KEPT_HISTORIES = VM_HISTORIES.map(
   ({ agent, sentinel }) => `if [ -d ${sentinel} ]; then echo ${agent}; fi`,
 ).join("\n");
 
+// Every start of a session comes by here, so it only writes what differs: a VM that stops while Git
+// writes keeps the lock file for good. Git holds it for milliseconds, so one still there a second
+// later is such a leftover.
+const SET_GLOBAL = `set_global() {
+  [ "$(git config --global --get "$1" || true)" != "$2" ] || return 0
+  git config --global "$1" "$2" 2>/dev/null && return 0
+  sleep 1
+  rm -f ~/.gitconfig.lock
+  git config --global "$1" "$2"
+}`;
+
 // A fresh disk shows its layer's detached checkout: fetch what changed since the layer was built
 // and check out the thread's branch from where the git route says it starts, which is a hidden ref
 // when the branch isn't on the remote yet. Plain `git push` then has to name the branch itself.
@@ -152,6 +163,7 @@ const NO_REPOSITORY_EXIT = 4;
 // terminal made this disk before that launch. A switch made in the guest leaves `t3.branch` alone.
 const PROVISION_SCRIPT = [
   "set -e",
+  SET_GLOBAL,
   "cd /workspace",
   "uncommitted=refs/t3/uncommitted",
   // Even a fresh disk has its layer's.
@@ -179,7 +191,7 @@ const PROVISION_SCRIPT = [
   '    git branch --quiet --set-upstream-to "origin/$1" >&2',
   "  fi",
   "  git update-ref -d refs/t3/start",
-  "  git config --global push.autoSetupRemote true",
+  "  set_global push.autoSetupRemote true",
   'elif [ -n "$provisioned" ] && [ "$provisioned" != "$1" ]; then',
   '  take_branch "$1" --',
   "fi",
@@ -208,8 +220,8 @@ const PROVISION_SCRIPT = [
   '  git update-ref -d "$uncommitted"',
   "fi",
   '[ "$provisioned" = "$1" ] || git config --replace-all t3.branch "$1"',
-  '[ -z "$2" ] || git config --global user.name "$2"',
-  '[ -z "$3" ] || git config --global user.email "$3"',
+  '[ -z "$2" ] || set_global user.name "$2"',
+  '[ -z "$3" ] || set_global user.email "$3"',
   // A VM ends without a shutdown when the server is killed, and files not written out by then, such
   // as `.git/HEAD`, come back empty.
   '[ "$found" = "$1" ] || sync',
@@ -223,9 +235,10 @@ const PROVISION_SCRIPT = [
 const WORKTREE_EXIT = 5;
 const WORKTREE_PROVISION_SCRIPT = [
   "set -e",
-  '[ -z "$2" ] || git config --global user.name "$2"',
-  '[ -z "$3" ] || git config --global user.email "$3"',
-  "git config --global push.autoSetupRemote true",
+  SET_GLOBAL,
+  '[ -z "$2" ] || set_global user.name "$2"',
+  '[ -z "$3" ] || set_global user.email "$3"',
+  "set_global push.autoSetupRemote true",
   'if [ "$(git -C "$4" rev-parse --show-toplevel 2>/dev/null || true)" != "$4" ]; then',
   "  cd /workspace",
   `  git rev-parse --git-dir >/dev/null || exit ${NO_REPOSITORY_EXIT}`,

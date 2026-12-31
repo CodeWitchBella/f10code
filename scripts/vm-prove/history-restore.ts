@@ -93,6 +93,8 @@ export const fullDisk = Effect.fn("vmProve.fullDisk")(function* <E, R, E2, R2>(
   yield* fs.copy(folder, older);
   yield* send;
   const newest = yield* sizes;
+  // As a VM leaves it that stops while Git writes the commit identity.
+  yield* shell("git config --global user.name cut; : > ~/.gitconfig.lock; sync; echo cut");
   yield* client["threads.stopVm"]({ threadId });
   yield* fs.remove(folder, { recursive: true });
   yield* fs.rename(older, folder);
@@ -106,7 +108,7 @@ export const fullDisk = Effect.fn("vmProve.fullDisk")(function* <E, R, E2, R2>(
   const lacking = path.join(folder, "vm-prove-lacking");
   yield* fs.writeFileString(lacking, "");
   yield* fs.truncate(lacking, FILE_MIB * MIB);
-  yield* fs.remove(marker);
+  yield* fs.remove(marker, { force: true });
   const before = yield* sizes;
   const refused = yield* send;
   const opened = (yield* shell(
