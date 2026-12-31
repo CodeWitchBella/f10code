@@ -7,33 +7,26 @@
 import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type { OrchestrationV2ProviderSession } from "@t3tools/contracts/orchestrationV2";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { VmId } from "@t3tools/contracts/vm";
-import type {
-  AnyProviderDriver,
-  ProviderInstance,
-  ProviderVmApiCredential,
-} from "@t3tools/provider-core/server/driver";
+import type { ProviderThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import { GUEST_CODEX_BINARY } from "@t3tools/vm-firecracker/codex";
 import {
-  VM_CODEX_API_URL,
-  VM_CODEX_CHATGPT_URL,
-  VM_CODEX_OPENAI_URL,
-} from "@t3tools/vm-firecracker/proxy";
-import {
-  VM_GUEST_CREDENTIAL_PLACEHOLDER,
-  VM_GUEST_HOME,
   type VmCommandError,
-  vmGuestProxyEnv,
   type VmPersistentProcess,
+  VmRuntime,
 } from "@t3tools/vm-firecracker/runtime";
+import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import * as CodexClient from "effect-codex-app-server/client";
+import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
@@ -43,8 +36,13 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { HOST_THREADS_REFUSED, HostThreads } from "../../hostThreads.ts";
-import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
+import { makeCodexVmTextGeneration } from "../../textGeneration/CodexVmTextGeneration.ts";
+import { resolveAttachmentPath } from "../../attachmentStore.ts";
+import * as ServerConfig from "../../config.ts";
+import { HostThreads } from "../../hostThreads.ts";
+import * as DocumentText from "../../provider/DocumentText.ts";
+import { stageVmAttachment } from "../../vm/VmAttachments.ts";
+import { makeSaveCodexHistory } from "../../vm/VmHistory.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import {
@@ -52,35 +50,19 @@ import {
   type CodexAppServerClientFactoryShape,
   CodexAppServerClientFactory,
   type CodexAppServerClientOpenInput,
+  enabledSkillNames,
   layerAppServerClientFactory,
 } from "./CodexAdapterSupport.ts";
-
-const GUEST_CODEX_HOME = `${VM_GUEST_HOME}/.codex`;
-
-/** Why Codex can't do something in a VM thread, in words for its user. */
-export class CodexVmRefusedError extends Schema.TaggedError<CodexVmRefusedError>()(
-  "CodexVmRefusedError",
-  {
-    reason: Schema.Literals(["attachments", "host", "signedOut", "loginChanged", "login"]),
-    /** Why the host's login can't be used, for `login`. */
-    detail: Schema.optionalKey(Schema.String),
-  },
-) {
-  override get message(): string {
-    switch (this.reason) {
-      case "host":
-        return HOST_THREADS_REFUSED;
-      case "attachments":
-        return "Codex can't open attachments in a VM thread yet. Remove the attachment and send the message again.";
-      case "loginChanged":
-        return "The T3 Code host has another kind of Codex login now, so Codex restarts in this VM. Send the message again.";
-      case "login":
-        return this.detail ?? "Codex's login on the T3 Code host can't be used in a VM thread.";
-      case "signedOut":
-        return "Codex is not signed in on the T3 Code host. Sign in to it there, then send the message again.";
-    }
-  }
-}
+import {
+  CodexVmRefusedError,
+  GUEST_CODEX_HOME,
+  guestAuthJson,
+  guestCodexConfigArgs,
+  guestCodexEnvironment,
+  type GuestLogin,
+  hostLogin,
+} from "./CodexVmLogin.ts";
+import { guestAdditionalContext, guestConfig, pickKeys } from "./CodexVmConfig.ts";
 
 class CodexVmThreadMissingError extends Schema.TaggedError<CodexVmThreadMissingError>()(
   "CodexVmThreadMissingError",
@@ -91,20 +73,22 @@ class CodexVmThreadMissingError extends Schema.TaggedError<CodexVmThreadMissingE
   }
 }
 
-/** The logins that a guest's Codex can be set up for, each with a placeholder of its kind. */
-type GuestLogin = Extract<
-  ProviderVmApiCredential["type"],
-  "chatgpt" | "openAiKey" | "openAiSharing"
->;
-
 /** What an open session has in its VM, which the adapter's runtime has no word for. */
 interface CodexVmSessionState {
   /** The kind of login the host has for this instance now. */
   readonly hostLogin: Effect.Effect<GuestLogin, CodexVmRefusedError>;
+  /** What its Codex last said it has. Upstream keeps them by folder, which every VM has the same. */
+  skillNames?: ReadonlySet<string>;
   started:
     | {
         readonly process: VmPersistentProcess;
         readonly login: GuestLogin;
+        /** Copies a message's files into the guest, whose requests then name those copies. */
+        readonly stage: (
+          attachments: ReadonlyArray<ChatAttachment>,
+        ) => Effect.Effect<void, CodexVmRefusedError>;
+        /** The thread was loaded with other MCP servers of the user's than it may use now. */
+        readonly hasOtherServers: Effect.Effect<boolean>;
         /** Lets the VM hibernate once Codex has answered everything. */
         readonly sleep: Effect.Effect<void>;
       }
@@ -118,125 +102,14 @@ export const CodexVmSession = Context.Reference<CodexVmSessionState>("t3/vm/Code
   }),
 });
 
-const hostLogin = Effect.fn("CodexVm.hostLogin")(function* (
-  credential: ProviderInstance["vmApiCredential"],
-) {
-  const found = yield* credential?.({ refresh: false }) ?? Effect.undefined;
-  switch (found?.type) {
-    case "chatgpt":
-    case "openAiKey":
-    case "openAiSharing":
-      return found.type;
-    case "refused":
-      return yield* new CodexVmRefusedError({ reason: "login", detail: found.message });
-    default:
-      return yield* new CodexVmRefusedError({ reason: "signedOut" });
-  }
-});
-
-const base64Url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-// Codex reads the plan and the expiry from a login's token without checking who signed it. It has no
-// account id: Codex would put one in its requests, and the account is the host's to name.
-const PLACEHOLDER_TOKEN = [
-  base64Url({ alg: "none" }),
-  base64Url({
-    email: "vm@t3.internal",
-    exp: Date.UTC(2100, 0) / 1000,
-    "https://api.openai.com/auth": {
-      chatgpt_plan_type: "pro",
-      chatgpt_user_id: VM_GUEST_CREDENTIAL_PLACEHOLDER,
-    },
-  }),
-  base64Url(VM_GUEST_CREDENTIAL_PLACEHOLDER),
-].join(".");
-/** What the guest's Codex takes for a ChatGPT login. The host's proxy swaps in the real one. */
-const CHATGPT_LOGIN = JSON.stringify({
-  auth_mode: "chatgpt",
-  tokens: {
-    id_token: PLACEHOLDER_TOKEN,
-    access_token: PLACEHOLDER_TOKEN,
-    refresh_token: VM_GUEST_CREDENTIAL_PLACEHOLDER,
-  },
-  last_refresh: "2100-01-01T00:00:00Z",
-});
-const API_KEY_LOGIN = JSON.stringify({
-  auth_mode: "apikey",
-  OPENAI_API_KEY: VM_GUEST_CREDENTIAL_PLACEHOLDER,
-});
-
-const tomlString = (value: string) => JSON.stringify(value);
-/** Each kind of login in the guest: its auth.json, and the config that goes with it. */
-const GUEST_LOGINS: Record<
-  GuestLogin,
-  { readonly authJson: string; readonly config: Readonly<Record<string, string>> }
-> = {
-  chatgpt: {
-    authJson: CHATGPT_LOGIN,
-    config: { openai_base_url: tomlString(VM_CODEX_OPENAI_URL) },
-  },
-  openAiKey: {
-    authJson: API_KEY_LOGIN,
-    config: { openai_base_url: tomlString(VM_CODEX_API_URL) },
-  },
-  // What CodexManagedRuntime.ts gives a Codex on the host, with a placeholder for its token command.
-  openAiSharing: {
-    authJson: API_KEY_LOGIN,
-    config: {
-      model_provider: tomlString("openai_token_sharing"),
-      "model_providers.openai_token_sharing": `{${[
-        `name="OpenAI Token Sharing"`,
-        `base_url=${tomlString(VM_CODEX_API_URL)}`,
-        `model_catalog_url=${tomlString(`${VM_CODEX_API_URL}/models`)}`,
-        `wire_api="responses"`,
-        "requires_openai_auth=false",
-        "supports_websockets=false",
-        `experimental_bearer_token=${tomlString(VM_GUEST_CREDENTIAL_PLACEHOLDER)}`,
-      ].join(",")}}`,
-      "features.api_key_model_discovery": "true",
-      "features.multi_agent": "false",
-      "features.multi_agent_v2": "false",
-      "agents.enabled": "false",
-    },
-  },
-};
 const codexVmCommand = (login: GuestLogin) => [
   GUEST_CODEX_BINARY,
   "app-server",
-  ...Object.entries({
-    ...GUEST_LOGINS[login].config,
-    chatgpt_base_url: tomlString(VM_CODEX_CHATGPT_URL),
-    // The adapter waits for a thread it unloads, by default for half an hour.
-    thread_unload_delay_secs: "0",
-    // Requests the proxy would refuse, and report in the thread.
-    "analytics.enabled": "false",
-    "feedback.enabled": "false",
-    check_for_update_on_startup: "false",
-  }).flatMap(([key, value]) => ["-c", `${key}=${value}`]),
-  // Both come from the ChatGPT account, through requests the proxy refuses.
-  "--disable",
-  "apps",
-  "--disable",
-  "plugins",
+  ...guestCodexConfigArgs(login),
+  // The adapter waits for a thread it unloads, by default for half an hour.
+  "-c",
+  "thread_unload_delay_secs=0",
 ];
-
-/** The guest app-server's whole environment, added to the VM's base HOME, PATH and LANG. */
-const codexVmEnvironment = (threadId: ThreadId, vmId: VmId): Record<string, string> => ({
-  CODEX_HOME: GUEST_CODEX_HOME,
-  [AGENT_THREAD_ENV]: threadId,
-  ...vmGuestProxyEnv(threadId, vmId),
-});
-
-/** What may reach the guest of the config upstream's adapter makes for a thread. */
-const GUEST_CONFIG_KEYS: ReadonlySet<string> = new Set([
-  "tools.update_plan.enabled",
-  "mcp_optional_startup_grace_ms",
-  "features.concurrent_reasoning_summaries",
-  "features.mcp_tool_list_changed",
-  "features.async_compaction",
-  "suppress_unstable_features_warning",
-  "model_reasoning_effort",
-  `shell_environment_policy.set.${AGENT_THREAD_ENV}`,
-]);
 
 const LOAD_PARAMS = [
   "threadId",
@@ -367,9 +240,6 @@ const keepAwake = Effect.fnUntraced(function* (process: VmPersistentProcess) {
 });
 type Awake = Effect.Success<ReturnType<typeof keepAwake>>;
 
-const pickKeys = (value: object, keys: ReadonlySet<string>) =>
-  Object.fromEntries(Object.entries(value).filter(([key]) => keys.has(key)));
-
 type Client = CodexClient.CodexAppServerClient["Service"];
 
 /**
@@ -381,8 +251,51 @@ const isAppItem = (payload: unknown) =>
   Predicate.hasProperty(payload.item, "server") &&
   payload.item.server === "codex_apps";
 
+/** What a guest gets in place of the host's, and what the host does beside its requests. */
+interface Guest {
+  /** Copies in the guest, by the host path that the adapter names. */
+  readonly files: Map<string, string>;
+  readonly nativeSubagents: boolean;
+  /** Before a thread is loaded with the MCP servers its session has now. */
+  readonly loading: Effect.Effect<void>;
+  readonly saveHistory: Effect.Effect<void>;
+  readonly hasSkills: (names: ReadonlySet<string>) => void;
+}
+const LOADS_THREAD: ReadonlySet<string> = new Set(["thread/start", "thread/resume", "thread/fork"]);
+/** Requests outside a turn that change the thread's history. */
+const CHANGES_HISTORY: ReadonlySet<string> = new Set(["thread/revert", "thread/inject_items"]);
+
+/** Undefined for input that a guest can't take: any other kind can name a file on the host. */
+const guestInput = (input: unknown, files: ReadonlyMap<string, string>) => {
+  if (!Array.isArray(input)) return undefined;
+  // An office document's extracted text can have the path of the document in its own.
+  const paths = [...files].toSorted(([left], [right]) => right.length - left.length);
+  const items = input.flatMap((item: unknown): Array<object> => {
+    if (!Predicate.hasProperty(item, "type")) return [];
+    if (item.type === "text" && Predicate.hasProperty(item, "text")) {
+      const text = paths.reduce(
+        (named, [host, guest]) => named.replaceAll(host, guest),
+        String(item.text),
+      );
+      return [{ type: "text", text }];
+    }
+    if (item.type === "image" && Predicate.hasProperty(item, "url")) {
+      return String(item.url).startsWith("data:") ? [{ type: "image", url: item.url }] : [];
+    }
+    if (item.type === "localAudio" && Predicate.hasProperty(item, "path")) {
+      const path = files.get(String(item.path));
+      return path === undefined ? [] : [{ type: "localAudio", path }];
+    }
+    return [];
+  });
+  return items.length === input.length ? items : undefined;
+};
+
 /** A client that asks a guest only what it may be asked, and with nothing of the host's in it. */
-const guestClient = (client: Client, awake: Awake): Client => {
+const guestClient = (client: Client, awake: Awake, guest: Guest): Client => {
+  /** The MCP servers of the project's own that its Codex last said it has. */
+  let projectServers: ReadonlySet<string> = new Set();
+  const rootThreads = new Set<unknown>();
   const guarded = Effect.fnUntraced(function* <A, E>(
     method: string,
     params: unknown,
@@ -395,7 +308,7 @@ const guestClient = (client: Client, awake: Awake): Client => {
     }
     let guestParams = params;
     if (Predicate.isObject(params)) {
-      const { config, ...picked } = pickKeys(params, allowed);
+      const { config, input, additionalContext, ...picked } = pickKeys(params, allowed);
       const dropped = Object.keys(params).filter((key) => !allowed.has(key));
       if (dropped.length > 0) {
         yield* Effect.logWarning("Left parameters out of a request to Codex in a VM", {
@@ -403,23 +316,39 @@ const guestClient = (client: Client, awake: Awake): Client => {
           dropped,
         });
       }
-      guestParams = Predicate.isObject(config)
-        ? { ...picked, config: pickKeys(config, GUEST_CONFIG_KEYS) }
-        : picked;
-      // Any other kind of input can name a file on the host.
-      if (
-        allowed.has("input") &&
-        !(
-          Array.isArray(picked.input) &&
-          picked.input.every(
-            (item: unknown) => Predicate.hasProperty(item, "type") && item.type === "text",
-          )
-        )
-      ) {
-        return yield* invalidRequest("Codex takes only text in a VM thread.");
+      const guestItems = allowed.has("input") ? guestInput(input, guest.files) : undefined;
+      if (allowed.has("input") && guestItems === undefined) {
+        return yield* invalidRequest("Codex can't take this kind of input in a VM thread.");
       }
+      guestParams = {
+        ...picked,
+        ...(Predicate.isObject(config) ? { config: guestConfig(config, projectServers) } : {}),
+        ...(guestItems === undefined ? {} : { input: guestItems }),
+        ...(Predicate.isObject(additionalContext)
+          ? { additionalContext: guestAdditionalContext(additionalContext, guest.nativeSubagents) }
+          : {}),
+      };
+      if (method === "turn/start") rootThreads.add(picked.threadId);
     }
-    return yield* awake.during(method, send(guestParams));
+    if (LOADS_THREAD.has(method)) yield* guest.loading;
+    const answer = yield* awake.during(
+      method,
+      CHANGES_HISTORY.has(method)
+        ? send(guestParams).pipe(Effect.tap(guest.saveHistory))
+        : send(guestParams),
+    );
+    if (method === "skills/list") {
+      const { data } = answer as CodexSchema.V2SkillsListResponse;
+      guest.hasSkills(enabledSkillNames(data.flatMap(({ skills }) => skills)));
+    }
+    if (
+      method === "config/read" &&
+      Predicate.hasProperty(answer, "config") &&
+      Predicate.hasProperty(answer.config, "mcp_servers")
+    ) {
+      projectServers = new Set(Object.keys(answer.config.mcp_servers ?? {}));
+    }
+    return answer;
   });
   return {
     ...client,
@@ -436,9 +365,15 @@ const guestClient = (client: Client, awake: Awake): Client => {
       // They would become the account's limits for every thread, and a guest can say anything.
       method === "account/rateLimits/updated"
         ? Effect.void
-        : client.handleServerNotification(method, (payload) =>
-            isAppItem(payload) ? Effect.void : handler(payload),
-          ),
+        : client.handleServerNotification(method, (payload) => {
+            if (isAppItem(payload)) return Effect.void;
+            // Whoever sees the turn end may delete the VM.
+            return method === "turn/completed" &&
+              Predicate.hasProperty(payload, "threadId") &&
+              rootThreads.has(payload.threadId)
+              ? Effect.andThen(guest.saveHistory, handler(payload))
+              : handler(payload);
+          }),
   };
 };
 
@@ -542,6 +477,11 @@ const openError = (input: CodexAppServerClientOpenInput, cause: unknown) =>
 const makeOpenInVm = Effect.gen(function* () {
   const workspace = yield* VmThreadWorkspace;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const runtime = yield* VmRuntime;
+  const saveCodexHistory = yield* makeSaveCodexHistory;
   const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
   return Effect.fn("CodexVm.open")(
     function* (input: CodexAppServerClientOpenInput) {
@@ -553,15 +493,57 @@ const makeOpenInVm = Effect.gen(function* () {
       const handle = yield* workspace.prepare(place);
       yield* handle.copyIn({
         guestPath: `${GUEST_CODEX_HOME}/auth.json`,
-        data: new TextEncoder().encode(GUEST_LOGINS[login].authJson),
+        data: new TextEncoder().encode(guestAuthJson(login)),
       });
       const process = yield* handle.spawnPersistent({
         command: codexVmCommand(login),
-        env: codexVmEnvironment(place.threadId, place.vmId),
+        env: { CODEX_HOME: GUEST_CODEX_HOME, ...guestCodexEnvironment(place.threadId, place.vmId) },
         cwd: place.folder,
       });
       const awake = yield* keepAwake(process);
-      session.started = { process, login, sleep: awake.sleep };
+      const saveHistory = saveCodexHistory(place.vmId);
+      // Only commands reach a guest, and the proxy asks about each when it is used.
+      const userServers = mcpSessions.read(input.threadId).pipe(
+        Effect.map((mcpSession) =>
+          (mcpSession?.tools?.servers ?? [])
+            .flatMap(({ name, transport }) => (transport.type === "stdio" ? [name] : []))
+            .toSorted()
+            .join(),
+        ),
+      );
+      let loadedServers = yield* userServers;
+      const files = new Map<string, string>();
+      session.started = {
+        process,
+        login,
+        stage: Effect.fn("CodexVm.stage")(
+          function* (attachments) {
+            if (attachments.length === 0) return;
+            const guest = yield* runtime.ensure(place.vmId);
+            for (const attachment of attachments) {
+              const hostPath = resolveAttachmentPath({ attachmentsDir, attachment });
+              if (hostPath === null) continue;
+              const extractedHostPath = yield* DocumentText.resolveExtractedTextPath(hostPath).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+              );
+              const staged = yield* stageVmAttachment({
+                handle: guest,
+                attachment,
+                hostPath,
+                extractedHostPath,
+              });
+              files.set(hostPath, staged.path);
+              if (extractedHostPath !== undefined && staged.extracted !== undefined) {
+                files.set(extractedHostPath, staged.extracted);
+              }
+            }
+          },
+          Effect.mapError((cause) => new CodexVmRefusedError({ reason: "attachments", cause })),
+        ),
+        hasOtherServers: Effect.map(userServers, (names) => names !== loadedServers),
+        // Work can go on after the turn ended, such as a subagent's.
+        sleep: Effect.andThen(saveHistory, awake.sleep),
+      };
       const { makeCodexAppServerProtocolLogger } = yield* Effect.promise(
         () => import("./CodexAdapter.ts"),
       );
@@ -575,7 +557,17 @@ const makeOpenInVm = Effect.gen(function* () {
           logger === undefined ? {} : { logIncoming: true, logOutgoing: true, logger },
         ),
       );
-      return guestClient(Context.get(context, CodexClient.CodexAppServerClient), awake);
+      return guestClient(Context.get(context, CodexClient.CodexAppServerClient), awake, {
+        files,
+        nativeSubagents: login !== "openAiSharing",
+        loading: Effect.map(userServers, (names) => {
+          loadedServers = names;
+        }),
+        saveHistory,
+        hasSkills: (names) => {
+          session.skillNames = names;
+        },
+      });
     },
     (effect, input) => effect.pipe(Effect.mapError((cause) => openError(input, cause))),
   );
@@ -616,91 +608,120 @@ type Adapter = ProviderAdapter.ProviderAdapter["Service"];
 const adapterInVm = (
   adapter: Adapter,
   credential: ProviderInstance["vmApiCredential"],
-): Adapter => ({
-  ...adapter,
-  getCapabilities: () => Effect.map(adapter.getCapabilities(), capabilitiesInVm),
-  openSession: Effect.fn("CodexVm.openSession")(function* (input) {
-    const session: CodexVmSessionState = {
-      hostLogin: hostLogin(credential),
-      started: undefined,
-    };
-    const runtime = yield* adapter
-      .openSession(input)
-      .pipe(Effect.provideService(CodexVmSession, session));
-    const refusedAttachments = new Set<string>();
-    const checkTurn = Effect.fnUntraced(function* (turn: ProviderAdapter.ProviderAdapterTurnInput) {
-      const { attachments } = turn.message;
-      if (attachments.some(({ id }) => !refusedAttachments.has(id))) {
-        for (const { id } of attachments) refusedAttachments.add(id);
-        return yield* new CodexVmRefusedError({ reason: "attachments" });
-      }
-      // Codex reads what kind of login it has only at its start.
-      const login = yield* session.hostLogin;
-      if (session.started !== undefined && session.started.login !== login) {
-        yield* session.started.process.kill().pipe(Effect.ignore);
-        return yield* new CodexVmRefusedError({ reason: "loginChanged" });
-      }
-      // Orchestration adds the attachments of a refused message to each next one until Codex has
-      // taken one, so refusing them again would block the thread.
-      return attachments.length === 0
-        ? turn
-        : { ...turn, message: { ...turn.message, attachments: [] } };
-    });
-    return {
-      ...runtime,
-      startTurn: (turn) =>
-        checkTurn(turn).pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProviderAdapter.ProviderAdapterTurnStartError({
-                driver: CODEX_DRIVER_KIND,
-                threadId: turn.threadId,
-                providerThreadId: turn.providerThread.id,
-                runId: turn.runId,
-                cause,
-                refusedBeforePrompt: true,
-              }),
-          ),
-          Effect.flatMap(runtime.startTurn),
-        ),
-      steerTurn: (turn) =>
-        turn.message.attachments.length === 0
-          ? runtime.steerTurn(turn)
-          : Effect.fail(
-              new ProviderAdapter.ProviderAdapterSteerRunError({
-                driver: CODEX_DRIVER_KIND,
-                providerThreadId: turn.providerThread.id,
-                providerTurnId: turn.providerTurnId,
-                cause: new CodexVmRefusedError({ reason: "attachments" }),
-              }),
+): Adapter => {
+  const sessions = new Map<ProviderThreadId, CodexVmSessionState>();
+  return {
+    ...adapter,
+    needsOwnTurn: ({ text, providerThreadId }) => {
+      const names = sessions.get(providerThreadId)?.skillNames;
+      return Effect.succeed(
+        text.matchAll(SKILL_MENTION_PATTERN).some((match) => names?.has(match[2] ?? "") === true),
+      );
+    },
+    getCapabilities: () => Effect.map(adapter.getCapabilities(), capabilitiesInVm),
+    openSession: Effect.fn("CodexVm.openSession")(function* (input) {
+      const session: CodexVmSessionState = {
+        hostLogin: hostLogin(credential),
+        started: undefined,
+      };
+      const runtime = yield* adapter
+        .openSession(input)
+        .pipe(Effect.provideService(CodexVmSession, session));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          for (const [id, open] of sessions) if (open === session) sessions.delete(id);
+        }),
+      );
+      const stage = ({ message }: Pick<ProviderAdapter.ProviderAdapterTurnInput, "message">) =>
+        Effect.suspend(() => session.started?.stage(message.attachments) ?? Effect.void);
+      const prepareTurn = Effect.fnUntraced(function* (
+        turn: ProviderAdapter.ProviderAdapterTurnInput,
+      ) {
+        sessions.set(turn.providerThread.id, session);
+        // Codex reads what kind of login it has only at its start.
+        const login = yield* session.hostLogin;
+        if (session.started !== undefined && session.started.login !== login) {
+          yield* session.started.process.kill().pipe(Effect.ignore);
+          return yield* new CodexVmRefusedError({ reason: "loginChanged" });
+        }
+        yield* stage(turn);
+        const { providerThread, threadId, modelSelection, runtimePolicy } = turn;
+        // Codex takes a thread's MCP servers only as it loads the thread, which ends its commands.
+        if (
+          session.started !== undefined &&
+          (yield* session.started.hasOtherServers) &&
+          runtime.unloadThread !== undefined &&
+          !(yield* (
+            runtime.hasPendingBackgroundWorkForThread?.(providerThread) ?? Effect.succeed(false)
+          ))
+        ) {
+          yield* runtime.unloadThread({ providerThread, awaitClosed: true });
+          yield* runtime.resumeThread({ providerThread, threadId, modelSelection, runtimePolicy });
+        }
+      });
+      return {
+        ...runtime,
+        startTurn: (turn) =>
+          prepareTurn(turn).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterTurnStartError({
+                  driver: CODEX_DRIVER_KIND,
+                  threadId: turn.threadId,
+                  providerThreadId: turn.providerThread.id,
+                  runId: turn.runId,
+                  cause,
+                  refusedBeforePrompt: true,
+                }),
             ),
-      get providerSession() {
-        return oneThread(runtime.providerSession);
-      },
-      events: runtime.events.pipe(
-        Stream.map((event): ProviderAdapterEvent =>
-          event.type === "provider_session.updated"
-            ? { ...event, providerSession: oneThread(event.providerSession) }
-            : event,
+            Effect.andThen(runtime.startTurn(turn)),
+          ),
+        steerTurn: (turn) =>
+          stage(turn).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterSteerRunError({
+                  driver: CODEX_DRIVER_KIND,
+                  providerThreadId: turn.providerThread.id,
+                  providerTurnId: turn.providerTurnId,
+                  cause,
+                }),
+            ),
+            Effect.andThen(runtime.steerTurn(turn)),
+          ),
+        get providerSession() {
+          return oneThread(runtime.providerSession);
+        },
+        events: runtime.events.pipe(
+          Stream.map((event): ProviderAdapterEvent =>
+            event.type === "provider_session.updated"
+              ? { ...event, providerSession: oneThread(event.providerSession) }
+              : event,
+          ),
         ),
-      ),
-      sleep: Effect.suspend(() => session.started?.sleep ?? Effect.void),
-    };
-  }),
-});
+        sleep: Effect.suspend(() => session.started?.sleep ?? Effect.void),
+      };
+    }),
+  };
+};
 
 /** Codex's driver as VM threads need it. Other drivers stay as they are. */
-export const withCodexVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R> =>
+export const withCodexVm = <R>(
+  driver: AnyProviderDriver<R>,
+): AnyProviderDriver<R | ServerConfig.ServerConfig | FileSystem.FileSystem> =>
   driver.driverKind !== CODEX_DRIVER_KIND
     ? driver
     : {
         ...driver,
-        create: (input) =>
-          Effect.map(driver.create(input), (instance) => ({
+        create: Effect.fn("CodexVm.createDriver")(function* (input) {
+          const instance = yield* driver.create(input);
+          return {
             ...instance,
             orchestrationAdapter: adapterInVm(
               instance.orchestrationAdapter,
               instance.vmApiCredential,
             ),
-          })),
+            vmTextGeneration: yield* makeCodexVmTextGeneration(instance.vmApiCredential),
+          };
+        }),
       };

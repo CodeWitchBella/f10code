@@ -639,14 +639,21 @@ const MCP_METHODS = new Set(["GET", "POST", "DELETE"]);
 // Requests to the tools a VM thread has are small; responses stream.
 const MAX_MCP_REQUEST_BYTES = 4 * 1024 * 1024;
 
+/** T3's own headers an agent may send (mcpSession.ts): each only shortens the list of tools. */
+const GUEST_T3_HEADERS: ReadonlySet<string> = new Set(["t3-direct-tools", "t3-tool-exposure"]);
 /**
  * Besides hop-by-hop headers and the guest's own auth and cookies: `Origin` (which `/mcp`
- * refuses) and the headers that change how T3 reads a request (`t3-*`, forwarding).
+ * refuses) and the headers that change how T3 reads a request (other `t3-*`, forwarding).
  */
 const mcpRequestHeaders = (headers: NodeHttp.IncomingHttpHeaders) => {
   const kept = withoutHopByHop(headers, [...GUEST_REQUEST_HEADERS, "origin", "forwarded"]);
   for (const name of Object.keys(kept)) {
-    if (name.startsWith("t3-") || name.startsWith("x-forwarded-")) delete kept[name];
+    if (
+      (name.startsWith("t3-") && !GUEST_T3_HEADERS.has(name)) ||
+      name.startsWith("x-forwarded-")
+    ) {
+      delete kept[name];
+    }
   }
   return kept;
 };

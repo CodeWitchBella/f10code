@@ -1,8 +1,8 @@
 /**
  * A VM thread's guest, made ready for whoever works in it: an agent or a terminal. A fresh data
  * disk gets the thread's branch checked out over its project layer, or in the thread's own Git
- * worktree beside it, and the host user's git identity, and the transcript mirror goes back into a guest without transcripts, so Claude can
- * resume after its disk was deleted.
+ * worktree beside it, and the host user's git identity, and the agents' histories go back into a
+ * guest without them, so a thread goes on after its disk was deleted.
  */
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
@@ -40,8 +40,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { runGuestCommand } from "./guestCommand.ts";
-
-const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
+import { readVmHistories, VM_HISTORIES } from "./VmHistory.ts";
 
 export class VmThreadNoBranchError extends Schema.TaggedError<VmThreadNoBranchError>()(
   "VmThreadNoBranchError",
@@ -86,7 +85,7 @@ export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscr
   { threadId: ThreadId, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "T3 Code could not copy this thread's Claude history into its VM. Try again.";
+    return "T3 Code could not copy this thread's history into its VM. Try again.";
   }
 }
 
@@ -127,6 +126,11 @@ export type VmThreadPrepareError =
   | VmThreadWorktreeError
   | VmThreadGitTimeoutError
   | VmThreadTranscriptsError;
+
+/** Prints which agents already have a history on the disk. */
+const KEPT_HISTORIES = VM_HISTORIES.map(
+  ({ agent, sentinel }) => `if [ -d ${sentinel} ]; then echo ${agent}; fi`,
+).join("\n");
 
 // A fresh disk shows its layer's detached checkout: fetch what changed since the layer was built
 // and check out the thread's branch from where the git route says it starts, which is a hidden ref
@@ -198,7 +202,7 @@ const PROVISION_SCRIPT = [
   // A VM ends without a shutdown when the server is killed, and files not written out by then, such
   // as `.git/HEAD`, come back empty.
   '[ "$found" = "$1" ] || sync',
-  `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
+  KEPT_HISTORIES,
 ].join("\n");
 
 // A thread's worktree is made when it is missing: at its first turn, after the VM was made anew, and
@@ -238,7 +242,7 @@ const WORKTREE_PROVISION_SCRIPT = [
   '  git worktree move "$new" "$4" >&2',
   "  sync",
   "fi",
-  `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
+  KEPT_HISTORIES,
 ].join("\n");
 
 // Git itself only refuses to remove a worktree with changes or untracked files, and asks the user's
@@ -415,6 +419,11 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { baseDir } = yield* ServerConfig.ServerConfig;
+  const readHistories = (mirror: string) =>
+    readVmHistories(mirror).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
   const processRunner = yield* ProcessRunner.make();
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
@@ -528,10 +537,14 @@ const make = Effect.gen(function* () {
       return yield* new VmThreadCloneError({ threadId, cause: provisioned.stderr });
     }
     yield* unfinished.set(vmId, false);
-    const mirror = vmMirrorDirectory(path, baseDir, vmId);
-    const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
-    if (mirrored && provisioned.stdout.trim() !== "transcripts") {
-      yield* handle.copyInDirectory({ hostPath: mirror, guestPath: GUEST_CLAUDE_DIR }).pipe(
+    const kept = provisioned.stdout.trim().split("\n");
+    const missing = (yield* readHistories(vmMirrorDirectory(path, baseDir, vmId))).filter(
+      ({ agent }) => !kept.includes(agent),
+    );
+    if (missing.length > 0) {
+      yield* Effect.forEach(missing, (folder) => handle.copyInDirectory(folder), {
+        discard: true,
+      }).pipe(
         Effect.andThen(handle.exec({ command: ["sync"], cwd: VM_GUEST_HOME })),
         Effect.mapError((cause) => new VmThreadTranscriptsError({ threadId, cause })),
       );

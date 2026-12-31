@@ -69,6 +69,9 @@ const withScript = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R> =>
             accentColor: instance.accentColor,
             orchestrationAdapter: instance.orchestrationAdapter,
             textGeneration: instance.textGeneration,
+            ...(instance.vmTextGeneration === undefined
+              ? {}
+              : { vmTextGeneration: instance.vmTextGeneration }),
             ...(instance.vmApiCredential === undefined
               ? {}
               : { vmApiCredential: instance.vmApiCredential }),

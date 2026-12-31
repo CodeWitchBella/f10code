@@ -1512,13 +1512,14 @@ describe("VmProxy", () => {
         assert.equal(sent.headers["mcp-session-id"], "session-1");
         assert.equal(sent.headers["mcp-protocol-version"], "2025-06-18");
         assert.equal(sent.headers["last-event-id"], "7");
+        // It only shortens the list of tools.
+        assert.equal(sent.headers["t3-tool-exposure"], "deferred");
         assert.equal(sent.headers.accept, "application/json, text/event-stream");
         for (const header of [
           "proxy-authorization",
           "host",
           "origin",
           "cookie",
-          "t3-tool-exposure",
           "t3-mode-limit",
           "x-forwarded-proto",
           "x-forwarded-host",

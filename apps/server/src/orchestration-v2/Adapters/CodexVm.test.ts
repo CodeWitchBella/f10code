@@ -5,6 +5,7 @@ import { EventId, ProjectId, ProviderSessionId, ThreadId } from "@t3tools/contra
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { CodexSettings } from "@t3tools/contracts/settings";
 import { VmId } from "@t3tools/contracts/vm";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as DateTime from "effect/DateTime";
@@ -48,6 +49,7 @@ const layerTest = CodexVm.layerClientFactory.pipe(
   ),
   Layer.provide(PortScanner.layerTest),
   Layer.provide(Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined })),
+  Layer.provide(McpProviderSessions.layer),
   Layer.provideMerge(VmThreadWorkspace.layer),
   Layer.provideMerge(VmRuntimeFake.layer()),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-codex-vm-" })),
@@ -150,8 +152,14 @@ it.layer(layerTest)("Codex in a thread's VM", (it) => {
           baseInstructions: "/home/host-user/instructions",
           config: {
             model_reasoning_effort: "low",
-            "mcp_servers.t3-code": { bearer_token: "host-secret" },
-            "mcp_servers.user": { command: "/home/host-user/mcp" },
+            "mcp_servers.t3-code-direct": {
+              url: "http://127.0.0.1:1/mcp",
+              http_headers: { Authorization: "Bearer host-secret", "t3-direct-tools": "1" },
+              enabled_tools: ["delegate_task"],
+            },
+            "mcp_servers.user": { command: "/home/host-user/mcp", env: { TOKEN: "host-secret" } },
+            "mcp_servers.web": { url: "https://example.com", http_headers: { a: "host-secret" } },
+            "mcp_servers.project.env.T3_THREAD_ID": threadId,
             "shell_environment_policy.set.GH_TOKEN": "host-secret",
           },
         })
@@ -176,7 +184,15 @@ it.layer(layerTest)("Codex in a thread's VM", (it) => {
           cwd: "/workspace",
           model: "gpt-6-luna",
           sandbox: "danger-full-access",
-          config: { model_reasoning_effort: "low" },
+          config: {
+            model_reasoning_effort: "low",
+            "mcp_servers.t3-code-direct": {
+              url: "http://mcp.t3.internal/mcp",
+              http_headers: { "t3-direct-tools": "1" },
+              enabled_tools: ["delegate_task"],
+            },
+            "mcp_servers.user": { url: "http://mcp.t3.internal/servers/user" },
+          },
         },
       });
       assert.deepEqual(refused, [true, true, true]);
