@@ -3481,10 +3481,17 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
 const CLAUDE_PIDS =
   "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q -- '--input-format stream-json' && echo ${p#/proc/}; done; true";
 
-// Takes a process's stdout and stderr with pidfd_open and pidfd_getfd. The guest reports an exit once
-// nothing has them open, so killed after this, the process is gone long before the host hears of it.
 const HOLD_SECONDS = 60;
-const HOLD_OUTPUT = `$p = syscall(434, $ARGV[0] + 0, 0); syscall(438, $p, $_, 0) for 1, 2; sleep ${HOLD_SECONDS}`;
+const EXIT_SECONDS = 2;
+// pidfd_getfd takes its stdout and stderr, and the guest reports an exit once nothing has those open.
+// The tracer (PTRACE_SEIZE with PTRACE_O_TRACEEXIT) stops the process within its exit, locks and all.
+const HOLD_END = `$pid = $ARGV[0] + 0; $p = syscall(434, $pid, 0); syscall(438, $p, $_, 0) < 0 and die for 1, 2; if (fork) { sleep ${HOLD_SECONDS}; exit } syscall(101, 0x4206, $pid, 0, 0x40) == 0 or die; open F, ">/tmp/traced"; close F; select undef, undef, undef, 0.1 while -e "/tmp/traced"; sleep ${EXIT_SECONDS}`;
+/**
+ * Kills a guest process as on a slow machine: it is there for `EXIT_SECONDS`, and the host hears of
+ * its end only after `HOLD_SECONDS`.
+ */
+export const killSlowly = (pid: string) =>
+  `pid=${pid}; setsid -f perl -e '${HOLD_END}' $pid </dev/null >/dev/null 2>&1; for _ in $(seq 50); do [ -e /tmp/traced ] && break; sleep 0.1; done; rm /tmp/traced && kill -9 $pid && sleep 0.2 && [ -d /proc/$pid ] && echo killed`;
 
 const launchPrompt = (proofNonce: string) =>
   [
@@ -4567,9 +4574,7 @@ const prove = Effect.fn("vmProve.prove")(function* (
           }),
         );
       const claudeAndSessions = `echo $(${CLAUDE_PIDS}) $(ls ~/.claude/projects/*/*.jsonl | wc -l)`;
-      const killed = (yield* shell(
-        `${claudeAndSessions}; pid=$(${CLAUDE_PIDS}); setsid -f perl -e '${HOLD_OUTPUT}' $pid </dev/null >/dev/null 2>&1; sleep 0.5; kill -9 $pid; echo killed`,
-      ))
+      const killed = (yield* shell(`${claudeAndSessions}; ${killSlowly(`$(${CLAUDE_PIDS})`)}`))
         .trim()
         .replace("\n", ", ");
       const [waited, afterKill] = yield* Effect.timed(restore.send);

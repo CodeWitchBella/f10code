@@ -47,6 +47,7 @@ import {
   exec,
   findImage,
   type GuestTerminal,
+  killSlowly,
   makeFixtures,
   openTerminal,
   printTable,
@@ -770,7 +771,9 @@ const prove = Effect.fn("vmProve.codex")(function* (
       yield* Console.log("Ending the second app-server...");
       const killed = yield* inGuest(second.threadId, (terminal) =>
         terminal.shell(
-          `pid=$(${AGENT_PROCESSES.replace("; true", "")} | grep '/codex$' | cut -d' ' -f1); kill -9 $pid && echo killed`,
+          killSlowly(
+            `$(${AGENT_PROCESSES.replace("; true", "")} | grep '/codex$' | cut -d' ' -f1)`,
+          ),
           "Codex's end",
         ),
       );

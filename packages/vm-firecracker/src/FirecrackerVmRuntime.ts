@@ -182,6 +182,28 @@ const requestReboot = (apiSocket: string, agent: GuestAgent.GuestAgentTarget) =>
 const GUEST_SYNC_TIMEOUT = Duration.seconds(10);
 const GUEST_LEFTOVERS_TIMEOUT = Duration.seconds(2);
 /**
+ * Exits with `ENDED` when the process is gone or can't come back: a zombie, or one that a signal
+ * killed or that exits (`PF_SIGNALED`, `PF_EXITING`) or has a SIGKILL to come. On a slow machine a
+ * message can come that early. It waits for the end, since until then the process has its locks.
+ */
+const ENDED = 3;
+const STILL_RUNS = `ending() {
+  local stat name value
+  read -r stat < "/proc/$1/stat" || return 0
+  while read -r name value; do
+    case $name in SigPnd: | ShdPnd:) (( 0x$value & 0x100 )) && return 0 ;; esac
+  done < "/proc/$1/status"
+  set -- \${stat##*) }
+  case $1 in Z | X) return 0 ;; esac
+  (( $7 & 0x404 ))
+}
+ending "$1" || exit 0
+for (( tries = 0; tries < 50; tries++ )); do
+  [ -d "/proc/$1" ] || break
+  sleep 0.1
+done
+exit ${ENDED}`;
+/**
  * Exits with `NOTHING_LEFT` when the agent user runs only this and Claude's own session, whose
  * leader is `/opt/claude`'s binary and which resumes by itself. Claude gives each shell a session
  * of its own. It looks twice: a process killed just before may take a moment to go.
@@ -2773,18 +2795,18 @@ const make = Effect.gen(function* () {
         const { exitCode } = yield* runGuest(
           entry,
           vm,
-          { command: ["/usr/bin/test", "-d", `/proc/${pid}`], cwd: "/" },
+          { command: ["/bin/bash", "-c", STILL_RUNS, "bash", String(pid)], cwd: "/" },
           Stream.empty,
           "exec",
         );
-        if (exitCode !== 1) return true;
+        if (exitCode !== ENDED) return true;
         // Ends what it left in its session, as closing it would.
         yield* child.signal("SIGKILL").pipe(Effect.ignore);
         yield* child.lose;
         return false;
       }).pipe(
         Effect.orElseSucceed(() => true),
-        Effect.timeoutOption("5 seconds"),
+        Effect.timeoutOption("10 seconds"),
         Effect.map(Option.getOrElse(() => true)),
         provideHost,
       ),

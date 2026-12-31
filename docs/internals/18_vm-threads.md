@@ -1151,7 +1151,8 @@ memory then belongs to one moment of its data disk.
   nothing else holds the process's output, and a busy machine adds to that. So a message that reuses an
   open session first asks the guest (`stillRuns`): sent into a dead process, it fails, or upstream gives
   up the agent's own conversation for an empty one. Nothing was prompted by then, so opening a new
-  process repeats nothing.
+  process repeats nothing. A killed process is in `/proc` for a while with its locks, the one on Codex's
+  thread among them, so that counts as ended, and the answer waits until it is gone.
 - **A restore keeps the boot's config and reopens its files by path.** Each boot records what it
   ran over ([`hibernationInputs.ts`](../../packages/vm-firecracker/src/hibernationInputs.ts)), and
   a different input cold-boots. A new drive, boot argument, or machine setting goes into that
