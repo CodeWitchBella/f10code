@@ -20,6 +20,7 @@ import * as Console from "effect/Console";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -27,6 +28,7 @@ import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
+import { endWithParents } from "../../apps/server/scripts/vm-acp/endWithParents.ts";
 import { openCodeDrive } from "../../apps/server/src/orchestration-v2/Adapters/AcpVmOpenCode.ts";
 import {
   checkHost,
@@ -141,6 +143,7 @@ const dryAnswer = (() => {
 
 const tryOut = Effect.fn("vmProve.copilot")(function* (
   options: {
+    readonly temp: string;
     readonly images: Option.Option<string>;
     readonly drives: Option.Option<string>;
     readonly tasks: string;
@@ -152,8 +155,7 @@ const tryOut = Effect.fn("vmProve.copilot")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = yield* HostProcess.Environment;
-  yield* checkHost();
-  const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-prove-copilot-" });
+  const { temp } = options;
   const image = yield* findImage({
     images: options.images,
     home: yield* HostProcess.HomeDirectory,
@@ -281,7 +283,6 @@ const tryOut = Effect.fn("vmProve.copilot")(function* (
   yield* git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "Tasks");
   yield* git("push", "-q", "origin", "main");
 
-  yield* Effect.addFinalizer(() => reapVms(base).pipe(Effect.ignore));
   const server = yield* startServer({
     base,
     packaged: undefined,
@@ -387,14 +388,33 @@ const command = Command.make(
     ),
   },
   Effect.fn("vmProve.copilotCommand")(function* (options) {
-    yield* reportProof("OpenCode with Copilot", (run) => tryOut(options, run));
-    yield* Console.log(
-      "The VMs, and the sign-in with them, are deleted. To end it at GitHub too: Settings, Applications, Authorized OAuth Apps, OpenCode.",
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* checkHost();
+    const temp = yield* fs.makeTempDirectory({ prefix: "t3-vm-prove-copilot-" });
+    yield* Console.log(`Everything is in ${temp}, the sign-in included, until this ends.`);
+    yield* reportProof("OpenCode with Copilot", (run) => tryOut({ ...options, temp }, run)).pipe(
+      Effect.ensuring(
+        Effect.gen(function* () {
+          const reaped = yield* Effect.exit(reapVms(path.join(temp, "base")));
+          yield* fs.remove(temp, { recursive: true, force: true });
+          yield* Console.log(
+            Exit.isSuccess(reaped)
+              ? "The VMs are stopped and that folder is deleted. To end a sign-in at GitHub too: Settings, Applications, Authorized OAuth Apps, OpenCode."
+              : "The folder is deleted, but a VM may still run: look at `systemctl --user list-units`.",
+          );
+        }).pipe(Effect.orDie),
+      ),
     );
-  }, Effect.scoped),
+  }),
+).pipe(
+  Command.withDescription(
+    "Tries OpenCode in a VM of its own with your Copilot account, and deletes the VMs and the sign-in at the end, also after Ctrl-C or a closed terminal. If it is killed (SIGKILL, out of memory), its VMs stop by themselves within a minute, but the folder that it names at the start stays: delete that folder, since the sign-in is in it.",
+  ),
 );
 
 if (import.meta.main) {
+  endWithParents();
   Command.run(command, { version: "0.0.0" }).pipe(
     Effect.provide([NodeServices.layer, NetService.layer, SystemdUnits.layer]),
     NodeRuntime.runMain,

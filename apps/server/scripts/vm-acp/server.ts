@@ -20,6 +20,7 @@ import { openCodeRecipe } from "../../src/orchestration-v2/Adapters/AcpVmOpenCod
 import { VmAcpAgents } from "../../src/vm/vmAcpAgents.ts";
 import { type VmLoginRecipe, VmLoginRecipes } from "../../src/vm/VmLoginAgents.ts";
 import { VmTunnelScript } from "../../src/vm/vmCodexScript.ts";
+import { endWithParents } from "./endWithParents.ts";
 
 /** By provider instance, from the script that starts this server. */
 const decodeLogins = Schema.decodeEffect(
@@ -70,6 +71,7 @@ const decodeModels = Schema.decodeEffect(
 );
 
 if (import.meta.main) {
+  endWithParents();
   Effect.gen(function* () {
     const args = yield* HostProcess.Arguments;
     const { VM_PROVE_LOGINS = "{}", VM_PROVE_MODELS } = yield* HostProcess.Environment;
