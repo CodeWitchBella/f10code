@@ -187,6 +187,8 @@ interface Account {
   readonly routing: object;
   readonly policy: ManagedPolicy | undefined;
   accessToken: string;
+  /** When each one ends. A renewal ends none, which Codex leaves open: it renews before the end. */
+  readonly expiries: Map<string, number>;
   refreshToken: string;
   /** Set once it signed out everywhere: its tokens are worth nothing. */
   revoked: boolean;
@@ -226,7 +228,7 @@ export interface ScriptedOpenAi {
   /** Every login made so far, for a search in a guest. */
   readonly secrets: () => ReadonlyArray<string>;
   readonly seen: ReadonlyArray<SeenRequest>;
-  /** The renewals asked for, by whose login and how it went. */
+  /** The renewals asked for, by whose login; "refused" for a dead one, "reused" for a spent one. */
   readonly renewals: ReadonlyArray<string>;
   /** Has the sign-in server spend the refresh token at once, and answer only this much later. */
   readonly delayRenewals: (ms: number) => void;
@@ -261,6 +263,7 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
   const secrets: Array<string> = [];
   const accounts: Array<Account> = [];
   const apiTokens = new Map<string, string>();
+  const spentRefreshTokens = new Set<string>();
   let renewalDelayMs = 0;
 
   const secret = (value: string) => {
@@ -284,6 +287,11 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
       ].join("."),
     );
 
+  const grantAccess = (account: Account, expiresInMs: number) => {
+    account.accessToken = accessTokenFor(account.id, account.plan, expiresInMs);
+    account.expiries.set(account.accessToken, Date.now() + expiresInMs);
+  };
+
   const respond: NodeHttp.RequestListener = (request, response) => {
     const chunks: Array<Buffer> = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -305,15 +313,18 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
       };
 
       if (asked === "POST /oauth/token") {
-        const spent = (body() as { refresh_token?: string }).refresh_token;
+        const { refresh_token: spent = "" } = body() as { refresh_token?: string };
         const renewed = accounts.find(
           ({ refreshToken, revoked }) => !revoked && refreshToken === spent,
         );
-        renewals.push(renewed?.label ?? "refused");
+        const reused = spentRefreshTokens.has(spent);
+        renewals.push(renewed?.label ?? (reused ? "reused" : "refused"));
         if (renewed === undefined) {
-          return json(401, { error: { code: "refresh_token_reused" } });
+          const code = reused ? "refresh_token_reused" : "refresh_token_invalidated";
+          return json(401, { error: { code } });
         }
-        renewed.accessToken = accessTokenFor(renewed.id, renewed.plan, 10 * DAY_MS);
+        spentRefreshTokens.add(spent);
+        grantAccess(renewed, 10 * DAY_MS);
         renewed.refreshToken = secret(token("refresh"));
         const { accessToken, refreshToken } = renewed;
         setTimeout(
@@ -330,8 +341,10 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
 
       const bearer = headers.authorization?.replace(/^Bearer /u, "") ?? "";
       const account = accounts.find(
-        ({ accessToken, id, revoked }) =>
-          !revoked && accessToken === bearer && headers["chatgpt-account-id"] === id,
+        ({ expiries, id, revoked }) =>
+          !revoked &&
+          (expiries.get(bearer) ?? 0) > Date.now() &&
+          headers["chatgpt-account-id"] === id,
       );
       const login = asked.includes(" /v1/") ? apiTokens.get(bearer) : account?.label;
       if (login === undefined) {
@@ -494,10 +507,12 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
         plan,
         routing,
         policy,
-        accessToken: accessTokenFor(id, plan, expiresInMs),
+        accessToken: "",
+        expiries: new Map(),
         refreshToken: secret(token("refresh")),
         revoked: false,
       };
+      grantAccess(account, expiresInMs);
       accounts.push(account);
       return {
         id,
@@ -514,14 +529,16 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
             last_refresh: new Date().toISOString(),
           }),
         dropAccess: () => {
-          account.accessToken = accessTokenFor(id, plan, 10 * DAY_MS);
+          account.expiries.clear();
+          grantAccess(account, 10 * DAY_MS);
         },
         revoke: () => {
           account.revoked = true;
         },
         signInAgain: () => {
           account.revoked = false;
-          account.accessToken = accessTokenFor(id, plan, 10 * DAY_MS);
+          account.expiries.clear();
+          grantAccess(account, 10 * DAY_MS);
           account.refreshToken = secret(token("refresh"));
         },
       };

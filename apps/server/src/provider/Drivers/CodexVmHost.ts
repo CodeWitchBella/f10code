@@ -10,6 +10,7 @@ import type { CodexSettings } from "@t3tools/contracts/settings";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -22,19 +23,47 @@ import { BUNDLED_MODEL_MANIFEST } from "../ModelManifest.ts";
 import { resolveProviderCompatibility } from "../providerCompatibility.ts";
 import { discoverProjectSkills } from "./ClaudeSkills.ts";
 import { resolveCodexHomeLayout } from "./CodexHomeLayout.ts";
-import { LOGIN_IN_ENVIRONMENT, LOGIN_NOT_IN_FILE } from "./CodexVmCredential.ts";
+import { LOGIN_IN_ENVIRONMENT, LOGIN_NOT_IN_FILE, MayRenewHostLogin } from "./CodexVmCredential.ts";
 
-/** A spawner whose processes all start in that empty folder, whichever folder they are given. */
-export const makeHostCodexSpawner = Effect.gen(function* () {
+/**
+ * No process can listen there, and Codex takes the failure for a network that is down: it goes on
+ * with the login it has. Signing out would follow the first address, so it gets its own back.
+ */
+const WITHOUT_RENEWAL = { CODEX_REFRESH_TOKEN_URL_OVERRIDE: "https://127.0.0.1:0/oauth/token" };
+const REVOKE_URL = "https://auth.openai.com/oauth/revoke";
+
+/**
+ * A spawner whose processes all start in that empty folder, whichever folder they are given. None
+ * can renew the login, so one that starts with an old login waits until `renewal` has done it.
+ */
+export const makeHostCodexSpawner = Effect.fnUntraced(function* (
+  renewal: Deferred.Deferred<Effect.Effect<void>>,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
   const folder = path.join(providerStatusCacheDir, "codex-host");
-  return ChildProcessSpawner.make((command) =>
-    fileSystem
-      .makeDirectory(folder, { recursive: true })
-      .pipe(Effect.andThen(spawner.spawn(ChildProcess.setCwd(command, folder)))),
+  return ChildProcessSpawner.make(
+    Effect.fnUntraced(function* (given) {
+      yield* fileSystem.makeDirectory(folder, { recursive: true });
+      const command = ChildProcess.setCwd(given, folder);
+      if (!ChildProcess.isStandardCommand(command) || (yield* MayRenewHostLogin)) {
+        return yield* spawner.spawn(command);
+      }
+      const { args, options } = command;
+      // The others, such as `codex --version`, use no login, and the instance waits for some.
+      if (args.includes("app-server") || args.includes("exec")) {
+        yield* Effect.flatten(Deferred.await(renewal));
+      }
+      return yield* spawner.spawn(
+        ChildProcess.make(command.command, args, {
+          ...options,
+          env: { CODEX_REVOKE_TOKEN_URL_OVERRIDE: REVOKE_URL, ...options.env, ...WITHOUT_RENEWAL },
+          extendEnv: options.env === undefined || options.extendEnv === true,
+        }),
+      );
+    }),
   );
 });
 
@@ -168,8 +197,7 @@ const removeOldHomes = Effect.fnUntraced(function* (folder: string) {
 /**
  * The Codex home for a short text about something others wrote: the user's own, without the
  * instructions that a hostile diff could ask Codex to repeat. Codex has no switch for that. The
- * rest is linked, not copied, so there is still only one login: Codex locks and renews it through
- * the links.
+ * rest is linked, not copied, so there is still only one login.
  */
 export const codexHomeWithoutInstructions = Effect.fn("CodexVmHost.homeWithoutInstructions")(
   function* (home: string) {

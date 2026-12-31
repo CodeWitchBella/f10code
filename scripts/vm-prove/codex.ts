@@ -971,6 +971,8 @@ const prove = Effect.fn("vmProve.codex")(function* (
         `${turns.map(({ logins, error, completed }) => `${completed ? "completed" : `failed: ${error}`} (${logins || "no model request"})`).join(" | ")}; renewals: ${renewals.join(", ") || "none"}`;
       const chatGptAs = (label: string) => `POST /backend-api/codex/responses as ${label}`;
 
+      // Long enough that the check of the login, which a sign-in starts, comes during a renewal.
+      openAi.delayRenewals(2_000);
       yield* signIn(openAi.account({ label: "expired", expiresInMs: -60_000 }).authJson());
       const expired = yield* both((index) => shellTurn(`${nonce}-expired-${index}`));
       checks.push(
@@ -1028,10 +1030,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
       const renewing = (yield* fs.readFileString(authFile)) === unrenewed;
       const afterStop = yield* turn(first.threadId, shellTurn(`${nonce}-after-stop`));
       openAi.delayRenewals(0);
-      // The server's own check of the login can find it as expired meanwhile, and is told no.
-      const stoppedRenewals = openAi.renewals
-        .slice(renewedBefore)
-        .filter((renewal) => renewal !== "refused");
+      const stoppedRenewals = openAi.renewals.slice(renewedBefore);
       checks.push(
         check(
           "11 logins",
@@ -1305,6 +1304,12 @@ const prove = Effect.fn("vmProve.codex")(function* (
         "Stopping the server waits for a renewal, so the user stays signed in",
         renewingAtStop && atStop !== unrenewedAtStop && openAi.renewals.includes("stopping"),
         `still renewing when told to stop: ${renewingAtStop}; the new login was saved: ${atStop !== unrenewedAtStop}`,
+      ),
+      check(
+        "11 logins",
+        "No refresh token is used twice, which can end the user's login",
+        openAi.renewals.length > 0 && !openAi.renewals.includes("reused"),
+        openAi.renewals.join(", ") || "none",
       ),
     );
   }

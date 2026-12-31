@@ -8,6 +8,7 @@ import type { ProviderSetupError } from "@t3tools/contracts/providerSetup";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
@@ -108,6 +109,18 @@ const HostFacts = Schema.Struct({
 type HostFacts = typeof HostFacts.Type;
 const decodeHostFacts = Schema.decodeUnknownOption(HostFacts);
 
+/**
+ * Whether a Codex on the host may renew the login: only one that is asked under its home's lock.
+ * Two at a time would both spend the refresh token, which can sign the user out.
+ */
+export const MayRenewHostLogin = Context.Reference<boolean>("t3/CodexVmCredential/MayRenew", {
+  defaultValue: () => false,
+});
+/** Where an instance puts what renews its login, for the processes that may not. */
+export const HostLoginRenewal = Context.Reference<
+  Deferred.Deferred<Effect.Effect<void>> | undefined
+>("t3/CodexVmCredential/HostLoginRenewal", { defaultValue: () => undefined });
+
 type Launch = Omit<Parameters<typeof withCodexAppServerClient>[0], "cwd">;
 /** Asks the host's Codex, which renews its login if it is about to expire, or at once if told to. */
 const askHostCodex = Effect.fn("CodexVmCredential.askHostCodex")(
@@ -126,6 +139,7 @@ const askHostCodex = Effect.fn("CodexVmCredential.askHostCodex")(
   },
   Effect.scoped,
   Effect.timeout(ASK_LIMIT),
+  Effect.provideService(MayRenewHostLogin, true),
 );
 
 export const LOGIN_IN_ENVIRONMENT =
@@ -263,6 +277,13 @@ const judge = (
   }
 };
 
+interface Asked {
+  /** The token that OpenAI refused. */
+  readonly rejected?: string | undefined;
+  /** For the login's sake alone: the answer says nothing. */
+  readonly onlyRenew?: boolean;
+}
+
 /** What the instances with one CODEX_HOME share: its refresh token works once, for one of them. */
 interface HomeRenewals {
   readonly asking: Semaphore.Semaphore;
@@ -397,9 +418,15 @@ export const makeCodexVmCredential = Effect.fn("makeCodexVmCredential")(function
   const settled = (
     renewals: HomeRenewals,
     state: State,
-    rejected: string | undefined,
+    { rejected, onlyRenew }: Asked,
     now: number,
   ) => {
+    if (onlyRenew) {
+      // Also a login that no VM may use.
+      return renewalDue(renewals, state, undefined, now) === undefined
+        ? refused(REFUSED.failed)
+        : undefined;
+    }
     if (held === undefined || held.of !== state.of || held.until <= now) return undefined;
     if (held.verdict.type === "signedOut" || held.verdict.type === "refused") {
       return held.text === state.text ? held.verdict : undefined;
@@ -419,17 +446,14 @@ export const makeCodexVmCredential = Effect.fn("makeCodexVmCredential")(function
       ? held.verdict
       : refused(REFUSED.failed);
 
-  const ask = Effect.fn("CodexVmCredential.ask")(function* (
-    renewals: HomeRenewals,
-    rejected: string | undefined,
-  ) {
+  const ask = Effect.fn("CodexVmCredential.ask")(function* (renewals: HomeRenewals, asked: Asked) {
     // Another request may have asked while this one waited.
     const before = yield* read;
     const at = yield* Clock.currentTimeMillis;
-    const known = settled(renewals, before, rejected, at);
+    const known = settled(renewals, before, asked, at);
     if (known !== undefined) return yield* answer(known, before);
     if (closed) return refused(REFUSED.failed);
-    const due = renewalDue(renewals, before, rejected, at);
+    const due = renewalDue(renewals, before, asked.rejected, at);
     const { account } = before;
     const last = renewals.tried?.account === account ? renewals.tried : undefined;
     if (due !== undefined) {
@@ -474,32 +498,33 @@ export const makeCodexVmCredential = Effect.fn("makeCodexVmCredential")(function
     return yield* answer(verdict, after);
   });
 
-  return Effect.fn("CodexVmCredential.get")(function* ({
-    rejected,
-  }: {
-    /** The token that OpenAI refused. */
-    readonly rejected?: string | undefined;
-  }): Effect.fn.Return<ProviderVmApiCredential | undefined> {
+  const get = Effect.fn("CodexVmCredential.get")(function* (
+    asked: Asked,
+  ): Effect.fn.Return<ProviderVmApiCredential | undefined> {
     if (input.environment.CODEX_ACCESS_TOKEN?.trim()) return refused(REFUSED.environment);
     const renewals = yield* renewalsOf;
     const before = yield* read;
     if (!before.readable) return refused(REFUSED.unreadable);
-    const known = settled(renewals, before, rejected, yield* Clock.currentTimeMillis);
+    const known = settled(renewals, before, asked, yield* Clock.currentTimeMillis);
     if (known !== undefined) return yield* answer(known, before);
     // Without its folder there is no login, and Codex would not start.
     if (!(yield* fs.exists(input.home).pipe(Effect.orElseSucceed(() => false)))) {
       return undefined;
     }
     // In a fiber of its own, so that a guest which leaves or a turn that is stopped can't end it.
-    const asked = yield* ask(renewals, rejected).pipe(
+    const asking = yield* ask(renewals, asked).pipe(
       renewals.asking.withPermits(1),
       Effect.forkDetach,
     );
-    const answered = yield* Fiber.join(asked).pipe(Effect.timeoutOption(WAIT_LIMIT));
+    const answered = yield* Fiber.join(asking).pipe(Effect.timeoutOption(WAIT_LIMIT));
     if (Option.isSome(answered)) return answered.value;
     const after = yield* read;
     return yield* answer(unconfirmed(after, yield* Clock.currentTimeMillis), after);
   });
+  return {
+    get: (asked: Pick<Asked, "rejected">) => get({ rejected: asked.rejected }),
+    renewIfDue: Effect.asVoid(get({ onlyRenew: true })),
+  };
 });
 
 /** The same with the Codex that the instance launches. */
@@ -508,7 +533,7 @@ export const makeCodexCliVmCredential = Effect.fn("makeCodexCliVmCredential")(fu
   readonly home: string;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  return yield* makeCodexVmCredential({
+  const { get, renewIfDue } = yield* makeCodexVmCredential({
     environment: input.launch.environment,
     home: input.home,
     askHost: ({ renew }) =>
@@ -516,6 +541,9 @@ export const makeCodexCliVmCredential = Effect.fn("makeCodexCliVmCredential")(fu
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
   });
+  const renewal = yield* HostLoginRenewal;
+  if (renewal !== undefined) yield* Deferred.succeed(renewal, renewIfDue);
+  return get;
 });
 
 /** The credential of a ChatGPT sign-in that T3 holds itself, whose source renews it. */

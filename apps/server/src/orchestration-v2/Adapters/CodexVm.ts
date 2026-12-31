@@ -52,6 +52,7 @@ import {
   makeHostCodexSpawner,
   withProjectSkills,
 } from "../../provider/Drivers/CodexVmHost.ts";
+import { HostLoginRenewal } from "../../provider/Drivers/CodexVmCredential.ts";
 import { stageVmAttachment } from "../../vm/VmAttachments.ts";
 import { makeSaveCodexHistory } from "../../vm/VmHistory.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
@@ -744,10 +745,12 @@ export const withCodexVm = <R>(
         create: Effect.fn("CodexVm.createDriver")(function* (input) {
           const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
+          const renewal = yield* Deferred.make<Effect.Effect<void>>();
           const instance = yield* driver.create(input).pipe(
+            Effect.provideService(HostLoginRenewal, renewal),
             Effect.provideService(
               ChildProcessSpawner.ChildProcessSpawner,
-              yield* makeHostCodexSpawner,
+              yield* makeHostCodexSpawner(renewal),
             ),
             Effect.provideService(
               HostProcess.Environment,
@@ -759,6 +762,8 @@ export const withCodexVm = <R>(
               compatibility: () => Effect.undefined,
             }),
           );
+          // For a sign-in of T3's own, which it renews itself.
+          yield* Deferred.succeed(renewal, Effect.void);
           const { snapshot } = instance;
           const loginProblem = yield* codexLoginProblem(input.config, input.environment);
           const inVm = (machine: ServerProvider) =>

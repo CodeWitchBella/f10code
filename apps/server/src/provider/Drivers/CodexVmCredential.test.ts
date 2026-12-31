@@ -6,12 +6,18 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
-import { makeCodexVmCredential } from "./CodexVmCredential.ts";
+import * as ServerConfig from "../../config.ts";
+import { makeCodexVmCredential, MayRenewHostLogin } from "./CodexVmCredential.ts";
+import { makeHostCodexSpawner } from "./CodexVmHost.ts";
 
 const MINUTE = 60_000;
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -76,8 +82,8 @@ const setup = Effect.fn(function* (
         return askHost({ renew, saveLogin });
       },
     });
-  const credential = yield* instance(home);
-  return { credential, instance, home, asked, saveLogin, signOut: fs.remove(file) };
+  const { get: credential, renewIfDue } = yield* instance(home);
+  return { credential, renewIfDue, instance, home, asked, saveLogin, signOut: fs.remove(file) };
 });
 
 describe("makeCodexVmCredential", () => {
@@ -95,7 +101,7 @@ describe("makeCodexVmCredential", () => {
       );
       const link = `${home}-link`;
       yield* Effect.acquireRelease(fs.symlink(home, link), () => Effect.ignore(fs.remove(link)));
-      const other = yield* instance(link);
+      const { get: other } = yield* instance(link);
       yield* saveLogin(chatGptLogin(token("expired", 99 * MINUTE)));
 
       // Another instance with the same home asks for itself, and finds it renewed.
@@ -165,7 +171,7 @@ describe("makeCodexVmCredential", () => {
           Effect.as(facts({ account: "chatgpt" })),
         ),
       );
-      const credential = yield* instance(home).pipe(Scope.provide(scope));
+      const { get: credential } = yield* instance(home).pipe(Scope.provide(scope));
       yield* saveLogin(chatGptLogin(token("expired", 99 * MINUTE)));
 
       const stopped = yield* Effect.forkChild(credential({}));
@@ -178,6 +184,63 @@ describe("makeCodexVmCredential", () => {
       const path = yield* Path.Path;
       assert.include(yield* fs.readFileString(path.join(home, "auth.json")), renewed);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps every other host Codex from renewing, which finds a fresh login instead", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(100 * MINUTE);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const renewed = token("renewed", 200 * MINUTE);
+      // No VM may use this one, which the host's Codex still needs.
+      const { renewIfDue, home, asked, saveLogin } = yield* setup(({ saveLogin }) =>
+        saveLogin(chatGptLogin(renewed)).pipe(
+          Effect.as(facts({ account: "chatgpt", requirements: {} })),
+        ),
+      );
+      const started = yield* Queue.unbounded<unknown>();
+      const renewal = yield* Deferred.make<Effect.Effect<void>>();
+      const spawner = yield* makeHostCodexSpawner(renewal).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) =>
+            Effect.gen(function* () {
+              if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die("piped");
+              const login = yield* fs.readFileString(path.join(home, "auth.json"));
+              const renews = command.options.env?.CODEX_REFRESH_TOKEN_URL_OVERRIDE === undefined;
+              yield* Queue.offer(started, [command.args[0], login.includes(renewed), renews]);
+              return yield* Effect.never;
+            }),
+          ),
+        ),
+      );
+      const start = (argument: string) =>
+        Effect.forkChild(
+          spawner.spawn(ChildProcess.make("codex", [argument], { env: {}, extendEnv: true })),
+          { startImmediately: true },
+        );
+      yield* saveLogin(chatGptLogin(token("expired", 99 * MINUTE)));
+
+      yield* start("--version");
+      yield* start("app-server");
+      yield* start("exec");
+      yield* Deferred.succeed(renewal, renewIfDue);
+      yield* start("app-server").pipe(Effect.provideService(MayRenewHostLogin, true));
+      assert.sameDeepMembers(yield* Queue.takeN(started, 4), [
+        ["--version", false, false],
+        ["app-server", true, false],
+        ["exec", true, false],
+        ["app-server", false, true],
+      ]);
+      assert.deepEqual(asked, [false]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-codex-vm-host-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
   );
 
   it.effect("follows the login that the host has at each request", () =>

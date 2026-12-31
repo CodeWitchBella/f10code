@@ -565,7 +565,10 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   refresh tokens work once, so a second spender signs the user out: T3 Code only reads the access
   token, and asks a Codex started in `CODEX_HOME`, without a turn, to renew it. Killing that Codex before
   it has saved the new login signs the user out as well, so nobody who waits for it may end it, and a
-  server's stop waits for it. Instances with one home take turns: Codex's own lock covers only the saving. That Codex also says
+  server's stop waits for it. Instances with one home take turns: Codex's own lock covers only the saving.
+  Every other Codex on the host (status checks, limits, sign-in, texts) gets an address for renewals
+  that nothing listens on, and waits at its start for a renewal that is due. Never let one of them renew,
+  or wait for a turn: they hang, get killed and overlap. The Codex that renews also says
   which login, endpoint, workspace routing and managed policy apply. A VM can't apply a policy or
   special routing, so those are refused with the reason, as is any setup the route doesn't cover;
   never fall back to plain ChatGPT. The kind of login fixes how the guest's app-server starts, so
