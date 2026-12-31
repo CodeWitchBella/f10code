@@ -29,6 +29,7 @@ import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver } from "./Drivers/CodexDriver.ts";
 import { HostThreads } from "../hostThreads.ts";
 import { withCodexVm } from "../orchestration-v2/Adapters/CodexVm.ts";
+import { withOwnRecords } from "../vm/VmOwnRecords.ts";
 import { VmCodexScript } from "../vm/vmCodexScript.ts";
 import { loadVmReplay, savedVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
@@ -36,6 +37,7 @@ import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMuta
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
+import type { AnyProviderDriver } from "@t3tools/provider-core/server/driver";
 import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
@@ -246,13 +248,14 @@ export const layer: Layer.Layer<
       yield* HostProcess.Environment,
     );
     const codexScript = yield* VmCodexScript;
-    const vmDrivers = hostThreads
-      ? BUILT_IN_DRIVERS
-      : BUILT_IN_DRIVERS.map((driver) =>
-          codexScript === undefined
-            ? withCodexVm(driver)
-            : codexScript.withScript(withCodexVm(driver)),
-        );
+    const vmDrivers: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv | SqlClient.SqlClient>> =
+      hostThreads
+        ? BUILT_IN_DRIVERS
+        : BUILT_IN_DRIVERS.map(withOwnRecords).map((driver) =>
+            codexScript === undefined
+              ? withCodexVm(driver)
+              : codexScript.withScript(withCodexVm(driver)),
+          );
     // Instances of drivers the policy or the VM-only rule leaves out stay listed, as unavailable, so their
     // threads explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
