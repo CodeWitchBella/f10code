@@ -1,4 +1,8 @@
-import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
+import {
+  instanceRuntimeMode,
+  taskRuntimeModeNotice,
+  taskRuntimeModes,
+} from "@t3tools/client-runtime/vm-providers";
 import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { useAtomValue } from "@effect/atom-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -587,6 +591,15 @@ function ScheduledTaskEditor(props: {
     shownSelection?.instanceId,
     config?.providers ?? [],
   );
+  const runtimeModeNotice =
+    draft.threadId === null
+      ? taskRuntimeModeNotice(
+          draft.runtimeMode,
+          draft.modelSelection?.instanceId,
+          config?.providers ?? [],
+          m,
+        )
+      : null;
   const allowedRuntimeModes = RUNTIME_MODE_CHOICES.filter(
     (choice) =>
       managedRuntimeModeDenial(config?.managedPolicy, choice.mode) === undefined ||
@@ -733,7 +746,7 @@ function ScheduledTaskEditor(props: {
       );
       return;
     }
-    const currentRuntimeMode = instanceRuntimeMode(
+    const { runtimeMode: currentRuntimeMode, chosenRuntimeMode } = taskRuntimeModes(
       currentDraft.runtimeMode,
       currentDraft.modelSelection.instanceId,
       config?.providers ?? [],
@@ -763,6 +776,7 @@ function ScheduledTaskEditor(props: {
       }),
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, currentRuntimeMode) ?? currentRuntimeMode,
+      chosenRuntimeMode,
       interactionMode: task?.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(offersGateScripts ? { gateScript: currentDraft.gateScript.trim() || null } : {}),
       creationSource: task?.creationSource ?? "mobile",
@@ -882,7 +896,11 @@ function ScheduledTaskEditor(props: {
           onChange={(prompt) => updateDraft((current) => ({ ...current, prompt }))}
         />
       </GroupedSection>
-      <GroupedSection title={m(msg({ context: "section heading: project and model" })`Context`)}>
+      <GroupedSection
+        title={m(msg({ context: "section heading: project and model" })`Context`)}
+        // Bound runs have the thread's own access.
+        {...(runtimeModeNotice === null ? {} : { footer: runtimeModeNotice })}
+      >
         <ValueRow
           label={m(msg("Project"))}
           value={

@@ -12424,6 +12424,7 @@
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "Den här leverantören kan inte köra VM-trådar.",
   "3b672bfcbed97715": "Den här trådens VM är konfigurerad för sin första agent. Starta en ny tråd för att använda en annan.",
+  "c87df1fe1a203514": "Den här agenten har alltid Full åtkomst i en VM. Åtkomsten som uppgiften hade tidigare kommer tillbaka när du väljer en agent som stöder den.",
   "48f1d2eac7fb8ae5": "Sidochattar är inte tillgängliga i VM-trådar.",
   "6453818a2c0bcb7d": "Laddar ned VM-avbildningen",
   "64e4a0806412ad7b": "Kör projektets VM-installation",

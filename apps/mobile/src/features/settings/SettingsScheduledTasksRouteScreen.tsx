@@ -1,4 +1,4 @@
-import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
+import { taskRuntimeModeNotice, taskRuntimeModes } from "@t3tools/client-runtime/vm-providers";
 import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { getMessages, msg, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -785,6 +785,12 @@ function TaskForm({
     }
   };
 
+  const accessNotice = taskRuntimeModeNotice(
+    draft.runtimeMode,
+    draft.modelSelection?.instanceId,
+    config?.providers ?? [],
+    m,
+  );
   const offersOnce =
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
@@ -868,7 +874,7 @@ function TaskForm({
       Dialog.alert(gt`Project unavailable`, gt`Choose a project in this environment.`);
       return;
     }
-    const runtimeMode = instanceRuntimeMode(
+    const { runtimeMode, chosenRuntimeMode } = taskRuntimeModes(
       draft.runtimeMode,
       draft.modelSelection.instanceId,
       config?.providers ?? [],
@@ -892,6 +898,7 @@ function TaskForm({
       }),
       // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
       runtimeMode: clampManagedRuntimeMode(config?.managedPolicy, runtimeMode) ?? runtimeMode,
+      chosenRuntimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(draft.threadId === null
         ? vmAccessInput(draft.vmAccess, draft.projectId, draft.task)
@@ -971,7 +978,11 @@ function TaskForm({
           {promptField}
         </SettingsSection>
 
-        <SettingsSection title={gt({ context: "section heading: project and model" })`Context`}>
+        <SettingsSection
+          title={gt({ context: "section heading: project and model" })`Context`}
+          // Bound runs have the thread's own access.
+          footer={draft.threadId === null && accessNotice !== null ? accessNotice : undefined}
+        >
           <SettingsSelectRow
             label={gt`Project`}
             value={

@@ -467,7 +467,9 @@ a failed launch would work on the old one.
   a thread that shares the VM. The server refuses it at the command; clients say why before.
 - **An access mode a provider can't have in a VM is refused, never widened.** Codex has only Full access there: the VM
   is its sandbox, and its approvals would ask for a sandbox that isn't there. A thread, scheduled task or MCP call in
-  another mode fails with the reason, since the user chose less than it would get.
+  another mode fails with the reason, since the user chose less than it would get. A scheduled task's form is the
+  exception: choosing the agent there chooses its access, which the form says before the save. The task keeps the
+  access it had (`chosenRuntimeMode`), so that going back to the first agent isn't a way to Full access.
 - **A VM thread's generated text runs in its guest.** Its titles and branch names run `claude -p`
   or `codex exec` in its VM with the thread's own model (`vmThread` on the input; `vmTextGeneration` on the
   instance), never the text-generation setting's provider, a fallback, or the host. An instance

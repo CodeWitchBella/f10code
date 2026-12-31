@@ -12934,6 +12934,7 @@
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "Dieser Anbieter kann keine VM-Threads ausführen.",
   "3b672bfcbed97715": "Die VM dieses Threads ist für ihren ersten Agent eingerichtet. Starte einen neuen Thread, um einen anderen zu verwenden.",
+  "c87df1fe1a203514": "Dieser Agent hat in einer VM immer Vollzugriff. Der bisherige Zugriff dieser Aufgabe kommt zurück, wenn du einen Agent wählst, der ihn unterstützt.",
   "48f1d2eac7fb8ae5": "Nebenchats sind in VM-Threads nicht verfügbar.",
   "6453818a2c0bcb7d": "VM-Image wird heruntergeladen",
   "64e4a0806412ad7b": "VM-Einrichtung des Projekts läuft",

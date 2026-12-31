@@ -191,7 +191,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     sendMode: task.sendMode,
     ...workspaceDraft(task.workspaceStrategy),
     enabled: task.enabled,
-    runtimeMode: task.runtimeMode,
+    runtimeMode: task.chosenRuntimeMode ?? task.runtimeMode,
     gateScript: task.gateScript ?? "",
   };
 }

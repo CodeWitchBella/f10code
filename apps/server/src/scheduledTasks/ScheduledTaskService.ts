@@ -210,8 +210,13 @@ const decodeScheduleJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.schedule),
 );
 // The fork adds no column to upstream's tables, so a task's VM access is kept in its launch's JSON.
-const decodeStoredVmAccess = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct({ vmAccess: ScheduledTask.fields.vmAccess })),
+const decodeStoredVmFields = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      vmAccess: ScheduledTask.fields.vmAccess,
+      chosenRuntimeMode: ScheduledTask.fields.chosenRuntimeMode,
+    }),
+  ),
 );
 const decodeWorkspaceStrategyJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ScheduledTask.fields.workspaceStrategy),
@@ -467,7 +472,9 @@ const decodeRow = Effect.fnUntraced(
     const schedule = yield* decodeScheduleJson(row.schedule_json);
     const webhook = schedule.type === "webhook" ? webhookEndpoint(row) : undefined;
     const workspaceStrategy = yield* decodeWorkspaceStrategyJson(row.workspace_strategy_json);
-    const { vmAccess } = yield* decodeStoredVmAccess(row.workspace_strategy_json);
+    const { vmAccess, chosenRuntimeMode } = yield* decodeStoredVmFields(
+      row.workspace_strategy_json,
+    );
     const modelSelection = yield* decodeModelSelectionJson(row.model_selection_json);
     return yield* decodeTask({
       id: row.task_id,
@@ -501,6 +508,7 @@ const decodeRow = Effect.fnUntraced(
       runCount: row.run_count,
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
       ...(vmAccess === undefined ? {} : { vmAccess }),
+      ...(chosenRuntimeMode === undefined ? {} : { chosenRuntimeMode }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -814,7 +822,7 @@ export const layer = Layer.effect(
           ${task.threadId},
           ${scheduledTaskThreadMode(task)},
           ${task.sendMode},
-          ${JSON.stringify({ ...task.workspaceStrategy, vmAccess: task.vmAccess })},
+          ${JSON.stringify({ ...task.workspaceStrategy, vmAccess: task.vmAccess, chosenRuntimeMode: task.chosenRuntimeMode })},
           ${JSON.stringify(task.modelSelection)},
           ${task.runtimeMode},
           ${task.interactionMode},
@@ -2479,6 +2487,13 @@ export const layer = Layer.effect(
             ? existingTask.vmAccess
             : undefined
           : (input.vmAccess ?? undefined);
+      const chosenRuntimeMode =
+        input.chosenRuntimeMode === undefined
+          ? existingTask?.runtimeMode === input.runtimeMode &&
+            existingTask.modelSelection.instanceId === input.modelSelection.instanceId
+            ? existingTask.chosenRuntimeMode
+            : undefined
+          : (input.chosenRuntimeMode ?? undefined);
       const { createdFrom } = existingTask ?? initial ?? input;
       const task: ScheduledTask = {
         id,
@@ -2511,6 +2526,7 @@ export const layer = Layer.effect(
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
         ...(vmAccess === undefined ? {} : { vmAccess }),
+        ...(chosenRuntimeMode === undefined ? {} : { chosenRuntimeMode }),
       };
       yield* saveTask(
         task,

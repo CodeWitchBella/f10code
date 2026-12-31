@@ -12156,6 +12156,7 @@
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "This provider can't run VM threads.",
   "3b672bfcbed97715": "This thread's VM is set up for its first agent. Start a new thread to use another one.",
+  "c87df1fe1a203514": "This agent always has Full access in a VM. The access this task had before comes back when you choose an agent that has it.",
   "48f1d2eac7fb8ae5": "Side chats are not available in VM threads.",
   "6453818a2c0bcb7d": "Downloading the VM image",
   "64e4a0806412ad7b": "Running the project's VM setup",

@@ -7657,6 +7657,7 @@
   "923beb8aeec51bde": ["Ta med ", ["commits", "plural", { "one": [["commits"], " ej pushad commit"], "other": [["commits"], " ej pushade commits"] }], " och ", ["files", "plural", { "one": [["files"], " ej committad fil"], "other": [["files"], " ej committade filer"] }], " från ", ["branch"]],
   "4cef0bfb73206bb3": "Den här leverantören kan inte köra VM-trådar.",
   "3b672bfcbed97715": "Den här trådens VM är konfigurerad för sin första agent. Starta en ny tråd för att använda en annan.",
+  "c87df1fe1a203514": "Den här agenten har alltid Full åtkomst i en VM. Åtkomsten som uppgiften hade tidigare kommer tillbaka när du väljer en agent som stöder den.",
   "55f8c16d1afad806": "Commitsen pushas när agenten pushar sin gren.",
   "f2dc2c9bd24f25d9": "Uppgifter samtidigt",
   "8b7b8646ef069704": "Uppgiftsstarter per timme",

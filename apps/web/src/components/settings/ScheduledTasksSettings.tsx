@@ -1,4 +1,4 @@
-import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
+import { taskRuntimeModeNotice, taskRuntimeModes } from "@t3tools/client-runtime/vm-providers";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
@@ -1831,6 +1831,11 @@ function ScheduledTaskEditorForm({
     messages,
   );
 
+  // Bound runs have the thread's own access.
+  const runtimeModeNotice = draft.threadId
+    ? null
+    : taskRuntimeModeNotice(draft.runtimeMode, activeSelection?.instanceId, providers, messages);
+
   const reportFailure = (title: string, error: unknown) => {
     toastManager.add(
       stackedThreadToast({
@@ -1918,7 +1923,11 @@ function ScheduledTaskEditorForm({
       branch: draft.branch,
       resolvedBranch: branch,
     });
-    const runtimeMode = instanceRuntimeMode(draft.runtimeMode, selection.instanceId, providers);
+    const { runtimeMode, chosenRuntimeMode } = taskRuntimeModes(
+      draft.runtimeMode,
+      selection.instanceId,
+      providers,
+    );
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
       title: draft.title.trim(),
@@ -1937,6 +1946,7 @@ function ScheduledTaskEditorForm({
       runtimeMode:
         clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, runtimeMode) ??
         runtimeMode,
+      chosenRuntimeMode,
       interactionMode: draft.interactionMode,
       ...(draft.threadId ? {} : vmAccessInput(draft.vmAccess, selectedProjectId, task)),
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
@@ -2255,6 +2265,9 @@ function ScheduledTaskEditorForm({
                 />
               ) : null}
             </div>
+            {runtimeModeNotice === null ? null : (
+              <p className="text-xs text-muted-foreground">{runtimeModeNotice}</p>
+            )}
           </Field>
 
           {/* A task bound to a thread runs with that thread's own access. */}

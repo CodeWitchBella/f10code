@@ -7917,6 +7917,7 @@
   "923beb8aeec51bde": ["Inclure ", ["commits", "plural", { "one": [["commits"], " commit non poussé"], "other": [["commits"], " commits non poussés"] }], " et ", ["files", "plural", { "one": [["files"], " fichier non commité"], "other": [["files"], " fichiers non commités"] }], " de ", ["branch"]],
   "4cef0bfb73206bb3": "Ce fournisseur ne peut pas exécuter de fils en VM.",
   "3b672bfcbed97715": "La VM de ce fil est configurée pour son premier agent. Démarrez un nouveau fil pour en utiliser un autre.",
+  "c87df1fe1a203514": "Cet agent a toujours Accès complet dans une VM. L’accès que cette tâche avait avant revient quand vous choisissez un agent qui le prend en charge.",
   "55f8c16d1afad806": "Les commits sont poussés quand l’agent pousse sa branche.",
   "f2dc2c9bd24f25d9": "Tâches simultanées",
   "8b7b8646ef069704": "Lancements de tâches par heure",

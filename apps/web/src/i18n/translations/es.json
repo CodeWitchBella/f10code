@@ -12688,6 +12688,7 @@
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "Este proveedor no puede ejecutar hilos en VM.",
   "3b672bfcbed97715": "La VM de este hilo está preparada para su primer agente. Inicia un hilo nuevo para usar otro.",
+  "c87df1fe1a203514": "Este agente siempre tiene Acceso completo en una VM. El acceso que tenía esta tarea vuelve cuando eliges un agente que lo admite.",
   "48f1d2eac7fb8ae5": "Los chats laterales no están disponibles en los hilos en VM.",
   "6453818a2c0bcb7d": "Descargando la imagen de la VM",
   "64e4a0806412ad7b": "Ejecutando la configuración inicial de la VM del proyecto",

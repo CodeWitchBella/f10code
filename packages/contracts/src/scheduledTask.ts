@@ -328,6 +328,8 @@ export const ScheduledTask = Schema.Struct({
   gateScript: Schema.optional(TrimmedNonEmptyString),
   /** What the access of the VM threads it starts changes over the project's settings. */
   vmAccess: Schema.optional(VmAccessChange),
+  /** The access the user chose, while the task's agent has another in a VM. Runs don't use it. */
+  chosenRuntimeMode: Schema.optional(RuntimeMode),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
@@ -387,6 +389,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
    * clears it. Sending either needs `providers:manage`.
    */
   vmAccess: Schema.optional(Schema.NullOr(VmAccessChange)),
+  /** Omitted: keep the stored one, unless the save changes the agent or the access. */
+  chosenRuntimeMode: Schema.optional(Schema.NullOr(RuntimeMode)),
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   /** Kept from the save that creates the task; later saves do not change it. */

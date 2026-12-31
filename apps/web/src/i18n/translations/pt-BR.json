@@ -12654,6 +12654,7 @@
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "Este provedor não pode executar threads em VM.",
   "3b672bfcbed97715": "A VM desta thread está configurada para o primeiro agente dela. Inicie uma nova thread para usar outro.",
+  "c87df1fe1a203514": "Este agente sempre tem Acesso total em uma VM. O acesso que esta tarefa tinha antes volta quando você escolhe um agente compatível com ele.",
   "48f1d2eac7fb8ae5": "Os chats paralelos não estão disponíveis nas threads em VM.",
   "6453818a2c0bcb7d": "Baixando a imagem da VM",
   "64e4a0806412ad7b": "Executando a configuração inicial da VM do projeto",

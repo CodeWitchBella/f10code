@@ -295,7 +295,7 @@ export function editDraft(task: ScheduledTask): ScheduledTaskDraft {
     threadMode: scheduledTaskThreadMode(task),
     ...workspaceDraft(task.workspaceStrategy),
     enabled: task.enabled,
-    runtimeMode: task.runtimeMode,
+    runtimeMode: task.chosenRuntimeMode ?? task.runtimeMode,
     sendMode: task.sendMode,
     gateScript: task.gateScript ?? "",
     vmAccess: task.vmAccess,

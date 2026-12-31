@@ -4,6 +4,7 @@ import { ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -155,4 +156,39 @@ it.effect("turns off a stored task bound to a host thread, and refuses turning i
       expect(saved.message).toContain("not a VM thread");
     }).pipe(Effect.provide(layerFor(false)));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("keeps the access a task had while its agent has another, for a way back", () =>
+  Effect.gen(function* () {
+    const service = yield* ScheduledTaskService.ScheduledTaskService;
+    const input = yield* decodeInput({
+      title: "Review",
+      prompt: "Review the open pull requests.",
+      enabled: false,
+      projectId: "project-access",
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      schedule: { type: "interval", everyMs: 60_000 },
+    });
+    const { task } = yield* service.upsert({ ...input, chosenRuntimeMode: "approval-required" });
+    // A save that doesn't know the field, such as an agent's.
+    yield* service.upsert({ ...input, id: task.id, title: "Review again" });
+    expect((yield* service.list()).tasks[0]).toMatchObject({
+      title: "Review again",
+      runtimeMode: "full-access",
+      chosenRuntimeMode: "approval-required",
+    });
+    yield* service.upsert({ ...input, id: task.id, runtimeMode: "approval-required" });
+    expect((yield* service.list()).tasks[0]?.chosenRuntimeMode).toBeUndefined();
+  }).pipe(
+    Effect.provide(
+      Layer.unwrap(
+        Effect.map(SqlClient.SqlClient, (sql) =>
+          makeScheduledTaskServiceLayer({ sql, hostThreads: false }),
+        ),
+      ).pipe(Layer.provide(SqlitePersistence.layerMemory)),
+    ),
+  ),
 );

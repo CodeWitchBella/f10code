@@ -352,7 +352,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     sendMode: task.sendMode,
     ...workspaceDraft(task.workspaceStrategy),
     modelSelection: task.modelSelection,
-    runtimeMode: task.runtimeMode,
+    runtimeMode: task.chosenRuntimeMode ?? task.runtimeMode,
     interactionMode: task.interactionMode,
     gateScript: task.gateScript ?? "",
     vmAccess: task.vmAccess,
