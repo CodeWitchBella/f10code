@@ -164,7 +164,8 @@ const make = Effect.gen(function* () {
     if (!hostThreads) {
       return yield* new AcpRegistryOperationError({
         reason: "session_list_unsupported",
-        message: "F10 Code runs agents only in VMs, and ACP agents can't run there.",
+        message:
+          "F10 Code runs agents only in VMs, and can't list the sessions that an ACP agent has there.",
       });
     }
     const instance = yield* providerInstances.getInstance(instanceId);

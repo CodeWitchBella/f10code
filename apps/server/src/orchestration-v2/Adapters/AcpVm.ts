@@ -4,7 +4,7 @@
  * passes between the two. Everything else upstream's driver would start an agent for on the host is
  * closed here: probes, sign-in, installs, short texts and the agent's own list of sessions.
  */
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -71,7 +71,7 @@ export class AcpVmRefusedError extends Schema.TaggedError<AcpVmRefusedError>()(
       case "missingThread":
         return "The thread that the agent should run for could not be found, so no VM was started for it.";
       case "onHost":
-        return "F10 Code runs ACP agents only in the VM of a thread, never on this computer.";
+        return "T3 Code runs ACP agents only in the VM of a thread, never on this computer.";
     }
   }
 }
@@ -225,6 +225,12 @@ const makeOpenInVm = Effect.fnUntraced(function* (
       const place = vmThreadPlace(thread);
       const handle = yield* workspace.prepare(place);
       const wire = makeAcpVmWire({
+        threadId: place.threadId,
+        sharesGuest: (owner) =>
+          projections.findThread(ThreadId.make(owner)).pipe(
+            Effect.map((found) => found !== null && vmThreadPlace(found).vmId === place.vmId),
+            Effect.orElseSucceed(() => false),
+          ),
         cwd: place.folder,
         files: session.files,
         // Only commands reach a guest, and the proxy asks about each when it is used.
@@ -546,7 +552,7 @@ const snapshotInVm = (snapshot: ServerProvider, settings: AcpRegistrySettings): 
             message:
               settings.source === "local"
                 ? "Enter the command that starts the agent in the thread's VM."
-                : "F10 Code can't run agents from the ACP Registry in a VM yet.",
+                : "T3 Code can't run agents from the ACP Registry in a VM yet.",
           }),
   };
 };

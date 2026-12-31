@@ -37,6 +37,7 @@ import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import * as VmThreadWorkspace from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import { withAcpVm } from "./AcpVm.ts";
+import { makeAcpVmWire } from "./AcpVmWire.ts";
 
 /** In whatever only the host may have. None of it may be in a guest. */
 const HOST_ONLY = /host-secret|host-user|Bearer/u;
@@ -61,6 +62,7 @@ const decodeLine = Schema.decodeEffect(
     }),
   ),
 );
+const decodeUnknownLine = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 type Received = Effect.Success<ReturnType<typeof decodeLine>>;
 
 /** Runs the driver on a host that notes each file it opens and each program it starts. */
@@ -329,7 +331,7 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         });
         return turned.terminal;
       }).pipe(Effect.scoped);
-      yield* openThread(instance.orchestrationAdapter, threadId, "native");
+      yield* openThread(instance.orchestrationAdapter, threadId, `${threadId}/native`);
 
       assert.equal(terminal.status, "completed");
       assert.equal(snapshot.status, "ready");
@@ -376,6 +378,114 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         [-32601, -32601, -32601, -32602, -32601, -32601],
       );
     }).pipe(onHost, Effect.scoped),
+  );
+
+  it.effect("keeps the ids of a guest's agent apart from another guest's", () =>
+    Effect.gen(function* () {
+      const wire = makeAcpVmWire({
+        threadId: ThreadId.make("thread/a"),
+        sharesGuest: (threadId) => Effect.succeed(threadId === "thread/b"),
+        cwd: "/workspace",
+        files: new Map(),
+        mcpServers: Effect.succeed([]),
+      });
+      const own = (id: string) => `thread%2Fa/${id}`;
+      const toHost = (said: object) =>
+        wire.toHost(encodeLine(said)).pipe(
+          Effect.flatMap(({ on }) => decodeUnknownLine(on ?? "null")),
+          Effect.map((message) => message as Record<string, unknown> | null),
+        );
+      const toGuest = (method: string, sessionId: string) =>
+        wire.toGuest(encodeLine({ id: 1, method, params: { sessionId } })).pipe(
+          Effect.flatMap(({ on }) => decodeLine(on ?? "{}")),
+          Effect.map(({ params }) => params?.["sessionId"]),
+        );
+      const update = (fields: object) =>
+        Effect.map(
+          toHost({ method: "session/update", params: { sessionId: "1", update: fields } }),
+          (message) => message?.["params"],
+        );
+
+      for (const method of ["session/load", "session/prompt", "session/cancel", "session/fork"]) {
+        assert.equal(yield* toGuest(method, own("1")), "1");
+        // Without a thread's id it isn't one that the host got from here.
+        assert.isUndefined(yield* toGuest(method, "1"));
+        assert.isUndefined(yield* toGuest(method, "thread%2Fc/1"));
+      }
+      assert.isUndefined(yield* toGuest("session/prompt", "thread%2Fb/1"));
+      assert.equal(yield* toGuest("session/fork", "thread%2Fb/1"), "1");
+      const forked = yield* toHost({ id: 1, result: { sessionId: "2" } });
+      assert.deepEqual(forked?.["result"], { sessionId: own("2") });
+
+      assert.deepEqual(
+        yield* update({
+          sessionUpdate: "tool_call",
+          toolCallId: "1",
+          rawInput: { sessionId: "1" },
+        }),
+        {
+          sessionId: own("1"),
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: own("1"),
+            rawInput: { sessionId: "1" },
+          },
+        },
+      );
+      assert.deepEqual(yield* update({ sessionUpdate: "subagent_update", sessionId: "2" }), {
+        sessionId: own("1"),
+        update: { sessionUpdate: "subagent_update", sessionId: own("2") },
+      });
+      assert.deepEqual(
+        yield* update({
+          sessionUpdate: "session_message",
+          messageId: "1",
+          senderSessionId: "1",
+          recipientSessionId: null,
+        }),
+        {
+          sessionId: own("1"),
+          update: {
+            sessionUpdate: "session_message",
+            messageId: own("1"),
+            senderSessionId: own("1"),
+            recipientSessionId: null,
+          },
+        },
+      );
+      const devin = (id: string) => ({
+        "cognition.ai/subagent_started": { agentId: id },
+        "cognition.ai/subagent_context": { parentAgentId: id },
+      });
+      assert.deepEqual(yield* update({ sessionUpdate: "tool_call_update", _meta: devin("1") }), {
+        sessionId: own("1"),
+        update: { sessionUpdate: "tool_call_update", _meta: devin(own("1")) },
+      });
+      const question = yield* toHost({
+        id: 1,
+        method: "session/request_permission",
+        params: {
+          sessionId: "1",
+          toolCall: { toolCallId: "1" },
+          subject: { type: "tool_call", toolCall: { toolCallId: "1" } },
+        },
+      });
+      assert.deepEqual(question?.["params"], {
+        sessionId: own("1"),
+        toolCall: { toolCallId: own("1") },
+        subject: { type: "tool_call", toolCall: { toolCallId: own("1") } },
+      });
+
+      yield* toGuest("session/prompt", own("1"));
+      assert.deepEqual(
+        yield* toHost({ id: 1, error: { _tag: "Cause", code: "x", message: "No", cause: [] } }),
+        { jsonrpc: "2.0", id: 1, error: { code: -32603, message: "No" } },
+      );
+      for (const id of ["1e400", '""']) {
+        const line = `{"id":${id},"method":"session/request_permission","params":{}}`;
+        assert.match((yield* Effect.flip(wire.toHost(line))).message, /invalid id/u);
+      }
+    }),
   );
 
   it.effect("ends an agent that asks and never reads, instead of keeping every answer", () =>

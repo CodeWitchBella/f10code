@@ -4,6 +4,7 @@
  * terminals. So each message is rebuilt here from what may pass, whichever part of the client made
  * it. The agent and all it sends are hostile input.
  */
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   codexVmOrchestrationSections,
   t3AcpInstructions,
@@ -21,6 +22,7 @@ import { pickKeys } from "./CodexVmConfig.ts";
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const REFUSED = -32000;
+const INTERNAL_ERROR = -32603;
 /** Text is JSON on one line, without its end. */
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -94,6 +96,9 @@ export interface GuestMcpServer {
 }
 
 interface AcpVmWireOptions {
+  readonly threadId: ThreadId;
+  /** Whether a thread's sessions are in the guest too, so that the agent can fork one. */
+  readonly sharesGuest: (threadId: string) => Effect.Effect<boolean>;
   /** The thread's folder in the guest. */
   readonly cwd: string;
   /** Copies in the guest, by the host path that the client names. */
@@ -172,7 +177,97 @@ const takesHttpMcp = (initialized: unknown) => {
 };
 
 const isId = (id: unknown): id is string | number =>
-  typeof id === "number" || (typeof id === "string" && id.length <= 256);
+  Number.isFinite(id) || (typeof id === "string" && id !== "" && id.length <= 256);
+
+/** Without what only Effect's own client may say in an error. */
+const agentError = (error: unknown) => {
+  const { code, message: text, data } = Predicate.isObject(error) ? { ...error } : {};
+  return {
+    code: Number.isSafeInteger(code) ? code : INTERNAL_ERROR,
+    message: typeof text === "string" ? text : "The agent failed without saying why.",
+    ...(data === undefined ? {} : { data }),
+  };
+};
+
+const ownerOf = (threadId: string) => `${encodeURIComponent(threadId)}/`;
+
+type Ids = readonly [value: unknown, ...keys: ReadonlyArray<string>];
+
+/**
+ * Upstream makes the ids of its records from the agent's for sessions and tool calls, and takes
+ * them for unique in a provider instance. Agents in two guests can both count from one, so on the
+ * host each such id is behind its thread's.
+ */
+const makeHostIds = (threadId: ThreadId) => {
+  const own = ownerOf(threadId);
+  const within = (...[value, ...keys]: Ids) =>
+    Predicate.isObject(value)
+      ? {
+          ...value,
+          ...Object.fromEntries(
+            Object.entries(value)
+              .filter(([key, id]) => keys.includes(key) && id !== null)
+              // Without one, upstream refuses the message.
+              .map(([key, id]) => [
+                key,
+                typeof id === "string" && id !== "" ? own + id : undefined,
+              ]),
+          ),
+        }
+      : value;
+  /** `keys` of `value`, each with the ids in it. */
+  const inside = (value: unknown, keys: Readonly<Record<string, (inner: unknown) => unknown>>) =>
+    Predicate.isObject(value)
+      ? {
+          ...value,
+          ...Object.fromEntries(
+            Object.entries(value)
+              .filter(([key]) => Object.hasOwn(keys, key))
+              .map(([key, inner]) => [key, keys[key]!(inner)]),
+          ),
+        }
+      : value;
+  const tool = (value: unknown) => within(value, "toolCallId");
+  const devinAgent = (value: unknown) => within(value, "agentId");
+  /** Devin names its subagents' sessions only here. */
+  const meta = (value: unknown) =>
+    inside(value, {
+      "cognition.ai/subagent_started": devinAgent,
+      "cognition.ai/subagent_completed": devinAgent,
+      "cognition.ai/subagent_context": (context) =>
+        Predicate.hasProperty(context, "parentAgentId") && context.parentAgentId === "root"
+          ? context
+          : within(context, "parentAgentId"),
+    });
+  const update = (value: unknown) =>
+    inside(
+      within(
+        value,
+        "sessionId",
+        "senderSessionId",
+        "recipientSessionId",
+        "toolCallId",
+        // The id of the subagent that it starts, which can be that of its tool call.
+        ...(Predicate.hasProperty(value, "sessionUpdate") &&
+        value.sessionUpdate === "session_message"
+          ? ["messageId"]
+          : []),
+      ),
+      { _meta: meta },
+    );
+  return {
+    session: (result: unknown) => within(result, "sessionId"),
+    update: (params: unknown) => inside(within(params, "sessionId"), { update }),
+    question: (params: unknown) =>
+      inside(within(params, "sessionId", "toolCallId"), {
+        toolCall: tool,
+        subject: (subject) => inside(tool(subject), { toolCall: tool }),
+      }),
+    /** The agent's own id. Undefined for one that isn't this thread's. */
+    ofGuest: (id: unknown) =>
+      typeof id === "string" && id.startsWith(own) ? id.slice(own.length) : undefined,
+  };
+};
 
 const protocolError = (description: string) =>
   PlatformError.systemError({
@@ -189,6 +284,7 @@ const serverNames = (servers: ReadonlyArray<GuestMcpServer>) =>
     .join();
 
 export const makeAcpVmWire = (options: AcpVmWireOptions) => {
+  const hostIds = makeHostIds(options.threadId);
   /** The client's requests that the agent hasn't answered. */
   const asked = new Map<string, string>();
   /** The agent's requests that the user hasn't answered. */
@@ -199,8 +295,24 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
   let sharedUpdates = 0;
   let dropped = 0;
 
+  /** A fork's source can be another thread's, whose sessions the agent has only in the same guest. */
+  const guestSession = Effect.fnUntraced(function* (method: string, id: unknown) {
+    const own = hostIds.ofGuest(id);
+    if (own !== undefined || method !== "session/fork" || typeof id !== "string") return own;
+    const [, owner, session] = /^([^/]+)\/(.+)$/su.exec(id) ?? [];
+    return owner !== undefined && (yield* options.sharesGuest(decodeURIComponent(owner)))
+      ? session
+      : undefined;
+  });
+
   const guestParams = Effect.fnUntraced(function* (method: string, params: object) {
-    const picked = pickKeys(params, TO_GUEST.get(method) ?? new Set());
+    const allowed = TO_GUEST.get(method) ?? new Set();
+    const picked = pickKeys(params, allowed);
+    if (allowed.has("sessionId")) {
+      const sessionId = yield* guestSession(method, picked.sessionId);
+      if (sessionId === undefined) return undefined;
+      picked.sessionId = sessionId;
+    }
     if (method === "initialize") {
       const { clientCapabilities, capabilities } = params as Record<string, unknown>;
       return {
@@ -294,7 +406,13 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
           return yield* protocolError("The agent in this VM sent a list that is too long.");
         }
         if (request === "initialize") takesHttp = takesHttpMcp(result);
-        return { on: message({ id, ...(error == null ? { result } : { error }) }) };
+        if (error != null) return { on: message({ id, error: agentError(error) }) };
+        return {
+          on: message({
+            id,
+            result: OPENS_SESSION.has(request) ? hostIds.session(result) : result,
+          }),
+        };
       }
       if (id !== undefined && id !== null) {
         const key = String(id);
@@ -312,7 +430,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
           return refuse(REFUSED, "Too many questions are waiting for an answer.");
         }
         questions.add(key);
-        return { on: message({ id, method, params }) };
+        return { on: message({ id, method, params: hostIds.question(params) }) };
       }
       if (method !== "session/update") {
         // Only at each doubling, since an agent can cause as many as it likes.
@@ -337,7 +455,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         sharedUpdates += 1;
         if (sharedUpdates > FREE_SHARED_UPDATES) yield* Effect.sleep("250 millis");
       }
-      return { on: message({ method, params }) };
+      return { on: message({ method, params: hostIds.update(params) }) };
     }),
   };
 };

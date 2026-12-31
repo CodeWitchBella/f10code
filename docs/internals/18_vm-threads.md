@@ -462,7 +462,8 @@ a failed launch would work on the old one.
   does the same for ACP agents one layer lower, at the agent's process: upstream's client offers the host's files and
   terminals and starts servers for it, so [`AcpVmWire.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVmWire.ts)
   rebuilds each message whichever part of the client made it, and passes on from the agent only updates and
-  questions for the user. Upstream's driver also starts agents to probe, sign in, install and write texts, so it gets a
+  questions for the user. There the agent's ids of sessions and tool calls also get the thread's in front: upstream makes record ids
+  from them and takes them for unique in a provider instance, but agents in two guests can both count from one. Upstream's driver also starts agents to probe, sign in, install and write texts, so it gets a
   process spawner that refuses. Claude's session shadows the adapter's readers of the host's Claude config with VM
   stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
   join it, since nothing else keeps it from a VM thread. One host read stays outside on purpose: bypass availability (a host ban on bypass still downgrades a VM thread's bypass request, and the downgrade respects a host auto ban). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
@@ -1120,7 +1121,8 @@ the guest agent starts.
   ([Guest proxy](#guest-proxy)), never through T3's server. Codex takes its servers only as it loads a
   thread, so after a change the next turn loads it again, unless work in the background would end with it. An ACP agent gets
   these servers and T3's only if it takes MCP over HTTP: stdio servers and MCP over ACP would need the host. After a change it is
-  ended, and another one loads the session with them. `t3_mcp_server_update` runs commands on
+  ended, and another one loads the session with them; one that can't load sessions keeps running with the servers it has: those
+  turned off are refused at each use, and new ones don't reach it. `t3_mcp_server_update` runs commands on
   the host, so it must stay out of `VM_THREAD_TOOLS`.
 
 ## Hibernation
