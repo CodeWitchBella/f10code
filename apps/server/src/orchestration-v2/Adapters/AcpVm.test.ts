@@ -25,6 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -337,8 +338,19 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
       assert.equal(snapshot.status, "ready");
       assert.deepEqual(snapshot.setup, { canInstall: false, canAuthenticate: false });
       assert.match(text.message, /can't write texts/u);
-      assert.isUndefined(instance.auth);
-      assert.isUndefined(instance.acpSessionManagement);
+      // A capability that upstream adds stays out until `AcpVm.ts` names it.
+      assert.deepEqual(Object.keys(instance).toSorted(), [
+        "accentColor",
+        "continuationIdentity",
+        "displayName",
+        "driverKind",
+        "enabled",
+        "instanceId",
+        "invalidateCaches",
+        "orchestrationAdapter",
+        "snapshot",
+        "textGeneration",
+      ]);
 
       assert.deepEqual(hostSpawns, []);
       assert.deepEqual(
@@ -378,6 +390,43 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
         [-32601, -32601, -32601, -32602, -32601, -32601],
       );
     }).pipe(onHost, Effect.scoped),
+  );
+
+  // What goes around Effect's services, which the test above can't see.
+  it.effect("knows each Node module that upstream's ACP code reaches the host with", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const packages = yield* path.fromFileUrl(
+        new URL("../../../../../packages/", import.meta.url),
+      );
+      const harmless = new Set(["buffer", "crypto", "path", "url", "util"]);
+      const found: Array<string> = [];
+      let read = 0;
+      for (const name of ["effect-acp", "provider-acp", "provider-acp-registry"]) {
+        const source = path.join(packages, name, "src");
+        for (const file of yield* fileSystem.readDirectory(source, { recursive: true })) {
+          if (!file.endsWith(".ts") || /\.test\.ts$|(?:^|\/)testing/u.test(file)) continue;
+          read += 1;
+          const text = yield* fileSystem.readFileString(path.join(source, file));
+          for (const [, specifier = ""] of text.matchAll(
+            /["'`]((?:node:|@effect\/platform-node)[\w/-]*)["'`]/gu,
+          )) {
+            const module = specifier.replace("node:", "");
+            if (!harmless.has(module)) found.push(`${name}/${file}: ${module}`);
+          }
+          if (/\brequire\(|\bgetBuiltinModule\b/u.test(text))
+            found.push(`${name}/${file}: require`);
+        }
+      }
+      assert.isAbove(read, 30);
+      assert.deepEqual(found.toSorted(), [
+        // Only for access modes that VM threads refuse.
+        "provider-acp/server/clientPolicy.ts: fs",
+        // Only for a program that was started on the host.
+        "provider-acp/server/posixProcessTree.ts: fs",
+      ]);
+    }),
   );
 
   it.effect("keeps the ids of a guest's agent apart from another guest's", () =>

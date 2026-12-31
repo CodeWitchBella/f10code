@@ -588,11 +588,7 @@ export const withAcpVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R 
         ...driver,
         create: Effect.fn("AcpVm.createDriver")(function* (input) {
           const settings: AcpRegistrySettings = { ...input.config, enabled: input.enabled };
-          const {
-            auth: _auth,
-            acpSessionManagement: _acpSessionManagement,
-            ...instance
-          } = yield* (
+          const instance = yield* (
             driver
               // The instance's variables are for an agent on the host, and can hold secrets.
               .create({ ...input, environment: [] })
@@ -600,10 +596,23 @@ export const withAcpVm = <R>(driver: AnyProviderDriver<R>): AnyProviderDriver<R 
           );
           const { snapshot } = instance;
           const inVm = (machine: ServerProvider) => snapshotInVm(machine, settings);
+          // Only what is known not to start or read anything on the host: upstream can add to it.
           return {
-            ...instance,
+            instanceId: instance.instanceId,
+            driverKind: instance.driverKind,
+            continuationIdentity: instance.continuationIdentity,
+            displayName: instance.displayName,
+            accentColor: instance.accentColor,
+            enabled: instance.enabled,
+            ...(instance.invalidateCaches === undefined
+              ? {}
+              : { invalidateCaches: instance.invalidateCaches }),
             snapshot: {
-              ...snapshot,
+              resolveMaintenance: snapshot.resolveMaintenance,
+              applyUsageLimits: snapshot.applyUsageLimits,
+              ...(snapshot.isAwaitingFirstCheck === undefined
+                ? {}
+                : { isAwaitingFirstCheck: snapshot.isAwaitingFirstCheck }),
               getSnapshot: Effect.map(snapshot.getSnapshot, inVm),
               refresh: Effect.map(snapshot.refresh, inVm),
               streamChanges: Stream.map(snapshot.streamChanges, inVm),
