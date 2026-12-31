@@ -21,6 +21,8 @@ import {
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts/settings";
 
+import { yieldsNewThreads } from "./vmProviders.ts";
+
 import * as DateTime from "effect/DateTime";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
@@ -177,6 +179,7 @@ export function resolveNewThreadModelSelection(input: {
     !fallback.installed ||
     fallback.auth.status === "unauthenticated" ||
     !isProviderAvailable(fallback) ||
+    yieldsNewThreads(input.providers, fallback.instanceId) ||
     exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) ||
     (input.settings &&
       !resolveProjectProviderInstanceEnabled(

@@ -216,6 +216,7 @@
     "./htmlPageDrawing": "./src/htmlPageDrawing.ts",
     "./htmlPageGuard": "./src/htmlPageGuard.ts",
     "./vmAccess": "./src/vmAccess.ts",
+    "./vmProviders": "./src/vmProviders.ts",
     "./f10ProjectFile": "./src/f10ProjectFile.ts",
     "./qrCodePath": "./src/qrCodePath.ts",
     "./hostGit": "./src/hostGit.ts",

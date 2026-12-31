@@ -27,7 +27,14 @@ Each VM thread runs its own Codex, of a version that comes with T3 Code. It does
 - **Not available**: image generation, apps connected to ChatGPT, plugins such as Sound, the Chrome extension, and `/feedback`.
 - **Switching**: from its first message a thread stays with Codex, or with [Claude](./providers-claude.md). It can change to another instance of the same agent. [Delegated tasks](./subagents.md#delegation-in-a-vm) use the thread's own instance too.
 
-Once you sign in to Codex, it also writes commit messages and pull request texts, as **Text generation model** in Settings is set to it by default. It gets no tools for that, and works in an empty folder on your environment. Choose another model there to change it.
+### What Codex becomes the default for
+
+Once you sign in to Codex, these can start using it, even if you worked only with Claude before:
+
+- **New threads and scheduled tasks**, when **Model** under **New threads** in Settings and the project's own are both unset, and you haven't used another model yet. To stay with Claude, set **Model** there to one of Claude's, or choose it in the thread or task.
+- **Commit messages, pull request texts and voice transcripts**, as **Settings → Threads → Text generation model** starts out as a Codex model. Choose one of Claude's there to change it. Codex gets no tools for these texts, works in an empty folder on your environment, and doesn't see your own `AGENTS.md` or skills.
+
+A Codex that can't be used here is left out of all of these: one that isn't installed or signed in, whose check failed, that keeps its login in the system's keyring, or that is too old. If you have another agent that works, T3 Code uses that one instead.
 
 ## Use multiple accounts
 

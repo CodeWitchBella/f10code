@@ -4,6 +4,7 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { vmProviderNotReady } from "@t3tools/shared/vmProviders";
 import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import {
   CommandId,
@@ -36,8 +37,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import type { ServerProvider } from "@t3tools/contracts/server";
-import { isVmDriver, type VmAccessChange, VmId } from "@t3tools/contracts/vm";
+import { type VmAccessChange, VmId } from "@t3tools/contracts/vm";
 import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   TaskFolderError,
@@ -113,15 +113,6 @@ import { refuseUnsupportedVmMode } from "./RuntimePolicy.ts";
 
 // When an agent that VMs run can't run at all, the launch says why rather than that it can't run in
 // a VM; any other provider is unsupported, set up or not.
-const vmProviderNotReady = (provider: ServerProvider | undefined): provider is ServerProvider =>
-  provider !== undefined &&
-  isVmDriver(provider.driver) &&
-  (!provider.enabled ||
-    !provider.installed ||
-    provider.status === "error" ||
-    provider.status === "disabled" ||
-    provider.auth.status === "unauthenticated");
-
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
 
@@ -814,7 +805,7 @@ const make = Effect.gen(function* () {
         Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providerInstances),
       );
       if (provider?.supportsVmIsolation !== true || vmProviderNotReady(provider)) {
-        return yield* vmProviderNotReady(provider)
+        return yield* provider !== undefined && vmProviderNotReady(provider)
           ? new ThreadLaunchVmProviderNotReadyError({
               projectId,
               providerInstanceId: input.instanceId,

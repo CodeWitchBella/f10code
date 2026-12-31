@@ -419,6 +419,8 @@ export function NewTaskFlowProvider(
   );
 
   const selectedDefaultModel = resolveNewTaskModelSelection({
+    config: selectedEnvironmentServerConfig,
+    projectId: selectedProject?.id ?? null,
     draftSelection: draftModelSelection,
     projectDefaultSelection: projectDefaultModelSelection,
     stickySelection: stickyModelSelection,

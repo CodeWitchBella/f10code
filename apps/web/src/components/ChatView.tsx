@@ -1717,6 +1717,9 @@ export default function ChatView(props: ChatViewProps) {
     ],
     lockedProvider,
     lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
+    newThread: threadHasStarted(activeThread)
+      ? null
+      : { pickedInstanceId: composerModelSelectionExplicit ? composerActiveProvider : null },
   });
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;

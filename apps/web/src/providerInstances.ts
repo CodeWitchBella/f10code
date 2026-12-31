@@ -1,3 +1,4 @@
+import { newThreadProviders } from "@t3tools/shared/vmProviders";
 import * as Function from "effect/Function";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
@@ -243,9 +244,22 @@ export function resolveSelectableProviderInstanceEntry(
       return requested;
     }
   }
+  const startable = newThreadEntries(entries);
   return (
-    entries.find(isProviderInstanceHealthy) ??
-    entries.find((entry) => isSelectableProviderInstanceEntry(entry) && entry.status !== "error")
+    startable.find(isProviderInstanceHealthy) ??
+    startable.find((entry) => isSelectableProviderInstanceEntry(entry) && entry.status !== "error")
+  );
+}
+
+/** The instances that a new thread may preselect (`newThreadProviders`). */
+export function newThreadEntries(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): ReadonlyArray<ProviderInstanceEntry> {
+  const startable = newThreadProviders(
+    entries.map((entry) => ({ ...entry.snapshot, enabled: entry.enabled && entry.isAvailable })),
+  );
+  return entries.filter((entry) =>
+    startable.some((provider) => provider.instanceId === entry.instanceId),
   );
 }
 
@@ -273,7 +287,7 @@ export function resolveProjectDefaultProviderModelSelection(
   settings: ServerSettings,
   projectId: ProjectId | null,
 ): ModelSelection | null {
-  const entries = providerInstanceEntriesFor(providers, settings, projectId);
+  const entries = newThreadEntries(providerInstanceEntriesFor(providers, settings, projectId));
   // Matches resolveComposerProviderSelection: the first driver group wins before any other.
   const entry =
     resolveSelectableProviderInstanceEntry(

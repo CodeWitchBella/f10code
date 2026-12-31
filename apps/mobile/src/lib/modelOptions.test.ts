@@ -274,6 +274,8 @@ describe("mobile model options", () => {
       stickySelection: ModelSelection | null,
     ) =>
       resolveNewTaskModelSelection({
+        config: null,
+        projectId: null,
         draftSelection,
         projectDefaultSelection,
         stickySelection,
@@ -288,6 +290,8 @@ describe("mobile model options", () => {
     const unavailable = { ...providerDefault, isUnavailable: true };
     expect(
       resolveNewTaskModelSelection({
+        config: null,
+        projectId: null,
         draftSelection: null,
         projectDefaultSelection: null,
         stickySelection: null,

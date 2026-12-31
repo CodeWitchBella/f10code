@@ -12,6 +12,7 @@ import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
 } from "@t3tools/shared/projectSettings";
+import { newThreadProviders } from "@t3tools/shared/vmProviders";
 
 export type ScheduledTaskModelSource = {
   readonly settings: ServerSettings;
@@ -51,11 +52,12 @@ export function scheduledTaskDefaultModel(
 
   const configured = resolveProjectSettings(settings, projectId, project).settings
     .defaultModelSelection;
+  const startable = newThreadProviders(providers.filter(runnable));
   let hiddenDefaultInstanceId: ModelSelection["instanceId"] | null = null;
   for (const selection of [configured, settings.defaultModelSelection]) {
     if (!selection) continue;
-    const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
-    if (!provider || !runnable(provider)) continue;
+    const provider = startable.find((candidate) => candidate.instanceId === selection.instanceId);
+    if (!provider) continue;
     const model = findModel(provider, selection.model);
     if (model?.isLegacy || (!model && provider.driver === "antigravity")) continue;
     if (!model?.isCustom && hiddenModels(provider).has(model?.slug ?? selection.model)) {
@@ -65,7 +67,7 @@ export function scheduledTaskDefaultModel(
     return normalizeSelectionOptions(selection, provider.driver, model?.capabilities);
   }
 
-  const listed = providers.filter(runnable).flatMap((provider) => {
+  const listed = startable.flatMap((provider) => {
     const preferences = settings.providerModelPreferences?.[provider.instanceId];
     const hidden = hiddenModels(provider);
     const order = new Map((preferences?.modelOrder ?? []).map((slug, index) => [slug, index]));

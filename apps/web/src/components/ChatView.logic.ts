@@ -119,6 +119,7 @@ import type { DesktopPreviewOverlay } from "../previewStateStore";
 import type { RightPanelSurface } from "../rightPanelStore";
 import {
   NO_PROVIDER_MODEL_SELECTION,
+  newThreadEntries,
   resolveSelectableProviderInstanceEntry,
   type ProviderInstanceEntry,
 } from "../providerInstances";
@@ -571,6 +572,8 @@ export function resolveComposerProviderSelection(input: {
   candidateInstanceIds: ReadonlyArray<ProviderInstanceId | null | undefined>;
   lockedProvider: ProviderDriverKind | null;
   lockedInstanceId: ProviderInstanceId | null | undefined;
+  /** Set for a thread that hasn't started: a choice the user didn't make gives way there. */
+  newThread?: { readonly pickedInstanceId: ProviderInstanceId | null } | null;
 }) {
   const requestedInstanceId = input.candidateInstanceIds.find(
     (candidate) => candidate != null && candidate !== NO_PROVIDER_MODEL_SELECTION.instanceId,
@@ -595,19 +598,26 @@ export function resolveComposerProviderSelection(input: {
       (!lockedContinuationGroupKey || entry.continuationGroupKey === lockedContinuationGroupKey) &&
       (!requiresExactInstance || entry.instanceId === input.lockedInstanceId),
   );
+  const offeredEntries = input.newThread
+    ? compatibleEntries.filter(
+        (entry) =>
+          entry.instanceId === input.newThread?.pickedInstanceId ||
+          newThreadEntries(input.entries).includes(entry),
+      )
+    : compatibleEntries;
   const selectedProviderEntry =
     input.candidateInstanceIds
       .map((candidate) =>
-        compatibleEntries.find(
+        offeredEntries.find(
           (entry) => entry.instanceId === candidate && entry.enabled && entry.isAvailable,
         ),
       )
       .find((entry) => entry !== undefined) ??
     resolveSelectableProviderInstanceEntry(
-      compatibleEntries.filter((entry) => entry.driverKind === requestedDriverKind),
+      offeredEntries.filter((entry) => entry.driverKind === requestedDriverKind),
       undefined,
     ) ??
-    resolveSelectableProviderInstanceEntry(compatibleEntries, undefined);
+    resolveSelectableProviderInstanceEntry(offeredEntries, undefined);
   const unavailableProviderInstanceId = selectedProviderEntry
     ? undefined
     : input.lockedProvider

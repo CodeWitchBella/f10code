@@ -1,13 +1,16 @@
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
 
+import { yieldsNewThreads } from "@t3tools/shared/vmProviders";
+
 import type { EnvironmentThreadShell } from "./models.ts";
 import { isProviderCheckPending } from "./providerInstanceDisplay.ts";
 
 /**
  * An unstarted thread's model is only a seed, such as the Codex default of the thread the server
  * makes at startup. A seed whose provider instance is removed, disabled, or known not to be
- * installed (not one still being checked) gives way to the client's default for a new thread.
+ * installed (not one still being checked), or that no VM thread can start on, gives way to the
+ * client's default for a new thread.
  */
 export function resolveUnstartedThreadModelSelection(
   thread: Pick<EnvironmentThreadShell, "modelSelection" | "latestRun" | "itemCount" | "runtime">,
@@ -22,6 +25,7 @@ export function resolveUnstartedThreadModelSelection(
       ? providers.length > 0
       : !provider.enabled ||
         provider.status === "disabled" ||
+        yieldsNewThreads(providers, provider.instanceId) ||
         (!provider.installed && !isProviderCheckPending(provider));
   return (unusable ? resolveDefault() : null) ?? selection;
 }

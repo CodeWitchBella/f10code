@@ -15,6 +15,7 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
 import { resolveReportedProviderEnabled } from "@t3tools/contracts/settings";
 import { normalizeSelectionOptions } from "@t3tools/shared/model";
+import { yieldsNewThreads } from "@t3tools/shared/vmProviders";
 import { withStoredModelOptions } from "@t3tools/client-runtime/model-option-memory";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
@@ -292,22 +293,33 @@ export function resolveDefaultableModelSelection(
     return usable;
   }
   const provider = config.providers.find((candidate) => candidate.instanceId === usable.instanceId);
+  if (yieldsNewThreads(projectProviders(config, projectId), usable.instanceId)) return null;
   const model = provider?.models.find((candidate) => candidate.slug === usable.model);
   return provider?.driver !== "antigravity" && model?.isLegacy === true ? null : usable;
 }
 
+const projectProviders = (config: T3ServerConfig, projectId: ProjectId | null) =>
+  config.providers.filter((provider) => isProviderEnabledForProject(config, provider, projectId));
+
 export function resolveNewTaskModelSelection(input: {
+  readonly config: T3ServerConfig | null | undefined;
+  readonly projectId: ProjectId | null;
   readonly draftSelection: ModelSelection | null;
   readonly projectDefaultSelection: ModelSelection | null;
   readonly stickySelection: ModelSelection | null;
   readonly modelOptions: ReadonlyArray<ModelOption>;
 }): ModelSelection | null {
+  const { config, projectId } = input;
+  const providers = config ? projectProviders(config, projectId) : [];
+  const usable = input.modelOptions.filter(
+    (option) => !option.isUnavailable && !yieldsNewThreads(providers, option.selection.instanceId),
+  );
   return (
     input.draftSelection ??
     input.projectDefaultSelection ??
     input.stickySelection ??
-    input.modelOptions.find((option) => option.isDefault && !option.isUnavailable)?.selection ??
-    input.modelOptions.find((option) => !option.isUnavailable)?.selection ??
+    usable.find((option) => option.isDefault)?.selection ??
+    usable[0]?.selection ??
     null
   );
 }
@@ -321,6 +333,8 @@ export function resolveThreadModelSelection(
 ): ModelSelection {
   return resolveUnstartedThreadModelSelection(thread, config?.providers ?? [], () =>
     resolveNewTaskModelSelection({
+      config,
+      projectId: thread.projectId,
       draftSelection: null,
       projectDefaultSelection: null,
       stickySelection: null,

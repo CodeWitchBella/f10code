@@ -66,6 +66,12 @@ export function useComposerProviderModel(
     ],
     lockedProvider,
     lockedInstanceId,
+    newThread: threadStarted
+      ? null
+      : {
+          pickedInstanceId:
+            draftModelState.modelSelectionExplicit === true ? draftModelState.activeProvider : null,
+        },
   });
   const selectedInstanceId =
     selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;

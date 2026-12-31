@@ -23,7 +23,10 @@ import {
   type RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
 import type { ServerConfig } from "@t3tools/contracts/server";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  resolveReportedProviderEnabled,
+} from "@t3tools/contracts/settings";
 import {
   modelSelectionsEqual,
   normalizeSelectionOptions,
@@ -31,6 +34,7 @@ import {
 } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { yieldsNewThreads } from "@t3tools/shared/vmProviders";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
@@ -325,7 +329,14 @@ export function defaultNewThreadModel(
   lastUsed: ModelSelection | null,
 ): ModelSelection | null {
   const settings = projectSettingsOf(config, project);
-  const options = buildModelOptions(config, null, project?.id ?? null);
+  const providers = (config?.providers ?? []).filter(
+    (provider) =>
+      config === null ||
+      resolveReportedProviderEnabled(config.settings, project?.id ?? null, provider),
+  );
+  const options = buildModelOptions(config, null, project?.id ?? null).filter(
+    ({ selection }) => !yieldsNewThreads(providers, selection.instanceId),
+  );
   const projectDefault = settings.defaultModelSelection ?? null;
   const usableDefault =
     projectDefault !== null && findModelOption(config, options, projectDefault) !== null
