@@ -303,7 +303,14 @@ such an agent runs in a VM of its own, one for each provider instance, and works
 
 - **Nothing of a project runs there.** The protection is that the agent's own tools are off, so nothing a model writes is
   executed beside the sign-in. Turning them off is the recipe's job. T3 Code ending an agent that reports a tool of its own is
-  an alarm: the tool may have run, and an agent that means harm doesn't report it.
+  an alarm: the tool may have run, and an agent that means harm doesn't report it. Models also ask for tools that don't exist.
+  Where an agent's answer to those is known (`neverRan`), such a call waits for it instead of raising the alarm at once.
+- **OpenCode's rules are where nothing beats them.** It reads `/etc/opencode` as an administrator's config, above an account's, the
+  environment's, a home's and a project's, so its process gets an `/etc` of its own with the read-only drive there
+  ([`AcpVmOpenCode.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVmOpenCode.ts)). Settings are merged, not replaced: the default agent and
+  the rules of each agent that can be picked are set there too, or another file could give one of them more.
+- **The project's instructions are text from its VM,** marked as the project's. The agent's own search for such files is off: it would look in
+  the wrong VM.
 - **The VM doesn't say which thread is asking.** Its threads share it, so each process has a token, which the proxy takes
   only from that login VM and only while the process runs. Processes in the VM have the same user, so one that is taken over can
   use the tokens of the others: the VM separates a sign-in from the threads' code, not the threads' agents from each other.
@@ -1310,7 +1317,8 @@ sends logins to another address. Run it after changing Codex's drive, route, log
 `--part parity` after changing what VM threads of both agents share.
 
 `vp run vm:prove:acp` ([`acp.ts`](../../scripts/vm-prove/acp.ts)) proves ACP agents, with upstream's scripted agent and one that does as
-told, in the thread's VM and in a login VM ([`acp-login.ts`](../../scripts/vm-prove/acp-login.ts)), all run by the guest's `node`. It needs no login. What upstream's ACP code does on the host is also checked without a VM, by
+told, in the thread's VM and in a login VM ([`acp-login.ts`](../../scripts/vm-prove/acp-login.ts)), all run by the guest's `node`. Its part
+[`acp-opencode.ts`](../../scripts/vm-prove/acp-opencode.ts) runs the real OpenCode with a scripted model that asks for every built-in tool. It needs no login. What upstream's ACP code does on the host is also checked without a VM, by
 [`AcpVm.test.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVm.test.ts). Run both after changing `AcpVm*.ts` or how a persistent process
 runs.
 

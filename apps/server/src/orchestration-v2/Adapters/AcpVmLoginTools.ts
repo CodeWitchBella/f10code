@@ -12,6 +12,9 @@ import type { VmLoginRecipe } from "../../vm/VmLoginAgents.ts";
 
 /** The work tools' MCP server, as the agent knows it. */
 export const WORK_SERVER = "work";
+export const T3_SERVER = "t3-code";
+/** Before the name of each server of the user's, so that none can pass as another or as a tool of the agent's. */
+export const USER_SERVER = "mcp_";
 /** Calls that are remembered, for updates that say only what is new. */
 const MAX_CALLS = 1_000;
 const TOOL_UPDATES: ReadonlySet<unknown> = new Set([
@@ -117,11 +120,13 @@ const shownWork = (
 };
 
 export const makeLoginToolCalls = (
-  { toolOf }: Pick<VmLoginRecipe, "toolOf">,
+  { toolOf, neverRan }: Pick<VmLoginRecipe, "toolOf" | "neverRan">,
   /** The thread's folder in its VM. */
   folder: string,
 ) => {
   const calls = new Map<string, Call>();
+  /** Calls of tools that the agent may just not have. */
+  const unknown = new Map<string, { readonly name: string; readonly started: boolean }>();
 
   const foreign = (title: string) => new AcpVmForeignToolError({ title: title.slice(0, 200) });
 
@@ -152,6 +157,34 @@ export const makeLoginToolCalls = (
   });
 
   /**
+   * Whether a call is of a tool that the agent doesn't have. It fails at once, which only its end
+   * says, so nothing is shown until then. Any other word of it is of a tool that runs.
+   */
+  const isUnknown = Effect.fnUntraced(function* (key: string, call: Fields) {
+    const before = call.sessionUpdate === "tool_call" ? undefined : unknown.get(key);
+    const name = before?.name ?? textOf(call.name);
+    if (neverRan === undefined || name === "" || (before === undefined && toolOf(call))) {
+      return false;
+    }
+    unknown.delete(key);
+    const said = answerText(textContent(call.content));
+    if (isOpen(call.status) && said === "" && unknown.size < MAX_CALLS) {
+      const started = before?.started === true || call.status === "in_progress";
+      unknown.set(key, { name, started });
+      return true;
+    }
+    if (call.status === "failed" && neverRan(said)) return true;
+    return yield* foreign(name);
+  });
+
+  /** At the end of a turn: one that started and still hasn't failed is of a tool that runs. */
+  const endTurn = Effect.suspend(() => {
+    const running = [...unknown.values()].find(({ started }) => started);
+    unknown.clear();
+    return running === undefined ? Effect.void : foreign(running.name);
+  });
+
+  /**
    * The parameters of `session/update`, or undefined for one that is not to be shown. Until a prompt
    * was sent no call is `live`: the agent repeats an old session, which may hold the call that ended
    * the agent before.
@@ -162,7 +195,11 @@ export const makeLoginToolCalls = (
     if (!TOOL_UPDATES.has(said.sessionUpdate)) return params;
     if (!live) return undefined;
     const session = Predicate.hasProperty(params, "sessionId") ? params.sessionId : undefined;
-    const known = calls.get(callKey(session, said.toolCallId));
+    const key = callKey(session, said.toolCallId);
+    const known = calls.get(key);
+    if ((said.sessionUpdate === "tool_call" || unknown.has(key)) && (yield* isUnknown(key, said))) {
+      return undefined;
+    }
     switch (said.sessionUpdate) {
       case "tool_call_update": {
         const namesCall = said.title != null || said.kind != null || said.rawInput != null;
@@ -202,5 +239,5 @@ export const makeLoginToolCalls = (
     };
   });
 
-  return { update, question };
+  return { update, question, endTurn };
 };

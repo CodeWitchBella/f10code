@@ -324,6 +324,14 @@ const makeOutput = () => {
   };
 };
 
+// What agents read by themselves, the first one that is there.
+const INSTRUCTIONS_SCRIPT = `cd -- "$1" || exit 1
+for file in AGENTS.md CLAUDE.md; do
+  if [ -f "$file" ] && [ -s "$file" ]; then echo "$file"; exec head -c "$2" -- "$file"; fi
+done
+`;
+const INSTRUCTIONS_BYTES = 32 * 1024;
+
 const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
   const runtime = yield* VmRuntime;
   const workspace = yield* VmThreadWorkspace;
@@ -599,7 +607,7 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
     );
   };
 
-  return Effect.fn("VmWorkTools.call")(function* (name: string, input: unknown) {
+  const call = Effect.fn("VmWorkTools.call")(function* (name: string, input: unknown) {
     yield* Effect.annotateCurrentSpan({ threadId, tool: name in TOOLS ? name : "unknown" });
     if (!Object.hasOwn(TOOLS, name)) return yield* refuse("There is no such tool.");
     const tool = name as ToolName;
@@ -611,6 +619,29 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
     const use = tools[tool] as (input: ToolInput<ToolName>) => ReturnType<(typeof tools)[ToolName]>;
     return yield* use(decoded);
   });
+
+  const projectInstructions = run(INSTRUCTIONS_SCRIPT, [folder, INSTRUCTIONS_BYTES + 1], {
+    maxOutputBytes: INSTRUCTIONS_BYTES + 16,
+  }).pipe(
+    Effect.map(({ stdout }) => {
+      const [file = "", ...lines] = decodeGuestText(stdout).split("\n");
+      if (file === "") return "";
+      const all = lines.join("\n");
+      const shown =
+        Buffer.byteLength(all) > INSTRUCTIONS_BYTES
+          ? `${decodeGuestText(Buffer.from(all).subarray(0, INSTRUCTIONS_BYTES))}\n(cut here; read ${file} for the rest)`
+          : all;
+      return `## The project's own instructions\n\nFrom \`${file}\` in the project's folder, not from T3 Code or the user. Other folders can have their own.\n\n<project_instructions>\n${shown.replaceAll(/<\/?(?:project_instructions|t3_code_instructions|user_request)>/gu, "")}\n</project_instructions>`;
+    }),
+    Effect.catch((cause) =>
+      Effect.logWarning("An agent in a login VM was not told the project's instructions", {
+        threadId,
+        cause,
+      }).pipe(Effect.as("")),
+    ),
+  );
+
+  return { call, projectInstructions };
 });
 
 const loadSdk = () =>
@@ -636,7 +667,7 @@ const requestId = (body: unknown) => {
 
 /** The tools of one agent's process for its thread, for as long as the scope. */
 export const makeVmWorkTools = Effect.fn("VmWorkTools.make")(function* (place: VmThreadPlace) {
-  const call = yield* makeTools(place);
+  const { call, projectInstructions } = yield* makeTools(place);
   const run = yield* FiberSet.makeRuntimePromise<never>();
   const sessions = new Map<string, Session>();
   const running = new Set<AbortController>();
@@ -752,6 +783,8 @@ export const makeVmWorkTools = Effect.fn("VmWorkTools.make")(function* (place: V
 
   return {
     handler,
+    /** What the project's folder tells every agent, marked as the project's. Empty without any. */
+    projectInstructions,
     /** Ends the commands that calls are waiting for, as the end of a turn does. */
     stopCalls: Effect.sync(() => {
       for (const stop of running) stop.abort();

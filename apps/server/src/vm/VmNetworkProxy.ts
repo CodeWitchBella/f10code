@@ -52,7 +52,7 @@ import * as VmAccess from "./VmAccess.ts";
 import { VmMirrorFetch } from "./VmBranches.ts";
 import { VmLoginProcesses, VmLoginRecipes } from "./VmLoginAgents.ts";
 import { claimedVmMember } from "./VmMembers.ts";
-import { VmCodexScript } from "./vmCodexScript.ts";
+import { VmCodexScript, VmTunnelScript } from "./vmCodexScript.ts";
 import { loadVmReplay, VM_REPLAY_INSTANCE_ID } from "./vmReplay.ts";
 import * as VmUserMcp from "./VmUserMcp.ts";
 
@@ -115,6 +115,7 @@ export const layer = Layer.effect(
     const { baseDir } = yield* ServerConfig.ServerConfig;
     const path = yield* Path.Path;
     const codexScript = yield* VmCodexScript;
+    const dial = yield* VmTunnelScript;
     const loginRecipes = yield* VmLoginRecipes;
     const loginProcesses = yield* VmLoginProcesses;
     const ca = yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem"));
@@ -136,6 +137,7 @@ export const layer = Layer.effect(
         Deferred.await(mcpRoute).pipe(Effect.flatMap((serveMcp) => serveMcp(input))),
       ca,
       ...(codexScript === undefined ? {} : { codexOrigin: codexScript.origin }),
+      ...(dial === undefined ? {} : { dial }),
     });
     /** Each open preview, with the hosts its pages were refused for being download only. */
     const previews = new Map<

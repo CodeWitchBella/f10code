@@ -53,6 +53,7 @@ import {
   proveLoginRestart,
   THREAD_HOST,
 } from "./acp-login.ts";
+import { proveOpenCode } from "./acp-opencode.ts";
 import { allowInVms, ECHO_SERVER, LATE_SERVER } from "./codex-parity.ts";
 import { needleFor } from "./guest-probe.ts";
 import {
@@ -924,9 +925,24 @@ const command = Command.make(
       Flag.withDescription("Folder for the servers' logs."),
       Flag.optional,
     ),
+    drives: Flag.String("drives").pipe(
+      Flag.withDescription(
+        "Folder that keeps OpenCode's drive, so that the next run needs no download.",
+      ),
+      Flag.optional,
+    ),
+    part: Flag.Literals("part", ["all", "agents", "opencode"]).pipe(
+      Flag.withDescription("Only the scripted agents or only OpenCode. Two parts can run at once."),
+      Flag.withDefault("all"),
+    ),
   },
   Effect.fn("vmProve.acpCommand")(function* (options) {
-    yield* reportProof("vm:prove:acp", (run) => prove(options, run));
+    yield* reportProof("vm:prove:acp", (run) =>
+      Effect.gen(function* () {
+        if (options.part !== "opencode") yield* Effect.scoped(prove(options, run));
+        if (options.part !== "agents") yield* Effect.scoped(proveOpenCode(options, run));
+      }),
+    );
   }, Effect.scoped),
 );
 

@@ -17,6 +17,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import { withGuestPaths } from "../../vm/VmAttachments.ts";
+import type { VmLoginRecipe } from "../../vm/VmLoginAgents.ts";
 import {
   type AcpVmForeignToolError,
   type makeLoginToolCalls,
@@ -110,6 +111,12 @@ interface AcpVmWireOptions {
     readonly calls: ReturnType<typeof makeLoginToolCalls>;
     /** Ends what the tools still run, as nothing waits for it any more. */
     readonly stopCalls: Effect.Effect<void>;
+    /** What the project tells agents, from its files in the thread's VM. */
+    readonly projectInstructions: Effect.Effect<string>;
+    readonly explain: VmLoginRecipe["explain"];
+    readonly notice: VmLoginRecipe["notice"];
+    /** Before the client learns that a prompt was answered. */
+    readonly afterPrompt: Effect.Effect<void>;
   };
   /** Whether a thread's sessions are in the guest too, so that the agent can fork one. */
   readonly sharesGuest: (threadId: string) => Effect.Effect<boolean>;
@@ -141,7 +148,7 @@ const WORK_TOOLS_INSTRUCTIONS = `## The project
 The project is on another machine than you are. Only the tools of the MCP server \`${WORK_SERVER}\` reach it: they run commands there, and read, search and change its files. Paths in this conversation are paths on that machine. The folder you run in is empty and has nothing to do with the project.`;
 
 /** Upstream's instructions name tools and a terminal fallback that only the host has. */
-const guestInstructions = (text: string, hasTools: boolean, atLogin: boolean) => {
+const guestInstructions = (text: string, hasTools: boolean, atLogin: string | undefined) => {
   if (text.startsWith(RUNTIME_OPEN)) {
     return text.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "");
   }
@@ -157,11 +164,15 @@ const guestInstructions = (text: string, hasTools: boolean, atLogin: boolean) =>
   const plan = modeOnly("plan");
   const mode = text.startsWith(PROMPT_OPEN + plan) ? plan : modeOnly("default");
   const sections = [
-    ...(atLogin ? [WORK_TOOLS_INSTRUCTIONS] : []),
+    ...(atLogin === undefined ? [] : [WORK_TOOLS_INSTRUCTIONS]),
     ...(hasTools ? codexVmOrchestrationSections(false) : []),
+    ...(atLogin ? [atLogin] : []),
   ];
   return PROMPT_OPEN + [mode, ...sections].join("\n\n") + text.slice(end);
 };
+
+const opensWithInstructions = (block: unknown) =>
+  Predicate.hasProperty(block, "text") && String(block.text).startsWith(PROMPT_OPEN);
 
 /** A client's capabilities, without what would have the agent work through the host. */
 const guestCapabilities = (capabilities: unknown) => ({
@@ -177,7 +188,8 @@ const guestBlock = (
   block: unknown,
   files: ReadonlyMap<string, string>,
   hasTools: boolean,
-  atLogin: boolean,
+  /** What the project tells an agent in a login VM. */
+  atLogin: string | undefined,
 ) => {
   if (!Predicate.hasProperty(block, "type")) return undefined;
   if (block.type === "text" && Predicate.hasProperty(block, "text")) {
@@ -206,11 +218,13 @@ const isId = (id: unknown): id is string | number =>
   Number.isFinite(id) || (typeof id === "string" && id !== "" && id.length <= 256);
 
 /** Without what only Effect's own client may say in an error. */
-const agentError = (error: unknown) => {
+const agentError = (error: unknown, explain?: VmLoginRecipe["explain"]) => {
   const { code, message: text, data } = Predicate.isObject(error) ? { ...error } : {};
+  const said = typeof text === "string" ? text : "The agent failed without saying why.";
+  const known = Predicate.isObject(data) ? { ...data } : {};
   return {
     code: Number.isSafeInteger(code) ? code : INTERNAL_ERROR,
-    message: typeof text === "string" ? text : "The agent failed without saying why.",
+    message: explain?.({ code, message: said, data: known }) ?? said,
     ...(data === undefined ? {} : { data }),
   };
 };
@@ -395,8 +409,12 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
       const { prompt } = params as Record<string, unknown>;
       const blocks = Array.isArray(prompt) ? prompt : [];
       const hasTools = takesHttp && (yield* options.mcpServers).length > 0;
+      const project =
+        options.login !== undefined && blocks.some(opensWithInstructions)
+          ? yield* options.login.projectInstructions
+          : options.login && "";
       const kept = blocks.flatMap(
-        (block) => guestBlock(block, options.files, hasTools, options.login !== undefined) ?? [],
+        (block) => guestBlock(block, options.files, hasTools, project) ?? [],
       );
       return kept.length === blocks.length ? { ...picked, prompt: kept } : undefined;
     }
@@ -466,12 +484,15 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         // A message that steers a turn is a prompt beside the first.
         if (request === "session/prompt" && ![...asked.values()].includes(request)) {
           yield* stopCalls;
+          yield* options.login?.calls.endTurn ?? Effect.void;
+          yield* options.login?.afterPrompt ?? Effect.void;
         }
         if (SETS_UP.has(request) && text.length > MAX_SHARED_CHARS) {
           return yield* protocolError("The agent in this VM sent a list that is too long.");
         }
         if (request === "initialize") takesHttp = takesHttpMcp(result);
-        if (error != null) return { on: message({ id, error: agentError(error) }) };
+        if (error != null)
+          return { on: message({ id, error: agentError(error, options.login?.explain) }) };
         return {
           on: message({
             id,
@@ -520,6 +541,16 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         // Holds up only what this agent says next.
         sharedUpdates += 1;
         if (sharedUpdates > FREE_SHARED_UPDATES) yield* Effect.sleep("250 millis");
+      }
+      const notice =
+        prompted && Predicate.hasProperty(params, "update") && Predicate.isObject(params.update)
+          ? options.login?.notice?.({ ...params.update })
+          : undefined;
+      if (notice !== undefined) {
+        const content = { type: "text", text: `\n\n${notice}\n\n` };
+        const update = { sessionUpdate: "agent_message_chunk", content };
+        const said = { ...pickKeys(params ?? {}, new Set(["sessionId"])), update };
+        return { on: message({ method, params: hostIds.update(said) }) };
       }
       const shown = calls === undefined ? params : yield* calls.update(params, prompted);
       if (shown === undefined) return NOTHING;

@@ -63,6 +63,8 @@ export const makeAgentDrives = Effect.fnUntraced(function* (options: {
         /** Paths of the `.tar.gz` to leave out. */
         readonly archiveWithout: ReadonlyArray<string>;
       };
+  /** Texts of T3 Code's own to put beside it, by file name. A version stands for one set of them. */
+  readonly files?: Readonly<Record<string, string>>;
 }) {
   const { directory } = options;
   const fs = yield* FileSystem.FileSystem;
@@ -131,6 +133,12 @@ export const makeAgentDrives = Effect.fnUntraced(function* (options: {
         "--no-same-owner",
         ...options.contents.archiveWithout.map((name) => `--exclude=${name}`),
       ]).pipe(Effect.mapError(fail("unpack")));
+    }
+    for (const [name, text] of Object.entries(options.files ?? {})) {
+      const file = path.join(contents, name);
+      yield* fs
+        .writeFileString(file, text)
+        .pipe(Effect.andThen(fs.chmod(file, 0o644)), Effect.mapError(fail("store")));
     }
     const drive = path.join(staging, `drive${DRIVE_SUFFIX}`);
     yield* runImageCommand(quiet, mksquashfs, [

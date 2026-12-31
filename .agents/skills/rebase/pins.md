@@ -55,6 +55,11 @@ audits the lockfile against RustSec; for `@hpke/core`, check its repository's ad
   user's models can miss one, so take the newest stable release each rebase. Nothing checks for one between
   rebases: that would take a scheduled job comparing `VERSION` with the latest release's tag.
 
+- **Login VMs' OpenCode:** `OPENCODE_VERSION` and both `SHA256` in `packages/vm-firecracker/src/openCodeDrives.ts`; the checksums are GitHub's
+  asset digests of `opencode-linux-{x64,arm64}` in the release `v<version>`, compared with a download of your own. Then run
+  `vp run vm:prove:acp --part opencode`. It fails on a tool it doesn't know: find out what the new one does and that the recipe turns it off before adding
+  it to `OPENCODE_TOOLS`. Also read the changelog for permissions, policies, managed config and the text for an unknown tool, which `AcpVmOpenCode.ts` relies on.
+
 ## Flatpak (packaging/flatpak/app.f10code.F10Code.yml)
 
 - `runtime-version` and `base-version` move together (freedesktop yearly; the Electron BaseApp must exist for it). Then set

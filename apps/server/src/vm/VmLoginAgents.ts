@@ -18,6 +18,9 @@ export interface VmLoginRecipe {
   readonly drive: string;
   /** The hosts that its sign-in and models need. */
   readonly hosts: ReadonlyArray<string>;
+  /** What starts it, instead of the instance's command. */
+  readonly command?: ReadonlyArray<string>;
+  readonly env?: Readonly<Record<string, string>>;
   /**
    * The MCP server and tool that an ACP tool call is for. Undefined ends the agent, since its own
    * tools should all be off.
@@ -25,6 +28,19 @@ export interface VmLoginRecipe {
   readonly toolOf: (
     call: Readonly<Record<string, unknown>>,
   ) => { readonly server: string; readonly tool: string } | undefined;
+  /**
+   * Whether a failed call's answer says that the agent has no such tool, so that nothing ran. Models
+   * make such calls up. Without it, the first word of one ends the agent.
+   */
+  readonly neverRan?: (answer: string) => boolean;
+  /** An error of the agent's in words for its user, where its own don't do. */
+  readonly explain?: (error: {
+    readonly code: unknown;
+    readonly message: string;
+    readonly data: Readonly<Record<string, unknown>>;
+  }) => string | undefined;
+  /** What a session update says that its user should read, where T3 Code would drop it. */
+  readonly notice?: (update: Readonly<Record<string, unknown>>) => string | undefined;
 }
 
 /** By provider instance. An agent without one runs in its thread's VM. */

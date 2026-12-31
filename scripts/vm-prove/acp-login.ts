@@ -295,8 +295,8 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
   const nekotOther = yield* tokenOf(other);
   const mcp = [
     yield* turn(a, `Call: t3-code send_to_user {"message":"${nonce}-tool"}`),
-    yield* turn(a, `Call: ${ECHO_SERVER} echo`),
-    yield* turn(a, `Call: ${LATE_SERVER} echo`),
+    yield* turn(a, `Call: mcp_${ECHO_SERVER} echo`),
+    yield* turn(a, `Call: mcp_${LATE_SERVER} echo`),
   ].map(replyOf);
   const secondNow = yield* client["orchestration.getThreadProjection"]({ threadId: b });
   push(
@@ -305,7 +305,7 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
       !mcp[0]!.includes('"isError":true') &&
       !(yield* encodeJson(secondNow)).includes(`${nonce}-tool`) &&
       mcp[1]!.includes(VM_PROVE_ECHO_TEXT) &&
-      mcp[2]!.includes(`no server ${LATE_SERVER}`),
+      mcp[2]!.includes(`no server mcp_${LATE_SERVER}`),
     mcp.join("; "),
   );
   const routes = ["work", "mcp", `servers/${ECHO_SERVER}`];

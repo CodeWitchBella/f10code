@@ -65,7 +65,7 @@ import { loginVmInstance, type VmProxyConnection, type VmThreadRepository } from
 
 export { VM_CODEX_API_URL, VM_CODEX_CHATGPT_URL, VM_CODEX_OPENAI_URL } from "./codexRoute.ts";
 export { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
-export { loadOrCreateCa, type VmProxyCa } from "./proxyCa.ts";
+export { generateLeafKey, issueLeaf, loadOrCreateCa, type VmProxyCa } from "./proxyCa.ts";
 
 // Defined in every server bundle, so only a server run from source keeps the replay branch.
 declare const __F10_SERVER_BUNDLE__: true | undefined;

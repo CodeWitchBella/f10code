@@ -1,0 +1,181 @@
+/**
+ * How OpenCode runs in a login VM: with none of its own tools, only T3 Code's. The config is on the
+ * read-only drive, at the place that OpenCode reads as managed by an administrator, whose settings
+ * and policies win over all others, an account's included.
+ */
+import { makeOpenCodeDrives, OPENCODE_VERSION } from "@t3tools/vm-firecracker/opencode";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import type { VmLoginRecipe } from "../../vm/VmLoginAgents.ts";
+import { T3_SERVER, USER_SERVER, WORK_SERVER } from "./AcpVmLoginTools.ts";
+
+const rule = (effect: "allow" | "deny", action: string, resource = "*") => ({
+  action,
+  resource,
+  effect,
+});
+// OpenCode names a server's tools `<server>_<tool>`. The last rule that fits decides.
+const TOOLS = [`${WORK_SERVER}_*`, `${T3_SERVER}_*`, `${USER_SERVER}*`];
+const permissions = [rule("deny", "*"), ...TOOLS.map((tool) => rule("allow", tool))];
+
+const CONFIG = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
+  update: "disable",
+  share: "disabled",
+  snapshots: false,
+  automations: false,
+  warming: false,
+  formatter: false,
+  lsp: false,
+  permissions,
+  // Another file could give an agent more than the rules for all of them.
+  default_agent: "build",
+  agents: {
+    build: { permissions },
+    plan: { permissions },
+    // T3 Code makes its own titles, and this would ask another model than the thread's.
+    title: { disabled: true },
+  },
+  policies: [
+    rule("deny", "tool.use"),
+    ...TOOLS.map((tool) => rule("allow", "tool.use", tool)),
+    rule("deny", "mcp.use"),
+    ...[WORK_SERVER, T3_SERVER, `${USER_SERVER}*`].map((name) => rule("allow", "mcp.use", name)),
+    ...["plugin.use", "skill.use", "websearch.use", "experimental.server.pair"].map((action) =>
+      rule("deny", action),
+    ),
+  ],
+});
+
+// Two that make or update their shared database at once, as two new threads' do, fail. So the first
+// start of a version does that alone.
+const DATABASE_FIRST = `exec 9<> "$HOME/.t3-opencode-version"
+flock 9
+if [ "$(cat <&9)" != "${OPENCODE_VERSION}" ] && timeout 30 /opt/claude/opencode models --standalone >/dev/null 2>&1 </dev/null 9>&-; then
+  echo "${OPENCODE_VERSION}" > "$HOME/.t3-opencode-version"
+fi
+exec 9>&-`;
+
+// OpenCode looks for managed config only in /etc, which the VM's user can't write. So this process
+// gets an /etc of its own, with the drive in that place. It doesn't start without the config.
+const WITH_MANAGED_CONFIG = `mkdir -p /tmp/.etc
+mount --rbind /etc /tmp/.etc
+mount -t tmpfs etc /etc
+ln -s /tmp/.etc/* /etc/
+ln -s /opt/claude /etc/opencode
+mount -o remount,ro /etc
+[ -r /etc/opencode/opencode.json ]
+${DATABASE_FIRST}
+exec setpriv --inh-caps=-all --ambient-caps=-all "$@"`;
+
+const COMMAND = [
+  "unshare",
+  "--mount",
+  "--map-current-user",
+  "--keep-caps",
+  "/bin/sh",
+  "-ec",
+  WITH_MANAGED_CONFIG,
+  "sh",
+  "/opt/claude/opencode",
+  "acp",
+];
+
+const ENV = {
+  // Instead of the one in the home, which the sign-in's VM keeps.
+  OPENCODE_CONFIG_DIR: "/opt/claude",
+  OPENCODE_CONFIG_PROJECT_DISABLE: "1",
+  OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+  OPENCODE_DISABLE_CLAUDE_CODE: "1",
+  OPENCODE_DISABLE_AUTOUPDATE: "1",
+  OPENCODE_DISABLE_FILEWATCHER: "1",
+  // Models without an account, whose hosts may use what they are sent.
+  OPENCODE_DISABLE_FREE_MODELS: "1",
+};
+
+const TOOL_NAME = new RegExp(
+  `^(${WORK_SERVER}|${T3_SERVER}|${USER_SERVER.slice(0, -1)})_(.+)$`,
+  "u",
+);
+const toolOf: VmLoginRecipe["toolOf"] = ({ name }) => {
+  const [, server, tool] = TOOL_NAME.exec(typeof name === "string" ? name : "") ?? [];
+  return server === undefined || tool === undefined ? undefined : { server, tool };
+};
+
+const minutesOf = (milliseconds: number) => {
+  const minutes = Math.ceil(milliseconds / 60_000);
+  return minutes < 120 ? `${minutes} min` : `${Math.ceil(minutes / 60)} hours`;
+};
+const waitOf = (milliseconds: unknown) =>
+  typeof milliseconds === "number" && milliseconds > 0
+    ? ` Try again in ${minutesOf(milliseconds)}.`
+    : "";
+
+const explain: VmLoginRecipe["explain"] = ({ code, message, data }) => {
+  const { errorName, retryAfterMs } = data;
+  const said = message.replace(/^Internal error: /u, "");
+  if (code === -32000) {
+    return "The provider of this model refused OpenCode's sign-in: it is missing or has ended. Sign in again, then send the message again.";
+  }
+  switch (errorName) {
+    case "CatalogNotReady":
+      return "OpenCode has no model to use, because it isn't signed in to a provider.";
+    case "ServerUnavailable":
+      return "OpenCode ended unexpectedly. Send the message again.";
+    case "provider.free-limit":
+      return `The limit for models without an account is used up.${waitOf(retryAfterMs)} Or pick a model of a provider that you signed in to.`;
+    case "provider.quota":
+      return `Your limit with this model's provider is used up.${waitOf(retryAfterMs)} The provider said: ${said}`;
+    default:
+      return said;
+  }
+};
+
+const LONG_WAIT_MS = 30_000;
+const Retry = Schema.Struct({
+  sessionUpdate: Schema.Literal("session_info_update"),
+  _meta: Schema.Struct({
+    "opencode/retry": Schema.Struct({
+      nextRetryAt: Schema.DateTimeUtcFromString,
+      error: Schema.Struct({ message: Schema.String }),
+    }),
+  }),
+});
+const decodeRetry = Schema.decodeUnknownOption(Retry);
+
+// It waits up to 15 minutes for a provider's limit, ten times, and says so only here.
+const notice: VmLoginRecipe["notice"] = (update) => {
+  const retry = Option.getOrUndefined(decodeRetry(update))?._meta["opencode/retry"];
+  if (retry === undefined) return undefined;
+  const wait =
+    DateTime.toEpochMillis(retry.nextRetryAt) - DateTime.toEpochMillis(DateTime.nowUnsafe());
+  return wait < LONG_WAIT_MS
+    ? undefined
+    : `(This model's provider can't answer now and asks to wait: ${retry.error.message.slice(0, 500)}. OpenCode tries again in ${minutesOf(wait)}. You can stop it.)`;
+};
+
+// It can name another tool than the model did, as `shell` for `bash`.
+const NO_SUCH_TOOL =
+  /^No tool named "[^"\n]*" is currently available\. Please use a tool from the available tool list\.$/u;
+const NEVER_RAN: ReadonlySet<string> = new Set([
+  "The tool input could not be parsed as JSON, so the call was not executed. Reissue the call with valid JSON arguments.",
+  "The tool call was not executed because the output token limit (stop reason: length) was reached before you could complete the arguments. Break large payloads into smaller tool calls and reissue the call with complete arguments.",
+]);
+
+export const openCodeRecipe = {
+  command: COMMAND,
+  env: ENV,
+  toolOf,
+  neverRan: (answer) => NEVER_RAN.has(answer) || NO_SUCH_TOOL.test(answer),
+  explain,
+  notice,
+} satisfies Omit<VmLoginRecipe, "drive" | "hosts">;
+
+/** Makes the drive that goes with the recipe. */
+export const openCodeDrive = (options: {
+  /** `<T3 home>/vm/opencode`. */
+  readonly directory: string;
+  readonly searchPath: string | undefined;
+}) => Effect.flatMap(makeOpenCodeDrives({ ...options, config: CONFIG }), ({ ensure }) => ensure);

@@ -41,6 +41,7 @@ import * as VmThreadWorkspace from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import { withAcpVm } from "./AcpVm.ts";
 import { makeLoginToolCalls } from "./AcpVmLoginTools.ts";
+import { openCodeRecipe } from "./AcpVmOpenCode.ts";
 import { makeAcpVmWire } from "./AcpVmWire.ts";
 
 /** In whatever only the host may have. None of it may be in a guest. */
@@ -634,7 +635,14 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
       const wire = makeAcpVmWire({
         threadId: ThreadId.make("thread-acp-vm-login"),
         run: "run",
-        login: { calls, stopCalls: Effect.void },
+        login: {
+          calls,
+          stopCalls: Effect.void,
+          projectInstructions: Effect.succeed(""),
+          explain: undefined,
+          notice: undefined,
+          afterPrompt: Effect.void,
+        },
         sharesGuest: () => Effect.succeed(false),
         cwd: "/home/agent/threads/1",
         files: new Map(),
@@ -657,6 +665,49 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
       assert.deepEqual(yield* wire.toHost(said), {});
       yield* send(2, "session/prompt");
       assert.equal((yield* Effect.flip(wire.toHost(said)))._tag, "AcpVmForeignToolError");
+    }),
+  );
+
+  it.effect("ends OpenCode for a tool of its own, but not for one that it doesn't have", () =>
+    Effect.gen(function* () {
+      const noTool = (name: string) =>
+        `No tool named "${name}" is currently available. Please use a tool from the available tool list.`;
+      const outcome = Effect.fnUntraced(
+        function* (
+          name: string,
+          ...updates: ReadonlyArray<{ readonly status: string; readonly text?: string }>
+        ) {
+          const calls = makeLoginToolCalls(openCodeRecipe, "/workspace");
+          const update = (fields: object) =>
+            calls.update({ sessionId: "1", update: { toolCallId: "1", ...fields } }, true);
+          yield* update({ sessionUpdate: "tool_call", name, status: "pending" });
+          for (const { status, text } of updates) {
+            const content = text && [{ type: "content", content: { type: "text", text } }];
+            yield* update({ sessionUpdate: "tool_call_update", status, content });
+          }
+          yield* calls.endTurn;
+          return "goes on";
+        },
+        Effect.catch(({ _tag }) => Effect.succeed(_tag)),
+      );
+      const running = { status: "in_progress" };
+      const alarm = "AcpVmForeignToolError";
+
+      assert.equal(
+        // OpenCode says its own name for the tool.
+        yield* outcome("bash", running, { status: "failed", text: noTool("shell") }),
+        "goes on",
+      );
+      assert.equal(yield* outcome("work_shell", running), "goes on");
+      for (const updates of [
+        [running, { status: "completed", text: noTool("shell") }],
+        [running, { status: "failed", text: `cat: secret\n${noTool("shell")}` }],
+        [running, { status: "in_progress", text: "secret" }],
+        [running],
+      ]) {
+        assert.equal(yield* outcome("shell", ...updates), alarm);
+      }
+      assert.equal(yield* outcome("work", running), alarm);
     }),
   );
 

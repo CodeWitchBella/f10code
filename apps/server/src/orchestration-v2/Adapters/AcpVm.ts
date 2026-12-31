@@ -64,7 +64,13 @@ import {
 import { makeVmWorkTools } from "../../vm/VmWorkTools.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import { makeConfigurationLimit } from "./AcpVmConfiguration.ts";
-import { AcpVmForeignToolError, makeLoginToolCalls, WORK_SERVER } from "./AcpVmLoginTools.ts";
+import {
+  AcpVmForeignToolError,
+  makeLoginToolCalls,
+  T3_SERVER,
+  USER_SERVER,
+  WORK_SERVER,
+} from "./AcpVmLoginTools.ts";
 import { type GuestMcpServer, makeAcpVmWire } from "./AcpVmWire.ts";
 
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
@@ -222,16 +228,27 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
     work: work.handler,
   });
   const cwd = `${VM_GUEST_HOME}/threads/${threadDirectoryName(VmId.make(place.threadId))}`;
+  const handle = yield* (yield* VmRuntime).loginVm(instanceId);
   return {
-    handle: yield* (yield* VmRuntime).loginVm(instanceId),
-    command: ["/bin/sh", "-c", IN_EMPTY_FOLDER, "sh", cwd, ...command],
-    env: VM_GUEST_PROXY_ENV,
+    handle,
+    command: ["/bin/sh", "-c", IN_EMPTY_FOLDER, "sh", cwd, ...(recipe.command ?? command)],
+    env: { ...VM_GUEST_PROXY_ENV, ...recipe.env },
     startsIn: VM_GUEST_HOME,
     cwd,
     mcpHeaders: [{ name: "Authorization", value: `Bearer ${token}` }],
     login: {
       calls: makeLoginToolCalls(recipe, place.folder),
       stopCalls: work.stopCalls,
+      projectInstructions: work.projectInstructions,
+      explain: recipe.explain,
+      notice: recipe.notice,
+      // Its VM can end without a shutdown, and what an agent just wrote is on no disk yet.
+      afterPrompt: handle.spawn({ command: ["sync"], cwd: VM_GUEST_HOME, env: {} }).pipe(
+        Effect.flatMap(({ exit }) => exit),
+        Effect.scoped,
+        Effect.timeout("5 seconds"),
+        Effect.ignore,
+      ),
       hideToken: (line) => line.replaceAll(token, "(token)"),
       end: Effect.andThen(end, work.stopCalls),
     },
@@ -341,10 +358,15 @@ const makeOpenInVm = Effect.fnUntraced(function* (
         mcpServers: Effect.map(mcpSessions.read(place.threadId), (mcpSession) =>
           [
             ...(login === undefined ? [] : [{ name: WORK_SERVER, url: VM_WORK_MCP_URL }]),
-            ...(mcpSession === undefined ? [] : [{ name: "t3-code", url: VM_MCP_URL }]),
+            ...(mcpSession === undefined ? [] : [{ name: T3_SERVER, url: VM_MCP_URL }]),
             ...(mcpSession?.tools?.servers ?? []).flatMap(({ name, transport }) =>
-              transport.type === "stdio" && (login === undefined || name !== WORK_SERVER)
-                ? [{ name, url: vmUserMcpUrl(name) }]
+              transport.type === "stdio"
+                ? [
+                    {
+                      name: login === undefined ? name : USER_SERVER + name,
+                      url: vmUserMcpUrl(name),
+                    },
+                  ]
                 : [],
             ),
           ].map((server) =>
