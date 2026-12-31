@@ -18,6 +18,7 @@ import {
   type VmPersistentProcess,
   VmRuntime,
 } from "@t3tools/vm-firecracker/runtime";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import * as CodexClient from "effect-codex-app-server/client";
 import type * as CodexSchema from "effect-codex-app-server/schema";
@@ -28,6 +29,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
@@ -40,7 +42,14 @@ import { makeCodexVmTextGeneration } from "../../textGeneration/CodexVmTextGener
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import * as ServerConfig from "../../config.ts";
 import { HostThreads } from "../../hostThreads.ts";
+import * as CodexInstallation from "../../provider/CodexInstallation.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import {
+  codexHostEnvironment,
+  codexSnapshotInVm,
+  makeHostCodexSpawner,
+  withProjectSkills,
+} from "../../provider/Drivers/CodexVmHost.ts";
 import { stageVmAttachment } from "../../vm/VmAttachments.ts";
 import { makeSaveCodexHistory } from "../../vm/VmHistory.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
@@ -619,6 +628,8 @@ const adapterInVm = (
   const sessions = new Map<ProviderThreadId, CodexVmSessionState>();
   return {
     ...adapter,
+    // So that no list of versions applied to the host's Codex decides about the guest's.
+    checksVersionAtHandshake: true,
     needsOwnTurn: ({ text, providerThreadId }) => {
       const names = sessions.get(providerThreadId)?.skillNames;
       return Effect.succeed(
@@ -666,8 +677,9 @@ const adapterInVm = (
           yield* runtime.resumeThread({ providerThread, threadId, modelSelection, runtimePolicy });
         }
       });
+      const { uploadFeedback: _uploadFeedback, ...rest } = runtime;
       return {
-        ...runtime,
+        ...rest,
         startTurn: (turn) =>
           prepareTurn(turn).pipe(
             Effect.mapError(
@@ -715,15 +727,51 @@ const adapterInVm = (
 /** Codex's driver as VM threads need it. Other drivers stay as they are. */
 export const withCodexVm = <R>(
   driver: AnyProviderDriver<R>,
-): AnyProviderDriver<R | ServerConfig.ServerConfig | FileSystem.FileSystem> =>
+): AnyProviderDriver<
+  | R
+  | ServerConfig.ServerConfig
+  | FileSystem.FileSystem
+  | Path.Path
+  | ChildProcessSpawner.ChildProcessSpawner
+  | CodexInstallation.CodexInstallation
+> =>
   driver.driverKind !== CODEX_DRIVER_KIND
     ? driver
     : {
         ...driver,
         create: Effect.fn("CodexVm.createDriver")(function* (input) {
-          const instance = yield* driver.create(input);
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const instance = yield* driver.create(input).pipe(
+            Effect.provideService(
+              ChildProcessSpawner.ChildProcessSpawner,
+              yield* makeHostCodexSpawner,
+            ),
+            Effect.provideService(
+              HostProcess.Environment,
+              yield* codexHostEnvironment(yield* HostProcess.Environment),
+            ),
+            // The guest's Codex is the pinned one, which upstream's list of versions is not about.
+            Effect.provideService(CodexInstallation.CodexInstallation, {
+              ...(yield* CodexInstallation.CodexInstallation),
+              compatibility: () => Effect.undefined,
+            }),
+          );
+          const { snapshot } = instance;
           return {
             ...instance,
+            snapshot: {
+              ...snapshot,
+              getSnapshot: Effect.map(snapshot.getSnapshot, codexSnapshotInVm),
+              refresh: Effect.map(snapshot.refresh, codexSnapshotInVm),
+              streamChanges: Stream.map(snapshot.streamChanges, codexSnapshotInVm),
+            },
+            snapshotForCwd: (cwd) =>
+              snapshot.getSnapshot.pipe(
+                Effect.flatMap((machine) => withProjectSkills(codexSnapshotInVm(machine), cwd)),
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+                Effect.provideService(Path.Path, path),
+              ),
             orchestrationAdapter: adapterInVm(
               instance.orchestrationAdapter,
               instance.vmApiCredential,

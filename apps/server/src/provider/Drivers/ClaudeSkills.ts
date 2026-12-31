@@ -1094,6 +1094,47 @@ const readProjectFile = Effect.fnUntraced(function* (root: string, filePath: str
   }).pipe(Effect.orElseSucceed(() => undefined));
 });
 
+/** The skills in a project's own folders of them, from `cwd` up to its root, nearest first. */
+export const discoverProjectSkills = Effect.fn("discoverProjectSkills")(function* (
+  cwd: string,
+  folders: ReadonlyArray<string>,
+): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const start = path.resolve(cwd);
+  const root = (yield* findRepositoryRoot(start)) ?? start;
+  const skills = new Map<string, ServerProviderSkill>();
+  for (let directory = start; ; directory = path.dirname(directory)) {
+    for (const folder of folders) {
+      const entries = yield* fileSystem.readDirectoryEntries(path.join(directory, folder)).pipe(
+        Effect.map(directoryCandidateNames),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      );
+      for (const entry of [...entries].sort().slice(0, PROJECT_ENTRIES_MAX)) {
+        const skillPath = path.join(directory, folder, entry, "SKILL.md");
+        const contents = yield* readProjectFile(root, skillPath);
+        const match = contents === undefined ? null : FRONTMATTER_PATTERN.exec(contents);
+        if (match === null) continue;
+        const frontmatter = parseSkillFrontmatter(
+          match[1] ?? "",
+          (yield* Effect.promise(() => import("yaml"))).parse,
+        );
+        if (frontmatter.kind !== "parsed" || !frontmatter.description) continue;
+        const name = frontmatter.name ?? entry;
+        if (skills.has(name)) continue;
+        skills.set(name, {
+          name,
+          path: skillPath,
+          enabled: true,
+          scope: "repo",
+          description: frontmatter.description,
+        });
+      }
+    }
+    if (directory === root || path.dirname(directory) === directory) return [...skills.values()];
+  }
+});
+
 function claudeCommandDescription(body: string): string {
   const line = body.split("\n").find((candidate) => candidate.trim() !== "") ?? "";
   const text = line.trim().replace(/^#+\s+/, "");

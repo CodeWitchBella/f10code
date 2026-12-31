@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { claudeHostEnvironment } from "./Drivers/ClaudeHome.ts";
+import { codexHostEnvironment } from "./Drivers/CodexVmHost.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AntigravityInstallation from "./AntigravityInstallation.ts";
@@ -91,6 +92,7 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const scope = yield* Effect.scope;
+  const codexEnvironment = yield* codexHostEnvironment(process.env);
 
   const readEntries = Effect.fn("ProviderInstallation.readEntries")(function* (
     instanceId: ProviderInstanceId,
@@ -230,7 +232,11 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     const env = yield* withVendorCliInstallPath(
       yield* mergeProviderInstanceEnvironment(
         entry?.environment,
-        driver === CLAUDE ? yield* claudeHostEnvironment(process.env) : process.env,
+        driver === CLAUDE
+          ? yield* claudeHostEnvironment(process.env)
+          : driver === CODEX
+            ? codexEnvironment
+            : process.env,
       ),
     );
     if (driver === CODEX) {

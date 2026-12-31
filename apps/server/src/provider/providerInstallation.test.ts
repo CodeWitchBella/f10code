@@ -212,6 +212,9 @@ const makeHarness = Effect.fn("providerInstallation.test.makeHarness")(function*
         });
       }),
     ).pipe(Layer.provide(installationInfra)),
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-provider-install-route-test-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
   );
   const context = yield* Layer.build(ProviderInstallation.layer.pipe(Layer.provide(dependencies)));
   const router = yield* Effect.service(ProviderInstallation.ProviderInstallation).pipe(
