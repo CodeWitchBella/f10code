@@ -19,6 +19,7 @@ import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
+  CODEX_TOOL_FEATURES,
   codexExecLaunchArgs,
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
@@ -49,6 +50,16 @@ const CODEX_NO_PLUGIN_ARGS = [
   "--config",
   "features.apps=false",
 ] as const;
+// The prompt holds a diff or messages that others wrote, and a read-only sandbox still lets the
+// model read the host's files or search the web for them. Only a review guide needs tools.
+const CODEX_NO_TOOLS_ARGS = [
+  ...CODEX_TOOL_FEATURES.flatMap((feature) => ["--config", `features.${feature}=false`]),
+  // Some models get these without the feature.
+  "--config",
+  "agents.enabled=false",
+  "--config",
+  'web_search="disabled"',
+];
 const CodexMcpServers = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ name: Schema.String, enabled: Schema.Boolean })),
 );
@@ -341,7 +352,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         launchArgs: codexMcpListLaunchArgs(launchArgs),
       });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
-      const execLaunchArgs = codexExecLaunchArgs(launchArgs);
+      const execLaunchArgs = codexExecLaunchArgs(launchArgs, investigate === undefined);
       // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
       // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
       // Unknown versions leave the key unset.
@@ -382,6 +393,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "features.codex_hooks=false",
           "--config",
           "features.hooks=false",
+          ...(investigate ? [] : CODEX_NO_TOOLS_ARGS),
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",

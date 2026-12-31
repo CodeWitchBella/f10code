@@ -75,6 +75,18 @@ const filterLaunchArgs = (launchArgs: string | undefined, allowed: LaunchArgFilt
 
 const MCP_LIST_DISABLED_FEATURES = new Set(["apps", "connectors", "plugins"]);
 const EXEC_DISABLED_FEATURES = new Set([...MCP_LIST_DISABLED_FEATURES, "hooks", "codex_hooks"]);
+/** The features that give the model something to do besides answering. */
+export const CODEX_TOOL_FEATURES = [
+  "shell_tool",
+  "unified_exec",
+  "view_image",
+  "js_repl",
+  "image_generation",
+  "multi_agent",
+  "multi_agent_v2",
+  "standalone_web_search",
+] as const;
+const TOOLLESS_DISABLED_FEATURES = new Set([...EXEC_DISABLED_FEATURES, ...CODEX_TOOL_FEATURES]);
 
 // Codex can apply explicit --enable flags after trailing -c overrides.
 const omitFeatureEnables = (args: ReadonlyArray<string>, features: ReadonlySet<string>) =>
@@ -84,8 +96,11 @@ const omitFeatureEnables = (args: ReadonlyArray<string>, features: ReadonlySet<s
     return !(args[index - 1] === "--enable" && features.has(arg));
   });
 
-export const codexExecLaunchArgs = (launchArgs?: string) =>
-  omitFeatureEnables(filterLaunchArgs(launchArgs, EXEC_FILTER), EXEC_DISABLED_FEATURES);
+export const codexExecLaunchArgs = (launchArgs?: string, withoutTools = false) =>
+  omitFeatureEnables(
+    filterLaunchArgs(launchArgs, EXEC_FILTER),
+    withoutTools ? TOOLLESS_DISABLED_FEATURES : EXEC_DISABLED_FEATURES,
+  );
 
 export const codexMcpListLaunchArgs = (launchArgs?: string) =>
   omitFeatureEnables(filterLaunchArgs(launchArgs, MCP_LIST_FILTER), MCP_LIST_DISABLED_FEATURES);

@@ -243,14 +243,13 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       ),
   );
 
-  it.effect("preserves custom PR instructions while allowing checkout inspection", () =>
+  it.effect("preserves custom PR instructions", () =>
     withFakeCodexEnv(
       {
         output: JSON.stringify({ title: "Remove default shapes", body: "Removes default shapes." }),
         launchArgs: "--config 'developer_instructions=\"Use TEAM: as the PR title prefix\"'",
         requiredCwd: process.cwd(),
         requireInstructions: "Use TEAM: as the PR title prefix",
-        forbidArg: "--config features.shell_tool=false",
         mcpServers: [
           { name: "augmenter", enabled: true },
           { name: "my.server", enabled: true },
@@ -318,6 +317,23 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             })
             .pipe(Effect.flip);
           expect(error.detail).toContain("could not list its MCP servers");
+        }),
+    ),
+  );
+
+  it.effect("gives the model no tools, even if launch args turn them on", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ title: "Keep tools off" }),
+        launchArgs: "--config features.shell_tool=true --enable shell_tool",
+        requireArg: `--config features.hooks=false --config features.shell_tool=false`,
+        forbidArg: "--enable",
+      },
+      (textGeneration) =>
+        textGeneration.generateThreadTitle({
+          cwd: process.cwd(),
+          message: "Name this thread",
+          modelSelection: DEFAULT_TEST_MODEL_SELECTION,
         }),
     ),
   );
