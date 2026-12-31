@@ -6,6 +6,7 @@ import { DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER } from "@t3tools/contracts/mo
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
@@ -103,7 +104,8 @@ const PREFLIGHT_PRIMARY_STATES = [
   "pending",
   "exhausted",
   "not installed",
-  "installed, but its check failed",
+  "the default, its check failed",
+  "chosen, its check failed",
   "disabled",
   "disabled, thread default model cannot generate text",
   "disabled, fallback disabled for project",
@@ -145,8 +147,8 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ...(primaryState === "not installed" && instanceId === primary
           ? { installed: false, status: "error", auth: { status: "unknown" } }
           : {}),
-        ...(primaryState === "installed, but its check failed" && instanceId === primary
-          ? { status: "error" }
+        ...(primaryState.endsWith("its check failed") && instanceId === primary
+          ? { status: "error", message: "Codex is too old." }
           : {}),
         ...(primaryState === "disabled, thread default model cannot generate text" &&
         instanceId === fallback
@@ -232,10 +234,17 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         modelSelection:
           primaryState === "disabled, thread default model cannot generate text"
             ? threadDefault
-            : selection,
+            : primaryState === "the default, its check failed"
+              ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
+              : selection,
         projectId,
       })
       .pipe(Effect.exit);
+    if (primaryState === "chosen, its check failed") {
+      expect(String(generated)).toContain("Codex is too old.");
+      expect(calls).toEqual([]);
+      return;
+    }
     if (primaryState === "disabled, fallback disabled for project") {
       expect(Exit.isFailure(generated)).toBe(true);
       expect(calls).toEqual([]);

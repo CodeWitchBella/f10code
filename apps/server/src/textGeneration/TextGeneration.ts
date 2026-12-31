@@ -10,7 +10,10 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { isProviderAvailable, isProviderTextGenerationCapable } from "@t3tools/contracts/server";
-import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  resolveProjectProviderInstanceEnabled,
+} from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
@@ -56,6 +59,8 @@ type TextGenerationOp =
   | "generateThreadTitle"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing";
+
+const DEFAULT_SELECTION = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -146,6 +151,9 @@ export const make = Effect.gen(function* () {
       );
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
+    const isDefault =
+      selection.instanceId === DEFAULT_SELECTION.instanceId &&
+      selection.model === DEFAULT_SELECTION.model;
     const selectedDisabled = selected?.enabled === false;
     // A review guide reaches a text generator or non-investigating agent only through a fallback.
     const cannotInvestigate =
@@ -160,9 +168,10 @@ export const make = Effect.gen(function* () {
         (!isProviderTextGenerationCapable(selected) ||
           selected.models.find((model) => model.slug === selection.model)
             ?.supportsTextGeneration === false ||
-          // Codex became the default for users who only set up Claude, so one that fails its check
-          // for any reason counts, not just one that is missing or signed out.
-          selected.status === "error"));
+          (selected.status === "error" &&
+            // Codex is the default for users who only set up Claude, so there any failed check
+            // counts. A diff doesn't go to another company than the one the user chose.
+            (isDefault || !selected.installed || selected.auth.status === "unauthenticated"))));
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
@@ -214,11 +223,10 @@ export const make = Effect.gen(function* () {
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
-    const broken = selected?.compatibilityAdvisory;
-    if (broken?.status === "broken" && selection.instanceId === rejectedId) {
+    if (selected?.status === "error" && selection.instanceId === rejectedId) {
       return yield* new TextGenerationError({
         operation,
-        detail: broken.message ?? "This provider version can't generate text.",
+        detail: selected.message ?? "This provider's check failed. See Settings → Providers.",
       });
     }
     const overrides: RunOverrides =
