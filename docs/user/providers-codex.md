@@ -19,7 +19,7 @@ If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_
 
 Each VM thread runs its own Codex, of a version that comes with T3 Code. It doesn't matter which version the CLI on your environment has, as long as it can sign in: T3 Code uses that one only for your login, the list of models, your limits, and short texts such as commit messages. It never works on your code there, and never runs in a project's folder. The newest models show only once that CLI knows them, so update it if one is missing.
 
-- **Sign-in**: all three ways work, the CLI's ChatGPT login, an API key, and a [ChatGPT account](#connect-a-chatgpt-account). Your login never enters the VM. A login that Codex keeps in your system's keyring can't be used; set `cli_auth_credentials_store = "file"` in Codex's `config.toml` and sign in again. Through an [encrypted connection](./remote-access-encrypted.md), sign-in shows a code to enter at OpenAI.
+- **Sign-in**: all three ways work, the CLI's ChatGPT login, an API key, and a [ChatGPT account](#connect-a-chatgpt-account). Your login never enters the VM. A login that Codex keeps in your system's keyring can't be used; set `cli_auth_credentials_store = "file"` in Codex's `config.toml` and sign in again. With `"auto"`, Codex can move its login there on its own. A login given in the `CODEX_ACCESS_TOKEN` variable can't be used either. Through an [encrypted connection](./remote-access-encrypted.md), sign-in shows a code to enter at OpenAI.
 - **What is refused**: a custom endpoint or model provider, a ChatGPT workspace that needs its requests sent to a region or that applies a managed policy to Codex. The thread says which. Use another account for it.
 - **Access**: Codex runs with **Full access** in a VM. The VM is what keeps it from your computer, so the stricter levels aren't offered.
 - **Your configuration**: the VM gets nothing from your `~/.codex`: no `config.toml`, `AGENTS.md`, skills, plugins or MCP servers. The project's own `AGENTS.md` and skills come with the clone. [MCP servers you allow in VM threads](./vm-threads.md#mcp-servers) work. **Command**, **Launch arguments** and environment variables of the instance don't reach the VM.
@@ -32,9 +32,11 @@ Each VM thread runs its own Codex, of a version that comes with T3 Code. It does
 Once you sign in to Codex, these can start using it, even if you worked only with Claude before:
 
 - **New threads and scheduled tasks**, when **Model** under **New threads** in Settings and the project's own are both unset, and you haven't used another model yet. To stay with Claude, set **Model** there to one of Claude's, or choose it in the thread or task.
-- **Commit messages, pull request texts and voice transcripts**, as **Settings → Threads → Text generation model** starts out as a Codex model. Choose one of Claude's there to change it. Codex gets no tools for these texts, works in an empty folder on your environment, and doesn't see your own `AGENTS.md` or skills.
+- **Commit messages, pull request texts and voice transcripts**, as **Settings → Threads → Text generation model** starts out as a Codex model. Choose one of Claude's there to change it. Codex gets no tools for these texts, works in an empty folder on your environment, and doesn't see your own `AGENTS.md`, skills, or the `developer_instructions` in your `config.toml`. The ones in the instance's **Launch arguments** do apply.
 
-A Codex that can't be used here is left out of all of these: one that isn't installed or signed in, whose check failed, that keeps its login in the system's keyring, or that is too old. If you have another agent that works, T3 Code uses that one instead.
+A Codex that can't be used here is left out of all of these: one that isn't installed or signed in, whose check failed, that keeps its login in the system's keyring, or that is too old. If you have another agent that works, T3 Code uses that one instead, also for new threads when the default you saved is the one that doesn't work.
+
+If you chose the text generation model yourself, a failed check doesn't switch it: the text fails and says why, so your changes don't go to another company. T3 Code still switches when that agent isn't installed, is signed out or turned off, or has reached its limit.
 
 ## Use multiple accounts
 

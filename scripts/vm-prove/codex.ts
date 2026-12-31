@@ -279,7 +279,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
   yield* fs.writeFileString(path.join(codexHome, "AGENTS.md"), canary);
   yield* fs.writeFileString(
     path.join(codexHome, "config.toml"),
-    `[mcp_servers.canary]\ncommand = "/bin/true"\nargs = ["${canary}"]\n`,
+    `developer_instructions = "${canary}"\n[mcp_servers.canary]\ncommand = "/bin/true"\nargs = ["${canary}"]\n`,
   );
   yield* fs.makeDirectory(path.join(base, "userdata"), { recursive: true, mode: 0o700 });
   yield* fs.writeFileString(

@@ -63,6 +63,15 @@ const CODEX_NO_TOOLS_ARGS = [
   "--config",
   'web_search="disabled"',
 ];
+// A keyring login belongs to its home's path, so in a home of links Codex would renew the login into
+// an entry that nothing reads and leave the user a spent one.
+const CODEX_LINKED_HOME_ARGS = [
+  "--config",
+  'cli_auth_credentials_store="file"',
+  // Those of ~/.agents, which is outside the home.
+  "--config",
+  "skills.include_instructions=false",
+];
 const CodexMcpServers = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ name: Schema.String, enabled: Schema.Boolean })),
 );
@@ -355,6 +364,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         ? expandHomePath(effectiveConfig.homePath, yield* HostProcess.HomeDirectory)
         : (effectiveEnvironment.CODEX_HOME ??
           path.join(effectiveEnvironment.HOME ?? (yield* HostProcess.HomeDirectory), ".codex"));
+      const homeArgs = investigate ? [] : CODEX_LINKED_HOME_ARGS;
       const env = {
         ...codexAppServerEnvironment(effectiveEnvironment),
         CODEX_HOME: investigate ? home : yield* homeForTexts(operation, home),
@@ -364,7 +374,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         binary,
         cwd,
         env,
-        launchArgs: codexMcpListLaunchArgs(launchArgs),
+        launchArgs: [...codexMcpListLaunchArgs(launchArgs), ...homeArgs],
       });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs, investigate === undefined);
@@ -386,9 +396,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         binary,
         [
           "exec",
+          // Hides config.toml's. Those in the launch args are meant for these texts too.
+          ...(investigate ? [] : ["--config", 'developer_instructions=""']),
           // Before launch args: a later table would replace servers their -c flags define.
           ...(mcpServersOff ? ["--config", mcpServersOff] : []),
           ...execLaunchArgs,
+          ...homeArgs,
           // A user's MCP server could act on the text-generation prompt.
           ...CODEX_NO_PLUGIN_ARGS,
           ...(mcpServersOff && launchArgsSetMcpTable ? ["--config", mcpServersOff] : []),

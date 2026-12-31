@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
 import { createModelSelection } from "@t3tools/shared/model";
 import { expect } from "vite-plus/test";
 
@@ -18,6 +19,7 @@ import { CodexSettings } from "@t3tools/contracts/settings";
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
 import type * as TextGeneration from "./TextGeneration.ts";
+import { codexHomeWithoutInstructions } from "../provider/Drivers/CodexVmHost.ts";
 import { makeCodexTextGeneration } from "./CodexTextGeneration.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
@@ -269,7 +271,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           { name: "already-off", enabled: false },
         ],
         requireArg:
-          'exec --config mcp_servers={"augmenter"={enabled=false},"my.server"={enabled=false}} --config developer_instructions="Use',
+          '--config mcp_servers={"augmenter"={enabled=false},"my.server"={enabled=false}} --config developer_instructions="Use',
       },
       (textGeneration) =>
         Effect.gen(function* () {
@@ -354,6 +356,9 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
   it.effect("leaves the user's own instructions out and links the login", () =>
     withFakeCodexEnv(
       {
+        launchArgs: "--config cli_auth_credentials_store=keyring",
+        requireArg:
+          '--config cli_auth_credentials_store=keyring --config cli_auth_credentials_store="file"',
         output: JSON.stringify({ title: "Private title" }),
         home: { "AGENTS.md": "private", "auth.json": "{}" },
       },
@@ -364,6 +369,50 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           modelSelection: DEFAULT_TEST_MODEL_SELECTION,
         }),
     ),
+  );
+
+  it.effect("removes only old homes that a killed server left, and not what they link to", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { providerStatusCacheDir: caches } = yield* ServerConfig.ServerConfig;
+      const user = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(path.join(user, "plugins"));
+      yield* fs.writeFileString(path.join(user, "auth.json"), "{}");
+      yield* fs.writeFileString(path.join(user, "auth.lock"), "");
+      const leave = Effect.fnUntraced(function* (name: string, old: boolean) {
+        const home = path.join(caches, name);
+        yield* fs.makeDirectory(home, { recursive: true });
+        for (const entry of ["auth.json", "auth.lock", "plugins"]) {
+          yield* fs.symlink(path.join(user, entry), path.join(home, entry));
+        }
+        if (old) yield* fs.utimes(home, 0, 0);
+      });
+      yield* leave("codex-home-Old123", true);
+      yield* leave("codex-home-New123", false);
+      yield* leave("codex-home-other-tool", true);
+      yield* fs.utimes(user, 0, 0);
+      yield* fs.symlink(user, path.join(caches, "codex-home-Link12"));
+
+      const made = yield* codexHomeWithoutInstructions(user);
+      expect(
+        (yield* fs.readDirectory(caches))
+          .filter((name) => name.startsWith("codex-home-"))
+          .toSorted(),
+      ).toEqual(
+        [
+          path.basename(made),
+          "codex-home-Link12",
+          "codex-home-New123",
+          "codex-home-other-tool",
+        ].toSorted(),
+      );
+      expect((yield* fs.readDirectory(user)).toSorted()).toEqual([
+        "auth.json",
+        "auth.lock",
+        "plugins",
+      ]);
+    }).pipe(Effect.scoped, TestClock.withLive),
   );
 
   it.effect("keeps user hooks off over launch args that turn them on", () =>

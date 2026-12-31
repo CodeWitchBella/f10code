@@ -47,7 +47,7 @@ import * as CodexInstallation from "../../provider/CodexInstallation.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   codexHostEnvironment,
-  codexLoginFile,
+  codexLoginProblem,
   codexSnapshotInVm,
   makeHostCodexSpawner,
   withProjectSkills,
@@ -760,12 +760,9 @@ export const withCodexVm = <R>(
             }),
           );
           const { snapshot } = instance;
-          const loginFile = yield* codexLoginFile(input.config, input.environment);
+          const loginProblem = yield* codexLoginProblem(input.config, input.environment);
           const inVm = (machine: ServerProvider) =>
-            (loginFile === undefined ? Effect.succeed(true) : fileSystem.exists(loginFile)).pipe(
-              Effect.orElseSucceed(() => true),
-              Effect.map((loginInFile) => codexSnapshotInVm(machine, loginInFile)),
-            );
+            Effect.map(loginProblem, (problem) => codexSnapshotInVm(machine, problem));
           return {
             ...instance,
             snapshot: {
