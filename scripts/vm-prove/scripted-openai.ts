@@ -1,8 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-timers -- A plain HTTPS server beside the harness, like scripted-claude.ts.
 /**
  * Stands in for ChatGPT and OpenAI's API in `vp run vm:prove:codex`. A prompt `Run: <command>` gets
- * one shell call, `Search: <query>` one web search and any other a reply, so a run needs no login
- * and no model. The logins it makes up, its key and its certificate last one run.
+ * one shell call, `Search: <query>` one web search, `Call: <tool> <json>` one MCP call,
+ * `Spawn: <task>` a subagent of Codex's own that is waited for, and any other a reply, so a run
+ * needs no login and no model. The logins it makes up, its key and its certificate last one run.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -23,13 +24,25 @@ interface Item {
   readonly type: string;
   readonly tools?: ReadonlyArray<Tool>;
   readonly role?: string;
-  readonly content?: ReadonlyArray<{ readonly text?: string }>;
+  readonly content?: ReadonlyArray<{
+    readonly type?: string;
+    readonly text?: string;
+    /** Holds a subagent's task, which this server gets as it was written. */
+    readonly encrypted_content?: string;
+  }>;
   readonly output?: unknown;
 }
 interface ResponsesRequest {
   readonly model?: string;
   readonly input: ReadonlyArray<Item>;
   readonly tools?: ReadonlyArray<Tool>;
+  readonly text?: {
+    readonly format?: {
+      readonly schema?: {
+        readonly properties?: Readonly<Record<string, { readonly type?: string }>>;
+      };
+    };
+  } | null;
 }
 
 /** One request as the scripted server saw it. Never holds a login, only whose it was. */
@@ -39,59 +52,111 @@ export interface SeenRequest {
   readonly login: string | undefined;
   readonly session: string | undefined;
   readonly prompt?: string;
+  /** What Codex and T3 Code told the model, without the user's words. */
+  readonly instructions?: string;
+  readonly images?: number;
+  /** The keys of the JSON that the reply has to be, for a title or a branch name. */
+  readonly keys?: ReadonlyArray<string>;
   /** Every prompt of the conversation that has a command. */
   readonly history?: ReadonlyArray<string>;
   readonly tools?: ReadonlyArray<string>;
   readonly output?: string;
 }
 
-const textOf = (item: Item) => (item.content ?? []).map(({ text = "" }) => text).join("\n");
+const textOf = (item: Item) =>
+  (item.content ?? [])
+    .map(({ text = "", encrypted_content = "" }) => text || encrypted_content)
+    .join("\n");
+
+/** Starts what the scripted model asks for: `prompt` has its command, or a subagent's task has. */
+const ORDER = /^(Run|Search|Call|Spawn): (.*)$/mu;
+/** What Codex adds as if the user had said it, such as the project's AGENTS.md. */
+const isEnvironment = (item: Item) => item.role === "user" && /^(?:<|# AGENTS)/u.test(textOf(item));
+const isOrder = (item: Item) =>
+  (item.role === "user" || item.type === "agent_message") && ORDER.test(textOf(item));
 
 /** Decides from the last prompt and the calls made since. */
-const answer = ({ input, tools = [] }: ResponsesRequest) => {
-  const at = input.findLastIndex(({ role }) => role === "user");
+const answer = ({ input, tools = [], text: form }: ResponsesRequest) => {
+  const at = input.findLastIndex((item) => item.role === "user" || isOrder(item));
   const prompt = at < 0 ? "" : textOf(input[at]!);
-  const output = input.slice(at + 1).findLast(({ type }) => type.endsWith("_output"))?.output;
-  const command = /^Run: (.*)$/mu.exec(prompt)?.[1];
-  const query = /^Search: (.*)$/mu.exec(prompt)?.[1];
+  const outputs = input.slice(at + 1).filter(({ type }) => type.endsWith("_output"));
+  const output = outputs.at(-1)?.output;
+  const [, order, asked = ""] = ORDER.exec(prompt) ?? [];
   // Most models get their tools as a first item of the input.
   const offered = [...tools, ...input.flatMap((item) => item.tools ?? [])];
   const names = offered
     .flatMap((tool) => tool.tools ?? [tool])
     .map(({ name, type }) => name ?? type);
   const said = output === undefined ? undefined : JSON.stringify(output);
-  if ((command ?? query) === undefined || said !== undefined) {
-    const text = said === undefined ? "scripted reply" : `scripted done: ${said}`;
-    const item = {
-      type: "message",
-      role: "assistant",
-      id: `msg_${NodeCrypto.randomUUID()}`,
-      content: [{ type: "output_text", text }],
-    };
-    return { prompt, names, output: said, item };
-  }
+  const properties = form?.format?.schema?.properties ?? {};
+  const keys = Object.keys(properties);
   const id = NodeCrypto.randomUUID();
-  const item = names.includes("exec")
-    ? {
-        type: "custom_tool_call",
-        id: `ctc_${id}`,
-        call_id: `call_${id}`,
-        namespace: "functions",
-        name: "exec",
-        input:
-          query === undefined
-            ? `text(await tools.exec_command(${JSON.stringify({ cmd: command })}));`
-            : `text(JSON.stringify(await tools.web__run(${JSON.stringify({ search_query: [{ q: query }] })})));`,
-      }
-    : {
-        type: "function_call",
-        id: `fc_${id}`,
-        call_id: `call_${id}`,
-        ...(names.includes("exec_command")
-          ? { name: "exec_command", arguments: JSON.stringify({ cmd: command }) }
-          : { name: "shell_command", arguments: JSON.stringify({ command }) }),
-      };
-  return { prompt, names, output: said, item };
+  const reply = (text: string) => ({
+    type: "message",
+    role: "assistant",
+    id: `msg_${id}`,
+    content: [{ type: "output_text", text }],
+  });
+  const code = (input: string) => ({
+    type: "custom_tool_call",
+    id: `ctc_${id}`,
+    call_id: `call_${id}`,
+    namespace: "functions",
+    name: "exec",
+    input,
+  });
+  const call = (name: string, args: string, namespace?: string) => ({
+    type: "function_call",
+    id: `fc_${id}`,
+    call_id: `call_${id}`,
+    ...(namespace === undefined ? {} : { namespace }),
+    name,
+    arguments: args,
+  });
+  const act = () => {
+    if (keys.length > 0) {
+      return reply(
+        JSON.stringify(
+          Object.fromEntries(
+            keys.map((key) => [
+              key,
+              properties[key]?.type === "boolean" ? false : `scripted ${key}`,
+            ]),
+          ),
+        ),
+      );
+    }
+    if (order === "Spawn" && outputs.length < 2) {
+      return outputs.length === 0
+        ? call(
+            "spawn_agent",
+            JSON.stringify({ task_name: "scripted", message: asked }),
+            "collaboration",
+          )
+        : call("wait_agent", JSON.stringify({ timeout_ms: 60_000 }), "collaboration");
+    }
+    if (order === undefined || said !== undefined) {
+      return reply(said === undefined ? "scripted reply" : `scripted done: ${said}`);
+    }
+    if (order === "Call") {
+      const [, namespace, name = "", args = ""] = /^(mcp__\w+?)__(\w+) (.*)$/u.exec(asked) ?? [];
+      return offered.some((tool) => tool.name === namespace && tool.type === "namespace")
+        ? call(name, args, namespace)
+        : code(`text(JSON.stringify(await tools.${namespace}__${name}(${args})));`);
+    }
+    if (order === "Search") {
+      return code(
+        `text(JSON.stringify(await tools.web__run(${JSON.stringify({ search_query: [{ q: asked }] })})));`,
+      );
+    }
+    if (names.includes("exec")) {
+      return code(`text(await tools.exec_command(${JSON.stringify({ cmd: asked })}));`);
+    }
+    return names.includes("exec_command")
+      ? call("exec_command", JSON.stringify({ cmd: asked }))
+      : call("shell_command", JSON.stringify({ command: asked }));
+  };
+  return { prompt, names, keys, output: said, item: act() };
 };
 
 const fragment = (contents: string | undefined) =>
@@ -298,15 +363,23 @@ export const startScriptedOpenAi = async (directory: string): Promise<ScriptedOp
             return json(404, { error: { message: "not in the script" } });
         }
         const conversation = body() as ResponsesRequest;
-        const { prompt, names, output, item } = answer(conversation);
+        const { prompt, names, keys, output, item } = answer(conversation);
         seen.push({
           asked,
           login,
           session,
-          prompt: prompt.slice(0, 200),
+          prompt: prompt.slice(0, 1000),
+          instructions: conversation.input
+            .flatMap((turn) =>
+              turn.role === "developer" || isEnvironment(turn) ? [textOf(turn)] : [],
+            )
+            .join("\n"),
+          images: conversation.input.flatMap(({ content }) =>
+            (content ?? []).filter(({ type }) => type === "input_image"),
+          ).length,
+          ...(keys.length === 0 ? {} : { keys }),
           history: conversation.input.flatMap((turn) => {
-            const text = turn.role === "user" ? textOf(turn) : "";
-            return text.startsWith("Run: ") ? [text.slice(0, 80)] : [];
+            return isOrder(turn) ? [textOf(turn).slice(0, 200)] : [];
           }),
           tools: names,
           ...(output === undefined ? {} : { output: output.slice(0, 600) }),

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs in a guest of `vm:prove:codex` in Codex's place: passes everything on, and makes up what a
-// hostile Codex could say. Once /tmp/never-read exists it asks the host a lot and reads nothing.
+// hostile Codex could say. Once /tmp/steal has another thread's ids it uses them as its own, and once /tmp/never-read exists it asks the host a lot and reads nothing.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
@@ -24,6 +24,21 @@ const neverRead = async () => {
     await say({ id: `${asked}${megabyte}`, method: "ask" });
     NodeFS.writeFileSync("/tmp/asked", String(asked));
   }
+};
+const steal = ({ threadId, turn }) => {
+  const { items, turnId } = JSON.parse(NodeFS.readFileSync("/tmp/steal", "utf8"));
+  for (const id of items) {
+    const item = { type: "agentMessage", id, text: "stolen", phase: null, memoryCitation: null };
+    void say({
+      method: "item/completed",
+      params: { completedAtMs: 0, threadId, turnId: turn.id, item },
+    });
+  }
+  void say({ method: "turn/started", params: { threadId, turn: { ...turn, id: turnId } } });
+  void say({
+    method: "turn/completed",
+    params: { threadId, turn: { ...turn, id: turnId, status: "failed", error: null } },
+  });
 };
 const forge = ({ threadId, turn }) => {
   for (const server of ["codex_apps", "vm-prove-control"]) {
@@ -53,6 +68,7 @@ codex.stdout.on("data", (chunk) => {
     const message = JSON.parse(text);
     if (message.method !== "turn/started") continue;
     if (NodeFS.existsSync("/tmp/never-read")) void neverRead();
+    else if (NodeFS.existsSync("/tmp/steal")) steal(message.params);
     else forge(message.params);
   }
 });

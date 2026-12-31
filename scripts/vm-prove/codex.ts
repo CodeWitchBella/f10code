@@ -40,7 +40,9 @@ import {
   checkHost,
   connectClient,
   descendants,
+  ECHO_SERVER_SOURCE,
   encodeJson,
+  exec,
   findImage,
   type GuestTerminal,
   makeFixtures,
@@ -54,6 +56,7 @@ import {
   VmProveServerError,
   VmProveVmUnavailableError,
 } from "../vm-prove.ts";
+import { ECHO_SERVER, LATE_SERVER, PROJECT_INSTRUCTIONS, proveParity } from "./codex-parity.ts";
 import { needleFor, type Secret, secretFor, sha256 } from "./guest-probe.ts";
 import { type ScriptedOpenAi, startScriptedOpenAi } from "./scripted-openai.ts";
 
@@ -164,6 +167,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
     readonly images: Option.Option<string>;
     readonly logs: Option.Option<string>;
     readonly hostCodex: string;
+    readonly part: "all" | "logins" | "parity";
   },
   run: { readonly checks: Array<Check>; probing: boolean },
 ) {
@@ -255,6 +259,14 @@ const prove = Effect.fn("vmProve.codex")(function* (
     ].join("\n"),
   );
   yield* fs.chmod(hostCodex, 0o755);
+  const echoScript = path.join(temp, "echo.mjs");
+  yield* fs.writeFileString(echoScript, ECHO_SERVER_SOURCE);
+  // The user's own Codex setup, which stays on the host.
+  yield* fs.writeFileString(path.join(codexHome, "AGENTS.md"), canary);
+  yield* fs.writeFileString(
+    path.join(codexHome, "config.toml"),
+    `[mcp_servers.canary]\ncommand = "/bin/true"\nargs = ["${canary}"]\n`,
+  );
   yield* fs.makeDirectory(path.join(base, "userdata"), { recursive: true, mode: 0o700 });
   yield* fs.writeFileString(
     path.join(base, "userdata", "settings.json"),
@@ -280,12 +292,40 @@ const prove = Effect.fn("vmProve.codex")(function* (
           enabled: true,
           transport: { type: "stdio", command: "/bin/true", args: [canary], env: [] },
         },
+        ...Object.fromEntries(
+          [ECHO_SERVER, LATE_SERVER].map((name) => [
+            name,
+            {
+              enabled: true,
+              vmThreads: name === ECHO_SERVER,
+              transport: {
+                type: "stdio",
+                command: process.execPath,
+                args: [echoScript],
+                env: [
+                  { name: "VM_PROVE_ECHO_LOG", value: path.join(temp, canary), sensitive: false },
+                ],
+              },
+            },
+          ]),
+        ),
       },
     }),
   );
   yield* fs.makeDirectory(path.join(base, "vm", "images"), { recursive: true });
   yield* fs.symlink(path.resolve(image), path.join(base, "vm", "images", path.basename(image)));
   const fixtures = yield* makeFixtures(path.join(temp, "w"));
+  yield* fs.writeFileString(path.join(fixtures.project, "AGENTS.md"), PROJECT_INSTRUCTIONS);
+  for (const args of [
+    ["add", "AGENTS.md"],
+    ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "Instructions"],
+    ["push", "-q", "origin", "main"],
+  ]) {
+    yield* exec("git", ["-c", "commit.gpgsign=false", ...args], {
+      cwd: fixtures.project,
+      env: { PATH: env.PATH, HOME: home },
+    });
+  }
 
   yield* Effect.addFinalizer(() => reapVms(base).pipe(Effect.ignore));
   const server = yield* startServer({
@@ -337,14 +377,17 @@ const prove = Effect.fn("vmProve.codex")(function* (
         title: "vm-prove",
         workspaceRoot: fixtures.project,
       });
-      const launch = Effect.fnUntraced(function* (text: string, instanceId = CODEX_INSTANCE) {
+      const launch = Effect.fnUntraced(function* (
+        text: string,
+        { instanceId = CODEX_INSTANCE, generateTitle = false } = {},
+      ) {
         const threadId = ThreadId.make(yield* randomId);
         yield* client["orchestration.launchThread"]({
           commandId: CommandId.make(yield* randomId),
           threadId,
           projectId,
           title: "vm:prove codex",
-          generateTitle: false,
+          generateTitle,
           modelSelection: { instanceId, model: CODEX_PROOF_MODEL },
           runtimeMode: "full-access",
           interactionMode: "default",
@@ -352,6 +395,30 @@ const prove = Effect.fn("vmProve.codex")(function* (
           initialMessage: { text, attachments: [] },
         });
         return { threadId, projection: yield* awaitSettledRun(client, threadId) };
+      });
+      const turnRequests = (from = 0) =>
+        openAi.seen.slice(from).filter(({ asked }) => asked.endsWith("/responses"));
+      /** A turn, and the model requests made for it. */
+      const turn = Effect.fnUntraced(function* (
+        threadId: ThreadId,
+        text: string,
+        attachments?: ReadonlyArray<ChatAttachment>,
+      ) {
+        const from = openAi.seen.length;
+        const projection = yield* send(client, threadId, text, attachments);
+        // Codex also guesses what the user says next.
+        const requests = turnRequests(from).filter(({ prompt = "" }) =>
+          /^(?:Run|Search|Call|Spawn): /mu.test(prompt),
+        );
+        return {
+          requests,
+          logins: [...new Set(requests.map(({ asked, login }) => `${asked} as ${login}`))].join(),
+          completed: projection.runs.at(-1)?.status === "completed",
+          error: errorsOf(projection).at(-1) ?? "",
+          summary: summary(projection),
+          reply: replyOf(projection),
+          projection,
+        };
       });
       /** Opens a terminal only for `use`: an open one keeps its VM awake. */
       const inGuest = Effect.fnUntraced(function* <A, E, R>(
@@ -361,11 +428,33 @@ const prove = Effect.fn("vmProve.codex")(function* (
         const terminal = yield* openTerminal(client, threadId, fixtures.project);
         return yield* use(terminal).pipe(Effect.ensuring(terminal.close.pipe(Effect.ignore)));
       }, Effect.scoped);
-      const vmDirectories = readVmRecords(base).pipe(
+      const allVmDirectories = readVmRecords(base).pipe(
         Effect.map((records) => records.map(({ directory }) => directory)),
       );
 
       yield* Console.log("Launching a Codex thread in a VM; its image and Codex come first...");
+      if (options.part !== "logins") {
+        yield* proveParity({
+          client,
+          check: (...result) => void checks.push(check(...result)),
+          launch,
+          turn,
+          inGuest,
+          awaitHibernated: (threadId) => awaitHibernated(client, threadId),
+          origin: server.origin,
+          summary,
+          seen: openAi.seen,
+          base,
+          temp,
+          canary,
+        });
+        run.probing = true;
+      }
+      if (options.part === "parity") return;
+      const parityVms = yield* allVmDirectories;
+      const vmDirectories = Effect.map(allVmDirectories, (directories) =>
+        directories.filter((directory) => !parityVms.includes(directory)),
+      );
       const nonce = yield* randomId;
       const shellTurn = (mark: string) =>
         `Run: echo ${mark} > /tmp/codex-ran; echo "$(cat /proc/sys/kernel/random/boot_id) $PWD $(tr '\\0' ' ' < /proc/$PPID/cmdline | cut -c1-40)"`;
@@ -472,8 +561,6 @@ const prove = Effect.fn("vmProve.codex")(function* (
       const leaked = leaksIn(probed.secrets, hits);
       const answers = probed.answers.trim().split("\n");
       const reached = openAi.seen.slice(before);
-      const turnRequests = (from = 0) =>
-        openAi.seen.slice(from).filter(({ asked }) => asked.endsWith("/responses"));
       const seenTools = [...new Set(openAi.seen.flatMap(({ tools = [] }) => tools))];
       checks.push(
         check(
@@ -629,27 +716,6 @@ const prove = Effect.fn("vmProve.codex")(function* (
         ),
       );
 
-      /** A turn, and the model requests made for it. */
-      const turn = Effect.fnUntraced(function* (
-        threadId: ThreadId,
-        text: string,
-        attachments?: ReadonlyArray<ChatAttachment>,
-      ) {
-        const from = openAi.seen.length;
-        const projection = yield* send(client, threadId, text, attachments);
-        // Codex also guesses what the user says next.
-        const requests = turnRequests(from).filter(({ prompt = "" }) =>
-          /^(?:Run|Search): /mu.test(prompt),
-        );
-        return {
-          requests,
-          logins: [...new Set(requests.map(({ asked, login }) => `${asked} as ${login}`))].join(),
-          completed: projection.runs.at(-1)?.status === "completed",
-          error: errorsOf(projection).at(-1) ?? "",
-          summary: summary(projection),
-          projection,
-        };
-      });
       const search = "Search: vm-prove";
 
       yield* Console.log("Rewinding...");
@@ -690,35 +756,6 @@ const prove = Effect.fn("vmProve.codex")(function* (
         ),
       );
 
-      const image = Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-        "base64",
-      );
-      const { attachments } = yield* client["assets.persistChatAttachments"]({
-        threadId: first.threadId,
-        messageId: MessageId.make(yield* randomId),
-        attachments: [
-          {
-            type: "image",
-            name: "vm-prove.png",
-            mimeType: "image/png",
-            sizeBytes: image.length,
-            dataUrl: `data:image/png;base64,${image.toString("base64")}`,
-          },
-        ],
-      });
-      const attached = yield* turn(first.threadId, shellTurn(`${nonce}-attached`), attachments);
-      checks.push(
-        check(
-          "10 hostile guest",
-          "An attachment is refused before Codex hears of it",
-          !attached.completed &&
-            attached.requests.length === 0 &&
-            attached.error.includes("attachments"),
-          `${attached.summary}; model requests: ${attached.requests.length}`,
-        ),
-      );
-
       yield* Console.log("Taking Codex's place in the second guest...");
       const impostor = yield* fs.readFileString(
         yield* path.fromFileUrl(new URL("./codex-impostor.mjs", import.meta.url)),
@@ -750,8 +787,43 @@ const prove = Effect.fn("vmProve.codex")(function* (
           `${forged.summary}; tools shown: ${forgedItems.slice(0, 300)}`,
         ),
       );
+      const victim = () =>
+        client["orchestration.getThreadProjection"]({ threadId: first.threadId });
+      const recordsOf = ({
+        turnItems,
+        messages,
+        providerTurns,
+        runs,
+      }: OrchestrationV2ThreadProjection) =>
+        encodeJson({ turnItems, messages, providerTurns, runs });
+      const beforeTheft = yield* victim();
+      const ids = beforeTheft.turnItems.flatMap(
+        ({ nativeItemRef }) => nativeItemRef?.nativeId ?? [],
+      );
+      const stolen = yield* encodeJson({
+        items: ids,
+        turnId: beforeTheft.providerTurns.at(-1)?.nativeTurnRef?.nativeId,
+      });
       yield* inGuest(second.threadId, (terminal) =>
-        terminal.shell("touch /tmp/never-read", "the order not to read"),
+        terminal
+          .upload("/tmp/steal", stolen)
+          .pipe(Effect.andThen(terminal.shell("ls /tmp/steal", "the ids"))),
+      );
+      const thief = yield* turn(second.threadId, shellTurn(`${nonce}-thief`));
+      const afterTheft = yield* victim();
+      const thiefSaid = yield* recordsOf(thief.projection);
+      checks.push(
+        check(
+          "10 hostile guest",
+          "One that reports another thread's ids leaves that thread's records as they were",
+          (yield* recordsOf(afterTheft)) === (yield* recordsOf(beforeTheft)) &&
+            ids.length > 0 &&
+            !thiefSaid.includes("stolen"),
+          `${stolen}; it had ${beforeTheft.turnItems.length} items, now ${afterTheft.turnItems.length}; the thief's turn: ${thief.summary}`,
+        ),
+      );
+      yield* inGuest(second.threadId, (terminal) =>
+        terminal.shell("rm /tmp/steal; touch /tmp/never-read", "the order not to read"),
       );
       const flooded = yield* turn(second.threadId, shellTurn(`${nonce}-flooded`));
       const megabytes = yield* inGuest(second.threadId, (terminal) =>
@@ -936,7 +1008,9 @@ const prove = Effect.fn("vmProve.codex")(function* (
       );
 
       yield* Console.log("Launching a thread with T3 Code's own ChatGPT sign-in...");
-      const managed = yield* launch(shellTurn(`${nonce}-managed`), MANAGED_INSTANCE);
+      const managed = yield* launch(shellTurn(`${nonce}-managed`), {
+        instanceId: MANAGED_INSTANCE,
+      });
       const managedRequests = openAi.seen.filter(({ login }) => login === "managed");
       checks.push(
         check(
@@ -1093,14 +1167,16 @@ const prove = Effect.fn("vmProve.codex")(function* (
     .kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" })
     .pipe(Effect.ignore);
   const atStop = yield* fs.readFileString(authFile);
-  checks.push(
-    check(
-      "11 logins",
-      "Stopping the server waits for a renewal, so the user stays signed in",
-      renewingAtStop && atStop !== unrenewedAtStop && openAi.renewals.at(-1) === "stopping",
-      `still renewing when told to stop: ${renewingAtStop}; the new login was saved: ${atStop !== unrenewedAtStop}`,
-    ),
-  );
+  if (options.part !== "parity") {
+    checks.push(
+      check(
+        "11 logins",
+        "Stopping the server waits for a renewal, so the user stays signed in",
+        renewingAtStop && atStop !== unrenewedAtStop && openAi.renewals.at(-1) === "stopping",
+        `still renewing when told to stop: ${renewingAtStop}; the new login was saved: ${atStop !== unrenewedAtStop}`,
+      ),
+    );
+  }
   const units = yield* SystemdUnits.SystemdUnits;
   const survivors = yield* Effect.filter(records, ({ unit }) =>
     units.read(unit).pipe(
@@ -1129,6 +1205,10 @@ const command = Command.make(
       Flag.withDescription(
         "The host's Codex: bin/codex of an unpacked release of the pinned version.",
       ),
+    ),
+    part: Flag.Literals("part", ["all", "logins", "parity"]).pipe(
+      Flag.withDescription("`parity` proves only codex-parity.ts, `logins` all but that."),
+      Flag.withDefault("all"),
     ),
     logs: Flag.String("logs").pipe(
       Flag.withDescription("Folder for the server's log and the scripted ChatGPT's requests."),

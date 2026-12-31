@@ -159,8 +159,8 @@ const VM_PROVE_MCP_SERVER = "vm-prove-canary";
 // One opted in: a stdio server the host runs with its own node. Its tool notes each call in a
 // host file, which the guest can't write.
 const VM_PROVE_ECHO_SERVER = "vm-prove-echo";
-const VM_PROVE_ECHO_TEXT = "vm-prove-echo answered from the host";
-const ECHO_SERVER_SOURCE = `
+export const VM_PROVE_ECHO_TEXT = "vm-prove-echo answered from the host";
+export const ECHO_SERVER_SOURCE = `
 import { appendFileSync } from "node:fs";
 import * as readline from "node:readline";
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
@@ -491,7 +491,7 @@ export const randomId = SecureRandom.SecureRandom.pipe(
   Effect.provide(NodeCrypto.layer),
 );
 
-const exec = Effect.fn("vmProve.exec")(function* (
+export const exec = Effect.fn("vmProve.exec")(function* (
   command: string,
   args: ReadonlyArray<string>,
   options: { readonly cwd?: string; readonly env: Record<string, string | undefined> },
