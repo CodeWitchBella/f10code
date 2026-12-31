@@ -1,3 +1,4 @@
+import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
 import {
   type ActiveTurnComposerAction,
   resolveComposerDispatchMode,
@@ -386,7 +387,11 @@ export function sendMessage(
           activeTurnDefault: readPreferences().followUpBehavior,
           ...(input.canSteer === undefined ? {} : { canSteer: input.canSteer }),
         });
-  const runtimeMode = settings.runtimeMode ?? thread.projection.thread.runtimeMode;
+  const runtimeMode = instanceRuntimeMode(
+    settings.runtimeMode ?? thread.projection.thread.runtimeMode,
+    (pick ?? thread.projection.thread.modelSelection).instanceId,
+    appAtomRegistry.get(serverEnvironment.configValueAtom(input.environmentId))?.providers ?? [],
+  );
   const interactionMode = thread.projection.thread.interactionMode;
   const compaction = input.compactFirst
     ? runAtomCommand(appAtomRegistry, threadEnvironment.startTurn, {

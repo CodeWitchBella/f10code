@@ -12155,6 +12155,7 @@
   "72ae9b5f92d3f14a": "Git hooks don’t run for commits and pushes you make here. They run in VMs.",
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "This provider can't run VM threads.",
+  "3b672bfcbed97715": "This thread's VM is set up for its first agent. Start a new thread to use another one.",
   "48f1d2eac7fb8ae5": "Side chats are not available in VM threads.",
   "6453818a2c0bcb7d": "Downloading the VM image",
   "64e4a0806412ad7b": "Running the project's VM setup",

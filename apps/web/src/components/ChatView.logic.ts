@@ -1443,8 +1443,8 @@ export function makeThreadErrorSetter(input: {
 }
 
 /**
- * Why the model picker should disable a model, or null when it can be chosen. `vmProviders` is
- * set on a VM thread: only instances that can run its agent in the VM are offered.
+ * Why the model picker should disable a model, or null when it can be chosen. `vmDenial` says what
+ * a VM thread can't use.
  */
 export function makeModelDisabledReason(
   context: Omit<
@@ -1452,18 +1452,11 @@ export function makeModelDisabledReason(
     "nextModelSelection"
   > | null,
   resolve: MessageResolver = mSource,
-  vmProviders: ReadonlyArray<
-    Pick<ServerProvider, "instanceId" | "supportsVmIsolation">
-  > | null = null,
+  vmDenial: (instanceId: ProviderInstanceId) => string | null = () => null,
 ) {
   return (instanceId: ProviderInstanceId, model: string): string | null => {
-    if (
-      vmProviders !== null &&
-      vmProviders.find((provider) => provider.instanceId === instanceId)?.supportsVmIsolation !==
-        true
-    ) {
-      return resolve(msg("This provider can't run VM threads."));
-    }
+    const denial = vmDenial(instanceId);
+    if (denial !== null) return denial;
     if (!context) return null;
     const reason = getStartedThreadModelChangeBlockReason(
       { ...context, nextModelSelection: { instanceId, model } },

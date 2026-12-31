@@ -306,6 +306,7 @@
     "./pull-request-checkout": "./src/pullRequestCheckout.ts",
     "./vm-access": "./src/vmAccess.ts",
     "./vm-local-changes": "./src/vmLocalChanges.ts",
+    "./vm-providers": "./src/vmProviders.ts",
     "./vm-setup-suggestions": "./src/vmSetupSuggestions.ts",
     "./vm-task-limit-request": "./src/vmTaskLimitRequest.ts",
     "./agents-unavailable": "./src/agentsUnavailable.ts"

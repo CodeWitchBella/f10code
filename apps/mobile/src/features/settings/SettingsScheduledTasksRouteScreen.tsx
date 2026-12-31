@@ -1,3 +1,4 @@
+import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
 import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { getMessages, msg, T, useGT, useLocale, useMessages, Var } from "gt-react-native";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -867,6 +868,11 @@ function TaskForm({
       Dialog.alert(gt`Project unavailable`, gt`Choose a project in this environment.`);
       return;
     }
+    const runtimeMode = instanceRuntimeMode(
+      draft.runtimeMode,
+      draft.modelSelection.instanceId,
+      config?.providers ?? [],
+    );
     const input: ScheduledTaskUpsertInput = {
       ...(draft.task ? { id: draft.task.id, requireExisting: true } : {}),
       title: draft.title.trim(),
@@ -885,8 +891,7 @@ function TaskForm({
         resolvedBranch: branch,
       }),
       // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
-      runtimeMode:
-        clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
+      runtimeMode: clampManagedRuntimeMode(config?.managedPolicy, runtimeMode) ?? runtimeMode,
       interactionMode: draft.task?.interactionMode ?? "default",
       ...(draft.threadId === null
         ? vmAccessInput(draft.vmAccess, draft.projectId, draft.task)

@@ -12,6 +12,7 @@ import {
 import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import { containsSecretReference } from "@t3tools/contracts/settingsSecretValue";
+import { isVmDriver } from "@t3tools/contracts/vm";
 import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import { type M, mSource, msg, type Msg } from "gt-i18n";
 
@@ -261,8 +262,12 @@ export const newProviderEnvironments = (
     : environments.filter((environment) => isReady(environment) && environment.canManage);
 
 /** The providers at least one of the environments allows, web's featured ones apart. */
-export function newProviderOptions(environments: ReadonlyArray<ProvidersEnvironment>) {
+export function newProviderOptions(
+  environments: ReadonlyArray<ProvidersEnvironment>,
+  canRun: (driver: ProviderDriverKind) => boolean = isVmDriver,
+) {
   const allowed = (option: NewProviderOption) =>
+    canRun(option.driverKind) &&
     environments.some(
       ({ config }) => config !== null && newProviderDenial(config.managedPolicy, option) === null,
     );

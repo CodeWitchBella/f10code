@@ -12741,6 +12741,7 @@
   "72ae9b5f92d3f14a": "Les hooks Git ne s’exécutent pas pour les commits et les pushs effectués ici. Ils s’exécutent dans les VM.",
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "Ce fournisseur ne peut pas exécuter de fils en VM.",
+  "3b672bfcbed97715": "La VM de ce fil est configurée pour son premier agent. Démarrez un nouveau fil pour en utiliser un autre.",
   "48f1d2eac7fb8ae5": "Les discussions annexes ne sont pas disponibles dans les fils en VM.",
   "6453818a2c0bcb7d": "Téléchargement de l’image de la VM",
   "64e4a0806412ad7b": "Installation de la VM du projet en cours",

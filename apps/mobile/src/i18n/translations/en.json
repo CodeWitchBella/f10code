@@ -7411,6 +7411,8 @@
   "a4ba41c9cc20bc79": ["Include ", ["commits", "plural", { "one": [["commits"], " unpushed commit"], "other": [["commits"], " unpushed commits"] }], " from ", ["branch"]],
   "2fa4324d4b5e743f": ["Include ", ["files", "plural", { "one": [["files"], " uncommitted file"], "other": [["files"], " uncommitted files"] }], " from ", ["branch"]],
   "923beb8aeec51bde": ["Include ", ["commits", "plural", { "one": [["commits"], " unpushed commit"], "other": [["commits"], " unpushed commits"] }], " and ", ["files", "plural", { "one": [["files"], " uncommitted file"], "other": [["files"], " uncommitted files"] }], " from ", ["branch"]],
+  "4cef0bfb73206bb3": "This provider can't run VM threads.",
+  "3b672bfcbed97715": "This thread's VM is set up for its first agent. Start a new thread to use another one.",
   "55f8c16d1afad806": "The commits are pushed when the agent pushes its branch.",
   "f2dc2c9bd24f25d9": "Tasks at once",
   "8b7b8646ef069704": "Task starts per hour",

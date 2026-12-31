@@ -3,8 +3,9 @@ import {
   isManagedDriverAllowed,
   type ManagedPolicySummary,
 } from "@t3tools/contracts/managedPolicy";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ServerConfig } from "@t3tools/contracts/server";
+import { isVmDriver } from "@t3tools/contracts/vm";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -22,21 +23,16 @@ const managedPolicyAtomFamily = Atom.family((environmentId: EnvironmentId) =>
   ).pipe(Atom.withLabel(`web-managed-policy:${environmentId}`)),
 );
 
-const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
-
 type DriverRules = Pick<ServerConfig, "managedPolicy"> | null | undefined;
-
-// Claude is the one agent VM threads run.
-const isVmBlocked = (driver: ProviderDriverKind) => driver !== CLAUDE_DRIVER_KIND;
 
 /** Whether an environment offers `driver`: its policy allows it and it can run there. */
 export function isDriverOffered(config: DriverRules, driver: ProviderDriverKind): boolean {
-  return isManagedDriverAllowed(config?.managedPolicy, driver) && !isVmBlocked(driver);
+  return isManagedDriverAllowed(config?.managedPolicy, driver) && isVmDriver(driver);
 }
 
 /** Whether `driver` is ruled out only because VMs can't run it. One the policy disallows is left unmentioned. */
 export function isDriverUnsupported(config: DriverRules, driver: ProviderDriverKind): boolean {
-  return isManagedDriverAllowed(config?.managedPolicy, driver) && isVmBlocked(driver);
+  return isManagedDriverAllowed(config?.managedPolicy, driver) && !isVmDriver(driver);
 }
 
 /** The policy an environment's administrator applies, or undefined when it is unmanaged. */

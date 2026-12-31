@@ -1,3 +1,4 @@
+import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
 import { vmOnlyWorkspaceLabel } from "@t3tools/client-runtime/agents-unavailable";
 import { useAtomValue } from "@effect/atom-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
@@ -581,13 +582,22 @@ function ScheduledTaskEditor(props: {
     shownSelection?.model ??
     (modelOptions.length > 0 ? m(msg("Choose model")) : m(msg("No models available")));
 
+  const runtimeMode = instanceRuntimeMode(
+    draft.runtimeMode,
+    shownSelection?.instanceId,
+    config?.providers ?? [],
+  );
   const allowedRuntimeModes = RUNTIME_MODE_CHOICES.filter(
     (choice) =>
       managedRuntimeModeDenial(config?.managedPolicy, choice.mode) === undefined ||
-      choice.mode === draft.runtimeMode,
+      choice.mode === runtimeMode,
+  ).filter(
+    (choice) =>
+      instanceRuntimeMode(choice.mode, shownSelection?.instanceId, config?.providers ?? []) ===
+      choice.mode,
   );
   const effectiveRuntimeMode =
-    clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode;
+    clampManagedRuntimeMode(config?.managedPolicy, runtimeMode) ?? runtimeMode;
   const runtimeModeLabel =
     RUNTIME_MODE_CHOICES.find((choice) => choice.mode === effectiveRuntimeMode)?.label ??
     effectiveRuntimeMode;
@@ -723,6 +733,11 @@ function ScheduledTaskEditor(props: {
       );
       return;
     }
+    const currentRuntimeMode = instanceRuntimeMode(
+      currentDraft.runtimeMode,
+      currentDraft.modelSelection.instanceId,
+      config?.providers ?? [],
+    );
     const input: ScheduledTaskUpsertInput = {
       ...(task === null ? {} : { id: task.id, requireExisting: true }),
       title: currentDraft.title.trim(),
@@ -747,8 +762,7 @@ function ScheduledTaskEditor(props: {
         resolvedBranch: branch,
       }),
       runtimeMode:
-        clampManagedRuntimeMode(config?.managedPolicy, currentDraft.runtimeMode) ??
-        currentDraft.runtimeMode,
+        clampManagedRuntimeMode(config?.managedPolicy, currentRuntimeMode) ?? currentRuntimeMode,
       interactionMode: task?.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(offersGateScripts ? { gateScript: currentDraft.gateScript.trim() || null } : {}),
       creationSource: task?.creationSource ?? "mobile",

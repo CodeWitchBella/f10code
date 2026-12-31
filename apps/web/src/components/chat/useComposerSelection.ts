@@ -1,3 +1,4 @@
+import { vmThreadProviderDenial } from "@t3tools/client-runtime/vm-providers";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -6,7 +7,7 @@ import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -109,6 +110,10 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const hasStartedSession = activeRuntime !== null;
   const runtimeProviderInstanceId = activeRuntime?.providerInstanceId ?? null;
   const currentModelSelection = activeThread?.modelSelection ?? null;
+  const vmDenial = (instanceId: ProviderInstanceId) =>
+    activeThread
+      ? vmThreadProviderDenial(activeThread, instanceId, providerStatuses, messages)
+      : null;
   const getModelDisabledReason = makeModelDisabledReason(
     currentModelSelection
       ? {
@@ -119,7 +124,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         }
       : null,
     messages,
-    activeThread?.isolation === "vm" ? providerStatuses : null,
+    vmDenial,
   );
 
   const onProviderModelSelect = (
@@ -212,16 +217,19 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       entry?.driver,
       entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
     );
-    const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
-      {
-        hasStartedSession: activeRuntime !== null,
-        supportsProviderSwitchingViaHandoff,
-        currentModelSelection: activeThread.modelSelection,
-        currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
-        nextModelSelection,
-      },
-      messages,
-    );
+    const denial = vmDenial(instanceId);
+    const modelChangeBlockReason = denial
+      ? { title: messages(msg("Start a new chat to switch providers")), description: denial }
+      : getStartedThreadModelChangeBlockReason(
+          {
+            hasStartedSession: activeRuntime !== null,
+            supportsProviderSwitchingViaHandoff,
+            currentModelSelection: activeThread.modelSelection,
+            currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
+            nextModelSelection,
+          },
+          messages,
+        );
     if (modelChangeBlockReason) {
       toastManager.add({
         type: "warning",

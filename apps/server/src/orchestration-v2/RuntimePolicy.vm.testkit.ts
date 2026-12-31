@@ -1,4 +1,6 @@
 import { assert, it } from "@effect/vitest";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -71,6 +73,22 @@ it.layer(Layer.suspend(() => layerTest))("RuntimePolicyV2", (it) => {
       }),
   );
 });
+
+it.effect("refuses a VM thread's mode that the provider can't stand in for with a safer one", () =>
+  Effect.gen(function* () {
+    const inMode = (runtimeMode: RuntimeMode, supportedRuntimeModes?: ReadonlyArray<RuntimeMode>) =>
+      RuntimePolicy.refuseUnsupportedVmMode(runtimeMode, {
+        driver: ProviderDriverKind.make("codex"),
+        displayName: "Codex",
+        ...(supportedRuntimeModes ? { supportedRuntimeModes } : {}),
+      });
+    const refused = yield* inMode("approval-required", ["full-access"]).pipe(Effect.flip);
+    assert.include(refused.message, "Codex runs only with Full access in a VM thread.");
+    yield* inMode("full-access", ["full-access"]);
+    yield* inMode("auto", ["full-access", "approval-required"]);
+    yield* inMode("auto");
+  }),
+);
 
 it.effect("refuses every host thread's turn", () =>
   Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Effect from "effect/Effect";
@@ -402,7 +403,11 @@ export function useThreadComposerState(input: {
     [handoffSelection, providers, freshContext],
   );
   const pendingHandoff = useThreadStructureValue(selectedThreadDetailRef, selectPendingHandoff);
-  const runtimeMode = threadDraftSettings.runtimeMode ?? selectedThread?.runtimeMode ?? null;
+  const runtimeModeFor = (mode: RuntimeMode, model: ModelSelection | null) =>
+    instanceRuntimeMode(mode, model?.instanceId, providers ?? []);
+  const runtimeMode = selectedThread
+    ? runtimeModeFor(threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode, modelSelection)
+    : null;
   // Plan mode is not offered to users; every send runs in build mode.
   const interactionMode = selectedThread ? DEFAULT_PROVIDER_INTERACTION_MODE : null;
   const canSwitchThreadProvider = threadAllowsProviderSwitch({
@@ -833,7 +838,7 @@ export function useThreadComposerState(input: {
               ),
             },
             {
-              runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
+              runtimeMode: runtimeModeFor(draft.runtimeMode ?? thread.runtimeMode, modelSelection),
               modelSelection,
             },
           );
@@ -1000,7 +1005,7 @@ export function useThreadComposerState(input: {
       attachments,
       context: draft.context,
       modelSelection,
-      runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
+      runtimeMode: runtimeModeFor(draft.runtimeMode ?? thread.runtimeMode, modelSelection),
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       ...(compactBeforeSend
         ? { compactBeforeSend, dispatchMode: "queue" as const }
@@ -1109,7 +1114,7 @@ export function useThreadComposerState(input: {
       restoreToDraft: false,
       attachments: [],
       modelSelection,
-      runtimeMode: thread.runtimeMode,
+      runtimeMode: runtimeModeFor(thread.runtimeMode, modelSelection),
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       createdAt: metadata.createdAt,
     });

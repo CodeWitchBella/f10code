@@ -1,10 +1,14 @@
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { managedRuntimeModeCeilingMessage } from "@t3tools/contracts/managedPolicy";
+import {
+  managedRuntimeModeCeilingMessage,
+  RUNTIME_MODE_LABELS,
+} from "@t3tools/contracts/managedPolicy";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { isRuntimeModeAbove, RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import { vmThreadFolder } from "@t3tools/contracts/vm";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { isVmDriver, vmThreadFolder } from "@t3tools/contracts/vm";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -59,12 +63,50 @@ class RuntimePolicyVmUnsupportedError extends Schema.TaggedError<RuntimePolicyVm
   {
     threadId: ThreadId,
     providerInstanceId: ProviderInstanceId,
+    /** What is wrong with an agent that VMs do run. */
+    notReady: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
+    if (this.notReady !== undefined) {
+      return `Provider instance "${this.providerInstanceId}" is not ready (${this.notReady}). Set it up in Settings → Providers, then try again.`;
+    }
     return `This thread runs in a VM, and provider instance "${this.providerInstanceId}" cannot run there. Choose a provider that supports VM threads.`;
   }
 }
+
+/**
+ * A VM thread's turn would start in a mode that its provider doesn't have there, nor
+ * "approval-required", which other providers run in instead.
+ */
+export class RuntimePolicyVmModeError extends Schema.TaggedError<RuntimePolicyVmModeError>()(
+  "RuntimePolicyVmModeError",
+  {
+    provider: Schema.String,
+    supported: Schema.Array(RuntimeMode),
+  },
+) {
+  override get message(): string {
+    const modes = this.supported.map((mode) => RUNTIME_MODE_LABELS[mode]).join(" or ");
+    return `${this.provider} runs only with ${modes} in a VM thread. Choose that access for the thread, then try again.`;
+  }
+}
+
+/** Refuses a mode that `providerRuntimeMode` has nothing to step down to for. */
+export const refuseUnsupportedVmMode = (
+  runtimeMode: RuntimeMode,
+  provider: Pick<ServerProvider, "driver" | "displayName" | "supportedRuntimeModes">,
+) => {
+  const supported = provider.supportedRuntimeModes ?? [];
+  return supported.length === 0 || supported.includes(providerRuntimeMode(runtimeMode, supported))
+    ? Effect.void
+    : Effect.fail(
+        new RuntimePolicyVmModeError({
+          provider: provider.displayName ?? provider.driver,
+          supported,
+        }),
+      );
+};
 
 /** A host thread's turn: the server runs agents only in VMs. */
 export class RuntimePolicyHostThreadRefusedError extends Schema.TaggedError<RuntimePolicyHostThreadRefusedError>()(
@@ -80,6 +122,7 @@ export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,
   RuntimePolicyAboveCeilingError,
   RuntimePolicyVmUnsupportedError,
+  RuntimePolicyVmModeError,
   RuntimePolicyHostThreadRefusedError,
 ]);
 export type RuntimePolicyV2Error = typeof RuntimePolicyV2Error.Type;
@@ -169,8 +212,12 @@ const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(funct
     return yield* new RuntimePolicyVmUnsupportedError({
       threadId: input.thread.id,
       providerInstanceId: instanceId,
+      ...(snapshot?.message !== undefined && isVmDriver(snapshot.driver)
+        ? { notReady: snapshot.message }
+        : {}),
     });
   }
+  if (snapshot !== undefined) yield* refuseUnsupportedVmMode(input.thread.runtimeMode, snapshot);
   return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode: providerRuntimeMode(input.thread.runtimeMode, snapshot?.supportedRuntimeModes),
     interactionMode: input.thread.interactionMode,

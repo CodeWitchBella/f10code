@@ -6972,6 +6972,8 @@
   "a4ba41c9cc20bc79": ["包含 ", ["branch"], " 中的 ", ["commits", "plural", { "other": [["commits"], " 个未推送的提交"] }]],
   "2fa4324d4b5e743f": ["包含 ", ["branch"], " 中的 ", ["files", "plural", { "other": [["files"], " 个未提交的文件"] }]],
   "923beb8aeec51bde": ["包含 ", ["branch"], " 中的 ", ["commits", "plural", { "other": [["commits"], " 个未推送的提交"] }], "和 ", ["files", "plural", { "other": [["files"], " 个未提交的文件"] }]],
+  "4cef0bfb73206bb3": "此提供方无法运行虚拟机会话。",
+  "3b672bfcbed97715": "此会话的虚拟机是为其第一个智能体设置的。要使用其他智能体，请新建会话。",
   "55f8c16d1afad806": "智能体推送其分支时会推送这些提交。",
   "f2dc2c9bd24f25d9": "同时运行的任务",
   "8b7b8646ef069704": "每小时启动的任务数",

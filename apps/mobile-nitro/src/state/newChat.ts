@@ -1,3 +1,4 @@
+import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
 import { rememberModelOptions } from "@t3tools/client-runtime/model-option-memory";
@@ -431,11 +432,14 @@ export async function startNewChat(input: {
   if (modelSelection === null) {
     return { failure: mNow(msg("No model is available on this environment.")) };
   }
-  const runtimeMode =
+  const runtimeMode = instanceRuntimeMode(
     settings.runtimeMode !== undefined &&
-    managedRuntimeModeDenial(config?.managedPolicy, settings.runtimeMode) === undefined
+      managedRuntimeModeDenial(config?.managedPolicy, settings.runtimeMode) === undefined
       ? settings.runtimeMode
-      : defaultNewThreadRuntimeMode(config, project);
+      : defaultNewThreadRuntimeMode(config, project),
+    modelSelection.instanceId,
+    config?.providers ?? [],
+  );
   const canWorktree = input.isGitRepo !== false;
   const workspaceMode = canWorktree ? newChatWorkspaceMode(draft, config, project) : "local";
   const pullRequestReference = canWorktree ? draftPullRequestReference(draft) : undefined;

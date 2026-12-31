@@ -1582,19 +1582,26 @@ export const layer: Layer.Layer<
                 error,
                 message: error.message,
               }
-            : error._tag === "RuntimePolicyHostThreadRefusedError"
+            : error._tag === "RuntimePolicyVmModeError"
               ? {
-                  signal: "host-thread-refused",
-                  title: "This server runs agents only in VMs",
+                  signal: "vm-mode-unsupported",
+                  title: "This access doesn't work in a VM",
                   error,
                   message: error.message,
                 }
-              : {
-                  signal: "runtime-mode-above-ceiling",
-                  title: "Thread mode is above the policy limit",
-                  error,
-                  message: error.message,
-                },
+              : error._tag === "RuntimePolicyHostThreadRefusedError"
+                ? {
+                    signal: "host-thread-refused",
+                    title: "This server runs agents only in VMs",
+                    error,
+                    message: error.message,
+                  }
+                : {
+                    signal: "runtime-mode-above-ceiling",
+                    title: "Thread mode is above the policy limit",
+                    error,
+                    message: error.message,
+                  },
         );
         return;
       }

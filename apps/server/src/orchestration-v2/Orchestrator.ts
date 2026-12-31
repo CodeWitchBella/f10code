@@ -312,6 +312,7 @@ import {
 import { lateSteerFits } from "../vm/vmTaskStarts.ts";
 import { HOST_THREADS_REFUSED, HostThreads } from "../hostThreads.ts";
 import { holdsVmAccess, vmIdOf, vmMembers, vmRecordsBelow, withVmAccess } from "../vm/VmMembers.ts";
+import { vmProviderSwitchRefusal } from "../vm/VmProviderSwitch.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -6140,12 +6141,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         thread.isolation === "vm" &&
         command.modelSelection.instanceId !== thread.providerInstanceId
       ) {
-        yield* refuseOtherProviderInSharedVm(command, thread, command.modelSelection.instanceId);
+        yield* refuseOtherProviderInVm(command, thread, command.modelSelection.instanceId);
         // The runtime policy knows whether the new instance can run in this thread's VM.
         yield* runtimePolicy.resolve({ thread, modelSelection: command.modelSelection }).pipe(
           Effect.catchTags({
             RuntimePolicyResolveError: () => Effect.void,
             RuntimePolicyAboveCeilingError: () => Effect.void,
+            RuntimePolicyVmModeError: () => Effect.void,
           }),
           mapDispatchError(command),
         );
@@ -9048,23 +9050,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         )
       : Effect.succeed([]);
 
-  /** The guest's Claude and its credentials are one provider instance's, for all of a VM's threads. */
-  const refuseOtherProviderInSharedVm = Effect.fnUntraced(function* (
+  const refuseOtherProviderInVm = Effect.fnUntraced(function* (
     command: Pick<OrchestrationV2Command, "commandId" | "type">,
     thread: OrchestrationV2AppThread,
     instanceId: ProviderInstanceId,
   ) {
-    if (
-      instanceId === thread.providerInstanceId ||
-      (yield* vmMembersBesideNow(command, thread)).length === 0
-    ) {
-      return;
-    }
+    const cause = yield* vmProviderSwitchRefusal(thread, instanceId).pipe(
+      Effect.provideService(ProjectionStoreV2, projectionStore),
+      Effect.provideService(ProviderAdapterRegistryV2, providerAdapters),
+      mapDispatchError(command),
+    );
+    if (cause === undefined) return;
     return yield* new OrchestratorCommandRejectedError({
       commandId: command.commandId,
       commandType: command.type,
-      cause:
-        "Other threads work in this thread's VM, and they all use one provider instance. Keep this one, or start a new thread.",
+      cause,
     });
   });
 
@@ -9633,7 +9633,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = applyToProjection(projection, event);
     }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
-    yield* refuseOtherProviderInSharedVm(command, projection.thread, modelSelection.instanceId);
+    yield* refuseOtherProviderInVm(command, projection.thread, modelSelection.instanceId);
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -15515,7 +15515,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const modelSelection = command.modelSelection ?? queuedRunModelSelection(projection, queuedRun);
-    yield* refuseOtherProviderInSharedVm(command, projection.thread, modelSelection.instanceId);
+    yield* refuseOtherProviderInVm(command, projection.thread, modelSelection.instanceId);
     yield* ensureGoalCommandSupported(
       command,
       { text: command.text, attachments: command.attachments ?? queuedMessage.attachments },

@@ -8055,6 +8055,8 @@
   "a4ba41c9cc20bc79": [["commits", "plural", { "one": [["commits"], " nicht gepushten Commit"], "other": [["commits"], " nicht gepushte Commits"] }], " aus ", ["branch"], " übernehmen"],
   "2fa4324d4b5e743f": [["files", "plural", { "one": [["files"], " nicht committete Datei"], "other": [["files"], " nicht committete Dateien"] }], " aus ", ["branch"], " übernehmen"],
   "923beb8aeec51bde": [["commits", "plural", { "one": [["commits"], " nicht gepushten Commit"], "other": [["commits"], " nicht gepushte Commits"] }], " und ", ["files", "plural", { "one": [["files"], " nicht committete Datei"], "other": [["files"], " nicht committete Dateien"] }], " aus ", ["branch"], " übernehmen"],
+  "4cef0bfb73206bb3": "Dieser Anbieter kann keine VM-Threads ausführen.",
+  "3b672bfcbed97715": "Die VM dieses Threads ist für ihren ersten Agent eingerichtet. Starte einen neuen Thread, um einen anderen zu verwenden.",
   "55f8c16d1afad806": "Die Commits werden gepusht, wenn der Agent seinen Branch pusht.",
   "f2dc2c9bd24f25d9": "Aufgaben gleichzeitig",
   "8b7b8646ef069704": "Aufgabenstarts pro Stunde",

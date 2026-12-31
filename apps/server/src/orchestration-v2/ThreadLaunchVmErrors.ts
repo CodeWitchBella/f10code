@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 
 import { agentsUnavailableMessage } from "../vm/agentsUnavailable.ts";
 import { VmLocalChangesError } from "../vm/VmLocalChanges.ts";
+import { RuntimePolicyVmModeError } from "./RuntimePolicy.ts";
 
 // A VM launch this server cannot start fails with one of these rather than fall back to the host.
 
@@ -131,6 +132,7 @@ export const ThreadLaunchVmError = Schema.Union([
   ThreadLaunchVmBranchMissingError,
   ThreadLaunchVmProviderNotReadyError,
   ThreadLaunchVmProviderUnsupportedError,
+  RuntimePolicyVmModeError,
   VmLocalChangesError,
 ]);
 export type ThreadLaunchVmError = typeof ThreadLaunchVmError.Type;

@@ -8538,6 +8538,8 @@
     " z ",
     ["branch"]
   ],
+  "4cef0bfb73206bb3": "Ten dostawca nie może uruchamiać wątków VM.",
+  "3b672bfcbed97715": "VM tego wątku jest skonfigurowana dla jego pierwszego agenta. Aby użyć innego, zacznij nowy wątek.",
   "55f8c16d1afad806": "Commity zostaną wypchnięte, gdy agent wypchnie swoją gałąź.",
   "f2dc2c9bd24f25d9": "Zadania naraz",
   "8b7b8646ef069704": "Uruchomienia zadań na godzinę",

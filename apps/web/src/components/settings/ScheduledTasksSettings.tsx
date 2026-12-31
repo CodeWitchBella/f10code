@@ -1,3 +1,4 @@
+import { instanceRuntimeMode } from "@t3tools/client-runtime/vm-providers";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { useAtomValue } from "@effect/atom-react";
@@ -1917,6 +1918,7 @@ function ScheduledTaskEditorForm({
       branch: draft.branch,
       resolvedBranch: branch,
     });
+    const runtimeMode = instanceRuntimeMode(draft.runtimeMode, selection.instanceId, providers);
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
       title: draft.title.trim(),
@@ -1933,8 +1935,8 @@ function ScheduledTaskEditorForm({
       modelSelection: selection,
       // Tasks have no mode picker; a mode above the administrator's ceiling would fail every run.
       runtimeMode:
-        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, draft.runtimeMode) ??
-        draft.runtimeMode,
+        clampManagedRuntimeMode(environment?.serverConfig?.managedPolicy, runtimeMode) ??
+        runtimeMode,
       interactionMode: draft.interactionMode,
       ...(draft.threadId ? {} : vmAccessInput(draft.vmAccess, selectedProjectId, task)),
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),

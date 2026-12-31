@@ -12933,6 +12933,7 @@
   "72ae9b5f92d3f14a": "Git-Hooks laufen nicht bei Commits und Pushes, die du hier machst. In VMs laufen sie.",
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "Dieser Anbieter kann keine VM-Threads ausführen.",
+  "3b672bfcbed97715": "Die VM dieses Threads ist für ihren ersten Agent eingerichtet. Starte einen neuen Thread, um einen anderen zu verwenden.",
   "48f1d2eac7fb8ae5": "Nebenchats sind in VM-Threads nicht verfügbar.",
   "6453818a2c0bcb7d": "VM-Image wird heruntergeladen",
   "64e4a0806412ad7b": "VM-Einrichtung des Projekts läuft",

@@ -7859,6 +7859,8 @@
   "a4ba41c9cc20bc79": ["Incluir ", ["commits", "plural", { "one": [["commits"], " commit sem push"], "other": [["commits"], " commits sem push"] }], " de ", ["branch"]],
   "2fa4324d4b5e743f": ["Incluir ", ["files", "plural", { "one": [["files"], " arquivo sem commit"], "other": [["files"], " arquivos sem commit"] }], " de ", ["branch"]],
   "923beb8aeec51bde": ["Incluir ", ["commits", "plural", { "one": [["commits"], " commit sem push"], "other": [["commits"], " commits sem push"] }], " e ", ["files", "plural", { "one": [["files"], " arquivo sem commit"], "other": [["files"], " arquivos sem commit"] }], " de ", ["branch"]],
+  "4cef0bfb73206bb3": "Este provedor não pode executar threads em VM.",
+  "3b672bfcbed97715": "A VM desta thread está configurada para o primeiro agente dela. Inicie uma nova thread para usar outro.",
   "55f8c16d1afad806": "Os commits são enviados quando o agente faz push do branch dele.",
   "f2dc2c9bd24f25d9": "Tarefas ao mesmo tempo",
   "8b7b8646ef069704": "Inícios de tarefas por hora",

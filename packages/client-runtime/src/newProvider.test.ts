@@ -91,7 +91,7 @@ describe("new provider", () => {
   it("adds an agent only where its download worked", async () => {
     const mac = environment("mac");
     const mini = environment("mini");
-    const [registry] = newProviderOptions([mac, mini]).agents;
+    const [registry] = newProviderOptions([mac, mini], () => true).agents;
     let form = chooseNewProvider(newProviderForm([mac, mini]), registry!, uuid);
     form = toggleNewProviderEnvironment(form, mac.environmentId);
     form = toggleNewProviderEnvironment(form, mini.environmentId);
@@ -184,7 +184,7 @@ describe("new provider", () => {
 
   it("keeps a command's variables as typed and sends them once they are right", () => {
     const mac = environment("mac");
-    const [, manual] = newProviderOptions([mac]).agents;
+    const [, manual] = newProviderOptions([mac], () => true).agents;
     let form = chooseNewProvider(newProviderForm([mac]), manual!, uuid);
     form = updateNewProvider(form, { label: "Dash", config: { source: "local" } });
     expect(view(form, mac).problems).toEqual(["config.commandPath"]);

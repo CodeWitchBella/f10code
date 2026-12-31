@@ -1,3 +1,4 @@
+import { vmThreadProviderDenial } from "@t3tools/client-runtime/vm-providers";
 import {
   getPromptControlledTraits,
   getTraitSelectChange,
@@ -339,6 +340,8 @@ type ThreadSettingsSessionProps = {
   readonly reportedModelSelection?: ModelSelection | null;
   readonly onSelectModel: (option: ModelOption) => void;
   readonly onClose: () => void;
+  /** Why the thread can't use a provider instance. */
+  readonly modelDenial?: (instanceId: ProviderInstanceId) => string | null;
   readonly restoreSelection?: (selection: ModelSelection) => ModelSelection;
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
@@ -601,6 +604,11 @@ function ThreadSettingsSessionProvider(
         gt`Model unavailable`,
         gt`Set up this provider on web or desktop, or select another model.`,
       );
+      return;
+    }
+    const denial = selection && props.modelDenial?.(selection.selection.instanceId);
+    if (denial) {
+      Dialog.alert(gt`Model unavailable`, denial);
       return;
     }
     void Haptics.selectionAsync();
@@ -1391,6 +1399,9 @@ export function ExistingThreadSettingsRouteScreen({
         updateModelSelection(selection);
       }}
       restoreSelection={withRememberedModelOptions}
+      modelDenial={(instanceId) =>
+        vmThreadProviderDenial(selectedThread, instanceId, serverConfig?.providers ?? [], m)
+      }
       onUpdateOptionSelections={(options) => {
         const selection = { ...modelSelection, options };
         rememberModelOptions(selection);

@@ -12423,6 +12423,7 @@
   "72ae9b5f92d3f14a": "Git-hookar körs inte för commits och pushar du gör här. De körs i VM:ar.",
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "Den här leverantören kan inte köra VM-trådar.",
+  "3b672bfcbed97715": "Den här trådens VM är konfigurerad för sin första agent. Starta en ny tråd för att använda en annan.",
   "48f1d2eac7fb8ae5": "Sidochattar är inte tillgängliga i VM-trådar.",
   "6453818a2c0bcb7d": "Laddar ned VM-avbildningen",
   "64e4a0806412ad7b": "Kör projektets VM-installation",

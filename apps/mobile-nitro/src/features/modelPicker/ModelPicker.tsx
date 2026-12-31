@@ -1,3 +1,4 @@
+import { instanceRuntimeMode, vmThreadProviderDenial } from "@t3tools/client-runtime/vm-providers";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   withRememberedModelOptions,
@@ -14,6 +15,7 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import { managedRuntimeModeDenial } from "@t3tools/contracts/managedPolicy";
 import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
@@ -30,6 +32,7 @@ import {
 import { T3UIKit } from "app-t3uikit";
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 import {
   createContext,
   Fragment,
@@ -78,6 +81,7 @@ import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { alert } from "../../ui/uikit.ts";
 import {
   buildModelOptions,
   findModelOption,
@@ -157,10 +161,18 @@ export function useThreadPicks(ref: ThreadRef | null) {
     /** The model saved on the thread, whatever the composer has picked since. */
     stored: shell?.modelSelection ?? null,
     current,
-    runtimeMode:
+    /** Why the thread can't use a provider instance. */
+    denial: (instanceId: ProviderInstanceId, resolve: M) =>
+      shell === null
+        ? null
+        : vmThreadProviderDenial(shell, instanceId, config?.providers ?? [], resolve),
+    runtimeMode: instanceRuntimeMode(
       settings.runtimeMode ??
-      shell?.runtimeMode ??
-      (draftProjectId ? defaultNewThreadRuntimeMode(config, project) : "full-access"),
+        shell?.runtimeMode ??
+        (draftProjectId ? defaultNewThreadRuntimeMode(config, project) : "full-access"),
+      selection?.instanceId,
+      config?.providers ?? [],
+    ),
   };
 }
 const lastModelSelectionOf = (preferences: Preferences) => preferences.lastModelSelection;
@@ -788,6 +800,13 @@ function ModelPickerContent() {
       selectModel: (key) => {
         const option = options.find((candidate) => candidate.key === key);
         if (!option || target === null) return;
+        const denial = isDraftTarget(target)
+          ? null
+          : threadPicks.denial(option.selection.instanceId, m);
+        if (denial !== null) {
+          alert(m(msg("Model unavailable")), denial);
+          return;
+        }
         if (key !== current?.key) {
           applySelection(isDraftTarget(target) ? option.selection : restoreOptions(option));
         }

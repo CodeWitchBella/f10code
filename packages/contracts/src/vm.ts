@@ -9,6 +9,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
+import { ProviderDriverKind } from "./providerInstance.ts";
 
 const VmVcpuCount = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }));
 const VmMemoryMib = Schema.Int.check(Schema.isBetween({ minimum: 512, maximum: 1_048_576 }));
@@ -894,6 +895,12 @@ export type VmAvailability = typeof VmAvailability.Type;
  */
 export const VmId = TrimmedNonEmptyString.pipe(Schema.brand("VmId"));
 export type VmId = typeof VmId.Type;
+
+/** The agents that VMs run. The server lists every other one as unavailable, and clients offer none. */
+export const VM_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set([
+  ProviderDriverKind.make("claudeAgent"),
+]);
+export const isVmDriver = (driver: ProviderDriverKind) => VM_DRIVERS.has(driver);
 
 /** The VM a VM thread works in. */
 export const threadVmId = (thread: {

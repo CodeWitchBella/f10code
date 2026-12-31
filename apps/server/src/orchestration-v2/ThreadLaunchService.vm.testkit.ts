@@ -513,12 +513,12 @@ it.effect.each([
       providers: [
         {
           instanceId: modelSelection.instanceId,
-          driver: "codex",
+          driver: "cursor",
           enabled: true,
           installed: false,
           status: "error",
           auth: { status: "unknown" },
-          message: "Codex CLI is not installed.",
+          message: "Cursor CLI is not installed.",
         } as ServerProvider,
       ],
     },

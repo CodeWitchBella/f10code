@@ -13509,6 +13509,7 @@
   "72ae9b5f92d3f14a": "Hooki Gita nie uruchamiają się przy commitach i pushach robionych tutaj. Uruchamiają się w maszynach wirtualnych.",
   "fcf0e95b35573821": "VM",
   "4cef0bfb73206bb3": "Ten dostawca nie może uruchamiać wątków VM.",
+  "3b672bfcbed97715": "VM tego wątku jest skonfigurowana dla jego pierwszego agenta. Aby użyć innego, zacznij nowy wątek.",
   "48f1d2eac7fb8ae5": "Czaty boczne nie są dostępne w wątkach VM.",
   "6453818a2c0bcb7d": "Pobieranie obrazu VM",
   "64e4a0806412ad7b": "Trwa konfiguracja VM projektu",

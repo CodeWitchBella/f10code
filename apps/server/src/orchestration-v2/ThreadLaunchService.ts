@@ -37,7 +37,7 @@ import type {
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { type VmAccessChange, VmId } from "@t3tools/contracts/vm";
+import { isVmDriver, type VmAccessChange, VmId } from "@t3tools/contracts/vm";
 import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   TaskFolderError,
@@ -109,11 +109,13 @@ import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { VmBranches } from "../vm/VmBranches.ts";
 import { VmLocalChangesError } from "../vm/VmLocalChanges.ts";
 import { HostThreads } from "../hostThreads.ts";
+import { refuseUnsupportedVmMode } from "./RuntimePolicy.ts";
 
-// Only Claude runs in a VM. When it can't run at all, the launch says why rather than that it
-// can't run in a VM; any other provider is unsupported, set up or not.
+// When an agent that VMs run can't run at all, the launch says why rather than that it can't run in
+// a VM; any other provider is unsupported, set up or not.
 const vmProviderNotReady = (provider: ServerProvider | undefined): provider is ServerProvider =>
-  provider?.driver === "claudeAgent" &&
+  provider !== undefined &&
+  isVmDriver(provider.driver) &&
   (!provider.enabled ||
     !provider.installed ||
     provider.status === "error" ||
@@ -368,6 +370,7 @@ export class ThreadLaunchService extends Context.Service<
       readonly projectId: ProjectId;
       readonly instanceId: ProviderInstanceId;
       readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+      readonly runtimeMode?: RuntimeMode;
       /** The branch comes from the project folder, so the remote needn't have it. */
       readonly fromFolder?: boolean;
       /** Skips the checks when this launch was already accepted, so its retry replays. */
@@ -810,7 +813,7 @@ const make = Effect.gen(function* () {
       const provider = yield* ProviderInstanceRegistry.checkedSnapshot(input.instanceId).pipe(
         Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providerInstances),
       );
-      if (provider?.supportsVmIsolation !== true) {
+      if (provider?.supportsVmIsolation !== true || vmProviderNotReady(provider)) {
         return yield* vmProviderNotReady(provider)
           ? new ThreadLaunchVmProviderNotReadyError({
               projectId,
@@ -821,6 +824,9 @@ const make = Effect.gen(function* () {
               projectId,
               providerInstanceId: input.instanceId,
             });
+      }
+      if (input.runtimeMode !== undefined) {
+        yield* refuseUnsupportedVmMode(input.runtimeMode, provider);
       }
       if (strategy.type === "root" && project !== undefined) {
         const branch = yield* launchBranch(strategy, project.workspaceRoot);
@@ -1977,6 +1983,7 @@ const make = Effect.gen(function* () {
       const requestedStrategy = yield* resolveWorkspaceIsolation({
         projectId: request.projectId,
         instanceId: request.modelSelection.instanceId,
+        runtimeMode: request.runtimeMode,
         workspaceStrategy: launchFromFolder(request.workspaceStrategy, localChanges),
         fromFolder: localChanges !== undefined,
         commandId: request.commandId,
