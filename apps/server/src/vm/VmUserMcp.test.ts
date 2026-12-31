@@ -234,6 +234,14 @@ describe("VmUserMcp", () => {
         assert.notEqual(reconnectedPid, b.pid);
 
         // Nothing starts for a start the SDK would refuse, and a guest can't start it in a loop.
+        const kept: Array<string> = [];
+        const end = (session: string) =>
+          Effect.promise(() =>
+            fetch(`${origin}/${threadB}/fixture`, {
+              method: "DELETE",
+              headers: { "mcp-session-id": session, "mcp-protocol-version": "2025-06-18" },
+            }).then((response) => response.body?.cancel()),
+          );
         const initialize = (accept: string) =>
           Effect.promise(() =>
             fetch(`${origin}/${threadB}/fixture`, {
@@ -251,17 +259,25 @@ describe("VmUserMcp", () => {
               }),
             }).then(async (response) => {
               await response.body?.cancel();
+              const session = response.headers.get("mcp-session-id");
+              if (session !== null) kept.push(session);
               return response.status;
             }),
           );
         assert.equal(yield* initialize("application/json"), 400);
-        const statuses = yield* Effect.forEach(Array.from({ length: 29 }), () =>
-          initialize("application/json, text/event-stream"),
-        );
-        // Two starts so far: the first connection and the reconnection.
-        // The session with an open request outlived all of these, which can't pile up beside it.
+        const start = initialize("application/json, text/event-stream");
+        // The 17th session is refused, rather than given the place of one that is in use.
+        const beside16 = yield* Effect.replicateEffect(start, 16);
+        assert.deepEqual(beside16, [...Array.from({ length: 15 }, () => 200), 429]);
         assert.equal((yield* whoami(reconnected)).pid, reconnectedPid);
-        assert.deepEqual(statuses, [...Array.from({ length: 28 }, () => 200), 429]);
+        yield* Effect.forEach(kept.splice(0), end);
+        // 17 starts so far, with the first connection and the reconnection.
+        const statuses = yield* Effect.replicateEffect(
+          Effect.tap(start, () => Effect.forEach(kept.splice(0), end)),
+          14,
+        );
+        assert.deepEqual(statuses, [...Array.from({ length: 13 }, () => 200), 429]);
+        assert.equal((yield* whoami(reconnected)).pid, reconnectedPid);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

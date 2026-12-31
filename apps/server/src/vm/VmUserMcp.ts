@@ -50,8 +50,8 @@ interface Bridge {
     response: NodeHttp.ServerResponse,
     body: unknown,
   ) => Promise<void>;
-  /** When it last had a request open; now, while it has one. A client keeps one open to listen. */
-  readonly usedAt: () => number;
+  /** Whether its client is gone: it has no request open, and hasn't had one for a while. */
+  readonly isOver: (now: number) => boolean;
   /** Ends the session and signals the process group; it doesn't wait for them to exit. */
   readonly close: () => void;
   /** Kills what is left of the process group at once. */
@@ -82,14 +82,17 @@ const jsonRpcError = (code: number, message: string) =>
 // What the spec has a server answer for a session it doesn't know; the client starts a new one.
 const SESSION_NOT_FOUND = jsonRpcError(-32001, "Session not found");
 const INVALID_INITIALIZE = jsonRpcError(-32600, "Invalid initialize request");
+const TOO_MANY_SESSIONS = jsonRpcError(-32000, "Too many sessions of this MCP server are in use");
 const TOO_MANY_STARTS = jsonRpcError(-32000, "This MCP server was started too often; try later");
 
 /** How many times a guest may start one server within `START_WINDOW_MS`. */
 const STARTS_PER_WINDOW = 30;
 /** Codex has a session for each of its subagents, and short ones of its own beside a turn. */
-const MAX_SESSIONS = 8;
+const MAX_SESSIONS = 16;
 /** A session without a request for this long is over: its agent ended, and couldn't say so. */
 const UNUSED_AFTER_MS = 10_000;
+/** One whose client kept a request open to listen, and didn't open it again, is over sooner. */
+const UNHEARD_AFTER_MS = 2_000;
 const START_WINDOW_MS = 60_000;
 const KILL_AFTER_MS = 2_000;
 const STDERR_TAIL = 4_096;
@@ -163,6 +166,7 @@ const openBridge = async (input: {
   const sessionId = NodeCrypto.randomUUID();
   const http = new StreamableHTTPServerTransport({ sessionIdGenerator: () => sessionId });
   let requests = 0;
+  let listened = false;
   let usedAt = input.now();
   let closed = false;
   const close = () => {
@@ -202,13 +206,15 @@ const openBridge = async (input: {
     key: input.key,
     serve: (request, response, body) => {
       requests += 1;
+      listened ||= request.method === "GET";
       response.once("close", () => {
         requests -= 1;
         usedAt = input.now();
       });
       return http.handleRequest(request, response, body);
     },
-    usedAt: () => (requests > 0 ? input.now() : usedAt),
+    isOver: (now) =>
+      requests === 0 && now - usedAt > (listened ? UNHEARD_AFTER_MS : UNUSED_AFTER_MS),
     close,
     kill: () => signalGroup("SIGKILL"),
     exited,
@@ -272,12 +278,10 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
     sessions?.delete(bridge);
     if (sessions?.size === 0) bridges.delete(id);
   };
-  /** Ends sessions that nobody uses, and the one unused longest when there is no room for another. */
+  /** Ends the sessions that are over; whether there is room for another beside those in use. */
   const makeRoom = (threadId: ThreadId, name: string, now: number) => {
-    const sessions = sessionsOf(threadId, name).toSorted((a, b) => b.usedAt() - a.usedAt());
-    for (const [index, bridge] of sessions.entries()) {
-      if (index >= MAX_SESSIONS - 1 || now - bridge.usedAt() > UNUSED_AFTER_MS) bridge.close();
-    }
+    for (const bridge of sessionsOf(threadId, name)) if (bridge.isOver(now)) bridge.close();
+    return sessionsOf(threadId, name).length < MAX_SESSIONS;
   };
   // Every process not yet exited, closed ones included: shutdown must not leave them behind.
   const running = new Set<Bridge>();
@@ -332,7 +336,7 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
     return bridge;
   });
 
-  /** A new session: one start at a time, with the processes it takes the place of signalled first. */
+  /** A new session: one start at a time, with the processes of sessions that are over signalled first. */
   const start = Effect.fn("VmUserMcp.start")(function* (
     threadId: ThreadId,
     name: string,
@@ -343,9 +347,9 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         state.starts = state.starts.filter((at) => now - at < START_WINDOW_MS);
-        if (state.starts.length >= STARTS_PER_WINDOW) return "limited" as const;
+        if (state.starts.length >= STARTS_PER_WINDOW) return TOO_MANY_STARTS;
+        if (!makeRoom(threadId, name, now)) return TOO_MANY_SESSIONS;
         state.starts.push(now);
-        makeRoom(threadId, name, now);
         // A guest hanging up mid-start must not leave a process nobody tracks.
         return yield* Effect.uninterruptible(
           open(threadId, name, transport, transportKey(transport)),
@@ -367,7 +371,7 @@ export const make = Effect.fn("VmUserMcp.make")(function* (options: {
       const valid = yield* Effect.promise(() => validInitialize(input.request, input.body));
       if (!valid) return yield* answerJson(input.response, 400, INVALID_INITIALIZE);
       const started = yield* start(threadId, name, transport);
-      if (started === "limited") return yield* answerJson(input.response, 429, TOO_MANY_STARTS);
+      if (typeof started === "string") return yield* answerJson(input.response, 429, started);
       bridge = started;
     } else if (bridge !== undefined && bridge.key !== transportKey(transport)) {
       bridge.close();
