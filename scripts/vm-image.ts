@@ -13,6 +13,7 @@ import {
   imageDirectoryFor,
   staleGuestImageFiles,
   pinnedHostFile,
+  VM_ROOTFS_BASE_URL,
 } from "@t3tools/vm-firecracker/image";
 import { publishedVmHostFileName, VM_HOST_FILE_NAMES } from "@t3tools/host-files/manifest";
 import { buildGuestAgent } from "@t3tools/vm-firecracker/agent";
@@ -53,10 +54,22 @@ class VmImageToolMissingError extends Schema.TaggedError<VmImageToolMissingError
   }
 }
 
+/** What a download takes from a manifest of scripts/f10-vm-rootfs.ts. */
+const decodeRootfsManifest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      inputsHash: Schema.String,
+      rootfs: Schema.Struct({ sha256: Schema.String, size: Schema.Number }),
+      compressed: Schema.Struct({ size: Schema.Number }),
+    }),
+  ),
+);
+
 // Rebuilds only what changed; `--force` rebuilds every file.
 const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   readonly baseDir: Option.Option<string>;
   readonly force: boolean;
+  readonly rootfsManifest: Option.Option<string>;
 }) {
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
@@ -93,9 +106,13 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   }
   yield* Console.log(`Building the VM image in ${directory}`);
   const files = input.force ? GUEST_IMAGE_FILES : yield* staleGuestImageFiles(directory, inputs);
-  const found = files.includes("rootfs.ext4")
-    ? yield* findGuestImageBuildTools(env.PATH)
-    : undefined;
+  const manifest = Option.isNone(input.rootfsManifest)
+    ? undefined
+    : yield* decodeRootfsManifest(yield* fs.readFileString(input.rootfsManifest.value));
+  const found =
+    files.includes("rootfs.ext4") && manifest === undefined
+      ? yield* findGuestImageBuildTools(env.PATH)
+      : undefined;
   if (found !== undefined && "missing" in found) {
     return yield* new VmImageToolMissingError({ tool: found.missing });
   }
@@ -105,11 +122,22 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     inputs,
     sources,
     hostFiles: host.files,
-    rootfs: found && {
-      build: found.tools,
-      // Set, it clamps the image's timestamps as CI's build does (scripts/f10-vm-rootfs.ts).
-      sourceDateEpoch: env.SOURCE_DATE_EPOCH ? Number(env.SOURCE_DATE_EPOCH) : undefined,
-    },
+    rootfs:
+      manifest === undefined
+        ? found && {
+            build: found.tools,
+            // Set, it clamps the image's timestamps as CI's build does (scripts/f10-vm-rootfs.ts).
+            sourceDateEpoch: env.SOURCE_DATE_EPOCH ? Number(env.SOURCE_DATE_EPOCH) : undefined,
+          }
+        : {
+            download: {
+              inputsHash: manifest.inputsHash,
+              sha256: manifest.rootfs.sha256,
+              size: manifest.rootfs.size,
+              downloadSize: manifest.compressed.size,
+            },
+            baseUrl: VM_ROOTFS_BASE_URL,
+          },
     output,
   });
   yield* Console.log(`VM image ready in ${directory}`);
@@ -128,6 +156,12 @@ const command = Command.make(
     force: Flag.Boolean("force").pipe(
       Flag.withDescription("Rebuild every file."),
       Flag.withDefault(false),
+    ),
+    rootfsManifest: Flag.String("rootfs-manifest").pipe(
+      Flag.withDescription(
+        "Download the root filesystem CI published for these sources instead of building it: its manifest, from `scripts/f10-manifest.sh fetch-rootfs`.",
+      ),
+      Flag.optional,
     ),
   },
   buildVmImage,
