@@ -531,23 +531,27 @@ export const openDetachable = Effect.fn("GuestAgent.openDetachable")(function* (
   yield* carry(first, firstScope);
 
   // Detached first: a write that a silent guest doesn't take would keep the lock.
-  const lose = detach.pipe(
-    Effect.andThen(detach.pipe(Effect.andThen(finish(lost)), lock.withPermit)),
-  );
+  const loseAfter = (last: Effect.Effect<void>) =>
+    detach.pipe(
+      Effect.andThen(
+        last.pipe(Effect.andThen(detach), Effect.andThen(finish(lost)), lock.withPermit),
+      ),
+    );
+  const lose = loseAfter(Effect.void);
   // Also when its program stopped reading: then the guest doesn't take this either, and waiting on
   // would hold the VM.
+  const atMostGrace = (effect: Effect.Effect<void, GuestAgentError>) =>
+    effect.pipe(Effect.interruptible, Effect.timeout(CLOSE_GRACE), Effect.ignore);
+  const endSession = Effect.gen(function* () {
+    const connection = current?.connection;
+    if (connection !== undefined && !(yield* Deferred.isDone(exit))) {
+      yield* connection.send(Kind.end);
+    }
+  });
+  // Again once the lock is free: a reattach that had it may have connected the program meanwhile.
   yield* Effect.addFinalizer(() =>
-    Effect.gen(function* () {
-      const connection = current?.connection;
-      if (connection !== undefined && !(yield* Deferred.isDone(exit))) {
-        yield* connection.send(Kind.end);
-      }
-    }).pipe(
-      lock.withPermit,
-      Effect.interruptible,
-      Effect.timeout(CLOSE_GRACE),
-      Effect.ignore,
-      Effect.andThen(lose),
+    atMostGrace(endSession.pipe(lock.withPermit)).pipe(
+      Effect.andThen(loseAfter(atMostGrace(endSession))),
     ),
   );
 
