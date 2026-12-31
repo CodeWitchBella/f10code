@@ -114,6 +114,16 @@ export const vmMirrorDirectory = (
   vmId: VmId,
 ): string => path.join(baseDir, "vm", "mirrors", threadDirectoryName(vmId));
 
+const LOGIN_VM = "\0login\0";
+/**
+ * The VM that holds a provider instance's sign-in and runs only its agent. It is no thread's: the
+ * runtime hands it out through `loginVm` alone.
+ */
+export const loginVmId = (instanceId: string): VmId => VmId.make(LOGIN_VM + instanceId);
+/** The provider instance whose login VM this is; undefined for a thread's VM. */
+export const loginVmInstance = (vmId: VmId): string | undefined =>
+  vmId.startsWith(LOGIN_VM) ? vmId.slice(LOGIN_VM.length) : undefined;
+
 export interface VmCommand {
   /** Runs as the guest user `agent`. */
   readonly command: ReadonlyArray<string>;
@@ -487,6 +497,11 @@ export class VmRuntime extends Context.Reference<{
    */
   readonly ensure: (vmId: VmId, options?: VmEnsureOptions) => Effect.Effect<VmHandle, VmError>;
   /**
+   * Boots a provider instance's login VM, or reuses it. It has its own disk and program drive, and
+   * nothing of a project. It never hibernates: once no process holds it, it shuts down.
+   */
+  readonly loginVm: (instanceId: string) => Effect.Effect<VmHandle, VmError>;
+  /**
    * What a guest command printed, from a VM that runs already: it neither wakes one nor keeps it
    * from hibernating. Undefined without a running VM, and when the command failed, took longer than
    * two seconds or printed more than 1 MiB.
@@ -525,6 +540,7 @@ export class VmRuntime extends Context.Reference<{
   defaultValue: () => ({
     availability: Effect.succeed({ available: false, reason: "unsupported-platform" }),
     ensure: () => Effect.fail(notProvided),
+    loginVm: () => Effect.fail(notProvided),
     peek: () => Effect.undefined,
     stop: () => Effect.void,
     delete: () => Effect.void,

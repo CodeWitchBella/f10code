@@ -17,6 +17,11 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import { withGuestPaths } from "../../vm/VmAttachments.ts";
+import {
+  type AcpVmForeignToolError,
+  type makeLoginToolCalls,
+  WORK_SERVER,
+} from "./AcpVmLoginTools.ts";
 import { pickKeys } from "./CodexVmConfig.ts";
 
 const METHOD_NOT_FOUND = -32601;
@@ -93,12 +98,19 @@ const FREE_SHARED_UPDATES = 50;
 export interface GuestMcpServer {
   readonly name: string;
   readonly url: string;
+  readonly headers?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
 }
 
 interface AcpVmWireOptions {
   readonly threadId: ThreadId;
   /** Part of the ids of each session that this agent opens as a new one. No other agent has it. */
   readonly run: string;
+  /** For an agent in a login VM, which works in the thread's VM through T3 Code's tools. */
+  readonly login?: {
+    readonly calls: ReturnType<typeof makeLoginToolCalls>;
+    /** Ends what the tools still run, as nothing waits for it any more. */
+    readonly stopCalls: Effect.Effect<void>;
+  };
   /** Whether a thread's sessions are in the guest too, so that the agent can fork one. */
   readonly sharesGuest: (threadId: string) => Effect.Effect<boolean>;
   /** The thread's folder in the guest. */
@@ -124,8 +136,12 @@ const PROMPT_OPEN = "<t3_code_instructions>\n";
 const PROMPT_CLOSE = "\n</t3_code_instructions>\n\n<user_request>\n";
 const RUNTIME_OPEN = "<runtime_info>";
 
+const WORK_TOOLS_INSTRUCTIONS = `## The project
+
+The project is on another machine than you are. Only the tools of the MCP server \`${WORK_SERVER}\` reach it: they run commands there, and read, search and change its files. Paths in this conversation are paths on that machine. The folder you run in is empty and has nothing to do with the project.`;
+
 /** Upstream's instructions name tools and a terminal fallback that only the host has. */
-const guestInstructions = (text: string, hasTools: boolean) => {
+const guestInstructions = (text: string, hasTools: boolean, atLogin: boolean) => {
   if (text.startsWith(RUNTIME_OPEN)) {
     return text.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "");
   }
@@ -140,7 +156,10 @@ const guestInstructions = (text: string, hasTools: boolean) => {
     });
   const plan = modeOnly("plan");
   const mode = text.startsWith(PROMPT_OPEN + plan) ? plan : modeOnly("default");
-  const sections = hasTools ? codexVmOrchestrationSections(false) : [];
+  const sections = [
+    ...(atLogin ? [WORK_TOOLS_INSTRUCTIONS] : []),
+    ...(hasTools ? codexVmOrchestrationSections(false) : []),
+  ];
   return PROMPT_OPEN + [mode, ...sections].join("\n\n") + text.slice(end);
 };
 
@@ -154,10 +173,15 @@ const guestCapabilities = (capabilities: unknown) => ({
 });
 
 /** Undefined for a block that a guest can't take. */
-const guestBlock = (block: unknown, files: ReadonlyMap<string, string>, hasTools: boolean) => {
+const guestBlock = (
+  block: unknown,
+  files: ReadonlyMap<string, string>,
+  hasTools: boolean,
+  atLogin: boolean,
+) => {
   if (!Predicate.hasProperty(block, "type")) return undefined;
   if (block.type === "text" && Predicate.hasProperty(block, "text")) {
-    const text = guestInstructions(String(block.text), hasTools);
+    const text = guestInstructions(String(block.text), hasTools, atLogin);
     return { type: "text", text: withGuestPaths(text, files) };
   }
   return block.type === "image" || block.type === "audio"
@@ -315,6 +339,8 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
   const hostIds = makeHostIds(options.threadId, options.run);
   /** The client's requests that the agent hasn't answered. */
   const asked = new Map<string, string>();
+  const stopCalls = options.login?.stopCalls ?? Effect.void;
+  const calls = options.login?.calls;
   /** The agent's requests that the user hasn't answered. */
   const questions = new Set<string>();
   let takesHttp = false;
@@ -361,14 +387,16 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
       return {
         ...picked,
         cwd: options.cwd,
-        mcpServers: servers.map((server) => ({ type: "http", ...server, headers: [] })),
+        mcpServers: servers.map((server) => ({ type: "http", headers: [], ...server })),
       };
     }
     if (method === "session/prompt") {
       const { prompt } = params as Record<string, unknown>;
       const blocks = Array.isArray(prompt) ? prompt : [];
       const hasTools = takesHttp && (yield* options.mcpServers).length > 0;
-      const kept = blocks.flatMap((block) => guestBlock(block, options.files, hasTools) ?? []);
+      const kept = blocks.flatMap(
+        (block) => guestBlock(block, options.files, hasTools, options.login !== undefined) ?? [],
+      );
       return kept.length === blocks.length ? { ...picked, prompt: kept } : undefined;
     }
     return picked;
@@ -407,6 +435,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         return { ...(id === undefined ? NOTHING : { back }), holds: false };
       }
       if (id !== undefined) asked.set(String(id), method);
+      if (method === "session/cancel") yield* stopCalls;
       return {
         on: message({ ...(id === undefined ? {} : { id }), method, params: allowed }),
         holds: HOLDS_VM.has(method),
@@ -416,7 +445,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
     /** From the agent. Fails on what no agent sends. */
     toHost: Effect.fnUntraced(function* (
       text: string,
-    ): Effect.fn.Return<Passed, PlatformError.PlatformError> {
+    ): Effect.fn.Return<Passed, PlatformError.PlatformError | AcpVmForeignToolError> {
       if (text.trim() === "") return NOTHING;
       const said = Option.getOrUndefined(decode(text));
       if (!Predicate.isObject(said) || Array.isArray(said)) {
@@ -432,6 +461,10 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         const request = asked.get(String(id));
         if (request === undefined) return NOTHING;
         asked.delete(String(id));
+        // A message that steers a turn is a prompt beside the first.
+        if (request === "session/prompt" && ![...asked.values()].includes(request)) {
+          yield* stopCalls;
+        }
         if (SETS_UP.has(request) && text.length > MAX_SHARED_CHARS) {
           return yield* protocolError("The agent in this VM sent a list that is too long.");
         }
@@ -459,8 +492,9 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         if (questions.has(key) || questions.size >= MAX_OPEN_QUESTIONS) {
           return refuse(REFUSED, "Too many questions are waiting for an answer.");
         }
+        const shown = calls === undefined ? params : yield* calls.question(params);
         questions.add(key);
-        return { on: message({ id, method, params: hostIds.question(params) }) };
+        return { on: message({ id, method, params: hostIds.question(shown) }) };
       }
       if (method !== "session/update") {
         // Only at each doubling, since an agent can cause as many as it likes.
@@ -485,7 +519,9 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
         sharedUpdates += 1;
         if (sharedUpdates > FREE_SHARED_UPDATES) yield* Effect.sleep("250 millis");
       }
-      return { on: message({ method, params: hostIds.update(params) }) };
+      const shown = calls === undefined ? params : yield* calls.update(params);
+      if (shown === undefined) return NOTHING;
+      return { on: message({ method, params: hostIds.update(shown) }) };
     }),
   };
 };

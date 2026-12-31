@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
- * `vp run vm:prove:acp`: ACP agents in VM threads of a throwaway server, which alone allows them.
- * Upstream's scripted agent (`dev-replay-agent.ts`) shows that its registry adapter works with an
- * agent in a guest. `acp-agent.mjs`, which does as told, shows where the agent runs, what it is told
- * and what a hostile one can do. No agent signs in or asks a model. Exits like `vm:prove --strict`.
+ * `vp run vm:prove:acp`: ACP agents in VMs of a throwaway server, which alone allows them. Upstream's
+ * scripted agent (`dev-replay-agent.ts`) shows that its adapter works with one in a guest, and
+ * `acp-agent.mjs` what an agent can do there. No agent signs in. Exits like `vm:prove --strict`.
  */
 import * as NodeSqlite from "node:sqlite";
 
@@ -46,6 +45,14 @@ import {
   startServer,
   VM_PROVE_ECHO_TEXT,
 } from "../vm-prove.ts";
+import {
+  LOGIN,
+  LOGIN_HOST,
+  OTHER_LOGIN,
+  proveLogin,
+  proveLoginRestart,
+  THREAD_HOST,
+} from "./acp-login.ts";
 import { allowInVms, ECHO_SERVER, LATE_SERVER } from "./codex-parity.ts";
 import { needleFor } from "./guest-probe.ts";
 import {
@@ -155,6 +162,24 @@ const prove = Effect.fn("vmProve.acp")(function* (
   });
   const inWorkspace = (...args: ReadonlyArray<string>) =>
     instance({ source: "local", commandPath: "node", commandArgs: args });
+  const agentScript = yield* path.fromFileUrl(new URL("./acp-agent.mjs", import.meta.url));
+  const atLogin = instance({
+    source: "local",
+    commandPath: "node",
+    commandArgs: ["/opt/claude/acp-agent.mjs", "--login"],
+  });
+  const marker = `vm-prove-login-marker-${yield* randomId}`;
+  // A VM links its drives, so they have to be on its file system.
+  const drive = path.join(base, "vm", "vm-prove-agent.squashfs");
+  const driveFiles = path.join(temp, "drive");
+  yield* fs.makeDirectory(driveFiles);
+  yield* fs.makeDirectory(path.dirname(drive), { recursive: true });
+  yield* fs.copyFile(agentScript, path.join(driveFiles, "acp-agent.mjs"));
+  yield* fs.writeFileString(path.join(driveFiles, "marker"), marker);
+  yield* exec("mksquashfs", [driveFiles, drive, "-quiet", "-no-progress", "-all-root"], {
+    env: { PATH: env.PATH },
+  });
+  yield* fs.chmod(drive, 0o444);
   yield* fs.makeDirectory(path.join(base, "userdata"), { recursive: true, mode: 0o700 });
   yield* fs.writeFileString(
     path.join(base, "userdata", "settings.json"),
@@ -164,11 +189,14 @@ const prove = Effect.fn("vmProve.acp")(function* (
         [COUNTING]: inWorkspace(`${VM_GUEST_WORKSPACE}/acp-agent.mjs`, "--count"),
         [REPLAY]: inWorkspace(`${VM_GUEST_WORKSPACE}/${REPLAY_SCRIPT}`),
         [REPLAY_V2]: inWorkspace(`${VM_GUEST_WORKSPACE}/${REPLAY_SCRIPT}`, "--acp-v2"),
+        [LOGIN]: atLogin,
+        [OTHER_LOGIN]: atLogin,
         [REGISTRY]: instance({ source: "registry", agentId: "opencode" }),
         claudeAgent: { driver: "claudeAgent", enabled: false },
         codex: { driver: "codex", enabled: false },
       },
       defaultModelSelection: { instanceId: AGENT, model: "default" },
+      vmNetworkAllowlist: [THREAD_HOST],
       mcpServers: Object.fromEntries(
         [ECHO_SERVER, LATE_SERVER].map((name) => [
           name,
@@ -194,7 +222,7 @@ const prove = Effect.fn("vmProve.acp")(function* (
   const fixtures = yield* makeFixtures(path.join(temp, "w"));
   const server = yield* path.fromFileUrl(new URL("../../apps/server/", import.meta.url));
   const copies: ReadonlyArray<readonly [string, string]> = [
-    [new URL("./acp-agent.mjs", import.meta.url).pathname, "acp-agent.mjs"],
+    [agentScript, "acp-agent.mjs"],
     [path.join(server, "scripts/dev-replay-agent.ts"), REPLAY_SCRIPT],
     [path.join(server, "scripts/dev-replay"), "replay/server/scripts/dev-replay"],
     ...["todo_list", "tool_call_read_only_on_request", "acp_elicitation", "multi_turn"].map(
@@ -220,20 +248,26 @@ const prove = Effect.fn("vmProve.acp")(function* (
 
   yield* Effect.addFinalizer(() => reapVms(base).pipe(Effect.ignore));
   const serverEnv = { HOME: home, PATH: `${bin}:${env.PATH ?? ""}`, VM_PROVE_HOST: canary };
-  const acpServer = yield* startServer({
-    base,
-    packaged: undefined,
-    scripted: undefined,
-    logFile: path.join(logs, "server.log"),
-    source: {
-      entry: yield* path.fromFileUrl(
-        new URL("../../apps/server/scripts/vm-acp/server.ts", import.meta.url),
-      ),
-      env: serverEnv,
-    },
-  });
+  const logins = yield* encodeJson(
+    Object.fromEntries([LOGIN, OTHER_LOGIN].map((id) => [id, { drive, hosts: [LOGIN_HOST] }])),
+  );
+  const acpEntry = yield* path.fromFileUrl(
+    new URL("../../apps/server/scripts/vm-acp/server.ts", import.meta.url),
+  );
+  const startAcpServer = (logFile: string) =>
+    startServer({
+      base,
+      packaged: undefined,
+      scripted: undefined,
+      logFile: path.join(logs, logFile),
+      source: {
+        entry: acpEntry,
+        env: { ...serverEnv, VM_PROVE_LOGINS: logins },
+      },
+    });
+  const acpServer = yield* startAcpServer("server.log");
 
-  const { agentThread } = yield* Effect.scoped(
+  const { agentThread, loginThread } = yield* Effect.scoped(
     Effect.gen(function* () {
       const { client, projectId } = yield* openProject(acpServer, fixtures.project);
       const launch = (
@@ -773,19 +807,32 @@ const prove = Effect.fn("vmProve.acp")(function* (
           `started: ${caught.trim() || "none"}; below the server: ${below.join(", ")}`,
         ),
       );
-      return { agentThread: first.threadId };
+      const loginThread = yield* proveLogin({
+        client,
+        projectId,
+        run,
+        base,
+        project: fixtures.project,
+        origin: acpServer.origin,
+        marker,
+        canary,
+        temp,
+        logs,
+      });
+      return { agentThread: first.threadId, loginThread };
     }),
   );
 
   // What a server leaves undone, the next one does, and a checkpoint would wake its thread's VM.
-  const unfinished = yield* unfinishedWork(base).pipe(
+  const finishWork = unfinishedWork(base).pipe(
     Effect.repeat({ schedule: Schedule.spaced("200 millis"), until: (work) => work.length === 0 }),
     Effect.timeoutOrElse({ duration: "1 minute", orElse: () => unfinishedWork(base) }),
   );
+  yield* finishWork;
   const records = yield* readVmRecords(base);
-  yield* acpServer.child
-    .kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" })
-    .pipe(Effect.ignore);
+  const stopServer = ({ child }: typeof acpServer) =>
+    child.kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" }).pipe(Effect.ignore);
+  yield* stopServer(acpServer);
   const units = yield* SystemdUnits.SystemdUnits;
   const survivors = yield* Effect.filter(records, ({ unit }) =>
     units.read(unit).pipe(
@@ -802,13 +849,32 @@ const prove = Effect.fn("vmProve.acp")(function* (
     ),
   );
 
+  yield* Console.log("Starting the same server again...");
+  const emptyProject = path.join(temp, "empty");
+  yield* fs.makeDirectory(emptyProject);
+  const again = yield* startAcpServer("server-again.log");
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const { client, projectId } = yield* openProject(again, emptyProject);
+      yield* proveLoginRestart(
+        { client, projectId, run, base, project: fixtures.project },
+        loginThread,
+      );
+    }),
+  );
+  const unfinished = yield* finishWork;
+  yield* stopServer(again);
+
   yield* Console.log("Starting a normal server on the same data...");
   const normal = yield* startServer({
     base,
     packaged: undefined,
     scripted: undefined,
     logFile: path.join(logs, "normal-server.log"),
-    source: { entry: path.join(server, "src/bin.ts"), env: serverEnv },
+    source: {
+      entry: path.join(server, "src/bin.ts"),
+      env: { ...serverEnv, VM_PROVE_LOGINS: logins },
+    },
   });
   yield* Effect.scoped(
     Effect.gen(function* () {
@@ -831,7 +897,7 @@ const prove = Effect.fn("vmProve.acp")(function* (
         check(
           "16 normal server",
           "It runs no ACP agent, for a new thread or one that had one",
-          shown.length === 5 &&
+          shown.length === 7 &&
             shown.every(
               ({ status, supportsVmIsolation }) =>
                 status !== "ready" && supportsVmIsolation !== true,

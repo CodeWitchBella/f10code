@@ -1,14 +1,14 @@
 /**
- * How a VM thread's ACP agent runs: the program is spawned in the thread's VM behind upstream's
- * registry adapter and client, which talk to it as to one on the host. `AcpVmWire` decides what
- * passes between the two. Everything else upstream's driver would start an agent for on the host is
- * closed here: probes, sign-in, installs, short texts and the agent's own list of sessions.
+ * How a VM thread's ACP agent runs: in the thread's VM, or with a `VmLoginRecipe` in its instance's
+ * login VM, from where T3 Code's tools reach the thread's. Upstream's registry adapter talks to it
+ * through `AcpVmWire`. All else that would start an agent on the host is closed here.
  */
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { VmId } from "@t3tools/contracts/vm";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import type { AcpAdapterRuntimeInput } from "@t3tools/provider-acp/server/adapter";
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
@@ -25,8 +25,16 @@ import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textG
 import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { readCustomModelEntries } from "@t3tools/shared/model";
-import { VM_MCP_URL, vmUserMcpUrl } from "@t3tools/vm-firecracker/proxy";
-import { type VmPersistentProcess, vmGuestProxyEnv } from "@t3tools/vm-firecracker/runtime";
+import { VM_MCP_URL, VM_WORK_MCP_URL, vmUserMcpUrl } from "@t3tools/vm-firecracker/proxy";
+import {
+  threadDirectoryName,
+  VM_GUEST_HOME,
+  VM_GUEST_PROXY_ENV,
+  type VmHandle,
+  type VmPersistentProcess,
+  VmRuntime,
+  vmGuestProxyEnv,
+} from "@t3tools/vm-firecracker/runtime";
 import * as EffectAcpErrors from "effect-acp/errors";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -47,10 +55,17 @@ import { HOST_THREADS_REFUSED } from "../../hostThreads.ts";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
 import { makeStageVmAttachments } from "../../vm/VmAttachments.ts";
-import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
+import { type VmLoginRecipe, VmLoginProcesses, VmLoginRecipes } from "../../vm/VmLoginAgents.ts";
+import {
+  type VmThreadPlace,
+  vmThreadPlace,
+  VmThreadWorkspace,
+} from "../../vm/VmThreadWorkspace.ts";
+import { makeVmWorkTools } from "../../vm/VmWorkTools.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import { makeConfigurationLimit } from "./AcpVmConfiguration.ts";
-import { makeAcpVmWire } from "./AcpVmWire.ts";
+import { AcpVmForeignToolError, makeLoginToolCalls, WORK_SERVER } from "./AcpVmLoginTools.ts";
+import { type GuestMcpServer, makeAcpVmWire } from "./AcpVmWire.ts";
 
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
@@ -104,9 +119,12 @@ const processError = (method: "read" | "spawn" | "wake", description: string, ca
   });
 
 const brokenError = (cause: unknown) => {
+  if (isForeignTool(cause)) return processError("read", cause.message, cause);
   const broken = new AcpVmRefusedError({ reason: "broken", cause });
   return processError("read", broken.message, broken);
 };
+
+const isForeignTool = Schema.is(AcpVmForeignToolError);
 
 /** After this, a message goes to an ended agent and fails, as before its end was noticed. */
 const NOTICE_END_TIMEOUT = "10 seconds";
@@ -167,11 +185,65 @@ const makeLines = () => {
   };
 };
 
+/** Where an agent runs, and what it has there. */
+interface AgentHome {
+  readonly handle: VmHandle;
+  readonly command: ReadonlyArray<string>;
+  readonly env: Readonly<Record<string, string>>;
+  /** Where the process starts. */
+  readonly startsIn: string;
+  /** The folder its sessions are in. */
+  readonly cwd: string;
+  /** What its requests to every MCP server carry. */
+  readonly mcpHeaders?: GuestMcpServer["headers"];
+  readonly login?: Parameters<typeof makeAcpVmWire>[0]["login"] & {
+    /** A line of the agent's, without the process's token. */
+    readonly hideToken: (line: string) => string;
+    /** The process has ended, and its token with it. */
+    readonly end: Effect.Effect<void>;
+  };
+}
+
+// Sessions are found by their folder, so a thread keeps its own, and whatever was left there goes.
+const IN_EMPTY_FOLDER =
+  'mkdir -p "$1" && cd "$1" && find . -mindepth 1 -delete && shift && exec "$@"';
+
+/** A process in the instance's login VM, with a token for this thread's tools and nothing else of it. */
+const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
+  instanceId: ProviderInstanceId,
+  place: VmThreadPlace,
+  command: ReadonlyArray<string>,
+  recipe: VmLoginRecipe,
+) {
+  const work = yield* makeVmWorkTools(place);
+  const { token, end } = yield* (yield* VmLoginProcesses).start({
+    instanceId,
+    threadId: place.threadId,
+    work: work.handler,
+  });
+  const cwd = `${VM_GUEST_HOME}/threads/${threadDirectoryName(VmId.make(place.threadId))}`;
+  return {
+    handle: yield* (yield* VmRuntime).loginVm(instanceId),
+    command: ["/bin/sh", "-c", IN_EMPTY_FOLDER, "sh", cwd, ...command],
+    env: VM_GUEST_PROXY_ENV,
+    startsIn: VM_GUEST_HOME,
+    cwd,
+    mcpHeaders: [{ name: "Authorization", value: `Bearer ${token}` }],
+    login: {
+      calls: makeLoginToolCalls(recipe, place.folder),
+      stopCalls: work.stopCalls,
+      hideToken: (line) => line.replaceAll(token, "(token)"),
+      end: Effect.andThen(end, work.stopCalls),
+    },
+  } satisfies AgentHome;
+});
+
 /** The agent's process, whose messages go through `wire`. */
 const guardedHandle = Effect.fn("AcpVm.guardedHandle")(function* (
   process: VmPersistentProcess,
   wire: ReturnType<typeof makeAcpVmWire>,
   awake: Effect.Success<ReturnType<typeof keepAwake>>,
+  login: AgentHome["login"],
 ) {
   const guest = yield* makeVmAgentProcess(process, "The agent");
   /** Answers that the client gets from here in the agent's place. */
@@ -186,13 +258,16 @@ const guardedHandle = Effect.fn("AcpVm.guardedHandle")(function* (
     yield* guest.send(bytes(on));
   });
   const toHost = Effect.fnUntraced(function* (line: string) {
-    const { on, back } = yield* wire.toHost(line);
+    const { on, back } = yield* wire.toHost(login?.hideToken(line) ?? line);
     if (back !== undefined) yield* guest.send(bytes(back));
-    return on === undefined ? [] : [bytes(on)];
+    // Again, since JSON can write the same text in another way.
+    return on === undefined ? [] : [bytes(login?.hideToken(on) ?? on)];
   });
   const exitCode = Effect.mapError(guest.exitCode, brokenError);
   return vmAgentHandle({
     ...guest,
+    // The host logs it, and this agent's can hold its sign-in.
+    ...(login === undefined ? {} : { stderr: Stream.empty }),
     exitCode,
     exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code }) as const),
     stdin: Sink.forEach((chunk: Uint8Array) =>
@@ -209,12 +284,15 @@ const guardedHandle = Effect.fn("AcpVm.guardedHandle")(function* (
 });
 
 const makeOpenInVm = Effect.fnUntraced(function* (
+  instanceId: ProviderInstanceId,
   settings: AcpRegistrySettings,
   sessions: ReadonlyMap<ThreadId, AcpVmSession>,
 ) {
   const workspace = yield* VmThreadWorkspace;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const recipe = (yield* VmLoginRecipes).get(instanceId);
+  const command = [settings.commandPath, ...settings.commandArgs];
   return Effect.fn("AcpVm.makeRuntime")(
     function* (input: AcpAdapterRuntimeInput) {
       const threadId = (yield* AgentScopeThreadId) as ThreadId | undefined;
@@ -228,41 +306,62 @@ const makeOpenInVm = Effect.fnUntraced(function* (
       }
       const place = vmThreadPlace(thread);
       const handle = yield* workspace.prepare(place);
+      const home: AgentHome =
+        recipe === undefined
+          ? {
+              handle,
+              command,
+              env: {
+                [AGENT_THREAD_ENV]: place.threadId,
+                ...vmGuestProxyEnv(place.threadId, place.vmId),
+              },
+              startsIn: place.folder,
+              cwd: place.folder,
+            }
+          : yield* openLoginHome(instanceId, place, command, recipe);
+      const { login } = home;
       const wire = makeAcpVmWire({
         threadId: place.threadId,
         run: yield* randomUuidV4,
+        ...(login === undefined ? {} : { login }),
         sharesGuest: (owner) =>
           projections.findThread(ThreadId.make(owner)).pipe(
-            Effect.map((found) => found !== null && vmThreadPlace(found).vmId === place.vmId),
+            Effect.map(
+              (found) =>
+                found !== null &&
+                (login === undefined
+                  ? vmThreadPlace(found).vmId === place.vmId
+                  : found.providerInstanceId === instanceId),
+            ),
             Effect.orElseSucceed(() => false),
           ),
-        cwd: place.folder,
+        cwd: home.cwd,
         files: session.files,
         // Only commands reach a guest, and the proxy asks about each when it is used.
         mcpServers: Effect.map(mcpSessions.read(place.threadId), (mcpSession) =>
-          mcpSession === undefined
-            ? []
-            : [
-                { name: "t3-code", url: VM_MCP_URL },
-                ...(mcpSession.tools?.servers ?? []).flatMap(({ name, transport }) =>
-                  transport.type === "stdio" ? [{ name, url: vmUserMcpUrl(name) }] : [],
-                ),
-              ],
+          [
+            ...(login === undefined ? [] : [{ name: WORK_SERVER, url: VM_WORK_MCP_URL }]),
+            ...(mcpSession === undefined ? [] : [{ name: "t3-code", url: VM_MCP_URL }]),
+            ...(mcpSession?.tools?.servers ?? []).flatMap(({ name, transport }) =>
+              transport.type === "stdio" && (login === undefined || name !== WORK_SERVER)
+                ? [{ name, url: vmUserMcpUrl(name) }]
+                : [],
+            ),
+          ].map((server) =>
+            home.mcpHeaders === undefined ? server : { ...server, headers: home.mcpHeaders },
+          ),
         ),
       });
       const terminated = yield* Deferred.make<void>();
       // In the client's scope, which ends an agent whose connection failed.
       const spawn = Effect.gen(function* () {
-        const process = yield* handle
-          .spawnPersistent({
-            command: [settings.commandPath, ...settings.commandArgs],
-            env: {
-              [AGENT_THREAD_ENV]: place.threadId,
-              ...vmGuestProxyEnv(place.threadId, place.vmId),
-            },
-            cwd: place.folder,
-          })
+        const process = yield* home.handle
+          .spawnPersistent({ command: home.command, env: home.env, cwd: home.startsIn })
           .pipe(Effect.mapError((cause) => processError("spawn", cause.message, cause)));
+        if (login !== undefined) {
+          yield* Effect.addFinalizer(() => login.end);
+          yield* process.exit.pipe(Effect.ignore, Effect.andThen(login.end), Effect.forkScoped);
+        }
         const awake = yield* keepAwake(process);
         const noticed = Deferred.await(terminated).pipe(
           Effect.timeoutOption(NOTICE_END_TIMEOUT),
@@ -285,7 +384,7 @@ const makeOpenInVm = Effect.fnUntraced(function* (
           Effect.sync(() => session.processes.add(running)),
           () => Effect.sync(() => session.processes.delete(running)),
         );
-        return yield* guardedHandle(process, wire, awake);
+        return yield* guardedHandle(process, wire, awake, login);
       });
       const {
         runtimePolicy: _runtimePolicy,
@@ -429,7 +528,7 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
     continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,
     nativeLogging: (threadId: ThreadId) =>
       makeNativeLogger({ nativeEventLogger, provider: ACP_DRIVER_KIND, threadId }),
-    makeRuntime: yield* makeOpenInVm(settings, sessions),
+    makeRuntime: yield* makeOpenInVm(instanceId, settings, sessions),
   };
   // What a session publishes doesn't say whose it is, so each thread gets an adapter of its own.
   const makeAdapter = (threadId?: ThreadId) =>

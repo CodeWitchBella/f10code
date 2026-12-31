@@ -20,6 +20,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 
 import {
+  loginVmId,
   VmCommandError,
   VmNotRunningError,
   VmRuntime,
@@ -331,23 +332,25 @@ export const layer = (
         }),
       });
 
+      const ensure = Effect.fnUntraced(function* (vmId: VmId, ensureOptions?: VmEnsureOptions) {
+        yield* record({ type: "ensure", vmId });
+        const failure = options.ensureError?.(vmId);
+        if (failure !== undefined) return yield* failure;
+        const createdDisk = !states.has(vmId);
+        if (
+          (ensureOptions?.needs === "disk" && createdDisk) ||
+          (ensureOptions?.needs === "memory" && states.get(vmId) !== "running")
+        ) {
+          return yield* new VmNotRunningError({ vmId });
+        }
+        if (states.get(vmId) !== "running") yield* setState(vmId, "running");
+        return handle(vmId, createdDisk);
+      });
       const runtime = {
         availability: Ref.get(availability),
         removeSetup: VmRuntime.defaultValue().removeSetup,
-        ensure: Effect.fnUntraced(function* (vmId: VmId, ensureOptions?: VmEnsureOptions) {
-          yield* record({ type: "ensure", vmId });
-          const failure = options.ensureError?.(vmId);
-          if (failure !== undefined) return yield* failure;
-          const createdDisk = !states.has(vmId);
-          if (
-            (ensureOptions?.needs === "disk" && createdDisk) ||
-            (ensureOptions?.needs === "memory" && states.get(vmId) !== "running")
-          ) {
-            return yield* new VmNotRunningError({ vmId });
-          }
-          if (states.get(vmId) !== "running") yield* setState(vmId, "running");
-          return handle(vmId, createdDisk);
-        }),
+        ensure,
+        loginVm: (instanceId: string) => ensure(loginVmId(instanceId)),
         peek: (vmId: VmId, input: VmCommand) =>
           Effect.sync(() =>
             states.get(vmId) === "running"

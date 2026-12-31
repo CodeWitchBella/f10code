@@ -144,6 +144,8 @@ import {
   VmCommandError,
   VmDeleteError,
   type VmEnsureOptions,
+  loginVmId,
+  loginVmInstance,
   VmNotRunningError,
   VmProxyCaMadeAt,
   VmProxyHandler,
@@ -300,6 +302,7 @@ class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepE
   step: Schema.Literals([
     "launcher",
     "mkfs.ext4",
+    "mksquashfs",
     "repository",
     "socket-path",
     "runtime-directory",
@@ -921,7 +924,7 @@ const make = Effect.gen(function* () {
   };
 
   const runTool = Effect.fn("VmRuntime.runTool")(function* (
-    step: "mkfs.ext4",
+    step: "mkfs.ext4" | "mksquashfs",
     command: string,
     args: ReadonlyArray<string>,
   ) {
@@ -955,6 +958,20 @@ const make = Effect.gen(function* () {
     ]);
     yield* fs.rename(pending, paths.dataDisk);
   });
+
+  /** The guest mounts one under `/workspace`, and a login VM has no project to show there. */
+  const createEmptyLayer = Effect.fn("VmRuntime.createEmptyLayer")(function* (
+    paths: ThreadPaths,
+    tools: VmHostTools,
+  ) {
+    const empty = yield* fs.makeTempDirectoryScoped({
+      directory: paths.directory,
+      prefix: "empty-",
+    });
+    yield* fs.remove(paths.layer, { force: true });
+    yield* runTool("mksquashfs", tools.mksquashfs, [empty, paths.layer, "-quiet", "-no-progress"]);
+    yield* fs.chmod(paths.layer, 0o444);
+  }, Effect.scoped);
 
   /**
    * Firecracker refuses to bind over a socket a crash left, and opens its logs without truncating
@@ -1349,6 +1366,12 @@ const make = Effect.gen(function* () {
     const vmId = entry.vmId;
     yield* Effect.annotateCurrentSpan({ vmId, reason });
     const paths = vm.paths;
+    if (loginVmInstance(vmId) !== undefined) {
+      // A sign-in renewed after a snapshot would be undone by restoring it.
+      if (reason === "idle" && vm.leases > 0) return;
+      yield* stopVm(entry, vm);
+      return yield* fs.remove(paths.unstopped, { force: true }).pipe(Effect.ignore);
+    }
     const inUse = () => reason === "idle" && (vm.leases > 0 || vm.proxyConnections.open > 0);
     // A shutdown has no time for a graceful stop within its limit.
     const stopHow = reason === "shutdown" ? "kill" : "graceful";
@@ -2141,6 +2164,7 @@ const make = Effect.gen(function* () {
       );
     }
     const createdDisk = !(yield* fs.exists(paths.dataDisk).pipe(Effect.mapError(fail("disk"))));
+    const isLoginVm = loginVmInstance(vmId) !== undefined;
     const hasSetup = yield* exists(paths.setup);
     const linkSetup = Effect.fnUntraced(function* (repository: VmThreadRepository, image: string) {
       yield* home.layers.linkSetup({
@@ -2187,7 +2211,10 @@ const make = Effect.gen(function* () {
     if (createdDisk || hasSetup) {
       yield* Effect.gen(function* () {
         const image = yield* imageIdentity(files.rootfs);
-        if (createdDisk) {
+        if (createdDisk && isLoginVm) {
+          yield* createEmptyLayer(paths, tools);
+          yield* createDisk(paths, tools, settings.diskGib);
+        } else if (createdDisk) {
           const from = yield* repository;
           yield* home.layers.link({ repository: from, target: paths.layer, tools });
           yield* linkSetup(from, image);
@@ -2233,7 +2260,8 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(startFailure));
     const claudeDrive = yield* claudeFor(vmId).pipe(Effect.mapError(startFailure));
     // The guest finds the user's config by its place after Claude's drive.
-    const userConfigDrive = claudeDrive === undefined ? undefined : yield* userConfigFor(vmId);
+    const userConfigDrive =
+      claudeDrive === undefined || isLoginVm ? undefined : yield* userConfigFor(vmId);
     const { kernel, rootfs, firecracker } = files;
     const sources = {
       kernel,
@@ -3572,13 +3600,24 @@ const make = Effect.gen(function* () {
     Effect.forkIn(layerScope),
   );
 
+  // A client picks its threads' ids, and one like a login VM's would open that VM to the app.
+  const isThreadVm = (vmId: VmId) => loginVmInstance(vmId) === undefined;
   return {
     availability: availability.pipe(provideHost),
-    ensure,
-    peek: (vmId: VmId, input: VmCommand) => peek(vmId, input).pipe(provideHost),
-    stop,
-    delete: deleteVm,
-    state,
+    ensure: (vmId: VmId, options?: VmEnsureOptions) =>
+      isThreadVm(vmId)
+        ? ensure(vmId, options)
+        : Effect.fail(
+            new VmBootError({ vmId, stage: "start", detail: "A thread can't have this id." }),
+          ),
+    loginVm: (instanceId: string) => ensure(loginVmId(instanceId)),
+    peek: (vmId: VmId, input: VmCommand) =>
+      isThreadVm(vmId) ? peek(vmId, input).pipe(provideHost) : Effect.undefined,
+    stop: (vmId: VmId) => (isThreadVm(vmId) ? stop(vmId) : Effect.void),
+    delete: (vmId: VmId, options?: { readonly forget?: true }) =>
+      isThreadVm(vmId) ? deleteVm(vmId, options) : Effect.void,
+    state: (vmId: VmId): Stream.Stream<VmState> =>
+      isThreadVm(vmId) ? state(vmId) : Stream.make({ status: "absent" }),
     setupRemakes: Stream.fromPubSub(setupRemakes),
     freshStarts: Stream.fromPubSub(freshStarts),
     removeSetup,

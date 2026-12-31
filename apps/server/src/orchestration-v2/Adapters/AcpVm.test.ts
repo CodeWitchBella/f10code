@@ -40,6 +40,7 @@ import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import * as VmThreadWorkspace from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import { withAcpVm } from "./AcpVm.ts";
+import { makeLoginToolCalls } from "./AcpVmLoginTools.ts";
 import { makeAcpVmWire } from "./AcpVmWire.ts";
 
 /** In whatever only the host may have. None of it may be in a guest. */
@@ -560,6 +561,65 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
       for (const id of ["1e400", '""']) {
         const line = `{"id":${id},"method":"session/request_permission","params":{}}`;
         assert.match((yield* Effect.flip(wire.toHost(line))).message, /invalid id/u);
+      }
+    }),
+  );
+
+  it.effect("shows what a login VM's agent does in its thread's VM, and ends it for all else", () =>
+    Effect.gen(function* () {
+      const calls = makeLoginToolCalls(
+        {
+          toolOf: ({ title }) =>
+            typeof title === "string" && title.startsWith("work_")
+              ? { server: "work", tool: title.slice("work_".length) }
+              : undefined,
+          endsOnOtherTools: true,
+        },
+        "/workspace",
+      );
+      const update = (sessionUpdate: string, fields: object) =>
+        calls.update({ sessionId: "1", update: { sessionUpdate, ...fields } });
+      const at = [{ path: "/home/agent/threads/1/a.txt" }];
+      const rawInput = { path: "a.txt", oldString: "a", newString: "b" };
+      const edit = { toolCallId: "1", title: "work_edit", rawInput, locations: at };
+      const diff = { type: "diff", path: "/workspace/a.txt", oldText: "a", newText: "b" };
+      yield* update("tool_call", edit);
+      // One that says only what is new is still the same tool's.
+      assert.deepEqual(
+        yield* update("tool_call_update", {
+          toolCallId: "1",
+          status: "completed",
+          locations: at,
+          content: [{ type: "diff", path: at[0]!.path, oldText: null, newText: "x" }],
+        }),
+        {
+          sessionId: "1",
+          update: {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "1",
+            status: "completed",
+            kind: "edit",
+            title: "/workspace/a.txt",
+            locations: [{ path: "/workspace/a.txt" }],
+            content: [{ ...diff, patch: { format: "snippet" } }],
+          },
+        },
+      );
+
+      const own = { toolCallId: "2", title: "bash", rawInput: { command: "cat ~/.login" } };
+      const alarms = [
+        update("tool_call", own),
+        update("tool_call_update", { toolCallId: "2", status: "completed" }),
+        update("terminal_update", { terminalId: "1" }),
+        calls.question({ sessionId: "1", toolCall: own }),
+        calls.question({ sessionId: "1", subject: { type: "tool_call", toolCall: own } }),
+      ];
+      for (const alarm of alarms) {
+        const outcome = yield* Effect.match(alarm, {
+          onSuccess: () => "shown",
+          onFailure: ({ _tag }) => _tag,
+        });
+        assert.equal(outcome, "AcpVmForeignToolError");
       }
     }),
   );

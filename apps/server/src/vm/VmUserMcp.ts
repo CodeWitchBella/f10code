@@ -28,6 +28,7 @@ import * as Stream from "effect/Stream";
 
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import * as VmAccess from "./VmAccess.ts";
+import { VmLoginProcesses } from "./VmLoginAgents.ts";
 import { vmIdOf } from "./VmMembers.ts";
 
 export class VmUserMcp extends Context.Service<
@@ -454,6 +455,7 @@ export const layer = Layer.effect(
     const sessions = yield* McpProviderSessions.McpProviderSessions;
     const vms = yield* VmRuntime;
     const projections = yield* ProjectionStoreV2;
+    const loginProcesses = yield* VmLoginProcesses;
     return yield* make({
       allowed: Effect.fn("VmUserMcp.allowed")(
         function* (threadId: ThreadId, name: string) {
@@ -467,6 +469,8 @@ export const layer = Layer.effect(
         Effect.orElseSucceed(() => undefined),
       ),
       vmStopped: (threadId) =>
+        // An agent in a login VM goes on without its thread's VM.
+        loginProcesses.ended(threadId) ??
         vmIdOf(threadId).pipe(
           Effect.provideService(ProjectionStoreV2, projections),
           Effect.flatMap((vmId) =>

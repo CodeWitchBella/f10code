@@ -3,7 +3,7 @@
 A VM thread runs its agent and terminals in a Firecracker microVM on the server's host
 ([user guide](../user/vm-threads.md)). Treat the guest as hostile. Everything it can reach on the
 host is a route the server built for it, and each route decides from the VM it comes from, never
-from what the guest sends. The runtime and proxy live in [`packages/vm-firecracker`](../../packages/vm-firecracker);
+from what the guest sends, except for the tokens of [login VMs](#login-vms). The runtime and proxy live in [`packages/vm-firecracker`](../../packages/vm-firecracker);
 the server wires them in [`apps/server/src/vm`](../../apps/server/src/vm). Why the design rejected
 other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md).
 
@@ -292,6 +292,28 @@ absent for a VM of their own (`threadVmId`), as does a native subagent's. Only t
 - **Tools that differ for a VM caller have a form of their own** (`VmOrchestratorToolkit`), listed
   under the same name. A schema with fields that are refused in a VM costs a turn each time a model
   tries one. The caller's text (`T3_CODE_VM_ORCHESTRATION_INSTRUCTIONS`) names only tools it can call.
+
+## Login VMs
+
+An agent whose sign-in the proxy can't keep on the host needs it in the guest, where the thread's code could read it. So
+such an agent runs in a VM of its own, one for each provider instance, and works in the thread's VM through T3 Code's tools
+([`VmWorkTools.ts`](../../apps/server/src/vm/VmWorkTools.ts)). Which agents do is one map,
+[`VmLoginRecipes`](../../apps/server/src/vm/VmLoginAgents.ts); without a recipe an ACP agent runs in the thread's VM. Only
+`vm:prove:acp`'s own server has any yet, and no flag, setting or variable may add one.
+
+- **Nothing of a project runs there.** The protection is that the agent's own tools are off, so nothing a model writes is
+  executed beside the sign-in. Turning them off is the recipe's job. T3 Code ending an agent that reports a tool of its own is
+  an alarm: the tool may have run, and an agent that means harm doesn't report it.
+- **The VM doesn't say which thread is asking.** Its threads share it, so each process has a token, which the proxy takes
+  only from that login VM and only while the process runs. Processes in the VM have the same user, so one that is taken over can
+  use the tokens of the others: the VM separates a sign-in from the threads' code, not the threads' agents from each other.
+- **The token stays in the guest.** The wire adds it after everything that logs, and removes it from what the agent says.
+  The agent's stderr is dropped, since the host would log it.
+- **It never hibernates.** A sign-in renewed after a snapshot would be undone by restoring it, and most can be renewed once.
+- **It isn't a thread.** Clients choose thread ids, so the runtime refuses a login VM's id everywhere but in `loginVm`. A
+  new method that takes a `VmId` must too.
+- **Its paths mean nothing to a user.** The agent's tool calls are rebuilt from their arguments with the paths of the thread's
+  VM ([`AcpVmLoginTools.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVmLoginTools.ts)).
 
 ## Isolated VMs
 
@@ -1113,7 +1135,7 @@ the guest agent starts.
   - The server list is read through `VmRuntime.peek`, which holds no lease, so watching it never keeps a VM awake.
   - The page picks its own URL and title. A client that fetches anything for them (a website icon) carries data
     out past the allowlist.
-- **The guest never holds a T3 token.** The guest's MCP config names `mcp.t3.internal` with no
+- **The guest never holds a T3 token.** (A [login VM](#login-vms)'s are the proxy's own, and good for nothing outside that VM.) The guest's MCP config names `mcp.t3.internal` with no
   headers. For each request the proxy reads the thread's current MCP session and injects its token
   only if the registry says it was issued to that thread as a VM thread; a host-thread credential
   would open every tool.
@@ -1128,7 +1150,7 @@ the guest agent starts.
 
 ## Hibernation
 
-An idle VM, and every VM at server stop, is snapshotted into `<thread>/hibernation/` and restored
+An idle VM, and every VM at server stop, except a [login VM](#login-vms), is snapshotted into `<thread>/hibernation/` and restored
 by its next start, so what the agent left running survives
 ([`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts)). Its
 memory then belongs to one moment of its data disk.
@@ -1288,7 +1310,7 @@ sends logins to another address. Run it after changing Codex's drive, route, log
 `--part parity` after changing what VM threads of both agents share.
 
 `vp run vm:prove:acp` ([`acp.ts`](../../scripts/vm-prove/acp.ts)) proves ACP agents, with upstream's scripted agent and one that does as
-told, both run by the guest's `node`. It needs no login. What upstream's ACP code does on the host is also checked without a VM, by
+told, in the thread's VM and in a login VM ([`acp-login.ts`](../../scripts/vm-prove/acp-login.ts)), all run by the guest's `node`. It needs no login. What upstream's ACP code does on the host is also checked without a VM, by
 [`AcpVm.test.ts`](../../apps/server/src/orchestration-v2/Adapters/AcpVm.test.ts). Run both after changing `AcpVm*.ts` or how a persistent process
 runs.
 

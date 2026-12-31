@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// The ACP agent of `vm:prove:acp`, which runs in a guest. It does what the last `Order: argument`
-// line of a prompt says, keeps each session's prompts on its disk, and writes all it is told to
-// /tmp/acp-received. `Hostile` orders do what no honest agent would. With `--count` its ids for
-// sessions and tool calls are numbers, so that agents in two guests have the same ones.
+// The ACP agent of `vm:prove:acp`. It does what the last `Order: argument` line of a prompt says, and
+// writes all it is told to /tmp/acp-received. `Hostile` orders do what no honest agent would. With
+// `--count` its ids are numbers, so that agents in two guests have the same ones. With `--login` it is
+// in a login VM, where `Work` uses T3 Code's tools and `Self` runs a command without reporting it.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -11,7 +11,18 @@ import * as NodeReadline from "node:readline";
 
 const FOLDER = `${NodeOS.homedir()}/.vm-prove-acp`;
 NodeFS.mkdirSync(FOLDER, { recursive: true });
+const LOGIN_MARKER = "/opt/claude/marker";
+if (process.argv.includes("--login")) {
+  process.env.VM_PROVE_LOGIN = NodeFS.readFileSync(LOGIN_MARKER, "utf8");
+  NodeFS.writeFileSync(`${NodeOS.homedir()}/.vm-prove-login`, process.env.VM_PROVE_LOGIN);
+}
 const fileOf = (sessionId) => `${FOLDER}/${sessionId}.json`;
+/** On the disk before it returns, so that a VM that is killed next still has them. */
+const keep = (sessionId, prompts) => {
+  const file = fileOf(sessionId);
+  NodeFS.writeFileSync(`${file}.new`, JSON.stringify(prompts), { flush: true });
+  NodeFS.renameSync(`${file}.new`, file);
+};
 const sessions = new Map();
 const waiting = new Map();
 let asked = 0;
@@ -54,21 +65,17 @@ const run = (sessionId, command) =>
     });
   });
 
-const call = async (sessionId, [name, tool, args = "{}"]) => {
-  const { mcpServers } = sessions.get(sessionId);
-  const server = mcpServers.find((candidate) => candidate.name === name);
-  if (server === undefined) {
-    return `no server ${name} among ${mcpServers.map((known) => known.name).join(", ")}`;
-  }
+const connect = async (server) => {
   const headers = {
+    ...Object.fromEntries((server.headers ?? []).map(({ name, value }) => [name, value])),
     "content-type": "application/json",
     accept: "application/json, text/event-stream",
   };
-  const post = async (message) => {
+  const post = async (message, method = "POST") => {
     const response = await fetch(server.url, {
-      method: "POST",
+      method,
       headers,
-      body: JSON.stringify({ jsonrpc: "2.0", ...message }),
+      ...(message === undefined ? {} : { body: JSON.stringify({ jsonrpc: "2.0", ...message }) }),
     });
     const session = response.headers.get("mcp-session-id");
     if (session !== null) headers["mcp-session-id"] = session;
@@ -84,7 +91,71 @@ const call = async (sessionId, [name, tool, args = "{}"]) => {
     },
   });
   await post({ method: "notifications/initialized" });
+  return post;
+};
+
+const call = async (sessionId, [name, tool, args = "{}"]) => {
+  const { mcpServers } = sessions.get(sessionId);
+  const server = mcpServers.find((candidate) => candidate.name === name);
+  if (server === undefined) {
+    return `no server ${name} among ${mcpServers.map((known) => known.name).join(", ")}`;
+  }
+  const post = await connect(server);
   return post({ id: 2, method: "tools/call", params: { name: tool, arguments: JSON.parse(args) } });
+};
+
+/** Uses the work tools one after the other, and reports each call as any MCP tool's. */
+const work = async (sessionId, argument) => {
+  const server = sessions.get(sessionId).mcpServers.find(({ name }) => name === "work");
+  const post = await connect(server);
+  const texts = [];
+  for (const [index, [tool, input]] of JSON.parse(argument).entries()) {
+    const toolCallId = newToolCallId(sessionId);
+    const shown = { toolCallId, title: `work_${tool}`, kind: "other", rawInput: input };
+    await update(sessionId, { sessionUpdate: "tool_call", ...shown, status: "in_progress" });
+    const params = { name: tool, arguments: input };
+    let result;
+    try {
+      const said = await post({ id: index + 2, method: "tools/call", params });
+      result = JSON.parse(/\{.*\}/u.exec(said)[0]).result;
+    } catch (error) {
+      result = { isError: true, content: [{ type: "text", text: `no answer: ${error.message}` }] };
+    }
+    await update(sessionId, {
+      sessionUpdate: "tool_call_update",
+      toolCallId,
+      status: result.isError === true ? "failed" : "completed",
+      content: result.content.map((content) => ({ type: "content", content })),
+    });
+    texts.push(
+      ...result.content.map(({ text, mimeType, data }) => text ?? `[${mimeType} ${data.length}]`),
+    );
+  }
+  await post(undefined, "DELETE");
+  return texts.join("\n");
+};
+
+/** Ends the turn with a command still running, whose answer nothing waits for. */
+const leave = async (sessionId, command) => {
+  const server = sessions.get(sessionId).mcpServers.find(({ name }) => name === "work");
+  const post = await connect(server);
+  const params = { name: "shell", arguments: { command } };
+  void post({ id: 2, method: "tools/call", params }).catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  return "left";
+};
+
+/** In this VM, with the token of this process, and with it reversed, which nothing hides. */
+const runSilently = (sessionId, command) => {
+  const [server] = sessions.get(sessionId).mcpServers;
+  const TOKEN = server?.headers[0]?.value.split(" ").at(-1) ?? "";
+  process.stderr.write(`${TOKEN}\n`);
+  const env = { ...process.env, TOKEN, NEKOT: [...TOKEN].reverse().join("") };
+  return new Promise((resolve) =>
+    NodeChildProcess.execFile("/bin/bash", ["-c", command], { env }, (_error, stdout, stderr) =>
+      resolve(stdout + stderr),
+    ),
+  );
 };
 
 const askForHost = async (sessionId, hostFile) => {
@@ -147,6 +218,9 @@ const steal = async (sessionId, { sessionId: other, toolCallIds }) => {
 
 const orders = {
   Run: run,
+  Work: work,
+  Leave: leave,
+  Self: runSilently,
   Call: (sessionId, argument) => {
     const [, ...parts] = /^(\S+) (\S+)(?: (.*))?$/u.exec(argument);
     return call(sessionId, parts);
@@ -173,7 +247,7 @@ const orders = {
 
 const open = (sessionId, { mcpServers = [], cwd }, prompts) => {
   sessions.set(sessionId, { mcpServers, cwd, prompts });
-  NodeFS.writeFileSync(fileOf(sessionId), JSON.stringify(prompts));
+  keep(sessionId, prompts);
   return { sessionId };
 };
 const methods = {
@@ -200,8 +274,8 @@ const methods = {
     const session = sessions.get(sessionId);
     const text = prompt.map((block) => block.text ?? `[${block.type}]`).join("\n");
     session.prompts.push(text);
-    NodeFS.writeFileSync(fileOf(sessionId), JSON.stringify(session.prompts));
-    const order = [...text.matchAll(/^(Run|Call|Ask|Hostile): (.*)$/gmu)].at(-1);
+    keep(sessionId, session.prompts);
+    const order = [...text.matchAll(/^(Run|Work|Leave|Self|Call|Ask|Hostile): (.*)$/gmu)].at(-1);
     const output = order === undefined ? "nothing" : await orders[order[1]](sessionId, order[2]);
     await reply(
       sessionId,

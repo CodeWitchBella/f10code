@@ -479,7 +479,7 @@ const makeTools = Effect.fnUntraced(function* (place: VmThreadPlace) {
         state === "running"
           ? "still running"
           : code === undefined
-            ? "ended without an exit code; the VM may have restarted"
+            ? "ended without an exit code: stopped, or the VM restarted"
             : `exit code ${code}`;
       return text(`(${note})\n${rest.join("\n")}`);
     }),

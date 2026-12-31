@@ -61,7 +61,7 @@ import {
   type VmRefusedCredential,
 } from "./providerUpstream.ts";
 import { generateLeafKey, issueLeaf, makeCa, type VmProxyCa } from "./proxyCa.ts";
-import type { VmProxyConnection, VmThreadRepository } from "./VmRuntime.ts";
+import { loginVmInstance, type VmProxyConnection, type VmThreadRepository } from "./VmRuntime.ts";
 
 export { VM_CODEX_API_URL, VM_CODEX_CHATGPT_URL, VM_CODEX_OPENAI_URL } from "./codexRoute.ts";
 export { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
@@ -148,6 +148,16 @@ export type VmUserMcpHandler = (input: {
   readonly body: unknown;
 }) => Effect.Effect<void>;
 
+/** What a login VM may reach. Its threads share it, so a token says which one's process is asking. */
+export interface VmLoginNetwork {
+  readonly hosts: ReadonlyArray<string>;
+  /** The running process whose token an `Authorization` header holds. */
+  readonly process: (
+    authorization: string | undefined,
+  ) => { readonly threadId: ThreadId; readonly work: VmUserMcpHandler } | undefined;
+}
+const NO_LOGIN_NETWORK: VmLoginNetwork = { hosts: [], process: () => undefined };
+
 /** Answers one Messages API request from a script, in place of the provider. */
 export type VmProviderReplay = (input: {
   /** `/v1/messages` or `/v1/messages/count_tokens`. */
@@ -187,6 +197,8 @@ export interface VmProxyOptions {
    */
   readonly thread: (vmId: VmId, claim: string | undefined) => Effect.Effect<ThreadId | undefined>;
   readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
+  /** A login VM's own network; without one it reaches nothing. */
+  readonly login?: (instanceId: string) => VmLoginNetwork | undefined;
   /** What answers `mcp.t3.internal/mcp`; without it no thread has a T3 MCP session. */
   readonly serveMcp?: VmMcpServe;
   /**
@@ -640,6 +652,9 @@ const USER_MCP_PATH = /^\/servers\/([a-z][a-z0-9_-]{0,47})$/u;
 const decodeJsonBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 /** Where a guest reaches the user's MCP server `name`, which runs on the host. */
 export const vmUserMcpUrl = (name: string) => `http://${MCP_ROUTE_HOST}/servers/${name}`;
+const WORK_PATH = "/work";
+/** Where a login VM's agent reaches the tools that work in its thread's VM. */
+export const VM_WORK_MCP_URL = `http://${MCP_ROUTE_HOST}${WORK_PATH}`;
 const MCP_METHODS = new Set(["GET", "POST", "DELETE"]);
 // Requests to the tools a VM thread has are small; responses stream.
 const MAX_MCP_REQUEST_BYTES = 4 * 1024 * 1024;
@@ -831,21 +846,30 @@ export const make = Effect.fnUntraced(function* (
       ),
   );
 
+  const answerMcp = Effect.fnUntraced(function* (
+    { request, response }: Pick<RouteRequest, "request" | "response">,
+    handler: VmUserMcpHandler,
+    body: Buffer,
+  ) {
+    const parsed =
+      request.method === "POST"
+        ? decodeJsonBody(body.toString("utf8"))
+        : Option.some<unknown>(undefined);
+    if (Option.isNone(parsed)) {
+      return yield* answerText(response, 400, "The request is not JSON.\n");
+    }
+    yield* handler({ request, response, body: parsed.value });
+  });
+
   // A user MCP server the thread may use now, by the name in the path; the host runs it.
   const userMcpRoute = Effect.fn("VmProxy.userMcpRoute")(
-    function* ({ threadId, request, response, deny }: RouteRequest, name: string, body: Buffer) {
+    function* (input: RouteRequest, name: string, body: Buffer) {
+      const { threadId, deny } = input;
       const handler = yield* (yield* options.policy(threadId)).userMcp?.(name) ?? Effect.undefined;
       if (handler === undefined) {
         return yield* deny(`the MCP server ${name} is not available in this VM thread`);
       }
-      const parsed =
-        request.method === "POST"
-          ? decodeJsonBody(body.toString("utf8"))
-          : Option.some<unknown>(undefined);
-      if (Option.isNone(parsed)) {
-        return yield* answerText(response, 400, "The request is not JSON.\n");
-      }
-      yield* handler({ request, response, body: parsed.value });
+      yield* answerMcp(input, handler, body);
     },
     (effect, { response }) =>
       effect.pipe(
@@ -894,6 +918,36 @@ export const make = Effect.fnUntraced(function* (
         ),
       ),
   );
+
+  const loginNetwork = (vmId: VmId) => {
+    const instanceId = loginVmInstance(vmId);
+    return instanceId === undefined ? undefined : (options.login?.(instanceId) ?? NO_LOGIN_NETWORK);
+  };
+
+  // Of a login VM, only MCP, and only with the token of one of its processes. Nothing it is refused
+  // is a thread's to know.
+  const onLoginRequest = Effect.fn("VmProxy.onLoginRequest")(function* (
+    login: VmLoginNetwork,
+    input: Omit<RouteRequest, "threadId" | "deny" | "target"> & {
+      readonly hostname: string;
+      readonly target: URL | undefined;
+    },
+  ) {
+    const { request, response, target, hostname } = input;
+    const deny = (refused = `${hostname} is not reachable from this VM`) =>
+      answerText(response, 403, forbiddenBody(refused));
+    if (target === undefined || hostname !== MCP_ROUTE_HOST) return yield* deny();
+    const process = login.process(request.headers.authorization);
+    if (process === undefined) return yield* deny("no running agent has this token");
+    delete request.headers.authorization;
+    if (target.pathname !== WORK_PATH) {
+      return yield* mcpRoute({ ...input, target, threadId: process.threadId, deny });
+    }
+    if (!MCP_METHODS.has(request.method ?? "")) return yield* deny();
+    const body = yield* readBody(request, MAX_MCP_REQUEST_BYTES);
+    if (body === undefined) return yield* answerText(response, 413, "The request is too large.\n");
+    yield* answerMcp(input, process.work, body);
+  });
 
   // Public, so every guest may fetch it.
   const caRoute = Effect.fn("VmProxy.caRoute")(function* ({
@@ -1196,6 +1250,10 @@ export const make = Effect.fnUntraced(function* (
         deny: (refused) => answerText(response, 403, forbiddenBody(refused ?? hostname)),
       });
     }
+    const login = loginNetwork(vmId);
+    if (login !== undefined) {
+      return yield* onLoginRequest(login, { vmId, request, response, target, hostname });
+    }
     const threadId = yield* requestThread(vmId, setup, request);
     if (threadId === undefined) return yield* answerText(response, 403, NOT_A_MEMBER);
     const method = request.method ?? "";
@@ -1215,6 +1273,21 @@ export const make = Effect.fnUntraced(function* (
     socket: NodeStream.Duplex,
     head: Buffer,
   ) {
+    const login = loginNetwork(vmId);
+    if (login !== undefined) {
+      const checked = yield* checkConnect({
+        authority: request.url ?? "",
+        policy: Effect.succeed({ allowlist: login.hosts, downloadHosts: [] }),
+        lookup,
+      });
+      const { hostname } = checked;
+      if (checked.result !== "allowed") {
+        return void socket.end(rawResponse("403 Forbidden", forbiddenBody(unreachable(hostname))));
+      }
+      if (socket.destroyed) return;
+      const upstream = dial({ hostname, port: TUNNEL_PORT, addresses: checked.addresses });
+      return joinTunnel({ hostname, upstream, socket, head });
+    }
     const setupOf = setup ? vmId : undefined;
     const threadId = yield* requestThread(vmId, setup, request);
     if (threadId === undefined) return void socket.end(rawResponse("403 Forbidden", NOT_A_MEMBER));

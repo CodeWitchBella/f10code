@@ -17,7 +17,11 @@ import {
 } from "@t3tools/vm-firecracker/claude";
 import { GUEST_CODEX, makeCodexDrives } from "@t3tools/vm-firecracker/codex";
 import { makeUserConfigDrives } from "@t3tools/vm-firecracker/claude-user-config";
-import { VmClaudeSource, VmUserConfigSource } from "@t3tools/vm-firecracker/runtime";
+import {
+  loginVmInstance,
+  VmClaudeSource,
+  VmUserConfigSource,
+} from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
@@ -41,6 +45,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import { AGENT_SDK_VERSION, SDK_CLAUDE } from "./guestClaude.ts";
+import { VmLoginRecipes } from "./VmLoginAgents.ts";
 import { vmMembers } from "./VmMembers.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
@@ -228,6 +233,8 @@ export const make = Effect.gen(function* () {
     Effect.withSpan("VmClaude.codexDrive"),
   );
 
+  const loginRecipes = yield* VmLoginRecipes;
+
   const markBooting = (version: string) =>
     Effect.map(Clock.currentTimeMillis, (now) => void booting.set(version, now));
 
@@ -251,6 +258,8 @@ export const make = Effect.gen(function* () {
 
   return VmClaude.of({
     driveFor: Effect.fn("VmClaude.driveFor")(function* (vmId: VmId) {
+      const loginOf = loginVmInstance(vmId);
+      if (loginOf !== undefined) return loginRecipes.get(loginOf)?.drive;
       const providers = yield* Deferred.await(bound);
       const driver = yield* providers.driverFor(vmId);
       if (driver === null) return yield* new VmAgentUnknownError({ vmId });

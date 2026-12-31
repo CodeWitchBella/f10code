@@ -18,7 +18,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as VmProxy from "./VmProxy.ts";
-import { vmGuestProxyEnv } from "./VmRuntime.ts";
+import { loginVmId, vmGuestProxyEnv } from "./VmRuntime.ts";
 import {
   fakeMcp,
   fakeUpstream,
@@ -1750,6 +1750,87 @@ describe("VmProxy user MCP route", () => {
         assert.equal((yield* Queue.take(blocked)).threadId, threadId);
       }
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  );
+
+  it.live("opens to a login VM its own hosts, and a thread's tools for that thread's token", () =>
+    Effect.gen(function* () {
+      const { serveMcp, requests } = yield* fakeMcp(() => ({ status: 200, chunks: ["reached"] }));
+      const worked: Array<string | undefined> = [];
+      const { proxy, socketPath, blocked } = yield* startProxy({
+        policy: (thread) =>
+          Effect.succeed({
+            ...denyAll,
+            allowlist: ["thread.example"],
+            mcp: () => Effect.succeed({ authorization: `Bearer ${thread}` }),
+          }),
+        serveMcp,
+        lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
+        login: (instanceId) =>
+          instanceId !== "one"
+            ? undefined
+            : {
+                hosts: ["login.example"],
+                process: (authorization) =>
+                  authorization !== "Bearer token"
+                    ? undefined
+                    : {
+                        threadId,
+                        work: ({ request, response }) =>
+                          Effect.sync(() => {
+                            worked.push(request.headers.authorization);
+                            response.end("worked");
+                          }),
+                      },
+              },
+      });
+      const login = yield* serveProxy(proxy, loginVmId("one"));
+      const unknown = yield* serveProxy(proxy, loginVmId("other"));
+      const ask = (socket: string, target: string, token: string, host = "mcp.t3.internal") =>
+        guestRequest(
+          socket,
+          `POST ${target} HTTP/1.1\r\nHost: ${host}\r\nAuthorization: Bearer ${token}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+        );
+
+      assert.include(yield* ask(login, "/work", "token"), "worked");
+      // The token is for the proxy, not for what is behind it.
+      assert.deepEqual(worked, [undefined]);
+      assert.match(yield* ask(login, "/mcp", "token"), /^HTTP\/1\.1 200 /u);
+      assert.equal((yield* Queue.take(requests)).headers.authorization, `Bearer ${threadId}`);
+
+      for (const [socket, target, token, host] of [
+        [login, "/work", "made-up"],
+        [login, "/mcp", "made-up"],
+        [unknown, "/work", "token"],
+        [unknown, "/mcp", "token"],
+        // A thread's VM, which is known by itself.
+        [socketPath, "/work", "token"],
+        [login, "/v1/messages", "token", "api.t3.internal"],
+        [login, "/", "token", "git.t3.internal"],
+        [login, "/", "token", "login.example"],
+      ] as const) {
+        const refused = yield* ask(socket, target, token, host);
+        assert.match(refused, /^HTTP\/1\.1 403 /u, `${target} ${token} ${host}`);
+      }
+      assert.equal(worked.length, 1);
+      assert.isTrue(Option.isNone(yield* Queue.poll(requests)));
+
+      const connect = (socket: string, host: string) =>
+        guestRequest(socket, `CONNECT ${host}:443 HTTP/1.1\r\nHost: ${host}:443\r\n\r\n`);
+      for (const [socket, host] of [
+        [login, "thread.example"],
+        [login, "mcp.t3.internal"],
+        [unknown, "login.example"],
+        [socketPath, "login.example"],
+      ] as const) {
+        assert.match(yield* connect(socket, host), /^HTTP\/1\.1 403 /u, host);
+      }
+      // Only what the thread's own VM was refused is for its user.
+      const reported = yield* Queue.takeAll(blocked);
+      assert.deepEqual(
+        reported.map(({ hostname }) => hostname),
+        ["mcp.t3.internal", "login.example"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("refuses user MCP servers to a policy without them and to a project's setup", () =>
