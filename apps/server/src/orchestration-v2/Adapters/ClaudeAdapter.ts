@@ -2753,11 +2753,14 @@ export const makeClaudeQueryRunner = (
           ? {}
           : {
               vm: {
-                wake: Effect.suspend(() =>
-                  vmProcess.current === undefined
-                    ? Effect.succeed(!processExited)
-                    : vmProcess.current.wake.pipe(Effect.orElseSucceed(() => false)),
-                ),
+                wake: Effect.suspend(() => {
+                  const guest = vmProcess.current;
+                  if (guest === undefined) return Effect.succeed(!processExited);
+                  return guest.wake.pipe(
+                    Effect.andThen((awake) => (awake ? guest.stillRuns : Effect.succeed(false))),
+                    Effect.orElseSucceed(() => false),
+                  );
+                }),
                 idle: Effect.suspend(() => vmProcess.current?.idle ?? Effect.void),
                 setMcpServers: (servers) =>
                   Effect.tryPromise({

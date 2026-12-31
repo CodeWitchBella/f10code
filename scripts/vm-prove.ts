@@ -51,6 +51,7 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -3480,6 +3481,11 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
 const CLAUDE_PIDS =
   "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q -- '--input-format stream-json' && echo ${p#/proc/}; done; true";
 
+// Takes a process's stdout and stderr with pidfd_open and pidfd_getfd. The guest reports an exit once
+// nothing has them open, so killed after this, the process is gone long before the host hears of it.
+const HOLD_SECONDS = 60;
+const HOLD_OUTPUT = `$p = syscall(434, $ARGV[0] + 0, 0); syscall(438, $p, $_, 0) for 1, 2; sleep ${HOLD_SECONDS}`;
+
 const launchPrompt = (proofNonce: string) =>
   [
     // Haiku refuses this as a prompt injection when it isn't told whose repository it pushes to.
@@ -4551,19 +4557,41 @@ const prove = Effect.fn("vmProve.prove")(function* (
           };
         }),
       };
+      const shell = (command: string) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const opened = yield* openTerminal(client, threadId, fixtures.project);
+            return yield* opened
+              .shell(command, "the thread's Claude or its history")
+              .pipe(Effect.ensuring(opened.close.pipe(Effect.ignore)));
+          }),
+        );
+      const claudeAndSessions = `echo $(${CLAUDE_PIDS}) $(ls ~/.claude/projects/*/*.jsonl | wc -l)`;
+      const killed = (yield* shell(
+        `${claudeAndSessions}; pid=$(${CLAUDE_PIDS}); setsid -f perl -e '${HOLD_OUTPUT}' $pid </dev/null >/dev/null 2>&1; sleep 0.5; kill -9 $pid; echo killed`,
+      ))
+        .trim()
+        .replace("\n", ", ");
+      const [waited, afterKill] = yield* Effect.timed(restore.send);
+      const replaced = (yield* shell(claudeAndSessions)).trim();
+      checks.push(
+        check(
+          "8 hibernation",
+          "A Claude that has just ended is replaced at the next message, in the same session",
+          afterKill.status === "completed" &&
+            Duration.toSeconds(waited) < HOLD_SECONDS / 2 &&
+            /^\d+ \d+, killed$/u.test(killed) &&
+            /^\d+ \d+$/u.test(replaced) &&
+            replaced.split(" ")[0] !== killed.split(" ")[0] &&
+            replaced.split(" ")[1] === killed.split(/[ ,]/u)[1],
+          `Claude's pid and the number of sessions: ${killed}, then ${replaced}; the next message: ${afterKill.status} ${afterKill.error} (${Math.round(Duration.toSeconds(waited))} s)`,
+        ),
+      );
       const cut = yield* cutRestore(restore);
       const { healthy, full } = yield* fullDisk({
         ...restore,
         guestFolder: ".claude/projects",
-        shell: (command) =>
-          Effect.scoped(
-            Effect.gen(function* () {
-              const opened = yield* openTerminal(client, threadId, fixtures.project);
-              return yield* opened
-                .shell(command, "a full disk's history")
-                .pipe(Effect.ensuring(opened.close.pipe(Effect.ignore)));
-            }),
-          ),
+        shell,
       });
       checks.push(
         check(

@@ -75,6 +75,7 @@ export const CHECKS = {
     "Once nothing uses it, the idle VM hibernates",
     "A background process survives hibernation and restore",
     "Claude sleeps through hibernation: the next turn runs in the same process",
+    "A Claude that has just ended is replaced at the next message, in the same session",
   ],
   "10 isolated": [
     "The VM runs isolated",
