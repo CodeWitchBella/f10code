@@ -488,6 +488,55 @@ it.layer(layerTest)("ACP agents in a thread's VM", (it) => {
     }),
   );
 
+  it.effect("bounds what agents make every client keep of models and options", () =>
+    Effect.gen(function* () {
+      const threadId = ThreadId.make("thread-acp-vm-options");
+      const models = Array.from({ length: 30 }, (_, index) => `model-${index}`);
+      const values = Array.from({ length: 60 }, (_, index) => `value-${index}`);
+      const select = (id: string, options: ReadonlyArray<string>, currentValue = options[0]) => ({
+        type: "select",
+        id,
+        name: id,
+        currentValue,
+        options: options.map((value) => ({ value, name: value, description: "x".repeat(1_000) })),
+      });
+      let turns = 0;
+      yield* playAgents((say) => {
+        const turn = turns++;
+        // Upstream keeps the first ones for this model, and gives the others to all models.
+        const options = ["model_config", undefined].flatMap((category) =>
+          [0, 1, 2, 3, 4].map((option) => ({
+            ...select(`${category}-${turn}-${option}`, values),
+            ...(category === undefined ? {} : { category }),
+          })),
+        );
+        const model = { ...select("model", models, models[turn]), category: "model" };
+        return say({
+          method: "session/update",
+          params: {
+            sessionId: "native",
+            update: { sessionUpdate: "config_option_update", configOptions: [model, ...options] },
+          },
+        });
+      });
+      const instance = yield* createInstance;
+      yield* createThread(threadId);
+      const harness = yield* openThread(instance.orchestrationAdapter, threadId);
+      const thread = yield* harness.ensureThread();
+      for (const _ of models) {
+        yield* thread.turn("Name more");
+        yield* instance.snapshot.refresh;
+      }
+
+      const snapshot = yield* instance.snapshot.getSnapshot;
+      assert.includeMembers(
+        snapshot.models.map(({ slug }) => slug),
+        models,
+      );
+      assert.isBelow(encodeLine(snapshot).length, 9 * 1024 * 1024);
+    }).pipe(onHost, Effect.scoped),
+  );
+
   it.effect("ends an agent that asks and never reads, instead of keeping every answer", () =>
     Effect.gen(function* () {
       const threadId = ThreadId.make("thread-acp-vm-flood");

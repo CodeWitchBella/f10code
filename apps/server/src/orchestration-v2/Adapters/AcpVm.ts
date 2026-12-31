@@ -12,6 +12,7 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import type { AcpAdapterRuntimeInput } from "@t3tools/provider-acp/server/adapter";
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
+import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import type { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
 import type { AnyProviderDriver } from "@t3tools/provider-core/server/driver";
@@ -31,6 +32,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
@@ -46,6 +48,7 @@ import { makeVmAgentProcess, vmAgentHandle } from "../../vm/VmAgentProcess.ts";
 import { makeStageVmAttachments } from "../../vm/VmAttachments.ts";
 import { vmThreadPlace, VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
+import { limitConfiguration } from "./AcpVmConfiguration.ts";
 import { makeAcpVmWire } from "./AcpVmWire.ts";
 
 const ACP_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
@@ -410,6 +413,9 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
     () => import("@t3tools/provider-acp-registry/server/adapter"),
   );
   const sessions = new Map<ThreadId, AcpVmSession>();
+  const coordinator = yield* Effect.serviceOption(
+    AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
+  );
   const adapter: Adapter = yield* makeAcpRegistryAdapter({
     instanceId,
     settings,
@@ -420,7 +426,20 @@ const makeAdapterInVm = Effect.fn("AcpVm.makeAdapter")(function* (
     nativeLogging: (threadId) =>
       makeNativeLogger({ nativeEventLogger, provider: ACP_DRIVER_KIND, threadId }),
     makeRuntime: yield* makeOpenInVm(settings, sessions),
-  }).pipe(Effect.provideService(FileSystem.FileSystem, yield* attachmentsOnly), closedToHost);
+  }).pipe(
+    Effect.provideService(FileSystem.FileSystem, yield* attachmentsOnly),
+    Effect.provide(
+      Option.match(coordinator, {
+        onNone: () => Context.empty(),
+        onSome: (shared) =>
+          Context.make(
+            AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
+            limitConfiguration(shared),
+          ),
+      }),
+    ),
+    closedToHost,
+  );
   return {
     ...adapter,
     openSession: Effect.fn("AcpVm.openSession")(function* (input) {
