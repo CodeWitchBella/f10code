@@ -4,18 +4,20 @@
  * replaces it. A guest that reported another thread's ids would take over that thread's records.
  */
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
 import type { AnyProviderDriver } from "@t3tools/provider-core/server/driver";
-import type {
-  ProviderAdapterEvent,
-  ProviderAdapterSessionRuntime,
+import {
+  type ProviderAdapterEvent,
+  ProviderAdapterEventStreamError,
+  type ProviderAdapterSessionRuntime,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { outsideSubagents } from "./VmMembers.ts";
 
 const ID_COLUMNS = {
   messages: "message_id",
@@ -79,41 +81,38 @@ const namedIn = (event: ProviderAdapterEvent): Named | undefined => {
     case "steer.updated":
     case "thread_model_selection.updated":
       return undefined;
+    default:
+      // One that upstream adds has to be sorted into one of these.
+      return event satisfies never;
   }
 };
 
-const makeOwnRecordsOnly = Effect.gen(function* () {
+/** About a second and a half, for a database that is busy. */
+const CHECK_RETRY = { times: 5, schedule: Schedule.exponential("50 millis") } as const;
+
+/** What a session of a thread reports, without what names another thread's records. */
+export const makeOwnRecordsOnly = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
 
-  /** A native subagent's thread is that of the session it runs in. One not stored yet has none. */
-  const sessionThreadOf = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const seen = new Set<ThreadId>();
-    let thread = yield* projections.findThread(threadId);
-    while (
-      thread !== null &&
-      isProviderNativeSubagentThread(thread) &&
-      thread.lineage.parentThreadId !== null &&
-      !seen.has(thread.id)
-    ) {
-      seen.add(thread.id);
-      thread = yield* projections.findThread(thread.lineage.parentThreadId);
-    }
-    return thread?.id;
-  });
-
-  return (threadId: ThreadId, runtime: ProviderAdapterSessionRuntime) => {
+  return (
+    threadId: ThreadId,
+    runtime: Pick<ProviderAdapterSessionRuntime, "driver" | "providerSessionId" | "events">,
+  ) => {
     const own = new Set<string>([threadId]);
-    let warned = false;
+    let dropped = 0;
+    /** Nobody's too: a subagent's thread is stored by the event that first names it. */
     const isOwnThread = Effect.fnUntraced(function* (named: ThreadId) {
       if (own.has(named)) return true;
-      const owner = yield* sessionThreadOf(named);
-      if (owner === undefined) return true;
-      if (owner !== threadId) return false;
+      const owner = yield* outsideSubagents(named).pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+      );
+      if (owner === null) return true;
+      if (owner.id !== threadId) return false;
       own.add(named);
       return true;
     });
-    const isOwn = Effect.fn("VmOwnRecords.isOwn")(function* ({ record, threads }: Named) {
+    const isOwn = Effect.fnUntraced(function* ({ record, threads }: Named) {
       for (const named of threads) {
         if (named != null && !(yield* isOwnThread(named))) return false;
       }
@@ -125,30 +124,43 @@ const makeOwnRecordsOnly = Effect.gen(function* () {
         SELECT thread_id FROM ${sql(`orchestration_v2_projection_${table}`)}
         WHERE ${sql(ID_COLUMNS[table])} = ${id}
       `;
-      if (stored?.thread_id != null && !(yield* isOwnThread(stored.thread_id))) return false;
-      own.add(key);
+      // Until it is stored, another session can still be the one that stores it.
+      if (stored?.thread_id == null) return true;
+      if (!(yield* isOwnThread(stored.thread_id))) return false;
+      if (own.has(stored.thread_id)) own.add(key);
       return true;
     });
-    const events = runtime.events.pipe(
+    return runtime.events.pipe(
       Stream.filterEffect((event) => {
         const named = namedIn(event);
         if (named === undefined) return Effect.succeed(true);
         return isOwn(named).pipe(
-          // What can't be checked could be another thread's.
-          Effect.orElseSucceed(() => false),
+          Effect.retry(CHECK_RETRY),
+          // Neither dropped nor passed on unchecked: the run ends, and says why.
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapterEventStreamError({
+                driver: runtime.driver,
+                providerSessionId: runtime.providerSessionId,
+                raisedByT3: true,
+                cause,
+              }),
+          ),
           Effect.tap((allowed) => {
-            if (allowed || warned) return Effect.void;
-            warned = true;
-            return Effect.logWarning("vm.foreign-record", { threadId, type: event.type, ...named });
+            if (allowed) return Effect.void;
+            dropped += 1;
+            // A guest can cause as many as it likes: after the first ones, only at each doubling.
+            if (dropped > 20 && !Number.isInteger(Math.log2(dropped))) return Effect.void;
+            return Effect.logWarning("vm.foreign-record", {
+              threadId,
+              type: event.type,
+              ...named,
+              dropped,
+            });
           }),
         );
       }),
     );
-    // Some of its properties are getters, which a spread would read only now.
-    return Object.defineProperties({} as ProviderAdapterSessionRuntime, {
-      ...Object.getOwnPropertyDescriptors(runtime),
-      events: { value: events, enumerable: true },
-    });
   };
 });
 
@@ -168,7 +180,11 @@ export const withOwnRecords = <R>(
         openSession: (session) =>
           session.runtimePolicy.isolation === "vm"
             ? Effect.map(adapter.openSession(session), (runtime) =>
-                ownRecordsOnly(session.threadId, runtime),
+                // Some of its properties are getters, which a spread would read only now.
+                Object.defineProperties({} as ProviderAdapterSessionRuntime, {
+                  ...Object.getOwnPropertyDescriptors(runtime),
+                  events: { value: ownRecordsOnly(session.threadId, runtime), enumerable: true },
+                }),
               )
             : adapter.openSession(session),
       },

@@ -31,17 +31,17 @@ export class VmRecordMissingError extends Schema.TaggedError<VmRecordMissingErro
   }
 }
 
-/**
- * The thread that says which VM a thread works in: itself, or for a native subagent from before
- * those named their VM, the closest parent that does.
- */
-const vmNamer = Effect.fn("VmMembers.vmNamer")(function* (threadId: ThreadId) {
+/** A thread, or for a native subagent the closest parent that is none or that `found` takes. */
+export const outsideSubagents = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+  found: (thread: OrchestrationV2AppThread) => boolean = () => false,
+) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const seen = new Set<ThreadId>();
   let thread = yield* projections.findThread(threadId);
   while (
     thread !== null &&
-    thread.vmId === undefined &&
+    !found(thread) &&
     isProviderNativeSubagentThread(thread) &&
     thread.lineage.parentThreadId !== null &&
     !seen.has(thread.id)
@@ -51,6 +51,13 @@ const vmNamer = Effect.fn("VmMembers.vmNamer")(function* (threadId: ThreadId) {
   }
   return thread;
 });
+
+/**
+ * The thread that says which VM a thread works in: itself, or for a native subagent from before
+ * those named their VM, the closest parent that does.
+ */
+const vmNamer = (threadId: ThreadId) =>
+  outsideSubagents(threadId, ({ vmId }) => vmId !== undefined);
 
 /**
  * The VM a thread works in, also once the thread is deleted. A thread nobody knows yet, and one
