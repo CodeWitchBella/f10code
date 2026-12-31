@@ -256,8 +256,8 @@ interface Guest {
   /** Copies in the guest, by the host path that the adapter names. */
   readonly files: Map<string, string>;
   readonly nativeSubagents: boolean;
-  /** Before a thread is loaded with the MCP servers its session has now. */
-  readonly loading: Effect.Effect<void>;
+  /** Before a thread is loaded with the MCP servers its session has now; what it gives, after. */
+  readonly loading: Effect.Effect<Effect.Effect<void>>;
   readonly saveHistory: Effect.Effect<void>;
   readonly hasSkills: (names: ReadonlySet<string>) => void;
 }
@@ -274,7 +274,7 @@ const guestInput = (input: unknown, files: ReadonlyMap<string, string>) => {
     if (!Predicate.hasProperty(item, "type")) return [];
     if (item.type === "text" && Predicate.hasProperty(item, "text")) {
       const text = paths.reduce(
-        (named, [host, guest]) => named.replaceAll(host, guest),
+        (named, [host, guest]) => named.replaceAll(host, () => guest),
         String(item.text),
       );
       return [{ type: "text", text }];
@@ -330,13 +330,18 @@ const guestClient = (client: Client, awake: Awake, guest: Guest): Client => {
       };
       if (method === "turn/start") rootThreads.add(picked.threadId);
     }
-    if (LOADS_THREAD.has(method)) yield* guest.loading;
+    // Without a config it only looks at a subagent.
+    const loaded =
+      LOADS_THREAD.has(method) && Predicate.hasProperty(guestParams, "config")
+        ? yield* guest.loading
+        : Effect.void;
     const answer = yield* awake.during(
       method,
       CHANGES_HISTORY.has(method)
         ? send(guestParams).pipe(Effect.tap(guest.saveHistory))
         : send(guestParams),
     );
+    yield* loaded;
     if (method === "skills/list") {
       const { data } = answer as CodexSchema.V2SkillsListResponse;
       guest.hasSkills(enabledSkillNames(data.flatMap(({ skills }) => skills)));
@@ -560,9 +565,11 @@ const makeOpenInVm = Effect.gen(function* () {
       return guestClient(Context.get(context, CodexClient.CodexAppServerClient), awake, {
         files,
         nativeSubagents: login !== "openAiSharing",
-        loading: Effect.map(userServers, (names) => {
-          loadedServers = names;
-        }),
+        loading: Effect.map(userServers, (names) =>
+          Effect.sync(() => {
+            loadedServers = names;
+          }),
+        ),
         saveHistory,
         hasSkills: (names) => {
           session.skillNames = names;
