@@ -693,6 +693,13 @@ const prove = Effect.fn("vmProve.codex")(function* (
         ),
       );
 
+      // Codex's HTTP client now and then leaves a spare one like it, which must not keep the VM awake.
+      const silent = yield* inGuest(second.threadId, (terminal) =>
+        terminal.shell(
+          "setsid -f bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128 && echo open > /tmp/silent; exec sleep 7777' >/dev/null 2>&1; sleep 0.5; cat /tmp/silent",
+          "a connection that asks nothing",
+        ),
+      );
       yield* Console.log("Waiting for both VMs to hibernate...");
       const slept = yield* Effect.forEach(
         threads,
@@ -718,8 +725,8 @@ const prove = Effect.fn("vmProve.codex")(function* (
         check(
           "5 hibernation",
           "Idle Codex threads hibernate, and nothing of Codex counts as left running",
-          slept.every(Boolean) && firstDirectory !== "" && !marked,
-          `hibernated: ${slept.join(", ")}; marked as cut off: ${marked}`,
+          slept.every(Boolean) && silent.trim() === "open" && firstDirectory !== "" && !marked,
+          `hibernated: ${slept.join(", ")}; a silent connection from the second: ${silent.trim() || "none"}; marked as cut off: ${marked}`,
         ),
         check(
           "5 hibernation",

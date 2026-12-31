@@ -252,6 +252,11 @@ const BLOCKED_EVENT_BUFFER = 1024;
  * long as the guest keeps it open. Far above what a package manager opens at once.
  */
 const MAX_CONNECTIONS_PER_VM = 512;
+/**
+ * How long a connection that sends nothing keeps an idle VM running. HTTP clients open spare ones,
+ * which they can keep for as long as they run.
+ */
+const SILENT_CONNECTION_HOLDS = "5 seconds";
 const tooManyConnections = (max: number) =>
   `This VM thread already has ${max} connections open through T3 Code's proxy. Close some and try again.\n`;
 
@@ -1293,6 +1298,10 @@ export const make = Effect.fnUntraced(function* (
       else connectionCounts.set(vmId, left);
     });
     connections.set(socket, { vmId, holdsVm, ...(setup ? { setup } : {}) });
+    // Its first request decides again.
+    yield* Effect.sync(() => {
+      if (socket.bytesRead === 0) holdsVm(false);
+    }).pipe(Effect.delay(SILENT_CONNECTION_HOLDS), Effect.forkChild);
     yield* Effect.callback<void>((resume) => {
       const closed = () => resume(Effect.void);
       socket.once("close", closed);
