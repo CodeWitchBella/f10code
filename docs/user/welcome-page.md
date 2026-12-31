@@ -8,7 +8,7 @@ The Welcome page runs on a fresh local installation to help you verify an agent,
 
 ## Agents
 
-Agents run only in VMs, and only Claude runs there. The other agents are listed under **Add more agents** as not supported.
+Agents run only in VMs, and only Claude and Codex run there. The other agents are listed under **Add more agents** as not supported.
 
 **Set up** walks you through numbered steps:
 

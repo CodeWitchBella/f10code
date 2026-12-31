@@ -864,8 +864,8 @@ function SandboxNotice() {
   return (
     <p className="mt-2 text-sm text-muted-foreground">
       <T>
-        F10 Code runs in the Flatpak sandbox, so it can't use the Claude already on your computer.
-        Install it and sign in here.
+        F10 Code runs in the Flatpak sandbox, so it can't use the Claude or Codex already on your
+        computer. Install the one you want and sign in here.
       </T>
     </p>
   );

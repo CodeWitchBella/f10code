@@ -6,6 +6,7 @@ import {
   SecretProviderKind,
   type ServerSettings,
 } from "@t3tools/contracts/settings";
+import { VM_DRIVERS } from "@t3tools/contracts/vm";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import type { AnyProviderDriver } from "@t3tools/provider-core/server/driver";
@@ -125,13 +126,13 @@ describe("withVmReplay", () => {
 });
 
 describe("vmOnlyBlockedReason", () => {
-  it("leaves only Claude runnable, and says why for every other driver", () => {
+  it("leaves only Claude and Codex runnable, and says why for every other driver", () => {
     const runnable = BUILT_IN_DRIVERS.filter(
       (driver) => vmOnlyBlockedReason(driver.driverKind) === undefined,
     ).map((driver) => driver.driverKind);
 
-    expect(runnable).toEqual([ProviderDriverKind.make("claudeAgent")]);
-    expect(vmOnlyBlockedReason(ProviderDriverKind.make("codex"))).toMatch(/only Claude/);
+    expect(new Set(runnable)).toEqual(VM_DRIVERS);
+    expect(vmOnlyBlockedReason(ProviderDriverKind.make("cursor"))).toMatch(/only Claude and Codex/);
   });
 });
 

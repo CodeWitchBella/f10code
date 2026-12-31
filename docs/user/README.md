@@ -16,14 +16,14 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 ### Core concepts
 
 - **Host (Environment) vs. Clients**: A T3 Code **server** runs on the machine that holds your code and provider CLIs (your laptop, desktop, workstation, or VPS). Your desktop app, browser, and phone are **clients** connected to one or more environments.
-- **T3 Code is not a harness on its own**: It drives Claude Code, the one agent that runs in VMs today. The others are listed as unavailable.
+- **T3 Code is not a harness on its own**: It drives Claude Code and Codex, the agents that run in VMs today. The others are listed as unavailable.
 - **Projects**: A project points to a folder on an environment (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder).
-- **Threads & Worktrees**: Each task gets its own **thread**. It runs Claude in a [virtual machine](./vm-threads.md) of its own, away from your files, logins, and network, on a new or existing branch of the project's Git remote, so multiple agents can work in parallel without stepping on each other. This needs a Linux server with KVM.
+- **Threads & Worktrees**: Each task gets its own **thread**. It runs Claude or Codex in a [virtual machine](./vm-threads.md) of its own, away from your files, logins, and network, on a new or existing branch of the project's Git remote, so multiple agents can work in parallel without stepping on each other. This needs a Linux server with KVM.
 - **Permission modes**: Control per thread whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**).
 
 ## Prerequisites and expectations
 
-- **Bring your own subscription or API keys**: T3 Code does not resell tokens. You need Claude Code installed and signed in on the host machine before starting a thread.
+- **Bring your own subscription or API keys**: T3 Code does not resell tokens. You need Claude Code or Codex installed and signed in on the host machine before starting a thread.
 - **Code stays on your machine**: Your code and prompts go directly from your host machine to your chosen provider—never through T3 Code servers.
 - **Your host must stay awake**: Your phone and browser are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
 - **Projects need Git**: A thread's VM starts from a branch on the project's Git remote. PRs and issues also need a signed-in host CLI or token.
@@ -33,7 +33,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 ## Quickstart
 
 1. **Install T3 Code** on the machine where your agents will run ([Install T3 Code](./install.md)).
-2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (`claude auth login`).
+2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (`claude auth login` or `codex login`).
 3. **Open or clone a project** and start a thread ([Working with threads](./thread-sidebar.md)).
 4. **Optional — connect your phone or another computer**: On a Linux server, [set up encrypted remote access](./remote-access-encrypted.md#set-up-a-linux-server), then run `t3 pair`. In the desktop app, [turn on encrypted connections](./remote-access-encrypted.md#turn-it-on).
 
@@ -52,7 +52,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 ### Everyday workflow
 
 - [Working with threads](./thread-sidebar.md) — Starting threads, scratch threads, pinning, settling, snoozing, archiving, and side chats.
-- [VM threads](./vm-threads.md) — Running Claude in a Firecracker VM: what it isolates, project setup (`.f10code.yaml`), network allowlist, pushes, and stopping or deleting a VM.
+- [VM threads](./vm-threads.md) — Running Claude or Codex in a Firecracker VM: what it isolates, project setup (`.f10code.yaml`), network allowlist, pushes, and stopping or deleting a VM.
 - [Messages and context](./composer.md) — Composer formatting, attachments, queueing/steering, `@` threads/models, `#` PRs, `/goal`, stash, and rewind.
 - [Permission modes](./permission-modes.md) — Supervised, Auto-accept edits, Auto, Full access, and provider differences.
 - [Diffs and workspace files](./diffs.md) — Turn diffs, branch comparisons, commits view, file editor, and inline review comments.
@@ -89,7 +89,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 
 ### Providers
 
-Only Claude runs agents in F10 Code today. The other pages come from T3 Code.
+Only Claude and Codex run in F10 Code today. The other pages come from T3 Code.
 
 - [Codex](./providers-codex.md) — ChatGPT sign-in, multiple CLI accounts, image generation, async questions, Daybreak.
 - [Claude](./providers-claude.md) — Multi-account `CLAUDE_CONFIG_DIR`, idle compaction, skills, MCP OAuth, OpenRouter.

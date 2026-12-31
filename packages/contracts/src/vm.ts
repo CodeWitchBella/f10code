@@ -899,6 +899,7 @@ export type VmId = typeof VmId.Type;
 /** The agents that VMs run. The server lists every other one as unavailable, and clients offer none. */
 export const VM_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set([
   ProviderDriverKind.make("claudeAgent"),
+  ProviderDriverKind.make("codex"),
 ]);
 export const isVmDriver = (driver: ProviderDriverKind) => VM_DRIVERS.has(driver);
 

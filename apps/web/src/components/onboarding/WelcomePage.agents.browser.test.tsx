@@ -120,7 +120,7 @@ const CAN_SET_UP = { canInstall: true, canAuthenticate: true } as const;
 const NO_CHATGPT_CONNECTION = /Sign in with ChatGPT|Continue with ChatGPT|ChatGPT account|sharing/i;
 
 function agent(
-  id: "claudeAgent" | "codex" | "antigravity",
+  id: "claudeAgent" | "codex" | "antigravity" | "cursor",
   displayName: string,
   overrides: Partial<ServerProvider> = {},
 ): ServerProvider {
@@ -348,29 +348,30 @@ it("starts with three closed rows, then installs every agent at once and opens t
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
 });
 
-// Only Claude runs in a VM.
+// Only Claude and Codex run in a VM.
 it.each([{ sandboxMode: false }, { sandboxMode: true }])(
   "offers only the agents a server can run (sandboxMode: $sandboxMode)",
   async ({ sandboxMode }) => {
     const agents = [
       agent("antigravity", "Antigravity", notInstalled),
+      agent("cursor", "Cursor", notInstalled),
       agent("codex", "Codex", notInstalled),
       agent("claudeAgent", "Claude Code", notInstalled),
     ];
     setup(agents, ANTIGRAVITY_ON, { sandboxMode, everyAgentRuns: false });
     await using _screen = await mountWelcome();
     await vi.waitFor(() => expect(pageText()).toContain("Claude Code"));
-    expect(pageText()).not.toContain("Codex");
+    expect(pageText()).toContain("Codex");
+    expect(pageText()).not.toContain("Cursor");
     expect(pageText()).not.toContain("Antigravity");
-    expect(pageText()).not.toContain("Set up all");
-    // Claude already installed on the host is invisible to the sandbox, so the page says why.
+    // Agents already installed on the host are invisible to the sandbox, so the page says why.
     expect(pageText().includes("runs in the Flatpak sandbox")).toBe(sandboxMode);
 
     // The other agents wait under the fold, named but with nothing to press.
     const moreAgents = button("Add more agents");
     expect(moreAgents.querySelectorAll("[aria-hidden] svg, [aria-hidden] img")).toHaveLength(2);
     await act(async () => moreAgents.click());
-    await vi.waitFor(() => expect(pageText()).toContain("Codex"));
+    await vi.waitFor(() => expect(pageText()).toContain("Cursor"));
     expect(pageText()).toContain("Antigravity");
     expect(pageText().split("Not supported here yet")).toHaveLength(3);
     const panel = document.getElementById(moreAgents.getAttribute("aria-controls")!)!;

@@ -154,12 +154,13 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
-  it("offers only Claude, the agent VMs run", async () => {
+  it("offers only the agents that VMs run", async () => {
     setup();
     actions.everyAgentRuns = false;
     await using _screen = await render(dialog());
     await vi.waitFor(() => expect(document.body.textContent).toContain("Claude"));
-    for (const other of ["Codex", "OpenCode", "Pi", "Show more"]) {
+    expect(document.body.textContent).toContain("Codex");
+    for (const other of ["OpenCode", "Pi", "Show more"]) {
       expect(document.body.textContent).not.toContain(other);
     }
   });

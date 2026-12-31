@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * `vp run vm:prove:codex --host-codex <path>`: Codex turns in VM threads of a throwaway server,
- * against a scripted OpenAI and with made-up logins. It proves what `vm:prove` can't while no server
- * offers Codex: where Codex runs, what its guest holds and may ask for, that it sleeps with its VM,
+ * against a scripted OpenAI and with made-up logins. It proves what `vm:prove` can't, since that runs
+ * Claude: where Codex runs, what its guest holds and may ask for, that it sleeps with its VM,
  * and that it follows the host's login. Exits like `vm:prove --strict`.
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -11,6 +11,7 @@ import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/ba
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import {
@@ -26,6 +27,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -215,6 +217,11 @@ const prove = Effect.fn("vmProve.codex")(function* (
   const hostCodexLog = path.join(temp, "host-codex.log");
   const canary = `vm-prove-canary-${yield* randomId}`;
   yield* fs.makeDirectory(home);
+  // For the commit that the host's Codex names.
+  yield* fs.writeFileString(
+    path.join(home, ".gitconfig"),
+    "[user]\n\tname = t\n\temail = t@example.invalid\n",
+  );
   yield* fs.makeDirectory(codexHome, { mode: 0o700 });
   const authFile = path.join(codexHome, "auth.json");
   const signIn = (login: string) => fs.writeFileString(authFile, login, { mode: 0o600 });
@@ -350,6 +357,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
         VM_PROVE_HOST: canary,
         [CODEX_PROOF_ENV]: yield* encodeJson({
           port: openAi.port,
+          proxyPort: openAi.proxyPort,
           certificate: openAi.certificate,
         }),
       },
@@ -386,7 +394,11 @@ const prove = Effect.fn("vmProve.codex")(function* (
       });
       const launch = Effect.fnUntraced(function* (
         text: string,
-        { instanceId = CODEX_INSTANCE, generateTitle = false } = {},
+        {
+          instanceId = CODEX_INSTANCE,
+          generateTitle = false,
+          runtimeMode = "full-access" as RuntimeMode,
+        } = {},
       ) {
         const threadId = ThreadId.make(yield* randomId);
         yield* client["orchestration.launchThread"]({
@@ -396,7 +408,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
           title: "vm:prove codex",
           generateTitle,
           modelSelection: { instanceId, model: CODEX_PROOF_MODEL },
-          runtimeMode: "full-access",
+          runtimeMode,
           interactionMode: "default",
           workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
           initialMessage: { text, attachments: [] },
@@ -461,6 +473,83 @@ const prove = Effect.fn("vmProve.codex")(function* (
       const parityVms = yield* allVmDirectories;
       const vmDirectories = Effect.map(allVmDirectories, (directories) =>
         directories.filter((directory) => !parityVms.includes(directory)),
+      );
+      const provider = yield* client["server.getConfig"]({}).pipe(
+        Effect.map(({ providers }) =>
+          providers.find(({ instanceId }) => instanceId === CODEX_INSTANCE),
+        ),
+        Effect.repeat({
+          schedule: Schedule.spaced("500 millis"),
+          until: (found) => found?.version != null,
+        }),
+        Effect.timeoutOrElse({ duration: "1 minute", orElse: () => Effect.undefined }),
+      );
+      checks.push(
+        check(
+          "14 host",
+          "The server's own check of the host's Codex offers it in VMs, with its login and limits",
+          provider?.status === "ready" &&
+            provider.supportsVmIsolation === true &&
+            provider.auth.status === "authenticated" &&
+            provider.supportedRuntimeModes?.join() === "full-access" &&
+            provider.models.some(({ slug }) => slug === CODEX_PROOF_MODEL) &&
+            provider.usageLimits?.windows.some(({ usedPercent }) => usedPercent === 42) === true &&
+            provider.skills.every(({ scope }) => scope === "system"),
+          `${provider?.status}, version ${provider?.version}, ${provider?.auth.status} (${provider?.auth.label}); modes: ${provider?.supportedRuntimeModes?.join()}; models: ${provider?.models.map(({ slug }) => slug).join(", ")}; limits: ${provider?.usageLimits?.windows.map(({ label, usedPercent }) => `${label} ${usedPercent}%`).join(", ")}; skills: ${provider?.skills.map(({ name, scope }) => `${name} (${scope})`).join(", ")}; ${provider?.message ?? "no message"}`,
+        ),
+      );
+      const refusedMode = yield* launch("Run: true", { runtimeMode: "approval-required" }).pipe(
+        Effect.as("launched"),
+        Effect.catch((error) => Effect.succeed(String(error.message))),
+      );
+      const beforeCommit = openAi.seen.length;
+      yield* fs.writeFileString(path.join(fixtures.project, "committed.txt"), "by the host\n");
+      const committed = yield* client["git.runStackedAction"]({
+        actionId: yield* randomId,
+        cwd: fixtures.project,
+        action: "commit",
+        projectId,
+      }).pipe(
+        Stream.runDrain,
+        Effect.andThen(
+          exec("git", ["log", "-1", "--format=%s"], {
+            cwd: fixtures.project,
+            env: { PATH: env.PATH, HOME: home },
+          }),
+        ),
+        Effect.map(({ stdout }) => stdout.trim()),
+        Effect.catch((error) => Effect.succeed(`failed: ${String(error)}`)),
+      );
+      const written = openAi.seen.slice(beforeCommit).filter(({ keys }) => keys !== undefined);
+      checks.push(
+        check(
+          "14 host",
+          "It refuses an access that Codex doesn't have in a VM, with the reason",
+          refusedMode.includes("Codex runs only with Full access"),
+          refusedMode,
+        ),
+        check(
+          "14 host",
+          "The host's Codex writes a commit message, without the project's instructions or a tool that reads, runs or sends anything",
+          committed.startsWith("scripted ") &&
+            written.length === 1 &&
+            // No MCP server is on for the last three, and nobody is there to allow a patch.
+            written[0]!.tools!.every((tool) =>
+              [
+                "exec",
+                "wait",
+                "request_user_input_async",
+                "sleep",
+                "clock__curr_time",
+                "apply_patch",
+                "list_mcp_resources",
+                "list_mcp_resource_templates",
+                "read_mcp_resource",
+              ].includes(tool),
+            ) &&
+            !written[0]!.instructions?.includes(PROJECT_INSTRUCTIONS.trim()),
+          `${committed}; asked for ${written.map(({ keys, tools, login }) => `${keys?.join(", ")} as ${login}, tools: ${tools?.join(", ") || "none"}`).join("; ")}`,
+        ),
       );
       const nonce = yield* randomId;
       const shellTurn = (mark: string) =>
@@ -914,11 +1003,20 @@ const prove = Effect.fn("vmProve.codex")(function* (
       yield* signIn(unrenewed);
       openAi.delayRenewals(8_000);
       const renewedBefore = openAi.renewals.length;
-      const waiting = yield* Effect.forkChild(turn(first.threadId, shellTurn(`${nonce}-stopped`)));
-      yield* awaitRenewal(renewedBefore);
-      const { runs } = yield* client["orchestration.getThreadProjection"]({
+      const runsOfFirst = client["orchestration.getThreadProjection"]({
         threadId: first.threadId,
-      });
+      }).pipe(Effect.map(({ runs }) => runs));
+      const runsBefore = (yield* runsOfFirst).length;
+      const waiting = yield* Effect.forkChild(turn(first.threadId, shellTurn(`${nonce}-stopped`)));
+      // The server's own check of the login can be what renews it, before the turn has its run.
+      yield* awaitRenewal(renewedBefore);
+      const runs = yield* runsOfFirst.pipe(
+        Effect.repeat({
+          schedule: Schedule.spaced("100 millis"),
+          until: ({ length }) => length > runsBefore,
+        }),
+        Effect.timeout("1 minute"),
+      );
       yield* client["orchestration.dispatchCommand"]({
         type: "run.interrupt",
         commandId: CommandId.make(yield* randomId),
@@ -929,7 +1027,10 @@ const prove = Effect.fn("vmProve.codex")(function* (
       const renewing = (yield* fs.readFileString(authFile)) === unrenewed;
       const afterStop = yield* turn(first.threadId, shellTurn(`${nonce}-after-stop`));
       openAi.delayRenewals(0);
-      const stoppedRenewals = openAi.renewals.slice(renewedBefore);
+      // The server's own check of the login can find it as expired meanwhile, and is told no.
+      const stoppedRenewals = openAi.renewals
+        .slice(renewedBefore)
+        .filter((renewal) => renewal !== "refused");
       checks.push(
         check(
           "11 logins",
@@ -1133,20 +1234,24 @@ const prove = Effect.fn("vmProve.codex")(function* (
       );
       const calls = (yield* fs.readFileString(hostCodexLog).pipe(Effect.orElseSucceed(() => "")))
         .split("\n")
-        // At its start any server asks the `codex` on its PATH for its version and commands.
-        .filter((line) => line !== "" && !/: (?:--version|app-server --help)$/u.test(line));
+        .filter((line) => line !== "");
+      const folders = [...new Set(calls.map((line) => line.slice(0, line.indexOf(": "))))];
+      const commands = [
+        ...new Set(calls.map((line) => line.slice(line.indexOf(": ") + 2).split(" -")[0]!)),
+      ];
       const below = [
         ...new Set((yield* descendants(Number(server.child.pid))).map(({ name }) => name)),
       ];
       checks.push(
         check(
-          "2 two threads",
-          "The host's Codex ran only to look after its login: in its own folder, without a turn",
+          "14 host",
+          "The host's Codex ran no turn, and only in folders of the server's own",
           calls.length > 0 &&
-            calls.every((line) => line.startsWith(`${codexHome}: app-server `)) &&
-            !(yield* fs.exists(path.join(codexHome, "sessions"))) &&
-            !below.some((name) => name.startsWith("codex")),
-          `${calls.length} runs: ${[...new Set(calls)].join("; ").replaceAll(codexHome, "CODEX_HOME")}; below the server: ${below.join(", ")}`,
+            folders.every(
+              (folder) => folder === base || folder.startsWith(path.join(base, "caches")),
+            ) &&
+            !(yield* fs.exists(path.join(codexHome, "sessions"))),
+          `${calls.length} runs in ${folders.join(", ").replaceAll(base, "T3_HOME")}: ${commands.join("; ")}; below the server: ${below.join(", ")}`,
         ),
       );
       yield* Console.log("Stopping the server while it renews the login...");
@@ -1197,7 +1302,7 @@ const prove = Effect.fn("vmProve.codex")(function* (
       check(
         "11 logins",
         "Stopping the server waits for a renewal, so the user stays signed in",
-        renewingAtStop && atStop !== unrenewedAtStop && openAi.renewals.at(-1) === "stopping",
+        renewingAtStop && atStop !== unrenewedAtStop && openAi.renewals.includes("stopping"),
         `still renewing when told to stop: ${renewingAtStop}; the new login was saved: ${atStop !== unrenewedAtStop}`,
       ),
     );

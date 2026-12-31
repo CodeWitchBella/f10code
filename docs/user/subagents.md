@@ -15,7 +15,7 @@ F10 Code runs agents in [VM threads](./vm-threads.md), and there an agent delega
 
 ## Delegation in a VM
 
-A delegated subagent runs on the same Claude instance as the thread that started it, and by default in the same VM. The agent picks where:
+A delegated subagent runs on the same provider instance as the thread that started it, so Claude can't delegate to Codex there, nor Codex to Claude, and by default in the same VM. The agent picks where:
 
 - **Shared folder**: the parent's own `/workspace`, uncommitted changes included. Good for reading and for one change at a time. Every thread there sees and changes the same files, so each one's diffs can include the others' changes, and you can't restore files by rewinding while another thread works there.
 - **Its own worktree**: a separate folder in the VM with a branch of its own, from the parent's last commit. The subagent commits to that branch or pushes it only if its task says so, so ask for that in your prompt, for example for a pull request per task. Files Git ignores, such as `node_modules`, aren't in it, so the subagent installs what it needs.

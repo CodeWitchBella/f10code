@@ -471,6 +471,125 @@ jobs:
           path: ${{ runner.temp }}/prove-logs
           retention-days: 14
 
+  # The same for Codex, from source: its scripted OpenAI needs a server entry of its own, which no
+  # archive holds. It waits for no archive, so it runs beside the builds and `prove`.
+  prove_codex:
+    name: Prove Codex in VMs
+    needs: [preflight, bundle, mirror]
+    if: >-
+      ${{ !cancelled() && needs.bundle.result == 'success'
+      && needs.bundle.outputs.vm_image == 'true' && needs.mirror.result != 'failure' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # Check that the manifests are f10-vm-host.yml's and f10-vm-rootfs.yml's.
+      attestations: read
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+          save-pnpm-store: "false"
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install the VM launcher
+        env:
+          F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
+        run: |
+          set -euo pipefail
+          scripts/f10-apt.sh build-keyring "$VERSION" debs
+          scripts/f10-apt.sh build-launcher "$VERSION" amd64 debs
+          sudo apt-get update
+          sudo apt-get install -y ./debs/*.deb
+
+      # A server from source downloads no image. On the file system of TMPDIR below: VMs hard-link it.
+      - name: Fetch the VM image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-unknown-linux-musl
+          scripts/f10-manifest.sh fetch-rootfs "$RUNNER_TEMP/vm-rootfs"
+          node scripts/vm-image.ts --base-dir "$RUNNER_TEMP/image" --rootfs-manifest "$RUNNER_TEMP/vm-rootfs/x64.json"
+
+      # The host's Codex is the version that VMs run.
+      - name: Prepare the runner
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^const VERSION = "([0-9.]+)";$/\1/p' packages/vm-firecracker/src/codexDrives.ts)"
+          npm install -g --no-fund --no-audit "@openai/codex@${version:?}"
+          for ids in subuid subgid; do
+            grep -q "^$USER:" "/etc/$ids" || sudo usermod "--add-${ids}s" 200000-265535 "$USER"
+          done
+          chmod 0750 "$HOME"
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 30); do [[ -S "$runtime/bus" ]] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+
+      # Its exit codes mean what vm:prove's do.
+      - name: Prove
+        id: prove
+        run: |
+          set -euo pipefail
+          logs="$RUNNER_TEMP/prove-logs"
+          export TMPDIR="$RUNNER_TEMP/prove"
+          mkdir "$logs" "$TMPDIR"
+          for try in 1 2; do
+            out="$logs/$try.txt" code=0
+            timeout --kill-after=1m 15m node scripts/vm-prove/codex.ts --images "$RUNNER_TEMP/image/vm/images" \
+              --host-codex "$(command -v codex)" --logs "$logs/$try" 2>&1 | tee "$out" || code=$?
+            if [[ "$code" != 2 ]]; then break; fi
+            echo "::warning::$(tail -1 "$out")"
+            echo "retried=true" >> "$GITHUB_OUTPUT"
+          done
+          result="$(tail -1 "$out")"
+          {
+            if [[ "$code" == 0 ]]; then
+              echo "### Codex in VMs proven on x64"
+            else
+              echo "### Codex in VMs not proven (exit $code): nothing is published"
+            fi
+            printf '%s\n' "$result"
+            if [[ "$try" == 2 ]]; then
+              printf '\nThis was the second try. The first: %s\n' "$(tail -1 "$logs/1.txt")"
+            fi
+            if [[ "$code" != 0 ]]; then
+              printf '\n~~~\n%s\n~~~\n' "$(grep -A1 -E '^[0-9]+ .* FAIL +' "$out" | cut -c1-500 || true)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$code" != 0 ]]; then echo "::error::$result"; fi
+          exit "$code"
+
+      - name: Collect system logs
+        if: failure() || steps.prove.outputs.retried == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/prove-logs"
+          journalctl --user -u 'f10-vm-*' --no-pager > "$RUNNER_TEMP/prove-logs/vm-units.txt" || true
+          sudo dmesg | grep -iE 'kvm|apparmor|landlock' > "$RUNNER_TEMP/prove-logs/kernel.txt" || true
+
+      - name: Upload logs
+        if: failure() || steps.prove.outputs.retried == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prove-codex-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/prove-logs
+          retention-days: 14
+
   # Attack encrypted remote access as a hostile ntfy, network, device or Node would. No secrets, and no override.
   # Runbook: docs/operations/06_f10-release.md#when-the-attack-suites-block-a-nightly.
   attack_source:
@@ -678,6 +797,7 @@ jobs:
         desktop_x64,
         desktop_arm64,
         prove,
+        prove_codex,
         attack_source,
         attack_archive,
         mirror,
@@ -689,6 +809,7 @@ jobs:
       ${{ !cancelled() && (github.event_name == 'schedule' || inputs.publish)
       && needs.bundle.result == 'success' && needs.desktop_x64.result == 'success'
       && needs.desktop_arm64.result == 'success' && needs.prove.result == 'success'
+      && needs.prove_codex.result == 'success'
       && needs.attack_source.result == 'success' && needs.attack_archive.result == 'success'
       && needs.mirror.result == 'success' && needs.vm_host.result == 'success'
       && needs.vm_rootfs.result == 'success'

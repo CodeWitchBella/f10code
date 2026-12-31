@@ -16,15 +16,15 @@ This installs for your user. To install for everyone on the computer, leave out 
 
 For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Both share one data folder and one VM helper, so run only one at a time. F10 Code offers its updates in the sidebar like on other platforms, for the branch you installed: to follow the other track, install its branch. Installing the [VM helper](#vm-threads) also allows F10 Code to update itself, unless you already chose; to stop that, run `flatpak permission-set flatpak updates app.f10code.F10Code no`. Without the helper, the first in-app update asks you. On some desktops, such as Niri with GNOME's portal installed, Flatpak can't show that question, and F10 Code shows you the command that allows it instead. An update that needs new permissions can't install from the app: F10 Code shows the `flatpak update` command to run, and offers to restart once that's done. The command lists the new permissions and asks. `flatpak update` also works at any time, and applies the next time you start F10 Code.
 
-Then set up [VM threads](#vm-threads) and [Claude](#claude): no thread runs until both are ready.
+Then set up [VM threads](#vm-threads) and [Claude](#claude) or [Codex](#codex): no thread runs until the VM threads and one of the two are ready.
 
 ## What the sandbox does
 
 F10 Code's server, its window and its preview browser all run in the sandbox. They can't see your files, except folders you [grant](#projects) and the list of [SSH servers you trust](#ssh), can't start programs on your computer, and keep the app's secrets through your desktop's Secret portal instead of reading your whole keyring. On an X11 session the app doesn't open and says why: there it could type into any other window.
 
-- **Agents run only in VM threads, and only Claude.** Each works on a new or an existing branch of the project's Git remote, never in your project folder. Folders without Git can't start threads, and threads without a project aren't offered. A **No project** made by an earlier version keeps its threads but can't start new ones. Remove it like any other project once you don't need them.
+- **Agents run only in VM threads, and only Claude and Codex.** Each works on a new or an existing branch of the project's Git remote, never in your project folder. Folders without Git can't start threads, and threads without a project aren't offered. A **No project** made by an earlier version keeps its threads but can't start new ones. Remove it like any other project once you don't need them.
 - **Terminals open only in VM threads.**
-- **Your data is the app's own**, in `~/.var/app/app.f10code.F10Code`, never `~/.f10`: threads, settings, secrets, cloned projects, VMs, and the Claude login.
+- **Your data is the app's own**, in `~/.var/app/app.f10code.F10Code`, never `~/.f10`: threads, settings, secrets, cloned projects, VMs, and the Claude and Codex logins.
 
 The app's window and its server run apart from each other too. The server can change only its own folders there, not the window's settings, saved connections or logs, which are in `config/f10code`. So that something that took over the server can't use the window to reach further:
 
@@ -37,7 +37,7 @@ The app's window and its server run apart from each other too. The server can ch
 
 The sandbox contains F10 Code if something takes it over, for example through remote access, the preview browser, or a VM. Such a takeover still has what the sandbox holds:
 
-- this install's threads, settings and secrets, its Claude login, and its SSH key (and the keys in your SSH agent, while you [grant it](#ssh));
+- this install's threads, settings and secrets, its Claude and Codex logins, and its SSH key (and the keys in your SSH agent, while you [grant it](#ssh));
 - the folders you granted, and starting more VMs, which stay jailed as any VM thread is;
 - the network, including services that listen only on `localhost` on your computer.
 
@@ -110,9 +110,13 @@ flatpak run --command="$HOME/.var/app/app.f10code.F10Code/data/claude/.local/bin
 - [Your Claude config in VMs](./vm-threads.md#your-claude-config) comes from that folder, not `~/.claude`: copy a `CLAUDE.md` or skills there to use them.
 - [MCP servers you allow in VM threads](./vm-threads.md#mcp-servers) run inside the sandbox, so one starts only if its command is there. Most don't: `npx`, `uvx`, `docker` and the like aren't in the sandbox.
 
+## Codex
+
+Install Codex and sign in from **Settings → Providers → Codex** or the Welcome page. The login and Codex's settings stay in `~/.var/app/app.f10code.F10Code/data/f10/codex/.codex`, not `~/.codex`, so a Codex you already use on this computer keeps its own login. What Codex can do in a VM thread is in [Codex in VM threads](./providers-codex.md#codex-in-vm-threads).
+
 ## Not in the Flatpak
 
-- Threads and terminals that run directly on your computer, and agents other than Claude.
+- Threads and terminals that run directly on your computer, and agents other than Claude and Codex.
 - Pairing over a LAN or Tailscale address. To reach the app from another device, turn on [encrypted remote access](./remote-access-encrypted.md#turn-it-on).
 - A [managed policy](./managed-policy.md) set on your computer: the sandbox can't read it.
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
@@ -125,6 +129,6 @@ flatpak run --command="$HOME/.var/app/app.f10code.F10Code/data/claude/.local/bin
 
 Older versions of the Flatpak ran F10 Code's server outside the sandbox, with your files and `~/.f10`. The sandboxed version starts fresh, and says so once on its first start:
 
-- Threads, projects, settings, saved connections and provider logins don't carry over. Sign in to Claude again, as in [Claude](#claude); your `~/.claude` config doesn't carry over either.
+- Threads, projects, settings, saved connections and provider logins don't carry over. Sign in to [Claude](#claude) or [Codex](#codex) again; your `~/.claude` and `~/.codex` config doesn't carry over either.
 - Your old data stays in `~/.f10`. A server installed on the same computer (`f10code-server`, or `install.sh`) uses it; add it to the Flatpak as a remote environment to reach those threads.
 - The older Flatpak set up an `f10` command at `~/.f10/bin/f10` that runs F10 Code's server from the Flatpak's files outside the sandbox, on `~/.f10`. It still does that when you run it. If you don't want it, and `grep app.f10code.F10Code ~/.f10/bin/f10` finds the Flatpak in it, remove it and the `f10` link to it in `~/.local/bin` or `~/bin`: `rm ~/.f10/bin/f10 ~/.local/bin/f10` (or `~/bin/f10`). A server installed with `install.sh` sets up its own again.

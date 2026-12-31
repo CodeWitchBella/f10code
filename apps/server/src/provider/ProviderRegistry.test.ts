@@ -3528,16 +3528,15 @@ it.layer(
           assert.strictEqual(reprobedCodex?.installed, false);
         }).pipe(Effect.provide(runtimeServices));
 
-        // Where agents run only in VMs, the same settings start no Codex and say why.
+        // Where agents run only in VMs, an agent that can't run there says why.
         const vmOnly = yield* Layer.build(
           Layer.fresh(layerProviderRegistry).pipe(Layer.provide(Layer.succeed(HostThreads, false))),
         ).pipe(Scope.provide(scope));
         const blocked = yield* Context.get(vmOnly, ProviderRegistry.ProviderRegistry).getProviders;
         assert.match(
-          blocked.find(({ instanceId }) => instanceId === "codex")?.unavailableReason ?? "",
-          /only Claude/,
+          blocked.find(({ instanceId }) => instanceId === "cursor")?.unavailableReason ?? "",
+          /only Claude and Codex/,
         );
-        assert.deepStrictEqual(spawnedCommands, [firstMissing, secondMissing]);
       }),
     );
 

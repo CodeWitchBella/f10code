@@ -136,3 +136,30 @@ The code behind each entry is still there; **Where** names the condition that hi
   is T3 Code's, and a new year's dates. Take upstream's fixes first, generate the mobile bundle again, and restore its section in
   `docs/user/usage.md`.
 - **Where:** `OFFERS_WRAPPED` in `packages/shared/src/distribution.ts`, which every client checks.
+
+## What Codex can't do in a VM
+
+- **What:** the access levels other than **Full access**, `/feedback`, image generation, apps connected to ChatGPT, the Sound
+  plugin, the Chrome extension, and the user's own `config.toml`, `AGENTS.md`, skills and plugins.
+- **Why:** the VM replaces Codex's sandbox, which the other levels need. The rest needs requests that the proxy
+  refuses, since the user's login could do more with them, or files of the user's that the guest doesn't get.
+- **To bring it back:** for the levels, Codex's own sandbox inside the guest. For image generation, one more exact path in
+  `codexRoute.ts`. For the configuration, a read-only copy as Claude's (`claudeUserConfig.ts`).
+- **Where:** `codexSnapshotInVm` in `apps/server/src/provider/Drivers/CodexVmHost.ts` and
+  `packages/vm-firecracker/src/codexRoute.ts`.
+
+## Changing the agent of a thread
+
+- **What:** a thread with a VM can't change between Claude and Codex. Another instance of the same agent works.
+- **Why:** the VM has one agent's program, transcripts and login route.
+- **To bring it back:** both drives in a VM, both routes in the proxy by instance, and the handoff text upstream uses.
+- **Where:** `refuseOtherProviderInVm` in `apps/server/src/orchestration-v2/Orchestrator.ts`, and
+  `packages/client-runtime/src/vmProviders.ts` for the clients.
+
+## Tools for the host's text generation
+
+- **What:** Codex writes commit messages, pull request texts and transcript cleanup without tools or web search, whatever
+  the instance's launch arguments turn on.
+- **Why:** the prompt holds text that a VM's agent wrote, and the host's Codex can read every file of the user.
+- **To bring it back:** run it in a VM.
+- **Where:** `CODEX_NO_TOOLS_ARGS` in `apps/server/src/textGeneration/CodexTextGeneration.ts`.

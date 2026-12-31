@@ -151,7 +151,13 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 - **Host calls of an agent must not load a project's config.** A guest's push reaches the project
   folder with the user's next pull, and an agent's project settings run commands and choose where the user's token goes.
   Claude loads only `user` settings there (`CLAUDE_HOST_SETTING_SOURCES`), text generation starts
-  outside the project, and the composer reads a project's Claude commands and skills as text.
+  outside the project, and the composer reads a project's Claude and Codex skills and Claude's commands as text.
+  Everything the host runs of Codex runs in a folder of the server's own
+  ([`CodexVmHost.ts`](../../apps/server/src/provider/Drivers/CodexVmHost.ts)), whatever folder upstream asks for.
+- **Text the host has an agent write gives it no tools.** Its prompt holds a diff or messages a guest could have
+  written, and a read-only sandbox still reads every file of the user and searches the web. Codex has
+  no switch for that, only one per tool, and some models bring tools of their own. `vm:prove:codex` checks what the
+  model is offered: when a new pin adds a tool, decide there whether it is harmless.
   Listing OpenCode's and Pi's workspace commands still starts them in the project.
 - **VM units are stopped by recorded ownership only.** The record in each thread directory names
   the VM's unit and the server that owns it. At startup the runtime lists `f10-vm-*` units on the
@@ -439,7 +445,8 @@ a failed launch would work on the old one.
   editor and `draft-workspace-file` requests carry a path and no thread it could check.
 - **VM support is a provider capability.** Launch (`ThreadLaunchService.resolveWorkspaceIsolation`)
   and every runtime policy resolve check the instance snapshot's `supportsVmIsolation`, never the
-  driver; a run whose provider lacks it fails visibly. Right after the server starts, a snapshot
+  driver; a run whose provider lacks it fails visibly. Which drivers are built to declare it is one list,
+  `VM_DRIVERS` in [`vm.ts`](../../packages/contracts/src/vm.ts), which the registry and every client read. Right after the server starts, a snapshot
   is a placeholder until its first check (a probe): command decisions let it through, and the
   launch and the turn start wait for the check (`awaitProviderCheck`), so no decision does I/O. An adapter that declares it must branch on
   `runtimePolicy.isolation === "vm"` and then spawn only through the VM handle, pass an allowlisted
@@ -455,6 +462,12 @@ a failed launch would work on the old one.
   join it, since nothing else keeps it from a VM thread. One host read stays outside on purpose: bypass availability (a host ban on bypass still downgrades a VM thread's bypass request, and the downgrade respects a host auto ban). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
   credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
+- **A VM keeps its agent.** Its drive, its transcripts and its proxy routes are one agent's, so a thread whose VM
+  exists can change to another instance of the same driver but not to another driver, and neither can
+  a thread that shares the VM. The server refuses it at the command; clients say why before.
+- **An access mode a provider can't have in a VM is refused, never widened.** Codex has only Full access there: the VM
+  is its sandbox, and its approvals would ask for a sandbox that isn't there. A thread, scheduled task or MCP call in
+  another mode fails with the reason, since the user chose less than it would get.
 - **A VM thread's generated text runs in its guest.** Its titles and branch names run `claude -p`
   or `codex exec` in its VM with the thread's own model (`vmThread` on the input; `vmTextGeneration` on the
   instance), never the text-generation setting's provider, a fallback, or the host. An instance
@@ -477,8 +490,8 @@ a failed launch would work on the old one.
   rebase, and three gates make them unreachable. `ThreadLaunchService` turns a `root` or `worktree`
   launch into a VM launch and refuses an existing worktree. The runtime policy refuses every turn of
   a non-VM thread, since a host thread can get one without any launch (a message, a delegated child
-  sharing its parent's folder, a rollback). The provider registry lists every provider but Claude as
-  unavailable. A new way to start an agent must pass the first two. Nothing stored or sent turns the
+  sharing its parent's folder, a rollback). The provider registry lists every provider outside
+  `VM_DRIVERS` as unavailable. A new way to start an agent must pass the first two. Nothing stored or sent turns the
   gates off: [`HostThreads`](../../apps/server/src/hostThreads.ts) exists only for upstream's tests,
   and no production code may provide it. MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`): a peer that predates VM threads drops the unknown field and starts a host
@@ -949,7 +962,8 @@ the guest agent starts.
   were checked have the old name (`<version>.sqfs`, now `<version>.verified.sqfs`); sweeps remove
   them, so none is ever booted.
 - **Codex runs our pin, never the host's version.** Its checksum ships with the server, and the host's
-  own Codex is never asked: guest and host are different installs. A mismatch blocks the VM start.
+  own Codex is never asked: guest and host are different installs, so upstream's compatibility list, which is about
+  the host's, must not decide about a VM thread. A mismatch blocks the VM start. [pins.md](../../.agents/skills/rebase/pins.md) says how to raise it.
 - **The agent's drive comes before Claude's.** The guest's mount units name drives by order: a
   setup image and its home come between them, and the kernel's `t3.setup=` and `t3.home=` arguments
   tell the guest they are there (`t3-claude-generator`). VMs without Claude (the runtime's own tests) have no drive for it.
@@ -1242,9 +1256,8 @@ on x64 only and without a real Claude:
   nothing in the product may learn another address or trust its certificate, so the host must
   send that name to 127.0.0.1 and let the user listen on 443. That is easy on a throwaway runner and wrong on your own computer.
 
-No server offers Codex in VM threads yet, so `vm:prove` can't cover it. `vp run vm:prove:codex`
-([`codex.ts`](../../scripts/vm-prove/codex.ts)) does, against a scripted OpenAI and with made-up
-logins; `--host-codex` names an unpacked Codex release of the pinned version, which plays the host's. Its server is an entry of its own ([`vm-codex`](../../apps/server/scripts/vm-codex/server.ts)) that
+`vp run vm:prove:codex` ([`codex.ts`](../../scripts/vm-prove/codex.ts)) proves the same for Codex, and what the host runs
+of it, against a scripted OpenAI and with made-up logins. Each nightly must pass it too; `--host-codex` names an unpacked Codex release of the pinned version, which plays the host's. Its server is an entry of its own ([`vm-codex`](../../apps/server/scripts/vm-codex/server.ts)) that
 provides `VmCodexScript`. Never let a flag, setting or variable of a real server provide that: it
 sends logins to another address. Run it after changing Codex's drive, route, logins or `CodexVm.ts`, and with
 `--part parity` after changing what VM threads of both agents share.

@@ -2,6 +2,8 @@
 
 T3 Code runs OpenAI's Codex CLI on your environment and uses the CLI's own sign-in.
 
+In F10 Code, Codex runs only in [VMs](./vm-threads.md), and some of what this page describes works differently there: see [Codex in VM threads](#codex-in-vm-threads).
+
 ## Set up Codex
 
 Click **Set up** next to Codex on the Welcome page, or select Codex in **Settings → Providers** and choose **Sign in**. T3 Code installs the Codex CLI if it is missing, then signs you in.
@@ -12,6 +14,20 @@ Click **Set up** next to Codex on the Welcome page, or select Codex in **Setting
 - **Your own login**: You can also run `codex login` on the environment's machine. To use a custom binary or `CODEX_HOME`, set **Command** or **Config folder** in a Codex provider's settings. See [provider setup](./install.md#providers).
 
 If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
+
+## Codex in VM threads
+
+Each VM thread runs its own Codex, of a version that comes with T3 Code. It doesn't matter which version the CLI on your environment has, as long as it can sign in: T3 Code uses that one only for your login, the list of models, your limits, and short texts such as commit messages. It never works on your code there, and never runs in a project's folder. The newest models show only once that CLI knows them, so update it if one is missing.
+
+- **Sign-in**: all three ways work, the CLI's ChatGPT login, an API key, and a [ChatGPT account](#connect-a-chatgpt-account). Your login never enters the VM. A login that Codex keeps in your system's keyring can't be used; set `cli_auth_credentials_store = "file"` in Codex's `config.toml` and sign in again. Through an [encrypted connection](./remote-access-encrypted.md), sign-in shows a code to enter at OpenAI.
+- **What is refused**: a custom endpoint or model provider, a ChatGPT workspace that needs its requests sent to a region or that applies a managed policy to Codex. The thread says which. Use another account for it.
+- **Access**: Codex runs with **Full access** in a VM. The VM is what keeps it from your computer, so the stricter levels aren't offered.
+- **Your configuration**: the VM gets nothing from your `~/.codex`: no `config.toml`, `AGENTS.md`, skills, plugins or MCP servers. The project's own `AGENTS.md` and skills come with the clone. [MCP servers you allow in VM threads](./vm-threads.md#mcp-servers) work. **Command**, **Launch arguments** and environment variables of the instance don't reach the VM.
+- **Web search**: Codex searches at OpenAI, not from the VM. The project's [network allowlist](./vm-threads.md#network-allowlist) doesn't limit it, so a search can carry what the agent read to OpenAI and to the search, and bring back text from any website.
+- **Not available**: image generation, apps connected to ChatGPT, plugins such as Sound, the Chrome extension, and `/feedback`.
+- **Switching**: from its first message a thread stays with Codex, or with [Claude](./providers-claude.md). It can change to another instance of the same agent. [Delegated tasks](./subagents.md#delegation-in-a-vm) use the thread's own instance too.
+
+Once you sign in to Codex, it also writes commit messages and pull request texts, as **Text generation model** in Settings is set to it by default. It gets no tools for that, and works in an empty folder on your environment. Choose another model there to change it.
 
 ## Use multiple accounts
 

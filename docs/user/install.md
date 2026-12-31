@@ -6,7 +6,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer. The server and the desktop app run on x86-64 and ARM64. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
 
-You need Claude Code installed and signed in before starting a thread: it's the only agent F10 Code runs today. You can launch F10 Code first and set Claude up from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+You need Claude Code or Codex installed and signed in before starting a thread: they are the agents F10 Code runs today. You can launch F10 Code first and set one up from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 ## Command line
 

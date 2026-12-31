@@ -10,6 +10,7 @@ import {
   resolveProviderInstanceEnabled,
   ServerSettings,
 } from "@t3tools/contracts/settings";
+import { isVmDriver } from "@t3tools/contracts/vm";
 import * as NodeUtil from "node:util";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -25,12 +26,9 @@ import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
-import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
-import { CodexDriver } from "./Drivers/CodexDriver.ts";
 import { HostThreads } from "../hostThreads.ts";
 import { withCodexVm } from "../orchestration-v2/Adapters/CodexVm.ts";
 import { withOwnRecords } from "../vm/VmOwnRecords.ts";
-import { VmCodexScript } from "../vm/vmCodexScript.ts";
 import { loadVmReplay, savedVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
@@ -105,11 +103,11 @@ export const deriveProviderInstanceConfigMap = (
   return merged as ProviderInstanceConfigMap;
 };
 
-/** Agents run only in VM threads, and only Claude runs in one. */
+/** Agents run only in VM threads, and only some run in one. */
 export const vmOnlyBlockedReason = (driver: ProviderDriverKind): string | undefined =>
-  driver === ClaudeDriver.driverKind
+  isVmDriver(driver)
     ? undefined
-    : "F10 Code runs agents only in VMs, and only Claude runs there.";
+    : "F10 Code runs agents only in VMs, and only Claude and Codex run there.";
 
 const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
@@ -247,24 +245,15 @@ export const layer: Layer.Layer<
       serverSettings.managedPolicy,
       yield* HostProcess.Environment,
     );
-    const codexScript = yield* VmCodexScript;
     const vmDrivers: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv | SqlClient.SqlClient>> =
-      hostThreads
-        ? BUILT_IN_DRIVERS
-        : BUILT_IN_DRIVERS.map(withOwnRecords).map((driver) =>
-            codexScript === undefined
-              ? withCodexVm(driver)
-              : codexScript.withScript(withCodexVm(driver)),
-          );
+      hostThreads ? BUILT_IN_DRIVERS : BUILT_IN_DRIVERS.map(withOwnRecords).map(withCodexVm);
     // Instances of drivers the policy or the VM-only rule leaves out stay listed, as unavailable, so their
     // threads explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
       drivers: vmReplay === undefined ? vmDrivers : vmDrivers.map(vmReplay.withVmReplay),
       configMap: initialConfigMap,
       blockedReason: (driver) =>
-        (hostThreads || (codexScript !== undefined && driver === CodexDriver.driverKind)
-          ? undefined
-          : vmOnlyBlockedReason(driver)) ??
+        (hostThreads ? undefined : vmOnlyBlockedReason(driver)) ??
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
