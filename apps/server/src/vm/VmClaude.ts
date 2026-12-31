@@ -36,6 +36,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -376,7 +377,7 @@ export const layerBind = Layer.effectDiscard(
         const live = yield* instances.getInstance(instanceId);
         if (live !== undefined) return live.driverKind;
         const saved = yield* settings.getSettings.pipe(
-          Effect.map(({ providerInstances }) => providerInstances[instanceId]?.driver),
+          Effect.map((all) => deriveProviderInstanceConfigMap(all)[instanceId]?.driver),
           Effect.orElseSucceed(() => undefined),
         );
         if (saved !== undefined) return saved;
