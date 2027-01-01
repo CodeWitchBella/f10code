@@ -72,6 +72,13 @@ const TASKS = [
   ["long", "In rates.py, change the limit in rate_431 to 5000. Change nothing else."],
 ] as const;
 
+/** What is printed of an item when a task or a tool fails. */
+const SHOWN = new Set(
+  "type status title text message toolName input output exitCode pattern results fileName oldStr newStr".split(
+    " ",
+  ),
+);
+
 /**
  * Runs in the login VM beside its first agent. Only what the pattern lets through leaves the VM: the
  * code, its address and how the sign-in ended.
@@ -148,6 +155,7 @@ const tryOut = Effect.fn("vmProve.copilot")(function* (
     readonly drives: Option.Option<string>;
     readonly tasks: string;
     readonly model: Option.Option<string>;
+    readonly times: number;
     readonly dryRun: boolean;
   },
   run: ProofRun,
@@ -327,7 +335,8 @@ const tryOut = Effect.fn("vmProve.copilot")(function* (
     return;
   }
 
-  for (const [task, prompt] of TASKS) {
+  const rounds = Array.from({ length: options.times }, () => TASKS).flat();
+  for (const [task, prompt] of rounds) {
     yield* Console.log(`${task}, on ${cheapest}...`);
     const text = options.dryRun ? `CALL: work_shell {"command":"echo ran; ls"}` : prompt;
     const [took, { threadId, projection }] = yield* Effect.timed(
@@ -344,6 +353,14 @@ const tryOut = Effect.fn("vmProve.copilot")(function* (
         );
       }),
     );
+    // The project is made up, so what was done with it can be shown.
+    const passed = verdict.trim().startsWith("PASS");
+    for (const item of projection.turnItems) {
+      if (passed && item.status !== "failed") continue;
+      const whole = yield* client["orchestration.getTurnItem"]({ threadId, itemId: item.id });
+      const fields = Object.entries(whole.item ?? item).filter(([name]) => SHOWN.has(name));
+      yield* Console.log(`  ${(yield* encodeJson(Object.fromEntries(fields))).slice(0, 1_500)}`);
+    }
     const kinds = projection.turnItems.map(({ type }) => type);
     const steps = [...new Set(kinds)].map(
       (kind) => `${kinds.filter((other) => other === kind).length} ${kind}`,
@@ -352,7 +369,7 @@ const tryOut = Effect.fn("vmProve.copilot")(function* (
       check(
         P,
         `Does the task "${task}"`,
-        verdict.trim().startsWith("PASS"),
+        passed,
         `${verdict.trim().replaceAll("\n", "; ")}; ${Math.round(Duration.toSeconds(took))} s; ${steps.join(", ")}; ${summary(projection)}`,
       ),
     );
@@ -381,6 +398,10 @@ const command = Command.make(
     model: Flag.String("model").pipe(
       Flag.withDescription("A model of Copilot's, instead of the cheapest that it offers."),
       Flag.optional,
+    ),
+    times: Flag.Int("times").pipe(
+      Flag.withDescription("How often to do each task."),
+      Flag.withDefault(1),
     ),
     dryRun: Flag.Boolean("dry-run").pipe(
       Flag.withDescription("Asks a made-up GitHub and a scripted model. The tasks then fail."),

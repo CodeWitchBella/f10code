@@ -169,12 +169,13 @@ export const proveLogin = Effect.fn("vmProve.acpLogin")(function* (
     inWorkVm(threadId, (terminal) => terminal.shell(`cat ${BOOT_ID}`, "the boot id")),
   );
   push(
-    "Two threads of one instance have a process each in one VM, in empty folders of their own",
+    "Two threads of one instance have a process each in one VM, in an empty folder at the project's path",
     loginBoot !== undefined &&
       loginBoot.length === 36 &&
       loginBoot === secondBoot &&
       left.length === 0 &&
-      folder !== secondFolder &&
+      folder === VM_GUEST_WORKSPACE &&
+      secondFolder === folder &&
       said(first!.projection).process !== said(second!.projection).process &&
       new Set([loginBoot, ...workBoots.map((boot) => boot.trim())]).size === 3,
     `login VM: ${loginBoot}, ${secondBoot}; work VMs: ${workBoots.map((boot) => boot.trim()).join(", ")}; folders: ${folder}, ${secondFolder}; in it: ${left.join(", ") || "nothing"}; ${errorsOf(first!.projection).join()}`,

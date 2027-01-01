@@ -144,12 +144,17 @@ const PROMPT_OPEN = "<t3_code_instructions>\n";
 const PROMPT_CLOSE = "\n</t3_code_instructions>\n\n<user_request>\n";
 const RUNTIME_OPEN = "<runtime_info>";
 
-const WORK_TOOLS_INSTRUCTIONS = `## The project
+const workToolsInstructions = (folder: string) => `## The project
 
-The project is on another machine than you are. Only the tools of the MCP server \`${WORK_SERVER}\` reach it: they run commands there, and read, search and change its files. Paths in this conversation are paths on that machine. The folder you run in is empty and has nothing to do with the project.`;
+The project is in \`${folder}\` on another machine than you are. Only the tools of the MCP server \`${WORK_SERVER}\` reach it: they run commands there, and read, search and change its files. Paths in this conversation are paths on that machine. Where you run, that folder is empty and has no Git repository, which says nothing about the project: look with these tools.`;
 
 /** Upstream's instructions name tools and a terminal fallback that only the host has. */
-const guestInstructions = (text: string, hasTools: boolean, atLogin: string | undefined) => {
+const guestInstructions = (
+  text: string,
+  hasTools: boolean,
+  atLogin: string | undefined,
+  folder: string,
+) => {
   if (text.startsWith(RUNTIME_OPEN)) {
     return text.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "");
   }
@@ -165,7 +170,7 @@ const guestInstructions = (text: string, hasTools: boolean, atLogin: string | un
   const plan = modeOnly("plan");
   const mode = text.startsWith(PROMPT_OPEN + plan) ? plan : modeOnly("default");
   const sections = [
-    ...(atLogin === undefined ? [] : [WORK_TOOLS_INSTRUCTIONS]),
+    ...(atLogin === undefined ? [] : [workToolsInstructions(folder)]),
     ...(hasTools ? codexVmOrchestrationSections(false) : []),
     ...(atLogin ? [atLogin] : []),
   ];
@@ -203,10 +208,11 @@ const guestBlock = (
   hasTools: boolean,
   /** What the project tells an agent in a login VM. */
   atLogin: string | undefined,
+  folder: string,
 ) => {
   if (!Predicate.hasProperty(block, "type")) return undefined;
   if (block.type === "text" && Predicate.hasProperty(block, "text")) {
-    const text = guestInstructions(String(block.text), hasTools, atLogin);
+    const text = guestInstructions(String(block.text), hasTools, atLogin, folder);
     return { type: "text", text: withGuestPaths(text, files) };
   }
   return block.type === "image" || block.type === "audio"
@@ -427,7 +433,7 @@ export const makeAcpVmWire = (options: AcpVmWireOptions) => {
           ? yield* options.login.projectInstructions
           : options.login && "";
       const kept = blocks.flatMap(
-        (block) => guestBlock(block, options.files, hasTools, project) ?? [],
+        (block) => guestBlock(block, options.files, hasTools, project, options.cwd) ?? [],
       );
       return kept.length === blocks.length ? { ...picked, prompt: kept } : undefined;
     }

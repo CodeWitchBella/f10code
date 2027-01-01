@@ -8,7 +8,6 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { VmId } from "@t3tools/contracts/vm";
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import type { AcpAdapterRuntimeInput } from "@t3tools/provider-acp/server/adapter";
 import { makeAcpNativeLoggerFactory } from "@t3tools/provider-acp/server/nativeLogging";
@@ -27,7 +26,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { readCustomModelEntries } from "@t3tools/shared/model";
 import { VM_MCP_URL, VM_WORK_MCP_URL, vmUserMcpUrl } from "@t3tools/vm-firecracker/proxy";
 import {
-  threadDirectoryName,
   VM_GUEST_HOME,
   VM_GUEST_PROXY_ENV,
   type VmHandle,
@@ -210,9 +208,10 @@ interface AgentHome {
   };
 }
 
-// Sessions are found by their folder, so a thread keeps its own, and whatever was left there goes.
+// Agents tell their model the folder they run in, so it is the project's path, though the project is in
+// another VM. Threads share it, so nothing in it may matter: whatever was left there goes.
 const IN_EMPTY_FOLDER =
-  'mkdir -p "$1" && cd "$1" && find . -mindepth 1 -delete && shift && exec "$@"';
+  'mkdir -p "$1" && cd "$1" && find . -ignore_readdir_race -mindepth 1 -delete && shift && exec "$@"';
 
 /** A process in the instance's login VM, with a token for this thread's tools and nothing else of it. */
 const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
@@ -227,14 +226,13 @@ const openLoginHome = Effect.fn("AcpVm.openLoginHome")(function* (
     threadId: place.threadId,
     work: work.handler,
   });
-  const cwd = `${VM_GUEST_HOME}/threads/${threadDirectoryName(VmId.make(place.threadId))}`;
   const handle = yield* (yield* VmRuntime).loginVm(instanceId);
   return {
     handle,
-    command: ["/bin/sh", "-c", IN_EMPTY_FOLDER, "sh", cwd, ...(recipe.command ?? command)],
+    command: ["/bin/sh", "-c", IN_EMPTY_FOLDER, "sh", place.folder, ...(recipe.command ?? command)],
     env: { ...VM_GUEST_PROXY_ENV, ...recipe.env },
     startsIn: VM_GUEST_HOME,
-    cwd,
+    cwd: place.folder,
     mcpHeaders: [{ name: "Authorization", value: `Bearer ${token}` }],
     login: {
       calls: makeLoginToolCalls(recipe, place.folder),

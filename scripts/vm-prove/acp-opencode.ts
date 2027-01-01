@@ -479,6 +479,14 @@ export const proveOpenCode = Effect.fn("vmProve.acpOpenCode")(function* (
       );
 
       const firstBody = cold.requests[0]?.body ?? "";
+      const namedFolder = /Working directory: (.*?)(?:\\n|$)/u.exec(firstBody)?.[1];
+      push(
+        "The model is told one place for the project: OpenCode names the same folder as T3 Code",
+        namedFolder === VM_GUEST_WORKSPACE &&
+          firstBody.includes(`The project is in \`${VM_GUEST_WORKSPACE}\``) &&
+          !firstBody.includes(VM_GUEST_HOME),
+        `OpenCode says ${namedFolder}`,
+      );
       const others = OTHER_TEXTS.filter((text) => seen.some(({ body }) => body.includes(text)));
       push(
         "The model gets the project's AGENTS.md from the thread's VM, marked as the project's, and no other text that OpenCode finds",
