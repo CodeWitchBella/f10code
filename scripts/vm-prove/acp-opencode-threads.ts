@@ -527,6 +527,8 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
         Effect.sync(() => names.waiting() > 0),
         "1 minute",
       );
+      // Its title and its branch: the second waits for the first.
+      yield* Effect.sleep("3 seconds");
       const busyFolder = yield* folderOf(BUSY);
       yield* client["server.updateSettings"]({
         patch: {},
