@@ -522,12 +522,14 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
       const busy = yield* launch(BUSY, "hi");
       const inVain = yield* Effect.forkScoped(send(client, busy.threadId, "SAY: 30"));
       names.setSlow(true);
-      yield* launch(BUSY, "hi", true);
+      // The branch of the second waits for the first's. Both threads start once they have one.
+      for (let thread = 0; thread < 2; thread += 1) {
+        yield* Effect.forkScoped(launch(BUSY, "hi", true));
+      }
       const busyNaming = yield* waitFor(
         Effect.sync(() => names.waiting() > 0),
         "1 minute",
       );
-      // Its title and its branch: the second waits for the first.
       yield* Effect.sleep("3 seconds");
       const busyFolder = yield* folderOf(BUSY);
       yield* client["server.updateSettings"]({
@@ -543,7 +545,7 @@ export const proveOpenCodeThreads = Effect.fn("vmProve.openCodeThreads")(functio
       );
       const ended = yield* Fiber.join(inVain);
       push(
-        "A provider that is removed while a thread works and a name is made gets no new login VM",
+        "A provider that is removed while a thread works and others get their names gets no new login VM",
         busyNaming && busyFolder !== "" && busyGone && !cameBack && statusOf(ended) === "failed",
         `folder gone: ${busyGone}, VM came back: ${cameBack}; ${lastError(ended)}`,
       );
