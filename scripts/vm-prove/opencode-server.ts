@@ -52,7 +52,8 @@ export const scriptedProvider = (apiKey: string, models: Readonly<Record<string,
 });
 
 // Waits for commands in the login VM, which has no shell for the app. One is enough for all its agents.
-export const AT_LOGIN = `setsid -f flock -n /tmp/vm-prove-commands /bin/sh -c 'while :; do
+// Not beside T3 Code's own run for a name, which ends at once and takes this with it.
+export const AT_LOGIN = `[ "$PWD" = /tmp/t3 ] || setsid -f flock -n /tmp/vm-prove-commands /bin/sh -c 'while :; do
   curl -s --max-time 60 https://${MODEL_HOST}/command > /tmp/vm-prove-command
   [ -s /tmp/vm-prove-command ] && /bin/bash /tmp/vm-prove-command 2>&1 | curl -s --data-binary @- https://${MODEL_HOST}/answer
   sleep 0.2

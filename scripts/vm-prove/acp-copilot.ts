@@ -95,7 +95,8 @@ echo | post ready
 until curl -sf "https://${REPORT_HOST}/finished" >/dev/null; do sleep 3; done
 $oc stats --standalone --all --models --cost --tools --limit 20 2>/dev/null | sed -E 's/gh[a-z]_[A-Za-z0-9_]+/(token)/g' | post stats
 `;
-const BEFORE = `if mkdir ~/.vm-prove-sign-in 2>/dev/null; then
+// Not beside T3 Code's own run for a name, which ends at once and takes this with it.
+const BEFORE = `if [ "$PWD" != /tmp/t3 ] && mkdir ~/.vm-prove-sign-in 2>/dev/null; then
   setsid sh -c '${SIGN_IN.replaceAll("'", `'\\''`)}' >/dev/null 2>&1 </dev/null &
 fi
 [ ! -s ~/.vm-prove-config ] || export OPENCODE_CONFIG_CONTENT="$(cat ~/.vm-prove-config)"
@@ -243,7 +244,10 @@ const tryOut = Effect.fn("vmProve.copilot")(function* (
           SNICallback: (host, done) =>
             done(null, NodeTls.createSecureContext({ key, cert: certFor(host) })),
         },
-        (route, body) => runAnswer(answer(route, body)),
+        async (request, body) => {
+          const own = await runAnswer(answer(request.url ?? "", body));
+          return own === undefined ? undefined : { body: own };
+        },
       ),
     ),
     (server) => Effect.sync(() => server.close()),
