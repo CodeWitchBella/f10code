@@ -1127,9 +1127,12 @@ const snapshotOfOpenCode = (
           ? snapshot.models
           : snapshot.models.filter(({ isCustom, slug }) => isCustom || slug === "default")
         : [
-            ...models.map(
-              (model) => snapshot.models.find(({ slug }) => slug === model.slug) ?? model,
-            ),
+            ...models.map((model) => {
+              const { isDefault: _ofSession, ...known } =
+                snapshot.models.find(({ slug }) => slug === model.slug) ?? model;
+              // A session's own choice isn't what new threads start with.
+              return model.isDefault === true ? { ...known, isDefault: true } : known;
+            }),
             ...snapshot.models.filter(
               ({ isCustom, slug }) => isCustom && !models.some((model) => model.slug === slug),
             ),
@@ -1144,7 +1147,7 @@ const snapshotOfOpenCode = (
         : {
             status: "warning",
             message: !checked
-              ? "T3 Code doesn't know whether OpenCode is signed in. Refresh the provider status, or sign out to delete a sign-in that may be there."
+              ? "T3 Code can't tell whether OpenCode is signed in. Refresh the provider status, or sign out to delete a sign-in that may be there."
               : downloaded
                 ? "Sign in to GitHub Copilot or ChatGPT, or add an API key, to use OpenCode."
                 : "OpenCode isn't downloaded yet. Signing in downloads it.",

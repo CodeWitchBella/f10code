@@ -223,6 +223,34 @@ it.layer(layerTest)("AcpVmSignIn", (it) => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "keeps the default model when another account lists its own, as long as it is there",
+    () =>
+      Effect.gen(function* () {
+        const { script, start, begin, finish, phase } = yield* makeInstance("default");
+        const signIn = yield* start();
+        const defaultAfter = Effect.fnUntraced(function* (...slugs: ReadonlyArray<string>) {
+          // OpenCode's own choice is the first.
+          script.models = Effect.succeed(
+            slugs.map((slug, index) => ({
+              ...model,
+              slug,
+              ...(index === 0 && { isDefault: true }),
+            })),
+          );
+          yield* signIn.refreshModels();
+          const { models } = yield* signIn.state;
+          return models.flatMap(({ slug, isDefault }) => (isDefault === true ? [slug] : []));
+        });
+        yield* begin(signIn);
+        finish();
+        yield* phase(signIn, "succeeded");
+        assert.deepEqual(yield* defaultAfter("plan/a", "plan/b"), ["plan/a"]);
+        assert.deepEqual(yield* defaultAfter("paid/x", "plan/a"), ["plan/a"]);
+        assert.deepEqual(yield* defaultAfter("paid/x", "plan/b"), ["paid/x"]);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("saves nothing and starts no VM for a look from before a sign-out", () =>
     Effect.gen(function* () {
       const { script, runtime, instanceId, start, phase, begin, finish, madeSinceDeletion } =
