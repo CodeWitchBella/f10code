@@ -391,7 +391,7 @@ T3 Code keeps what it fetched, and each thread's work, in your project's reposit
 
 ### When a new VM can't get its branch
 
-If a new VM says that T3 Code couldn't get the thread's branch, the branch isn't on the remote. That happens to threads from before F10 Code worked with the remote, when their branch was never pushed. Push it from your project folder with `git push origin <branch>`, then send again.
+If a new VM says that T3 Code couldn't get the thread's branch, the branch isn't on the remote. Push it from your project folder with `git push origin <branch>`, then send again.
 
 ## Browse and search a VM's files
 

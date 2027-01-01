@@ -180,7 +180,7 @@ With Codex and Claude, send `/goal <criteria>` (for example, `/goal all tests in
 
 ## Context in your message
 
-Attached context—files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and threads—appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
+Attached context—files, terminal excerpts, diff/file review comments, pull requests, and threads—appears as inline chips at your cursor. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
 
 - **Pull requests (`#`)**: On web and desktop, type `#` to browse recent PRs in the current repository (linked PRs appear first), type digits to match by number, or type a word to search by text.
 - **Threads (`@`)**: Type `@` and part of a thread title to reference a VM thread on the same server, or paste a copied thread link. The prompt carries only a reference—the agent reads the thread on demand, if you [let it](./vm-threads.md#reading-other-threads). Dragging a thread from the sidebar onto the composer attaches a copy of its conversation instead.

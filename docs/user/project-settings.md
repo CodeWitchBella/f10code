@@ -24,25 +24,18 @@ Use the **"Applying settings for …"** selector at the top of Settings (web/des
 - **Icons**: In **Settings → Projects**, set an icon, emoji, monogram, or image (applies across checkouts). Without one, T3 Code generates a two-character monogram (or single CJK character) from the project name.
 - **Multiple repositories**: See [Projects with several repositories](./multi-repo-projects.md).
 
-## Branch and worktree settings
+## Branch settings
 
 Set these in **Settings → Branches** (environment default or project override):
 
 - **Branch naming**: Choose a static prefix (default `f10/`), model-selected semantic prefix (`feat/`, `fix/`), or custom instructions. Falls back to the temporary branch name if generation fails or collides.
-- **Worktree cleanup**: Only threads from before agents ran in VMs have worktrees. See below.
 
 VM sizes, the idle timeout, and what VM threads may reach are described in [VM threads](./vm-threads.md).
 
 ### Storage cleanup
 
-Enable automatic cleanup in **Settings → Branches → Worktree cleanup** (off by default; runs on startup, on change, and hourly). Projects can set **Automatic worktree cleanup** to **Inherit**, **Off**, or **Custom**.
+Each thread's VM keeps a disk until you [delete the VM or the thread](./vm-threads.md#stop-or-delete-a-vm).
 
-- **Triggers**: Inactive days, days after settlement (`0` = next cleanup), merged PRs (including GitHub squash/rebase merges into the default branch), or settled threads with no commits beyond the default branch.
-- **Safety**: Active sessions and shared worktrees are never removed. **Keep worktrees with local changes** defaults to **Uncommitted changes** (protects tracked edits and untracked files; removes ignored files like `.env`/build output). Choose **Any local files** (also protects ignored files except `node_modules`) or **Edited tracked files** (protects tracked edits only).
-- **Kept worktrees**: When a worktree is due but stays for its local changes, cleanup still deletes what can be reinstalled or rebuilt: Git-ignored `node_modules` folders, and Git-ignored folders that the tool that made them tagged as a cache with `CACHEDIR.TAG` (such as Cargo's `target`). Every other file stays, including `.env`. With **Any local files**, only `node_modules` goes. An ignore rule must name the folder itself: a rule for its contents, such as `node_modules/*`, does not count. Folders that contain a Git repository stay, and so do installs that would free under 50 MB, such as pnpm packages that share disk space with the pnpm store. The thread shows a notice.
-- **Delete with deleted threads**: Enable **Delete worktrees with deleted threads** to automatically clean up safe worktrees once their last thread is deleted.
-- **Scratch folders**: Inactive and settled rules also apply to [no-project scratch folders](./thread-sidebar.md#start-without-a-project) (skipped if they contain a Git repo or enabled scheduled task). Because scratch files aren't in Git, deleted files cannot be recovered.
-- **Manual run**: Click **Delete now** in **Settings → Maintenance → Cleanup** to run rules immediately and inspect what was removed, kept, or orphaned (untracked folders are listed but never auto-deleted).
 - **Captures and logs**: Browser captures and rotated logs have separate machine-wide retention periods.
 
 ## Keep the default branch current
@@ -62,7 +55,7 @@ Create and manage scheduled tasks in **Settings → Scheduled tasks** (web, desk
 
 ### Webhook automations
 
-Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). The task shows the URL to give that service. Anyone who has it can start the task, so treat it as a secret. Click **Rotate** to invalidate and replace it. The format of these URLs has changed: one copied from an earlier version now gets `404`, so copy it again.
+Choose **On webhook** as a task's schedule to trigger runs from external services (e.g., GitHub PR or CI events). The task shows the URL to give that service. Anyone who has it can start the task, so treat it as a secret. Click **Rotate** to invalidate and replace it.
 
 - **Prompt placeholders**: Insert `{{body.path}}`, `{{headers.name}}`, `{{query.name}}`, `{{body}}`, or `{{request}}`. Missing values render empty.
 - **Untrusted input protection**: Placeholder values are wrapped in `<webhook-data-…>` tags, and `$`/`@`/leading `/` tokens are neutralized so untrusted payloads can't invoke skills or commands.

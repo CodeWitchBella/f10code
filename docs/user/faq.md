@@ -63,9 +63,9 @@ No. Code and prompts go directly from your machine to your chosen provider.
 
 F10 Code sends no usage data either. See [Product usage data](./telemetry.md).
 
-## Worktrees are eating my disk. How do I clean them up?
+## Threads are eating my disk. How do I clean them up?
 
-Enable automatic cleanup in **Settings → Branches → Worktree cleanup**, or run **Delete now** in **Settings → Maintenance → Cleanup**. See [Storage cleanup](./project-settings.md#storage-cleanup).
+Delete the threads you're done with, or only their VMs: each VM keeps its own disk. See [Stop or delete a VM](./vm-threads.md#stop-or-delete-a-vm).
 
 ## Is there voice input?
 

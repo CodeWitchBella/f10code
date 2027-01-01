@@ -1,8 +1,8 @@
 # Text generation models
 
-T3 Code uses an LLM for lightweight background text tasks: voice transcript cleanup, and commit messages and PR titles/descriptions for [Git actions](./source-control.md#git-actions). Configure the default in **Settings → Threads → Text generation model** (overridable separately in **Settings → Source control & issues** and **Settings → Voice**). A thread's title and branch name come from the thread's own model.
+T3 Code uses an LLM for [voice transcript cleanup](./voice-input.md). Configure the default in **Settings → Threads → Text generation model** (overridable in **Settings → Voice**). Threads don't use it: their titles, branch names, commit messages, and PR descriptions come from the thread's own model.
 
-By default, a coding agent handles these tasks by starting a session per request. Adding a dedicated **text generator** API is usually much faster and cheaper.
+By default, a coding agent does this by starting a session per request. Adding a dedicated **text generator** API is usually much faster and cheaper.
 
 ## Add a text generator
 

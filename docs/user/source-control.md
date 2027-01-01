@@ -48,7 +48,7 @@ Name repositories as `PROJECT/repository`, or `~user/repository` for a personal 
 
 The agent commits and pushes from its [VM](./vm-threads.md), so threads don't offer to commit, push, or open pull requests from your project folder. Do that in your own terminal or editor.
 
-A project folder that isn't a repository yet can't start threads. Run `git init` in it, or turn on **Git actions** in **Settings → Appearance → Thread details** and choose **Initialize Git** on a new thread there.
+A project folder that isn't a repository yet can't start threads. Run `git init` in it and commit something. An agent can't start from an empty repository.
 
 ## Start, clone, or publish a project
 

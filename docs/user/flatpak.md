@@ -95,8 +95,6 @@ F10 Code doesn't read `~/.ssh/config`. It has two SSH configs of its own, kept a
 - `~/.var/app/app.f10code.F10Code/config/f10code/ssh/config` is for adding environments over SSH. Put host aliases, `ProxyJump` and the like there. Servers trusted while adding an environment are listed beside it, in the app's own `known_hosts`.
 - `~/.var/app/app.f10code.F10Code/data/f10/ssh/config` is for Git (cloning, fetching and pushing).
 
-Until December 2026 both used the second one. If you edited it for adding environments, copy your lines to the first one yourself, after checking that they are all yours: F10 Code doesn't copy them, because an agent could have written there. It also trusts servers anew the next time you add an environment.
-
 ## Claude
 
 Install Claude and sign in from **Settings → Providers → Claude** or the Welcome page. The login and Claude's settings stay in `~/.var/app/app.f10code.F10Code/config/claude`, not `~/.claude`. To sign in from a terminal instead, run:
@@ -124,11 +122,3 @@ Install Codex and sign in from **Settings → Providers → Codex** or the Welco
 - Importing cookies from other browsers, the `f10` command, the [SnapShots](./snap-shot.md) helpers for GNOME, KDE, Hyprland and Niri, and devices on this computer in the Device panel.
 - **Open in**: opening files and folders of this computer in an editor or the file manager. The sandbox keeps F10 Code's server away from your desktop session, so F10 Code doesn't show these buttons; open the folder yourself. Before Linux 7.1, as on Ubuntu 26.04, the sandbox can't do that, so the buttons may show. Connected to another computer whose server isn't in the Flatpak, you still get that computer's editors.
 - Opening VM threads in Zed, for now.
-
-## Updating from an older Flatpak
-
-Older versions of the Flatpak ran F10 Code's server outside the sandbox, with your files and `~/.f10`. The sandboxed version starts fresh, and says so once on its first start:
-
-- Threads, projects, settings, saved connections and provider logins don't carry over. Sign in to [Claude](#claude) or [Codex](#codex) again; your `~/.claude` and `~/.codex` config doesn't carry over either.
-- Your old data stays in `~/.f10`. A server installed on the same computer (`f10code-server`, or `install.sh`) uses it; add it to the Flatpak as a remote environment to reach those threads.
-- The older Flatpak set up an `f10` command at `~/.f10/bin/f10` that runs F10 Code's server from the Flatpak's files outside the sandbox, on `~/.f10`. It still does that when you run it. If you don't want it, and `grep app.f10code.F10Code ~/.f10/bin/f10` finds the Flatpak in it, remove it and the `f10` link to it in `~/.local/bin` or `~/bin`: `rm ~/.f10/bin/f10 ~/.local/bin/f10` (or `~/bin/f10`). A server installed with `install.sh` sets up its own again.

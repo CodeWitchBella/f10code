@@ -18,10 +18,6 @@ F10 Code's apps only connect to other computers end-to-end encrypted. On the hos
 
 F10 Code refuses a plain address and code, or a pairing link that leads to a plain address, before it sends anything. That includes T3 Code servers, which don't offer encrypted connections: use T3 Code's own apps for those.
 
-### Environments saved with a direct connection
-
-Environments you added by address, including over a LAN or Tailscale, stay in the list but no longer connect. They show **Pair again…**: create an encrypted pairing link on that computer, paste it there and type its code. The new pairing replaces the direct connection. If you don't need the environment any more, remove it from its menu.
-
 ### Balance new threads across machines
 
 On web and desktop with 2+ connected machines, enable **Settings → Environments → Load balancing** (per client) to auto-select a host for new threads in shared projects. Set each machine to **Prefer**, **Normal**, **Less often**, or **Manual only**.
@@ -36,7 +32,6 @@ In the desktop app, open **Settings → Environments → Add environment → SSH
 - **You cancelled**: F10 Code waits 10 seconds before it asks again, and longer if you keep cancelling (30 seconds, then 2 minutes). It pairs with one host at a time.
 - **Your SSH config sets `KnownHostsCommand` for the host**: F10 Code can't set up remote access there over SSH, because it needs that option to make sure settings only go to the server you confirmed. Turn remote access on in the host's own settings; pairing over SSH then works.
 - **2FA/Duo hosts**: if signing in from the app fails, run `f10 pair` on the host in a terminal and add the link it prints.
-- **Environments saved with the old SSH tunnel**: they show **Pair again…**, which pairs them this way and then removes the saved SSH connection. A server the old tunnel started keeps running on the host, and the updated F10 Code can't start until it stops: stop the old F10 server there, or restart that computer. This interrupts work running on that server.
 
 ## Browser on a remote environment
 
@@ -58,8 +53,6 @@ It prints the commands that need root; run those. They install an AppArmor profi
 ## Link another environment
 
 F10 Code can't link machines yet, so agents on one machine can't work on another, and a thread can't move between machines. You can still connect your apps to several environments and use each one directly.
-
-Links you made earlier stay listed under **Settings → Environments → Linked environments**, but nothing uses them. To remove one, choose **Forget**, or run `t3 environment unlink <environment-id>` (`t3 environment list` shows the IDs). Forgetting a link doesn't contact the other machine, so also revoke it there, in **Settings → Sharing & access**.
 
 ## Manage or revoke access
 

@@ -51,7 +51,7 @@ The companies aren't told. To end the access there too, remove it in your accoun
 - **Instructions**: the project's `AGENTS.md` or `CLAUDE.md` applies. The project's `opencode.json`, plugins and skills don't.
 - **Images**: F10 Code doesn't know which models can read images. One that can't answers without having seen yours.
 - **Switching**: from its first message a thread stays with OpenCode. It can change to another OpenCode of yours, and to any of its models.
-- **Commit messages, pull request texts and voice transcripts** need Claude or Codex.
+- **Cleaning up voice transcripts** needs Claude or Codex.
 
 What applies to every VM thread is in [VM threads](./vm-threads.md).
 
