@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Stands in for the download's `fetch` itself.
 /**
- * The server that `vm:prove:acp` runs: this checkout's, with ACP agents allowed in VM threads. No
- * server that ships can be told to allow them, or to run one in a login VM.
+ * The server that `vm:prove:acp` runs: this checkout's, with scripts in place of vendors. No server
+ * that ships can be told to run another agent than those it has a recipe for, or a command.
  */
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
@@ -20,7 +20,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { runCliWith } from "../../src/binCli.ts";
 import { openCodeRecipe } from "../../src/orchestration-v2/Adapters/AcpVmOpenCode.ts";
-import { VmAcpAgents, VmAcpCommands } from "../../src/vm/vmAcpAgents.ts";
+import { VmAcpCommands } from "../../src/vm/vmAcpAgents.ts";
 import { VmCommandHold } from "../../src/vm/VmBackgroundCommands.ts";
 import {
   makeVmLoginRecipes,
@@ -152,7 +152,6 @@ if (import.meta.main) {
       ),
     );
   }).pipe(
-    Effect.provideService(VmAcpAgents, true),
     Effect.scoped,
     Effect.provide(
       Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, FetchHttpClient.layer),

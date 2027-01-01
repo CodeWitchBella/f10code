@@ -284,7 +284,7 @@ import * as SandboxMode from "./sandboxMode.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as GatewayLink from "./gateway/GatewayLink.ts";
-import { HOST_INSTALLS_REFUSED, HostThreads } from "./hostThreads.ts";
+import { HostThreads } from "./hostThreads.ts";
 import { isRtcWsRequest } from "./rtc/RtcWsRequest.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -387,7 +387,6 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
-import { VmAcpAgents } from "./vm/vmAcpAgents.ts";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmFileRpcs from "./vm/VmFileRpcs.ts";
@@ -3652,8 +3651,6 @@ const layerWsRpc = (
         const vmServers = yield* VmServers.VmServers;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-        const hostThreads = yield* HostThreads;
-        const vmAcpAgents = yield* VmAcpAgents;
         const acpRegistryCatalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
         const acpRegistryRuntimeCoordinator =
           yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
@@ -4303,13 +4300,10 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "acp_registry.agent_id": input.agentId }).pipe(
               Effect.andThen(
                 Effect.suspend(() => {
-                  const blocked =
-                    hostThreads || vmAcpAgents
-                      ? ManagedProviders.disallowedDriverReason(
-                          serverSettings.managedPolicy,
-                          ProviderDriverKind.make("acpRegistry"),
-                        )
-                      : HOST_INSTALLS_REFUSED;
+                  const blocked = ManagedProviders.disallowedDriverReason(
+                    serverSettings.managedPolicy,
+                    ProviderDriverKind.make("acpRegistry"),
+                  );
                   return blocked === undefined
                     ? acpRegistryCatalog
                         .prepare(input)

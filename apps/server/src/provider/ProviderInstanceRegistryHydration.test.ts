@@ -126,13 +126,15 @@ describe("withVmReplay", () => {
 });
 
 describe("vmOnlyBlockedReason", () => {
-  it("leaves only Claude and Codex runnable, and says why for every other driver", () => {
+  it("leaves only what VMs run, and says why for every other driver", () => {
     const runnable = BUILT_IN_DRIVERS.filter(
       (driver) => vmOnlyBlockedReason(driver.driverKind) === undefined,
     ).map((driver) => driver.driverKind);
 
     expect(new Set(runnable)).toEqual(VM_DRIVERS);
-    expect(vmOnlyBlockedReason(ProviderDriverKind.make("cursor"))).toMatch(/only Claude and Codex/);
+    expect(vmOnlyBlockedReason(ProviderDriverKind.make("cursor"))).toMatch(
+      /only Claude, Codex and OpenCode/,
+    );
   });
 });
 

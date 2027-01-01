@@ -171,5 +171,18 @@ The code behind each entry is still there; **Where** names the condition that hi
 - **Why:** each agent needs its sign-in kept from the thread's code and its own tools turned off, which takes a recipe for
   that agent. T3 Code runs the registry's packages on the host.
 - **To bring one back:** a recipe for its login VM and a proof of it, see "Login VMs" in `docs/internals/18_vm-threads.md`.
-- **Where:** the catalog in `apps/server/src/orchestration-v2/Adapters/AcpVmRegistry.ts`. ACP agents as a whole are still
-  off: `VmAcpAgents` in `apps/server/src/vm/vmAcpAgents.ts`.
+- **Where:** the catalog in `apps/server/src/orchestration-v2/Adapters/AcpVmRegistry.ts`.
+
+## Settings of ACP agents, and the built-in OpenCode
+
+- **What:** for an ACP agent, **Set up manually** (a command of the user's own), **Executable override**, **Distribution**, **Sign-in method**, the
+  agent's arguments and environment variables. OpenCode's sign-ins that aren't in `OPENCODE_SIGN_INS`: its own account, Zen keys, Claude
+  subscriptions, Google's AI plan, GitHub Enterprise and other servers. And T3 Code's built-in OpenCode, which runs the user's own
+  installation: it isn't offered beside the one of the registry, and one in the settings is unavailable.
+- **Why:** the login VM runs one fixed command of a checked program, and nothing in the settings may choose another. The accounts can bring
+  settings that run code beside the sign-in, or are for the company's own programs. Two OpenCodes, one of which never works, mislead.
+- **To bring it back:** each setting needs a reason why it can't start a program in the login VM. An account needs a look at what it brings, and its hosts.
+  The built-in OpenCode needs an adapter for VMs of its own.
+- **Where:** `VM_ACP_AGENTS` and `isVmAcpAgent` in `packages/contracts/src/vm.ts`, the forms that ask it in
+  `packages/client-runtime/src/providerSettingsForm.ts` and `newProvider.ts`, and `AcpVmOpenCodeSignIn.ts` in
+  `apps/server/src/orchestration-v2/Adapters`.

@@ -348,7 +348,7 @@ it("starts with three closed rows, then installs every agent at once and opens t
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
 });
 
-// Only Claude and Codex run in a VM.
+// Only Claude, Codex and one agent of the ACP Registry run in a VM.
 it.each([{ sandboxMode: false }, { sandboxMode: true }])(
   "offers only the agents a server can run (sandboxMode: $sandboxMode)",
   async ({ sandboxMode }) => {
@@ -367,15 +367,16 @@ it.each([{ sandboxMode: false }, { sandboxMode: true }])(
     // Agents already installed on the host are invisible to the sandbox, so the page says why.
     expect(pageText().includes("runs in the Flatpak sandbox")).toBe(sandboxMode);
 
-    // The other agents wait under the fold, named but with nothing to press.
+    // The others wait under the fold, named but with nothing to press, and OpenCode to add.
     const moreAgents = button("Add more agents");
-    expect(moreAgents.querySelectorAll("[aria-hidden] svg, [aria-hidden] img")).toHaveLength(2);
+    expect(moreAgents.querySelectorAll("[aria-hidden] svg, [aria-hidden] img")).toHaveLength(3);
     await act(async () => moreAgents.click());
     await vi.waitFor(() => expect(pageText()).toContain("Cursor"));
     expect(pageText()).toContain("Antigravity");
     expect(pageText().split("Not supported here yet")).toHaveLength(3);
     const panel = document.getElementById(moreAgents.getAttribute("aria-controls")!)!;
-    expect(panel.querySelectorAll("button, a, [tabindex]")).toHaveLength(0);
+    const pressable = [...panel.querySelectorAll("button, a, [tabindex]")];
+    expect(pressable.map(({ textContent }) => textContent)).toEqual(["Add"]);
   },
 );
 

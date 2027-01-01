@@ -569,8 +569,10 @@ a failed launch would work on the old one.
   launch into a VM launch and refuses an existing worktree. The runtime policy refuses every turn of
   a non-VM thread, since a host thread can get one without any launch (a message, a delegated child
   sharing its parent's folder, a rollback). The provider registry lists every provider outside
-  `VM_DRIVERS` as unavailable. ACP agents have an adapter for VMs and are not in it yet: only `vm:prove:acp`'s own server lets them through
-  ([`VmAcpAgents`](../../apps/server/src/vm/vmAcpAgents.ts)), and no flag, setting or variable may. A new way to start an agent must pass the first two. Nothing stored or sent turns the
+  `VM_DRIVERS` as unavailable. All ACP agents share one driver there, so for them it says nothing: an instance runs only with a
+  recipe for its login VM, and its own command, arguments and variables are dropped. A command of the user's own runs only on
+  `vm:prove:acp`'s server ([`VmAcpCommands`](../../apps/server/src/vm/vmAcpAgents.ts)), and no flag, setting or variable may allow
+  one. A new way to start an agent must pass the first two. Nothing stored or sent turns the
   gates off: [`HostThreads`](../../apps/server/src/hostThreads.ts) exists only for upstream's tests,
   and no production code may provide it. MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`): a peer that predates VM threads drops the unknown field and starts a host

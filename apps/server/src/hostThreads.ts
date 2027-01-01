@@ -25,7 +25,3 @@ export const LAYOUT_COMMANDS_REFUSED =
 /** Why a folder that a `worktreeLayout` command laid out stays on disk. */
 export const LAID_OUT_FOLDER_KEPT =
   "the project's own worktree layout command manages this folder, and F10 Code no longer runs project commands on this computer. To remove it yourself, run the project's worktreeLayout remove command from its t3.json if it has one, delete the folder, then run git worktree prune in each of the project's repositories";
-
-/** The package's own scripts would run on this computer. */
-export const HOST_INSTALLS_REFUSED =
-  "F10 Code runs agents only in VMs, so it installs none from the ACP Registry on this computer.";

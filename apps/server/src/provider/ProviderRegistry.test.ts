@@ -3536,7 +3536,7 @@ it.layer(
         const blocked = yield* Context.get(vmOnly, ProviderRegistry.ProviderRegistry).getProviders;
         assert.match(
           blocked.find(({ instanceId }) => instanceId === "cursor")?.unavailableReason ?? "",
-          /only Claude and Codex/,
+          /only Claude, Codex and OpenCode/,
         );
       }),
     );

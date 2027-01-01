@@ -900,6 +900,7 @@ export type VmId = typeof VmId.Type;
 export const VM_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set([
   ProviderDriverKind.make("claudeAgent"),
   ProviderDriverKind.make("codex"),
+  ProviderDriverKind.make("acpRegistry"),
 ]);
 export const isVmDriver = (driver: ProviderDriverKind) => VM_DRIVERS.has(driver);
 

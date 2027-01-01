@@ -30,7 +30,6 @@ import { HostThreads } from "../hostThreads.ts";
 import { withAcpVm } from "../orchestration-v2/Adapters/AcpVm.ts";
 import * as AcpVmRegistry from "../orchestration-v2/Adapters/AcpVmRegistry.ts";
 import { withCodexVm } from "../orchestration-v2/Adapters/CodexVm.ts";
-import { VmAcpAgents } from "../vm/vmAcpAgents.ts";
 import { withOwnRecords } from "../vm/VmOwnRecords.ts";
 import { loadVmReplay, savedVmReplay, VM_REPLAY_INSTANCE_ID } from "../vm/vmReplay.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
@@ -110,7 +109,7 @@ export const deriveProviderInstanceConfigMap = (
 export const vmOnlyBlockedReason = (driver: ProviderDriverKind): string | undefined =>
   isVmDriver(driver)
     ? undefined
-    : "F10 Code runs agents only in VMs, and only Claude and Codex run there.";
+    : "F10 Code runs agents only in VMs, and only Claude, Codex and OpenCode from the ACP Registry run there.";
 
 const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
@@ -221,7 +220,6 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
     const hostThreads = yield* HostThreads;
-    const acpAgents = yield* VmAcpAgents;
     // The host replay agent is an agent on the host like any other.
     if (hostThreads) {
       yield* seedDevReplayInstance().pipe(
@@ -260,9 +258,7 @@ export const layer: Layer.Layer<
       drivers: vmReplay === undefined ? vmDrivers : vmDrivers.map(vmReplay.withVmReplay),
       configMap: initialConfigMap,
       blockedReason: (driver) =>
-        (hostThreads || (acpAgents && driver === "acpRegistry")
-          ? undefined
-          : vmOnlyBlockedReason(driver)) ??
+        (hostThreads ? undefined : vmOnlyBlockedReason(driver)) ??
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
