@@ -9,6 +9,7 @@ import type * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import type * as NodeNet from "node:net";
 import * as NodeTimersPromises from "node:timers/promises";
+import * as NodeZlib from "node:zlib";
 
 interface ChatMessage {
   readonly role: string;
@@ -127,7 +128,10 @@ export const startScriptedChat = async (
     const chunks: Array<Buffer> = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", async () => {
-      const body = Buffer.concat(chunks).toString();
+      const sent = Buffer.concat(chunks);
+      const body = (
+        request.headers["content-encoding"] === "gzip" ? NodeZlib.gunzipSync(sent) : sent
+      ).toString();
       const own = await other(request, body);
       if (own !== undefined) return response.writeHead(own.status ?? 200).end(own.body);
       if (request.url === "/report") {

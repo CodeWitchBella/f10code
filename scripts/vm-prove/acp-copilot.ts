@@ -102,8 +102,11 @@ fi
 [ ! -s ~/.vm-prove-config ] || export OPENCODE_CONFIG_CONTENT="$(cat ~/.vm-prove-config)"
 `;
 
-/** What GitHub answers a sign-in and Copilot an account, for a dry run. */
-const dryAnswer = (() => {
+/** What GitHub answers a sign-in and Copilot an account. The sign-in waits until `isAllowed`. */
+export const makeScriptedGitHub = (
+  token: () => string,
+  isAllowed: (asked: number) => boolean = (asked) => asked > 1,
+) => {
   let asked = 0;
   const model = (id: string) => ({
     model_picker_enabled: true,
@@ -134,7 +137,7 @@ const dryAnswer = (() => {
       case "/login/oauth/access_token":
         asked += 1;
         return JSON.stringify(
-          asked < 2 ? { error: "authorization_pending" } : { access_token: "gho_dryRun" },
+          isAllowed(asked) ? { access_token: token() } : { error: "authorization_pending" },
         );
       case "/copilot_internal/user":
         return JSON.stringify({
@@ -147,7 +150,8 @@ const dryAnswer = (() => {
         return undefined;
     }
   };
-})();
+};
+const dryAnswer = makeScriptedGitHub(() => "gho_dryRun");
 
 const tryOut = Effect.fn("vmProve.copilot")(function* (
   options: {

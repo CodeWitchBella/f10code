@@ -55,6 +55,7 @@ import {
 } from "./acp-login.ts";
 import { proveOpenCode } from "./acp-opencode.ts";
 import { proveManyOpenCodes } from "./acp-opencode-many.ts";
+import { proveOpenCodeAccounts, proveOpenCodeSettings } from "./acp-opencode-settings.ts";
 import { proveOpenCodeThreads } from "./acp-opencode-threads.ts";
 import { proveOpenCodeWaits } from "./acp-opencode-waits.ts";
 import { allowInVms, ECHO_SERVER, LATE_SERVER } from "./codex-parity.ts";
@@ -195,7 +196,12 @@ const prove = Effect.fn("vmProve.acp")(function* (
         [REPLAY_V2]: inWorkspace(`${VM_GUEST_WORKSPACE}/${REPLAY_SCRIPT}`, "--acp-v2"),
         [LOGIN]: atLogin,
         [OTHER_LOGIN]: atLogin,
-        [REGISTRY]: instance({ source: "registry", agentId: "opencode" }),
+        [REGISTRY]: instance({
+          source: "registry",
+          agentId: "gemini",
+          commandPath: "node",
+          commandArgs: [`${VM_GUEST_WORKSPACE}/acp-agent.mjs`],
+        }),
         claudeAgent: { driver: "claudeAgent", enabled: false },
         codex: { driver: "codex", enabled: false },
       },
@@ -941,9 +947,11 @@ const command = Command.make(
       "opencode-threads",
       "opencode-waits",
       "opencode-many",
+      "opencode-settings",
+      "opencode-accounts",
     ]).pipe(
       Flag.withDescription(
-        "Only the scripted agents, OpenCode's tools and sign-in, what its threads do, what they wait for, or 16 of them at once. Parts can run at once.",
+        "Only the scripted agents, OpenCode's tools and sign-in, what its threads do, what they wait for, 16 of them at once, its set-up as a user does it, or what its accounts do after that. Parts can run at once.",
       ),
       Flag.withDefault("all"),
     ),
@@ -956,6 +964,8 @@ const command = Command.make(
         if (runs("opencode")) yield* Effect.scoped(proveOpenCode(options, run));
         if (runs("opencode-threads")) yield* Effect.scoped(proveOpenCodeThreads(options, run));
         if (runs("opencode-waits")) yield* Effect.scoped(proveOpenCodeWaits(options, run));
+        if (runs("opencode-settings")) yield* Effect.scoped(proveOpenCodeSettings(options, run));
+        if (runs("opencode-accounts")) yield* Effect.scoped(proveOpenCodeAccounts(options, run));
         if (runs("opencode-many")) yield* Effect.scoped(proveManyOpenCodes(options, run));
       }),
     );

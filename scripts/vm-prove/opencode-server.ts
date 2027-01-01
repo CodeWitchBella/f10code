@@ -2,6 +2,8 @@
  * What the parts of `vm:prove:acp` for the real OpenCode share: a throwaway server whose OpenCode
  * instances run in login VMs and ask a scripted model.
  */
+import * as NodeTls from "node:tls";
+
 import type { VmId } from "@t3tools/contracts/vm";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -128,6 +130,7 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
     settings,
     projectFiles,
     other,
+    hosts = [],
   }: {
     readonly name: string;
     /** By provider instance, how `vm-acp/server.ts` changes the recipe. */
@@ -146,6 +149,8 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
     readonly projectFiles: Readonly<Record<string, string>>;
     /** Answers what OpenCode asks the model's host for beside a model. */
     readonly other?: Parameters<typeof startScriptedChat>[1];
+    /** Real names that the script stands in for too. */
+    readonly hosts?: ReadonlyArray<string>;
   },
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -167,23 +172,22 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
   yield* fs.makeDirectory(path.join(base, "vm", "images"), { recursive: true });
   yield* fs.symlink(path.resolve(image), path.join(base, "vm", "images", path.basename(image)));
 
-  yield* Console.log("Making OpenCode's drive, which downloads it the first time...");
-  const made = yield* openCodeDrive({
-    directory: Option.getOrElse(options.drives, () => path.join(temp, "drives")),
-    searchPath: env.PATH,
-  }).pipe(Effect.provide([FetchHttpClient.layer, NodeCrypto.layer]));
   // A VM links its drives, so they have to be on its file system.
   const drive = path.join(base, "vm", "opencode.squashfs");
-  yield* fs.copyFile(made, drive);
+  if (Object.keys(instances).length > 0) {
+    yield* Console.log("Making OpenCode's drive, which downloads it the first time...");
+    const made = yield* openCodeDrive({
+      directory: Option.getOrElse(options.drives, () => path.join(temp, "drives")),
+      searchPath: env.PATH,
+    }).pipe(Effect.provide([FetchHttpClient.layer, NodeCrypto.layer]));
+    yield* fs.copyFile(made, drive);
+  }
 
   const ca = yield* loadOrCreateCa(path.join(base, "vm", "proxy-ca.pem"));
   const leafKey = generateLeafKey();
-  const { certificate } = issueLeaf(
-    ca,
-    MODEL_HOST,
-    leafKey.publicKey,
-    yield* Clock.currentTimeMillis,
-  );
+  const key = leafKey.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const now = yield* Clock.currentTimeMillis;
+  const certFor = (host: string) => issueLeaf(ca, host, leafKey.publicKey, now).certificate;
   const commands = yield* Queue.unbounded<string>();
   const answers = yield* Queue.unbounded<string>();
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
@@ -191,8 +195,10 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
     Effect.promise(() =>
       startScriptedChat(
         {
-          key: leafKey.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-          cert: certificate,
+          key,
+          cert: certFor(MODEL_HOST),
+          SNICallback: (host, done) =>
+            done(null, NodeTls.createSecureContext({ key, cert: certFor(host) })),
         },
         async (request, body) => {
           if (request.url === "/command") {
@@ -269,8 +275,12 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
         env: {
           HOME: home,
           PATH: env.PATH ?? "",
-          VM_PROVE_LOGINS: logins,
-          VM_PROVE_MODELS: yield* encodeJson({ hosts: [MODEL_HOST], port: models.port }),
+          // Without any, its instances run as their settings say.
+          ...(Object.keys(instances).length === 0 ? {} : { VM_PROVE_LOGINS: logins }),
+          VM_PROVE_MODELS: yield* encodeJson({
+            hosts: [MODEL_HOST, ...hosts],
+            port: models.port,
+          }),
           ...more,
         },
       },
@@ -282,6 +292,9 @@ export const setUpOpenCode = Effect.fn("vmProve.setUpOpenCode")(function* (
       records.find(({ unit, stateDir }) => unit === vmUnitName(shortHash(`${stateDir}\0${vmId}`))),
     );
   return {
+    temp,
+    home,
+    logs,
     base,
     fixtures,
     models,
