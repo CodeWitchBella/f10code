@@ -2,14 +2,29 @@ import {
   isProviderNativeSubagentThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { agentSessions } from "./ResourceCleanupService.ts";
 import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+
+export interface AgentSessions {
+  readonly instanceId: ProviderInstanceId;
+  readonly ids: ReadonlyArray<string>;
+}
+
+export const agentSessions = (
+  providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>,
+): ReadonlyArray<AgentSessions> =>
+  providerThreads.flatMap(({ providerInstanceId, nativeThreadRef }) =>
+    nativeThreadRef?.nativeId == null
+      ? []
+      : [{ instanceId: providerInstanceId, ids: [nativeThreadRef.nativeId] }],
+  );
 
 export interface ThreadDeletionPlan {
   readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;

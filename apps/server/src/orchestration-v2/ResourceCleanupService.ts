@@ -1,9 +1,5 @@
 import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
-import {
-  isProviderNativeSubagentThread,
-  type OrchestrationV2ProviderThread,
-} from "@t3tools/contracts/orchestrationV2";
-import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
 import { threadVmId, VmId } from "@t3tools/contracts/vm";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
@@ -38,6 +34,7 @@ import { vmMembers, vmTreeOf } from "../vm/VmMembers.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import { type AgentSessions, agentSessions } from "./ThreadDeletion.ts";
 
 export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupError>()(
   "ResourceCleanupError",
@@ -56,20 +53,6 @@ export class ResourceCleanupError extends Schema.TaggedError<ResourceCleanupErro
     cause: Schema.Defect(),
   },
 ) {}
-
-export interface AgentSessions {
-  readonly instanceId: ProviderInstanceId;
-  readonly ids: ReadonlyArray<string>;
-}
-
-export const agentSessions = (
-  providerThreads: ReadonlyArray<OrchestrationV2ProviderThread>,
-): ReadonlyArray<AgentSessions> =>
-  providerThreads.flatMap(({ providerInstanceId, nativeThreadRef }) =>
-    nativeThreadRef?.nativeId == null
-      ? []
-      : [{ instanceId: providerInstanceId, ids: [nativeThreadRef.nativeId] }],
-  );
 
 /** Its entry can be invalid, or its secrets locked. */
 class AgentNotLoadedError extends Schema.TaggedError<AgentNotLoadedError>()("AgentNotLoadedError", {
