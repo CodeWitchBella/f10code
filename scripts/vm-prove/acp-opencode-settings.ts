@@ -291,8 +291,19 @@ export const proveOpenCodeSettings = Effect.fn("vmProve.openCodeSettings")(funct
   run: ProofRun,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const { proof, secrets, gitHub, push, download, drives, start, loginVmEnds, userOf, refusal } =
-    yield* setUp(options, run, SET_UP, "opencode-settings");
+  const {
+    proof,
+    secrets,
+    gitHub,
+    push,
+    download,
+    drives,
+    start,
+    loginVmEnds,
+    filesWith,
+    userOf,
+    refusal,
+  } = yield* setUp(options, run, SET_UP, "opencode-settings");
   const { base } = proof;
 
   yield* download("offline");
@@ -415,6 +426,24 @@ export const proveOpenCodeSettings = Effect.fn("vmProve.openCodeSettings")(funct
 
       yield* user.stays(FIRST);
       gitHub.allowed = true;
+      const late = yield* user.begin(FIRST, "github-copilot", "DRY0-RUN0");
+      const checking = yield* user.authWhen(FIRST, ({ phase }) => phase !== "waiting");
+      yield* client["provider.auth.cancel"]({ instanceId: FIRST, flowId: late.flowId }).pipe(
+        Effect.ignore,
+      );
+      const shown = yield* user.providerWhen(FIRST, ({ auth }) => auth.status === "authenticated");
+      yield* client["server.logoutAcpRegistry"]({ instanceId: FIRST });
+      const out = yield* user.providerWhen(FIRST, ({ auth }) => auth.status === "unauthenticated");
+      const leftOver = (yield* filesWith(secrets.first)).flat();
+      yield* push(
+        "A sign-in that is cancelled while it is checked is shown, and can be signed out of",
+        checking?.phase === "verifying" &&
+          shown?.auth.canLogout === true &&
+          out?.auth.status === "unauthenticated" &&
+          leftOver.length === 0,
+        `cancelled while ${checking?.phase}; then ${shown?.auth.status} ${shown?.auth.label}; signed out: ${out?.auth.status}; files with the token: ${leftOver.join(", ") || "none"}`,
+      );
+
       const copilot = yield* user.begin(FIRST, "github-copilot", "DRY0-RUN0");
       const signedIn = yield* user.ended(FIRST);
       const ready = yield* user.providerWhen(FIRST, ({ models }) => models.length > 1);
@@ -563,7 +592,13 @@ export const proveOpenCodeAccounts = Effect.fn("vmProve.openCodeAccounts")(funct
         instanceId: FIRST,
         model: COPILOT_MODEL,
       });
-      return { first: first.threadId };
+      // Without an account its models are listed again after a sign-out, and never by a start.
+      yield* user.save(SECOND, openCode({ freeModels: true }));
+      yield* user.providerWhen(SECOND, ({ models }) => models.length > 1);
+      yield* project.client["provider.auth.logout"]({ instanceId: SECOND });
+      const left = yield* user.providerOf(SECOND);
+      const listed = yield* user.providerWhen(SECOND, ({ models }) => models.length > 1);
+      return { first: first.threadId, left, listed };
     }),
   );
 
@@ -581,12 +616,14 @@ export const proveOpenCodeAccounts = Effect.fn("vmProve.openCodeAccounts")(funct
         launchVmThread({ ...project }, text, { instanceId, model });
       const kept = yield* user.providerWhen(FIRST, ({ auth }) => auth.status === "authenticated");
       // Looked at all the time, as a login VM that only answers is gone again in seconds.
-      const booted = yield* readVmRecords(base).pipe(
+      const booted = yield* Effect.forEach([FIRST, SECOND], loginRecord).pipe(
+        Effect.map((records) => records.filter((record) => record !== undefined)),
         Effect.repeat({
           schedule: Schedule.max([Schedule.spaced("200 millis"), Schedule.during("15 seconds")]),
           until: (records) => records.length > 0,
         }),
       );
+      const freeKept = yield* user.providerOf(SECOND);
       // As after an update that brings another version of OpenCode.
       yield* fs.remove(drives, { recursive: true });
       const continued = yield* send(client, threads.first, "again").pipe(
@@ -599,7 +636,15 @@ export const proveOpenCodeAccounts = Effect.fn("vmProve.openCodeAccounts")(funct
           booted.length === 0 &&
           continued === "completed" &&
           (yield* fs.readDirectory(drives)).some((name) => name.endsWith(".sqfs")),
-        `${kept?.auth.label}, ${kept?.models.length} models, ${booted.length} VMs; the thread goes on: ${continued}`,
+        `${kept?.auth.label}, ${kept?.models.length} models, ${booted.length} login VMs; the thread goes on: ${continued}`,
+      );
+      yield* push(
+        "Free models are listed again after a sign-out, and the next start keeps them without a VM",
+        (threads.left?.models.length ?? 0) <= 1 &&
+          (threads.listed?.models.length ?? 0) > 1 &&
+          booted.length === 0 &&
+          freeKept?.models.length === threads.listed?.models.length,
+        `right after it ${threads.left?.models.length}, then ${threads.listed?.models.length}, after the start ${freeKept?.models.length}; ${booted.length} login VMs`,
       );
 
       gitHub.token = secrets.second;
