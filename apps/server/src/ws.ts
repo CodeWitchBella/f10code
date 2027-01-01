@@ -4038,7 +4038,9 @@ const layerWsRpc = (
                         createdBy: "user",
                         creationSource: input.creationSource ?? "web",
                       });
-                    }).pipe(Effect.provide(intakeContext)),
+                    }).pipe(Effect.provide(intakeContext), (attempt) =>
+                      threadLaunch.clientAttempt(input.commandId, attempt),
+                    ),
                   )
                   .pipe(
                     // A resumed launch is a retry of one already counted.
@@ -4173,6 +4175,24 @@ const layerWsRpc = (
                           message: cause.message,
                           cause,
                         }),
+                    }),
+                    Effect.catchTags({
+                      OrchestrationV2ThreadLaunchError: (error) =>
+                        threadLaunch.madeNoThread(input).pipe(
+                          Effect.flatMap((threadNotCreated) =>
+                            Effect.fail(
+                              threadNotCreated
+                                ? new OrchestrationV2ThreadLaunchError({
+                                    ...error,
+                                    // These two don't spread from an error.
+                                    message: error.message,
+                                    cause: error.cause,
+                                    threadNotCreated,
+                                  })
+                                : error,
+                            ),
+                          ),
+                        ),
                     }),
                   ),
               ),

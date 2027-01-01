@@ -22,6 +22,7 @@ Threads need a project with a Git repository. Starting one without a project isn
 
 - **Background start** (web/desktop): Press `Cmd+Enter` (macOS) or `Ctrl+Enter` (Windows/Linux) in a new thread to submit it and immediately open another draft with the same workspace mode and base branch.
 - **Send and go to next** (web/desktop): Press the same shortcut in an existing idle thread to send and open the next thread in the list. After the last thread, it opens a new thread. If your send shortcut already requires `Cmd/Ctrl+Enter`, add `Shift`.
+- **Same prompt, multiple models** (web/desktop, Git projects): `Shift`-click models in a new thread's model picker to select several. Sending starts a separate thread for each model, in its own VM and on its own new branch. All of them get the same permissions, so only what every selected model's agent supports is offered: with Codex or OpenCode among them, that's **Full access**.
 
 ## Move a thread on the same machine
 

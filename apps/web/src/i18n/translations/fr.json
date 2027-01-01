@@ -12873,7 +12873,6 @@
   "4548967b6b1513ea": "Pour corriger cela, exécute ceci dans un terminal sur l'hôte du serveur :",
   "d3b8983c16707cde": "Pour les isoler, exécute ceci dans un terminal sur l'hôte du serveur :",
   "38941c74399044a6": "Les fils en VM nécessitent que le dossier du projet soit un dépôt Git.",
-  "4180ffbbe67fd1d8": "Les fils en VM démarrent avec un seul modèle. Choisissez un seul modèle avant d’envoyer.",
   "a1b9d01f56ac23f5": "Le fournisseur sélectionné ne peut pas exécuter de fils en VM.",
   "65a7ee5cf0a82e22": [["provider"], " ne peut pas exécuter de fils en VM."],
   "25c8762a4f50ed3e": "Ce fil s’exécute dans une VM.",

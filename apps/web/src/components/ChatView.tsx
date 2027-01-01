@@ -11,6 +11,7 @@ import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
+  resolveCompatibleRuntimeMode,
 } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -2129,7 +2130,8 @@ export default function ChatView(props: ChatViewProps) {
   const draftLeavesFolder =
     isLocalDraftThread &&
     draftThread?.worktreePath === null &&
-    (draftThread.envMode === "worktree" ||
+    (multipleModelSelections !== null ||
+      draftThread.envMode === "worktree" ||
       (draftThread.branch !== null && draftThread.branch !== gitStatusQuery.data?.refName));
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
@@ -2850,8 +2852,10 @@ export default function ChatView(props: ChatViewProps) {
   const workspaceModesOffered =
     unstartedVmThread ||
     offersWorkspaceModes({ isScratchProject: activeProjectIsScratch, isGitRepo });
+  // With several models each thread gets a branch of its own, whatever the draft chose before.
+  const requestedEnvMode = multipleModelSelections === null ? envMode : "worktree";
   const sendEnvMode = resolveSendEnvMode({
-    requestedEnvMode: envMode,
+    requestedEnvMode,
     isGitRepo: isGitRepo || unstartedVmThread,
   });
   // A new thread, which its first turn starts in a VM.
@@ -2881,18 +2885,25 @@ export default function ChatView(props: ChatViewProps) {
     : vmRequested
       ? undefined
       : activeWorkspaceRoot;
+  const sendProviderEntries =
+    multipleModelSelections === null
+      ? [selectedProviderEntry]
+      : multipleModelSelections.map(({ instanceId }) =>
+          providerInstanceEntries.find((entry) => entry.instanceId === instanceId),
+        );
   const vmWorkspaceOption = vmRequested
     ? resolveVmWorkspaceOption(
         {
           availability: serverConfig?.vmAvailability,
           projectIsGitRepo: isGitRepo || unstartedVmThread,
-          provider: selectedProviderEntry
-            ? {
-                displayName: selectedProviderEntry.displayName,
-                supportsVmIsolation: selectedProviderEntry.snapshot.supportsVmIsolation,
-              }
-            : null,
-          multipleModels: multipleModelSelections !== null,
+          providers: sendProviderEntries.map((entry) =>
+            entry
+              ? {
+                  displayName: entry.displayName,
+                  supportsVmIsolation: entry.snapshot.supportsVmIsolation,
+                }
+              : null,
+          ),
         },
         messages,
       )
@@ -3752,6 +3763,13 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadEnvModeEntry,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
+  const supportedRuntimeModes = draftSupportedRuntimeModes(
+    activeProviderStatus?.supportedRuntimeModes,
+    multipleModelSelections,
+    providerStatuses,
+  );
+  // What the composer shows, so what a turn runs with.
+  const turnRuntimeMode = resolveCompatibleRuntimeMode(runtimeMode, supportedRuntimeModes).mode;
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -3764,7 +3782,7 @@ export default function ChatView(props: ChatViewProps) {
     isRevertingCheckpoint,
     threadDetailLoading,
     activeEnvironmentUnavailable,
-    runtimeMode,
+    runtimeMode: turnRuntimeMode,
     localCheckoutBranchMismatch,
     composerRef,
     persistThreadSettingsForNextTurn,
@@ -3791,7 +3809,7 @@ export default function ChatView(props: ChatViewProps) {
     isGitRepo,
     knownIsGitRepo,
     phase,
-    runtimeMode,
+    runtimeMode: turnRuntimeMode,
     sendEnvMode,
     vmRequested,
     vmDisabledReason: vmRefusedReason,
@@ -4852,11 +4870,7 @@ export default function ChatView(props: ChatViewProps) {
                                             <ComposerContextPermissions
                                               environmentId={environmentId}
                                               runtimeMode={runtimeMode}
-                                              supportedRuntimeModes={draftSupportedRuntimeModes(
-                                                activeProviderStatus?.supportedRuntimeModes,
-                                                multipleModelSelections,
-                                                providerStatuses,
-                                              )}
+                                              supportedRuntimeModes={supportedRuntimeModes}
                                               instanceId={draftRuntimeModeLimitsInstance(
                                                 activeProviderStatus?.instanceId,
                                                 multipleModelSelections,
@@ -4889,7 +4903,7 @@ export default function ChatView(props: ChatViewProps) {
                               environmentId={environmentId}
                               cwd={activeProjectCwd}
                               branch={activeThreadBranch}
-                              envMode={envMode}
+                              envMode={requestedEnvMode}
                               pullRequestBranch={draftThread?.checkoutPullRequest?.branch ?? null}
                               draftId={draftId}
                             />

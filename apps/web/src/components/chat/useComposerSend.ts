@@ -259,6 +259,7 @@ interface ComposerSendInput {
   /** Undefined until the project folder's Git status has loaded. */
   readonly knownIsGitRepo: boolean | undefined;
   readonly phase: SessionPhase;
+  /** As the composer shows it: the chosen mode, or one that the selected providers have. */
   readonly runtimeMode: RuntimeMode;
   readonly sendEnvMode: DraftThreadEnvMode;
   /** The new worktree thread runs in a VM. */
@@ -1528,6 +1529,7 @@ export function useComposerSend(input: ComposerSendInput) {
         threadId: threadIdForSend,
         project: activeProject,
         branch: activeThreadBranch!,
+        isolation,
         localChanges,
         selections: multipleModelSelections,
         targets: multipleTargets,

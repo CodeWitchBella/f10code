@@ -382,6 +382,21 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadLaunchRepositoryUnusableError
       | TaskFolderError
     >;
+    /**
+     * Runs a client's launch so that `madeNoThread` knows of it. A client that lost its socket
+     * sends the launch again, and the first attempt can still be running then.
+     */
+    readonly clientAttempt: <A, E, R>(
+      commandId: CommandId,
+      attempt: Effect.Effect<A, E, R>,
+    ) => Effect.Effect<A, E, R>;
+    /**
+     * Whether a client's launch that failed is known to have made no thread. False when that is
+     * unclear: its receipt can't be read, or another attempt at it still runs.
+     */
+    readonly madeNoThread: (
+      input: Pick<OrchestrationV2ThreadLaunchInput, "commandId" | "reuseExistingThread">,
+    ) => Effect.Effect<boolean>;
     /** True only when the project's folder is known not to be a Git repository. */
     readonly isNonGitProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     /**
@@ -578,6 +593,29 @@ const make = Effect.gen(function* () {
     receipts
       .getByCommandId(commandId)
       .pipe(Effect.mapError(mapError(input, "read-receipt", input.threadId)));
+
+  const clientAttempts = new Map<CommandId, number>();
+  const clientAttempt: ThreadLaunchService["Service"]["clientAttempt"] = (commandId, attempt) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => clientAttempts.set(commandId, (clientAttempts.get(commandId) ?? 0) + 1)),
+      () => attempt,
+      () =>
+        Effect.sync(() => {
+          const others = (clientAttempts.get(commandId) ?? 1) - 1;
+          if (others === 0) clientAttempts.delete(commandId);
+          else clientAttempts.set(commandId, others);
+        }),
+    );
+
+  const madeNoThread: ThreadLaunchService["Service"]["madeNoThread"] = Effect.fn(
+    "ThreadLaunchService.madeNoThread",
+  )(function* ({ commandId, reuseExistingThread }) {
+    if (reuseExistingThread === true || clientAttempts.has(commandId)) return false;
+    return yield* receipts.getByCommandId(commandId).pipe(
+      Effect.map((receipt) => Option.isNone(receipt) || receipt.value.status !== "accepted"),
+      Effect.orElseSucceed(() => false),
+    );
+  });
 
   const initialMessageCommandId = (commandId: CommandId) =>
     CommandId.make(`${commandId}:initial-message`);
@@ -2625,6 +2663,8 @@ const make = Effect.gen(function* () {
     launch,
     resolveWorkspaceIsolation,
     checkWorktreeBase,
+    clientAttempt,
+    madeNoThread,
     isNonGitProject,
     childWorktreeRepositories,
     resolveClientWorkspaceStrategy,

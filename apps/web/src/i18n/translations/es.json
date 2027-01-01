@@ -12819,7 +12819,6 @@
   "4548967b6b1513ea": "Para solucionarlo, ejecuta esto en una terminal en el host del servidor:",
   "d3b8983c16707cde": "Para aislarlas, ejecuta esto en una terminal en el host del servidor:",
   "38941c74399044a6": "Los hilos en VM necesitan que la carpeta del proyecto sea un repositorio Git.",
-  "4180ffbbe67fd1d8": "Los hilos en VM empiezan con un solo modelo. Elige un único modelo para enviar.",
   "a1b9d01f56ac23f5": "El proveedor seleccionado no puede ejecutar hilos en VM.",
   "65a7ee5cf0a82e22": [["provider"], " no puede ejecutar hilos en VM."],
   "25c8762a4f50ed3e": "Este hilo se ejecuta en una VM.",

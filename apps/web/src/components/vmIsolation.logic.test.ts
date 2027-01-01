@@ -180,8 +180,7 @@ describe("resolveVmWorkspaceOption", () => {
   const ready = {
     availability: { available: true } satisfies VmAvailability,
     projectIsGitRepo: true,
-    provider: { displayName: "Claude", supportsVmIsolation: true },
-    multipleModels: false,
+    providers: [{ displayName: "Claude", supportsVmIsolation: true }],
   };
 
   it("is unknown until the server has said", () => {
@@ -207,12 +206,12 @@ describe("resolveVmWorkspaceOption", () => {
     ],
     [
       "the provider can't run in a VM",
-      { provider: { displayName: "Codex", supportsVmIsolation: false } },
+      { providers: [{ displayName: "Codex", supportsVmIsolation: false }] },
       "Codex can't run VM threads.",
     ],
     [
       "the provider predates VM support",
-      { provider: { displayName: "Codex" } },
+      { providers: [{ displayName: "Codex" }] },
       "Codex can't run VM threads.",
     ],
     [
@@ -246,11 +245,21 @@ describe("resolveVmWorkspaceOption", () => {
       { availability: { available: true, isolation: { level: "contained" } } },
       null,
     ],
-    ["no provider is selected", { provider: null }, "The selected provider can't run VM threads."],
     [
-      "several models are selected",
-      { multipleModels: true },
-      "VM threads start with one model. Choose a single model to send.",
+      "no provider is selected",
+      { providers: [null] },
+      "The selected provider can't run VM threads.",
+    ],
+    [
+      "one of several selected models' providers can't run in a VM",
+      {
+        providers: [
+          { displayName: "Claude", supportsVmIsolation: true },
+          { displayName: "Cursor", supportsVmIsolation: false },
+          { displayName: "Grok", supportsVmIsolation: false },
+        ],
+      },
+      "Cursor can't run VM threads.",
     ],
   ] as const)("when %s, offers VM with its disabled reason", (_case, change, disabledReason) => {
     expect(resolveVmWorkspaceOption({ ...ready, ...change })?.disabledReason).toBe(disabledReason);

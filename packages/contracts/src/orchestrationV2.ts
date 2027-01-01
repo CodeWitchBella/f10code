@@ -5307,6 +5307,8 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
     cause: Schema.optional(Schema.Defect()),
     // Nothing was created: the requested thread id belongs to another thread, so retry with a new one.
     threadIdTaken: Schema.optional(Schema.Literal(true)),
+    // The server knows that this launch made no thread. Without it, one may exist.
+    threadNotCreated: Schema.optional(Schema.Literal(true)),
   },
 ) {}
 

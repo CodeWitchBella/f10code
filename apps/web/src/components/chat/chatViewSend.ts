@@ -4,10 +4,7 @@ import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttac
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { VmAccessChange } from "@t3tools/contracts/vm";
-import {
-  wasBootstrapThreadDeleted,
-  wasBootstrapThreadNotCreated,
-} from "@t3tools/client-runtime/errors";
+import { wasLaunchThreadNotCreated } from "@t3tools/client-runtime/errors";
 import * as Atom from "effect/reactivity/Atom";
 import { type M, getMessages, msg, plural, part } from "gt-react";
 import {
@@ -127,7 +124,7 @@ export async function startFanoutThread(input: {
     const result = await input.start(targetThreadId);
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
-      if (wasBootstrapThreadDeleted(error) || wasBootstrapThreadNotCreated(error)) {
+      if (wasLaunchThreadNotCreated(error)) {
         requestMayHaveStarted = false;
       }
       throw error;

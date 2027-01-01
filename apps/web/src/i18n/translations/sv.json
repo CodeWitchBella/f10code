@@ -12555,7 +12555,6 @@
   "4548967b6b1513ea": "Kör detta i en terminal på serverns värd för att åtgärda det:",
   "d3b8983c16707cde": "Kör detta i en terminal på serverns värd för att isolera dem:",
   "38941c74399044a6": "VM-trådar kräver att projektmappen är ett Git-repo.",
-  "4180ffbbe67fd1d8": "VM-trådar startar med en modell. Välj en enda modell att skicka till.",
   "a1b9d01f56ac23f5": "Den valda leverantören kan inte köra VM-trådar.",
   "65a7ee5cf0a82e22": [["provider"], " kan inte köra VM-trådar."],
   "25c8762a4f50ed3e": "Den här tråden körs i en VM.",

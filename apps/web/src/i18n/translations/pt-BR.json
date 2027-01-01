@@ -12787,7 +12787,6 @@
   "4548967b6b1513ea": "Para corrigir, execute isto em um terminal no host do servidor:",
   "d3b8983c16707cde": "Para isolá-las, execute isto em um terminal no host do servidor:",
   "38941c74399044a6": "As threads em VM precisam que a pasta do projeto seja um repositório Git.",
-  "4180ffbbe67fd1d8": "As threads em VM começam com um só modelo. Escolha um único modelo para enviar.",
   "a1b9d01f56ac23f5": "O provedor selecionado não pode executar threads em VM.",
   "65a7ee5cf0a82e22": [["provider"], " não pode executar threads em VM."],
   "25c8762a4f50ed3e": "Esta thread é executada em uma VM.",

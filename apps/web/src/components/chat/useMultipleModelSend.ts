@@ -59,7 +59,7 @@ interface MultipleModelSendInput {
 }
 
 /**
- * Starts one background thread per selected model, each in its own worktree. Failed models
+ * Starts one background thread per selected model, each in its own VM. Failed models
  * stay selected and the prompt comes back, either straight into this composer or, when the
  * user has moved on, through a "Restore prompt" toast.
  */
@@ -90,6 +90,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     threadId,
     project,
     branch,
+    isolation,
     localChanges,
     selections,
     targets,
@@ -106,6 +107,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly threadId: ThreadId;
     readonly project: EnvironmentProject;
     readonly branch: string;
+    readonly isolation: "vm" | undefined;
     readonly localChanges: OrchestrationV2LaunchLocalChanges | undefined;
     readonly selections: ReadonlyArray<ModelSelection>;
     readonly targets: ReadonlyArray<MultipleModelTarget>;
@@ -214,6 +216,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                       projectCwd: project.workspaceRoot,
                       baseBranch: branch,
                       requireWorktree: true,
+                      ...(isolation ? { isolation } : {}),
                     },
                     runSetupScript: true,
                     ...(localChanges === undefined ? {} : { localChanges }),

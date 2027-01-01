@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { makeThread, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
@@ -74,6 +75,11 @@ const codexAdapter: ProviderAdapter.ProviderAdapter["Service"] = {
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
 };
+const claudeAdapter: typeof codexAdapter = {
+  ...codexAdapter,
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  driver: ProviderDriverKind.make("claudeAgent"),
+};
 
 type Git = GitWorkflow.GitWorkflowService["Service"];
 
@@ -127,7 +133,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
   const base = McpToolkitSupport.makeMcpTestBaseLayer({
     prefix: "t3-vm-launch-test-",
     name: "thread-launch-vm",
-    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([codexAdapter, claudeAdapter]),
     hostThreads: options.vmOnly !== true,
     providerInstances,
   });
@@ -367,6 +373,65 @@ it.effect(
       assert.equal(harness.createdWorktrees.length, 0);
       assert.equal(harness.setupCalls.length, 0);
       assert.isNull(yield* tracker.get(launched.threadId));
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect(
+  "launches for several models at once start apart, and a refused one may be resent",
+  () => {
+    const claude = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-haiku-4-5",
+    };
+    const harness = vmHarness({
+      providers: [
+        { ...vmProvider, displayName: "Codex", supportedRuntimeModes: ["full-access"] },
+        { ...vmProvider, instanceId: claude.instanceId },
+      ],
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const sql = yield* SqlClient.SqlClient;
+      const request = (name: string) =>
+        launchInput({
+          command: `command:${name}`,
+          thread: `thread:${name}`,
+          message: "Fix the flaky test",
+          workspace: vmStrategy,
+        });
+      const codexInput = request("codex");
+      const claudeInput = { ...request("claude"), modelSelection: claude };
+      const refusedInput = { ...request("refused"), runtimeMode: "approval-required" as const };
+      const [refused, ...started] = yield* Effect.all(
+        [
+          launches.launch(refusedInput).pipe(Effect.flip),
+          launches.launch(codexInput),
+          launches.launch(claudeInput),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      assert.equal(refused._tag, "RuntimePolicyVmModeError");
+      for (const { threadId } of started) {
+        const { thread, runs } = yield* preparationSettled(threadId);
+        assert.equal(runs[0]?.status, "starting");
+        assert.equal(thread.isolation, "vm");
+      }
+      assert.sameMembers(
+        harness.startedBranches.map(({ vmId }) => vmId),
+        started.map(({ threadId }) => VmId.make(threadId)),
+      );
+
+      assert.isTrue(yield* launches.madeNoThread(refusedInput));
+      assert.isFalse(yield* launches.madeNoThread({ ...refusedInput, reuseExistingThread: true }));
+      assert.isFalse(yield* launches.madeNoThread(codexInput));
+      // The first attempt of a launch that was sent again could still be accepted.
+      assert.isFalse(
+        yield* launches.clientAttempt(refusedInput.commandId, launches.madeNoThread(refusedInput)),
+      );
+      yield* sql`DROP TABLE orchestration_command_receipts`;
+      assert.isFalse(yield* launches.madeNoThread(refusedInput));
     }).pipe(Effect.provide(harness.layer));
   },
 );

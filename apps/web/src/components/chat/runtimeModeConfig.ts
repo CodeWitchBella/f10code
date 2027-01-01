@@ -57,8 +57,9 @@ export function resolveCompatibleRuntimeMode(
 }
 
 /**
- * The modes a draft's send can run in. A multi-model send gives every thread the draft's mode
- * and only that thread's provider narrows it, so the composer offers what any of them supports.
+ * The modes a draft's send can run in. A multi-model send gives every thread the draft's mode, and
+ * the server refuses one that a provider can't have in a VM, so only what all of them support is
+ * offered. With nothing in common all are, and the server refuses the models that can't have it.
  */
 export function draftSupportedRuntimeModes(
   activeProviderModes: ReadonlyArray<RuntimeMode> | undefined,
@@ -76,9 +77,10 @@ export function draftSupportedRuntimeModes(
       providers.find((provider) => provider.instanceId === selection.instanceId)
         ?.supportedRuntimeModes ?? [],
   );
-  // A provider that reports no modes supports them all.
-  if (supported.some((modes) => modes.length === 0)) return undefined;
-  return runtimeModeOptions.filter((mode) => supported.some((modes) => modes.includes(mode)));
+  return runtimeModeOptions.filter((mode) =>
+    // A provider that reports no modes supports them all.
+    supported.every((modes) => modes.length === 0 || modes.includes(mode)),
+  );
 }
 
 /**

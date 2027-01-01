@@ -403,6 +403,8 @@ const layerStartupDependencies = (options: {
               }),
             )),
         checkWorktreeBase: () => Effect.void,
+        clientAttempt: (_commandId, attempt) => attempt,
+        madeNoThread: () => Effect.succeed(false),
         isNonGitProject: () => Effect.succeed(false),
         childWorktreeRepositories: () => Effect.undefined,
         resolveWorkspaceIsolation: ({ workspaceStrategy }) => Effect.succeed(workspaceStrategy),

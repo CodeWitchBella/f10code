@@ -13659,7 +13659,6 @@
   "4548967b6b1513ea": "Aby to naprawić, uruchom to w terminalu na hoście serwera:",
   "d3b8983c16707cde": "Aby je odizolować, uruchom to w terminalu na hoście serwera:",
   "38941c74399044a6": "Wątki VM wymagają, aby folder projektu był repozytorium Git.",
-  "4180ffbbe67fd1d8": "Wątki VM startują z jednym modelem. Wybierz jeden model, aby wysłać.",
   "a1b9d01f56ac23f5": "Wybrany dostawca nie może uruchamiać wątków VM.",
   "65a7ee5cf0a82e22": [["provider"], " nie może uruchamiać wątków VM."],
   "25c8762a4f50ed3e": "Ten wątek działa w VM.",

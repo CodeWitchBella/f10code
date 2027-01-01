@@ -7,32 +7,31 @@ import {
 } from "./runtimeModeConfig";
 
 describe("draftSupportedRuntimeModes", () => {
-  const supervisedOnly = {
-    instanceId: "fx",
-    supportedRuntimeModes: ["approval-required"],
+  const fullAccessOnly = {
+    instanceId: "codex",
+    supportedRuntimeModes: ["full-access"],
   } as const;
   const noAuto = {
     instanceId: "muse",
     supportedRuntimeModes: ["approval-required", "full-access"],
   } as const;
-  const everyMode = { instanceId: "codex" };
-  const providers = [supervisedOnly, noAuto, everyMode];
+  const everyMode = { instanceId: "claude" };
+  const providers = [fullAccessOnly, noAuto, everyMode];
 
   it.each([
-    { label: "one provider that supports it", selections: [supervisedOnly, noAuto] },
-    { label: "a provider that reports no modes", selections: [supervisedOnly, everyMode] },
-  ])("shows Full access when a multi-model draft includes $label", ({ selections }) => {
-    const modes = draftSupportedRuntimeModes(
-      supervisedOnly.supportedRuntimeModes,
-      selections,
-      providers,
-    );
-    expect(resolveCompatibleRuntimeMode("full-access", modes).mode).toBe("full-access");
-  });
-
-  it("falls back only when no selected provider can run the mode", () => {
-    const modes = draftSupportedRuntimeModes(undefined, [supervisedOnly, noAuto], providers);
-    expect(resolveCompatibleRuntimeMode("auto", modes).mode).toBe("approval-required");
+    {
+      label: "one provider has only Full access",
+      selections: [everyMode, noAuto, fullAccessOnly],
+      expected: ["full-access"],
+    },
+    {
+      label: "one provider reports no modes",
+      selections: [everyMode, noAuto],
+      expected: ["approval-required", "full-access"],
+    },
+  ])("offers a multi-model draft what all can run in when $label", ({ selections, expected }) => {
+    const modes = draftSupportedRuntimeModes(undefined, selections, providers);
+    expect(resolveCompatibleRuntimeMode("full-access", modes).modes).toEqual(expected);
   });
 });
 

@@ -1820,13 +1820,14 @@ function ScheduledTaskEditorForm({
       availability: environment?.serverConfig?.vmAvailability,
       // Unknown counts as a repository, as in the composer; the run refuses otherwise.
       projectIsGitRepo: automaticBranches.data?.isRepo !== false,
-      provider: activeEntry
-        ? {
-            displayName: activeEntry.displayName,
-            supportsVmIsolation: activeEntry.snapshot.supportsVmIsolation,
-          }
-        : null,
-      multipleModels: false,
+      providers: [
+        activeEntry
+          ? {
+              displayName: activeEntry.displayName,
+              supportsVmIsolation: activeEntry.snapshot.supportsVmIsolation,
+            }
+          : null,
+      ],
     },
     messages,
   );

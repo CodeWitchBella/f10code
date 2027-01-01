@@ -22,17 +22,17 @@ export function resolveVmWorkspaceOption(
   input: {
     readonly availability: VmAvailability | undefined;
     readonly projectIsGitRepo: boolean;
-    readonly provider: {
+    /** Of each model that the send starts a thread with; null for one that isn't there. */
+    readonly providers: ReadonlyArray<{
       readonly displayName: string;
       readonly supportsVmIsolation?: boolean | undefined;
-    } | null;
-    /** Several models are selected for one send. */
-    readonly multipleModels: boolean;
+    } | null>;
   },
   resolve: MessageResolver = mSource,
 ): VmWorkspaceOption | null {
-  const { availability, provider } = input;
+  const { availability, providers } = input;
   if (availability === undefined) return null;
+  const refused = providers.find((provider) => provider?.supportsVmIsolation !== true);
   const image = resolveVmImageStatus(availability, resolve);
   const isolation =
     availability.isolation === undefined
@@ -44,13 +44,11 @@ export function resolveVmWorkspaceOption(
     (isolation?.blocking === true ? (isolation.reason ?? isolation.message) : null) ??
     (!input.projectIsGitRepo
       ? resolve(msg("VM threads need the project folder to be a Git repository."))
-      : input.multipleModels
-        ? resolve(msg("VM threads start with one model. Choose a single model to send."))
-        : provider === null
+      : refused === undefined
+        ? null
+        : refused === null
           ? resolve(msg("The selected provider can't run VM threads."))
-          : provider.supportsVmIsolation !== true
-            ? resolve(msg`${{ provider: provider.displayName }} can't run VM threads.`)
-            : null);
+          : resolve(msg`${{ provider: refused.displayName }} can't run VM threads.`));
   return {
     disabledReason,
     note: disabledReason ?? (image !== null && !image.problem ? image.message : null),

@@ -12291,7 +12291,6 @@
   "4548967b6b1513ea": "To fix it, run this in a terminal on the server's host:",
   "d3b8983c16707cde": "To isolate them, run this in a terminal on the server's host:",
   "38941c74399044a6": "VM threads need the project folder to be a Git repository.",
-  "4180ffbbe67fd1d8": "VM threads start with one model. Choose a single model to send.",
   "a1b9d01f56ac23f5": "The selected provider can't run VM threads.",
   "65a7ee5cf0a82e22": [["provider"], " can't run VM threads."],
   "25c8762a4f50ed3e": "This thread runs in a VM.",

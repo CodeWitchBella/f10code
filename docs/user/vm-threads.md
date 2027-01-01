@@ -179,7 +179,7 @@ These limits are defense in depth, not a security boundary: they make bugs in Li
 
 The thread details show the branch, and clicking it copies its name. A new branch appears on the remote once the agent pushes it. A project [without a remote](#projects-without-a-remote) uses your local branches instead.
 
-A thread is a VM thread from creation to deletion; it can't move into or out of a VM. Until its first message you can switch it to any instance that can run VM threads. After that it keeps its agent, Claude, Codex or OpenCode, since its VM is set up for that one, and you can switch only between models and instances of it. The model picker says why the others are off. Sending to several models at once can't start a VM thread.
+A thread is a VM thread from creation to deletion; it can't move into or out of a VM. Until its first message you can switch it to any instance that can run VM threads. After that it keeps its agent, Claude, Codex or OpenCode, since its VM is set up for that one, and you can switch only between models and instances of it. The model picker says why the others are off. [Sending to several models at once](./thread-sidebar.md#start-in-the-background-and-multi-model-runs) starts a thread for each, in a VM of its own.
 
 Other ways to start one. A request for a worktree becomes a new branch in a VM, and one for the project checkout an existing branch in a VM:
 
