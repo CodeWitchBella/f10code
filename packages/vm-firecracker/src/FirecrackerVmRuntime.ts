@@ -3607,6 +3607,7 @@ const make = Effect.gen(function* () {
             new VmBootError({ vmId, stage: "start", detail: "A thread can't have this id." }),
           ),
     loginVm: (instanceId: string) => ensure(loginVmId(instanceId)),
+    deleteLoginVm: (instanceId: string) => deleteVm(loginVmId(instanceId), { forget: true }),
     peek: (vmId: VmId, input: VmCommand) =>
       isThreadVm(vmId) ? peek(vmId, input).pipe(provideHost) : Effect.undefined,
     stop: (vmId: VmId) => (isThreadVm(vmId) ? stop(vmId) : Effect.void),

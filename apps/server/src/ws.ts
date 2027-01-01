@@ -374,6 +374,7 @@ import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
   splitLargeSocketFrames,
 } from "@t3tools/shared/socketFrameParts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { widensVmAccess } from "@t3tools/shared/vmAccess";
 import { isTelemetryIdHash } from "@t3tools/shared/telemetryId";
@@ -2330,6 +2331,7 @@ export const layerServerConfigWsRpc = (options: {
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       const config = yield* ServerConfig.ServerConfig;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const vmRuntime = yield* VmRuntime;
       const vmAvailabilityTracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
       const vmEditorAccess = yield* VmEditorAccess.VmEditorAccess;
       const sandboxMode = yield* SandboxMode.SandboxMode;
@@ -2563,6 +2565,12 @@ export const layerServerConfigWsRpc = (options: {
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            if (providerInstanceMutation?.operation === "remove") {
+              // Only here: an instance can also be missing because its saved settings are invalid.
+              yield* vmRuntime
+                .deleteLoginVm(providerInstanceMutation.instanceId)
+                .pipe(Effect.ignoreCause({ log: true }));
+            }
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST

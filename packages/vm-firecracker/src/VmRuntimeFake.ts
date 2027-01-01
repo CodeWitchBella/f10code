@@ -346,6 +346,16 @@ export const layer = (
         if (states.get(vmId) !== "running") yield* setState(vmId, "running");
         return handle(vmId, createdDisk);
       });
+      const deleteVm = (vmId: VmId, deleteOptions?: { readonly forget?: true }) =>
+        record({ type: "delete", vmId }).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              files.delete(vmId);
+              if (deleteOptions?.forget === true) deleted.delete(vmId);
+              else if (states.has(vmId)) deleted.add(vmId);
+            }).pipe(Effect.andThen(setState(vmId, undefined))),
+          ),
+        );
       const runtime = {
         availability: Ref.get(availability),
         removeSetup: VmRuntime.defaultValue().removeSetup,
@@ -361,16 +371,8 @@ export const layer = (
           record({ type: "stop", vmId }).pipe(
             Effect.andThen(states.has(vmId) ? setState(vmId, "stopped") : Effect.void),
           ),
-        delete: (vmId: VmId, deleteOptions?: { readonly forget?: true }) =>
-          record({ type: "delete", vmId }).pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                files.delete(vmId);
-                if (deleteOptions?.forget === true) deleted.delete(vmId);
-                else if (states.has(vmId)) deleted.add(vmId);
-              }).pipe(Effect.andThen(setState(vmId, undefined))),
-            ),
-          ),
+        deleteLoginVm: (instanceId: string) => deleteVm(loginVmId(instanceId), { forget: true }),
+        delete: deleteVm,
         state: (vmId: VmId) =>
           Stream.unwrap(
             Effect.gen(function* () {

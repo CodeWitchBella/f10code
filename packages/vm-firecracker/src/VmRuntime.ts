@@ -504,6 +504,8 @@ export class VmRuntime extends Context.Reference<{
    * nothing of a project. It never hibernates: once no process holds it, it shuts down.
    */
   readonly loginVm: (instanceId: string) => Effect.Effect<VmHandle, VmError>;
+  /** Stops a provider instance's login VM and removes its disk, and the sign-in with it. */
+  readonly deleteLoginVm: (instanceId: string) => Effect.Effect<void, VmDeleteError>;
   /**
    * What a guest command printed, from a VM that runs already: it neither wakes one nor keeps it
    * from hibernating. Undefined without a running VM, and when the command failed, took longer than
@@ -544,6 +546,7 @@ export class VmRuntime extends Context.Reference<{
     availability: Effect.succeed({ available: false, reason: "unsupported-platform" }),
     ensure: () => Effect.fail(notProvided),
     loginVm: () => Effect.fail(notProvided),
+    deleteLoginVm: () => Effect.void,
     peek: () => Effect.undefined,
     stop: () => Effect.void,
     delete: () => Effect.void,
