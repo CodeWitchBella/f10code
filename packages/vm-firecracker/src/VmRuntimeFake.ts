@@ -371,7 +371,8 @@ export const layer = (
           record({ type: "stop", vmId }).pipe(
             Effect.andThen(states.has(vmId) ? setState(vmId, "stopped") : Effect.void),
           ),
-        deleteLoginVm: (instanceId: string) => deleteVm(loginVmId(instanceId), { forget: true }),
+        deleteLoginVm: <A, E>(instanceId: string, save: Effect.Effect<A, E>) =>
+          Effect.tap(save, deleteVm(loginVmId(instanceId), { forget: true })),
         delete: deleteVm,
         state: (vmId: VmId) =>
           Stream.unwrap(

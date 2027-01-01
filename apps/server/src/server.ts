@@ -367,6 +367,7 @@ const layerVmRuntime = Layer.mergeAll(
             for (const tell of saveListeners) tell();
           },
           aptSuite: yield* launcherAptSuite(config.baseDir),
+          hasProviderInstance: settings.hasProviderInstance,
           settings: settings.getSettings.pipe(
             Effect.map((current) =>
               Option.match(idleSeconds, {

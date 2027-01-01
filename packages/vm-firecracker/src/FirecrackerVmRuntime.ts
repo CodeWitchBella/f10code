@@ -124,6 +124,7 @@ import * as GuestAgent from "./guestAgent.ts";
 import { brokerProblem, type BrokerHostReport } from "./vmBroker.ts";
 import { makeGuestAgentDrives, missingGuestAgent } from "./guestAgentDrive.ts";
 import { makeGuestPty } from "./guestPty.ts";
+import { makeLoginRemovals } from "./loginRemovals.ts";
 import { makeVmAccess, type VmAccess, type VmFiles, type VmIds } from "./vmAccess.ts";
 import {
   formatSlot,
@@ -143,6 +144,7 @@ import {
   VmInUseError,
   VmCommandError,
   VmDeleteError,
+  VmLoginDeleteError,
   type VmEnsureOptions,
   loginVmId,
   loginVmInstance,
@@ -661,6 +663,9 @@ const make = Effect.gen(function* () {
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
   );
   type IsolationStatus = Effect.Success<ReturnType<typeof isolationStatus>>;
+
+  const loginRemovals = yield* makeLoginRemovals(path.join(config.stateDir, "login-vm-removals"));
+  const hasProviderInstance = config.hasProviderInstance ?? (() => Effect.succeed(true));
 
   const agentDrives = yield* makeGuestAgentDrives(path.join(config.baseDir, "vm", "agents"));
   const guestAgentProbe = missingGuestAgent.pipe(provideHost);
@@ -3301,6 +3306,33 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * Under the entry's lock, which a removal's deletion takes after it is saved: so a login VM that
+   * was asked for too late is refused here, and one asked for in time is deleted after it.
+   */
+  const readyLogin = Effect.fnUntraced(function* (entry: ThreadEntry) {
+    const { vmId } = entry;
+    const instanceId = loginVmInstance(vmId);
+    if (instanceId === undefined) return;
+    const refuse = (detail: string) => (cause?: unknown) =>
+      new VmBootError({ vmId, stage: "start", detail, ...(cause === undefined ? {} : { cause }) });
+    const saved = yield* hasProviderInstance(instanceId).pipe(
+      Effect.mapError(
+        refuse("The settings can't be read, so the VM with this provider's sign-in can't start."),
+      ),
+    );
+    if (!saved) {
+      return yield* refuse("This provider was removed. Choose another one for this thread.")();
+    }
+    yield* deleteDueLogin(entry, instanceId).pipe(
+      Effect.mapError(
+        refuse(
+          "The VM of a removed provider with the same id could not be deleted, so this one can't start.",
+        ),
+      ),
+    );
+  });
+
+  /**
    * A caller that leaves (a closed file, a cut request) must not end a VM that is resuming: its
    * snapshot is gone by then. So the runtime owns the start and the lock it holds, and the VM goes
    * idle as usual if nobody wants it. A cold boot has no memory to lose yet, and what comes before
@@ -3311,6 +3343,7 @@ const make = Effect.gen(function* () {
     const entry = entryFor(vmId);
     const release = Semaphore.release(entry.lock, 1);
     const running = Effect.gen(function* () {
+      yield* readyLogin(entry);
       if (entry.vm !== undefined && !entry.vm.stopping) {
         return makeHandle(entry, entry.vm, false);
       }
@@ -3377,72 +3410,107 @@ const make = Effect.gen(function* () {
     );
   }, provideHost);
 
+  /** Under the entry's lock. */
+  const deleteLocked = Effect.fnUntraced(function* (
+    entry: ThreadEntry,
+    options?: { readonly forget?: true },
+  ) {
+    const { vmId } = entry;
+    if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
+    yield* losePersistent(entry);
+    const forget = options?.forget === true;
+    const deleteError = (cause: unknown) => new VmDeleteError({ vmId, cause });
+    let existed = false;
+    // Its contained directory and its slot's; both may exist mid-move.
+    const places = [pathsFor(vmId, userHome)];
+    const slot = yield* isolatedSlots.lookup(hostId(vmId)).pipe(Effect.mapError(deleteError));
+    if (Option.isSome(slot)) places.push(pathsFor(vmId, isolatedHome, slot.value));
+    for (const paths of places) {
+      if (!(yield* exists(paths.directory))) continue;
+      existed ||= !forget && ((yield* exists(paths.dataDisk)) || (yield* exists(paths.deleted)));
+      // The disk before its layer link, which must outlive it.
+      yield* fs.remove(paths.dataDisk, { force: true }).pipe(Effect.mapError(deleteError));
+      yield* fs
+        .remove(paths.directory, { recursive: true, force: true })
+        .pipe(Effect.mapError(deleteError));
+      if (paths.slot !== undefined) {
+        yield* isolatedSlots.freeSlot(hostId(vmId));
+      }
+    }
+    // The VM is gone either way; without the marker it reads as never created. It stays in
+    // the T3 home: a slotted thread's slot is free again.
+    if (existed) {
+      const marker = pathsFor(vmId, userHome);
+      yield* fs.makeDirectory(marker.directory, { recursive: true, mode: 0o700 }).pipe(
+        Effect.andThen(fs.writeFile(marker.deleted, new Uint8Array())),
+        Effect.catch((cause) => Effect.logWarning("Could not mark a deleted VM", { vmId, cause })),
+      );
+    }
+    // A setup build of this thread's that a stopped server left behind.
+    const buildId = setupBuildId(vmId);
+    for (const home of homes) {
+      const buildSlot =
+        home.slots === undefined
+          ? Option.none<number>()
+          : yield* home.slots.lookup(hostId(buildId)).pipe(Effect.orElseSucceed(Option.none));
+      const build = pathsFor(buildId, home, Option.getOrUndefined(buildSlot));
+      if (!(yield* exists(build.directory))) continue;
+      yield* settlePrevious(buildId, build).pipe(
+        Effect.andThen(removeThreadDirectory(build)),
+        Effect.andThen(freeBuildSlot(buildId, build)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not remove a stopped VM setup build", { vmId, cause }),
+        ),
+      );
+    }
+    entry.failure = undefined;
+    yield* publish(vmId);
+  });
+
   const deleteVm = Effect.fn("VmRuntime.delete")(function* (
     vmId: VmId,
     options?: { readonly forget?: true },
   ) {
     yield* Effect.annotateCurrentSpan({ vmId });
     const entry = entryFor(vmId);
-    yield* withLock(
-      entry,
-      Effect.gen(function* () {
-        if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
-        yield* losePersistent(entry);
-        const forget = options?.forget === true;
-        const deleteError = (cause: unknown) => new VmDeleteError({ vmId, cause });
-        let existed = false;
-        // Its contained directory and its slot's; both may exist mid-move.
-        const places = [pathsFor(vmId, userHome)];
-        const slot = yield* isolatedSlots.lookup(hostId(vmId)).pipe(Effect.mapError(deleteError));
-        if (Option.isSome(slot)) places.push(pathsFor(vmId, isolatedHome, slot.value));
-        for (const paths of places) {
-          if (!(yield* exists(paths.directory))) continue;
-          existed ||=
-            !forget && ((yield* exists(paths.dataDisk)) || (yield* exists(paths.deleted)));
-          // The disk before its layer link, which must outlive it.
-          yield* fs.remove(paths.dataDisk, { force: true }).pipe(Effect.mapError(deleteError));
-          yield* fs
-            .remove(paths.directory, { recursive: true, force: true })
-            .pipe(Effect.mapError(deleteError));
-          if (paths.slot !== undefined) {
-            yield* isolatedSlots.freeSlot(hostId(vmId));
-          }
-        }
-        // The VM is gone either way; without the marker it reads as never created. It stays in
-        // the T3 home: a slotted thread's slot is free again.
-        if (existed) {
-          const marker = pathsFor(vmId, userHome);
-          yield* fs.makeDirectory(marker.directory, { recursive: true, mode: 0o700 }).pipe(
-            Effect.andThen(fs.writeFile(marker.deleted, new Uint8Array())),
-            Effect.catch((cause) =>
-              Effect.logWarning("Could not mark a deleted VM", { vmId, cause }),
-            ),
-          );
-        }
-        // A setup build of this thread's that a stopped server left behind.
-        const buildId = setupBuildId(vmId);
-        for (const home of homes) {
-          const buildSlot =
-            home.slots === undefined
-              ? Option.none<number>()
-              : yield* home.slots.lookup(hostId(buildId)).pipe(Effect.orElseSucceed(Option.none));
-          const build = pathsFor(buildId, home, Option.getOrUndefined(buildSlot));
-          if (!(yield* exists(build.directory))) continue;
-          yield* settlePrevious(buildId, build).pipe(
-            Effect.andThen(removeThreadDirectory(build)),
-            Effect.andThen(freeBuildSlot(buildId, build)),
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Could not remove a stopped VM setup build", { vmId, cause }),
-            ),
-          );
-        }
-        entry.failure = undefined;
-        yield* publish(vmId);
-      }),
-    );
+    yield* withLock(entry, deleteLocked(entry, options));
     // Outside the thread's lock; a repository busy with a build sweeps itself after it.
     yield* userLayers.sweep;
   }, provideHost);
+
+  // Under the lock. Only while it is due: an instance added since can have a VM of its own by now.
+  const deleteDueLogin = Effect.fnUntraced(function* (entry: ThreadEntry, instanceId: string) {
+    if (!(yield* loginRemovals.isDue(instanceId))) return;
+    yield* deleteLocked(entry, { forget: true });
+    yield* loginRemovals.done(instanceId);
+  });
+  const deleteRemovedLogin = Effect.fn("VmRuntime.deleteRemovedLogin")(function* (
+    instanceId: string,
+  ) {
+    const entry = entryFor(loginVmId(instanceId));
+    yield* withLock(entry, deleteDueLogin(entry, instanceId));
+  }, provideHost);
+
+  const deleteLoginVm = Effect.fn("VmRuntime.deleteLoginVm")(function* <A, E>(
+    instanceId: string,
+    save: Effect.Effect<A, E>,
+  ) {
+    const deleteError = (saved: boolean) => (cause: unknown) =>
+      new VmLoginDeleteError({ instanceId, saved, cause });
+    const removal = yield* Effect.gen(function* () {
+      const { saved, written } = yield* loginRemovals
+        .begin(instanceId, save)
+        .pipe(Effect.mapError(deleteError(false)), Effect.uninterruptible);
+      if (Exit.isSuccess(saved)) {
+        yield* written.pipe(
+          Effect.andThen(deleteRemovedLogin(instanceId)),
+          Effect.mapError(deleteError(true)),
+        );
+      }
+      return yield* saved;
+    }).pipe(Effect.forkIn(layerScope, { startImmediately: true }));
+    return yield* Fiber.join(removal);
+  });
 
   const state = (vmId: VmId) =>
     Stream.unwrap(
@@ -3596,6 +3664,23 @@ const make = Effect.gen(function* () {
     Effect.forkIn(layerScope),
   );
 
+  yield* loginRemovals.left(hasProviderInstance).pipe(
+    Effect.flatMap(
+      Effect.forEach((instanceId) =>
+        deleteRemovedLogin(instanceId).pipe(
+          Effect.andThen(
+            Effect.logInfo("Deleted the login VM of a provider that was removed earlier", {
+              instanceId,
+            }),
+          ),
+          Effect.ignoreCause({ log: true }),
+        ),
+      ),
+    ),
+    Effect.ignoreCause({ log: true }),
+    Effect.forkIn(layerScope),
+  );
+
   // A client picks its threads' ids, and one like a login VM's would open that VM to the app.
   const isThreadVm = (vmId: VmId) => loginVmInstance(vmId) === undefined;
   return {
@@ -3607,7 +3692,7 @@ const make = Effect.gen(function* () {
             new VmBootError({ vmId, stage: "start", detail: "A thread can't have this id." }),
           ),
     loginVm: (instanceId: string) => ensure(loginVmId(instanceId)),
-    deleteLoginVm: (instanceId: string) => deleteVm(loginVmId(instanceId), { forget: true }),
+    deleteLoginVm,
     peek: (vmId: VmId, input: VmCommand) =>
       isThreadVm(vmId) ? peek(vmId, input).pipe(provideHost) : Effect.undefined,
     stop: (vmId: VmId) => (isThreadVm(vmId) ? stop(vmId) : Effect.void),

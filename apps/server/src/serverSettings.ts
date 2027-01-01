@@ -451,6 +451,14 @@ export class ServerSettingsService extends Context.Service<
      */
     readonly getTrustedSettings: Effect.Effect<Option.Option<ServerSettings>, ServerSettingsError>;
 
+    /**
+     * Whether the file has an entry for the instance, also an invalid one, which `getSettings`
+     * leaves out. Fails while the file can't be read.
+     */
+    readonly hasProviderInstance: (
+      instanceId: string,
+    ) => Effect.Effect<boolean, ServerSettingsError>;
+
     readonly updateSettings: (
       patch: ServerSettingsPatch,
       guard?: (current: ServerSettings) => boolean,
@@ -540,6 +548,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     ready: Effect.void,
     getSettings,
     getTrustedSettings: getSettings.pipe(Effect.asSome),
+    hasProviderInstance: (instanceId) =>
+      Effect.map(getSettings, ({ providerInstances }) =>
+        Object.hasOwn(providerInstances, instanceId),
+      ),
     updateSettings: (patch, guard) =>
       updateTestSettings(
         (currentSettings) => Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -2090,6 +2102,20 @@ const make = Effect.gen(function* () {
         Option.isNone(parseFailure) ? Option.some(toEffective(settings)) : Option.none(),
       ),
     ),
+    hasProviderInstance: (instanceId) =>
+      Cache.get(settingsCache, cacheKey).pipe(
+        Effect.flatMap(({ settings, parseFailure, skippedProviderInstances }) =>
+          Option.match(parseFailure, {
+            onSome: (cause) =>
+              Effect.fail(new ServerSettingsError({ settingsPath, operation: "read-file", cause })),
+            onNone: () =>
+              Effect.succeed(
+                Object.hasOwn(settings.providerInstances, instanceId) ||
+                  skippedProviderInstances.ids.some((id) => id === instanceId),
+              ),
+          }),
+        ),
+      ),
     updateSettings: (patch, guard) =>
       updateAndPersistSettings(
         patch,

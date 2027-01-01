@@ -327,7 +327,10 @@ such an agent runs in a VM of its own, one for each provider instance, and works
   refused. Without that all of them crawl or die together.
 - **It outlives threads.** A deleted thread's VM takes its history with it, but the agent's is here, so the agent is asked to
   delete it. The disk goes when the user removes the instance, and only then: one that is missing from the settings can
-  also be one whose entry didn't load.
+  also be one whose entry didn't load. So nothing is deleted for being missing. A removal is written down before the settings
+  are saved ([`loginRemovals.ts`](../../packages/vm-firecracker/src/loginRemovals.ts)), since nothing else would know of it after a
+  server's end. And only an instance in the settings gets a login VM, which is checked under the lock that the deletion takes:
+  work that waited would otherwise make the VM again.
 - **It isn't a thread.** Clients choose thread ids, so the runtime refuses a login VM's id everywhere but in `loginVm`. A
   new method that takes a `VmId` must too.
 - **Its paths mean nothing to a user.** The agent's tool calls are rebuilt from their arguments with the paths of the thread's

@@ -319,6 +319,21 @@ export class VmDeleteError extends Schema.TaggedError<VmDeleteError>()("VmDelete
   }
 }
 
+/** The removal of a provider whose login VM is still there. */
+export class VmLoginDeleteError extends Schema.TaggedError<VmLoginDeleteError>()(
+  "VmLoginDeleteError",
+  {
+    instanceId: Schema.String,
+    /** Whether the removal was saved: then the VM goes at the server's next start at the latest. */
+    saved: Schema.Boolean,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `The VM with the sign-in of ${this.instanceId} could not be deleted.`;
+  }
+}
+
 export type VmError =
   | VmUnavailableError
   | VmBootError
@@ -336,6 +351,11 @@ export class VmRuntimeConfig extends Context.Service<
     /** Identifies the owning server in pid records, since dev servers can share a T3 home. */
     readonly stateDir: string;
     readonly settings: Effect.Effect<VmSettings>;
+    /**
+     * Whether a provider instance is in the settings, also with an entry that is invalid. Fails while
+     * they can't be read. An instance that isn't there gets no login VM; unset, all are.
+     */
+    readonly hasProviderInstance?: (instanceId: string) => Effect.Effect<boolean, Error>;
     /** How long the server stop waits for VMs to hibernate (15 seconds by default). */
     readonly shutdownLimit?: Duration.Duration;
     /** Called as a server stop starts to hibernate VMs, before whatever stops the server gives up. */
@@ -501,11 +521,19 @@ export class VmRuntime extends Context.Reference<{
   readonly ensure: (vmId: VmId, options?: VmEnsureOptions) => Effect.Effect<VmHandle, VmError>;
   /**
    * Boots a provider instance's login VM, or reuses it. It has its own disk and program drive, and
-   * nothing of a project. It never hibernates: once no process holds it, it shuts down.
+   * nothing of a project. It never hibernates: once no process holds it, it shuts down. Refused
+   * once the instance is removed.
    */
   readonly loginVm: (instanceId: string) => Effect.Effect<VmHandle, VmError>;
-  /** Stops a provider instance's login VM and removes its disk, and the sign-in with it. */
-  readonly deleteLoginVm: (instanceId: string) => Effect.Effect<void, VmDeleteError>;
+  /**
+   * Runs `save`, which removes the instance, then deletes its login VM with the sign-in. A caller that
+   * leaves ends neither. What a failure or the server's end leaves goes at the next start, or before
+   * an instance with the same id gets a login VM. A `save` that fails deletes nothing.
+   */
+  readonly deleteLoginVm: <A, E>(
+    instanceId: string,
+    save: Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E | VmLoginDeleteError>;
   /**
    * What a guest command printed, from a VM that runs already: it neither wakes one nor keeps it
    * from hibernating. Undefined without a running VM, and when the command failed, took longer than
@@ -546,7 +574,7 @@ export class VmRuntime extends Context.Reference<{
     availability: Effect.succeed({ available: false, reason: "unsupported-platform" }),
     ensure: () => Effect.fail(notProvided),
     loginVm: () => Effect.fail(notProvided),
-    deleteLoginVm: () => Effect.void,
+    deleteLoginVm: (_instanceId, save) => save,
     peek: () => Effect.undefined,
     stop: () => Effect.void,
     delete: () => Effect.void,

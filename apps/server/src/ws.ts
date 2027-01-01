@@ -117,6 +117,7 @@ import {
   diffServerSettingsWire,
   encodeSparseServerSettings,
   type ServerSettings as ContractServerSettings,
+  ServerSettingsError,
 } from "@t3tools/contracts/settings";
 import type { TerminalMetadataStreamEvent } from "@t3tools/contracts/terminal";
 import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
@@ -2562,15 +2563,24 @@ export const layerServerConfigWsRpc = (options: {
               }
             }
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
-            const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
-            if (providerInstanceMutation?.operation === "remove") {
-              // Only here: an instance can also be missing because its saved settings are invalid.
-              yield* vmRuntime
-                .deleteLoginVm(providerInstanceMutation.instanceId)
-                .pipe(Effect.ignoreCause({ log: true }));
-            }
+            const save =
+              providerInstanceMutation === undefined
+                ? serverSettings.updateSettings(nextPatch)
+                : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            // Only here: an instance can also be missing because its saved settings are invalid.
+            const settings = yield* providerInstanceMutation?.operation !== "remove"
+              ? save
+              : vmRuntime.deleteLoginVm(providerInstanceMutation.instanceId, save).pipe(
+                  Effect.catchTags({
+                    VmLoginDeleteError: (cause) =>
+                      new ServerSettingsError({
+                        settingsPath: config.settingsPath,
+                        operation: cause.saved ? "delete-provider-sign-in" : "write-file",
+                        providerInstanceId: cause.instanceId,
+                        cause,
+                      }),
+                  }),
+                );
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
